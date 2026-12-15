@@ -20,9 +20,6 @@ import gunbc.ci.deploy_slot_tenancy {
 }
 import gunbc.ci.deploy_route_requirement { srv1_deploy_route_requirement, deploy_route_switch_admitted }
 
-// THE PLAN'S SUBJECT IS ONE INTERFACE: the organization's runner-groups wire body as GitHub's REST
-// read returns it, projected by the one production fold, in; which of three things to do, out.
-
 fn group_wire(id: Int, name: String, restricted: Bool, selected: List<String>) -> OrgRunnerGroupWire {
   OrgRunnerGroupWire {
     id: id,
@@ -51,8 +48,6 @@ fn planned_over(read: RunnerGroupListDecode) -> RunnerGroupEnsurePlan {
 
 fn shakedown() -> String { microvm_shakedown_selected_workflow() as String }
 
-// An organization with only the Default group needs the create -- the unrestricted Default group
-// is never mistaken for ours.
 test fn witness_ensure_requires_the_create_when_only_default_exists() -> Bool {
   match planned_over(read: listed(groups: [default_group()])) {
     GroupCreateRequired { subject: s } => (s.name as String) == "microvm-shakedown" && s.restricted_to_workflows && !s.allows_public_repositories
@@ -60,8 +55,6 @@ test fn witness_ensure_requires_the_create_when_only_default_exists() -> Bool {
   }
 }
 
-// ALREADY RESTRICTED IS A NOOP, carrying the observer's restriction -- no create is planned, so no
-// operator is asked to approve an effect that would change nothing.
 test fn witness_ensure_is_a_noop_when_the_group_is_already_restricted() -> Bool {
   match planned_over(read: listed(groups: [default_group(), ours(id: 9, restricted: true, selected: [shakedown()])])) {
     GroupAlreadyRestricted { restriction: r } => r.group.value == 9
@@ -69,7 +62,6 @@ test fn witness_ensure_is_a_noop_when_the_group_is_already_restricted() -> Bool 
   }
 }
 
-// A group holding our name with any other restriction is refused, not edited.
 test fn witness_ensure_refuses_our_name_held_by_an_unrestricted_group() -> Bool {
   match planned_over(read: listed(groups: [ours(id: 9, restricted: false, selected: [])])) {
     GroupEnsureRefused { cause: c } => string_contains(s: c as String, pattern: "RunnerGroupNotEnsurable") && string_contains(s: c as String, pattern: "RunnerGroupNotRestrictedToWorkflows")
@@ -91,7 +83,6 @@ test fn witness_ensure_refuses_an_unreadable_list() -> Bool {
   }
 }
 
-// A 201 FOLLOWED BY A READ THAT LACKS THE GROUP IS A REFUSAL, not a success.
 test fn witness_readback_after_create_refuses_when_the_group_is_absent() -> Bool {
   match readback_after_create(subject: microvm_runner_group_create_subject(), listed: listed(groups: [default_group()])) {
     CreatedGroupNotRestricted { cause: c } => string_contains(s: c as String, pattern: "RunnerGroupAbsentAfterCreate")
@@ -106,8 +97,6 @@ test fn witness_readback_after_create_holds_the_restriction() -> Bool {
   }
 }
 
-// The text the operator reads names every member of the body, so an approval of it is an approval
-// of the exact group.
 test fn witness_create_subject_text_names_every_member() -> Bool {
   let t = runner_group_create_subject_text(s: microvm_runner_group_create_subject())
   string_contains(s: t, pattern: "visibility=selected")
@@ -146,11 +135,6 @@ fn deploy_reading(groups: List<OrgRunnerGroupWire>, user: NonEmptyStr) -> Deploy
   deploy_reading_with(groups: groups, user: user, privacy: DeploySlotPathsPrivate)
 }
 
-// ALL THREE WALLS, OR SHARED. A deploy group restricted to fleet-converge at main, a deploy slot
-// running as ghdeploy that no other slot runs as, and paths no other uid reaches admit the switch.
-// Each wall alone still refuses, so none is decoration: a host that was not read, a deploy slot that
-// runs as another user, another slot running as ghdeploy, and the confidentiality rows each hold the
-// group and break one host wall.
 test fn witness_deploy_slot_admits_the_route_switch_only_when_group_uid_and_privacy_all_hold() -> Bool {
   let wf = deploy_slot_selected_workflow()
   let restricted = [default_group(), deploy_group(id: 31, selected: [wf as String])]
@@ -167,9 +151,6 @@ test fn witness_deploy_slot_admits_the_route_switch_only_when_group_uid_and_priv
     && !admit(deploy_reading_with(groups: restricted, user: deploy_slot_job_user, privacy: DeploySlotPrivacyNotYetObserved))
     && count(filter(restricted_runner_groups(), g => g.name == deploy_slot_runner_group_name)) == 1
 }
-
-// ── the qualification group: created at the bare prefix, admitted as one branch under it ─────────
-// (operator decision A, 2026-10-30). The workflow strings are spelled here, independently of the model.
 
 data qualification_seed: String = "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/qualification/"
 
@@ -188,8 +169,6 @@ fn refused_outside_prefix(plan: RunnerGroupEnsurePlan) -> Bool {
   }
 }
 
-// THE GROUP IS ROSTERED ONCE AND CREATED ADMITTING NOTHING: the create body names the qualification workflow at
-// the bare prefix (no branch can match it), behind the same three walls as every restricted group.
 test fn witness_qualification_group_is_created_at_the_bare_prefix() -> Bool {
   let s = qualification_runner_group_subject()
   (s.name as String) == "runner-qualification"
@@ -206,8 +185,6 @@ test fn witness_qualification_group_is_created_at_the_bare_prefix() -> Bool {
     })
 }
 
-// AN ATTEMPT'S PIN IS STILL THE GROUP: after an attempt re-pins it to its own branch, the ensure leaves it alone
-// and the sealed record carries the branch actually observed, not the class.
 test fn witness_qualification_group_pinned_to_one_attempt_branch_is_already_restricted() -> Bool {
   let pinned = concat(qualification_seed, "1234-1")
   match qualification_planned(groups: [default_group(), qualification_group(id: 41, restricted: true, selected: [pinned])]) {
@@ -216,9 +193,6 @@ test fn witness_qualification_group_pinned_to_one_attempt_branch_is_already_rest
   }
 }
 
-// RED: A PIN OUTSIDE THE PREFIX REFUSES. The default branch, another workflow file at a qualification branch, a
-// nested branch, a component git would refuse, and a second entry each name a workflow no attempt pinned; an
-// unrestricted group refuses by its own cause.
 test fn witness_qualification_group_pinned_outside_the_prefix_refuses() -> Bool {
   let g = sel => qualification_planned(groups: [default_group(), qualification_group(id: 41, restricted: true, selected: sel)])
   refused_outside_prefix(plan: g(["gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main"]))

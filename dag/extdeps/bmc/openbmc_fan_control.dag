@@ -159,11 +159,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// The systemctl(1) is-active contract names the unit-state tokens and assigns a nonzero exit status
-// when no named unit is active. This decoder admits only the exact inactive token as the typed
-// false observation; other non-active states remain typed refusals rather than being collapsed into
-// inactive.
-
 data openbmc_systemctl_is_active_authority: ExternalAuthority = systemctl_authority
 
 data openbmc_json_projection_authority: ExternalAuthority = jq_authority
@@ -911,17 +906,8 @@ type OpenBmcSensorValueResult
   | OpenBmcSensorValueAbsent
   | OpenBmcSensorValueRefused { reason: String }
 
-// exit_code, not `success: Bool`. Two fields for one fact is a second representation: success is
-// exactly exit_code == 0, derived here where the three states are decided rather than carried
-// alongside them.
-// THE PROGRAM IS THE DOMAIN'S, THE FLAGS ARE JQ'S. This module states what it wants extracted;
-// it never spells -r, --raw-output or an argv position. `else empty end` is deliberate and
-// load-bearing: a non-numeric reading emits NOTHING and exits zero, which the decoder below reads
-// as OpenBmcSensorValueAbsent -- a real third state beside Refused and Observed. That is why this
-// path must NOT carry jq's --exit-status: it would collapse Absent into Refused on a live sensor.
 data openbmc_sensor_integer_program: String = "if (.data | type) == \"number\" then (.data | round) else empty end"
 
-// One place builds the sensor projection invocation, so both call sites cannot drift apart.
 fn openbmc_sensor_integer_projection(content: String) -> OpenBmcSensorValueResult {
   match jq_invocation_process_plan(invocation: JqInvocation {
     program: JqProgram { source: openbmc_sensor_integer_program },
@@ -941,11 +927,6 @@ fn openbmc_sensor_integer_projection(content: String) -> OpenBmcSensorValueResul
   }
 }
 
-// THIS DECODER NO LONGER READS AN EXIT CODE, and that is the point of the arm it matches instead.
-// It previously took exit_code/stdout/stderr and mapped every nonzero exit to a refusal -- correct
-// under JqProgramExit, silently wrong under any other exit policy, and nothing connected the two.
-// jq_classify_observation now owns that reading, against the policy carried on the plan, so this
-// function decides only what OpenBMC alone can decide: whether a present projection is an integer.
 fn openbmc_sensor_integer_projection_result(
   outcome: JqOutcome,
 ) -> OpenBmcSensorValueResult {
@@ -964,14 +945,6 @@ fn openbmc_sensor_integer_projection_result(
   }
 }
 
-// WAVE 1A, LANDED. The two ObjectMapper projections the sensor-service enumeration makes were
-// argv-spelled shell operations (["jq","-er","--argjson","index","{index}", ...] and
-// ["jq","-er",".data[0] | keys | length"]). Each is now a semantic JqInvocation whose flags and
-// bindings are derived: the program is the domain's, --argjson and --exit-status are jq's. The
-// callers below decode a JqOutcome and stop reading success/value/stderr.
-//
-// ServiceAt carries a typed JSON binding (index) through --argjson and reads under JqLastResultExit:
-// the program emits the service name at that index, or nothing/exit-1 for an out-of-range index.
 type OpenBmcServiceProjectionResult
   = OpenBmcServiceObserved { service: NonEmptyStr }
   | OpenBmcServiceProjectionRefused { reason: String }
@@ -980,11 +953,6 @@ type OpenBmcServiceCountResult
   = OpenBmcServiceCountObserved { count: Int }
   | OpenBmcServiceCountRefused { reason: String }
 
-// `// empty` is load-bearing, not defensive: for an out-of-range index `.[$index]` yields NULL
-// (jq's array-index contract), and under JqLastResultExit a null last output is a legitimate
-// value -- exit 1 with stdout "null" -- which would decode as a service named "null". `null //
-// empty` turns the out-of-range arm into NO output, so the observation is absence (exit 4), the
-// missing-index refusal, never an observed service.
 data openbmc_object_mapper_service_at_program: String = ".data[0] | keys | .[$index] // empty"
 data openbmc_object_mapper_service_count_program: String = ".data[0] | keys | length"
 
@@ -1194,14 +1162,6 @@ fn openbmc_sensor_value(
   }
 }
 
-// EVERY SENSOR OF ONE SERVICE IN ONE REMOTE CALL. openbmc_sensor_value above is one SSH session per sensor, so a
-// reader of seventeen sensors pays seventeen logins (about 22 s on the ALTRAD8UD BMCs, 2026-12-08). This reads the
-// service's ObjectManager once and projects each object's xyz.openbmc_project.Sensor.Value Value locally, rounded to
-// a whole unit exactly as the per-sensor projection rounds it.
-//
-// THE PER-SENSOR REFUSAL SURVIVES THE BATCH. A refused call refuses every sensor read from it, with the call's
-// reason; a sensor the reply does not carry, or carries without a numeric Value, answers OpenBmcSensorValueAbsent for
-// THAT path, so a caller that names the sensors it needs still refuses by the one that is missing.
 type OpenBmcSensorBatchReading {
   sensor_path: NonEmptyStr
   value: Int
@@ -1211,8 +1171,6 @@ type OpenBmcSensorBatch
   = OpenBmcSensorBatchRead { readings: List<OpenBmcSensorBatchReading> }
   | OpenBmcSensorBatchRefused { reason: String }
 
-// One line per published numeric Value: the object path, a tab, the rounded value. Objects without a numeric Value
-// emit nothing, which is what makes a missing sensor absent rather than zero.
 data openbmc_managed_objects_sensor_lines_program: String = ".data[0] | to_entries[] | (.value[\"xyz.openbmc_project.Sensor.Value\"].Value.data) as $v | select(($v | type) == \"number\") | \"\\(.key)\\t\\($v | round)\""
 
 fn openbmc_sensor_batch_line(line: String) -> List<OpenBmcSensorBatchReading> {
@@ -1283,7 +1241,6 @@ fn openbmc_sensor_batch(
   }
 }
 
-// ONE SENSOR OUT OF A BATCH, as the per-sensor read would have answered it.
 fn openbmc_batch_sensor_value(batch: OpenBmcSensorBatch, sensor_path: NonEmptyStr) -> OpenBmcSensorValueResult {
   match batch {
     OpenBmcSensorBatchRefused { reason: r } => OpenBmcSensorValueRefused { reason: r }
@@ -1501,34 +1458,6 @@ type OpenBmcFanControllerListResult
 
 type OpenBmcFanSeries = OpenBmcReadings | OpenBmcOutputs
 
-// ---------------------------------------------------------------------------------------------
-// WAVE 2: THE REMOTE REALIZATION. The local vertical (Waves 1A/1B) executes a JqAdmittedProcessPlan
-// with jq.Process; the remote population runs jq on the BMC over the password-SSH transport, and
-// that is a SECOND language target (docs/plans/cli-invocation-emission-design.md §7, Wave 2). The
-// inner argv must travel as ONE RFC 4254 command string, quoted by the grammar-owned emitter
-// (gunbc.remote_shell_command remote_exec_command_string) -- never as append(ssh_prefix, inner.argv).
-//
-// FILE-INPUT-ONLY ADMISSION. Remote jq reads the config file itself on the BMC filesystem
-// (JqInputFile lowers to a file operand), so the remote realization accepts JqProcessNoStdin only.
-// A stdin-fed remote jq is a TYPED refusal, not an accidental limitation: sshpass -d 0 occupies
-// fd 0 with the password, so a remote stdin payload would collide with it (design §10, question 2).
-//
-// THE DECOMPOSITION IS PURE WHERE IT CAN BE. openbmc_remote_jq_command refuses stdin and emits the
-// RFC 4254 command string without touching the transport -- witnessable hermetically.
-// openbmc_remote_jq_execute runs the transport (no mock_response, so the hermetic floor refuses
-// it), which is why the witnesses below assert the pure halves and the refusal arm, and never
-// claim the transport executed.
-//
-// THE PRODUCTION CUTOVER IS GATED ON THE REMOTE-SHELL INTERPRETATION, AND NO LIVE TARGET HAS
-// CONFIRMED ONE (review 38602, REQUEST_CHANGES). Whether the far side hands the RFC 4254 command
-// string to a POSIX shell is an OBSERVED deployment fact (gunbc.remote_shell_command
-// remote_exec_command_interpretation_note). openbmc_dropbear_interpretation is the repo's
-// documented best understanding of OpenBMC, but it is UNVERIFIED until remote_exec_command_live_confirmation
-// runs against a live target -- and that receipt is declared Unexecuted. gunbc.design_argument::guarantee_ladder: external
-// reality is observed, refused, or mitigated at a declared boundary, never fabricated. gunbc.design_argument::fail_closed:
-// a failure arm must refuse, never widen -- and never emit a plausible guess. So the production
-// path passes Unknown and REFUSES until the live confirmation lands and supplies the observed
-// interpretation; the pure emitter remains witnessable by passing an interpretation explicitly.
 type OpenBmcRemoteJqRefusal
   = OpenBmcRemoteJqStdinUnwired
   | OpenBmcRemoteJqCommandStringRefused { cause: RemoteExecCommandRefusalCause }
@@ -1537,9 +1466,6 @@ type OpenBmcRemoteJqCommandOutcome
   = OpenBmcRemoteJqCommandBuilt { command: RemoteExecCommand }
   | OpenBmcRemoteJqCommandRefused { cause: OpenBmcRemoteJqRefusal }
 
-// The remote words are the jq executable plus the already-emitted surface words -- the semantic
-// layer chose every flag, and this function adds only the executable identity (from jq's own
-// `jq_executable` row, never a literal), exactly as the local realization's handler does.
 fn openbmc_remote_jq_words(surface: CliSurface) -> List<NonEmptyStr> {
   append(
     [jq_executable],
@@ -1571,28 +1497,6 @@ type OpenBmcRemoteJqOutcome
   = OpenBmcRemoteJqExecuted { observation: ProcessObservation }
   | OpenBmcRemoteJqRefused { cause: OpenBmcRemoteJqRefusal }
 
-// The production remote-jq execution is DRIVEN by the live confirmation receipt.
-// remote_exec_command_live_confirmation is a module-scope data row whose variant determines
-// the interpretation:
-//
-//   - RemoteExecCommandLiveConfirmationObserved: the live check WAS RUN and confirmed a
-//     POSIX-shell interpretation. The path uses openbmc_dropbear_interpretation (the repo's
-//     documented best understanding, now corroborated by observation).
-//
-//   - RemoteExecCommandLiveConfirmationUnexecuted: the live check has NOT been run. The path
-//     passes Unknown and REFUSES with RemoteExecInterpretationUnknown (gunbc.design_argument::guarantee_ladder: external
-//     reality is observed, refused, or mitigated at a declared boundary, never fabricated).
-//
-// The receipt is LOAD-BEARING: observing and recording it genuinely unlocks execution, so the
-// design gunbc.design_argument::guarantee_ladder (no untracked stall) trigger is genuine (not a permanent stall wearing a trigger's clothes). When an
-// operator runs remote_exec_command_live_confirmation against a live target and records the
-// observation, this match resolves to the Observed arm and the path opens.
-
-// PURE DERIVATION: extract an interpretation from the confirmation receipt. Exists as a named
-// function so that witnesses can test BOTH arms with a fixture — the Observed arm returns
-// openbmc_dropbear_interpretation (the citation, not a bare constant), the Unexecuted arm
-// returns Unknown. No BMC is needed: a witness constructs the confirmation value as a fixture
-// and asserts the derived interpretation without ever touching the transport.
 fn openbmc_remote_jq_interpretation(confirmation: RemoteExecCommandLiveConfirmation) -> RemoteExecCommandInterpretation {
   match confirmation {
     RemoteExecCommandLiveConfirmationObserved { target: _, interpretation: interp } =>
@@ -1640,18 +1544,8 @@ fn openbmc_remote_jq_refusal_text(cause: OpenBmcRemoteJqRefusal) -> String {
   }
 }
 
-// THE FIRST SSH MIGRATION: OpenBmcStepwiseCount. The old FanStepwiseCount operation (raw argv
-// ["jq","-er","<program>","{config_path}"] behind the sshpass/ssh prefix) is DELETED at the root;
-// the caller now describes a semantic JqInvocation -- file input, raw output, last-result exit --
-// and the remote realization derives the flags and the RFC 4254 command string. The decode reads
-// JqOutcome, never success/stdout/stderr.
 data openbmc_fan_stepwise_count_program: String = "[.zones[].pids[] | select(.name == \"TEMP_SOC\" and .type == \"stepwise\")] | length"
 
-// LOSSY REFUSAL CARRIER: OpenBmcIntegerResult carries a rendered String (reason), not a typed
-// cause. openbmc_remote_jq_refusal_text converts the typed OpenBmcRemoteJqRefusal to prose at
-// this boundary, so every consumer downstream of this function is cause-blind for refusals --
-// they can test the prose or nothing. The typed cause is preserved through the execute layer
-// (OpenBmcRemoteJqRefused carries OpenBmcRemoteJqRefusal) and can be matched there.
 fn openbmc_fan_config_stepwise_count(
   session: PasswordSshSession,
   config_path: NonEmptyStr,
@@ -1944,10 +1838,6 @@ type OpenBmcStepwiseScalars {
   negative_hysteresis: CelsiusDelta
 }
 
-// THE CAUSES ARE SEPARATE FACTS AND ARE CARRIED SEPARATELY. An earlier form answered a bare
-// `Absent` both for a row count other than five and for a row missing at an index the count admits,
-// so the caller could only refuse with one sentence spanning causes whose repairs differ -- a query
-// that returned the wrong shape versus a list that lost a member between the count and the read.
 type OpenBmcStepwiseScalarsResult
   = OpenBmcStepwiseScalarsObserved { value: OpenBmcStepwiseScalars }
   | OpenBmcStepwiseScalarCountUnexpected { observed: Int }
@@ -2301,13 +2191,6 @@ fn openbmc_wait_seconds(
 ) -> PasswordSshExecResult {
   openbmc_execute(session: session, operation: OpenBmcWaitSeconds { duration: duration })
 }
-
-// OpenBMC fan observation and mutation are a composition of typed argv and typed file-transfer
-// operations. ObjectMapper and sensor values are requested from busctl as JSON and projected
-// through typed local jq operations; no consumer parses busctl's presentation text. The jq programs
-// are confined to this extdeps realizer as fixed semantic projections; gunbc intent never
-// constructs shell syntax. Password material remains on sshpass fd 0. The caller separately models
-// which file-publication operations establish a durability commit barrier.
 
 fn openbmc_upload_file(
   session: PasswordSshSession,

@@ -1,25 +1,20 @@
 module gunbc.fleet.print_request
-import std.types { String, NonEmptyStr, Bool }
+import std.types { String, NonEmptyStr, Bool, List }
+import std.algebra { FreeSemigroup, non_empty_to_list, Cons, Empty }
+import std.host_text { string_split_on }
 import std.content_hash { Sha256Digest }
 import std.bytes { bytes_octets, utf8_encode_bytes }
 import extdeps.crypto.sha2 { sha256_hex }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, FieldRead, FieldAbsent, FieldMalformed }
 import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity }
+import product.printed_chassis.print_workflow { RequestedPlate }
 import gunbc.fleet.printer_job_monitor { observe_job, JobObservation, JobRunning, JobCompletedAwaitingInspection, JobPaused, JobFailed, JobUnresolved }
 
-// ONE REQUEST IS ONE DESIRED PHYSICAL COPY. Printing the same root, recipe and printer twice takes two
-// request ids; a replacement for a bad part is a new request. The request names what to print and
-// where, never a path, a digest, a credential version or a bed-clear flag: preparation supplies the
-// artifact, the printer registry the credential, and the human acknowledgement is bound to the attempt.
-// THE PLATE IS PART OF WHAT TO PRINT. A root has one or more committed plate plans
-// (artifacts/printing/<root>/<plate>.json), and the request names which one, so two printers can each
-// hold a different plate of one root at the same time. The plate is a name, not a path: plate_plan_file
-// is the one place it becomes one.
 type PrintRequest {
   request_id: NonEmptyStr
   root: NonEmptyStr
-  plate: NonEmptyStr
+  plates: FreeSemigroup<NonEmptyStr>
   recipe: NonEmptyStr
   printer: PhysicalAssetIdentity
 }
@@ -31,23 +26,30 @@ fn plate_name_from(s: String, i: Int) -> Bool {
   if i >= string_length(s: s) { true } else { plate_name_char(ch: char_at(s: s, pos: i)) && plate_name_from(s: s, i: i + 1) }
 }
 
-// A plate name is lowercase letters, digits and hyphens, beginning with a letter or digit, so it can
-// only ever name a file inside its root's directory: no separator, no dot, no leading option dash.
 fn plate_name_admitted(plate: String) -> Bool {
   string_length(s: plate) > 0 && char_at(s: plate, pos: 0) != "-" && plate_name_from(s: plate, i: 0)
 }
 
-fn plate_plan_file(request: PrintRequest) -> String? {
-  if plate_name_admitted(plate: request.plate as String) {
-    Present { value: join(["artifacts/printing/", request.root as String, "/", request.plate as String, ".json"], "") }
+fn plate_plan_files(request: PrintRequest) -> List<RequestedPlate>? {
+  let plates = non_empty_to_list(xs: request.plates)
+  if all(plates, p => plate_name_admitted(plate: p as String)) {
+    Present { value: map(plates, p => RequestedPlate { name: p, plan_file: join(["artifacts/printing/", request.root as String, "/", p as String, ".json"], "") }) }
   } else { none }
 }
 
-// THE REQUEST RECORD BINDS A REQUEST TO ITS ARTIFACT, once. It is written create-new after the first
-// preparation, so a later convergence on a newer source revision reuses the bytes it recorded instead
-// of preparing a different part for the same request. The location is a locator: every use re-hashes
-// the file against artifact_sha256, so a moved or altered file refuses rather than prints. It carries no credential: the version a start
-// uses is resolved when the start is selected and sealed into that attempt's signed subject.
+fn plates_wire(plates: FreeSemigroup<NonEmptyStr>) -> String { join(map(non_empty_to_list(xs: plates), p => p as String), ",") }
+
+fn plates_from_wire(s: String) -> FreeSemigroup<NonEmptyStr>? { plates_from_names(names: string_split_on(s: s, delimiter: ",")) }
+
+fn plates_from_names(names: List<String>) -> FreeSemigroup<NonEmptyStr>? {
+  if !all(names, n => plate_name_admitted(plate: n)) { return none }
+  if !all(names, n => count(filter(names, m => m == n)) == 1) { return none }
+  match names {
+    Empty => none
+    Cons { head: h, tail: t } => Present { value: FreeSemigroup { head: h as NonEmptyStr, tail: map(t, n => n as NonEmptyStr) } }
+  }
+}
+
 type PrintRequestRecord {
   request: PrintRequest
   source_revision: NonEmptyStr
@@ -58,8 +60,6 @@ type PrintRequestRecord {
 
 fn text_sha256(s: String) -> String { sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: s))) }
 
-// The single attempt a request admits. An attempt whose outcome is ambiguous is never followed by
-// another automatically; a confirmed failure is replaced by a new request, not a new attempt.
 fn print_attempt_id(request: PrintRequest, artifact_sha256: Sha256Digest) -> NonEmptyStr {
   concat("print-attempt-", text_sha256(s: serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: "gunbc.print-attempt.v1")),
@@ -71,16 +71,12 @@ fn print_attempt_id(request: PrintRequest, artifact_sha256: Sha256Digest) -> Non
 
 fn request_record_name(request_id: NonEmptyStr) -> String { concat(text_sha256(s: request_id as String), ".request.json") }
 
-// A recorded request reused with a different root, plate, recipe or printer is a different request
-// under a reused id, and refuses.
 fn record_matches(record: PrintRequestRecord, request: PrintRequest) -> Bool {
   record.request.request_id == request.request_id && record.request.root == request.root &&
-  record.request.plate == request.plate &&
+  plates_wire(plates: record.request.plates) == plates_wire(plates: request.plates) &&
   record.request.recipe == request.recipe && record.request.printer == request.printer
 }
 
-// THE OBSERVED FACTS A STANDING IS DERIVED FROM, each read fresh on every convergence. Nothing here is
-// a stored step number.
 type PrintEvidence
   = NoRequestRecord
   | RecordedNotClaimed { printer_ready: Bool }
@@ -122,8 +118,6 @@ fn print_standing_name(s: PrintStanding) -> String {
   }
 }
 
-// THE ONE EXTERNALLY MEANINGFUL ACTION a standing permits. Only AwaitingBedClear may lead to a start,
-// and only through the attempt-bound approval; an unknown start outcome is a stop, never a resend.
 type PrintAction = Prepare | RequestBedClearThenStart | RecordCompletion | ObserveOnly | Stop
 
 fn print_action(s: PrintStanding) -> PrintAction {
@@ -139,8 +133,6 @@ fn print_action(s: PrintStanding) -> PrintAction {
   }
 }
 
-// THE COMPLETION RECORD (written by gunbc.fleet.print_converge, read back by the same pass on every later run).
-// A field that is absent, malformed or empty is a refusal of the whole record, never a default.
 fn field(v: JsonValue, key: String) -> NonEmptyStr? {
   match json_field_string(obj: v, key: key) { FieldRead { value: s } => if s == "" { none } else { Present { value: s as NonEmptyStr } } FieldAbsent => none FieldMalformed { cause: _ } => none }
 }
@@ -161,9 +153,6 @@ fn completion_text(record: PrintRequestRecord, remote: NonEmptyStr, run_id: Stri
   ]))
 }
 
-// Completion counts only when the record restates this request, printer, attempt, artifact and job,
-// AND the printer report it retains still proves it: decoded again, that report must be this job
-// finished. An identity envelope around a RUNNING, IDLE or other-job report is a mismatch.
 fn retained_report_proves_completion(v: JsonValue, remote: NonEmptyStr) -> Bool {
   match field(v: v, key: "printer_report") {
     Absent => false

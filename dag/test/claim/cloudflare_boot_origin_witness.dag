@@ -237,8 +237,6 @@ test fn boot_origin_credentials_are_disjoint_and_name_their_mint_entries() -> Bo
   disjoint && standing
 }
 
-// The plain-HTTP receipt is parsed by extdeps.uri uri_from_wire, the production parser, rather than
-// built from a bare scheme literal.
 test fn readback_refuses_plain_http() -> Bool {
   match uri_from_wire(url: "http://boot-origin.example.test") {
     Absent => false
@@ -275,7 +273,6 @@ fn refuses_non_host(locator: NonEmptyStr) -> Bool {
   }
 }
 
-// review 67763: a port or a trailing slash is not a host name and must not reach BootReadbackAt.
 test fn readback_refuses_locators_that_are_not_host_names() -> Bool {
   refuses_non_host(locator: "pub-0123.r2.dev:443")
     && refuses_non_host(locator: "pub-0123.r2.dev:443/")
@@ -283,7 +280,6 @@ test fn readback_refuses_locators_that_are_not_host_names() -> Bool {
     && !refuses_non_host(locator: "boot-origin.example.test")
 }
 
-// review 67763: host names are case-insensitive, so an uppercase r2.dev is still r2.dev.
 test fn readback_refuses_r2_dev_in_any_case() -> Bool {
   match boot_readback_locator(receipt: receipt_at(domain: uri_https(locator: "pub-0123.R2.Dev")), key: boot_object_key(digest: digest(hex: digest_a_hex))) {
     BootReadbackAt { url: _ } => false
@@ -331,7 +327,6 @@ fn is_unobserved(st: BootBundleAvailabilityStanding) -> Bool {
   }
 }
 
-// A refusal on the expected member, with the expected cause, carried by the expected observation.
 fn is_refused(st: BootBundleAvailabilityStanding, member: BootBundleMember, cause: BootBundleObservedRefusal, observation_decl: String) -> Bool {
   match st {
     BootBundleAvailable { receipt: _ } => false
@@ -349,8 +344,6 @@ fn initrd_ok() -> BootBundleMemberEvidence {
   member_evidence(slot: BootBundleInitrd, hex: digest_b_hex, publish_answer: BootPutCreated {}, served_hex: digest_b_hex)
 }
 
-// All three members published (or found identical) and read back at their digest: available, with the
-// receipt's served_from being the fleet receipt's custom domain.
 test fn bundle_available_when_every_member_is_published_and_read_back() -> Bool {
   let i = member_evidence(slot: BootBundleInitrd, hex: digest_b_hex, publish_answer: BootPutKeyOccupied { occupant_digest: digest(hex: digest_b_hex) }, served_hex: digest_b_hex)
   let r = member_evidence(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutCreated {}, served_hex: digest_c_hex)
@@ -361,7 +354,6 @@ test fn bundle_available_when_every_member_is_published_and_read_back() -> Bool 
   }
 }
 
-// Absence is a failed PUT or an unserved readback, and only absence is Unobserved.
 test fn bundle_unobserved_only_when_a_member_is_absent() -> Bool {
   let failed_root = member_evidence(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutFailed { cause: "503" }, served_hex: digest_c_hex)
   let root_object = BootBundleObject { member: BootBundleRoot, digest: digest(hex: digest_c_hex) }
@@ -374,7 +366,6 @@ test fn bundle_unobserved_only_when_a_member_is_absent() -> Bool {
     && is_unobserved(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: unserved_root))
 }
 
-// review 68011, one failing input per cause: each observed mismatch refuses naming the member.
 test fn bundle_refuses_a_readback_that_served_other_bytes() -> Bool {
   let stale_root = member_evidence(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutCreated {}, served_hex: digest_a_hex)
   is_refused(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: stale_root), member: BootBundleRoot, cause: BootBundleReadBackServedOtherBytes, observation_decl: "member_evidence_from")
@@ -390,8 +381,6 @@ test fn bundle_refuses_a_member_in_the_wrong_slot() -> Bool {
   is_refused(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: swapped), member: BootBundleRoot, cause: BootBundleMemberInWrongSlot, observation_decl: "member_evidence")
 }
 
-// review 68098: served_from is the observed readback origin, so a bundle read back from anywhere but
-// the fleet's custom domain carries that origin and the join's route check can go red.
 test fn bundle_served_from_is_the_observed_readback_origin() -> Bool {
   let elsewhere_root = member_evidence_from(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutCreated {}, served_hex: digest_c_hex, origin: "stale-edge.example.test")
   match standing(kernel: kernel_ok(), initrd: initrd_ok(), root: elsewhere_root) {

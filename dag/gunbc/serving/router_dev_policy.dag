@@ -34,42 +34,9 @@ import extdeps.proxy.openresty {
   ProxyRequestBufferingOff, ProxyNextUpstreamOff, ClientMaxBodySize, ClientBodyBufferSize, Resolver, nginx_token, nginx_variable, render_nginx_directives,
 }
 
-// THE SRV1 DEV DEPLOYMENT'S ROUTING POLICY, A DECLARED SCAFFOLD (operator decision 2026-10-25, option B,
-// relayed by calm-crab-645 msg_9e44dfaa and msg_cb0938f9; debt rows in gunbc.serving.router_dev_scaffold).
-// The pool is served from OpenResty before the S3 callout service exists, so the decisions S3 owns are
-// made here, in Lua, inside the proxy: the client key check, the session's sticky upstream, a per-upstream
-// active-turn cap, and routing by advertised model name or the pool alias. That is router policy in the
-// proxy, which gunbc.serving.router_realization forbids and the scaffold rows name item by item.
-//
-// What stays the S1 contract: bytes are relayed as they arrive (buffering and request buffering off), no
-// second upstream is tried (proxy_next_upstream off), and the upstream's TLS is verified against its pinned
-// certificate (proxy_ssl_verify on, one trusted bundle of the pinned leaf certificates).
-//
-// The proxy reads its state at start from state_dir, mounted from the host and written by the hand-run
-// deploy: client_keys (one client key per line), upstreams.json (name, scheme, host, port, sni, key, model,
-// cap per upstream) and upstream_ca.pem. No key is in the rendered configuration.
-//
-// Every interpolated value, the state directory and the alias included, passes the checked token
-// constructor, which refuses a quote; a refusal names the token that failed.
-//
-// A session is named by x-session-id, the body user, or the first-message prefix. At each new
-// request, owned capacity is chosen first; the cached binding is preferred only within that tier.
-// When all compatible owned lanes are busy or temporarily unavailable, ctrl's rented-only pool
-// receives the request and accounts for overflow demand. Returning owned capacity takes preference
-// again on the next request. No request is retried after streaming starts; failures cool an upstream
-// for 30 seconds and the client can retry. The existing local cap applies through the log phase.
-// The overflow endpoint has no router-side GPU cap: ctrl discovers the cards and observes their queues.
-
 fn tok(text: String) -> NginxToken? { nginx_token(text: text) }
 fn var(text: String) -> NginxVariable? { nginx_variable(text: text) }
 
-// A COMPARISON QUOTE: WHAT A COMPARABLE OFFER WOULD HAVE COST, kept for the fleet's own accounting. It is
-// not a price the fabric pays -- an owned card's actual spend is zero and the rented pool bills by the hour
-// through ctrl -- so its entire purpose is a number a reader can compare against. That makes three things
-// inseparable, and all three are data: the figures, WHICH model they quote, and where they were read. A
-// figure with no authority is a guess, so the standing is required by the type rather than optional.
-// Figures are micros (1e-6 USD): an integer count, so a price is never a float whose rounding rule nobody
-// declared, and the only place a decimal point is written is the render below.
 type RouterDevComparisonQuote {
   model: String
   quantization: String
@@ -79,16 +46,11 @@ type RouterDevComparisonQuote {
   cached_per_million: MoneyAmountMicro
   output_per_million: MoneyAmountMicro
   authority: ExternalAuthority
-  // WHEN THE FIGURES WERE READ, not a prose "as_of=". A price is a dated observation or it is nothing.
   read_on: Timestamp
-  // True while the figures are a proxy for another vendor's price rather than this fleet's own tariff. Readers of
-  // comparison_pricing (the dashboard, ctrl's pool router) already read `estimated`, so the field stays.
   estimated: Bool
   method: String
 }
 
-// THE UNIT THE FIGURES ARE PER, stated once. The field names say per_million and the reader is shown this
-// same text, so the spelling cannot drift from what the numbers mean.
 data comparison_token_unit: String = "per_million_tokens"
 
 fn money_micro_text(a: MoneyAmountMicro) -> String {
@@ -97,9 +59,6 @@ fn money_micro_text(a: MoneyAmountMicro) -> String {
 
 fn bool_text(b: Bool) -> String { if b { "true" } else { "false" } }
 
-// ONE QUOTE AS ONE Lua TABLE LITERAL, with every field name and figure written here and nowhere else. The
-// response header, the meter and the stats document all read THIS table, so a price has one home (gunbc.design_argument::single_authority:
-// each fact lives in exactly one place).
 fn router_dev_comparison_row_line(q: RouterDevComparisonQuote) -> String {
   "ROUTER_COMPARISON['" + q.model + "'] = \{model='" + q.model
     + "', quantization='" + q.quantization
@@ -115,21 +74,11 @@ fn router_dev_comparison_row_line(q: RouterDevComparisonQuote) -> String {
     + "', method='" + q.method + "'\}"
 }
 
-// THE ONE RENDERING BOUNDARY from the quote row to the wire shape the live router publishes (float figures per
-// million, `as_of`, `estimated`). The row above is the only stored shape: micro integers and `read_on`. The wire
-// table is derived from it here, once at init, and read by the response headers, /v1/models and the stats
-// documents; the meter reads the row. Header figures are Lua tostring of the derived float, the live rule
-// (the live router's price-header formatting in its header_filter phase), applied at this one place; a price with more than 14 significant digits would round,
-// and the cited quotes carry at most 6. End condition: this boundary and the wire names are deleted when the
-// dashboard and ctrl pool router read the row's own names (their readers are unverified from this session,
-// so the live names stay until the cutover confirms them).
 fn router_dev_comparison_lines() -> List<String> {
   list_append(
     left: list_append(
       left: [
         "ROUTER_COMPARISON = \{}",
-        // A model with no row is unpriced: the lookup answers nil and the meter counts the turn unpriced
-        // rather than inventing a figure to fill the gap.
         "function router_comparison(model) return ROUTER_COMPARISON[model] end",
       ],
       right: map(router_dev_comparison_quotes(), q => router_dev_comparison_row_line(q: q)),
@@ -142,12 +91,6 @@ fn router_dev_comparison_lines() -> List<String> {
   )
 }
 
-// THE POOL'S OWN QUOTES, read at the URI and on the date stated in each row. They are one reference
-// model's prompt, cached-prompt and output price proxy. Quantization is the vendor's word for OUR weights
-// and a provider does not disclose its own precision, so a row states what is claimed; the alias answers
-// from whichever engine holds the session, so its row says mixed rather than picking one and implying the
-// others. Cache discounts may only be applied to tokens the provider itself reported as cached -- a row
-// cannot silently discount tokens the engine never declared.
 fn qwen3_flash_reference_quote(
   model: String,
   quantization: String,
@@ -181,26 +124,16 @@ fn router_dev_init_lines(state_dir: String, model_alias: String) -> List<String>
     "local dir = '" + state_dir + "'",
     "local state = ngx.shared.router_state",
     "local function slurp(p) local f = io.open(p, 'r') if not f then return nil end local s = f:read('*a') f:close() return s end",
-    // A counter that has never been written and one that is honestly zero are different facts; the epoch
-    // says when this worker's counters started, so a reader can tell them apart across a reload.
     "state:add('meter:v2:epoch', tostring(ngx.now()))",
     "ROUTER_KEYS = \{}",
     "for line in (slurp(dir .. '/client_keys') or ''):gmatch('[^\\r\\n]+') do ROUTER_KEYS[line] = true end",
     "ROUTER_UPSTREAMS = cjson.decode(slurp(dir .. '/upstreams.json') or '[]') or \{}",
-    // THE CA BUNDLE THIS RELOAD READ, by digest: nginx reads upstream_ca.pem (proxy_ssl_trusted_certificate) in the same
-    // configuration cycle that re-runs this block, so /router/stats can say which bundle the running router trusts and a
-    // writer can tell a reload that took its bundle from one that did not (gunbc.fleet.flex_aws_pass flex_aws_reload_owed).
-    // Absent when the file is: an empty digest is never reported as the digest of nothing.
     "ROUTER_CA_SHA256 = nil",
     "do",
     "  local ca = slurp(dir .. '/upstream_ca.pem')",
     "  if ca then local h = require('resty.sha256'):new() h:update(ca) ROUTER_CA_SHA256 = require('resty.string').to_hex(h:final()) end",
     "end",
     "ROUTER_ALIAS = '" + model_alias + "'",
-    // Reasoning-effort dialect per upstream MODEL, rendered from the effort_effects rows on the
-    // upstream list. The alias and each engine accept a different set of effort names, and an engine
-    // answers 400 on a name it does not implement, so the translation is data on the row, not a rule
-    // written into this file. A name with no rule passes through and the engine answers as it likes.
     "ROUTER_EFFORT = \{}",
     "for _, u in ipairs(ROUTER_UPSTREAMS) do",
     "  if u.effort_effects ~= nil then",
@@ -213,15 +146,11 @@ fn router_dev_init_lines(state_dir: String, model_alias: String) -> List<String>
 }
 
 fn router_dev_models_lines() -> List<String> {
-  // Pool clients select the first advertised model. Lead with the alias so they can use every
-  // upstream, with the smallest context window that every upstream behind that alias supports.
   [
     "local cjson = require('cjson.safe')",
     "local h = ngx.var.http_authorization or ''",
     "if not ROUTER_KEYS[(h:match('^Bearer%s+(.+)$') or '')] then ngx.status = 401 ngx.say('\{\"error\":\{\"message\":\"invalid api key\",\"type\":\"authentication_error\"}}') return end",
     "local lens, order, all_len = \{}, \{}, nil",
-    // A drained row is not advertised: a model with no live upstream, or a route to one, would be a
-    // promise the router cannot keep. See RouterDevUpstream.in_service.
     "for _, u in ipairs(ROUTER_UPSTREAMS) do",
     "  if u.in_service ~= false then",
     "    local n = tonumber(u.max_model_len)",
@@ -246,21 +175,12 @@ fn router_dev_models_lines() -> List<String> {
   ]
 }
 
-// ONE reading of which row owns a stored binding or an active counter: a row's own name or any name it
-// retires, resolved against the COMPLETE configured row set and independent of the requested model. Model
-// conflict, carry, retention counting, trim and the rented-pool summary all read it, so a rename cannot change
-// what any of them decides. Rows are written with no retiring name shared or live (router_dev_retiring_name_conflict).
 fn router_dev_row_lines() -> List<String> {
   [
     "local owner_of = \{}",
     "for _, u in ipairs(ROUTER_UPSTREAMS) do owner_of[u.name] = u.name end",
     "for _, u in ipairs(ROUTER_UPSTREAMS) do for _, old in ipairs(u.retiring_names or \{}) do owner_of[old] = u.name end end",
     "local function active(u) local st = ngx.shared.router_state local n = st:get('active:' .. u.name) or 0 for _, old in ipairs(u.retiring_names or \{}) do n = n + (st:get('active:' .. old) or 0) end return n end",
-    // WHETHER A WAITING CONVERSATION IS HELD FOR ITS OWN ENGINE -- the one statement of it, read by the routing
-    // rule (a bound conversation is served by its engine or refused while that engine answers its model, is in
-    // service and is not ejected) and by the stats (every other waiter would take any compatible free slot, a
-    // rented card's included, so the rented-demand count is the waiters for which this is false). A binding to a
-    // retired name belongs to the row that retires it.
     "local function waiter_keeps_its_engine(model, bound_name)",
     "  local name = bound_name and (owner_of[bound_name] or bound_name)",
     "  if not name or name == '' then return false end",
@@ -269,11 +189,6 @@ fn router_dev_row_lines() -> List<String> {
     "  end",
     "  return false",
     "end",
-    // WHETHER A ROW ADMITS A TURN NOW -- the one statement of it, read by the pick (a session is placed only on a
-    // row that admits it) and by the stats (a waiting conversation is rented demand only when no rented row in
-    // service admits it). A row admits while it is not ejected, has a free active slot (an uncapped rented row
-    // always does), and either retains no limit, is the session's own row, or holds fewer bound sessions than it
-    // retains. Bound sessions are counted by the row that owns the binding, the asking session excluded.
     "local function uncapped(u) return u.overflow and u.cap == nil end",
     "local function free_slots(u) return uncapped(u) and 1 or ((u.cap or 0) - active(u)) end",
     "local function bound_counts(except)",
@@ -320,15 +235,6 @@ fn router_dev_access_lines() -> List<String> {
     "  session = 'prefix:' .. ngx.md5((sys .. '\\0' .. first):sub(1, 4096))",
     "end",
     "local state = ngx.shared.router_state",
-    // STRANDED DEMAND: ONE record per refused CONVERSATION, keyed by the model it requested LAST, holding the time of
-    // the FIRST refusal across retries so its age is how long the conversation has waited. The autoscaler reads
-    // the count and oldest age from /router/stats; the record expires on its own after the span. A conversation names
-    // its model per request, so the same conversation can be refused on an explicit model and retry on the alias (or
-    // the reverse): its records under every name it can use -- the alias and each row's model -- are ONE wait, so a
-    // refusal folds them into the one record under the name it asked for now, keeping the earliest time, and a served
-    // turn clears them all (review of d066ee41: a bound session refused on its model retried on the alias and was
-    // served; the alias record went and the explicit one stayed, held the freed slot for a turn already done, and
-    // reported a waiter that does not exist -- one false waiter is enough to rent a card).
     "local function clear_pending()",
     "  state:delete('pending:' .. ROUTER_ALIAS .. '|' .. session)",
     "  for _, u in ipairs(ROUTER_UPSTREAMS) do state:delete('pending:' .. u.model .. '|' .. session) end",
@@ -340,23 +246,10 @@ fn router_dev_access_lines() -> List<String> {
     "  state:set('pending:' .. tostring(body.model) .. '|' .. session, first or ngx.now(), " + to_string(second_count(s: router_dev_pending_ttl())) + ")",
     "end",
     "local candidates = \{}",
-    // An out-of-service row is out of the model entirely: it is not a candidate, is never picked, and is
-    // not reachable by a stale binding. A drained engine left in the file only lets a hand edit or a
-    // stale binding reach it again, which is why the flag exists and why coming back online is a change
-    // to the row rather than an edit on the box.
     "for _, u in ipairs(ROUTER_UPSTREAMS) do",
-    // ~= false, not truthiness: a row written by an older deploy (or a fixture) has no field, and an
-    // absent field is a live engine. Only an explicit false drains one.
     "  if u.in_service ~= false and (body.model == ROUTER_ALIAS or body.model == u.model) then candidates[u.name] = u end",
     "end",
     "if next(candidates) == nil then return refuse(404, 'invalid_request_error', 'unknown model') end",
-    // THE FORWARDED BODY IS THE CLIENT'S BYTES. The engines render the request in received order (Strata
-    // prints tools with tojson(sort_keys=False) at the start of the prompt), so any re-serialization moves
-    // the first prompt tokens and no prefix is reusable. A re-encode through a Lua table reorders every
-    // object; on 2026-10-30 that made consecutive turns of one h11 conversation differ at byte 5 and reuse 0
-    // tokens. So a rewrite is a splice of ONE string literal in place: it applies only when the literal
-    // occurs exactly once outside a string, and the spliced body must decode to the intended values. A body
-    // that cannot be spliced is refused, never re-encoded -- a re-encode is the silent cost this replaces.
     "local function lit(x) return (x:gsub('[%^%$%(%)%%%.%[%]%*%+%-%?]', '%%%0')) end",
     "local function splice(s, key, from, replacement, whole)",
     "  if from:find('[\"\\\\%c]') then return nil end",
@@ -372,17 +265,9 @@ fn router_dev_access_lines() -> List<String> {
     "  if whole then return s:sub(1, at - 1) .. replacement .. s:sub(vb) end",
     "  return s:sub(1, va - 1) .. replacement .. s:sub(vb)",
     "end",
-    // The dashboard sends the effort inside chat_template_kwargs, which is where vLLM and Strata read
-    // it; a name the target model does not implement is a 400 from that engine, so the row's dialect is
-    // applied at the same place the engine would read it. An unmapped name is left alone and the engine
-    // answers for itself -- the router never invents a value it was not told to send.
     "local kw = body.chat_template_kwargs",
     "local asked = (type(kw) == 'table' and type(kw.reasoning_effort) == 'string') and kw.reasoning_effort or nil",
-    // The bytes to forward to one upstream, and the effort it will apply; nil when no in-place splice holds.
-    // Computed BEFORE any reservation or binding, so a refused body leaves no counter or binding behind.
     "local function forwarded(pick)",
-    // Any string effort is reported, mapped or not: an unmapped name passes through to the engine and the
-    // header still says what it was told (live behavior).
     "  local out, effort = raw, asked",
     "  if body.model == ROUTER_ALIAS then out = splice(out, 'model', ROUTER_ALIAS, cjson.encode(pick.model), false) end",
     "  local eff = asked and (ROUTER_EFFORT[pick.model] or \{})[asked] or nil",
@@ -403,9 +288,6 @@ fn router_dev_access_lines() -> List<String> {
     "  return out, effort",
     "end",
     "local function unspliceable() return refuse(400, 'invalid_request_error', 'the router rewrites the model and reasoning_effort in place, and this body has no single unescaped literal to rewrite') end",
-    // serve() completes routing for one turn: it is the ONE place a binding is recorded and an
-    // upstream is selected, so a turn that kept its bound engine and a freshly picked turn cannot drift.
-    // It is reached only after begin_turn reserved the turn, which is where the turn is counted.
     "local function serve(pick, session, out, effort)",
     "  ngx.ctx.route = pick",
     "  clear_pending()",
@@ -421,32 +303,14 @@ fn router_dev_access_lines() -> List<String> {
     "  ngx.var.up_key = pick.key or ''",
     "  ngx.var.up_sni = pick.sni or pick.host",
     "end",
-    // An upstream is available when it answers this model AND the health guard has not ejected it
-    // (unavailable:<name> is set in the log phase on a 5xx or a 401, for the ejection span).
     "local stuck = state:get('session:' .. session)",
-    // A binding to a RETIRED name belongs to the row that retires it: the engine was renamed, not lost, so its
-    // session keeps its placement and its cache.
     "if stuck then stuck = owner_of[stuck] or stuck end",
-    // A binding may name an engine that no longer answers this model. Refuse when the bound row is a LIVE row
-    // of a different model: the caller is addressing one engine's model while holding another's cache, and
-    // silently re-placing would answer from the wrong weights. A name no configured row owns is refused the
-    // same way, as the live router does: unknown does not establish that no cache survives, and re-placing it
-    // is a permission to reconstruct this policy does not grant (that is the relocation operation's to give).
-    // A row that is out of service is not a conflict; the pick below re-places the session.
     "if stuck and stuck ~= '' and not candidates[stuck] and body.model ~= ROUTER_ALIAS then",
     "  local gone = nil",
     "  for _, u in ipairs(ROUTER_UPSTREAMS) do if u.name == stuck then gone = u end end",
     "  if gone == nil or gone.in_service ~= false then return refuse(409, 'invalid_request_error', 'session is bound to another model') end",
     "end",
     "local function available(u) return candidates[u.name] ~= nil and not state:get('unavailable:' .. u.name) end",
-    // NO MOVE ON CONGESTION, for every capped row (operator 2026-10-28: one placement per conversation; deliberate
-    // moves come only through the relocation operation). A bound session returns to its engine or is refused; it
-    // moves only when that engine is unavailable. An uncapped rented row never refuses, so it never reaches the
-    // refusal either.
-    // begin_turn is the ONE place a turn is reserved, and the only place ngx.ctx.counted is set: the log
-    // phase releases exactly what was reserved here. A cap is the active-turn ceiling of a row, 0 included (no
-    // turns). An uncapped rented row is admitted without a ceiling and still counted, so its active figure
-    // stays true.
     "local function begin_turn(u)",
     "  state:incr('active:' .. u.name, 1, 0)",
     "  if not uncapped(u) and active(u) > (u.cap or 0) then",
@@ -456,15 +320,6 @@ fn router_dev_access_lines() -> List<String> {
     "  ngx.ctx.counted = u.name",
     "  return true",
     "end",
-    // RETENTION ADMISSION: a NEW session binds to a row only while the sessions bound there are fewer than
-    // the conversations it retains (the row's derived retain). A bound session always returns to its own row,
-    // and a row without retain admits as before.
-    // One pass over the shared dict per request, built on first use: bindings expire by TTL, so a maintained
-    // per-row counter would drift on expiry. The scan walks every key of router_state, not only the bindings:
-    // the live router pays the same cost. DIVERGENCE KEPT ON PURPOSE: bindings stay in router_state as
-    // 'session:<id>' because a graceful reload keeps a same-named lua_shared_dict, so every live binding
-    // survives the cutover. A dedicated bindings dict needs a copy-then-switch migration leg, which belongs
-    // to the cutover (owner calm-moth-166), not to this parity change.
     "local bound_table = nil",
     "local function bound_count(name)",
     "  if not bound_table then bound_table = bound_counts(session) end",
@@ -472,13 +327,6 @@ fn router_dev_access_lines() -> List<String> {
     "end",
     "local bound = (stuck and stuck ~= '') and candidates[stuck] or nil",
     "if bound and waiter_keeps_its_engine(body.model, stuck) then",
-    // A bound session is served by ITS engine or refused, on every owned row and every capped rented row: no
-    // path from here reaches the pick loop while the engine is available. Falling through would migrate the
-    // very session this rule exists to keep in place (operator 2026-10-28: deliberate moves come only through
-    // the relocation operation), and would do it at the worst moment -- capacity just taken by another turn.
-    // The former shared-cache fall-through is dropped on purpose, as the live router drops it. When begin_turn
-    // refuses, the answer is 429 + Retry-After so the client retries the SAME engine rather than paying a
-    // 50-115k context re-read on another one.
     "  local out, effort = forwarded(bound)",
     "  if not out then return unspliceable() end",
     "  if begin_turn(bound) then return serve(bound, session, out, effort) end",
@@ -507,10 +355,6 @@ fn router_dev_access_lines() -> List<String> {
   ])
 }
 
-// The log phase releases the turn and tallies the outcome: every answered request by status, and each
-// admitted one by upstream and status, so the cut-over has a 4xx/5xx rate to watch (the access log is off).
-// Comparison value is metadata, never a token charge. The body and SSE bytes are relayed unchanged.
-// Alibaba's current vendor rate was checked 2026-10-25; quant-specific quotes are not published.
 fn router_dev_header_lines() -> List<String> {
   [
     "local u = ngx.ctx.route",
@@ -518,12 +362,9 @@ fn router_dev_header_lines() -> List<String> {
     "  local p = router_comparison_wire(u.model)",
     "  ngx.header['X-Gunbc-Upstream'] = u.name",
     "  ngx.header['X-Gunbc-Model'] = u.model",
-    // What the engine was actually told, after the row's dialect -- not what the client asked for.
     "  if ngx.ctx.effort then ngx.header['X-Gunbc-Reasoning-Effort'] = ngx.ctx.effort end",
     "  ngx.header['X-Gunbc-Billing'] = u.overflow and 'rented_hourly' or 'owned'",
     "  if not u.overflow then ngx.header['X-Gunbc-Actual-Spend-Usd'] = '0' end",
-    // Every figure shown is READ FROM THE QUOTE ROW (rendered in init_by_lua); none of them is written
-    // here. The figures are the live router's shape (floats, as_of, estimated): its readers already parse them.
     "  if p then",
     "    ngx.header['X-Gunbc-Quantization'] = p.quantization",
     "    ngx.header['X-Gunbc-Comparison-Reference-Model'] = p.reference_model",
@@ -540,30 +381,10 @@ fn router_dev_header_lines() -> List<String> {
   ]
 }
 
-// THE USAGE METER. Three rules make the tally worth reading, and all three live in the model:
-//
-// * OWNED AND RENTED TURNS ARE BOTH TALLIED, UNDER SEPARATE KEYS, AND ONLY AGAINST A QUOTE. A rented turn is
-//   billed by the hour through ctrl, so its tally is token volume and a comparison value, never spend (that is
-//   a second ledger for one fact, gunbc.design_argument::single_authority): stats `usage` is owned only and `usage_all` adds rented. An owned
-//   card costs nothing per turn, so actual spend is zero and only the comparison value is a number.
-// * A CACHED TOKEN IS DISCOUNTED ONLY IF THE ENGINE REPORTED IT. prompt_tokens_details.cached_tokens is
-//   tracked separately from its VALUE: a turn whose engine never declared cache_reported is counted as
-//   cache_unreported rather than silently valued at zero cached tokens, which would understate the
-//   comparison and look like a win for the engine that never speaks.
-// * A TURN IS MEASURED ONLY IF THE ENGINE SAID SO. usage absent, malformed, negative, fractional, or a
-//   cached count above the prompt count is unmeasured or failed -- never a token count inferred from
-//   text length. The router does not fabricate a number it was not given (gunbc.design_argument::fail_closed).
-//
-// The counters live in the shared dict under one prefix, keyed by model, so they survive a reload and a
-// worker boundary; the epoch is set once at init so a reader can tell a zero from an untouched counter.
 fn router_usage_key_root() -> String { "meter:v2:" }
 
-// How long a refused conversation counts as stranded demand without retrying.
 fn router_dev_pending_ttl() -> Second { second(count: 150) }
 
-// THE CAP ON ONE ACCUMULATED USAGE FRAME. A stream whose usage frame will not fit is an error, not a
-// truncated read -- a size, so it is a ByteSize like the body limits it sits beside, not a count whose
-// unit nobody declared.
 fn router_usage_frame_cap() -> ByteSize { mebibyte_to_byte_size(m: mebibyte(count: 2)) }
 
 fn router_dev_body_filter_lines() -> List<String> {
@@ -578,8 +399,6 @@ fn router_dev_body_filter_lines() -> List<String> {
     "  if type(u) ~= 'table' then return end",
     "  local a, b = u.prompt_tokens, u.completion_tokens",
     "  local details = u.prompt_tokens_details",
-    // Two different facts: the VALUE, and whether the engine reported it at all. A missing field is not
-    // a zero, so reported is kept beside cached rather than collapsed into it.
     "  local reported = type(details) == 'table' and details.cached_tokens ~= nil and details.cached_tokens ~= cjson.null",
     "  local cached = 0",
     "  if reported then cached = details.cached_tokens end",
@@ -590,8 +409,6 @@ fn router_dev_body_filter_lines() -> List<String> {
     "    ngx.ctx.usage_error = 'invalid token counters'",
     "  end",
     "end",
-    // SSE frames are accumulated across chunks because a frame can split anywhere in the stream; the
-    // buffer is capped, and a stream that exceeds the cap is an ERROR, not a truncated read.
     "local chunk = ngx.arg[1] or ''",
     "local buf = (ngx.ctx.usage_buffer or '') .. chunk",
     "if #buf > " + to_string(byte_size_count(b: router_usage_frame_cap())) + " then",
@@ -632,8 +449,6 @@ fn router_dev_log_lines() -> List<String> {
     "  if ngx.status ~= 200 or not ngx.ctx.usage_complete then",
     "    state:incr(k .. 'failed', 1, 0)",
     "  elseif usage and not ngx.ctx.usage_error then",
-    // The value is summed in micros so the running total stays an integer count; the only decimal is the
-    // one the stats document prints.
     "    local p = router_comparison(u.model)",
     "    state:incr(k .. 'measured', 1, 0)",
     "    state:incr(k .. 'prompt', usage.prompt, 0)",
@@ -650,10 +465,6 @@ fn router_dev_log_lines() -> List<String> {
     "    state:incr(k .. 'unmeasured', 1, 0)",
     "  end",
     "end",
-    // Health ejection: a 5xx, 401 or 403 from an engine takes it out of the pick for a span instead of
-    // letting every session rediscover it one failed turn at a time. The ejection is keyed by name, and
-    // available() consults it, so a bound session moves only on this signal -- that is what keeps a hard
-    // binding from stranding a session on a dead engine.
     "if ngx.ctx.counted then",
     "  state:incr('active:' .. ngx.ctx.counted, -1, 0)",
     "  state:incr('upstream:' .. ngx.ctx.counted .. ':' .. tostring(ngx.status), 1, 0)",
@@ -664,20 +475,10 @@ fn router_dev_log_lines() -> List<String> {
   ]
 }
 
-// How long an engine that just failed stays out of the pick. Long enough to cover a retry storm, short
-// enough that a recovered engine is back on its own; a declared duration rather than a Lua literal so it
-// can be reasoned about next to the caps it interacts with, and rendered through the same std.measure
-// carrier the proxy timeouts beside it use (review 86789: this file's own proxy_read_timeout is a Second).
 fn router_dev_ejection() -> Second { second(count: 30) }
 
-// HOW LONG A SESSION KEEPS ITS ENGINE without touching it. Long enough that a session surviving a lunch
-// break still finds its cache, short enough that an abandoned binding cannot pin a lane forever; a
-// declared duration, same carrier as the ejection above and the proxy timeouts in openresty.dag.
 fn router_dev_binding_ttl() -> Second { second(count: 21600) }
 
-// POST /router/trim-bindings with a client key: per row with a retain, keep the most recently seen bound
-// sessions up to retain and unbind the rest, so each unbound session pays one cold turn elsewhere instead of
-// evicting its neighbours on every turn. The least recently seen go first; a row without retain is never trimmed.
 fn router_dev_trim_lines() -> List<String> {
   list_append(left: router_dev_row_lines(), right: [
     "local cjson = require('cjson.safe')",
@@ -708,9 +509,6 @@ fn router_dev_trim_lines() -> List<String> {
   ])
 }
 
-// GET /router/stats with a client key: the tallies and the active turns per upstream, as JSON.
-// THE RECENT-USE WINDOW a rented row's conversations are counted over: a row none of whose conversations was
-// seen within it, and with nothing in flight, is unused (the AWS loop's idle clock starts there).
 fn router_dev_recent_use_window() -> Second { second(count: 600) }
 
 fn router_dev_stats_lines() -> List<String> {
@@ -720,9 +518,6 @@ fn router_dev_stats_lines() -> List<String> {
     "if not ROUTER_KEYS[(h:match('^Bearer%s+(.+)$') or '')] then ngx.status = 401 ngx.say('\{\"error\":\{\"message\":\"invalid api key\",\"type\":\"authentication_error\"}}') return end",
     "local state = ngx.shared.router_state",
     "local out = \{}",
-    // The usage METER, not a re-total: every field is a counter the log phase wrote, read back as it is.
-    // comparison_value_usd is the micros total printed by the same one rule the headers use, and a model
-    // with no quote row appears with unpriced_requests filled and value nil -- absent, never zero.
     "local function row(model, billing, p)",
     "  local k = '" + router_usage_key_root() + "' .. billing .. ':' .. model .. ':'",
     "  local value_micro = state:get(k .. 'value_micro')",
@@ -751,7 +546,6 @@ fn router_dev_stats_lines() -> List<String> {
     "end",
     "out.usage = meter",
     "out.usage_all = all",
-    // STRANDED DEMAND: distinct conversations refused now, by requested model, with the age of the oldest.
     "local pend = \{by_model = \{}, total = 0}",
     "for _, k in ipairs(state:get_keys(0)) do",
     "  local m = k:match('^pending:(.-)|')",
@@ -766,10 +560,6 @@ fn router_dev_stats_lines() -> List<String> {
     "  end",
     "end",
     "out.pending = pend",
-    // RENTED POOL ADMISSION: stranded demand asks for a card only when the rented pool is full. An uncapped
-    // pool has no cap to be full against.
-    // A capped row is full at its cap (0 included: no turns); an uncapped rented row admits without a ceiling,
-    // so it is never full while it is in service and not ejected. Active counts read as admission reads them.
     "local rented = \{active = 0, cap = 0, uncapped = 0}",
     "local capped_active = 0",
     "local any_rented = false",
@@ -788,23 +578,6 @@ fn router_dev_stats_lines() -> List<String> {
     "  end",
     "end",
     "rented.full = any_rented and rented.uncapped == 0 and capped_active >= rented.cap",
-    // RENTED DEMAND, decided by this router's own routing rules (operator 2026-11-25: rent a card on surplus
-    // demand the router could place on it). `unplaceable_by_model` counts, per REQUESTED model, the waiting
-    // conversations that no row in service has room for now: waiters not held for their own engine
-    // (waiter_keeps_its_engine), less the room every compatible row -- OWNED AND RENTED, the pick's own candidate set
-    // -- has for a new conversation, which is its free active slots capped by its retention room (admits, the pick's
-    // own rule: a row with free slots and its retention full cannot take a new conversation; review of e50999ce). An
-    // uncapped rented row has any number of free slots, and its retention still bounds it (review of 4a2bfbe4: it was
-    // given unbounded room, so a new conversation refused at its full retention was no demand). Room is CONSUMED as it
-    // is counted (review of 7edc31fb): one owned slot freed after five waiters were refused places one of them on its
-    // retry, not all five, so four are still demand -- while one slot freed for one waiter is none. The most constrained
-    // waiters are placed first, since that is the order that places the most: a waiter held for its own engine can use
-    // only that row's free slot, and it takes it before anyone (review of 4a2bfbe4: one bound and one flexible waiter
-    // beside one free slot read as no demand, and the flexible retry was refused); a held waiter needs no retention
-    // room, its binding being already counted. Then a model's own rows take its waiters, then every row's remaining
-    // room takes the alias's waiters, since every row serves the alias and a model's waiters can use only its rows. `rows` is each rented row in service with its turns in flight and the conversations bound to it
-    // seen within the recent window. The AWS loop rents on these and nothing else, so neither rule is restated outside
-    // the router. A rented card serves its own model and the alias, so a reader adds the two entries.
     "rented.unplaceable_by_model = \{}",
     "rented.alias = ROUTER_ALIAS",
     "local held = bound_counts(nil)",
@@ -895,9 +668,6 @@ fn router_dev_location(up: NginxVariable, scheme: NginxVariable, key: NginxVaria
   ] }
 }
 
-// The state dictionary's capacity, as the std.measure memory carrier: 10 MiB. The directive's own
-// rendering (LuaSharedDict -> byte_size_count) already carries how a size is written; spelling "10m" here
-// would be a second, informal way of stating a size the model has as ByteSize (gunbc.design_argument::single_authority).
 fn router_state_dict_size() -> ByteSize { mebibyte_to_byte_size(m: mebibyte(count: 10)) }
 
 fn router_dev_config(site: RouterDevSite) -> RouterDevConfig {
@@ -926,10 +696,6 @@ fn router_dev_config(site: RouterDevSite) -> RouterDevConfig {
       EventsBlock,
       HttpBlock { body: [
         AccessLogOff,
-        // Every upstream row names its engine by TAILNET NAME (tailnet_host_from), and the location's proxy_pass
-        // is built from variables, so nginx resolves that name per request and needs a resolver: the host's
-        // systemd-resolved stub, which the container reaches on the host's network namespace and which answers
-        // MagicDNS names. Without it every first-party request fails "no resolver defined to resolve".
         Resolver { address: resolver },
         ClientMaxBodySize { size: router_request_body_limit() },
         ClientBodyBufferSize { size: router_request_body_buffer() },
@@ -949,24 +715,14 @@ fn router_dev_config(site: RouterDevSite) -> RouterDevConfig {
   } } } } } } } } } } } } } } } } } } } }
 }
 
-// The srv1 site (operator decision 2026-10-25): HTTPS on the host's tailnet address (moved there from the 1G LAN address,
-// which the host no longer holds, by 2026-12-03; the listener's certificate names both), state mounted at
-// /etc/router in the container from /home/briansrls/router on the host, and the pool alias flash-next.
 fn router_dev_srv1_site() -> RouterDevSite {
   RouterDevSite { listen_address: "100.69.18.126", listen_port: 18443, state_dir: "/etc/router", model_alias: "flash-next" }
 }
 
-// The hand-run deploy's render step: writes the proxy's nginx.conf into the host state directory the
-// container mounts, and refuses (exit 1) when the site's tokens are refused or the write fails:
-// gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/serving/router_dev_policy.dag --function router_dev_srv1_write_config
-// The host directory the container mounts at the site's state_dir (router_dev_srv1_site); every host-side
-// path of the srv1 router is under it.
 fn router_dev_srv1_host_state_dir() -> String { "/home/briansrls/router" }
 
 fn router_dev_srv1_host_config_path() -> String { router_dev_srv1_host_state_dir() + "/nginx.conf" }
 
-// The srv1 router container (gunbc-router.service runs `docker start gunbc-router`, read 2026-11-25); a
-// HUP to it reloads nginx.conf and re-runs init_by_lua, which re-reads upstreams.json and the CA bundle.
 fn router_dev_srv1_container_name() -> NonEmptyStr { "gunbc-router" as NonEmptyStr }
 
 fn router_dev_srv1_write_config() -> ProcessExit {
@@ -982,19 +738,10 @@ fn router_dev_srv1_write_config() -> ProcessExit {
   }
 }
 
-// THE UPSTREAM ROWS THE PROXY ROUTES TO, in the router's terms. The launch facts (name, scheme, address,
-// port, the TLS name its certificate is verified against, the advertised model id) belong to the serving
-// launch that answers there; cap (active turns) is router policy; the key is a secret, never in a row, and
-// is joined in by name at deploy. The first-party rows are literals until the launch model lands
-// (sharp-ram-303's extdeps.vllm.lil_serve row for srv1), which then yields them.
 type RouterUpstreamScheme
   = | UpstreamHttp
   | UpstreamHttps
 
-// max_model_len is the upstream's context window under vLLM's own member name, the one a pool client reads from
-// /v1/models to place a session (ctrl pool-router refuses a router whose list carries none). srv1 vLLM reports
-// 262144 itself; srv3 Strata reports none, so its row carries the engine's configured n_ctx, 229376. The router
-// answers each model id with the MIN over that model's upstreams, and the alias with the min over all of them.
 type RouterDevUpstream {
   name: String
   scheme: RouterUpstreamScheme
@@ -1005,62 +752,20 @@ type RouterDevUpstream {
   capacity: RouterDevCapacity
   max_model_len: Int
   path_prefix: String
-  // A previous name for the SAME engine, kept while its in-flight requests finish. The turn counter is
-  // keyed by name, so without this a rename loses those turns from the active count. The writer refuses a
-  // name here that is any row's live name or appears in two lists, so a live lane is never capped by its
-  // twin's turns.
   retiring_names: List<String>
-  // False when the host is out of service. An out-of-service row renders no upstream, no route and no
-  // model entry, so a render cannot silently re-add it, and a stale binding cannot reach it; coming back
-  // online is a change to this field, not an edit to a file on the box. This is how srv3 was drained on
-  // 2026-10-26 (DIMMs at 104C with corrected ECC errors) and restored the same day with the memory
-  // capped at 40 W by a systemd drop-in -- both facts moved through this row, neither through nginx.conf.
   in_service: Bool
-  // How many conversations this row keeps bound (retention admission): a NEW session binds here only while
-  // fewer are bound, and a bound session always returns. See RouterDevRetention.
   retention: RouterDevRetention
-  // This model's reasoning-effort dialect (RouterDevEffortRule). Empty passes the client's value through.
   effort_effects: List<RouterDevEffortRule>
-  // The standings the row's cap and retain rest on: empty when they are derived from cited or observed figures
-  // (or are not derived at all), else every uncited figure the capacity shape used, kept typed. Their read
-  // obligations are rendered, so the shipped file says which of its numbers are bets.
   capacity_rests_on: List<CitedFigureStanding>
 }
 
-// WHAT CAPS A ROW'S ACTIVE TURNS: an owned card's ceiling, 0 included (no turns).
-//
-// One integer read two ways was the meaning fork #15113 found: 0 meant "no turns" on an owned row and
-// "uncapped" on a rented one, and only the row's billing told the two readings apart. The rented arms said it
-// instead of the integer; they are retired with the roster's last rented row (operator decision 2026-11-10: no
-// rented lane is in use), so a capacity in this model is an owned ceiling and a row with no ceiling cannot be
-// written. The proxy still carries the rented arm of its scoring and metering -- the wire is wider than the
-// roster, because upstreams.json is a hand-kept file the operator may hand a rented row into, and
-// gunbc.instruments.router_proxy_falsifier falsifies that arm from its own fixture rows -- so a row the model
-// cannot produce is still a row the instrument proves the proxy handles.
-//
-// Congestion never moves a bound session (operator 2026-10-28: one placement per conversation; deliberate moves
-// come only through the relocation operation). So no row's locality is a fact the router branches on: every
-// capped row holds a bound session at its cap with 429 + Retry-After and a stranded record, and the former
-// per-row cache_locality field, which only EngineLocal rows honoured, is gone.
 type RouterDevCapacity
   = OwnedCap { turns: Nat }
 
-// HOW MANY CONVERSATIONS A ROW RETAINS. Every first-party row's count, and its active-turn cap, is DERIVED from
-// its deployment's capacity anchor (gunbc.serving.serving_capacity_anchor serving_capacity_shape: throughput at the
-// anchor context, the conversation policy and the swap path) and never typed here. A refused shape never reaches
-// a row: router_dev_shaped refuses, and every writer stops. A layout that is refused or names no replica for a
-// group refuses the h11 projection the same way.
 type RouterDevRetention
   = NoRetention
   | RetentionAdmitted { conversations: Nat }
 
-// HOW ONE CLIENT REASONING-EFFORT NAME IS ANSWERED BY ONE UPSTREAM MODEL'S SERVER. The pool alias and
-// each engine accept a DIFFERENT set of effort names, and an engine answers 400 on a name it does not
-// implement, so the translation is a property of that model's server: a row, not Lua prose. RewriteTo
-// sends a name the engine does implement (iq3_s has no xhigh; its nearest is high). DropThinking removes
-// the client's key and turns the engine's own thinking switch off -- "none" means no reasoning tokens,
-// which for the Qwen chat template is enable_thinking=false, not an effort string. A name with no rule
-// passes through unchanged, so the engine still refuses what it does not implement.
 type RouterDevEffortEffect
   = | EffortRewriteTo { value: String }
   | EffortDropThinking
@@ -1085,11 +790,8 @@ fn router_dev_effort_rule_value(r: RouterDevEffortRule) -> JsonValue {
 
 fn no_effort_rules() -> List<RouterDevEffortRule> { [] }
 
-// The effort names the dashboard sends, and what the alias must accept: the alias has to answer every
-// name a client may use, and it is the row set behind it that decides which engine can honour it.
 fn qwen3_effort_rules() -> List<RouterDevEffortRule> {
   [
-    // vLLM's Qwen3.8-Flash-Next template implements xhigh/medium/low and refuses "high" with a 400.
     RouterDevEffortRule { client: "high", effect: EffortRewriteTo { value: "xhigh" } },
     RouterDevEffortRule { client: "none", effect: EffortDropThinking },
   ]
@@ -1103,8 +805,6 @@ fn upstream_scheme_text(s: RouterUpstreamScheme) -> String {
   match s { UpstreamHttp => "http" UpstreamHttps => "https" }
 }
 
-// One upstream row as a JsonValue, rendered by the repository's JSON emitter (extdeps.languages.json.emit),
-// which escapes every string from its named and control-character escape rows.
 fn router_dev_upstream_value(u: RouterDevUpstream) -> JsonValue {
   let tls = match u.tls_name { Present { value: n } => [json_kv(key: "sni", value: json_string(s: n))] Absent => no_members() }
   json_object(members: concat(concat(concat([
@@ -1138,21 +838,14 @@ fn router_dev_retention_members(r: RouterDevRetention) -> List<JsonKeyValue> {
   }
 }
 
-// A ROW SHAPED BY ITS DEPLOYMENT'S CAPACITY ANCHOR: the derived turns are the row's cap and the derived held
-// conversations its retain. A refused shape is a refusal carrying the deployment and its reason.
 type RouterDevShaped
   = RouterDevShapedRow { row: RouterDevUpstream }
   | RouterDevShapeRefused { reason: String }
 
-// WHETHER THE ROUTER ADMITS AN ESTIMATED CAPACITY SHAPE, and on whose word. An estimate is never promoted to a
-// derived figure: under AdmitEstimatedCapacity its row is rendered WITH the obligations it rests on; under
-// AdmitDerivedCapacityOnly it refuses the write, naming them.
 type RouterDevCapacityAdmission
   = AdmitEstimatedCapacity { directive: NonEmptyStr }
   | AdmitDerivedCapacityOnly
 
-// The operator's directive of 2026-11-08 (this session): "start with a heuristic anchor -- average 100k context ->
-// average throughput for that load per card/deployment, and then, we can derive the config we need from there".
 data router_dev_capacity_admission: RouterDevCapacityAdmission = AdmitEstimatedCapacity {
   directive: "operator 2026-11-08: start with a heuristic anchor (100k context -> per-deployment throughput) and derive the router config from it" as NonEmptyStr,
 }
@@ -1179,34 +872,12 @@ fn router_dev_shaped(shape: ServingCapacityShape, row: fn(RouterDevCapacity, Rou
   router_dev_shaped_under(shape: shape, admission: router_dev_capacity_admission, row: row)
 }
 
-// WHICH ANCHOR A PROJECTED ROW'S CAP AND RETAIN ARE DERIVED FROM, chosen by the naming row and nowhere else. The
-// projection never picks a capacity formula; a naming that names no anchor the anchor module has a formula for is
-// refused, never defaulted to a plausible number (gunbc.design_argument::fail_closed). The bus lives INSIDE the h11
-// arm: an h11 row is addressed by bus and needs one, srv3/srv4 carry none, so the state "an h11 row with no bus"
-// (which the projection had to refuse at run time) cannot be written -- construction where a check used to stand.
-// A REPLICABLE SHAPE SOURCE. h11's, srv3's and srv4's are named because their capacity rests on host-specific
-// machinery (h11's per-card warm store on the bus, srv3/srv4's fixed layer-split profile). `AnchorStrataProfile`
-// is the OPEN arm (B4a): a host whose Strata shape is a profile carried as DATA -- its throughput figures, cards
-// and context come from the profile row, so adding a serving host is a profile row and a roster row, never a new
-// named anchor or a new `router_dev_first_party_for` argument. A profile with no throughput reading yet (a host
-// that has never served -- the not-yet-deployed case) yields an unread shape here, which the projection names but
-// keeps out of service rather than refusing the whole router.
-//
-// THE ONE GENERAL ANCHOR (root_generalization, ruling 2026-11-11): the old fixed `AnchorH11Strata`/`AnchorSrv3Strata`/
-// `AnchorSrv4Strata` were leaves -- per-host special cases that each hard-bound a profile. They are gone: every fleet
-// row now carries the profile its fixed anchor used to bind (h11 -> h11_strata_profile(bus), srv3 -> srv3_strata_profile,
-// srv4 -> srv4_strata_profile), so AnchorStrataProfile has three PRODUCTION consumers, not just a witness, and "adding a
-// host is a row" is true of the fleet, not only of a fixture.
 type RouterDevReplicaAnchor = AnchorStrataProfile { profile: ServingReplicaProfile }
 
-// h11's group is the bus, prefixed -- the layout names its h11 device groups "h11-strata@<bus>", so deriving the
-// group from the bus keeps the two from drifting apart (review 92443): the bus is stated once, on the anchor.
 fn router_dev_h11_group(bus: String) -> String {
   concat("h11-strata@", bus)
 }
 
-// An h11 replica naming, built from the bus ONCE: the group and the anchor's bus are both derived from that one
-// figure, so a row cannot say one bus in its group and another in its anchor.
 fn router_dev_h11_naming(name: String, port: Nat, bus: String, retiring: List<String>) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
     group: router_dev_h11_group(bus: bus),
@@ -1219,15 +890,6 @@ fn router_dev_h11_naming(name: String, port: Nat, bus: String, retiring: List<St
   }
 }
 
-// The anchor, at the admission the JOINED REPLICA has. Every anchor is the general `AnchorStrataProfile`: the
-// figures/rungs/warm store come from the profile the row names (h11/srv3/srv4 each carry the profile their old
-// fixed anchor bound), so a host -- its figures, its possible unread state -- is decided by its ROW, not a
-// per-host arm. The GRANT is a composition fact the JOIN decides: read per replica from the host layout's own
-// group via the fold, never baked into the profile -- and it runs through the ONE joined-admission function
-// (serving_replica_profile::replica_admission_named) that the engine's batch slots also read, so cap and
-// --parallel are the same number by derivation, not by agreement (operator review of #17060, 2026-11-25).
-// One root prices every host; the row's capacity tracks the layout that actually grants it
-// (root_generalization; per-replica cut-over, step 2).
 fn router_dev_replica_shape(n: RouterDevReplicaNaming, layout: ServingLayoutResult) -> ServingCapacityShape {
   match n.anchor {
     AnchorStrataProfile { profile: p } =>
@@ -1235,15 +897,6 @@ fn router_dev_replica_shape(n: RouterDevReplicaNaming, layout: ServingLayoutResu
   }
 }
 
-// THE SINGLE HOME for a projected Strata row's MODEL name and CONTEXT CEILING. Both the in-service row and the
-// named-not-in-service row render the SAME fleet Strata engine on the SAME context ceiling, so neither may restate
-// the figures (single_authority / minimize_redundancy: a fact with two homes can drift). The ceiling is read from
-// its own authority -- gunbc.serving.serving_context_cap's fleet cap, whose doc says it is exactly the figure the
-// router advertises as one max_model_len for the pool. The model is the fleet's Strata iq3_s engine, cited to the
-// operator's read (msg_cc2ab16d) and the layout backend that launches it.
-// The Strata replica's served-model id, read from its ONE home -- the srv3 Strata benchmark cell plan's
-// kit_model_name (the id the engine advertises for the iq3_s shards srv3/srv4/unread all load). Main hardcoded
-// this string in the row builder; it is now read so the router row cannot drift from the cell that names the model.
 fn router_dev_iq3_s_model() -> String {
   srv3_strata_ada_pair_plan.kit_model_name as String
 }
@@ -1252,29 +905,11 @@ fn router_dev_iq3_s_max_model_len() -> Int {
   token_count_value(t: serving_fleet_context_cap) as Int
 }
 
-// WHAT ONE GRANTED REPLICA CONTRIBUTES TO ITS HOST'S PROJECTION -- a per-replica sum the projection fold matches
-// in full (B4a, review 93830). An unread throughput is its OWN arm, `ReplicaUnread`, not a Bool tested on top of
-// an otherwise-ordinary row: a degradation hidden behind a predicate and a fabricated default is exactly what
-// gunbc.design_argument::fail_closed forbids ("every degradation is typed, located and countable"). `ReplicaUnread`
-// carries the naming AND its typed cause, so the fold cannot skip deciding how the out-of-service row comes out,
-// and the cause reaches the shipped file as the standing the row's zero capacity rests on. A hard refusal
-// (`ReplicaRefused`) still refuses the whole router, as before.
 type RouterDevReplicaContribution
   = ReplicaRow { row: RouterDevUpstream }
   | ReplicaUnread { naming: RouterDevReplicaNaming, cause: NonEmptyStr }
   | ReplicaRefused { reason: String }
 
-// ONE REPLICA'S CONTRIBUTION. Its capacity shape is derived ONCE and matched in full -- review 93830 found a Bool
-// predicate that derived the shape, kept only a Bool, and forced a SECOND derivation inside the row builder; one
-// derivation and one match removes the duplicated evaluation (single_authority: the shape is decided once at its
-// root). A throughput-unread shape (a host that has never served -- butch before deploy) becomes `ReplicaUnread`;
-// every OTHER refusal (mutable model, batch-disabled store, unread build, too-slow swap, or an estimate the router
-// will not admit) becomes `ReplicaRefused`, because those are faults, not an absent reading. Matching the typed
-// failure mode ShapeThroughputUnread -- never a reason string -- is what keeps router and anchor from drifting as
-// the anchor grows new reasons.
-// The upstream host is NOT a naming fact — it is DERIVED from the machine the row serves from (the roster's
-// HostIdentity, resolved once by the projection via `tailnet_host_from`) and passed in as `engine_host`. A naming
-// carries no address; there is no LAN-address fallback (gunbc.design_argument::fail_closed).
 fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLayoutResult, engine_host: String) -> RouterDevReplicaContribution {
   let shape = router_dev_replica_shape(n: n, layout: layout)
   match shape {
@@ -1296,13 +931,6 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLay
   }
 }
 
-// THE OUT-OF-SERVICE RENDER -- the emitter's EXPLICIT decision for a `ReplicaUnread` arm (review 93830). It keeps
-// the naming's endpoint facts so the replica is NAMED and discoverable, holds a zero owned cap and no retention so
-// the router can never send it a turn, and carries the unread-throughput cause as the standing its zero capacity
-// rests on -- so the shipped file says out loud, through the read obligation the emitter already renders, that
-// this engine is listed but out of service because its throughput has never been read (gunbc.design_argument::
-// fail_closed: "a wrong answer is a loud, typed, located error"). The zero cap is not a fabrication: it is the
-// honest capacity of an engine that serves nothing (RouterDevCapacity -- "0 included (no turns)").
 fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: NonEmptyStr, engine_host: String) -> RouterDevUpstream {
   RouterDevUpstream {
     name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
@@ -1314,25 +942,6 @@ fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: NonEmptyStr, 
   }
 }
 
-// THE ROWS FOLLOW EACH HOST'S LAYOUT REPLICA SET (operator ruling 2026-11-01, A-prime; live parity, #15622 applied
-// 21:11-21:13Z; generalized to every owned Strata host 2026-11-09). An engine's NAME, address, port and retired
-// names are a naming fact; its EXISTENCE and its capacity are its layout's: a replica the layout does not grant
-// yields no row, so a router roster cannot outlive the grant, and an engine the naming table lists that no replica
-// names is omitted — that is the A-prime case (c5/c7 left the grant). The table of h11 engine rows this replaced
-// (RouterDevH11Engine / router_dev_h11_engines) is deleted: every field it carried lives in a naming row now.
-
-// ONE GRANTED REPLICA'S ROUTER NAMING: the row's NAME, port, TLS and retired names — the facts only the
-// naming can give — plus the LAYOUT GROUP it is this router's face for, and the anchor its capacity rests on.
-// h11 names one row per card, because its layout grants one replica per card and the bus is what distinguishes
-// them; srv3 and srv4 name ONE row each, because their layout grants one replica that spans both cards. The
-// naming row is not a claim that the replica exists: only its layout's grant is that.
-//
-// THERE IS NO HOST HERE, ON PURPOSE. A router upstream's ADDRESS is not a naming fact — it is a fact of the
-// MACHINE the row serves from, the roster's `host: HostIdentity`, and it is DERIVED at one site (the projection)
-// via `gunbc.fleet.fleet_tailnet.tailnet_host_from`, the one tailnet-name authority (gunbc.design_argument::
-// single_authority). An engine may be served from anywhere on the tailnet, so a LAN address that a DHCP lease or
-// a port swap can move (srv3 .221 -> .253, 2026-11-15) must never be a code value; a machine with no tailnet name
-// REFUSES (typed, located) and NEVER falls back to a LAN address (gunbc.design_argument::fail_closed).
 type RouterDevReplicaNaming {
   group: String
   name: String
@@ -1343,8 +952,6 @@ type RouterDevReplicaNaming {
   retiring: List<String>
 }
 
-// h11's naming. Its groups are h11-strata@<bus>; the router's NAME is not the bus (h11-05 is bus 85, h11-88 is
-// bus c8), and the port follows the engine, not the name. The bus is what its anchor needs for the warm store.
 fn router_dev_h11_namings() -> List<RouterDevReplicaNaming> {
   [
     router_dev_h11_naming(name: "h11-05", port: 18081, bus: "85", retiring: ["h11-a16-0"]),
@@ -1354,46 +961,18 @@ fn router_dev_h11_namings() -> List<RouterDevReplicaNaming> {
   ]
 }
 
-// srv3's naming: ONE row, because its layout grants ONE replica across both cards (--layer-split 24 is one engine,
-// so one endpoint — the second card is not a second upstream). Its engine listens plain on 18080; there is no TLS
-// front on srv3. It retires h11-c1, the lane whose turns it took over. Its cap and retain are its anchor's, and
-// that anchor's grant is srv3_layout's admitted retention — the hand-typed "OwnedCap turns 4" that stood here is
-// gone, and the reason it was wrong is in the frontier below.
 fn router_dev_srv3_namings() -> List<RouterDevReplicaNaming> {
   [RouterDevReplicaNaming { group: "strata-pool", name: "srv3-strata", scheme: UpstreamHttp, port: 18080, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_strata_profile }, retiring: ["h11-c1"] }]
 }
 
-// srv4's naming, and THE ANSWER TO "TWO ENGINES, WHICH ENDPOINT?" (the operator-route question the original brief
-// raised): there are not two. srv4's layout grants ONE replica spanning both cards, so the operator route
-// (gunbc.harness.harness_operator_route, #16043: the srv4 TLS front to one endpoint, no fallback) addresses one
-// engine and stays right. If srv4 is ever laid out as one replica per card, this naming table grows a row per card
-// with its own port and the operator route must say which replica it fronts — that is a layout change, and the
-// projection makes a silent answer impossible because the row set is then no longer one. Its engine serves TLS
-// with CN=srv4 on 18443.
 fn router_dev_srv4_namings() -> List<RouterDevReplicaNaming> {
   [RouterDevReplicaNaming { group: "gunbc-srv4-daily-engine", name: "srv4-strata", scheme: UpstreamHttps, port: 18443, tls_name: Present { value: "srv4" }, anchor: AnchorStrataProfile { profile: srv4_strata_profile }, retiring: [] }]
 }
 
-// THE PROJECTION READS THE CONFIGURED LAYOUT ONCE and joins each granted replica to its router naming by group,
-// deriving the row's capacity and retention from THAT replica. It is h11's projection with h11's address, port
-// and bus taken out of it (operator ruling 2026-11-01, A-prime, generalized 2026-11-09 so srv3 and srv4 are
-// projected by the same rule and not cloned — gunbc.design_argument::root_generalization). It REFUSES, never
-// narrows: a refused layout, a granted replica with no naming, and a granted replica with more than one naming are
-// each a typed refusal that stops the write before any row is rendered. A naming no replica names is the only
-// thing omitted — that is the A-prime case (c5/c7 left the grant), and it is the case that makes a layout refusal
-// loud rather than a quietly smaller fleet: a refused layout yields NO replicas, and the writer that requires this
-// host's rows then refuses the whole write.
 type RouterDevReplicaProjection
   = RouterDevReplicaProjected { rows: List<RouterDevUpstream> }
   | RouterDevReplicaRefused { reason: String }
 
-// THE PROJECTION DERIVES THE UPSTREAM ADDRESS FROM THE MACHINE before anything else: it resolves the roster's
-// HostIdentity to its tailnet name ONCE via the one tailnet-name authority (`tailnet_host_from`), and hands that
-// derived address to every row the fold builds. A machine with NO tailnet name (unregistered, or registered with no
-// canonical hostname) REFUSES the projection — typed and located by machine and zone — and NEVER falls back to a LAN
-// address (gunbc.design_argument::fail_closed: a machine that cannot be named on the tailnet is not reachable from
-// anywhere on the tailnet, so it cannot be a router upstream). The address is thus never a code value: a DHCP lease
-// or a port swap needs no code change (operator decision 2026-11-15).
 fn router_dev_replica_projection(host: HostIdentity, layout: ServingLayoutResult, namings: List<RouterDevReplicaNaming>) -> RouterDevReplicaProjection {
   match tailnet_host_from(machine: host) {
     Absent => RouterDevReplicaRefused { reason: concat("router upstream refused: the machine ", concat(host as String, " has no tailnet name (it is not in the fleet machine registry, or it carries no canonical hostname), so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a LAN address — register the machine's hostname (gunbc.hostname_allocation) or take it off the router route")) }
@@ -1414,8 +993,6 @@ fn router_dev_replica_projection(host: HostIdentity, layout: ServingLayoutResult
                   RouterDevReplicaRefused { reason: r } => RouterDevReplicaRefused { reason: r }
                   RouterDevReplicaProjected { rows: rows } =>
                     match router_dev_replica_contribution(n: n, layout: layout, engine_host: engine_host as String) {
-                      // A replica with no throughput reading is a host that has never served. Its OWN arm: name it,
-                      // keep it out of service, and carry on -- excluded, never a cause to refuse its siblings.
                       ReplicaUnread { naming: nn, cause: cause } => RouterDevReplicaProjected { rows: concat(rows, [router_dev_out_of_service_row(n: nn, cause: cause, engine_host: engine_host as String)]) }
                       ReplicaRefused { reason: r } => RouterDevReplicaRefused { reason: r }
                       ReplicaRow { row: u } => RouterDevReplicaProjected { rows: concat(rows, [u]) }
@@ -1432,24 +1009,12 @@ type RouterDevFirstParty
   = RouterDevFirstPartyRows { rows: List<RouterDevUpstream> }
   | RouterDevFirstPartyRefused { reason: String }
 
-// THE FIRST-PARTY SET: the head, then every layout-projected host. Each host is projected by the
-// SAME rule from ITS OWN layout, and any one of them refusing refuses the whole set — a router can never be
-// rendered from a fleet that a layout does not grant.
-// A HOST'S PLACE IN THE FIRST-PARTY ROUTER (B4a): the host label its rows are keyed by, the layout that grants
-// its replicas, and the namings that name them. This is the shape the finding asked for -- the router is a list
-// keyed by host, not a fixed h11/srv3/srv4 arity. Adding a serving host is another `RouterDevHostRoster` row,
-// never a new argument to `router_dev_first_party_for` or a new named anchor.
 type RouterDevHostRoster {
   host: HostIdentity
   layout: ServingLayoutResult
   namings: List<RouterDevReplicaNaming>
 }
 
-// THE FLEET'S FIRST-PARTY ROSTER, as data, keyed by each machine's OWN HostIdentity (operator ruling D2: a per-host
-// fact is a data row keyed by the machine, never a name). srv3 and srv4 join h11 -- whose identity is
-// operator_host_6ce85c (the machine "host-6ce85c" the h11 box runs as) -- here as rows; a fourth host, another
-// Strata engine on a new machine, is another row in this list (or passed to router_dev_first_party_for_roster
-// directly), with no change to the fold below.
 fn router_dev_host_roster() -> List<RouterDevHostRoster> {
   [
     RouterDevHostRoster { host: operator_host_6ce85c, layout: host_6ce85c_layout, namings: router_dev_h11_namings() },
@@ -1458,25 +1023,11 @@ fn router_dev_host_roster() -> List<RouterDevHostRoster> {
   ]
 }
 
-// THE PORTS THE ROUTER MUST REACH ON THE SERVING PLANE, derived from the same roster the router's rows are
-// projected from: every replica naming's port, once each, ascending. This is the one authority for the
-// tailnet's dashboard -> tag:serving grant (gunbc.tailscale_operator_acl::operator_tailscale_acl_grants): a
-// serving host that gains a naming here gains reach in the emitted policy with no second edit, and a port
-// no naming listens on is not opened. It reads NAMINGS, not projected rows, because reach is a property of
-// where an engine listens, not of whether its layout currently grants it a turn -- an out-of-service row
-// still has to be reachable for the router's health read to see it come back.
 fn router_dev_upstream_ports(roster: List<RouterDevHostRoster>) -> List<Port> {
   let ports = fold(roster, init: [], f: (acc, r) => concat(acc, map(r.namings, n => n.port)))
   sort_by(distinct_by_key(ports, p => int_to_decimal_string(value: p as Int)), p => p as Int)
 }
 
-// THE FIRST-PARTY ROWS, FOLDED OVER A HOST-KEYED ROSTER. Every host's projection is collected in roster order; a
-// hard refusal (a naming the layout does not grant, a shape refused for a reason other than an unread throughput)
-// refuses the whole router -- fail closed, a smaller fleet is never read as the fleet. A throughput-unread replica
-// was already turned into a named-not-in-service row inside the projection, so it never reaches this refusal path
-// and cannot refuse its siblings. head (srv1's vLLM) and tail (the rented pool) bracket the projected hosts, and
-// the projections are checked before the head so a projection's reason wins, as it did when the three hosts were
-// chained by hand.
 fn router_dev_first_party_for_roster(roster: List<RouterDevHostRoster>) -> RouterDevFirstParty {
   match fold(roster, init: RouterDevFirstPartyRows { rows: [] }, f: (acc, r) =>
     match acc {
@@ -1495,10 +1046,6 @@ fn router_dev_first_party_for_roster(roster: List<RouterDevHostRoster>) -> Route
   }
 }
 
-// THE THREE FIRST-PARTY HOSTS AS THEY ARE TODAY, expressed as a roster and folded generically. The signature is
-// kept (the falsifier and existing readers call it with the three layouts); it no longer hardcodes the fold -- it
-// builds a roster of the same three hosts and hands it to the host-keyed fold above. h11, srv3 and srv4 therefore
-// produce exactly the rows they did when the three were chained by hand: unchanged in outcome.
 fn router_dev_first_party_for(h11: ServingLayoutResult, srv3: ServingLayoutResult, srv4: ServingLayoutResult) -> RouterDevFirstParty {
   router_dev_first_party_for_roster([
     RouterDevHostRoster { host: operator_host_6ce85c, layout: h11, namings: router_dev_h11_namings() },
@@ -1511,23 +1058,6 @@ fn router_dev_first_party() -> RouterDevFirstParty {
   router_dev_first_party_for_roster(router_dev_host_roster())
 }
 
-// THE LIVE ROW SET (read from srv1's upstreams.json field names and values, 2026-10-31, and srv4's row added there
-// 2026-11-04; keys are joined at deploy and are in no row). The h11 engines follow the layout grant (four since
-// A-prime), srv1's vLLM, and srv3's and srv4's Strata. Every row's cap and retain are
-// its capacity shape (gunbc.serving.serving_capacity_anchor). Retiring names count old-worker turns during a
-// graceful rename.
-// router_dev_first_party() is the one reader: a refused projection is a refusal and never reads as no rows or
-// a smaller fleet.
-
-// srv1 serves as two TP=1 replicas, one container per RTX PRO 6000 (operator, 2026-11-08): lil-flash-next on 18000 and
-// lil-flash-next-1 on 18001, each with its own LMCache and TLS (CN=pool-card). The router splits traffic between them.
-// EACH ROW READS ITS OWN CARD'S PROFILE: the two boards differ (Max-Q and Workstation Edition), so a figure read
-// for one board must attach to that board's row. Today both profiles resolve the same pair-averaged reading, so
-// both caps are 4; a per-board reading changes one row without touching the other.
-// The head's address is DERIVED from srv1's tailnet name like any other upstream — even the router's OWN host is
-// addressed by machine, not by a loopback/LAN literal (operator decision 2026-11-15: no IP literal is a router
-// upstream host; the engine listens 0.0.0.0, so it is reachable on the tailnet address, and the upstream SNI is
-// pinned to "pool-card", not the host, so this does not change TLS). srv1 with no tailnet name REFUSES the head.
 fn router_dev_head_shaped() -> List<RouterDevShaped> {
   match tailnet_host_from(machine: operator_host_srv1) {
     Absent => [RouterDevShapeRefused { reason: concat("router head refused: srv1 (the machine ", concat(operator_host_srv1 as String, " that runs the router and its local vLLM head) has no tailnet name, so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a loopback or LAN address — register srv1's hostname (gunbc.hostname_allocation) or take the head off the router route")) }]
@@ -1556,17 +1086,6 @@ fn router_dev_first_party_json(fp: RouterDevFirstParty) -> String? {
   }
 }
 
-// The deploy's second render step: the first-party rows, without keys, for the deploy to join keys into
-// by name, including the dedicated ctrl overflow credential. Rentals remain behind ctrl.
-// gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/serving/router_dev_policy.dag --function router_dev_srv1_write_first_party_upstreams
-// A NAME CANNOT BE BOTH A LIVE UPSTREAM AND A RETIRING NAME. The pick loop sums a row's active turns
-// over its retiring names (a session keeps its binding across a rename), so a live name sitting in
-// another row's retiring list makes an idle engine look busy and the client takes a 429 from a card
-// that has no turns on it. Nothing at runtime reports that: the tally is simply wrong, and a wrong
-// answer is what gunbc.design_argument::fail_closed forbids ("every path succeeds fully or fails with a typed, located
-// diagnostic"). The write is the only place that can still refuse, so it does.
-// A drained row's name is not live: retiring a session off an engine taken out of service is exactly
-// what the list is for (the srv3-strata rows carry the buses they replaced).
 fn upstream_name_is_live(name: String, rows: List<RouterDevUpstream>) -> Bool {
   fold(rows, init: false, f: (found, u) => found || (u.in_service && u.name == name))
 }
@@ -1619,7 +1138,6 @@ fn router_dev_srv1_write_first_party_upstreams() -> ProcessExit {
   }
 }
 
-// Render a candidate for a graceful reload, without changing the running router's config.
 fn router_dev_srv1_write_candidate() -> ProcessExit {
   match router_dev_first_party_refusal(fp: router_dev_first_party()) {
     Present { value: refused } => refused
@@ -1633,55 +1151,15 @@ fn router_dev_srv1_write_candidate() -> ProcessExit {
   }
 }
 
-// ══════════════════════════════════════════════════════════════════════════════════════════════════
-// THE ROUTER AS INSTALLED ON SRV1 (the 2026-11-24 / 25 host pass)
-//
-// Everything above this line is what the proxy SHOULD run. The rows below are what it DOES run, read off
-// srv1 by the serving session's host pass: the operator's hand-managed ~/router files, and the boot unit
-// that starts the container. They are OBSERVATIONS, keyed to the symbol in this module that answers the
-// same question, and they are not a second definition of anything -- no row here re-states a directive, a
-// Lua block or an upstream's launch facts, and none of them is read by a writer. Where a file's bytes
-// differ from what this module renders, the row says WHICH FIELDS differ and WHY the host holds something
-// else, which is the only honest form a record of a hand edit takes: the render stays the answer, the
-// observation says the host is not running it. gunbc.design_argument::minimize_redundancy is why the
-// comparison is a keyed observation rather than a copy, and gunbc.design_argument::epistemic_humility is
-// why the pass's own readings are recorded with the instrument that produced them and with a read
-// obligation, not as verified facts: this repo cannot re-read a host.
-//
-// The fork itself -- two authorities answering one question, the proxy's behaviour -- is filed as
-// gunbc.integration_concern.srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders. What the
-// hand-written Lua SHOULD say is not these rows' business: gunbc.serving.router_realization forbids making
-// those decisions in the proxy at all, gunbc.serving.router_dev_scaffold names that debt item by item, and
-// the operator's 2026-11-25 direction (a real fabric scheduler instead of hand rules, class B5 of this
-// pass) is recorded at gunbc.design_ruling::turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25.
-// ══════════════════════════════════════════════════════════════════════════════════════════════════
-
-// HOW a host file stands against the bytes this module renders for it. Three cases, and the third is not a
-// fourth way of saying "diverges": upstreams.json is not a render of anything here at all, because the
-// deploy joins per-upstream keys into it by NAME at deploy time (router_dev_srv1_write_first_party_upstreams
-// writes the keyless first-party rows to a different path for that join). So its digest can identify the
-// file the router is reading, and cannot test it against a render.
 type RouterFileComparison
   = ByteIdenticalToRender
   | DeclaredDivergenceFromRender
   | DigestIdentifiesTheFileOnly { why: NonEmptyStr }
 
-// Which declaration answers the question this file answers. The symbol is a std.decl_ref DeclarationRef,
-// resolvable against the Node tree, so a rename of the renderer reddens its consumers instead of leaving
-// this row quietly stale (gunbc.design_argument::single_authority: "A stale symbol is decidable from the
-// Node tree"). HOW the render's bytes reach the host -- staging, writing, the deploy-time key join -- is
-// delivery, not identity, and lives in its own field rather than being spliced into the symbol.
-// `NotRenderedAnywhere` names the absence rather than leaving the field blank, because "no row renders
-// this file" is itself the finding.
 type RouterFileRenderAuthority
   = RenderedBy { declaration: DeclarationRef, how_bytes_reach_the_host: NonEmptyStr }
   | NotRenderedAnywhere { since: NonEmptyStr }
 
-// One file read off the host: where it lives, who read it and with what, what it held, and how that relates
-// to the render. `instrument` is not a comment: a sha256 with no instrument behind it is a number, and the
-// pass read these over ssh with sha256sum, which is the only thing that makes the value checkable later.
-// `read_on_utc` is the instant alone -- which pass read it, and when the file last moved, is read_context,
-// so the instant stays comparable and orderable (an event belongs in a typed carrier, not in prose).
 type RouterInstalledFileObservation {
   host_path: NonEmptyStr
   read_on_utc: NonEmptyStr
@@ -1690,13 +1168,9 @@ type RouterInstalledFileObservation {
   sha256_computed_on_host: NonEmptyStr
   rendered_by: RouterFileRenderAuthority
   comparison: RouterFileComparison
-  // What the host holds that the render does not produce, and why the operator's edit is there.
   why_it_differs: NonEmptyStr
 }
 
-// The proxy's own configuration. The render is router_dev_config at the srv1 site, written in place by
-// router_dev_srv1_write_config and staged by router_dev_srv1_write_candidate; router_nginx_render_sha256()
-// below recomputes those bytes, so the divergence is re-derivable here rather than transcribed.
 data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/nginx.conf" as NonEmptyStr,
   read_on_utc: "2026-11-25T06:10Z" as NonEmptyStr,
@@ -1711,9 +1185,6 @@ data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = Router
   why_it_differs: "The proxy on the host carries turn-admission and relocation behaviour this module does not render: an oldest-live-waiter-first fair queue, a long-wait escape, sideways moves allowed only on measured imbalance, a rule making a long wait stop overriding retain (2026-11-25 04:31 UTC), and a rule letting a waiter bound 600 s or longer take a free rented overflow slot (2026-11-25 05:36 UTC). Each is itemised in srv1_router_nginx_hand_edits_2026_11_24_25 with the backup it replaced, and the semantics are left to the scheduler class the operator asked for on 2026-11-25 rather than asserted here.",
 }
 
-// The upstream row set the router reads at start. The keys are joined into this file by name at deploy, so
-// the file is not byte-comparable with any render: its digest is recorded to say WHICH row set is live, and
-// the row-by-row account is srv1_router_live_rows_2026_11_25.
 data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/upstreams.json" as NonEmptyStr,
   read_on_utc: "2026-11-25T06:10Z" as NonEmptyStr,
@@ -1730,13 +1201,6 @@ data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = Ro
   why_it_differs: "Four live rows come from no render at all, and every retain on the host is a per-card cache capacity rather than the capacity anchor's derivation. See srv1_router_live_rows_2026_11_25 for each row's account, and srv1_router_rows_removed_at_the_2026_11_24_pass for the row that left.",
 }
 
-// The container's boot unit: created 2026-11-23, in no repo, and the reason the pool comes up after a
-// reboot at all (systemd adopted the container after an unclean reboot left it Exited(255) under
-// docker's own restart policy). Recorded, deliberately NOT rendered: extdeps.systemd.unit_file's
-// SystemdUnitDirective vocabulary has no Documentation= directive and no carrier for the comment lines this
-// unit carries inside its sections, so rendering it byte-for-byte would need a consumer to add those two
-// variants to the systemd grammar. That is a decision for whoever next needs to WRITE this unit, not a
-// reason to leave the boot path unrecorded -- so the file is recorded by its digest, with the gap named.
 data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/etc/systemd/system/gunbc-router.service" as NonEmptyStr,
   read_on_utc: "2026-11-24T22:03Z" as NonEmptyStr,
@@ -1750,9 +1214,6 @@ data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterI
   why_it_differs: "The unit is the boot-time counterpart of the hand-run deploy this module assumes: router_dev_srv1_write_config stages bytes into the state directory the container mounts, and nothing here starts the container that reads them. Until a router realization owns that start, the pool's availability after a reboot rests on a file no row produces.",
 }
 
-// The render's own bytes, recomputed here from the renderers above -- never transcribed. A witness compares
-// these against the digests the host produced, which is what turns "the file differs" from an assertion
-// into a check.
 fn router_nginx_render_sha256() -> String {
   match router_dev_config(site: router_dev_srv1_site()) {
     RouterDevConfigRendered { text: t } => sha256_hex_of_text(text: t)
@@ -1767,8 +1228,6 @@ fn router_first_party_rows_render_sha256() -> String {
   }
 }
 
-// The nginx.conf observation is honest exactly when the render and the host disagree AND the row says so;
-// it would be a lie in either of the two other combinations.
 fn router_nginx_divergence_is_declared_and_real() -> Bool {
   match router_dev_config(site: router_dev_srv1_site()) {
     RouterDevConfigRefused { token: _ } => false
@@ -1781,14 +1240,6 @@ fn router_nginx_divergence_is_declared_and_real() -> Bool {
   }
 }
 
-// ── the live upstream rows, one account each ────────────────────────────────────────────────────────
-//
-// cap = concurrent turns the router admits to that upstream; retain = conversations that may stay BOUND to
-// it, counting only bindings seen in the last 600 s (the router's bound_count) -- a new session may bind
-// there only while bound_count < retain. Both are DERIVED in the render from each deployment's capacity
-// anchor; on the host, from the 2026-11-24 / 25 pass on, retain is each card's cache capacity in
-// conversations, which is a fact about that card's engine configuration and warm-cache measurements, not
-// about throughput at the anchor context. That is the substance of every retain divergence below.
 type RouterLiveRowStanding
   = RowMatchesRender
   | RowDivergesFromRender {
@@ -1807,10 +1258,6 @@ type RouterLiveRow {
   standing: RouterLiveRowStanding
 }
 
-// The set the router is actually routing to, read as JSON text at the 2026-11-25T06:10Z pass. Every row is
-// accounted for: produced by the render, diverging from it with a reason, or produced by no render at all
-// with an owner who added it. An unaccounted live row is how a fleet acquires an upstream nobody can
-// explain -- which is the reason this list is exhaustive rather than illustrative.
 data srv1_router_live_rows_2026_11_25: List<RouterLiveRow> = [
   RouterLiveRow {
     name: "srv1-vllm" as NonEmptyStr,
@@ -1886,10 +1333,6 @@ data srv1_router_live_rows_2026_11_25: List<RouterLiveRow> = [
   },
 ]
 
-// The rows the render produces that the host is NOT running. Naming them is the other half of the account:
-// a live set smaller than the projection is not the same fact as a live set with extra rows, and a reader
-// comparing the two lists needs both directions to see that the h11 naming rows and the live engines have
-// drifted apart on buses, not just on numbers.
 data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: List<NonEmptyStr> = [
   "h11-05" as NonEmptyStr,
   "h11-07" as NonEmptyStr,
@@ -1897,7 +1340,6 @@ data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: List<Non
   "h11-88" as NonEmptyStr,
 ]
 
-// One row the pass REMOVED from the live file, with the reason and the backup that holds what was there.
 type RouterRemovedRow {
   name: NonEmptyStr
   removed_at_utc: NonEmptyStr
@@ -1914,11 +1356,6 @@ data srv1_router_rows_removed_at_the_2026_11_24_pass: List<RouterRemovedRow> = [
   },
 ]
 
-// One hand edit to the proxy's own configuration, with the backup it replaced. These rows record THAT the
-// host carries behaviour beyond the render, and WHEN; they deliberately do not restate the queueing rules,
-// which would put a second, unverifiable copy of the admission logic in the repo
-// (gunbc.design_argument::minimize_redundancy). The semantics belong to that scheduler class and to
-// whoever next renders this file.
 type RouterHandEditRecord {
   change: NonEmptyStr
   applied_utc: NonEmptyStr
@@ -1959,10 +1396,6 @@ data srv1_router_nginx_hand_edits_2026_11_24_25: List<RouterHandEditRecord> = [
   },
 ]
 
-// ── what these rows can be asked, and what they refuse to answer ────────────────────────────────────
-
-// Every live row carries an account, and every row that no render produces names who put it there. A row
-// with an empty account is the failure this fold exists to refuse.
 fn every_live_row_is_accounted_for() -> Bool {
   fold(srv1_router_live_rows_2026_11_25, init: true, f: (ok, r) =>
     ok && match r.standing {
@@ -1972,7 +1405,6 @@ fn every_live_row_is_accounted_for() -> Bool {
     })
 }
 
-// Which live rows exist because a hand said so, not because a row rendered them.
 fn live_rows_no_render_produces() -> List<RouterLiveRow> {
   srv1_router_live_rows_2026_11_25.filter(r => match r.standing {
     RowNoRenderProduces { why: _, owner: _ } => true
@@ -1980,7 +1412,6 @@ fn live_rows_no_render_produces() -> List<RouterLiveRow> {
   })
 }
 
-// The render's row for a name, if it projects one.
 fn rendered_row_named(name: NonEmptyStr) -> RouterDevUpstream? {
   match router_dev_first_party() {
     RouterDevFirstPartyRefused { reason: _ } => Absent
@@ -2005,9 +1436,6 @@ fn live_row_named(name: NonEmptyStr) -> RouterLiveRow? {
   srv1_router_live_rows_2026_11_25.filter(r => r.name == (name as String)).first()
 }
 
-// A row the account claims the render produces must exist in the render, and a field named as diverging
-// must actually differ. This is the fold that stops an account from being a story: it re-derives the
-// projection and checks each claim against it.
 fn every_diverging_live_row_agrees_with_the_projection() -> Bool {
   fold(srv1_router_live_rows_2026_11_25, init: true, f: (ok, r) =>
     ok && match r.standing {
@@ -2025,7 +1453,6 @@ fn every_diverging_live_row_agrees_with_the_projection() -> Bool {
           } else { false })
       }
       RowNoRenderProduces { why: _, owner: _ } => match rendered_row_named(name: r.name) {
-        // A row claimed to come from nowhere must NOT be in the projection, or the account is wrong.
         Present { value: _ } => false
         Absent => true
       }

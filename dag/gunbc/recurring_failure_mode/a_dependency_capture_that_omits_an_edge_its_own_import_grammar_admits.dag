@@ -6,19 +6,6 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailur
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// THE SILENT SHORT LIST OF DEPENDENCIES. One keyed producer answers "what does this module depend on?" and
-// its answer can be SHORTER than what the module's own source states, in a spelling the project's own import
-// grammar admits. Nothing refuses: the wrong answer arrives as a shorter list, which is also the value for
-// "this module depends on nothing", which is also the only value available when nobody could read the file at
-// all. The class is the disagreement between two readers of one artifact where only one of them can say it
-// failed -- and where the reader that cannot say so is the one downstream consumers trust.
-//
-// The harm is a gate that does not fire. Review rosters are derived from these edges: a change whose only path
-// to a domain runs through an edge this capture drops reads as reaching nothing, that domain's reviewer is
-// never spawned, and the change merges with no review of the domain it just touched. That is a fail-open at the
-// one place a leasing regression was supposed to be caught (gunbc.design_argument::fail_closed -- a failure arm
-// must refuse, never widen; here the failure arm is a list with one fewer element).
-
 data a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits: RecurringFailureMode = RecurringFailureMode {
   identity: "a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits" as NonEmptyStr,
 

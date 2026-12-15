@@ -67,7 +67,6 @@ fn nics_of(row: FirmwareBootFamilyRow, nics: List<NonEmptyStr>) -> Bool? {
   }
 }
 
-// An empty NIC list is never an observed population; a nonempty one beside it is.
 test fn empty_nic_reply_is_unobserved_never_observed_empty() -> Bool {
   match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -76,7 +75,6 @@ test fn empty_nic_reply_is_unobserved_never_observed_empty() -> Bool {
   }
 }
 
-// The outcome carries the row's own provenance, so authority and receipt are not re-associated by hand.
 test fn silence_carries_provenance_and_route_disagreement_decodes_nothing() -> Bool {
   match first_row_of(rows: firmware_boot_family_rows(), stack: RedfishOnlyStack) {
     Absent => false
@@ -102,9 +100,6 @@ fn answered_with(standing: ReadReceiptStanding, identity: NonEmptyStr) -> Bool {
   }
 }
 
-// Silence keeps the attempt identity and has no response identity; a response keeps both.
-// Collapsing the two shapes (a silent standing that names a response, or an answered standing
-// that drops the attempt) makes one of the two arms below false.
 test fn silence_keeps_attempt_id_without_response_id_and_response_keeps_both() -> Bool {
   match first_row_of(rows: firmware_boot_family_rows(), stack: RedfishOnlyStack) {
     Absent => false
@@ -126,8 +121,6 @@ test fn silence_keeps_attempt_id_without_response_id_and_response_keeps_both() -
   }
 }
 
-// A row whose coverage omits SecureBootAxis neither claims nor disclaims it, so a supplied
-// SecureBoot reply must not surface as an observation.
 test fn uncovered_axis_reply_is_unobserved_never_routed() -> Bool {
   let row = firmware_boot_family_row(
     family: FamilyKey { stack: FirmwareFamilyStack { family: AmiMegaRac }, release_line: none, reach: DedicatedManagementPort },
@@ -307,8 +300,6 @@ test fn reader_frontier_is_pending_and_pinned_to_a_literal_ref() -> Bool {
   pending && fired && uninhabited
 }
 
-// A BMC answering one axis twice, with a payload and a refusal, is conflicting evidence: the axis
-// is Unobserved with the conflict named, never whichever reply came first.
 test fn conflicting_replies_for_one_axis_are_not_settled_by_order() -> Bool {
   match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -321,7 +312,6 @@ test fn conflicting_replies_for_one_axis_are_not_settled_by_order() -> Bool {
   }
 }
 
-// A row that both claims and disclaims one axis cannot route a read for it.
 test fn a_row_listing_an_axis_twice_routes_nothing() -> Bool {
   let twice = firmware_boot_family_row(
     family: FamilyKey { stack: FirmwareFamilyStack { family: OpenBmc }, release_line: Present { value: "9.98" }, reach: DedicatedManagementPort },
@@ -332,7 +322,6 @@ test fn a_row_listing_an_axis_twice_routes_nothing() -> Bool {
   is_refused(verdict: route_for(row: twice, request: ReadAxisRequest { axis: BiosVersionAxis }))
 }
 
-// A valid answer the decoder cannot read is OUR limit: Unobserved, never a refusal pinned on the BMC (review 83313).
 test fn a_reply_beyond_the_decoder_is_unobserved_not_refused() -> Bool {
   match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -349,7 +338,6 @@ test fn a_reply_beyond_the_decoder_is_unobserved_not_refused() -> Bool {
   }
 }
 
-// A BootOptions collection the decoder does not read is Unobserved with the DECODER's reason, not a BMC refusal.
 test fn a_boot_options_reply_beyond_the_decoder_is_unobserved_with_its_reason() -> Bool {
   match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false

@@ -10,15 +10,6 @@ import extdeps.filesystem.filesystem_io { FilesystemEstablishedAbsence }
 import extdeps.access.posix { FileMode, file_mode_octal }
 import gunbc.managed_directory { declared_directory_mode }
 
-// The store root is durable control-plane substrate, not an incidental directory created by a
-// reservation. The CAS realization explicitly refuses a missing root and never removes one.
-//
-// OWNER DERIVATION, bounded to the writer population that exists today. The only live non-test
-// reservation caller is gunbc.instruments.fabric_control_plane_live_probe, whose instrument requires EUID 0;
-// no persistent executor exists yet. Root ownership therefore describes the present production
-// writer rather than guessing the future executor principal. Re-derive this standing when a
-// non-root production reservation caller is modeled (expected at FCI-3). EnsureOwnedDirectory is
-// re-convergent, so that event changes this desired state rather than requiring a teardown.
 type AllocationStoreWriterStanding
   = AllocationStoreRootWriterOnly {
       live_caller: NonEmptyStr
@@ -94,8 +85,6 @@ fn allocation_store_desired_owner() -> PosixOwnerSpec {
   PosixOwnerSpec { user: PosixUserId { value: 0 }, group: PosixGroupId { value: 0 } }
 }
 
-// GNU stat %a omits the leading special-bits zero carried by the install/chmod serialization.
-// The observed spelling is projected from the spec rather than copied as a second literal.
 fn allocation_store_desired_stat_mode(mode: FileMode) -> NonEmptyStr {
   let octal = file_mode_octal(mode: mode)
   substring(s: octal, start: 1, end: string_length(s: octal)) as NonEmptyStr

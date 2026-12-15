@@ -153,10 +153,6 @@ fn unit_modeling_diagnostic(carrier: Node, name: Symbol) -> Diagnostic {
   }
 }
 
-// Node-local predicate on the per-subtree-node roster (same grain as fact_density):
-// carrier_first_unit_violation reads only the node's direct children. A subtree walk inside the
-// gate would stack with run_required_lens_gates_on_subtree's fold_node and be O(n^2).
-
 fn unit_modeling_gate(node: Node) -> Outcome<Witness<Node>> {
   match carrier_first_unit_violation(carrier: node) {
     Present { value: d } => outcome_rejected(d)
@@ -164,7 +160,6 @@ fn unit_modeling_gate(node: Node) -> Outcome<Witness<Node>> {
   }
 }
 
-// Next-rung: gunbc.guarantee_stall.unit_modeling_carrier_totality_stall.
 data construction_justification: ConstructionJustification = ConstructionJustification {
   class: WallAfterGrounding { dissolves_to: SingleAuthority }
 }

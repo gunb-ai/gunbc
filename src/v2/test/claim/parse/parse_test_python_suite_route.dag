@@ -13,17 +13,10 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ROUTE CONTROL for the suite production on real python source: a two-statement body
-// (assignment, return) lexes with python_lex and parses through python_production_fn_def, so the
-// suite's repetition is executed past its first statement. Two statements is the least input
-// that reaches the repetition; a longer body adds parse cost without adding a route.
 data python_multi_statement_suite_text: String = "def f(x):\n    y = x\n    return y"
 
-// The discriminating red: a suite is one or more statements, so a def whose body is empty refuses.
 data python_empty_suite_text: String = "def f(x):\n    "
 
-// Through the prepared door: prepare_grammar validates AND analyzes the grammar once, and the
-// module parse starts at the grammar's start production, python_production_fn_def.
 fn python_fn_def_parse(text: String) -> Outcome<ParseTree> {
   match prepare_grammar(grammar: ModeledGrammar { root: python_grammar_root() }) {
     Rejected { diagnostics: diags } => Rejected { diagnostics: diags }
@@ -53,9 +46,6 @@ test fn python_empty_suite_refuses() -> Bool {
   }
 }
 
-// The family's discriminating control: the suite was python's one choice-overlap row
-// (count 1 as `stmt suite | stmt`); restructured, the roster is empty. The parse controls above
-// hold on both shapes because the language did not change -- this claim is what goes red.
 test fn python_grammar_has_no_choice_overlap() -> Bool {
   grammar_choice_ambiguity_count(root: python_grammar_root()) == 0
 }

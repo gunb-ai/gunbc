@@ -1,7 +1,7 @@
 module gunbc.fleet.printer_actuation
 import extdeps.shell.exec {ProcessOutputAbsent,ProcessRefused}
 import std.scoped_authorization {AuthorizationRefused}
-import extdeps.languages.json.emit {JsonNull,JsonBool,JsonArray,JsonObject}
+import extdeps.languages.json.emit {JsonValue,JsonNull,JsonBool,JsonArray,JsonObject}
 import extdeps.languages.json.parse {JsonMemberAbsent,JsonMemberNotAnObject,JsonMemberDuplicated,JsonDocumentUnreadable}
 
 import extdeps.printing.bambu_lab_lan_protocol {BambuAmsTray,bambu_completed_or_idle_state,bambu_start_error_nonblocking}
@@ -54,15 +54,6 @@ import gunbc.fleet.printer_job_start {
 import gunbc.auth.access_token_source { AccessTokenSource }
 import gunbc.auth.approval_gate { approval_instant_now }
 
-// THE ONLY MODULE THAT STARTS A PRINTER JOB, and the only one that uploads a project in order to start
-// it. Both are enforced by admit_callers on gunbc.fleet.printer_job_start start_print_with_session and
-// gunbc.fleet.printer_project_delivery deliver_project_with_session. The one other upload is the
-// transfer-only credential check (deliver_project_to_printer), confined to its two credential runs.
-// Approval adapters produce the ScopedAuthorization this boundary consumes.
-// Common start boundary for WIF and explicit operator authentication. Authentication
-// alone grants no start. Approval binds device, bytes, version, feed, attempt and the printer state
-// the human looked at; the fixed host claim is keyed by the attempt and retained on every outcome.
-// Canonical approval subject; identity hashing consumes these exact serialized bytes.
 fn print_subject(printer: PhysicalAssetIdentity, digest: String, version: String, attempt: String, printer_state: String, ams_slot: Int) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "printer", value: json_string(s: printer as String)),
@@ -97,10 +88,6 @@ fn print_request(printer: PhysicalAssetIdentity, digest: String, version: String
   }
 }
 
-// THE PRINTER STATE THE HUMAN ACKNOWLEDGED, as far as the LAN report can tell it apart: the last
-// job's names, its state and the print type. In LAN mode task_id and subtask_id read "0", so a manual
-// reprint of the identical last file inside the approval window is indistinguishable here; any other
-// print in between changes this and voids the approval (start_authorized re-derives it).
 fn printer_state_generation(text: String) -> String? {
   match parse_json_document(s: text) {
     JsonDocumentParsed { value: root } => match json_object_unique_member(v: root, key: "print") {
@@ -115,6 +102,24 @@ fn printer_state_generation(text: String) -> String? {
       _ => none
     }
     JsonDocumentUnreadable { gap: _ } => none
+  }
+}
+
+fn report_field_reading(p: JsonValue, key: String) -> String {
+  match json_object_unique_member(v: p, key: key) {
+    JsonMemberFound { value: JsonString { value: v } } => v
+    JsonMemberFound { value: JsonNumber { lexeme: n } } => n as String
+    JsonMemberFound {value:JsonNull}=>"unread" JsonMemberFound {value:JsonBool {value:_}}=>"unread" JsonMemberFound {value:JsonArray {elements:_}}=>"unread" JsonMemberFound {value:JsonObject {members:_}}=>"unread" JsonMemberAbsent=>"unread" JsonMemberNotAnObject=>"unread" JsonMemberDuplicated {count:_}=>"unread"
+  }
+}
+
+fn report_readiness_reading(text: String) -> String {
+  match parse_json_document(s: text) {
+    JsonDocumentParsed { value: root } => match json_object_unique_member(v: root, key: "print") {
+      JsonMemberFound { value: p } => join(["gcode_state=", report_field_reading(p: p, key: "gcode_state"), " print_error=", report_field_reading(p: p, key: "print_error")], "")
+      JsonMemberAbsent=>"report has no print object" JsonMemberNotAnObject=>"report has no print object" JsonMemberDuplicated {count:_}=>"report has no print object"
+    }
+    JsonDocumentUnreadable { gap: _ } => "report unreadable"
   }
 }
 
@@ -138,20 +143,8 @@ fn report_allows_start(text: String) -> Bool {
   }
 }
 
-// Fixed host state: changing output folders cannot re-admit the same grant. Never delete
-// claims on failure; an unknown physical effect must be reconciled by observation.
-
-// ONE START PER ATTEMPT: the claim is keyed by the attempt, so no second approval of the same attempt
-// (another printer state, another window) can admit another start.
 fn attempt_claim_key(attempt:String) -> NonEmptyStr { concat("printer-attempt-",sha256_hex(message:bytes_octets(b:utf8_encode_bytes(s:attempt)))) as NonEmptyStr }
 
-// THE START CLAIM STORE, SEALED. One member of the printer-starts parent (gunbc.fleet.printer_workflow_artifact
-// printer_starts), declared once here; the mint, the provisioning row and every path derive from it. A claim is a
-// CAS slot keyed by the attempt claim key, committed create-once (ExpectSlotAbsent), so a second start of the same
-// attempt cannot be admitted by any pass. It is a CAS slot rather than a hold because the claim carries the signed
-// subject the attempt was approved for (printer_start_claim_version reads the credential version back from it); a
-// hold slot holds only an owner. Evidence for the attempt (before-start, after-start, receipt) is written beside the
-// slot under start_claim_evidence_prefix and is never read as a claim.
 type PrinterStartClaimDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
 
 data printer_start_claim_slots: PrinterStartClaimDeclaration = PrinterStartClaimDeclaration {
@@ -169,14 +162,8 @@ type PrinterStartClaims sole_constructor { slots:SlotStore }
 
 type PrinterStartClaimsReading = PrinterStartClaimsReady {store:PrinterStartClaims} | PrinterStartClaimsUnready {detail:String}
 
-// The flat-layout entries that belong to the claim store: a claim (<key>.claimed), the evidence beside it
-// (<key>.claimed.<kind>.json) and batch-state.json, an observation file of a start path deleted in #14945 that
-// nothing reads and is retained here as evidence. A completion record (<key>.claimed.completed.json) is the
-// completion store's.
 fn printer_start_claim_legacy_entry(name:String) -> Bool { (string_contains(s:name,pattern:".claimed") && !print_completion_legacy_entry(name:name) && !start_evidence_legacy_entry(name:name)) || name=="batch-state.json" }
 
-// THE MINT TAKES THE TREE AND NOTHING ELSE; it refuses while the parent still holds a claim-store entry of the flat
-// layout (a claim left there would read as absent here and admit a second start of that attempt).
 fn printer_start_claims(tree:HostStateTree) -> PrinterStartClaimsReading {
   match printer_starts_legacy_scan(tree:tree,owns:n=>printer_start_claim_legacy_entry(name:n)) {
     PrinterStartsUnreadable {detail:d}=>PrinterStartClaimsUnready {detail:d}
@@ -189,14 +176,10 @@ fn printer_start_claims(tree:HostStateTree) -> PrinterStartClaimsReading {
   }
 }
 
-// The evidence files an attempt leaves, named <prefix>.<kind>.json beside its claim slot. The prefix is derived from
-// the sealed store; it names where retained evidence goes, never where a claim is read.
 fn start_claim_evidence_prefix(claims:PrinterStartClaims,key:NonEmptyStr) -> String { join([claims.slots.root as String,"/",key as String,".claimed"],"") }
 
 type PrinterStartClaimWrite = PrinterStartClaimed | PrinterStartClaimRefused {cause:String}
 
-// THE ONE CLAIM, create-once, then read back through the store's own observation: claimed only when the slot reads
-// back carrying exactly the subject that was committed.
 fn printer_start_claim_commit(claims:PrinterStartClaims,key:NonEmptyStr,subject:String) -> PrinterStartClaimWrite {
   match admit_cas_attempt_for_derived_payload(key:key,expected:ExpectSlotAbsent,proposed:subject as NonEmptyStr) {
     DerivedPayloadKeyNotSlotAddressable {key:_}=>PrinterStartClaimRefused {cause:"The attempt claim key is not slot addressable"}
@@ -212,7 +195,6 @@ fn printer_start_claim_commit(claims:PrinterStartClaims,key:NonEmptyStr,subject:
   }
 }
 
-// Whether the attempt is claimed: unreadable stays none, never absent.
 fn printer_start_claim_listed(claims:PrinterStartClaims,key:NonEmptyStr) -> Bool? {
   match slot_observe(store:claims.slots,key:key) {
     CasObservedReadable {readable:CasReadablePresent {version:_}}=>Present {value:true}
@@ -221,7 +203,6 @@ fn printer_start_claim_listed(claims:PrinterStartClaims,key:NonEmptyStr) -> Bool
   }
 }
 
-// A claimed attempt's credential version is the one its signed subject sealed, read back from the claim.
 fn printer_start_claim_version(claims:PrinterStartClaims,key:NonEmptyStr) -> NonEmptyStr? {
   match slot_observe(store:claims.slots,key:key) {
     CasObservedReadable {readable:CasReadablePresent {version:read}}=>match parse_json_document(s:read.value as String) {JsonDocumentParsed {value:v}=>field(v:v,key:"credential_version") JsonDocumentUnreadable {gap:_}=>none}
@@ -233,7 +214,6 @@ fn printer_start_claim_version(claims:PrinterStartClaims,key:NonEmptyStr) -> Non
 type ClaimedPrinterStart sole_constructor {
  printer:PhysicalAssetIdentity, path:String,digest:String,version:NonEmptyStr,credential_source:PrinterCredentialSource,session:PrinterCredentialSession,authorization:ScopedAuthorization<String>,request:AuthorizationRequest<String>,claims:PrinterStartClaims,evidence:StartEvidenceStore,ams_tray:BambuAmsTray,
 }
-// Only the gate/claim arm above can mint this input. Authentication is not start authority.
 fn print_claimed_project(claim:ClaimedPrinterStart) -> ProcessExit {
   let printer=claim.printer
   let path=claim.path
@@ -279,14 +259,6 @@ fn print_claimed_project(claim:ClaimedPrinterStart) -> ProcessExit {
   }
 }
 
-// The one boundary that uploads and starts a printer job. A caller cannot
-// bypass the live readiness check, durable claim, payload binding or grant recheck.
-//
-// NO CREDENTIAL CROSSES THE APPROVAL WAIT. This function takes no session: the access-code
-// session is read HERE, after the operator's grant admitted (this function is reachable only
-// behind GateAdmitted), from the version pinned before approval. For the MintAtUse source the
-// mint happens at this use -- after the tap. The re-check below runs on this freshly read
-// session, so the state the operator approved is re-read with a post-decision credential.
 fn start_authorized(claims:PrinterStartClaims,evidence:StartEvidenceStore,printer:PhysicalAssetIdentity,path:String,digest:String,version:NonEmptyStr,credential_source:PrinterCredentialSource,authorization:ScopedAuthorization<String>,request:AuthorizationRequest<String>,ams_tray:BambuAmsTray) -> ProcessExit {
 
  let host=os.Hostname.ReadShort()

@@ -5,14 +5,6 @@ import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdic
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
 import std.process { ProcessExit }
 
-// THE FABRIC-DB-BACKED STORES ARE SEALED RECORDS MINTED FROM THEIR OWN SLOT DECLARATIONS. Each of the six workspace stores and the
-// tailnet cutover journal is sole_constructor, minted only by its module over a FabricStorageBinding (never a path), with the slot
-// member derived from its declaration; and gunbc.fabric.fabric_storage_file_store FabricStorageFileRoot is sole_constructor too.
-// Each RED hands the compiler a foreign module and asserts EXACTLY ONE SoleConstructorViolation keyed on the exact type name
-// (literal and cast); the GREEN is the lawful mint, with zero violations and no blocking delta over a baseline importing the
-// same closure. WHAT IS SEALED IS CONSTRUCTION: field reads are not sealed, and the binding the mint takes is not sealed
-// (its LocalFiles arm is built over a path by fabric_storage_file_root, the expecting-red probes at the end).
-
 fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
   blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
@@ -87,9 +79,6 @@ data file_root_lawful_mint: String = "module probe_file_root_lawful_mint\nimport
 
 data file_root_baseline: String = "module probe_file_root_baseline\nimport std.types { String }\nimport gunbc.fabric.fabric_storage_file_store { fabric_store_open, fabric_storage_slots, FabricStoreReady, FabricStoreUnready }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nfn f(i: HostDashboardInstance) -> String {\n  \"lawful route: the one mint over a declared chain and a business key\"\n}\n"
 
-// THE SEAL IS WHAT REFUSES, not something else in the probe: the same construction over an UNSEALED twin of the
-// record -- same fields, no sole_constructor -- is accepted, zero SoleConstructorViolations. The seal on
-// FabricStorageOperations is the difference, and stripping it would flip the literal RED above to zero.
 data file_root_unsealed_analogue: String = "module probe_file_root_unsealed_analogue\nimport std.types { NonEmptyStr }\nimport extdeps.access.posix { FileMode }\ntype OpsAnalogue {\n  objects: NonEmptyStr\n  heads: NonEmptyStr\n  entry_mode: FileMode?\n}\nfn f(r: NonEmptyStr) -> OpsAnalogue {\n  OpsAnalogue { objects: r, heads: r, entry_mode: none }\n}\n"
 
 data local_files_store_path: String = "module probe_local_files_store_path\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_root }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f() -> WorkspaceAllocationStore {\n  workspace_allocation_store(binding: FabricStorageLocalFiles { root: fabric_storage_file_root(root: \"/any/literal\") })\n}\n"
@@ -213,10 +202,6 @@ test fn a_forged_file_root_cast_is_refused_at_compile() -> ProcessExit {
   census_exit(census_verdict(census: seal_violations(source: file_root_cast, subject: "FabricStorageOperations"), holds: fn(n) { n == 1 }))
 }
 
-// THE PATH MINT IS DELETED, and the probe that used to RECORD the residual now attributes its closure: a foreign module
-// asking for fabric_storage_file_root is refused with exactly one MissingExport keyed on that name; the lawful route (the
-// ONE mint over a declared member chain and a business key) is zero blocking. The recorded residual stands for the AMBIENT
-// route -- raw Filesystem over a literal path, file_slot_store_over -- which is a different probe and a different lane.
 test fn the_deleted_path_mint_is_no_longer_reachable_from_any_module() -> ProcessExit {
   census_exit(census_verdict(census: blocking_subject_census(source: file_root_path_mint, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_root"), holds: fn(n) { n == 1 }))
 }
@@ -225,16 +210,10 @@ test fn the_lawful_fabric_store_mint_is_reachable() -> ProcessExit {
   census_exit(blocking_delta(hostile: file_root_lawful_mint, safe: file_root_baseline, holds: fn(n) { n <= 0 }))
 }
 
-// THE SECOND EXPECTING-RED PROBE: the LocalFiles arm of the binding carries that path-built FileRoot, and the store mints take the
-// binding, so a workspace store over a literal path is ACCEPTED today. Same trigger; no rung claimed.
 test fn the_local_files_binding_no_longer_takes_a_path_mint() -> ProcessExit {
   census_exit(census_verdict(census: blocking_subject_census(source: local_files_store_path, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_root"), holds: fn(n) { n == 1 }))
 }
 
-// THE OUTCOME-TAKING FOLD IS DELETED: fabric_storage_put_from_create turned a supplied FilesystemCreated into FabricObjectStored
-// (and trusted a supplied FabricObjectFetched), so any module could mint the success outcome. It is inlined into
-// fabric_storage_file_put beside its own create and readback. RED: importing it is exactly one MissingExport keyed on the name;
-// GREEN: importing the lawful fabric_storage_file_put is zero. Restoring the export flips the RED to zero.
 data put_fold_import: String = "module probe_put_fold_import\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_put_from_create }\nfn f() -> Int {\n  1\n}\n"
 
 data put_lawful_import: String = "module probe_put_lawful_import\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_put }\nfn f() -> Int {\n  1\n}\n"

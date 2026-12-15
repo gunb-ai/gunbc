@@ -11,20 +11,6 @@ import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release
 import extdeps.bmc.access_profile { BmcObservedIdentity }
 import gunbc.machine_intake.receipt { EvidenceRef }
 
-// WHICH MEGARAC OPERATIONS HAVE BEEN EXECUTED ON WHICH CONTROLLER BUILD, AND ON WHAT EVIDENCE
-// (docs/plans/managed-host-untangle.md, cut 3). extdeps.bmc.megarac admits an operation row only as
-// executed; this module is where "executed" is a fact with a subject. Family and raw firmware version
-// are not that subject: two MegaRAC appliances of different product lines can both report 0.32, and
-// the Mt. Collins media wire, KVM bundle and CPU<n>_ SDR naming were read on one of them. So an
-// operation is grounded at an OBSERVED CONTROLLER IDENTITY -- baseboard and firmware together
-// (extdeps.bmc.access_profile BmcObservedIdentity) -- the way gunbc.machine_intake.bmc_rotation_route
-// BmcRotationRouteStanding grounds an account-write route at an endpoint and build.
-//
-// A RUN RECEIPT NAMES ITS RUN, NOT ITS BUILD. The build comes from a separate reading of the
-// controller (an access observation, an `mc info` / `hpm check` probe), and the two are joined only
-// when no firmware transition is recorded between the instant the operation executed and the instant
-// the build was read, and no other reading of that controller saw a different build in between. A
-// receipt whose controller was reflashed between the two grounds nothing.
 type MegaRacOperation
   = MegaRacVirtualMediaAttach
   | MegaRacKvmCanvasStill
@@ -38,8 +24,6 @@ fn megarac_operation_eq(a: MegaRacOperation, b: MegaRacOperation) -> Bool {
   }
 }
 
-// IDENTITY-GRADE use of the board: both readings must reach a bound authority (either standing) and
-// the SAME one. An unread, unbound or ambiguous board equals nothing, itself included.
 fn megarac_board_identity_eq(a: BmcObservedIdentity, b: BmcObservedIdentity) -> Bool {
   match board_identity_authority(lookup: observed_board_authority(observation: a.board)) {
     Present { value: x } =>
@@ -55,11 +39,6 @@ fn megarac_identity_eq(a: BmcObservedIdentity, b: BmcObservedIdentity) -> Bool {
   megarac_board_identity_eq(a: a, b: b) && bmc_firmware_release_identity_eq(a: a.firmware, b: b.firmware)
 }
 
-// ── THE CARRIERS. Each is sole_constructor and minted only by a function sealed to the evidence rows
-// (gunbc.machine_intake.megarac_operation_evidence) and to the witnesses that exercise the join, so a
-// build, a receipt or a transition is never authored around its evidence. ──────────────────────────
-
-// ONE READING OF A CONTROLLER'S BUILD: what it said it was, from which capture, when.
 type MegaRacBuildReading sole_constructor {
   endpoint: BmcControllerEndpoint
   identity: BmcObservedIdentity
@@ -67,8 +46,6 @@ type MegaRacBuildReading sole_constructor {
   observed_at: EpochMs
 }
 
-// ONE EXECUTED MEGARAC OPERATION, from its run's committed receipt. It names the controller and the
-// instant, never the build.
 type MegaRacOperationReceipt sole_constructor {
   operation: MegaRacOperation
   endpoint: BmcControllerEndpoint
@@ -76,9 +53,6 @@ type MegaRacOperationReceipt sole_constructor {
   executed_at: EpochMs
 }
 
-// A FIRMWARE TRANSITION KNOWN TO HAVE HAPPENED ON A CONTROLLER, bounded in time. Its record is a
-// declaration, not a capture: a flash is known from the session that performed it, and that knowledge
-// is enough to stop a reading taken before it from describing the controller after it.
 type MegaRacFirmwareTransition sole_constructor {
   endpoint: BmcControllerEndpoint
   from: BmcFirmwareReleaseIdentity
@@ -88,11 +62,6 @@ type MegaRacFirmwareTransition sole_constructor {
   record: DeclarationRef
 }
 
-// THE WHOLE EVIDENCE POPULATION, SEALED. An operation's grounding and a controller's current build are
-// conclusions over the COMPLETE population: drop a recorded transition from otherwise genuine rows and a
-// superseded build reads as current. So the population is sole_constructor too, and its one mint is
-// sealed to the committed evidence rows (gunbc.machine_intake.megarac_operation_evidence) and to named
-// witness fixtures; no other caller can assemble, subset or rebuild one.
 type MegaRacOperationEvidence sole_constructor {
   readings: List<MegaRacBuildReading>
   receipts: List<MegaRacOperationReceipt>
@@ -110,15 +79,7 @@ fn megarac_operation_evidence_of(
     decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_beside_a_reading_of_its_build_is_grounded_there"),
     decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_historical_observation_beside_a_known_later_build_mints_no_carrier"),
     decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate"),
-    // THINNED, NOT INVENTED: the boot-safety claim re-mints the COMMITTED readings, transitions and
-    // attach receipts with the screen and sensor receipts withheld, to show the boot's admission does
-    // not consume them. It mints no evidence the ledger does not already hold.
     decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_boot_reaches_attach_with_the_screen_and_sensor_operations_ungrounded"),
-    // THE FIXTURE MINTS, admitted deliberately. The seal keeps AD HOC evidence fabrication out of
-    // production rows; a fixture FOR evidence is exactly what a sole_constructor population must admit
-    // through a named door rather than let a witness mint beside it. Both fixtures live in the
-    // committed evidence module, name no unit, and take endpoint/identity/evidence-ref from their
-    // caller -- so a witness states "this controller reports build X" the way production does.
     decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_for"),
     decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_none"),
   ]
@@ -133,11 +94,6 @@ fn megarac_build_reading(endpoint: BmcControllerEndpoint, identity: BmcObservedI
     decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_beside_a_reading_of_its_build_is_grounded_there"),
     decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_historical_observation_beside_a_known_later_build_mints_no_carrier"),
     decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate"),
-    // THE FIXTURE MINTS, admitted deliberately. The seal keeps AD HOC evidence fabrication out of
-    // production rows; a fixture FOR evidence is exactly what a sole_constructor population must admit
-    // through a named door rather than let a witness mint beside it. Both fixtures live in the
-    // committed evidence module, name no unit, and take endpoint/identity/evidence-ref from their
-    // caller -- so a witness states "this controller reports build X" the way production does.
     decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_for"),
     decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_none"),
   ]
@@ -166,8 +122,6 @@ fn megarac_firmware_transition(endpoint: BmcControllerEndpoint, from: BmcFirmwar
   MegaRacFirmwareTransition { endpoint: endpoint, from: from, to: to, not_before: not_before, not_after: not_after, record: record }
 }
 
-// ── THE JOIN ─────────────────────────────────────────────────────────────────────────────────────
-
 fn same_controller(a: BmcControllerEndpoint, b: BmcControllerEndpoint) -> Bool {
   (a.host as String) == (b.host as String)
 }
@@ -176,8 +130,6 @@ fn earlier(a: EpochMs, b: EpochMs) -> EpochMs { if a < b { a } else { b } }
 
 fn later(a: EpochMs, b: EpochMs) -> EpochMs { if a < b { b } else { a } }
 
-// A TRANSITION IS BETWEEN TWO INSTANTS WHEN ITS WINDOW OVERLAPS THE SPAN THEY CLOSE. A window that only
-// may have fallen between them is between them: an unknown flash instant never joins across itself.
 fn transition_between(t: MegaRacFirmwareTransition, endpoint: BmcControllerEndpoint, a: EpochMs, b: EpochMs) -> Bool {
   same_controller(a: t.endpoint, b: endpoint) && t.not_before <= later(a: a, b: b) && t.not_after >= earlier(a: a, b: b)
 }
@@ -190,8 +142,6 @@ fn other_build_read_between(readings: List<MegaRacBuildReading>, reading: MegaRa
       && r.observed_at < later(a: at, b: reading.observed_at))
 }
 
-// The receipt and the reading describe one build exactly when they are of one controller, no recorded
-// transition falls between them, and no reading of a different build falls between them.
 fn receipt_joins_reading(evidence: MegaRacOperationEvidence, receipt: MegaRacOperationReceipt, reading: MegaRacBuildReading) -> Bool {
   same_controller(a: receipt.endpoint, b: reading.endpoint)
     && !any(evidence.transitions, t => transition_between(t: t, endpoint: reading.endpoint, a: receipt.executed_at, b: reading.observed_at))
@@ -201,8 +151,6 @@ fn receipt_joins_reading(evidence: MegaRacOperationEvidence, receipt: MegaRacOpe
 type MegaRacOperationGrounding
   = OperationExecutedAtBuild { receipt: MegaRacOperationReceipt, build: MegaRacBuildReading }
 
-// ONE OPERATION GROUNDED AT ONE OBSERVED CONTROLLER IDENTITY. sole_constructor and minted only by the
-// join below, so a grounding cannot be authored beside the evidence that would have to produce it.
 type MegaRacOperationStanding sole_constructor {
   operation: MegaRacOperation
   identity: BmcObservedIdentity
@@ -223,14 +171,10 @@ fn standings_ground(standings: List<MegaRacOperationStanding>, operation: MegaRa
   count(filter(standings, st => standing_grounds(standing: st, operation: operation, identity: identity))) > 0
 }
 
-// EXECUTED AT THIS IDENTITY.
 fn megarac_operation_executed_at(evidence: MegaRacOperationEvidence, operation: MegaRacOperation, identity: BmcObservedIdentity) -> Bool {
   standings_ground(standings: megarac_operation_standings(evidence: evidence), operation: operation, identity: identity)
 }
 
-// ── THE CURRENT BUILD OF A CONTROLLER ────────────────────────────────────────────────────────────
-// The latest thing known about the controller's firmware: a reading, or a transition recorded after
-// the latest reading, which makes the build known but unread.
 type MegaRacCurrentBuild
   = CurrentBuildRead { reading: MegaRacBuildReading }
   | CurrentBuildKnownUnread { transition: MegaRacFirmwareTransition }

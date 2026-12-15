@@ -19,7 +19,6 @@ fn occurrences(s: String, pattern: String) -> Int {
   count(split(s: s, delimiter: pattern)) - 1
 }
 
-// The weight a face is served at is the weight it was instanced at.
 test fn every_face_is_instanced_at_its_declared_weight() -> Bool {
   count(web_font_faces) == 5
     && all(web_font_faces, f => count(filter(f.axis_pins, p => p.tag == "wght" && p.value == f.weight)) == 1)
@@ -52,9 +51,6 @@ test fn the_stylesheet_url_is_content_addressed() -> Bool {
     && !(web_font_stylesheet_path_over(faces: [web_font_roboto_400]) == path)
 }
 
-// The real route table selects the stylesheet handler at the content-addressed path and at no
-// other fonts path; the handler's response is the stylesheet as text/css under an immutable cache
-// header. The end-to-end GET through the served entry is in test.claim.long.web_fonts_bytes_witness.
 fn selects_stylesheet(path: String) -> Bool {
   match roadmap_serve_route_table_build() {
     ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
@@ -93,9 +89,6 @@ fn head_children(page: Fragment) -> List<Fragment> {
     FragmentText { content: _ } => []
     RawNode { content: _ } => []
     MarkupComment { body: _ } => []
-    // Walked: the outer arm already descends into an Element's children to find <head>, and a page
-    // built as a Document keeps <head> inside its root. Skipping it would report "no head children"
-    // for a well-formed page, which is the silent-pass shape.
   }
 }
 
@@ -112,10 +105,6 @@ fn page(shell: SiteShell) -> Fragment {
   site_document_over(title: "fonts", heading: "fonts", styles: site_styles(rules: []), content: [], navigation: [], shell: shell)
 }
 
-// The application head links the stylesheet exactly once, by its content-addressed path, ahead of
-// the inline styles; every URL the head references is same-origin (a root-relative path), so no
-// font host or other origin is requested. The approval shell, served by a server without the
-// route, links nothing.
 test fn the_document_head_links_the_stylesheet_once_and_only_same_origin() -> Bool {
   let head = head_children(page: page(shell: ApplicationShell))
   let hrefs = attribute_values(nodes: head, name: "href")

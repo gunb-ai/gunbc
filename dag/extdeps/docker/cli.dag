@@ -28,8 +28,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   },
 }
 
-// docker 29.2.1 on the Sparks (2026-09-05). The program is spelled absolute because a systemd
-// ExecStart= requires an absolute path and the same argv is what the unit renders.
 fn docker_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/docker" as NonEmptyStr)
 
 type DockerForegroundRun
@@ -76,56 +74,18 @@ fn docker_remove_force_command(name: NonEmptyStr) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["rm", "-f", name as String])
 }
 
-// ── STOP, AND WHY THE GRACE PERIOD IS A PARAMETER RATHER THAN THE DAEMON'S DEFAULT ────────────
-//
-// `docker stop` WITHOUT `-t` GIVES THE PROCESS TEN SECONDS AND THEN SIGKILLs IT. For a shell that is
-// ample; for a tensor-parallel inference engine holding several tens of gigabytes of device memory
-// across four hosts it is not, and a rank killed mid-teardown leaves its peers waiting on a
-// collective that will never complete. The relaunch procedure this fleet actually performed used
-// `-t 30`, so the grace period is a value the caller states rather than one the daemon chooses.
-//
-// The `docker stop -t` flag takes SECONDS, which is why the parameter is a Second rather than a bare
-// Nat: a caller cannot hand it a millisecond figure and get a container killed three hundred times
-// too early.
 fn docker_stop_command(name: NonEmptyStr, grace: Second) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["stop", "-t", to_string(second_count(s: grace)), name as String])
 }
 
-// ── RENAME, WHICH IS HOW A CONTAINER IS PRESERVED RATHER THAN DESTROYED ───────────────────────
-//
-// THE OLD CONTAINER OBJECT IS THE ROLLBACK RECORD, and it is the only complete one: it carries the
-// exact argv, environment, mounts, device mappings and ulimits the daemon was given, in the daemon's
-// own accounting, with no transcription step that could lose a field. A `docker rm` followed by a
-// recreate-from-model would replace that record with this repository's belief about it -- and a
-// belief that was missing three fields is precisely what put this fleet on TCP for two and a half
-// days. So the incumbent is renamed aside and left on the host.
 fn docker_rename_command(name: NonEmptyStr, new_name: NonEmptyStr) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["rename", name as String, new_name as String])
 }
 
-// ── LOGS ──────────────────────────────────────────────────────────────────────────────────────
-//
-// THE WHOLE LOG, BECAUSE THE LINES THAT MATTER ARE AT THE BEGINNING. NCCL announces the network it
-// built once per communicator init, during startup, and the engine prints its KV residuals a few
-// seconds later; `--tail` returns the END of the stream, so a tailed read of a long-running engine
-// returns steady-state request logging and no announcement at all -- and the reader would then
-// report "no transport announced" for a rank that announced one perfectly well. No bounded arm is
-// offered, because an arm nothing constructs is a decoration that will be reached for by the next
-// author who wants the cheap read and does not know why it is the wrong one.
-//
-// THIS IS AN UNBOUNDED READ AND THAT IS A DECLARED COST, not an oversight: an engine logging at INFO
-// with NCCL_DEBUG=INFO produces a stream whose size grows with uptime, and this command transfers all
-// of it. TRIGGER for bounding it: a `--since`/`--until` window derived from the container's own
-// `State.StartedAt`, which extdeps.docker.container_inspect already decodes -- that needs instant
-// arithmetic over extdeps.time.rfc3339 (add a duration to a captured instant), which std does not
-// carry today. SUFFICIENT FOR: reading the startup announcement of a container that has been up for
-// weeks without transferring its steady-state log.
 fn docker_logs_command(name: NonEmptyStr) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["logs", name as String])
 }
 
-// `docker exec` runs argv inside a running container; env assignments ride `--env`, never the
-// container's baked environment, so the caller decides every value the process sees.
 fn docker_exec_command(name: NonEmptyStr, env: List<DockerEnvAssignment>, argv: List<String>) -> ArgvCommand {
   argv_command(
     program: docker_program(),
@@ -140,17 +100,6 @@ fn docker_build_command(tag: NonEmptyStr, context_dir: FilePath) -> ArgvCommand 
   argv_command(program: docker_program(), arguments: ["build", "--tag", tag as String, context_dir as String])
 }
 
-// A BUILD IS NOT ALWAYS A TAG AND A DIRECTORY. docker_build_command above is the whole invocation for
-// a context whose Dockerfile takes no arguments -- which is what the Spark pair runtime is, one FROM
-// and one RUN. An upstream Dockerfile that publishes ARGs answers differently depending on what it
-// is told, and a build that cannot say --build-arg, --target, --platform or --file cannot reach any
-// of those answers: it gets the defaults, whatever they happen to be at that revision.
-//
-// THE TWO ARE ONE OPERATION AT DIFFERENT WIDTHS, NOT TWO OPERATIONS, so this spec carries the same
-// tag-and-context pair and adds the fields the flags name. It is spelled as a record rather than as
-// more positional parameters for the reason DockerCreateSpec is: a desired build and a rendered
-// invocation stay comparable field by field, and a caller cannot silently omit one by miscounting
-// arguments.
 type DockerBuildArg {
   name: NonEmptyStr
   value: String
@@ -165,10 +114,6 @@ type DockerBuildSpec {
   build_args: List<DockerBuildArg>
 }
 
-// `--build-arg NAME=VALUE` is ONE argv element carrying an equals sign, exactly as `--env` is for
-// docker_create_arguments, and splitting it into two would be a different command line that the
-// engine reads differently. The context directory is last, after every flag, which is where the CLI
-// requires it.
 fn docker_build_arg_flag(a: DockerBuildArg) -> List<String> {
   ["--build-arg", join([a.name as String, "=", a.value], "")]
 }
@@ -193,26 +138,10 @@ fn docker_build_spec_command(spec: DockerBuildSpec) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: docker_build_spec_arguments(spec: spec))
 }
 
-// THE TWO QUESTIONS A CONVERGENT BUILD ASKS ARE ONE QUESTION. Does this exact tag already name an
-// image, and what digest does that image carry, are answered by the same listing: `docker images
-// --no-trunc --quiet <ref>` prints the image's `sha256:<hex>` config digest, or prints NOTHING and
-// exits zero when the reference names no image. So absence is an empty answer rather than a failure,
-// which is what lets a caller keep "no such image" apart from "the query did not run".
-//
-// THIS COMMAND MATCHES REPOSITORY[:TAG] ONLY. A digest-pinned pull is invisible here — measured
-// empty by fleet-converge 34642398773 with `--filter=reference=` as well. The digest-pinned
-// identity readback is docker_image_inspect_command, a different symbol with a different
-// absence contract (inspect exits non-zero when the object is missing).
 fn docker_image_digest_command(image: NonEmptyStr) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["images", "--no-trunc", "--quiet", image as String])
 }
 
-// SAVE AND LOAD ARE THE IMAGE'S BYTE TRANSPORT BETWEEN HOSTS THAT SHARE NO REGISTRY. `docker save
-// -o <path> <image>` writes the image and its metadata as a tar; `docker load -i <path>` reads it
-// back and preserves the image's config digest, which is what makes the delivered identity
-// checkable against the source's readback rather than against the tar's name. Modeled when the
-// GLM derived image needed to leave its build host (2026-09-17): the fleet runs no registry, and
-// rebuilding per host re-pays a two-hour compile for a fact one host already holds.
 fn docker_image_save_command(image: NonEmptyStr, output_path: NonEmptyStr) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["save", "-o", output_path as String, image as String])
 }
@@ -221,46 +150,15 @@ fn docker_image_load_command(input_path: NonEmptyStr) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["load", "-i", input_path as String])
 }
 
-// DIGEST-PINNED IDENTITY. `docker image inspect <ref>` names repo@sha256:... and prints a JSON
-// array of image objects. The local config id is the unique `Id` member of the single element,
-// read by docker_image_inspect_id_from_stdout (extdeps.languages.json.parse). No --format: a Go
-// template's braces sit outside typed_argv_exec's portable-word allowlist, and
-// `--filter=reference=` was measured empty on srv9 after a successful pull (fleet-converge
-// 34642398773). inspect without a template stays inside that allowlist. fleet-converge
-// 34646650317 on srv9 parsed Id sha256:714a937591e162044e9142b0ba2ed18bd21734edcffb59f651db6ced941a2040
-// from that JSON and the probe advanced past image-digest.
-//
-// ABSENCE IS A NON-ZERO EXIT. Docker prints `Error: No such image: <ref>` and exits 1. That is
-// docker_image_inspect_names_no_such_image, a typed refusal, not empty stdout. Callers that need
-// empty-means-absent stay on docker_image_digest_command.
 fn docker_image_inspect_command(image: NonEmptyStr) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["image", "inspect", image as String])
 }
 
-// CONTAINER INSPECT, the container-object sibling of docker_image_inspect_command
-// (docs.docker.com/reference/cli/docker/container/inspect/). It prints a JSON array holding one
-// object whose shape extdeps.docker.container_inspect ContainerInspect models, and exits non-zero
-// naming "No such container" when the reference names nothing. No --format, for the same
-// portable-word reason as the image form. The argv and the sudoers Cmnd_Spec that authorizes it are
-// the same words, so a grantee rendering both reads this one function.
-// THE RUNNING CONTAINERS SELECTED BY ONE `docker ps` FILTER, one container id per line (`docker ps
-// --filter <key>=<value> --quiet`): empty output is "no such running container". `docker ps` lists
-// RUNNING containers only, which is the question a quiescence reading asks; a stopped container is
-// not a residual realization of an effect. Two filters this repository asks by: `name=<name>`
-// (docker's name filter is an unanchored regular expression, so it matches any running container
-// whose name contains the text -- wider than exact, and the wider reading is the safe one for a
-// residue question) and `ancestor=<image>` (containers created from that image reference, for an
-// effect that starts an unnamed container). `--quiet` rather than a `--format` template because
-// the argv crosses an ssh leg whose portable word alphabet has no braces.
-// A THIRD FILTER, `label=<key>=<value>`, selects the containers an effect created and marked, and no
-// others: an image filter also matches every other container started from the same image, which is
-// the wrong population once serving and a probe share an image on one host.
 type DockerPsFilter
   = DockerPsByName { name: NonEmptyStr }
   | DockerPsByAncestor { image: NonEmptyStr }
   | DockerPsByLabel { label: DockerLabel }
 
-// docker run --label <key>=<value> (docs.docker.com/reference/cli/docker/container/run/#label).
 type DockerLabel { key: NonEmptyStr, value: NonEmptyStr }
 
 fn docker_label_wire(l: DockerLabel) -> String {
@@ -279,10 +177,6 @@ fn docker_ps_running_command(filter: DockerPsFilter) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["ps", "--filter", docker_ps_filter_wire(f: filter), "--quiet"])
 }
 
-// EVERY RUNNING CONTAINER, UNFILTERED (`docker ps --no-trunc`, docs.docker.com/reference/cli/docker/
-// container/ls/): the default table -- id, image, command, created, status, ports, names -- with no
-// field cut short. It is an OBSERVATION's read, for a reader that must see what runs before it can
-// name it; an effect that asks about one container asks by filter above.
 fn docker_ps_running_all_command() -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["ps", "--no-trunc"])
 }
@@ -295,18 +189,6 @@ fn docker_image_inspect_names_no_such_image(stderr: String) -> Bool {
   string_contains(s: stderr, pattern: "No such image")
 }
 
-// THE DAEMON'S OWN WORDS FOR "THAT NAME IS NOT TAKEN", AND WHY THE DISTINCTION IS LOAD-BEARING.
-// `docker container inspect` exits non-zero for a container that does not exist AND for a daemon that
-// could not be reached, a socket permission failure, and a document this side could not parse. A
-// caller asking "is this name free" and reading any non-zero exit as "free" has answered yes for
-// every one of those -- which is the absorbing arm of gunbc.design_argument::fail_closed in the one place it costs an
-// outage, because the caller then renames onto a name that was taken and finds out after stopping
-// the thing it was protecting.
-//
-// SO THE MARKER IS CITED RATHER THAN THE EXIT CODE. This is the same shape as the image reader above
-// and carries the same limitation honestly: it is a string upstream prints, not a typed error code
-// the API surfaces, so a wording change upstream turns a free-name answer into an unread one -- which
-// is the safe direction, because an unread name refuses.
 fn docker_container_inspect_names_no_such_container(stderr: String) -> Bool {
   string_contains(s: stderr, pattern: "No such container")
 }
@@ -360,13 +242,6 @@ fn docker_image_inspect_id_from_stdout(stdout: String) -> DockerImageInspectIdRe
   }
 }
 
-// THE IMAGE'S SIZE, READ OFF THE SAME INSPECT DOCUMENT AS ITS Id. `Size` is the image's total
-// uncompressed layer bytes (docs.docker.com/reference/api/engine/version/v1.47/#tag/Image/operation/ImageInspect:
-// "Total size of the image including all layers it is composed of"), a JSON integer. It is what a
-// `docker save` tar of the image carries, give or take the tar's own headers and the config and
-// manifest members, and what a `docker load` on a host holding none of its layers writes -- so it is
-// the byte requirement a byte transport between daemons states before moving anything. A member that
-// is absent, duplicated, not an integer or negative is Unreadable, never a zero.
 type DockerImageInspectSizeRead
   = DockerImageInspectSize { bytes: Int }
   | DockerImageInspectSizeUnreadable { cause: String }
@@ -407,14 +282,6 @@ fn docker_image_inspect_size_from_stdout(stdout: String) -> DockerImageInspectSi
   }
 }
 
-// THE DAEMON'S DATA ROOT, WHERE `docker load` WRITES LAYERS, READ FROM THE DAEMON. dockerd's
-// --data-root defaults to /var/lib/docker (docs.docker.com/reference/cli/dockerd/) and daemon.json can
-// move it, so the default is not a reading: a free-space read of the default path on a host whose
-// root moved answers for the wrong filesystem. `docker info` with no template prints the server's
-// state as text, one ` Docker Root Dir: <path>` line among them
-// (docs.docker.com/reference/cli/docker/system/info/); no --format, for the portable-word reason
-// docker_image_inspect_command states. A document with no such line, two of them, or a value that is
-// not an absolute path is Unreadable -- never the default.
 fn docker_info_command() -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["info"])
 }
@@ -449,16 +316,6 @@ fn docker_info_root_dir_from_stdout(stdout: String) -> DockerRootDirRead {
   }
 }
 
-// THE CONTAINER'S TWO IDENTITY FIELDS, AND NOTHING ELSE OFF THE INSPECT OBJECT. `docker container
-// inspect` returns the whole object extdeps.docker.container_inspect ContainerInspect models,
-// including Config.Env, whose values can carry secrets. This reader takes exactly .Id -- the full
-// container id, the same string the daemon writes into the container's cgroup name
-// (extdeps.docker.cgroup) -- and .Image, the id of the image the container was created from
-// (`sha256:<hex>`, the image configuration digest, which is what
-// docker_image_inspect_id_from_stdout reads as an image's .Id). Everything else in the document is
-// left in the parsed value and never reaches the result, so a consumer holding this reading holds
-// no environment, no mounts and no arguments. A reader that needs more of the object is a separate
-// declaration with its own disclosure to state.
 type DockerContainerInspectIdentityRead
   = DockerContainerInspectIdentity { id: NonEmptyStr, image: NonEmptyStr }
   | DockerContainerInspectIdentityUnreadable { cause: String }
@@ -475,23 +332,10 @@ fn docker_inspect_nonempty_string_member(obj: JsonValue, key: String) -> String?
   }
 }
 
-// THE EFFECTIVE ENVIRONMENT IS A SEPARATE, NAMED DISCLOSURE. The identity reader above takes .Id
-// and .Image and nothing else; this reader takes .Config.Env -- the assignment list docker exec
-// hands the container's process -- because the serving route's telemetry obligation
-// (gunbc.spark.first_party_serving spark_serving_usage_stats_declared_environment_obligation) is
-// dischargeable only by a reading of the environment of the container that ANSWERED, and the
-// inspect leg already returns this document under the same per-container grant. The disclosure is
-// stated here rather than hidden in a generic parse: Config.Env can carry secrets in the general
-// case, so this reader is for containers whose environment this repository itself declares, and it
-// returns the assignments as opaque NAME=value strings -- classification of any one of them is the
-// consumer's cited reading (extdeps.vllm.usage_stats vllm_usage_stats_assignment_disables), not
-// this module's guess.
 type DockerContainerInspectEnvRead
   = DockerContainerInspectEnv { assignments: List<String> }
   | DockerContainerInspectEnvUnreadable { cause: String }
 
-// A null Env is docker's spelling of an empty one (the daemon emits "Env": null when a container
-// was created with no environment), so null reads as the empty list rather than as unreadable.
 fn docker_inspect_string_list_member(obj: JsonValue, key: String) -> List<String>? {
   match json_object_unique_member(v: obj, key: key) {
     JsonMemberAbsent => none
@@ -565,9 +409,6 @@ fn docker_container_inspect_identity_from_stdout(stdout: String) -> DockerContai
   }
 }
 
-// THE IMAGE ID CARRIES ITS ALGORITHM AS A PREFIX. Both .Image on a container and .Id on an image are
-// spelled `sha256:<64 hex>`; the hex after the colon is the digest a ContentHash carries. Refuses
-// any other algorithm prefix rather than treating the whole string as hex.
 data docker_sha256_image_id_prefix: String = "sha256:"
 
 fn docker_image_id_sha256_hex(image_id: NonEmptyStr) -> String? {
@@ -580,13 +421,6 @@ fn docker_image_id_sha256_hex(image_id: NonEmptyStr) -> String? {
   }
 }
 
-// THE SHORT MOUNT SPELLING, AND THE ONE REASON IT EXISTS BESIDE docker_mount_flag. `--mount` takes
-// its fields as a COMMA-separated list, and a comma is not in the portable-word allowlist
-// gunbc.typed_argv_exec enforces at the ssh seam, so a `--mount` argument cannot cross that seam at
-// all -- it is refused before it reaches a host. `-v src:dst[:ro]` and `--tmpfs dst` are the CLI's
-// own documented short forms of the same three mount kinds, spelled with colons and equals signs
-// that the allowlist admits. This is one fact with two renderings chosen by what the transport can
-// carry, not two answers to what a mount is: both fold the same DockerMount coproduct, exhaustively.
 fn docker_short_mount_flag(m: DockerMount) -> List<String> {
   match m {
     BindMount { host_path: h, container_path: c, readonly: ro } =>
@@ -598,18 +432,6 @@ fn docker_short_mount_flag(m: DockerMount) -> List<String> {
   }
 }
 
-// `docker run --rm` executes argv in a throwaway container from an image, which is how a question
-// about what an image CONTAINS is asked inside it rather than inferred from its provenance. The
-// container is removed on exit, so asking twice asks the same question of the same bytes.
-// THE ENTRYPOINT MUST BE NAMED, NOT INHERITED, AND A REFUSAL TAUGHT THIS. An image built to serve a
-// model carries a serving entrypoint, so `docker run <image> python3 script.py` does not run python --
-// it passes those words to the server as arguments, which answered `unrecognized arguments:
-// .../v41_capability_probe.py`. A question about what an image CONTAINS is not a question its
-// entrypoint is equipped to answer, so the caller supplies the program and the image supplies only
-// the filesystem.
-// docker run --memory <bytes> --memory-swap <bytes> (docs.docker.com/engine/containers/resource_constraints/):
-// the container's memory cgroup is capped at the limit, and setting --memory-swap to the same value
-// grants it no swap, so a runaway is OOM-killed inside its own cgroup rather than pressing the host.
 fn docker_memory_limit_flags(limit: ByteSize?) -> List<String> {
   match limit {
     Absent => [] as List<String>
@@ -640,18 +462,6 @@ fn docker_image_pull_command(image: NonEmptyStr) -> ArgvCommand {
   argv_command(program: docker_program(), arguments: ["image", "pull", image as String])
 }
 
-// THE GPU CONTAINER ACCEPTANCE RUN, AS ONE RENDERED COMMAND. This is the shape the fleet's GPU gates
-// ask on a host: a container, run by the job user through the job user's OWN rootless daemon, that
-// sees a device. It is spelled here rather than at the call site because the two things that make it
-// an acceptance run and not a smoke test are each load-bearing and each easy to lose when retyped:
-//   * --rm, so a probe that dies cannot leave a container that later reads as capacity;
-//   * the BARE CDI device name (docker_cdi_device_words), not the path triple — see the measurement
-//     recorded there, where the triple is refused with exit 125 while the bare name lists the GPU.
-// The rendered words are the command measured to work, not an approximation of it: on srv1 2026-10-25,
-// as the job user over its own socket, `docker run --rm --device nvidia.com/gpu=all ubuntu:24.04
-// nvidia-smi -L` printed the GPU and exited 0. The probe is nvidia-smi -L because it lists devices
-// through the driver nodes the CDI spec made present, which is the question "did the device reach the
-// container", as distinct from whether the host's driver stack is healthy.
 fn docker_gpu_cdi_probe_run_command(image: NonEmptyStr, device: NonEmptyStr, probe_argv: List<String>) -> ArgvCommand {
   argv_command(
     program: docker_program(),
@@ -661,4 +471,3 @@ fn docker_gpu_cdi_probe_run_command(image: NonEmptyStr, device: NonEmptyStr, pro
     ),
   )
 }
-

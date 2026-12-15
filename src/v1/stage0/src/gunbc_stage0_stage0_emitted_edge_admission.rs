@@ -256,14 +256,19 @@ pub fn stage0_package_reaches(
 
 pub fn stage0_emitted_edge_target_basename(edge: Rc<EmittedEdge>) -> Rc<Vec<String>> {
     match (*edge.to.clone()).clone() {
-        EmittedEdgeTarget::EmittedModuleTarget { module: target, .. } => {
+        crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedModuleTarget {
+            module: target,
+            ..
+        } => {
             if (target.clone() == edge.from.clone()) {
                 Rc::new(vec![])
             } else {
                 Rc::new(vec![target.clone()])
             }
         }
-        EmittedEdgeTarget::EmittedCrateRootTarget => Rc::new(vec![]),
+        crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedCrateRootTarget => {
+            Rc::new(vec![])
+        }
     }
 }
 
@@ -281,28 +286,14 @@ pub fn stage0_emitted_edge_uncovered(
         .iter()
         .cloned()
         {
-            __result.extend(
-                (*match (*stage0_emitted_module_owner(
-                    m.clone(),
-                    host_shell_modules.clone(),
-                    packages.clone(),
-                ))
-                .clone()
-                {
-                    Stage0EmittedModuleOwner::Stage0EmittedModuleOwned {
-                        package_name: _, ..
-                    } => Rc::new(vec![]),
-                    Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => {
-                        Rc::new(vec![Rc::new(Stage0EmittedEdgeUncovered {
-                            module: m.clone(),
-                            edge_from: edge.from.clone(),
-                            provenance: edge.provenance.clone(),
-                        })])
-                    }
-                })
-                .iter()
-                .cloned(),
-            );
+            __result.extend((*match (*stage0_emitted_module_owner(m.clone(), host_shell_modules.clone(), packages.clone())).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwned { package_name: _, .. } => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => Rc::new(vec![Rc::new(Stage0EmittedEdgeUncovered {
+    module: m.clone(),
+    edge_from: edge.from.clone(),
+    provenance: edge.provenance.clone(),
+})]),
+}).iter().cloned());
         }
         __result
     })
@@ -320,51 +311,23 @@ pub fn stage0_emitted_edge_crossing(
             .iter()
             .cloned()
         {
-            __result.extend(
-                (*match (*stage0_emitted_module_owner(
-                    edge.from.clone(),
-                    host_shell_modules.clone(),
-                    packages.clone(),
-                ))
-                .clone()
-                {
-                    Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => Rc::new(vec![]),
-                    Stage0EmittedModuleOwner::Stage0EmittedModuleOwned {
-                        package_name: from_package,
-                        ..
-                    } => match (*stage0_emitted_module_owner(
-                        target.clone(),
-                        host_shell_modules.clone(),
-                        packages.clone(),
-                    ))
-                    .clone()
-                    {
-                        Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => Rc::new(vec![]),
-                        Stage0EmittedModuleOwner::Stage0EmittedModuleOwned {
-                            package_name: to_package,
-                            ..
-                        } => {
-                            if stage0_package_reaches(
-                                reach.clone(),
-                                from_package.clone(),
-                                to_package.clone(),
-                            ) {
-                                Rc::new(vec![])
-                            } else {
-                                Rc::new(vec![Rc::new(Stage0EmittedEdgeCrossing {
-                                    from_module: edge.from.clone(),
-                                    to_module: target.clone(),
-                                    from_package: from_package.clone(),
-                                    to_package: to_package.clone(),
-                                    provenance: edge.provenance.clone(),
-                                })])
-                            }
-                        }
-                    },
-                })
-                .iter()
-                .cloned(),
-            );
+            __result.extend((*match (*stage0_emitted_module_owner(edge.from.clone(), host_shell_modules.clone(), packages.clone())).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwned { package_name: from_package, .. } => match (*stage0_emitted_module_owner(target.clone(), host_shell_modules.clone(), packages.clone())).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwned { package_name: to_package, .. } => if stage0_package_reaches(reach.clone(), from_package.clone(), to_package.clone()) {
+        Rc::new(vec![])
+    } else {
+        Rc::new(vec![Rc::new(Stage0EmittedEdgeCrossing {
+    from_module: edge.from.clone(),
+    to_module: target.clone(),
+    from_package: from_package.clone(),
+    to_package: to_package.clone(),
+    provenance: edge.provenance.clone(),
+})])
+    },
+},
+}).iter().cloned());
         }
         __result
     })
@@ -428,12 +391,24 @@ pub fn stage0_emitted_edge_admission(
 
 pub fn stage0_emitted_edge_provenance_name(provenance: EmittedEdgeProvenance) -> String {
     match provenance.clone() {
-        EmittedEdgeProvenance::RuntimePrelude => "runtime-prelude".to_string(),
-        EmittedEdgeProvenance::ReexportFacade => "reexport-facade".to_string(),
-        EmittedEdgeProvenance::SemanticSourceReference => "semantic-source-reference".to_string(),
-        EmittedEdgeProvenance::DeclaredImport => "declared-import".to_string(),
-        EmittedEdgeProvenance::InlinePathReference => "inline-path-reference".to_string(),
-        EmittedEdgeProvenance::ServiceRuntimeSurface => "service-runtime-surface".to_string(),
+        crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::RuntimePrelude => {
+            "runtime-prelude".to_string()
+        }
+        crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::ReexportFacade => {
+            "reexport-facade".to_string()
+        }
+        crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::SemanticSourceReference => {
+            "semantic-source-reference".to_string()
+        }
+        crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::DeclaredImport => {
+            "declared-import".to_string()
+        }
+        crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::InlinePathReference => {
+            "inline-path-reference".to_string()
+        }
+        crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::ServiceRuntimeSurface => {
+            "service-runtime-surface".to_string()
+        }
     }
 }
 
@@ -441,8 +416,8 @@ pub fn stage0_emitted_edge_admission_refusal(
     outcome: Rc<Stage0EmittedEdgeAdmission>,
 ) -> Option<String> {
     match (*outcome.clone()).clone() {
-    Stage0EmittedEdgeAdmission::Stage0EmittedEdgesAdmitted { edge_count: _, .. } => std::option::Option::None,
-    Stage0EmittedEdgeAdmission::Stage0EmittedEdgesNotCovered { uncovered: uncovered, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat("Stage0EmittedEdgesNotCovered: ".to_string(), ((uncovered.clone().len() as i64)).to_string()), " emitted edge endpoint(s) have no stage0 crate (neither a module-bearing partition row nor the host shell lists them):\n".to_string()), Rc::new({ let mut __result = Vec::new(); for u in uncovered.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("  ".to_string(), u.module.clone()), " (edge from ".to_string()), u.edge_from.clone()), ", ".to_string()), stage0_emitted_edge_provenance_name(u.provenance.clone())), ")".to_string())); } __result }).join(&"\n".to_string()))),
-    Stage0EmittedEdgeAdmission::Stage0EmittedEdgesRefused { crossings: crossings, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat("Stage0EmittedEdgeCrossesCrateBoundary: ".to_string(), ((crossings.clone().len() as i64)).to_string()), " emitted edge(s) name a module in a package their source crate does not depend on (E0432 class):\n".to_string()), Rc::new({ let mut __result = Vec::new(); for c in crossings.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("  ".to_string(), c.from_module.clone()), " [".to_string()), c.from_package.clone()), "] -> ".to_string()), c.to_module.clone()), " [".to_string()), c.to_package.clone()), "] (".to_string()), stage0_emitted_edge_provenance_name(c.provenance.clone())), ")".to_string())); } __result }).join(&"\n".to_string()))),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesAdmitted { edge_count: _, .. } => std::option::Option::None,
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesNotCovered { uncovered: uncovered, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat("Stage0EmittedEdgesNotCovered: ".to_string(), ((uncovered.clone().len() as i64)).to_string()), " emitted edge endpoint(s) have no stage0 crate (neither a module-bearing partition row nor the host shell lists them):\n".to_string()), Rc::new({ let mut __result = Vec::new(); for u in uncovered.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("  ".to_string(), u.module.clone()), " (edge from ".to_string()), u.edge_from.clone()), ", ".to_string()), stage0_emitted_edge_provenance_name(u.provenance.clone())), ")".to_string())); } __result }).join(&"\n".to_string()))),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesRefused { crossings: crossings, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat("Stage0EmittedEdgeCrossesCrateBoundary: ".to_string(), ((crossings.clone().len() as i64)).to_string()), " emitted edge(s) name a module in a package their source crate does not depend on (E0432 class):\n".to_string()), Rc::new({ let mut __result = Vec::new(); for c in crossings.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("  ".to_string(), c.from_module.clone()), " [".to_string()), c.from_package.clone()), "] -> ".to_string()), c.to_module.clone()), " [".to_string()), c.to_package.clone()), "] (".to_string()), stage0_emitted_edge_provenance_name(c.provenance.clone())), ")".to_string())); } __result }).join(&"\n".to_string()))),
 }
 }

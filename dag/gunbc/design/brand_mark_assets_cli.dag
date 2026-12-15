@@ -16,16 +16,8 @@ import gunbc.design.brand_mark_assets {
   brand_asset_targets, brand_asset_encode,
 }
 
-// WRITES EVERY gunbc.design.brand_mark_assets FILE UNDER ONE DIRECTORY, as emitted Rust:
-//   gunbc compile --entry dag/gunbc/design/brand_mark_assets_cli.dag --target rust, cargo build, then
-//   <binary> <out-dir>
-// The directory and its subdirectories (gunb.ai/, ios/, github-apps/) must exist. The first refusal
-// or failed write stops the run with exit 1 and names the file; the seed interpreter refuses the
-// byte write, so this program runs only emitted. Its executing control is
-// gunbc.instruments.brand_mark_assets_control.
 data compiler_pipeline_entry: CompilerEntryDriver = NativeCliDriver
 
-// A run stops at the first file that is refused or fails to write, keeping that file's cause.
 type BrandAssetsStop
   = BrandAssetsEncodingRefused { file: String, cause: BrandAssetRefusal }
   | BrandAssetsWriteFailed { path: String, error: String }
@@ -51,7 +43,6 @@ fn brand_assets_n(v: Int) -> String {
   to_string(v)
 }
 
-// The cause rendered only here, where the exit is built.
 fn brand_asset_refusal_text(cause: BrandAssetRefusal) -> String {
   match cause {
     BrandAssetRasterRefused { cause: r } => match r {

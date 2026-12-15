@@ -60,13 +60,6 @@ import gunbc.read_set_schema {
   fast_lane_native_cli_basename,
 }
 
-// POLICY (not the GitHub cache interface): this repository publishes materialization receipts
-// from the default-branch scope only. A pull-request run restores a default-branch entry
-// (gha_cache_entry_restorable_by) and never saves one. The save guard is derived from the scope
-// the entry is saved under, so the policy reads the cache model rather than restating it. Since
-// the operator ruling of 2026-11-24 the default-branch publisher is the daily scheduled audit
-// (materialization_audit_publish_if), not the push lane: a push to main restores and consumes, the
-// clock walks and publishes. Both publishers are default-branch-scope spellings of the same rule.
 data materialization_default_branch_ref: String = "refs/heads/main"
 
 fn materialization_publish_scope() -> GhaCacheEntryScope { GhaCacheDefaultBranchScope }
@@ -93,13 +86,6 @@ fn materialization_publish_if() -> String {
   serialize_expression(expression: materialization_scope_guard(scope: materialization_publish_scope()))
 }
 
-// THE SCHEDULED AUDIT'S PUBLISH GUARD (operator ruling 2026-11-24: the parse-population walk left
-// the required job for the daily scheduled main audit, job `parse-verdict-audit` in
-// gunbc.witness.compiler_gate_workflow). A schedule trigger on this workflow fires only against the
-// branch the workflow is defined on, so `schedule` AND `refs/heads/main` is the same default-branch
-// scope the POLICY above names -- the publisher is still the default branch, only the event changed.
-// A pull request can produce neither this event name nor this ref, so "a pull-request run never
-// saves one" still holds by construction rather than by omission.
 fn materialization_audit_publish_if() -> String {
   serialize_expression(expression: LogicalAnd {
     left: Equals { left: github_context_value(name: "event_name"), right: StringLiteral { value: github_event_name_schedule } },
@@ -125,9 +111,6 @@ fn runner_temp_file(basename: String) -> String {
   })
 }
 
-// THE FRESH PRODUCT: the native CLI the v2-native-cli emit step built in THIS run, and its compiler
-// identity. The fast-lane stage step reads these and nothing else, so a unit saved for a sha always holds
-// the binary that sha's own run built; a restored binary can never be saved again as a new commit's unit.
 fn parse_verdict_generation_one_bin() -> String { runner_temp_file(basename: parse_verdict_generation_one_basename) }
 
 fn parse_verdict_fresh_compiler_output_expression() -> Expression {
@@ -140,14 +123,6 @@ fn parse_verdict_fresh_compiler_expr() -> String {
   })
 }
 
-// THE NATIVE CLI THIS RUN USES, ONE EXPRESSION FOR EVERY CONSUMER. On a run whose fast-lane decision
-// (gunbc.read_set_restore) answered skip, the emit step did not run, so its output is empty and its
-// generation-one file does not exist; the binary and identity are the restored unit's, which main's own
-// run built at the restored ancestor. On every other run -- a main push, a pull request the fast lane did
-// not cover, a decision that failed before deciding -- they are the fresh product. The restored values are
-// read only under `skip == 'true'`, which the decision writes last, so an identity a dying decision step
-// left behind is never read. Every native-CLI consumer (the parse restore keys, both parse walks, the
-// fast-lane checks) reads these two expressions; none reads the emit step's output directly.
 fn native_cli_reused_expression() -> Expression {
   Equals {
     left: ContextAccess { context: Steps, path: [fast_lane_decision_step_id, "outputs", fast_lane_skip_output] },
@@ -171,8 +146,6 @@ fn parse_verdict_compiler_expr() -> String {
   })
 }
 
-// The restored binary sits at its workspace-relative cache path; `./` makes the shell run that file
-// rather than search PATH for its name.
 fn native_cli_bin_expression() -> Expression {
   LogicalOr {
     left: LogicalAnd {
@@ -192,21 +165,30 @@ fn native_cli_bin() -> String {
   })
 }
 
-// THE CACHED FILES LIVE AT WORKSPACE-RELATIVE PATHS. A cache entry's version is a hash of the path
-// string the step was given (plus compression and a fixed salt), so it is part of the entry's
-// identity: saved under the runner's absolute `_temp` directory, an entry could be restored only by a
-// runner whose directory spelled the same, and a pull request on any other runner missed every entry
-// main had published. A path relative to the step's working directory spells the same on every
-// runner. The publisher and the restore step read these two definitions and nothing else.
 data parse_verdict_cache_working_directory: String = "."
 
 fn parse_verdict_identity_blob_file() -> String { parse_verdict_restore_identity_basename }
 fn parse_verdict_receipts_file() -> String { parse_verdict_restore_receipts_basename }
 
-// The published unit carries BOTH files under one cache key (newline-separated paths in the GHA
-// cache action). An identity is never restorable without its receipts by construction.
 fn parse_verdict_unit_path() -> String {
   join([parse_verdict_identity_blob_file(), "\n", parse_verdict_receipts_file()], "")
+}
+
+data parse_verdict_digest_step_id: String = "parse_population_digest"
+data parse_verdict_digest_step_name: String = "Digest the walked population"
+data parse_verdict_population_digest_output: String = "population-digest"
+
+data parse_verdict_digest_unemittable_marker: String = "__GUNBC_PARSE_VERDICT_DIGEST_UNEMITTABLE__"
+
+fn parse_verdict_population_digest_expr() -> String {
+  serialize_template(template: ExpressionTemplate {
+    segments: [Interpolation {
+      expression: ContextAccess {
+        context: Steps,
+        path: [parse_verdict_digest_step_id, "outputs", parse_verdict_population_digest_output]
+      }
+    }]
+  })
 }
 
 fn github_sha_expr() -> String {
@@ -215,11 +197,6 @@ fn github_sha_expr() -> String {
   })
 }
 
-// THE INVOCATION IS RENDERED BY THE DECLARATION. See parse_verdict_reuse_command for why the option
-// tokens are no longer typed where the command is built.
-// THE WALK'S WHOLE ARGUMENT POPULATION, source-root tail included. See parse_verdict_reuse_args in
-// gunbc.parse_verdict_restore for why the roots are declared ARGUMENTS now rather than appended as a
-// rendered string: an option the invocation always passes has to be inside the shape the stamp certifies.
 fn parse_verdict_publish_args() -> List<ParseVerdictInvocationArg> {
   list_append(
     left: [
@@ -251,12 +228,6 @@ fn parse_verdict_publish_memory_env() -> List<YamlKeyValue> {
   }
 }
 
-// THE WALK STEP WITH AN EXPLICIT GUARD, the same shape as materialization_family_cache_save_step_guarded
-// below. The publisher left the required push lane for the scheduled audit
-// (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24), so the guard is CALLER-supplied rather than a nullary default: a step carrying the old
-// push guard into a scheduled run would not fail there -- an unmet `if` SKIPS, and a job of skipped
-// steps is green -- so the audit would report success having walked nothing and published nothing
-// (gunbc.design_argument::fail_closed: a check that cannot fail is not a check).
 fn parse_verdict_publish_walk_step_guarded(if_value: String) -> Step {
   RunStep {
     name: Present { value: parse_verdict_publish_step_name },
@@ -276,17 +247,13 @@ fn parse_verdict_publish_cache_key() -> String {
     [
       materialization_gha_cache_key_prefix(family: parse_verdict_request_family),
       parse_verdict_compiler_expr(),
-      "-", github_sha_expr()
+      "-",
+      parse_verdict_population_digest_expr()
     ],
     ""
   )
 }
 
-// THE SAVE STEP, GUARD EXPLICIT. gunbc.read_set_publish uses this for the fast-lane unit: the
-// unit's trust claim is stated as a condition (the outcomes of the steps that build its members), not
-// carried implicitly by the step's position in the job. There is no longer a nullary default: the
-// only publisher this repository runs is the scheduled audit (the operator ruling of 2026-11-24),
-// and a default here would be a second publish guard waiting to be paired with the wrong trigger.
 fn materialization_family_cache_save_step_guarded(family: String, path: String, cache_key: String, if_value: String) -> Step {
   UsesStep {
     name: Present { value: join(["Save ", family, " receipts to Actions cache"], "") },

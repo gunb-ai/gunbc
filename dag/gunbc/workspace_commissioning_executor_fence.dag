@@ -19,9 +19,6 @@ import gunbc.workspace_commissioning_executor_store {
   workspace_executor_journal_publish, WorkspaceExecutorJournalPublished, WorkspaceExecutorJournalConflict, WorkspaceExecutorJournalRefused, WorkspaceExecutorJournalUnreadable,
 }
 
-// Fencing is enforced where commissioning effects begin, not solely by the submitting process.
-// A delayed StartUnit can create a refusing process but cannot create a second commissioning
-// actor. The durable CAS winner binds the invocation before readiness or provenance is written.
 type WorkspaceExecutorControllerPermit sole_constructor {
   record: WorkspaceExecutorRecord
 }
@@ -93,8 +90,6 @@ fn workspace_executor_controller_still_owned(permit: WorkspaceExecutorController
   }
 }
 
-// The per-invocation credential is essential: a stopped old process or queued predecessor
-// cannot claim a rearmed journal merely because both submissions share reviewed provenance.
 fn workspace_executor_submission_identity_matches(record: WorkspaceExecutorRecord, submitter: NonEmptyStr?) -> Bool {
   match submitter {
     Present { value } => record.submitter == value

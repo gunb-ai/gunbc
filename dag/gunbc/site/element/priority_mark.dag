@@ -14,18 +14,6 @@ import extdeps.languages.css.properties {
   AlignItems, Background, Border, BorderColor, BorderRadius, BoxSizing, Color, Display, Height, JustifyContent, MinWidth, Padding,
 }
 
-// PriorityMark: the one drawing of a priority, wherever one is shown. It takes the typed priority
-// (gunbc.roadmap.roadmap_priority) and prints that module's label, with the caller's explanation of how the
-// priority was derived as its title when the caller has one.
-//
-// Every mark is the same box: the measured width and chip height, the measured border on every
-// side (transparent where the form draws none) and the measured side padding, with the label set
-// at the box's left. So the label's left edge is the same in every row of a column whatever the
-// priority, and a column heading aligns with it by insetting its text by the border and padding.
-// The forms differ only in colour. P1 is the product's ring in the action colour, as measured. P0
-// is this frontend's extension (the product's P0 was not captured): a solid action-coloured mark,
-// stronger than the ring, so the more urgent priority never reads as the same mark as P1. P2 is
-// plain body text and P3 is muted, so the column quietens as the priority falls.
 type PriorityMark {
   priority: RoadmapPriority
   explanation: String?
@@ -57,7 +45,6 @@ fn priority_mark_form_key(form: PriorityMarkForm) -> String {
   }
 }
 
-// The colours a form changes, and nothing else: the border's colour, the fill and the ink.
 fn priority_mark_form_decls(form: PriorityMarkForm) -> List<CssDecl> {
   match form {
     PriorityMarkSolid => [
@@ -88,8 +75,6 @@ fn priority_mark(input: PriorityMark) -> Fragment {
   ], priority_mark_title(explanation: input.explanation)), [txt(roadmap_priority_label(priority: input.priority))])
 }
 
-// How far a mark's label sits inside its box: the border and the side padding. A heading over a
-// column of marks insets its own text by this much.
 fn priority_mark_label_inset() -> String {
   join(["calc(", scale_var(t: priority_mark_border), " + ", scale_var(t: priority_mark_padding), ")"], "")
 }

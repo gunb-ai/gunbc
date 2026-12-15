@@ -20,14 +20,6 @@ import extdeps.bmc.endpoint { OpenBmc }
 import std.types { NonEmptyStr }
 import extdeps.firmware.types { firmware_semantic_version }
 
-// AN OBSERVATION IS IMMUTABLE; only which one is CURRENT advances. An earlier
-// revision of this change edited the single srv3 row in place from 2.07.00 to
-// 3.22.00, which moved every receipt that referenced it — so the July
-// update-service snapshot silently began claiming it had been taken under
-// firmware that was installed in August. That is the same temporal-authority
-// defect this change set out to fix, relocated one field sideways: a receipt
-// must keep the firmware identity it was actually observed under, and a later
-// flash may not rewrite the past by reference.
 data srv3_bmc_firmware_2_07_00_observation: BmcFirmwareObservation = BmcFirmwareObservation {
   endpoint: srv3_baseboard.bmc,
   firmware: BmcFirmwareVersion {
@@ -38,8 +30,6 @@ data srv3_bmc_firmware_2_07_00_observation: BmcFirmwareObservation = BmcFirmware
   observed_at: 1785110400000,
 }
 
-// Observed 2026-08-12 after the 2026-08-11 flash: VERSION_ID=3.22.00 read from
-// /etc/os-release over authenticated BMC SSH.
 data srv3_bmc_firmware_3_22_00_observation: BmcFirmwareObservation = BmcFirmwareObservation {
   endpoint: srv3_baseboard.bmc,
   firmware: BmcFirmwareVersion {
@@ -50,8 +40,6 @@ data srv3_bmc_firmware_3_22_00_observation: BmcFirmwareObservation = BmcFirmware
   observed_at: 1786843200000,
 }
 
-// The CURRENT standing. This is the only row that advances on a flash, and it
-// advances by re-binding rather than by mutation, so nothing historical moves.
 data srv3_bmc_firmware_observation: BmcFirmwareObservation = srv3_bmc_firmware_3_22_00_observation
 
 data srv4_bmc_firmware_observation: BmcFirmwareObservation = BmcFirmwareObservation {
@@ -64,11 +52,6 @@ data srv4_bmc_firmware_observation: BmcFirmwareObservation = BmcFirmwareObservat
   observed_at: 1785110400000,
 }
 
-// DERIVED, not authored. Each host contributes only its observed firmware
-// version; the surface comes from the board catalog. This is what closes the
-// staleness class: after srv3's 2026-08-11 flash there is no per-host copy
-// left to go stale, and updating its firmware observation below moves its
-// surface with it in one motion.
 data srv3_bmc_redfish_surface: BmcRedfishSurfaceDerivation = bmc_redfish_surface_of_host(
   catalog: asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
   observation: srv3_bmc_firmware_observation,
@@ -79,9 +62,6 @@ data srv4_bmc_redfish_surface: BmcRedfishSurfaceDerivation = bmc_redfish_surface
   observation: srv4_bmc_firmware_observation,
 )
 
-// Bound to the 2.07.00 observation it was actually taken under. No 3.22.00
-// update-service receipt exists for srv3 yet; when one is measured it lands as
-// a NEW row rather than by re-pointing this one.
 data srv3_bmc_update_service_observation: BmcUpdateServiceObservation = BmcUpdateServiceObservation {
   firmware: srv3_bmc_firmware_2_07_00_observation,
   http_push_uri: "/redfish/v1/UpdateService/update",
@@ -105,17 +85,3 @@ data srv4_bmc_update_service_observation: BmcUpdateServiceObservation = BmcUpdat
   backup_bmc_image_observed: false,
   observed_at: 1785110400000,
 }
-
-// Authenticated read-only Redfish observations, 2026-07-27. srv3 OpenBMC 2.07.00 advertises
-// ThermalSubsystem and its 51-member Chassis/Sensors collection includes temperature and fan
-// readings; the legacy Chassis/Thermal URI is absent. srv4 OpenBMC 3.22.00 advertises legacy
-// Chassis/Thermal; its Chassis/Sensors request still returns HTTP success but has only 9
-// power/utilization members and omits temperature/fan readings. A collection-only observer
-// therefore fails open on srv4: transport success is not telemetry completeness. Direct known
-// sensor URIs still resolve, but they do not make an inventory query complete.
-
-// Authenticated read-only Redfish observations, 2026-07-27. Both srv3 2.07.00 and srv4 3.22.00
-// advertise /redfish/v1/UpdateService/update through HttpPushUri and MultipartHttpPushUri, and each
-// active BMC image is Updateable=true. Each FirmwareInventory exposed exactly one BMC image plus
-// non-BMC members; neither exposed a backup BMC image. This is update-surface capability evidence,
-// not an approved image, apply receipt, or recovery proof.

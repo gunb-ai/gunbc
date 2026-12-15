@@ -1,26 +1,5 @@
 module test.claim.fleet.machine_lifecycle_witness
 
-// WITNESS: THE LIFECYCLE TRANSITIONS OF A FLEET MACHINE (gunbc.plans.fleet_machine_authority P13; 2.5, O4).
-//
-// WHAT IS ALREADY GUARANTEED ELSEWHERE (the claim does NOT re-establish): A2's fold and its refusals are
-// witnessed in test.claim.fleet.fleet_machine_unit_binding_witness, the registry's two-axis admission in
-// test.claim.hostname_allocation_witness, and the enrollment admission in test.claim.fleet.fleet_enrollment_
-// witness. This file claims only P13's own three acceptance bullets and its Done condition -- that every O4
-// transition has a modeled route and none is a hand step -- and it claims them by RUNNING the producers
-// named inside the model, not by reading the model's text. A transition that refuses nothing, or a route
-// whose legs name nothing, is exactly the failure mode this file exists to red.
-//
-// THE FIXTURES, DECLARED (DESIGN: "a witness that supplies values at its boundary declares them and owes an
-// inhabitance claim on the real producer path"). The machine is the one the fleet has fully observed:
-// mtcollins1 holds a registry row (with a drawn pending name, so the rename route has a real promotion to
-// consume), an admitted enrollment with a RAM-image backing, and an A2 binding whose unit key is its real
-// observed serial. The replacement board is a fixture serial -- it exists to be a DIFFERENT board, and no
-// live machine is rebound to it or retired below.
-//
-// RUN ATTESTING THESE CLAIMS (the receipt cited in the PR; the required v2-bootstrap job evaluates no
-// witness outside its two emitted closures, so the witness is executed directly):
-//   gunbc test //test/claim/fleet/machine_lifecycle_witness:<test fn>   (one operand per test fn)
-
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
@@ -57,8 +36,6 @@ import gunbc.machine_intake.mtcollins1_bmc_secure_observation {
 }
 import extdeps.bmc.endpoint { BmcEndpoint, Ipmi }
 import gunbc.fleet.fleet_intent_network { srv1_bmc_endpoint, srv3_bmc_endpoint }
-// srv1's unit identity inputs, so the witness reads srv1's REAL record now that P3 has one rather than
-// assembling an endpoint for a machine that has since been read.
 import gunbc.fleet.fleet_host_smbios_observation {
   srv1_host_smbios_unit_identity_inputs,
   srv1_host_smbios_reading,
@@ -174,27 +151,9 @@ import gunbc.fleet.machine_lifecycle {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FIXTURE PATH (declared, with its inhabitance claim): the real serials, the real subject machinery, the
-// real handles. The old receipt is built by the same `qualification_subject_of` the intake route builds its
-// subjects with, over the real mtcollins1 assembly and firmware manifests -- not a stand-in with the fields
-// this test happens to read.
 data old_board_serial: String = "02030A800TEXFT02L"
 data swapped_board_serial: String = "02030A800TEXFT999"
 
-// THE BMC EACH FIXTURE BOARD IS READ FROM, supplied by the witness -- DESIGN.md,
-// gunbc.design_argument::witness_one_interface: "A witness's inputs are SUPPLIED VALUES at its boundary",
-// so production code fabricates none of this -- a fixture that copies one machine's endpoint onto every
-// machine it is handed is exactly what that rule keeps out. mtcollins1's endpoint is its own recorded
-// observation input. srv1 NOW HAS one -- P3 landed its in-band reading and its MachineUnitEvidence row -- so
-// srv1's endpoint is read from its own row exactly as mtcollins1's is, rather than being assembled from the
-// topology the way an unread machine's still has to be. srv2 is the machine that has NOT been read, so its
-// endpoint is the out-of-band one the fleet topology records for srv2
-// (gunbc.fleet.fleet_intent_network.srv2_bmc_endpoint, label "srv2-bmc"). No machine borrows another's
-// endpoint, so each rebind claim is checked against a record that could exist on that machine's hardware.
-// Each board machine's rebind fixture needs its BMC endpoint, which lives only in the BmcObserved arm of
-// its (now declared-sum) unit identity inputs. A provider guest has no BMC to swap a board against, so the
-// ProviderResource arm hands back an endpoint that can never match a real board reading: if this fixture were
-// ever pointed at a provider guest it fails loud rather than silently binding on a borrowed endpoint.
 fn witness_bmc_endpoint_of(inputs: UnitIdentityInputs) -> BmcEndpoint {
   match inputs {
     BmcObserved { bmc_endpoint: be, board_serial_observations: _ } => be
@@ -206,15 +165,8 @@ fn witness_bmc_endpoint_of(inputs: UnitIdentityInputs) -> BmcEndpoint {
 data fixture_mtcollins1_bmc_endpoint: BmcEndpoint = witness_bmc_endpoint_of(inputs: mtcollins1_unit_identity_inputs)
 data fixture_srv1_bmc_endpoint: BmcEndpoint = witness_bmc_endpoint_of(inputs: srv1_host_smbios_unit_identity_inputs)
 data fixture_srv2_bmc_endpoint: BmcEndpoint = witness_bmc_endpoint_of(inputs: srv2_host_smbios_unit_identity_inputs)
-// srv3 is the machine with NO reading (P3's coverage ledger records it as owed,
-// blocked on access), so the RED rebind case — a registered machine with no
-// observed board — now rides on srv3. Its endpoint is the out-of-band one the
-// fleet topology records, exactly as srv2's was before P3 read srv2.
 data fixture_srv3_bmc_endpoint: BmcEndpoint = BmcEndpoint { host: srv3_bmc_endpoint.label, protocol: Ipmi }
 
-// THE FIXTURE BOARD SWAP: the two readings a replacement board gives, in the same BoardSerialObservation
-// shape A2's witness uses, over the endpoint the caller names. The fleet's real evidence rows are untouched,
-// and nothing here is applied to a live machine.
 fn fixture_board_swap_evidence(
   machine: HostIdentity,
   endpoint: BmcEndpoint,
@@ -261,18 +213,10 @@ fn current_unit_key() -> String {
   }
 }
 
-// THE FIXTURE LEDGER: mtcollins1 retired, produced by the ledger's own mint rather than a literal, so the
-// reissue claims below are about a ledger the production path itself builds.
 fn retired_ledger() -> List<MachineRetirement> {
   retired_ledger_with(ledger: [], machine: operator_host_mtcollins1)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// ACCEPTANCE 1: A FIXTURE BOARD SWAP REBINDS THE HANDLE AND ITS OLD RECEIPTS REFUSE.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-// GREEN: the swap rebinds. The handle is the same handle, the superseded key is the real observed serial,
-// and the replacement is the new board's key.
 test fn fixture_board_swap_rebinds_the_handle() -> Bool {
   let swap = fixture_board_swap_evidence(
     machine: operator_host_mtcollins1,
@@ -295,9 +239,6 @@ test fn fixture_board_swap_rebinds_the_handle() -> Bool {
   }
 }
 
-// THE SAME CLAIM AT THE PRODUCER: the receipt sealed against the OLD board must REFUSE against the new
-// standing, and it must be the physical-binding admission -- not this module's opinion -- that refuses it.
-// The standing fed to it is a fixture-bound one: the same shape A2's witness builds.
 test fn the_old_receipt_refuses_at_the_physical_binding_admission() -> Bool {
   match machine_unit_standing(machine: operator_host_mtcollins1) {
     Absent => false
@@ -315,9 +256,6 @@ test fn the_old_receipt_refuses_at_the_physical_binding_admission() -> Bool {
   }
 }
 
-// RED: a swap whose readings name the SAME board is not a rebind. The transition refuses rather than
-// reporting a rebind that rebound nothing -- a "board swap" that leaves the unit key alone is the case where
-// a hand step would have been reported as a completed transition.
 test fn a_swap_to_the_same_board_refuses() -> Bool {
   let same = fixture_board_swap_evidence(
     machine: operator_host_mtcollins1,
@@ -333,7 +271,6 @@ test fn a_swap_to_the_same_board_refuses() -> Bool {
   }
 }
 
-// RED: a handle that is not in the registry has no lifecycle to transition. The refusal names it.
 test fn a_transition_on_an_unregistered_handle_refuses_naming_it() -> Bool {
   let ghost = machine(label: "fixture-unregistered-machine")
   match admit_machine_transition(t: Retire { machine: ghost }) {
@@ -342,13 +279,6 @@ test fn a_transition_on_an_unregistered_handle_refuses_naming_it() -> Bool {
   }
 }
 
-// RED: a registered machine whose board has never been read has no binding to rebind -- the obligation stays
-// where A2 put it (the read obligation on the backing row) instead of being skipped by a route that would
-// have "rebound" a machine with no observed board. THE SUBJECT IS srv3. It was srv1, then
-// srv2, and P3's readings are exactly the events that end each: a machine the producer has read can no longer
-// stand in for "never read" without the claim going green because nothing looked. srv3 is registered and is
-// the next machine P3's own coverage ledger records as owed and unread (blocked on access, refused principal),
-// so the RED case is still witnessed against a machine for which it is true.
 test fn a_rebind_without_a_current_binding_refuses() -> Bool {
   let swap = fixture_board_swap_evidence(
     machine: operator_host_srv3,
@@ -364,18 +294,7 @@ test fn a_rebind_without_a_current_binding_refuses() -> Bool {
   }
 }
 
-// THE OTHER SIDE OF THAT SAME CLAIM, WHICH P3 MADE TRUE: srv1 is registered AND read, so the same transition
-// shape must no longer be refused for the absence of a binding. Same fixture constructor, same transition, the
-// only difference being the machine -- so the pair says "a reading changed the answer", not "one machine's
-// transition was never tried". It is stated at the strongest arm the rule offers: the rebind is ADMITTED, its
-// superseded key is srv1's own observed serial read out of the record rather than retyped here, its replacement
-// is the fixture board, and with no receipts held nothing is refused. mtcollins1 has the green rebind over a
-// fixture board; srv1 now has one over a unit a producer actually observed, which is the case P3 exists to make
-// available.
 test fn a_rebind_of_a_read_machine_is_not_refused_for_lacking_a_binding() -> Bool {
-  // srv1's recorded serial, taken out of the reading's own field rather than retyped here: the field is a
-  // three-arm reading and only a value can be a unit key, so a blank or unreadable board would make this claim
-  // unreadable instead of quietly comparing against a string someone typed.
   let recorded_serial = match srv1_host_smbios_reading.board_serial {
     SmbiosFieldValue { value: v } => v as String
     _ => ""
@@ -401,10 +320,6 @@ test fn a_rebind_of_a_read_machine_is_not_refused_for_lacking_a_binding() -> Boo
   }
 }
 
-// THE SAME GREEN SIDE, ONE MACHINE LATER — srv2, the second machine P3 read. If this claim needed its own
-// control flow it would be a per-host special case; instead it is the same transition and the same rule with
-// a different machine as data, and srv2's superseded key is again read out of srv2's own record. srv3 above
-// and srv2 here are the pair: the answer differs because the READINGS differ, not because the routes do.
 test fn a_rebind_of_the_second_read_machine_is_admitted_on_its_own_observed_serial() -> Bool {
   let recorded_serial = match srv2_host_smbios_reading.board_serial {
     SmbiosFieldValue { value: v } => v as String
@@ -432,14 +347,6 @@ test fn a_rebind_of_the_second_read_machine_is_admitted_on_its_own_observed_seri
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// ACCEPTANCE 2: A PARTICIPATION CHANGE ALTERS ONLY THE RUNNER POPULATION DERIVED FROM IT.
-// The change is one row's participation; the populations are read back through the producers that derive
-// them (runner_host_deploy for the runner population, fleet_enrollment for the enrolled population), and the
-// claim is the word ONLY: the runner population loses exactly that host, and the enrolled population -- the
-// other read over the same rows -- is identical.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
 test fn a_participation_change_alters_only_the_runner_population() -> Bool {
   match admit_machine_transition(
     t: ChangeParticipation { machine: operator_host_srv3, to: [InferenceServingParticipation] },
@@ -455,16 +362,12 @@ test fn a_participation_change_alters_only_the_runner_population() -> Bool {
           enrolled_population_unchanged: enrolled_same,
         } =>
           host_identity_eq(a: m, b: operator_host_srv3)
-            // the row WAS a runner and is not one now -- the change is real, not a no-op
             && participation_list_contains(ps: before, wanted: CiRunnerParticipation)
             && !participation_list_contains(ps: after, wanted: CiRunnerParticipation)
-            // the derived runner population lost srv3 and nothing else
             && contains_label(r_before, operator_host_srv3)
             && !contains_label(r_after, operator_host_srv3)
             && same_members_apart_from(r_before, r_after, operator_host_srv3)
-            // every other host is still a runner: the same producers, the same rows, the same answer
             && contains_label(r_after, operator_host_srv1)
-            // the enrolled population -- the other read over the same rows -- is unchanged
             && enrolled_same
         _ => false
       }
@@ -472,8 +375,6 @@ test fn a_participation_change_alters_only_the_runner_population() -> Bool {
   }
 }
 
-// RED: a "change" that changes nothing refuses. A transition that reports an effect it did not produce is
-// the misleading-value failure this rung is for: an operator would read a participation edit as applied.
 test fn a_participation_change_that_changes_nothing_refuses() -> Bool {
   match admit_machine_transition(
     t: ChangeParticipation { machine: operator_host_srv1, to: [CiRunnerParticipation, InteractiveSessionParticipation] },
@@ -484,16 +385,7 @@ test fn a_participation_change_that_changes_nothing_refuses() -> Bool {
   }
 }
 
-// RED, and it is the refusal this climb left standing: the admission fold that used to decide whether a row
-// was admissible is gone, because a pairing it would have refused has no constructor (gunbc.fleet.
-// fleet_host_backing seals OwnedProvisioning). What remains is that a machine the roster carries no row for
-// is not enrolled, and the transition refuses naming it. srv9 is the witness: it holds an identity slot in
-// gunbc.hostname_allocation's registry -- so it clears the registration guard and the retired guard -- and the
-// fleet has never enrolled it.
 test fn a_participation_change_for_a_machine_the_roster_has_no_row_for_refuses_naming_it() -> Bool {
-  // The two premises first, so the claim reddens with its real cause if the world changes under it: srv9 must
-  // still be a registered machine the fleet has never enrolled. If someone enrols srv9, this fails HERE, not as
-  // a confusing missing-refusal.
   machine_is_registered(machine: operator_host_srv9)
     && !any(fleet_enrollments, e => host_identity_eq(a: e.host, b: operator_host_srv9))
     && match admit_machine_transition(
@@ -514,13 +406,6 @@ fn same_members_apart_from(before: List<NonEmptyStr>, after: List<NonEmptyStr>, 
   kept.length() == after.length() && all(kept, l => any(after, a => (a as String) == (l as String)))
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// ACCEPTANCE 3: A RETIRED HANDLE CANNOT BE REISSUED, AND ITS ARTIFACTS ARE LISTED FOR RETIREMENT.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-// A RETIRED HANDLE CANNOT BE REISSUED into the registry: the ledger refuses the row, naming the handle. The
-// row is mtcollins1's OWN row from the live registry -- re-admitting the row a retired machine already holds
-// is exactly what a reissue would look like.
 test fn a_retired_handle_cannot_be_reissued_into_the_registry() -> Bool {
   let row = filter(fleet_machine_registry, a => host_identity_eq(a: a.fleet_slot, b: operator_host_mtcollins1))
   match registry_reissue_admission(ledger: retired_ledger(), rows: row) {
@@ -529,8 +414,6 @@ test fn a_retired_handle_cannot_be_reissued_into_the_registry() -> Bool {
   }
 }
 
-// AND THE LEDGER DOES NOT REFUSE WHAT IT HAS NOT RETIRED: an empty ledger admits the same rows, so the
-// refusal above is the ledger's, and not a blanket veto that would red the live registry too.
 test fn an_unretired_registry_admits_its_own_rows() -> Bool {
   match registry_reissue_admission(ledger: [], rows: fleet_machine_registry) {
     Absent => true
@@ -538,8 +421,6 @@ test fn an_unretired_registry_admits_its_own_rows() -> Bool {
   }
 }
 
-// A RETIRED MACHINE CANNOT BE TRANSITIONED FURTHER: the guard runs over every subject of a transition, so a
-// rename of a retired handle is refused with the handle named.
 test fn a_transition_on_a_retired_handle_refuses_naming_it() -> Bool {
   match admit_machine_transition_in(ledger: retired_ledger(), t: Rename { machine: operator_host_mtcollins1 }) {
     TransitionRefused { transition: _, cause: MachineAlreadyRetired { machine: m } } =>
@@ -548,7 +429,6 @@ test fn a_transition_on_a_retired_handle_refuses_naming_it() -> Bool {
   }
 }
 
-// RETIRE-AND-REPLACE NEVER REISSUES: a successor spelled as the retired handle itself refuses.
 test fn retire_and_replace_refuses_a_successor_that_reissues_the_retired_handle() -> Bool {
   match admit_machine_transition_in(
     ledger: retired_ledger(),
@@ -560,11 +440,6 @@ test fn retire_and_replace_refuses_a_successor_that_reissues_the_retired_handle(
   }
 }
 
-// AND A REAL SUCCESSOR IS ADMITTED WITH NOTHING CARRIED OVER. The plan says a replacement's "facts do not
-// inherit from the retired one unless a transition says so", and `MachineReplaced` carries no fact slot at
-// all: a field that only ever holds [] is dead data whose first real value would be unclassified prose in a
-// String row (gunbc.design_argument::source_annotations). Inheriting a fact therefore has to arrive as a
-// named carrier with a producer and a reader -- the strong form of "unless a transition says so".
 test fn replace_admits_a_distinct_successor_with_no_facts_inherited() -> Bool {
   match admit_machine_transition_in(
     ledger: retired_ledger(),
@@ -581,8 +456,6 @@ test fn replace_admits_a_distinct_successor_with_no_facts_inherited() -> Bool {
   }
 }
 
-// A SUCCESSOR IS ONLY A SUCCESSOR TO SOMETHING RETIRED: replacing a live handle refuses, so "replace" cannot
-// be used to swap a machine out without the retirement that makes its handle unissuable.
 test fn replacing_a_live_handle_refuses() -> Bool {
   match admit_machine_transition(
     t: ReplaceRetiredMachine { retired: operator_host_srv9, replacement: operator_host_srv15 },
@@ -592,10 +465,6 @@ test fn replacing_a_live_handle_refuses() -> Bool {
   }
 }
 
-// ITS ARTIFACTS ARE LISTED FOR RETIREMENT: the effect carries the derived list, every derived arm read from
-// the producer that owns it -- the name from the registry, the pending name from the rename field, the
-// health-reader secret from its id derivation, the Tailscale name from the registry's canonical name, the
-// runner registration from the derived runner population.
 test fn retiring_a_machine_lists_its_artifacts_for_retirement() -> Bool {
   match admit_machine_transition(t: Retire { machine: operator_host_mtcollins1 }) {
     TransitionAdmitted { transition: _, effect: e, route: _ } =>
@@ -628,9 +497,6 @@ test fn retiring_a_machine_lists_its_artifacts_for_retirement() -> Bool {
   }
 }
 
-// THE UNDECLARED KINDS ARE IN THE SAME LIST, not in a comment: a retirement list that quietly omitted the
-// artifact kinds nobody has a derivation site for is the misleading value the rung ladder names. The count is
-// pinned, so an arm that gets a real producer and is silently dropped from the gap list reds here.
 test fn the_retirement_list_carries_the_undeclared_kinds() -> Bool {
   let rows = undeclared_retirement_artifact_kind_rows
   match admit_machine_transition(t: Retire { machine: operator_host_mtcollins1 }) {
@@ -645,11 +511,7 @@ test fn the_retirement_list_carries_the_undeclared_kinds() -> Bool {
                 name: r.name as String,
                 step: owned_step_of_kind(kind: r),
               ))
-            // and every row CLASSIFIES its owner: the no-owner standing belongs to a route gap, so a row
-            // that stopped saying who lands it fails here instead of riding along unclassified.
             && all(rows, r => deficit_is_owned_by_step(standing: r.standing, step: owned_step_of_kind(kind: r)))
-            // read a second way, off the artifact rather than the row: whatever deficit an artifact really
-            // carries must be a deficit the plan says a step lands.
             && all(artifacts, a =>
               all(retirement_deficits_declared(a: a), d =>
                 deficit_is_owned_by_step(standing: d.standing, step: owned_step_of_kind(kind: d))))
@@ -659,11 +521,6 @@ test fn the_retirement_list_carries_the_undeclared_kinds() -> Bool {
   }
 }
 
-// THE UNDECLARED KINDS, READ BY KIND: an artifact kind that gets a real producer must leave the gap list AND
-// appear as a derived artifact, which is the pair of facts that reds here if only one of them happens.
-// The witness's OWN expectation of who lands each undeclared kind, read off gunbc.plans.fleet_machine_authority:
-// P4 owns the naming-owned deficits, P10 the OAuth redirect URI, P8d the offline runner registration. The
-// module's rows are compared against this table, so a row that lost its owner cannot keep the claim green.
 fn owned_step_of_kind(kind: UndeclaredArtifactKind) -> FleetMachineAuthorityStep {
   let name = kind.name as String
   if name == "bmc-admin-secret-id" {
@@ -675,15 +532,9 @@ fn owned_step_of_kind(kind: UndeclaredArtifactKind) -> FleetMachineAuthorityStep
   } else if name == "offline-runner-registration" {
     StepP8d
   } else {
-    // a kind this witness has no expectation for falls to a step that owns no artifact row, so a fifth row
-    // in the module reddens the claim instead of being blessed by an accidental match.
     StepP12
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// THE STATUS IS DERIVED FROM THE THREE PRODUCERS, in the plan's order (2.1).
-// ─────────────────────────────────────────────────────────────────────────────────────────────
 
 test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_registered() -> Bool {
   match machine_lifecycle_standing(machine: operator_host_mtcollins1) {
@@ -710,8 +561,6 @@ test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_regist
     }
 }
 
-// RETIREMENT OUTRANKS THE ROW AND THE ENROLLMENT: the machine still has both, and still reads Retired. This
-// is the order 2.5 requires -- retiring does not delete the row.
 test fn a_retired_machine_reads_retired_though_its_row_and_enrollment_stay() -> Bool {
   match machine_lifecycle_standing_in(ledger: retired_ledger(), machine: operator_host_mtcollins1) {
     MachineStanding { machine: m, status: s } =>
@@ -722,16 +571,12 @@ test fn a_retired_machine_reads_retired_though_its_row_and_enrollment_stay() -> 
         }
     _ => false
   }
-    // the row is still there, unread-and-unbroken: retirement is a status, not a deletion
     && match machine_registry_row(machine: operator_host_mtcollins1) {
       Absent => false
       Present { value: _ } => true
     }
 }
 
-// OVER THE POPULATION: nothing in the registry reads Retired while the production ledger is empty, so the
-// Retired arm is not decoration -- and every registered machine reads Active or Registered, which is the
-// derivation working rather than a default.
 test fn the_production_population_reads_no_retired_handle() -> Bool {
   let standings = machine_lifecycle_standings()
   standings.length() == fleet_machine_registry.length()
@@ -745,13 +590,6 @@ test fn the_production_population_reads_no_retired_handle() -> Bool {
       })
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// P13's DONE CONDITION: EACH O4 TRANSITION HAS A MODELED ROUTE; NONE IS A HAND STEP.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-// GREEN over the population: every arm of MachineTransition carries legs, and every leg names a producer --
-// a real one, or a planned one whose PR is stated. A leg whose producer names nothing would let a route
-// stand in for a hand step, and this is the claim that reds if anyone adds one.
 test fn every_o4_transition_has_a_modeled_route_and_none_is_a_hand_step() -> Bool {
   let swap = fixture_board_swap_evidence(
     machine: operator_host_mtcollins1,
@@ -766,9 +604,6 @@ test fn every_o4_transition_has_a_modeled_route_and_none_is_a_hand_step() -> Boo
   )
 }
 
-// THE ROUTES CITE PRODUCERS THAT EXIST WHERE THEY CLAIM TO: each RealProducer's citation resolves through the
-// same decl_ref machinery a required-gate subject uses (a display key is minted only for a citation with both
-// parts), and the ones this acceptance depends on are named rather than paraphrased.
 test fn the_rename_and_rebind_routes_cite_their_real_producers() -> Bool {
   let swap = fixture_board_swap_evidence(
     machine: operator_host_mtcollins1,
@@ -787,8 +622,6 @@ test fn the_rename_and_rebind_routes_cite_their_real_producers() -> Bool {
       leg => leg_cites(module_path: "gunbc.runner.runner_host_deploy", decl: "runner_host_resolutions_among", leg: leg))
 }
 
-// A PENDING NAME IS WHAT A RENAME CONSUMES: the route promotes the drawn name and nothing else, so a machine
-// with no pending draw cannot be renamed by the route at all.
 test fn a_rename_without_a_drawn_pending_name_refuses() -> Bool {
   match admit_machine_transition(t: Rename { machine: operator_host_srv14 }) {
     TransitionRefused { transition: _, cause: RenameWithoutPendingName { machine: m } } =>
@@ -810,10 +643,6 @@ test fn the_rename_effect_promotes_the_drawn_name_and_holds_the_handle() -> Bool
     TransitionRefused { transition: _, cause: _ } => false
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// FIXTURE PATH HELPERS
-// ─────────────────────────────────────────────────────────────────────────────────────────────
 
 fn leg_names_a_resolvable_producer(leg: TransitionLeg) -> Bool {
   match leg.producer {
@@ -837,60 +666,6 @@ fn leg_cites(module_path: String, decl: String, leg: TransitionLeg) -> Bool {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// THE ROUTES ARE CITED, NOT PARAPHRASED. A leg whose own pointer reads "unowned: no provider re-image
-// producer is modeled yet" is not coverage, and three non-empty strings do not name a producer
-// (gunbc.design_argument::guarantee_ladder on inflated rungs; gunbc.design_argument::fail_closed on checks
-// that are not consumers). This is the anti-inflation pair: the real citations are answered by the
-// declaration index rather than by this file's opinion, and the planned set is pinned, so a leg that drifts
-// from "a named step of this plan lands it" into "nobody owns this" reddens a claim instead of passing as
-// coverage
-// (gunbc.design_argument::guarantee_ladder: an inflated class never ranks for climbing;
-// gunbc.design_argument::fail_closed: a plausible output is never fabricated).
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// THE CITATIONS ARE ANSWERED BY THE READER, NOT BY THIS FILE -- restored on the keyed read.
-//
-// Layer 0 (3839fd3e9b7 / gunbc#17517, node layer-zero-bounded-checks-are-ported-to-the-keyed-read)
-// deleted `every_real_route_citation_is_a_declaration_the_corpus_declares` because it reached the
-// tree through `v2.std.decl_index.decl_facts_at` over the pool root "dag/gunbc". That root is not
-// what the claim was about: the claim asked about TWENTY-FIVE NAMED DECLARATIONS IN SIXTEEN NAMED
-// HOMES -- the producers the O4 route legs cite. A bounded population over named files is a PORT,
-// not a retirement, so the observation comes back on `v2.compiler.module_file_read.home_module_read`
-// (which since gunbc#17623 refuses a file whose own header names a DIFFERENT module than the one
-// asked for, so a sibling file cannot stand in for a promised home). No deleted host reader returns
-// here and no pool root is passed anywhere: the homes are derived from the keyed list below, one
-// module path per citation, and each is read EXACTLY ONCE.
-//
-// SHAPE (gunbc.design_argument::witness_one_interface). `every_real_route_citation_is_a_declaration_the_corpus_declares`
-// is this module's ONE inhabitance claim: the only claim that reads a real home, and it reads each of
-// the sixteen homes exactly once under ONE prepared front end, per
-// gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run -- sixteen homes is one
-// preparation plus sixteen parses. There is no cache, no memo and no module-scope data row of read
-// output: `route_pool_observations` is called from that claim alone. The module's two restored
-// controls judge SUPPLIED populations shaped exactly like what the read hands over.
-//
-// WHAT IS ESTABLISHED LIVE: every one of the sixteen homes reads (`HomeModuleUnread` on any of them
-// is a refusal, never an observed absence); every pinned citation's declaration appears among that
-// home's root bindings, which is where a declaration really is (`v2.compiler.lexical_scope`'s binding
-// edge, not an atom inside a node); and every leg of every O4 transition either cites one of those
-// answered citations, is a shaped planned leg whose PLAN citation is itself answered, or reports a
-// deficit no step of this plan owns. The pinned list is checked BOTH ways, as before: a leg that
-// starts citing something outside it cannot be answered, so drift is a red claim rather than silence.
-//
-// WHAT THIS PORT DOES NOT CLAIM: the read answers DECLARATION EXISTENCE in the named home, not the
-// declaration's kind or signature. The deleted reader returned `DeclFact` rows; a keyed-read root
-// binding carries the name and the declaration node, and the fn-vs-data kind question is withheld at
-// roadmap node keyed-read-conserves-declaration-kind-fn-vs-data (rn_Y1BZ15Z8YBS7G0R09D2GJVEUP8). No
-// leg here is credited with a kind, so no claim is made across that gap -- the citations this claim
-// restores are all cited as value producers by the route model, and existence in the named home is
-// what the deleted claim's `row_declares` decided.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-// ONE PINNED CITATION: the home it names and the declaration it expects there. Spelled out per entry
-// (carried verbatim from the deleted `route_citation_keys`, split into its two parts): a route that
-// starts citing something else fails the pinned conjunct until it is asked for here.
 type RouteCitationKey {
   home: String
   decl: String
@@ -924,10 +699,6 @@ data route_citation_keys: List<RouteCitationKey> = [
   RouteCitationKey { home: "gunbc.tailscale_machine_name_converge", decl: "tailscale_machine_name_plan" },
 ]
 
-// THE SIXTEEN HOMES, DERIVED from the citations rather than spelled beside them: the population that
-// gets read is exactly the population the citations name, so a citation can never be asked about a
-// home that was never opened. Deduplicated by module path, so two citations into one home produce ONE
-// read of that home.
 fn route_citation_homes(keys: List<RouteCitationKey>) -> List<String> {
   fold(keys, init: [], f: fn(acc, key) {
     if any(acc, h => (h as String) == (key.home as String)) {
@@ -938,23 +709,12 @@ fn route_citation_homes(keys: List<RouteCitationKey>) -> List<String> {
   })
 }
 
-// WHAT ONE READ ESTABLISHES. A root binding's NAME is where a declaration lives
-// (`v2.compiler.lexical_scope.module_node_root_bindings` reads it off the declaration edge), so the
-// observation carries every root binding name the home declares -- fn, data and type alike. No kind
-// filter is applied here: the kind question is withheld above, and a name the home binds is a name the
-// home declares. An unread read contributes NO names and is marked `read: false`, so a refusal can
-// only ever make the claim fail; an unread home is never credited as an absence of citations.
 type RouteHomeObservation {
   home: String
   read: Bool
   declarations: List<String>
 }
 
-// THE POPULATION IS WHAT THE HOME DECLARES, by provenance and not by spelling: the edges whose own
-// `declaration` field is DeclaresAt, through v2.compiler.lexical_scope module_root_declaration_bindings
-// (built on v2.std.node edge_declared). v2.compiler.module_root_bindings keeps every AUTHORED-labelled
-// root edge, which resolution needs and a bounded declaration claim does not: an edge the surface parse
-// stamped carries no declaring token, so it may not be credited as a declaration the file authors.
 fn route_declaration_names(declarations: List<ModuleRootBinding>) -> List<String> {
   fold(declarations, init: [], f: fn(acc, binding) {
     Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
@@ -970,8 +730,6 @@ fn route_observe_read(home: String, read: HomeModuleRead) -> RouteHomeObservatio
   }
 }
 
-// ONE keyed read of ONE named home. Called from `route_pool_observations`, which is called from the
-// inhabitance claim alone -- no other claim in this module opens a file.
 fn route_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RouteHomeObservation {
   route_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
 }
@@ -986,8 +744,6 @@ fn route_pool_observations(
   })
 }
 
-// THE SHARED DECISION, used by the live claim and by both supplied controls alike, so a control can
-// never be judged by a different rule than the one that decides the wall.
 fn route_key_is_declared(observations: List<RouteHomeObservation>, key: RouteCitationKey) -> Bool {
   any(observations, observation =>
     (observation.home as String) == (key.home as String)
@@ -996,17 +752,10 @@ fn route_key_is_declared(observations: List<RouteHomeObservation>, key: RouteCit
   )
 }
 
-// EVERY KEY ANSWERED: the replacement for the deleted `rows.length() == route_citation_keys.length()`,
-// which was the deleted claim's proof that the read had really been made rather than silently finding
-// nothing. Over the keyed read it is stated per key: the home was opened, it read, and it binds the
-// name. A pool that lost a home, or a home that refused, fails here.
 fn route_pool_answers(observations: List<RouteHomeObservation>) -> Bool {
   all(route_citation_keys, key => route_key_is_declared(observations: observations, key: key))
 }
 
-// ONE LEG, judged against the acquired pool. Shape checks are the surviving ones from the deleted
-// claim (`declaration_ref_is_shaped`, `plan_landing_is_shaped`, `deficit_has_no_owning_step`); only the
-// "is it declared" half changes hands, from this file's opinion to the reader.
 fn leg_citation_is_answered(leg: TransitionLeg, observations: List<RouteHomeObservation>) -> Bool {
   match leg.producer {
     RealProducer { ref: r, detail: _ } =>
@@ -1025,8 +774,6 @@ fn leg_citation_is_answered(leg: TransitionLeg, observations: List<RouteHomeObse
   }
 }
 
-// AND STILL PINNED: the citation has to be one this file asked the reader about. A leg that drifts onto
-// a producer nobody looked up is not coverage, which is the direction the deleted claim leant too.
 fn leg_citation_is_pinned(leg: TransitionLeg) -> Bool {
   match leg.producer {
     RealProducer { ref: r, detail: _ } =>
@@ -1043,7 +790,6 @@ fn leg_citation_is_pinned(leg: TransitionLeg) -> Bool {
   }
 }
 
-// THE ONE INHABITANCE CLAIM OF THIS SECTION. Restored identity (layer 0 deleted it under this name).
 test fn every_real_route_citation_is_a_declaration_the_corpus_declares() -> Bool {
   let swap = fixture_board_swap_evidence(
     machine: operator_host_mtcollins1,
@@ -1062,13 +808,10 @@ test fn every_real_route_citation_is_a_declaration_the_corpus_declares() -> Bool
       let lex = dag_prepared_lex()
       let homes = route_citation_homes(keys: route_citation_keys)
       let pool = route_pool_observations(homes: homes, prepared: prepared, lex: lex)
-      // the population read is exactly the population cited, and every read really read
       length(xs: pool) == length(xs: homes)
         && length(xs: homes) == 16
         && all(pool, observation => observation.read)
-        // every pinned citation answered by the home that owns it
         && route_pool_answers(observations: pool)
-        // every leg of every O4 transition answered, and nothing cited that was never asked about
         && all(transitions, t =>
           all(route_legs(r: machine_transition_route(t: t)), leg =>
             leg_citation_is_answered(leg: leg, observations: pool)
@@ -1079,18 +822,10 @@ test fn every_real_route_citation_is_a_declaration_the_corpus_declares() -> Bool
   }
 }
 
-// ---- SUPPLIED CONTROLS for the restored wall: the same shared decisions, over supplied populations
-// shaped exactly like what `route_observe_read` hands over. These are what make the live wall more than
-// a walk that collected nothing: each one is a population under which the wall must REFUSE.
-
-// A supplied observation, shaped exactly like the read's output.
 fn route_supplied_home(home: String, read: Bool, declarations: List<String>) -> RouteHomeObservation {
   RouteHomeObservation { home: home, read: read, declarations: declarations }
 }
 
-// THE CITATION THAT WAS NEVER ANSWERED IS NOT COVERAGE, in both directions the read can come up
-// short: the home opened and does not bind the name, and the home refused to read at all. A deleted
-// row silently finding nothing used to be able to pass as coverage; neither of these can.
 test fn a_citation_the_read_never_answered_is_not_coverage() -> Bool {
   let declared = RouteCitationKey { home: "gunbc.fleet.machine_lifecycle", decl: "machine_is_retired" }
   let leg = TransitionLeg {
@@ -1128,10 +863,6 @@ test fn a_citation_the_read_never_answered_is_not_coverage() -> Bool {
     && (route_pool_answers(observations: home_unread) == false)
 }
 
-// A CITATION OUTSIDE THE PINNED LIST IS NOT CREDITED, even when some home really declares the name:
-// the reader is only ever asked about what this file names, so an unasked-for producer has no answer
-// to be found and the leg must not read as coverage. This is the conjunct that turns route drift into
-// a red claim instead of silent coverage.
 test fn a_citation_outside_the_pinned_list_is_not_credited() -> Bool {
   let drift = TransitionLeg {
     what: "an unplanned producer" as NonEmptyStr,
@@ -1149,14 +880,11 @@ test fn a_citation_outside_the_pinned_list_is_not_credited() -> Bool {
     ),
   ]
   (leg_citation_is_pinned(leg: drift) == false)
-    // and the pinned set is really the population the read is asked about: the drift name is absent
-    // from it, while a real citation is present.
     && (any(route_citation_keys, key => (key.decl as String) == "machine_is_registered") == false)
     && any(route_citation_keys, key =>
       (key.home as String) == "gunbc.fleet.machine_lifecycle"
         && (key.decl as String) == "machine_is_retired",
     )
-    // the answered pool still credits the PINNED leg, so the refusal above is the pin and not the read
     && leg_citation_is_answered(
       leg: TransitionLeg {
         what: "read the retirement ledger" as NonEmptyStr,
@@ -1181,10 +909,6 @@ fn planned_leg_key(leg: TransitionLeg) -> String {
   }
 }
 
-// THE PLANNED SET IS PINNED, both ways: no leg may call itself planned outside the two sites this plan
-// really schedules, and both of those still appear. The pair is the projected-name derivation sites P4 owns
-// (2.3's secret ids and per-host paths are literal per host until P4's sites land) and the network-boot
-// delivery arm P12 lands (O2, exercised live on srv4) -- the two the module's own text names.
 data pinned_planned_route_sites: List<String> = [
   "gunbc.fleet.fleet_naming::projected_name_derivations::P4",
   "gunbc.provisioning.network_boot_actuation::network_boot_actuation::P12",
@@ -1202,7 +926,6 @@ test fn the_planned_route_legs_are_exactly_the_pinned_two() -> Bool {
     held_receipts: [receipt_for(unit: current_unit_key())],
     successor: operator_host_srv14,
   )
-  // no unplanned leg, over either machine, ...
   all(transitions, t =>
     all(route_legs(r: machine_transition_route(t: t)), leg =>
       match leg.producer {
@@ -1212,14 +935,11 @@ test fn the_planned_route_legs_are_exactly_the_pinned_two() -> Bool {
         UnmodeledLeg { reason: _ } => true
       },
     ))
-    // ... and neither pinned site has gone missing.
     && all(pinned_planned_route_sites, pinned =>
       any(transitions, t => any(route_legs(r: machine_transition_route(t: t)), leg =>
         (planned_leg_key(leg: leg) as String) == (pinned as String))))
 }
 
-// A GAP IS NOT A ROUTE. The smallest case the finding turns on, asserted directly: a route whose only leg
-// announces that it has no producer is NOT a modeled route. Before this arm existed the leg read as one.
 test fn a_route_whose_only_leg_is_an_unmodeled_gap_is_not_a_modeled_route() -> Bool {
   let gapped = MachineTransitionRoute {
     legs: [unmodeled_leg(what: "a step with no producer", standing: NoStepOfThisPlanOwnsIt)],
@@ -1231,11 +951,6 @@ test fn a_route_whose_only_leg_is_an_unmodeled_gap_is_not_a_modeled_route() -> B
     && route_legs(r: gapped).length() == route_gaps(r: gapped).length()
 }
 
-// THE GAP THAT IS REALLY OPEN, said out loud: the plan defines reprovision over the machine's admitted
-// delivery (2.5), and OwnedOsDelivery has no provider arm, so a provider guest's reprovision has no
-// producer and its route reports unmodeled -- the exact leg a spelling-only check would let pass as a planned
-// producer. Every other O4 transition for that same machine is still modeled, so the claim says which hole is
-// open rather than declaring the whole map blank.
 test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_modeled() -> Bool {
   let swap = fixture_board_swap_evidence(
     machine: operator_host_mtcollins1,
@@ -1247,8 +962,6 @@ test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_mode
   transition_is_modeled(t: reprovision) == false
     && transition_unmodeled_gaps(t: reprovision).length() == 1
     && all(transition_unmodeled_gaps(t: reprovision), standing => deficit_has_no_owning_step(standing: standing))
-    // the strict population claim is false for this machine, and honestly so: a route with an open gap is
-    // not coverage. It is true for the machine the fleet drives over its BMC.
     && every_o4_transition_is_modeled(
       machine: operator_host_mtcollins1,
       replacement: swap,
@@ -1260,8 +973,6 @@ test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_mode
     )
 }
 
-// The provider guest's reprovision is the ONE route this module reports unmodeled, and it is the machine's
-// own backing that makes it so; every other transition for that same machine stays fully modeled.
 fn guest_route_except_reprovision_is_modeled(t: MachineTransition, guest: HostIdentity) -> Bool {
   match t {
     Reprovision { machine: m } => transition_is_modeled(t: t) == false && host_identity_eq(a: m, b: guest)
@@ -1269,10 +980,6 @@ fn guest_route_except_reprovision_is_modeled(t: MachineTransition, guest: HostId
   }
 }
 
-// THE MODEL IS NOT A DECORATION. The module names the steps of this plan that take it up -- P11.x, which
-// mints the retirement ledger and consumes the per-host retirement list, and P12, which exercises
-// reprovision live (P13's own scope line defers that exercise to P12). Both must cite the plan document,
-// and neither may be dropped in silence.
 test fn the_model_names_the_changes_that_take_it_up() -> Bool {
   let steps = machine_lifecycle_consumer_steps
   steps.length() == 2
@@ -1281,13 +988,6 @@ test fn the_model_names_the_changes_that_take_it_up() -> Bool {
     && any(steps, landing => landing.step == StepP12)
 }
 
-// THE STEP LABELS ARE THE PLAN'S OWN, checked against the plan document itself. The module keeps production
-// off the plan document (the plan says it deletes itself, and a fleet model must not go red when a finished
-// plan is removed), so the witness is the one that reads it: every label the carrier can produce has to
-// appear in the plan as a step label -- the text before a comma, which is how the plan writes them
-// ("P11.x, retire per host", "P8d, offline runner JIT + offline registration sweep"). The comma is part of
-// the pattern deliberately: abbreviating "P10.x" to "P10" finds no "P10," anywhere and reddens here, which is
-// the discriminating input `gunbc.design_argument::fail_closed` asks for.
 test fn every_step_label_the_module_can_name_is_a_label_the_plan_writes() -> Bool {
   let steps = [StepP4, StepP8d, StepP10x, StepP11x, StepP12]
   let body = fleet_machine_authority_plan.body
@@ -1306,8 +1006,6 @@ test fn every_step_label_the_module_can_name_is_a_label_the_plan_writes() -> Boo
     )
 }
 
-// THE PLAN DOCUMENT, READ: does this markdown block carry the pattern anywhere in its text, at any depth of
-// list, quote or inline nesting? Written by the claim above, which is the only reader.
 fn plan_inline_carries(i: MarkdownInline, pattern: String) -> Bool {
   match i {
     TextInline { text } => string_contains(s: text, pattern: pattern)
@@ -1331,9 +1029,6 @@ fn plan_block_carries(b: MarkdownBlock, pattern: String) -> Bool {
       any(items, it => any(it.blocks, inner => plan_block_carries(b: inner, pattern: pattern)))
     TaskListBlock { items } =>
       any(items, it => any(it.blocks, inner => plan_block_carries(b: inner, pattern: pattern)))
-    // Cells hold inlines, not blocks (std.markdown's MarkdownTableCell). Nothing in this plan hides a step
-    // label in a table today; if one ever does and this walker stopped matching it, the claim would go red
-    // rather than quietly report the label absent -- the direction this module's failures lean in.
     TableBlock { header, rows } =>
       any(rows, row => any(row.cells, cell => any(cell.inlines, i => plan_inline_carries(i: i, pattern: pattern))))
     ThematicBreak => false

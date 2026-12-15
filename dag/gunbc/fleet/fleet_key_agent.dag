@@ -11,61 +11,6 @@ import gunbc.ci.ci_retry { ci_retry_body_run }
 import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key_fingerprint, fleet_automation_privkey_sm_access_url, fleet_automation_privkey_version_segment }
 import gunbc.auth.bearer_header_file { gunbc_ci_auth_header_file_write_command }
 
-// The in-run fleet ssh-agent: materialization at job start and teardown at job end. Moved out of
-// gunbc.ci.ci_spec unchanged (gunbc.plans.closure_consolidation P1); its consumers are
-// gunbc.fleet.fleet_workflow_steps and the credential-argv witness.
-
-// A2 in-run key materialization (parent msg_72e2dcee): foreign-executor shell that exchanges
-// nothing itself — the WIF access token arrives from the google_auth_action step via env — and
-// turns Secret Manager versions/1 (PINNED, never `latest`) into a loaded ssh-agent identity. SECRET
-// HYGIENE, load-bearing: the payload flows curl -> python3 decode -> file mode 0600 -> ssh-add ->
-// rm; never echoed, never written under a durable HOME, no digest printed. The only stdout is the
-// identity NAME line. The agent socket/pid go to GITHUB_ENV so the probe step's ssh children
-// inherit them; the job's always() cleanup step kills the agent.
-//
-// THE MARKER'S ORIGINAL TRIGGER WAS UNFALSIFIABLE, RECORDED BEFORE DELETING IT (parent-session
-// finding, 2026-08-21). It read "DISSOLVES WHEN the typed secret-materialization effect... lands on
-// host_effect_apply" — but host_effect_apply's HostEffectIntent.target is a NodeControlPlane. Fleet
-// effects use arms carrying ComputeHost; explicitly runner-local effects use RunnerLocalHost
-// without fabricating a fleet identity. An ephemeral GitHub Actions runner is not a ComputeHost the
-// fleet models, so no host_effect_apply arm could ever land this step and the named condition could
-// never occur — the same defect class as the trigger corrected alongside it
-// (gunbc_ci_spark_admin_credential_shell_emit_scaffold, PR #8777): a marker naming a condition that
-// sounds like progress but is unreachable from where the code runs.
-//
-// THE ACTUAL DEBT WAS NEVER ABOUT host_effect_apply: it was a hand-concatenated String where typed
-// orchestration emit belongs (gunbc.design_argument::source_annotations: prose the substrate can see, not program data
-// hidden in a joined literal), the same debt PR #8777 discharged for the spark credential. Repairs
-// #3 and #4 (operator scan of #8083, 2026-08-09) are preserved verbatim in the Do/Run steps that
-// replace the join:
-//
-//   #3 FAILURE-SAFE CLEANUP -- a `trap cleanup EXIT` is armed BEFORE the key touches disk, so any
-//      failure in curl/base64/chmod/keygen/agent/add removes the key file and kills the agent
-//      regardless of where set -e aborts. The outer always() step stays as defense in depth. The
-//      old ordering (rm only on the happy path, PID exported last) could leave the key on disk
-//      with no exported PID for the outer cleanup to find.
-//   #4 SECRET-IDENTITY VERIFICATION -- before ssh-add, derive the public key from the fetched
-//      private material (ssh-keygen -y) and its fingerprint (ssh-keygen -lf) and compare to the
-//      modeled fleet_automation_ssh_key_fingerprint. A wrong secret VERSION is then a located
-//      ProbeCredentialIdentityMismatch that CONTACTS NO HOST, never a downstream host-auth
-//      failure. The comparison is against the repo's single fingerprint authority.
-//
-// UNLIKE THE SPARK CREDENTIAL, THIS STEP DOES NOT COLLAPSE INTO A SINGLE CONSUMER. The agent is
-// read by five mutually-exclusive mode-gated steps (spark_grants/observe/linger/reboot/durability,
-// all via fleet_multi_principal_probe), selected at workflow-dispatch runtime by
-// github.event.inputs.mode; plan/apply touch no SSH. Folding this script into all five would author
-// it five times (gunbc.design_argument::minimize_redundancy). What crosses the step boundary is the AGENT — a background
-// daemon plus socket path and pid, neither secret — via SSH_AUTH_SOCK/SSH_AGENT_PID over
-// GITHUB_ENV, as before. The private key file never crossed a step boundary (ssh-add then rm,
-// before the trap disarms): measured against this function's body and found correct, not a defect
-// this change fixes.
-//
-// The Scaffold and DissolutionCondition rows that stood here are deleted rather than corrected in
-// place: the typed-orchestration-emit condition they should have named is fulfilled by this same
-// change (gunbc_ci_fleet_key_agent_prelude below, emitted through
-// v2.workflow.gunbc_invoke_step_emit gunbc_invoke_step_emit_pipeline), so a corrected row would be
-// created and discharged in one diff — ceremony, not a standing obligation.
-//
 fn gunbc_ci_fleet_key_agent_prelude() -> List<PipelineStep> {
   [
     Do { run: ci_retry_body_run(command: "set -euo pipefail") },
@@ -152,10 +97,6 @@ fn gunbc_ci_fleet_key_agent_script() -> Outcome<String> {
   )
 }
 
-// The in-run ssh-agent teardown — a FRESH per-job effect (each isolated job starts and must kill
-// its own agent; nothing is memoizable across jobs), named so the workflow step and the
-// materialization gate's fresh-effect list reference ONE authority (gunbc.design_argument::single_authority), rather than an inline
-// literal per job that the ladder would read as authored cross-job duplication.
 fn gunbc_ci_fleet_key_agent_cleanup_script() -> String {
   "if [ -n \"$\{SSH_AGENT_PID:-}\" ]; then ssh-agent -k || true; fi\n"
 }

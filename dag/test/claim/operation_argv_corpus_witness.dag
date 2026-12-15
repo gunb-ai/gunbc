@@ -11,68 +11,6 @@ import std.operation_argv { ArgvMaterialization, ArgvMaterialized, ArgvMateriali
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// The RED corpus for argv materializer route (b), DERIVED rather than rostered:
-// shell_transport_operation_rows() enumerates every shell-transport operation declared under dag/
-// and src/v2/ from the declarations themselves, so a newly authored operation enrolls by existing
-// and coverage is a corpus fact rather than a claim (gunbc.design_argument::single_authority, gunbc.design_argument::how_to_work -- a hand roster would be the
-// parallel-ledger form of exactly this fact). Each row is bound GENERICALLY: every input the
-// operation declares, and nothing else. Row cardinality is the live enumerator
-// (shell_transport_operation_rows / ArgvCorpusTally.rows), not a number copied into this note.
-// An earlier authoring-time transcription of 141 rows is withdrawn: it was a snapshot, not an
-// authority, and it drifted from the enumerator on the same witness (gunbc.design_argument::how_to_work: name the
-// instrument, never transcribe its output).
-// Pins below are the executing floor (non-vacuous lower bound, residue count, unexplained == 0),
-// not a restated census total. The expression_residue pin is ArgvRowExpressionResidue only.
-// Materialization also refuses composed argv (calls and coproduct helpers) on operations that
-// this pin does not name; git.Plumbing.ReadTreeIntoIndex is the exemplar. Do not read the residue
-// pin as the set of operations whose argv is too composed to compare.
-// Argv-list identity cannot be walled as its own merge-blocking witness identity UNDER
-// THE CURRENT COST MODEL, in which every claim identity pays its own full-corpus
-// rematerialization. gunbc.design_argument::guarantee_ladder next-rung, measured: witness_duplicate_authority_pairs_are_well_formed
-// hit changed-witness interrupted_before_verdict against the required-floor claim CPU
-// deadline (retired 2026-09-12; the claim ceiling is claim_eval_step_budget_for_identity). The obstacle is that second
-// rematerialization against that deadline, not the analysis and not the absence of a check.
-// Sampling is not a wall. A count or closed roster over pairs is the absorbing fallback.
-// Cite claim_batch's [witness] cpu= line against that deadline function; do not copy
-// milliseconds into this note. A declaration-only fold over the same enumerator (output
-// from-keys, no argv expansion) has been observed under the deadline as its own claim
-// identity; that is a different class and does not retire this rung.
-// Next-rung trigger (the capability, not an artifact): materialization results shared
-// across claim identities, or an argv identity derivable without rematerializing. Either
-// makes the wall affordable; writing another witness does not.
-// E0S0 is not a defect class. No stdout product plus branchable failure (exit_code,
-// stderr) is a legitimate contract; git.Plumbing is the exemplar. Reading the A0B0C0
-// empty E0S0 cell as corpus-wide emptiness treats a slice as the table. Browser effect
-// operations with output {} (Close, Click, Fill, UploadFile, Screenshot, Wait) are a
-// finding for that upstream, not a floor witness.
-// A Hamming-1 relation (same program and flags; one position a declaration literal vs a
-// generic bound-slot) would catch the class this join cannot see: an operation that bakes
-// its parameter in as a literal never shares an argv with the general operation it
-// duplicates, so the identity join reports a LOWER BOUND and is blind in the direction of
-// the worst offenders -- the more policy an operation hardcodes, the less likely it is to
-// join. It is a second named relation, not list identity, not "same policy" (undecidable),
-// and was not built. The specimen that motivated it was deleted rather than repaired: it
-// had no consumer, so deletion cost nothing the relation would have protected. That
-// disposition is why the relation stays unbuilt AND why its absence is not evidence the
-// class is empty -- the census found this one by reading the module, not by joining.
-// The relation remains blind on composed argv regardless.
-
-// THE UNMATERIALIZED POPULATION IS FOUR NAMED CLASSES, each a symbol-named list below and each
-// derived from the declarations at row identity (std.operation_argv operation_argv_row_classify),
-// not a count: a count copied from the tree is a change detector (gunbc.design_argument::fail_closed). A claim joins the
-// classified corpus against these lists by identity, so a new unclassified row, a removed member
-// and a member that changed class each red.
-//  - expression residue: an argv element past position 0 is a call or field access, which
-//    materialization does not evaluate (a deficit held constant; dissolves with argv element
-//    evaluation over the declaring module's closure in the native v2 materializer).
-//  - closed-unevaluated executable: argv[0] reads no declared input and is not evaluated (observed: ProgramIdentity catalog
-//    call, moved there by #14174), which the wall cannot judge. LOST COVERAGE, declared as
-//    gunbc.rung_drop operation_argv_closed_unevaluated_executable_unjudged, whose population this list projects (one source) as its
-//    bounded population.
-//  - input-reading executable: argv[0] reads a declared input, so the wall correctly refuses.
-//  - unbound data reference: an argv element names a module data declaration whose value still
-//    requires evaluating a general expression. Closed string data materializes directly.
-
 type ArgvClassifiedOperation {
   operation: String
   reason: String
@@ -258,9 +196,6 @@ test fn operation_argv_corpus_tally_is_total() -> Bool {
   (t.materialized + t.expression_residue + t.input_reading_executable + t.closed_unevaluated_executable + t.unbound_data_reference) == t.rows
 }
 
-// The identity join: every unmaterialized row is in its class's list (unlisted == 0, in
-// every_row_is_materialized_or_counted) and every listed name is a live member (the derived class
-// count equals the list length). Counts here are DERIVED from the lists, never a number in this file.
 test fn operation_argv_corpus_classified_set_equals_the_named_lists() -> Bool {
   let t = operation_argv_corpus_tally()
   t.unlisted == 0
@@ -270,9 +205,6 @@ test fn operation_argv_corpus_classified_set_equals_the_named_lists() -> Bool {
     && t.unbound_data_reference == length(xs: operation_argv_unbound_data_reference_operations)
 }
 
-// The wall's true scope: it fires on the negative-control fixture plus exactly the named list of
-// operations whose argv[0] reads a declared input, each carrying its reason.
-// closed-unevaluated executables are NOT in this claim: the wall cannot judge them (declared drop).
 test fn operation_argv_corpus_executable_position_wall_fires_on_the_fixture_and_the_named_input_readers() -> Bool {
   let t = operation_argv_corpus_tally()
   t.unlisted == 0
@@ -283,9 +215,6 @@ test fn operation_argv_corpus_executable_position_wall_fires_on_the_fixture_and_
     )
 }
 
-// Positive control by symbol: a closed-unevaluated row (the bytes of a literal executable are controlled by
-// RED_literal_executable_control_materializes; such a row cannot materialize, which is the drop). Its executable is a ProgramIdentity the
-// wall cannot judge, so it is classified as such (not as the wall firing on an input).
 test fn operation_argv_corpus_closed_unevaluated_row_is_classified_and_not_an_input_reader() -> Bool {
   operation_argv_is_listed(
     list: operation_argv_closed_unevaluated_executable_operations(),

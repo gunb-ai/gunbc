@@ -13,32 +13,6 @@ import gunbc.host.megarac_operation_standing { MegaRacSdrSocketNaming, MegaRacVi
 import gunbc.machine_intake.mtcollins1_32dimm_bringup_observation { mtcollins1_sdr_capture }
 import gunbc.machine_intake.megarac_operation_evidence { mtcollins1_run_37102391062_diagnostics }
 
-// WHAT A MEGARAC CONTROLLER'S SENSOR TABLE SAYS ABOUT EACH SOCKET, from one `sdr elist` read
-// (extdeps.bmc.ipmi SdrElistAuthenticatedCached, decoded by extdeps.bmc.ipmi_sdr). This is the
-// per-socket channel that needs IPMI alone: gunbc.machine_intake.mtcollins1_access_observation
-// records that the Mt. Collins MegaRAC answers 404 at the Redfish service root itself.
-//
-// WHICH SOCKET A SENSOR BELONGS TO ON THIS BUILD IS ITS NAME, NOT ITS ENTITY. The IPMI entity
-// field would be the specification's answer, and the Foxconn Mt. Collins build 0.32 does not give it:
-// in its own `sdr elist` (gunbc.machine_intake.mtcollins1_32dimm_bringup_observation
-// mtcollins1_sdr_capture) CPU0_0V75_PCP and CPU1_0V75_PCP are both entity 19.0 and CPU0_Hightemp and
-// CPU1_Hightemp both 3.1, while each of its 38 CPU0_ and 38 CPU1_ sensors carries its socket in a
-// "CPU<n>_" name prefix. That prefix is that build's naming, observed in that capture and in no
-// specification, so it is keyed to the build here and read only through a naming minted for an
-// admitted host (gunbc.host.megarac_managed_host, operation MegaRacSdrSocketNaming), and a sensor without it
-// belongs to no socket. Another build's naming is unread, and unread is a refusal, not "CPU".
-
-// ONE ROW PER BUILD THIS CONTROLLER HAS RUN, each pairing the release with the capture that READ the
-// naming on it and the prefix those bytes use. The 0.32 row's capture is the 32-DIMM bring-up
-// `sdr elist`. The row for the release the controller reports today is the boot diagnostics retained
-// for boot run 37102391062 (gunbc.machine_intake.megarac_operation_evidence
-// mtcollins1_run_37102391062_diagnostics), read 2026-10-03T08:42:14Z — after the reflash window
-// (mtcollins1_reflash_not_before, mtcollins1_reflash_not_after) closed — whose table names
-// CPU0_0V75_PCP and CPU1_0V75_PCP the same way, and the tables retained for boot runs 40258937016 and
-// 40264233543 carry that naming again. The claim
-// the_prefix_a_naming_read_names_is_the_prefix_its_own_capture_uses
-// (test.claim.machine_intake.megarac_sensor_observation_witness) reads each row's own capture and goes
-// red on any row whose prefix those bytes do not use; a release with no row here gets no naming.
 type MegaRacSdrSocketNamingRead {
   firmware: BmcFirmwareReleaseIdentity
   prefix: String
@@ -50,8 +24,6 @@ data megarac_sdr_socket_naming_reads: List<MegaRacSdrSocketNamingRead> = [
   MegaRacSdrSocketNamingRead { firmware: megarac_firmware_0_45_reported, prefix: "CPU", capture: mtcollins1_run_37102391062_diagnostics.label },
 ]
 
-// THE SOCKET NAMING OF ONE ADMITTED CONTROLLER. sole_constructor, minted only below, so a decode cannot
-// be handed a prefix the controller's build was never read to use.
 type MegaRacSdrSocketNamingRule sole_constructor {
   host: HostIdentity
   firmware: BmcFirmwareReleaseIdentity
@@ -96,9 +68,6 @@ fn pipe_field(text: String, index: Int) -> String {
   trim(match split(s: text, delimiter: "|").skip(n: index).first() { Absent => "" Present { value: f } => f })
 }
 
-// A DISCRETE SENSOR PRINTS AN EMPTY READING FIELD ("CPU1_CPU_Status | DAh | ok | 3.2 |"), which
-// extdeps.bmc.ipmi_sdr refuses to decode rather than fill. Its line still names its socket, so the
-// per-socket view carries it verbatim beside the decoded ones instead of losing it.
 fn megarac_socket_unstructured_lines(naming: MegaRacSdrSocketNamingRule, lines: List<SdrLineResult>, socket: Int) -> List<String> {
   flat_map(lines, r => match r {
     SdrLineDecoded { line: _ } => []
@@ -110,14 +79,6 @@ fn megarac_socket_unstructured_lines(naming: MegaRacSdrSocketNamingRule, lines: 
 }
 
 
-// PER SOCKET, TWO KINDS OF ANOMALY. A socket sensor whose status is not "ok" is carried as the tool
-// printed it ("ns" is no reading), decoded or not, for every socket the board's sensor names cover;
-// and a socket with NO sensor in the table at all is an anomaly ONLY when the attempt's receipt
-// EXPECTS that socket -- with its CPU removed, an empty socket's missing sensors are the expected
-// state, and with no recorded expectation absence judges nothing (law 6). Either on socket 1 beside a clean socket 0 is what the socket-1 investigation
-// asked the BMC for (gunbc.machine_intake.mtcollins1_socket1_investigation_observation
-// mtcollins1_socket1_open_hypotheses, the VRM row). No status or reading is interpreted further; the
-// power-on fold (gunbc.machine_intake.mtcollins1_power_on_account) places them on the chassis power-on stage.
 fn megarac_sensor_anomalies(naming: MegaRacSdrSocketNamingRule, lines: List<SdrLineResult>, sockets: List<Int>, expected: List<Int>?) -> List<BmcAnomaly> {
   flat_map(sockets, k => {
     let decoded = megarac_socket_sensor_lines(naming: naming, lines: lines, socket: k)
@@ -135,7 +96,6 @@ fn sensor_line_text(l: SdrTypeLine) -> String {
   concat("  ", l.name as String, " | ", l.sensor_number as String, " | ", l.status as String, " | ", l.entity_id as String, " | ", l.reading_text as String)
 }
 
-// PER SOCKET FIRST, in the order the controller lists them, then every line as read.
 fn megarac_sensor_table_text(naming: MegaRacSdrSocketNamingRule, lines: List<SdrLineResult>, sockets: List<Int>) -> String {
   let unstructured = filter(lines, r => match r { SdrLineUnstructured { text: _ } => true SdrLineDecoded { line: _ } => false })
   join([

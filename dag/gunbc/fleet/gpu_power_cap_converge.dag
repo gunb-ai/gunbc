@@ -34,33 +34,10 @@ import gunbc.fleet.gpu_power_cap_boot_state {
   PowerCapBootUnit, cap_boot_unit_for, boot_unit_restores_unpriced_cap,
 }
 
-// THE GPU POWER-CAP CONVERGE: apply each ADMITTED cap, then read the limit back from the device and compare it
-// with the cap that was admitted (gunbc.serving.gpu_power_state_policy gpu_cap_admissions_on). It runs on the
-// host at every boot (gunbc.live_deploy.srv1_gpu_power_cap_unit), because `nvidia-smi -pl` lasts only until the
-// driver unloads or the host reboots.
-//
-// AN ACCEPTED COMMAND IS NOT AN OBSERVED LIMIT. Convergence is claimed only from a QUERY made after the writes,
-// a separate invocation of the modeled query (QueryGpuPowerStateOf, addressed by the GPU UUID so the row is the
-// admitted card's and no other's, read by the modeled parser parse_gpu_power_state): the limit equals the
-// admitted cap and persistence mode is enabled. Writes that exit 0 and do not show refuse. A cap already
-// observed in place is Noop and writes nothing.
-//
-// THE ARMS OF AN ADMISSION, AS THE SELECTED CONFIGURATION SEES THEM:
-// - GpuCapAdmitted: realized and read back; a mismatch or an unreadable device REFUSES.
-// - GpuCapOutsideDeviceRange: REFUSES. Nothing is clamped, because a clamp would change the decision.
-// - GpuCapDevicePending: REPORTED, never a failure. A board whose device row has not been read is no member of
-//   the configuration that serves now, and a failed unit would take the one-card service down for a card that is
-//   not part of it; the line is printed on every run. srv1 reached no pending card on 2026-11-08 -- both of its
-//   RTX PRO 6000s are read and admitted (gunbc.fleet.gpu_device_observation) -- so this arm is now reached only
-//   by a board nobody has observed yet, and its witness is a fixture admission rather than srv1's state.
-
-// ── what the host reads ─────────────────────────────────────────────────────────────────────────
-
 type GpuCapReading
   = GpuCapRead { limit: Milliwatt, persistence: NvidiaPersistenceMode }
   | GpuCapUnread { cause: String }
 
-// The probe names its round so the post-write query is a different demand from the pre-write one.
 type GpuCapProbe {
   uuid: NonEmptyStr
   round: Int
@@ -115,14 +92,10 @@ fn set_gpu_limit(target: GpuCapTarget) -> String? {
   effect_refusal(what: join(["nvidia-smi -pl ", to_string(watt_count(w: target.cap)), " on ", target.uuid as String], ""), exit_code: r.exit_code, stdout: r.stdout)
 }
 
-// ── what the readback must show ─────────────────────────────────────────────────────────────────
-
 fn cap_milliwatts(cap: Watt) -> Nat {
   watt_count(w: cap) * 1000
 }
 
-// The expected readback is derived from the admitted cap, so changing the decision changes both the command
-// that is applied and the figure that is demanded back.
 fn reading_holds(reading: GpuCapReading, cap: Watt) -> Bool {
   match reading {
     GpuCapUnread { cause: _ } => false
@@ -138,8 +111,6 @@ fn reading_text(reading: GpuCapReading) -> String {
       join(["power.limit ", to_string(milliwatt_count(w: l)), " mW, persistence ", match p { PersistenceEnabled => "enabled" PersistenceDisabled => "disabled" }], "")
   }
 }
-
-// ── the sequence, over ports ────────────────────────────────────────────────────────────────────
 
 type GpuCapOutcome
   = GpuCapAlreadyConverged
@@ -157,8 +128,6 @@ type GpuCapRun {
   writes: List<String>
 }
 
-// Persistence first, then the limit, then a fresh read. A failed write stops before any later write and never
-// reports convergence; the readback is a separate query judged by the same predicate as the pre-read.
 fn converge_gpu_cap_over(uuid: NonEmptyStr, cap: Watt, ports: GpuCapPorts) -> GpuCapRun {
   let observe = ports.observe
   let set_persistence = ports.set_persistence
@@ -198,8 +167,6 @@ fn host_gpu_cap_ports() -> GpuCapPorts {
   }
 }
 
-// ── the report, one line per admission ──────────────────────────────────────────────────────────
-
 type GpuCapLine {
   text: String
   refused: Bool
@@ -214,21 +181,6 @@ fn gpu_cap_outcome_line(board: PhysicalAssetIdentity, uuid: NonEmptyStr, cap: Wa
   }
 }
 
-// ── THE PRICED PATH: no value reaches the device without its candidate beside it ───────────────────
-//
-// WHY THIS SITS ABOVE THE MECHANISM AND DOES NOT REPLACE IT. `converge_gpu_cap_over` above is the apply-and-
-// read-back fold, and it is deliberately unaware of pricing: it is the part that refuses a write that never
-// showed up, and it must keep doing that for any value that legitimately reached it. What is gated is the
-// step BEFORE it -- whether a value may be put on the card at all. `gpu_cap_priced_admission_line` asks
-// gunbc.fleet.gpu_cap_priced_actuation, and only on an admission does it call the fold, and with the watt
-// value `candidate_cap` of the candidate the admitting arm carries rather than the one it was handed: an actuation
-// whose written value could drift from the value that was weighed is the same defect wearing a different hat.
-//
-// THE BOOT UNIT IS CHECKED TOO, AND THAT IS NOT BELT-AND-BRACES. An installed boot unit re-writes its own
-// watt value at every boot (gunbc.fleet.gpu_power_cap_boot_state); if it carried a cap nobody priced, refusing
-// only the admission would let the unpriced value back in at the next reboot and the refusal would be theatre.
-// So a host whose installed unit holds an unpriced cap line refuses, naming that line.
-
 fn gpu_cap_priced_admission_line(
   admission: GpuCapAdmission,
   candidates: List<CapCandidate>,
@@ -237,11 +189,6 @@ fn gpu_cap_priced_admission_line(
 ) -> GpuCapLine {
   match admission {
     GpuCapAdmitted { host: h, board: b, gpu_uuid: u, cap: c } =>
-      // ONE LOOKUP, IN THE MODULE THAT OWNS THE GATE. `price_the_admitted_cap` builds the request from this
-      // admission -- `ceiling: Absent`, because what the converge writes is the power limit, and a clock
-      // ceiling belongs to a boot unit's -lgc line, where the request is built with the ceiling it actually
-      // carries -- and finds the candidate that prices it. The converge holds no private copy of that search:
-      // a second copy of the match is a second place for it to drift from the gate's.
       let admission_answer = price_the_admitted_cap(
         host: h,
         board: b,
@@ -250,20 +197,12 @@ fn gpu_cap_priced_admission_line(
         candidates: candidates,
         ask: ask,
       )
-      // ONE MATCH DECIDES. The converge does not ask the admission a yes/no question and then look the
-      // value up a second way: it matches the sum, and each arm answers for itself. On ActuationPriced the
-      // watt written is `candidate_cap` of the candidate the admitting arm CARRIES -- there is no accessor
-      // between the weighed value and the device, and no arm under which the gate could admit and name no
-      // value (an earlier shape of this function kept one and needed an unreachable branch for it).
       match admission_answer {
         ActuationPriced { actuation: p } =>
           let to_write = candidate_cap(c: p.candidate)
           let written = gpu_cap_outcome_line(board: b, uuid: u, cap: to_write, outcome: converge_gpu_cap_over(uuid: u, cap: to_write, ports: ports).outcome)
           gpu_cap_line_with_owed(line: written, owed: p.still_owed)
         NoDemonstratedConstraint { request: r, warrant: w } =>
-          // Nothing is priced anywhere on this host -- no carried circuit has opened or stated a bound --
-          // so the request's own value is written, and the warrant is printed beside it saying how much of
-          // that admission rests on nobody having read the circuit yet.
           let written = gpu_cap_outcome_line(board: b, uuid: u, cap: r.cap, outcome: converge_gpu_cap_over(uuid: u, cap: r.cap, ports: ports).outcome)
           gpu_cap_line_with_owed(line: written, owed: [w])
         _ => gpu_cap_refused_line(board: b, uuid: u, cap: c, cause: actuation_refusal_text(a: admission_answer))
@@ -275,8 +214,6 @@ fn gpu_cap_priced_admission_line(
   }
 }
 
-// A refusal line in the converge's own words, so a priced refusal fails the unit exactly as a failed readback
-// does -- the units that Require this one do not start.
 fn gpu_cap_refused_line(board: PhysicalAssetIdentity, uuid: NonEmptyStr, cap: Watt, cause: String) -> GpuCapLine {
   GpuCapLine {
     text: join(["gpu power cap ", board as String, " ", uuid as String, " at ", to_string(watt_count(w: cap)), " W: REFUSED: ", cause], ""),
@@ -284,7 +221,6 @@ fn gpu_cap_refused_line(board: PhysicalAssetIdentity, uuid: NonEmptyStr, cap: Wa
   }
 }
 
-// An admitted actuation still prints what it owes, so an admission is never read as a closed reading.
 fn gpu_cap_line_with_owed(line: GpuCapLine, owed: List<NonEmptyStr>) -> GpuCapLine {
   if owed.length() == 0 {
     line
@@ -305,8 +241,6 @@ fn gpu_cap_priced_lines_over(
   map(admissions, a => gpu_cap_priced_admission_line(admission: a, candidates: candidates, ask: ask, ports: ports))
 }
 
-// The host's installed boot unit, refused if it holds a cap line nobody priced. Absent when there is no unit
-// or every line it writes is priced.
 fn gpu_cap_boot_unit_refusal(host: HostIdentity, ask: Optional<PowerAsk>) -> Optional<GpuCapLine> {
   match cap_boot_unit_for(host: host) {
     Absent => Absent
@@ -324,15 +258,10 @@ fn gpu_cap_converge_refused(reason: String) -> CliWireResponse {
   CliWirePrintable { bytes: "", exit: exit_failure(reason: reason) }
 }
 
-// THE ENTRY. `host` names a machine of the admitted registry (resolve_host_selector); exit 0 means every admitted cap on it is observed in
-// place. Any refusal exits non-zero with every line printed, which fails the unit, which keeps the units that
-// Require it from starting.
 fn gpu_power_cap_converge_cli(host: NonEmptyStr) -> CliWireResponse {
   gpu_power_cap_converge_cli_over(resolution: resolve_host_selector(selector: host as String))
 }
 
-// The entry over an already-taken selector resolution, so a witness can hand it a refused registry and see the
-// effect refuse before anything is read or written.
 fn gpu_power_cap_converge_cli_over(resolution: HostSelectorResolution) -> CliWireResponse {
   match resolution {
     HostSelectorResolved { host: identity } =>

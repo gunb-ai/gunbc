@@ -10,16 +10,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Executing regression control for function-valued carrier derive admissibility through a
-// type-alias hop. A function value implements Clone through the Rust Rc<dyn Fn> realization, but it
-// implements neither Debug nor serde Serialize/Deserialize; changing Rc therefore cannot repair
-// those impossible derives. The positive fixture makes a record reach a callable through a
-// structural alias and requires Clone-only emission. The Bytes fixture is the discriminating
-// native-realization control: Bytes has a Rust checkpoint, so the alias RHS is not the emitted
-// representation and must not narrow its holder. The plain structural alias proves the walk does
-// not narrow every alias. All rows cross the real emitter through the test-runner route
-// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row).
-
 test data structural_alias_to_callable_derives_clone_only: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module function_derive_alias_hop_witness.structural\n\ntype Handler = fn(Int) -> Int\n\ntype HoldsHandler {\n  handler: Handler\n}\n")), "src/function_derive_alias_hop_witness_structural.rs", ["#[derive(Clone)]\npub struct HoldsHandler"], ["Serialize)]\npub struct HoldsHandler", "Debug, Clone"])
 

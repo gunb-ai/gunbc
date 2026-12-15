@@ -72,11 +72,6 @@ test fn witness_ubicloud_runner_name_refused_for_local_apply() -> Bool {
   )
 }
 
-// THE REAL PRODUCER PATH, ON A HOST THAT HAS A NAME. srv14 answers "butch" -- the deploy gate used to
-// ask whether the observed spelling EQUALLED the target identity, which is true only of a host with no
-// name of its own, so this exact deploy was refused while srv1 sat idle and srv14 went unconverged.
-// The runner label here names a DIFFERENT host, so nothing but the resolved hostname can carry the
-// proof: this test is the control that the site itself, not just the shared rule, runs on it.
 test fn witness_a_named_host_proves_its_own_deploy_target() -> Bool {
   !deploy_local_apply_refused_for_observed_host(
     host: operator_host_srv14,
@@ -86,9 +81,6 @@ test fn witness_a_named_host_proves_its_own_deploy_target() -> Bool {
   )
 }
 
-// AND THE REFUSAL IS STILL A REFUSAL: a spelling no roster answers to proves nothing, and the runner
-// label pointing at another host cannot smuggle it through. It is not read as a host, cast to one, or
-// compared to one.
 test fn witness_an_unresolved_hostname_proves_no_deploy_target() -> Bool {
   deploy_local_apply_refused_for_observed_host(
     host: operator_host_srv14,
@@ -98,9 +90,6 @@ test fn witness_an_unresolved_hostname_proves_no_deploy_target() -> Bool {
   )
 }
 
-// TWO NAMES, TWO MACHINES: srv14's own deploy refuses a kernel answering srv15's name, even though
-// both are real hosts the roster knows -- and the runner label cannot rescue it, because that label
-// names srv15 too. The identity each side resolves to is what is compared, on both proofs.
 test fn witness_a_named_host_refuses_another_hosts_name() -> Bool {
   deploy_local_apply_refused_for_observed_host(
     host: operator_host_srv14,
@@ -135,22 +124,10 @@ test fn witness_ssh_transport_mismatch_refused() -> Bool {
   )
 }
 
-// deploy_runner_label_list_contains carries a qualified name because the bare one was a homonym
-// and this module declares no imports, so every reference resolves out of whatever pool the run
-// assembled. gunbc.design.component declares a byte-identical label_list_contains under different
-// parameter names (xs, x), and a run whose pool contained that module bound THIS module's call
-// sites to it — the witness failed with "no parameter named 'labels' (declared: [xs, x])", a local
-// declaration losing to a pool member. The rename removes the collision at this site. It does not
-// fix the underlying class: one concept (membership in a List<String>) still has three
-// declarations in the corpus — the component one, this one, and std.materialization_ladder
-// string_list_contains — and reference binding still varies with which unrelated files a run
-// loads. Both are recorded on the namespace lane; neither is repaired here.
 fn deploy_runner_label_list_contains(labels: List<String>, needle: String) -> Bool {
   fold(labels, init: false, f: (acc, l) => acc || (l == needle))
 }
 
-// The deploy's runner is read from its one authority, gunbc_ci_deploy_srv1_runner_spec. The DeployStage
-// record that once carried a copy of it was deleted as unreached (gunbc.plans.closure_consolidation P1).
 test fn witness_deploy_stage_pins_srv1_runner_label() -> Bool {
   match gunbc_ci_deploy_srv1_runner_spec() {
     SelfHosted { labels: labels } =>
@@ -188,10 +165,6 @@ test fn witness_observed_hostname_reads_typed_op_hermetic() -> Bool {
 }
 
 
-// ── registration vs host-pinned selector: one host-identity-to-label projection ──────────────────
-// The selector a host-pinned workflow names and the labels a runner registers with both spell the
-// host through gunbc.runner.runner_slot_allocation runner_host_label; a selector is satisfied by set
-// membership. The positive control is the pair on the same host; the RED is the pair across hosts.
 fn selector_labels(spec: RunnerSpec) -> List<String> {
   match spec {
     SelfHosted { labels: labels } => labels
@@ -199,7 +172,6 @@ fn selector_labels(spec: RunnerSpec) -> List<String> {
   }
 }
 
-// A host whose labels do not resolve holds NO label, so it satisfies no selector.
 fn registered(host: HostIdentity) -> List<String> {
   match runner_evidence_gated_registration_labels(host: host, receipt: ReceiptAbsent) {
     RegistrationLabelsResolved { labels: labels } => labels
@@ -220,15 +192,11 @@ test fn srv3_registration_does_not_satisfy_the_srv4_host_pinned_selector() -> Bo
   )
 }
 
-// The registration carries platform, class and host labels, spelled here independently of the
-// composition.
 test fn srv3_registration_carries_platform_class_and_host_labels() -> Bool {
   runner_labels_satisfy_selector(held: registered(host: operator_host_srv3), selector: ["gunbc-heavy", "srv3", "self-hosted", "linux", "arm64"])
     && !runner_labels_satisfy_selector(held: registered(host: operator_host_srv3), selector: ["srv4"])
 }
 
-// PLATFORM LABELS ARE THE HOST'S OWN, NOT A FLEET DEFAULT. A host with no compute offer has no
-// observed OS or architecture, so it refuses instead of being registered as linux/arm64.
 test fn host_without_a_compute_offer_refuses_registration_labels() -> Bool {
   match runner_evidence_gated_registration_labels(host: "not-an-enrolled-host" as HostIdentity, receipt: ReceiptAbsent) {
     RegistrationLabelsRefused { host: _, cause: _ } => true
@@ -236,11 +204,6 @@ test fn host_without_a_compute_offer_refuses_registration_labels() -> Bool {
   }
 }
 
-// THE SSH DESTINATION IS RESOLVED, NOT EQUALLED. srv14's kernel answers "butch"; the proof built from an
-// SshShell aimed at "butch" used to be structurally INVALID, because the check asked whether the destination
-// character-for-character equalled the identity srv14. A machine with a name could not be deployed to over
-// ssh at all. The join accepts it now, and the two refusals below are why that is not a loosening: a
-// destination that belongs to somebody else, and one that belongs to nobody, both still refuse.
 test fn an_ssh_destination_naming_the_named_machine_proves_the_target() -> Bool {
   deploy_target_ssh_proof_structurally_valid(
     proof: deploy_target_proof(

@@ -13,19 +13,6 @@ import extdeps.tools.curl {
 import gunbc.cli_wire { CliWirePrintable, CliWireResponse }
 import gunbc.tools.bmc_first_contact { bmc_first_contact_host }
 
-// THE INTAKE PROBE DOES NOT AUTHENTICATE. It reuses BMC_HOST and ProbeServiceRoot so a 404 is a
-// captured surface rather than a failed OpenBMC login. It does not write openbmc_factory_login.
-// Family classification is gunbc.machine_intake.bmc_first_contact_standing, and it refuses to
-// mint a family from this probe's HTTP code. The write-out format is extdeps.tools.curl's.
-//
-// Run: BMC_HOST=<addr> gunbc run --source-root dag --source-root src/v2 \
-//   --entry dag/gunbc/tools/bmc_intake_first_contact.dag --function bmc_intake_first_contact
-
-// CURL'S CONNECT FAILURE GOES TO STDERR, SO ProbeServiceRoot's stdout CARRIES ONLY THE WRITE-OUT
-// ("\n000" when no response was received). Refusing with that blob refuses with "\n000" — typed,
-// and locating nothing (gunbc.design_argument::fail_closed). So the unreachable arm carries two facts and neither
-// substitutes for the other: `cause` is this module's own located statement of what failed, and
-// `transport_stderr` is curl's own text, read from the stream the operation now binds.
 type IntakeRedfishSurface
   = HostUnreachable { cause: NonEmptyStr, transport_stderr: String }
   | RedfishHttpSurface { status: HttpStatus, blob: String }

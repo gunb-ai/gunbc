@@ -25,16 +25,6 @@ import extdeps.languages.css.properties {
   AlignItems, BorderBottom, BorderCollapse, Color, Display, Gap, Height, Margin, Padding, Width,
 }
 
-// RelationTable: one relation of a node (its parent, its sub-issues, what blocks it, what it
-// blocks) as a counted heading over a table of NodeRows. It takes the typed relation
-// (gunbc.roadmap.roadmap_hierarchy_view NodeRelation) and reads the heading's words, its count and
-// the rows from that one value, so a heading cannot count rows the table does not show. A
-// relation with nothing in it says so in a sentence; an id the relation names that no declared
-// node answers to is shown as a named row that says so, never dropped and never drawn as a node.
-//
-// `depth` is the level the relation's own rows sit at. The hierarchy view carries no loaded
-// sub-issues, so every table drawn today is at depth 0; the parameter is where a table of loaded
-// sub-issues of a row will say it is one level down.
 type RelationTable {
   relation: NodeRelation
   depth: Int
@@ -64,8 +54,6 @@ fn relation_table_section_count(c: RelationCount) -> SectionCount {
   }
 }
 
-// A row's place is what the view says about its children: a row the view carries no children
-// reference for is flat, and a row it does carry one for is a tree row at the table's depth.
 fn relation_table_row_place(children: RelationRowChildren, depth: Int) -> NodeRowPlace {
   match children {
     RowChildrenNotCarried => NodeRowFlat

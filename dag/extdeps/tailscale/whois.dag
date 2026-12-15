@@ -25,13 +25,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// `tailscale whois --json <ip>` ASKS THE LOCAL tailscaled WHICH NODE HOLDS A TAILNET ADDRESS. The
-// answer is the control plane's (apitype.WhoIsResponse: Node *tailcfg.Node, UserProfile
-// *tailcfg.UserProfile), and a WireGuard session to that address can only be completed by the holder
-// of that node's key -- so a response read from that address was served by that node. This module
-// owns the operation and the one member a consumer binds on: Node.Name, the node's MagicDNS FQDN with
-// its trailing dot (tailcfg.Node Name). Whether a node is the one a consumer expected is the consumer's
-// question.
 service tailscale.WhoIs {
   operation Json {
     requires none
@@ -49,8 +42,6 @@ service tailscale.WhoIs {
   }
 }
 
-// UNREADABLE IS NOT A NODE. A document without exactly one Node object carrying exactly one string
-// Name names nobody, and the consumer must refuse it rather than compare against an empty name.
 type WhoIsNodeName
   = WhoIsNodeNamed { name: NonEmptyStr }
   | WhoIsNodeUnreadable { cause: String }

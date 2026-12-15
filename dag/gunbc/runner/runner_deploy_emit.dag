@@ -69,10 +69,6 @@ fn runner_labels_text(spec: RunnerSpec) -> String {
   }
 }
 
-// THE MANIFEST CARRIES THE CEILING BESIDE THE SHARE, AND THE TWO ARE NOT THE SAME ROW.
-// cpu_weight has been in this manifest all along; it is a relative share and states no ceiling, so a
-// reader taking it as the per-slot CPU entitlement was reading the wrong fact. The boundary is now
-// its own field.
 fn runner_cpu_boundary_text(b: RunnerCpuBoundary) -> String {
   match b {
     CapacityQuota { threads: t } => systemd_directive_value_wire(value: DirectiveCpuTime { threads: t })
@@ -97,11 +93,6 @@ fn manifest_host_doc(h: RunnerHostDeployment) -> Doc {
   serialize_fields_doc(knobs: manifest_record_knobs, fields: manifest_host_fields(h: h))
 }
 
-// THE MANIFEST RENDERS EVERY HOST, INCLUDING THE REFUSED ONES. The shape this replaces printed one
-// UNSOUND line for the whole fleet and dropped every host that HAD derived, so a reader could not
-// tell which host failed or what the other three would have deployed. Omitting a refused host
-// silently would be the opposite error: the roster must show that srv2 was considered and refused,
-// not that srv2 does not exist.
 fn runner_standing_doc(st: HostRunnerDeploymentStanding) -> Doc {
   match st {
     HostRunnerDeploymentDerived { deployment: h } =>
@@ -189,16 +180,6 @@ fn operating_curve_doc() -> Doc {
   ))
 }
 
-// THE EMITTED SESSION-SLICE MANIFEST NAMED EVERY HOST AND ONE AGGREGATE. It mapped a single
-// agg_bytes across fleet_intent_offers, so the generated artifact could carry "srv2 UNSOUND" from
-// the host-keyed placement path and "20 GiB for every offer" from the fleet-wide row, in one file.
-// Each host now renders the reservation it actually owes, and a host that owes none or cannot be
-// sized renders that verdict instead of a number.
-// oom_pressure_kill is DERIVED from gunbc_oomd_sessions_policy, not a literal.
-// It read `=true` while the limit beside it was already derived, so a consumer
-// of expected_runner_deploy_manifest() -- rather than the host_converge target
-// -- kept requesting the retired pressure-kill posture after the policy turned
-// it off, which would recreate the fleet culls through that door.
 fn session_slice_line(host: HostIdentity, ceiling: ByteSize) -> Doc {
   match session_reservation_bytes(host: host) {
     ReservationBytesNotApplicable =>
@@ -258,12 +239,6 @@ fn expected_runner_deploy_manifest_json() -> String {
   runner_deploy_manifest_json_for(p: runner_deployment_plan())
 }
 
-// THE RENDERER TAKES ITS PLAN RATHER THAN READING THE LIVE ONE. It used to read
-// runner_deployment_plan() directly, which made the JSON shape unassertable the moment the live
-// fleet stopped being complete -- srv2's refusal sends every call down the INCOMPLETE arm, so the
-// only witness covering the JSON format had no subject that could produce JSON. Parameterising is
-// the single-authority move rather than a second renderer for tests: one function, two subjects,
-// so a change to the format cannot green a fixture while the live path diverges.
 fn runner_deploy_manifest_json_for(p: RunnerDeploymentPlan) -> String {
   match fleet_deployment_completion(p: p) {
     FleetDeploymentIncomplete { derived_hosts: _, refused_hosts: refused, known_derived_runs: _ } =>

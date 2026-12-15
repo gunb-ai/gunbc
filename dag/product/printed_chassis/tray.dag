@@ -1,0 +1,273 @@
+module product.printed_chassis.tray
+import std.types {Int,List,Bool,String,NonEmptyStr}
+import std.optional {Present,Absent}
+import std.measure {Micrometer,micrometer,micrometer_count}
+import std.euclidean_geometry {Axis3Y}
+import product.printed_chassis.assembly_geometry {Primitive,AssemblyPart,MechanicalInterface,Printed,Cassette,LayOnXZ,block,round,prism,rounded_rectangle,part,mechanical_interface,PrintedPuzzleTab,Proposed,fastener_adds_hardware}
+import product.printed_chassis.board_seat {SeatPost,SeatWindow,seat_posts,seat_windows,seat_post_height,seat_post_diameter,seat_post_pilot_depth}
+import product.printed_chassis.printed_screw_fit {m3_pilot_diameter,m3_screw_part}
+import product.printed_chassis.tray_panel_features {panel_seam_um,rail_foot_width_um,rail_foot_inset_um,rail_foot_height_um,rail_wall_width_um,rail_wall_offset_um,handle_center_from_edge_um,handle_depth_um,handle_support_center_from_edge_um,handle_support_depth_um,rear_socket_inset_um}
+import product.printed_chassis.cassette_layout {CassetteLayout,current_layout,TrayPrintProcess,a1_mini_tray_process,TrayPolicyReading,TrayPolicyKnown,TrayPolicyRecipeWithoutBrim,process_print_policy,TrayPrintPolicy,partition_layout,TrayPartition,TrayCell,TrayEdge,AcrossColumns,AcrossRows,TrayPartitionKnown,TrayPartitionInvalid,TrayPartitionNeedsOutline}
+import product.printed_chassis.bed_partition {single_piece_capacity}
+import product.printed_chassis.puzzle_join {JoinSize,JoinSmall,JoinMedium,JoinLarge,smaller_sizes,step_down,JoinCode,JoinLock,PlainSeat,SteppedUndercut,join_dimensions,join_size_name,join_lock_name,DonorPressedDown,ReceiverLoweredOver,lock_insertion,join_protrusion,join_clearance,socket_radius,min_gap_pitches,SeamRun,RunAlongZ,RunAlongX,Connection,TabSpan,TabPlacement,TabsPlaced,TabsDoNotFit,TabsOnlyBesideAnOpening,place_pair,span_without,longest,tab_adds,socket_cuts,connections_exclude}
+
+data tray_join_size:JoinSize = JoinMedium
+data tray_lock_trial:List<JoinLock> = [SteppedUndercut]
+
+fn um(m:Micrometer) -> Int {micrometer_count(m: m) as Int}
+fn larger(a:Int,b:Int) -> Int {if a>b {a} else {b}}
+fn smaller(a:Int,b:Int) -> Int {if a<b {a} else {b}}
+fn absolute(v:Int) -> Int {if v<0 {0-v} else {v}}
+fn sign(v:Int) -> Int {if v<0 {0-1} else {if v>0 {1} else {0}}}
+
+data panel_t: Micrometer = micrometer(count: 8000)
+fn plate_bottom_y() -> Int {0-um(m: rail_foot_height_um)}
+fn plate_center_y() -> Int {plate_bottom_y()+um(m: panel_t)/2}
+fn plate_top_y() -> Int {plate_bottom_y()+um(m: panel_t)}
+fn seat_plane_y() -> Int {um(m: panel_t)+um(m: seat_post_height)}
+data seat_window_clearance: Micrometer = micrometer(count: 4000)
+data vent_post_clearance: Micrometer = micrometer(count: 3000)
+fn window_keepout(w:SeatWindow) -> SeatWindow {
+ let k=um(m: seat_window_clearance)
+ SeatWindow {x0:w.x0-k,x1:w.x1+k,z0:w.z0-k,z1:w.z1+k}
+}
+
+type TrayPiece {id:String,column:Int,row:Int,x_lo:Int,x_hi:Int,z_lo:Int,z_hi:Int}
+fn piece_id(index:Int) -> String {concat("P",to_string(index+1))}
+fn tray_piece(p:TrayPartition,c:TrayCell,l:CassetteLayout) -> TrayPiece {
+ let s2=um(m: panel_seam_um)/2
+ let hx=um(m: l.tray_width)/2
+ let hz=um(m: l.tray_depth)/2
+ TrayPiece {id:piece_id(index:c.index),column:c.column,row:c.row,
+  x_lo:um(m: c.x0_um)-hx+(if c.column>0 {s2} else {0}),x_hi:um(m: c.x1_um)-hx-(if c.column+1<p.columns {s2} else {0}),
+  z_lo:um(m: c.z0_um)-hz+(if c.row>0 {s2} else {0}),z_hi:um(m: c.z1_um)-hz-(if c.row+1<p.rows {s2} else {0})}
+}
+
+type TraySeam {index:Int,donor:String,receiver:String,run:SeamRun,size:JoinSize,spans:List<TabSpan>,openings:List<TabSpan>}
+fn edge_seam(i:Int,e:TrayEdge,p:TrayPartition,l:CassetteLayout,size:JoinSize) -> List<TraySeam> {
+ let hx=um(m: l.tray_width)/2
+ let hz=um(m: l.tray_depth)/2
+ match e {
+  AcrossColumns {donor:a,receiver:b}=>map(filter(p.cells,c=>c.index==a),c=>seam_for(i:i,donor:a,receiver:b,run:RunAlongZ {x:um(m: c.x1_um)-hx},lo:um(m: c.z0_um)-hz,hi:um(m: c.z1_um)-hz,size:size))
+  AcrossRows {donor:a,receiver:b}=>map(filter(p.cells,c=>c.index==a),c=>seam_for(i:i,donor:a,receiver:b,run:RunAlongX {z:um(m: c.z1_um)-hz},lo:um(m: c.x0_um)-hx,hi:um(m: c.x1_um)-hx,size:size))
+ }
+}
+fn seam_for(i:Int,donor:Int,receiver:Int,run:SeamRun,lo:Int,hi:Int,size:JoinSize) -> TraySeam {
+ let d=join_dimensions(size: size)
+ let band=um(m: join_protrusion(size: size))+um(m: join_clearance)+um(m: d.min_wall)
+ let inset=socket_radius(d: d)+um(m: d.min_wall)
+ let cross=match run {RunAlongZ {x:s}=>s RunAlongX {z:s}=>s}
+ let along_z=match run {RunAlongZ {x:_}=>true RunAlongX {z:_}=>false}
+ let windows=fold(seat_windows(),init:[TabSpan {lo:lo,hi:hi}],f:fn(acc,w0){
+  let w=window_keepout(w: w0)
+  let crosses=if along_z {w.x0<cross+band && w.x1>cross-band} else {w.z0<cross+band && w.z1>cross-band}
+  if crosses {flat_map(acc,s=>if along_z {span_without(s:s,a:w.z0,b:w.z1)} else {span_without(s:s,a:w.x0,b:w.x1)})} else {acc}
+ })
+ let keep=um(m: seat_post_diameter)/2+um(m: vent_post_clearance)
+ let posts=fold(seat_posts(),init:windows,f:fn(acc,q){
+  let n=if along_z {q.x} else {q.z}
+  let a=if along_z {q.z} else {q.x}
+  if absolute(v:n-cross)<band+keep {flat_map(acc,s=>span_without(s:s,a:a-keep,b:a+keep))} else {acc}
+ })
+ TraySeam {index:i,donor:piece_id(index:donor),receiver:piece_id(index:receiver),run:run,size:size,spans:filter(map(posts,s=>TabSpan {lo:s.lo+inset,hi:s.hi-inset}),s=>s.hi>=s.lo),openings:receiver_openings(run:run)}
+}
+fn largest_reach() -> Int {fold([JoinSmall,JoinMedium,JoinLarge],init:0,f:fn(acc,z){larger(a:acc,b:um(m: join_protrusion(size: z)))})}
+fn receiver_openings(run:SeamRun) -> List<TabSpan> {
+ let edge=um(m: panel_seam_um)/2
+ let reach=largest_reach()
+ flat_map(seat_windows(),w=>match run {
+  RunAlongZ {x:s}=>if w.x0<s+reach && w.x1>s+edge {[TabSpan {lo:w.z0,hi:w.z1}]} else {[]}
+  RunAlongX {z:s}=>if w.z0<s+reach && w.z1>s+edge {[TabSpan {lo:w.x0,hi:w.x1}]} else {[]}
+ })
+}
+fn lock_at(trial:List<JoinLock>,i:Int) -> JoinLock {
+ let n=count(trial)
+ match filter(enumerate(trial),e=>n>0 && e.first==i%n).first() {Present {value:e}=>e.second Absent=>PlainSeat}
+}
+type ConnectionReading = ConnectionPlaced {connection:Connection} | ConnectionDoesNotFit {seam:String,room:Int,needed:Int} | ConnectionOnlyBesideAnOpening {seam:String,index:Int}
+fn seam_id(s:TraySeam) -> String {concat("tray-join-",concat(s.donor,concat("-",s.receiver)))}
+fn place_connections(seams:List<TraySeam>,trial:List<JoinLock>) -> List<ConnectionReading> {
+ let ranked=sort_by(seams,s=>longest(spans:s.spans)*1000+s.index)
+ let coded=map(enumerate(ranked),r=>{
+  let d=join_dimensions(size: r.second.size)
+  let k=count(filter(enumerate(ranked),q=>q.first<r.first && um(m: join_dimensions(size: q.second.size).head_diameter)==um(m: d.head_diameter)))
+  JoinCode {size:r.second.size,gap:(min_gap_pitches(d: d)+k)*um(m: d.pitch)}
+ })
+ map(enumerate(ranked),r=>{
+  let s=r.second
+  let gap=match filter(enumerate(coded),q=>q.first==r.first).first() {Present {value:q}=>q.second.gap Absent=>0}
+  match place_pair(spans:s.spans,size:s.size,gap:gap,openings:s.openings,codes:coded) {
+   TabsPlaced {tabs:t}=>ConnectionPlaced {connection:Connection {id:seam_id(s:s),donor:s.donor,receiver:s.receiver,run:s.run,size:s.size,lock:lock_at(trial:trial,i:s.index),tabs:t,openings:s.openings}}
+   TabsDoNotFit {room:room,needed:needed}=>ConnectionDoesNotFit {seam:seam_id(s:s),room:room,needed:needed}
+   TabsOnlyBesideAnOpening {room:_,needed:_}=>ConnectionOnlyBesideAnOpening {seam:seam_id(s:s),index:s.index}
+  }
+ })
+}
+type Sizing {seams:List<TraySeam>,readings:List<ConnectionReading>}
+fn beside_an_opening(readings:List<ConnectionReading>) -> List<Int> {flat_map(readings,r=>match r {ConnectionOnlyBesideAnOpening {seam:_,index:i}=>[i] ConnectionPlaced {connection:_}=>[] ConnectionDoesNotFit {seam:_,room:_,needed:_}=>[]})}
+fn sized_connections(p:TrayPartition,l:CassetteLayout,size:JoinSize,trial:List<JoinLock>) -> List<ConnectionReading> {
+ let seams=flat_map(enumerate(p.edges),e=>edge_seam(i:e.first,e:e.second,p:p,l:l,size:size))
+ let last=fold(smaller_sizes(size: size),init:Sizing {seams:seams,readings:place_connections(seams:seams,trial:trial)},f:fn(acc,_){
+  let stuck=beside_an_opening(readings:acc.readings)
+  if count(stuck)==0 {return acc}
+  let stepped=flat_map(acc.seams,s=>if any(stuck,i=>i==s.index) {flat_map(filter(enumerate(p.edges),e=>e.first==s.index),e=>edge_seam(i:e.first,e:e.second,p:p,l:l,size:step_down(size: s.size)))} else {[s]})
+  Sizing {seams:stepped,readings:place_connections(seams:stepped,trial:trial)}
+ })
+ last.readings
+}
+
+fn clip_x(lo:Int,hi:Int,pc:TrayPiece) -> List<TabSpan> {
+ let a=larger(a:lo,b:pc.x_lo)
+ let b=smaller(a:hi,b:pc.x_hi)
+ if a<b {[TabSpan {lo:a,hi:b}]} else {[]}
+}
+fn handle_features(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cx:Int,cz:Int) -> List<Primitive> {
+ if pc.row+1<p.rows {return []}
+ let front=um(m: l.tray_depth)/2
+ let grip=map(clip_x(lo: -55000,hi:55000,pc:pc),s=>block(w:s.hi-s.lo,h:8000,d:um(m: handle_depth_um),x:(s.lo+s.hi)/2-cx,y:plate_center_y(),z:front+um(m: handle_center_from_edge_um)-cz))
+ let supports=flat_map([-1,1],side=>map(clip_x(lo:side*50000-5000,hi:side*50000+5000,pc:pc),s=>block(w:s.hi-s.lo,h:8000,d:um(m: handle_support_depth_um),x:(s.lo+s.hi)/2-cx,y:plate_center_y(),z:front+um(m: handle_support_center_from_edge_um)-cz)))
+ concat(grip,supports)
+}
+fn rail_features(pc:TrayPiece,p:TrayPartition) -> List<Primitive> {
+ let w=pc.x_hi-pc.x_lo
+ let d=pc.z_hi-pc.z_lo
+ let foot=um(m: rail_foot_height_um)
+ let sides=concat(if pc.column==0 {[0-1]} else {[]},if pc.column+1==p.columns {[1]} else {[]})
+ flat_map(sides,sx=>[block(w:um(m: rail_foot_width_um),h:foot,d:d,x:sx*(w/2-um(m: rail_foot_inset_um)),y:0-foot/2,z:0),block(w:um(m: rail_wall_width_um),h:12000,d:d,x:sx*(w/2+um(m: rail_wall_offset_um)),y:4000,z:0)])
+}
+fn piece_posts(pc:TrayPiece,posts:List<SeatPost>) -> List<SeatPost> {filter(posts,q=>q.x>pc.x_lo && q.x<pc.x_hi && q.z>pc.z_lo && q.z<pc.z_hi)}
+fn post_features(posts:List<SeatPost>,cx:Int,cz:Int) -> List<Primitive> {
+ let base=plate_top_y()
+ let top=seat_plane_y()
+ map(posts,q=>round(diameter:um(m: seat_post_diameter),length:top-base,axis:Axis3Y,x:q.x-cx,y:(base+top)/2,z:q.z-cz))
+}
+fn post_pilots(posts:List<SeatPost>,cx:Int,cz:Int) -> List<Primitive> {
+ let top=seat_plane_y()
+ let depth=um(m: seat_post_pilot_depth)
+ map(posts,q=>round(diameter:m3_pilot_diameter(),length:depth+1000,axis:Axis3Y,x:q.x-cx,y:top-depth/2+500,z:q.z-cz))
+}
+data board_screw_length:Micrometer = micrometer(count: 8000)
+data board_nominal_thickness:Micrometer = micrometer(count: 1600)
+fn board_screws(posts:List<SeatPost>) -> List<AssemblyPart> {
+ let t=um(m: board_nominal_thickness)
+ map(enumerate(posts),e=>m3_screw_part(id:concat("BOARD-M3-",to_string(e.first+1)),x:e.second.x,z:e.second.z,head_y:seat_plane_y()+t,dir:0-1,through:t,engage:um(m: board_screw_length)-t,note:"Holds the board to its post: down through the board's hole into the post's pilot, cutting its own thread."))
+}
+fn vent_spans(x:Int,r:Int,lo:Int,hi:Int) -> List<TabSpan> {
+ let keep=um(m: seat_post_diameter)/2+um(m: vent_post_clearance)
+ let posts=fold(seat_posts(),init:[TabSpan {lo:lo,hi:hi}],f:fn(acc,q){
+  if absolute(v:q.x-x)<keep+r {flat_map(acc,s=>span_without(s:s,a:q.z-keep-r,b:q.z+keep+r))} else {acc}
+ })
+ fold(seat_windows(),init:posts,f:fn(acc,w0){
+  let w=window_keepout(w: w0)
+  if x+r>w.x0 && x-r<w.x1 {flat_map(acc,s=>span_without(s:s,a:w.z0-r,b:w.z1+r))} else {acc}
+ })
+}
+fn vent_slot(x_local:Int,width:Int,s:TabSpan,cz:Int) -> List<Primitive> {
+ let ends=[round(diameter:width,length:12000,axis:Axis3Y,x:x_local,y:plate_center_y(),z:s.lo-cz),round(diameter:width,length:12000,axis:Axis3Y,x:x_local,y:plate_center_y(),z:s.hi-cz)]
+ if s.hi>s.lo {concat([block(w:width,h:12000,d:s.hi-s.lo,x:x_local,y:plate_center_y(),z:(s.lo+s.hi)/2-cz)],ends)} else {if s.hi==s.lo {[round(diameter:width,length:12000,axis:Axis3Y,x:x_local,y:plate_center_y(),z:s.lo-cz)]} else {[]}}
+}
+fn vent_features(pc:TrayPiece,cx:Int,cz:Int) -> List<Primitive> {
+ let w=pc.x_hi-pc.x_lo
+ let d=pc.z_hi-pc.z_lo
+ let slot_w=(w-56000)/4
+ flat_map([0,1,2,3],fn(i){
+  let x=0-w/2+28000+slot_w/2+i*slot_w
+  let width=slot_w-5000
+  let half=(d-65000-width)/2
+  flat_map(vent_spans(x:cx+x,r:width/2,lo:cz-half,hi:cz+half),sp=>vent_slot(x_local:x,width:width,s:sp,cz:cz))
+ })
+}
+fn hole_y(d:Int,x:Int,z:Int) -> Primitive {round(diameter:d,length:50000,axis:Axis3Y,x:x,y:0,z:z)}
+fn dock_xs(pc:TrayPiece,l:CassetteLayout) -> List<Int> {
+ if pc.row>0 {return []}
+ filter(map([-1,1],sx=>sx*(um(m: l.tray_width)/2-um(m: rear_socket_inset_um))),x=>x>pc.x_lo && x<pc.x_hi)
+}
+fn dock_features(pc:TrayPiece,l:CassetteLayout,cx:Int,cz:Int) -> List<Primitive> {
+ let z=0-um(m: l.tray_depth)/2+22000
+ map(dock_xs(pc:pc,l:l),x=>hole_y(d:4400,x:x-cx,z:z-cz))
+}
+fn window_features(pc:TrayPiece,cx:Int,cz:Int) -> List<Primitive> {
+ map(filter(seat_windows(),w=>w.x0<pc.x_hi && w.x1>pc.x_lo && w.z0<pc.z_hi && w.z1>pc.z_lo),w=>prism(outline:rounded_rectangle(u_lo:w.x0-cx,u_hi:w.x1-cx,v_lo:w.z0-cz,v_hi:w.z1-cz,r_bottom_left:0,r_bottom_right:5000,r_top_right:5000,r_top_left:0),axis:Axis3Y,length:50000,x:0,y:0,z:0))
+}
+fn piece_part(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cs:List<Connection>,seat:List<SeatPost>) -> AssemblyPart {
+ let posts=piece_posts(pc:pc,posts:seat)
+ let cx=(pc.x_lo+pc.x_hi)/2
+ let cz=(pc.z_lo+pc.z_hi)/2
+ let donated=filter(cs,c=>c.donor==pc.id)
+ let received=filter(cs,c=>c.receiver==pc.id)
+ let plate=block(w:pc.x_hi-pc.x_lo,h:um(m: panel_t),d:pc.z_hi-pc.z_lo,x:0,y:plate_center_y(),z:0)
+ let tabs=flat_map(donated,c=>tab_adds(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
+ let sockets=flat_map(received,c=>socket_cuts(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
+ let joins=join(map(concat(donated,received),c=>join([c.id," (",join_size_name(size:c.size),", ",join_lock_name(lock:c.lock),")"],"")),", ")
+ part(id:pc.id,name:concat("Tray piece ",pc.id),kind:Printed,scope:Cassette,
+  adds:concat([plate],concat(rail_features(pc:pc,p:p),concat(handle_features(pc:pc,p:p,l:l,cx:cx,cz:cz),concat(post_features(posts:posts,cx:cx,cz:cz),tabs)))),
+  cuts:concat(sockets,concat(post_pilots(posts:posts,cx:cx,cz:cz),concat(vent_features(pc:pc,cx:cx,cz:cz),concat(dock_features(pc:pc,l:l,cx:cx,cz:cz),window_features(pc:pc,cx:cx,cz:cz))))),
+  x:cx,y:0,z:cz,ex:sign(v:cx)*65000,ey:12000,ez:sign(v:cz)*55000,plane:LayOnXZ,
+  notes:concat("Generated from the derived partition: one body per bed cell, printed flat without support. Board posts at the confirmed holes, each with a pilot an M3 screw cuts its thread into; the CPU socket backplate stands over an open window. Joins, printed puzzle tabs with no hardware: ",if joins=="" {"none, the whole tray is one body."} else {concat(joins,". Tab size and clearance are proposals.")}))
+}
+fn connection_mover(c:Connection) -> String {match lock_insertion(lock:c.lock) {DonorPressedDown=>c.donor ReceiverLoweredOver=>c.receiver}}
+fn connection_motion(c:Connection) -> String {
+ match lock_insertion(lock:c.lock) {
+  DonorPressedDown=>join(["press its ",to_string(count(c.tabs))," tabs straight down into the sockets in ",c.receiver," (",c.id,", ",join_lock_name(lock:c.lock),")"],"")
+  ReceiverLoweredOver=>join(["lower it over the ",to_string(count(c.tabs))," tabs on ",c.donor," (",c.id,", ",join_lock_name(lock:c.lock),"; the heads are wider below, so they cannot be pressed down into its sockets)"],"")
+ }
+}
+fn connection_step(c:Connection) -> String {join(["Join ",c.donor," and ",c.receiver,": with ",if connection_mover(c:c)==c.donor {c.receiver} else {c.donor}," in place, ",connection_motion(c:c),"."],"")}
+fn first_appearances(ids:List<String>) -> List<String> {fold(ids,init:[],f:fn(acc,x){if any(acc,y=>y==x) {acc} else {concat(acc,[x])}})}
+fn tray_placement_steps(cs:List<Connection>) -> List<String> {
+ let movers=first_appearances(ids:map(cs,c=>connection_mover(c:c)))
+ let bases=filter(first_appearances(ids:flat_map(cs,c=>[c.donor,c.receiver])),x=>!any(movers,m=>m==x))
+ concat(map(bases,b=>join(["Lay ",b," flat; the pieces below are placed onto it."],"")),
+  map(movers,m=>{
+   let mine=filter(cs,c=>connection_mover(c:c)==m)
+   join(["Place ",m,": ",if count(mine)>1 {"in one motion, "} else {""},join(map(mine,c=>connection_motion(c:c)),", and "),"."],"")
+  }))
+}
+fn connection_interface(c:Connection) -> MechanicalInterface {
+ mechanical_interface(id:c.id,members:[c.donor,c.receiver],fastener:PrintedPuzzleTab,quantity:count(c.tabs),status:Proposed,
+  requirement:join([connection_step(c:c)," ",to_string(count(c.tabs))," ",join_size_name(size:c.size)," puzzle tabs; their spacing is this connection's code. Generated by one relation (product.printed_chassis.puzzle_join); clearance and lock are untested proposals."],""))
+}
+
+type SeamSeparation {connection:String,tray_span:Int,single_piece_capacity:Int}
+type MinimumScope = FeasibleOnly | BestFound | MinimumWithinAxisAlignedFamily | MinimumAgainstProvedLowerBound
+type TrayReport {printer:NonEmptyStr,pieces:Int,connections:Int,tabs:Int,loose_pieces:Int,distinct_designs:Int,added_hardware:Int,separations:List<SeamSeparation>,scope:MinimumScope}
+fn tray_report(printer:NonEmptyStr,cells:Int,parts:List<AssemblyPart>,interfaces:List<MechanicalInterface>,separations:List<SeamSeparation>) -> TrayReport {
+ let printed=filter(parts,q=>match q.kind {Printed=>true _=>false})
+ TrayReport {printer:printer,pieces:count(printed),connections:count(interfaces),tabs:fold(interfaces,init:0,f:fn(acc,i){acc+(if fastener_adds_hardware(f:i.fastener) {0} else {i.quantity})}),
+  loose_pieces:count(printed)-cells,distinct_designs:count(printed),
+  added_hardware:fold(interfaces,init:0,f:fn(acc,i){acc+(if fastener_adds_hardware(f:i.fastener) {i.quantity} else {0})}),separations:separations,scope:MinimumWithinAxisAlignedFamily}
+}
+fn separation(c:Connection,l:CassetteLayout,policy:TrayPrintPolicy) -> SeamSeparation {
+ match c.run {
+  RunAlongZ {x:_}=>SeamSeparation {connection:c.id,tray_span:um(m: l.tray_width),single_piece_capacity:single_piece_capacity(a:policy.along_width)}
+  RunAlongX {z:_}=>SeamSeparation {connection:c.id,tray_span:um(m: l.tray_depth),single_piece_capacity:single_piece_capacity(a:policy.along_depth)}
+ }
+}
+
+type TrayRealization = TrayRealized {parts:List<AssemblyPart>,connections:List<Connection>,interfaces:List<MechanicalInterface>,dock_holders:List<String>,report:TrayReport} | TrayRefused {reason:String}
+fn tray_realization_for(process:TrayPrintProcess,layout:CassetteLayout,size:JoinSize,trial:List<JoinLock>) -> TrayRealization {
+ match process_print_policy(process:process,join:size) {
+  TrayPolicyRecipeWithoutBrim {recipe:r}=>TrayRefused {reason:concat("The tray's print recipe sets no brim width, so its bed allowance is unknown: ",r as String)}
+  TrayPolicyKnown {policy:policy}=>match partition_layout(layout:layout,policy:policy) {
+   TrayPartitionInvalid=>TrayRefused {reason:concat("No partition of the tray fits the bed of ",process.printer as String)}
+   TrayPartitionNeedsOutline=>TrayRefused {reason:"The tray's board outline is unknown"}
+   TrayPartitionKnown {partition:p}=>{
+    let readings=sized_connections(p:p,l:layout,size:size,trial:trial)
+    let unfit=flat_map(readings,r=>match r {ConnectionDoesNotFit {seam:s,room:room,needed:needed}=>[join([s," has ",to_string(room)," um of room for a tab pair needing ",to_string(needed)],"")] ConnectionOnlyBesideAnOpening {seam:s,index:_}=>[concat(s," has room for its tab pair, at every size, only where a wrong tab could seat in an opening")] ConnectionPlaced {connection:_}=>[]})
+    let cs=sort_by(flat_map(readings,r=>match r {ConnectionPlaced {connection:c}=>[c] ConnectionDoesNotFit {seam:_,room:_,needed:_}=>[] ConnectionOnlyBesideAnOpening {seam:_,index:_}=>[]}),c=>c.id)
+    if count(unfit)>0 {return TrayRefused {reason:concat("A tray connection cannot hold its code: ",join(unfit,"; "))}}
+    if !connections_exclude(cs:cs) {return TrayRefused {reason:"A tray connection's tabs engage another connection's sockets or openings"}}
+    let pieces=map(p.cells,c=>tray_piece(p:p,c:c,l:layout))
+    let seat=seat_posts()
+    let parts=concat(map(pieces,pc=>piece_part(pc:pc,p:p,l:layout,cs:cs,seat:seat)),board_screws(posts:seat))
+    let interfaces=map(cs,c=>connection_interface(c:c))
+    TrayRealized {parts:parts,connections:cs,interfaces:interfaces,dock_holders:map(filter(pieces,pc=>count(dock_xs(pc:pc,l:layout))>0),pc=>pc.id),report:tray_report(printer:process.printer,cells:count(p.cells),parts:parts,interfaces:interfaces,separations:map(cs,c=>separation(c:c,l:layout,policy:policy)))}
+   }
+  }
+ }
+}
+fn tray_realization() -> TrayRealization {tray_realization_for(process:a1_mini_tray_process,layout:current_layout(),size:tray_join_size,trial:tray_lock_trial)}
+fn tray_parts() -> List<AssemblyPart> {match tray_realization() {TrayRealized {parts:p,connections:_,interfaces:_,dock_holders:_,report:_}=>p TrayRefused {reason:_}=>[]}}
+fn tray_interfaces() -> List<MechanicalInterface> {match tray_realization() {TrayRealized {parts:_,connections:_,interfaces:i,dock_holders:_,report:_}=>i TrayRefused {reason:_}=>[]}}
+fn tray_piece_ids() -> List<String> {map(filter(tray_parts(),p=>match p.kind {Printed=>true _=>false}),p=>p.id)}
+fn tray_dock_holders() -> List<String> {match tray_realization() {TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:d,report:_}=>d TrayRefused {reason:_}=>[]}}

@@ -2,11 +2,6 @@ module extdeps.cloudflare.account_api_tokens
 import std.types { Bearer }
 import std.resources { Network }
 
-// `String` HERE IS THE KERNEL STRING, UNIMPORTED, BECAUSE THE VALUES ARE HOST TEXT. This module
-// used to import std.string_type { String } (type String = FreeMonoid<Char>, a code-point
-// sequence) and then treat every such value as host text, which is a crossing between the two
-// text representations with no unfold (gunbc.rung_drop text_boundary_identity_wall). The kernel
-// spelling needs no import: it is in kernel_type_set and imports never override it.
 import std.types { NonEmptyStr, Secret, Timestamp, List, Map, Bool }
 import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
 import std.roster_frontier { FrontierRow, frontier_row_decl, frontier_row_path }
@@ -67,14 +62,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-// ACCOUNT-OWNED TOKENS ARE SERVICE PRINCIPALS. They do not inherit a user's permissions and stay
-// valid after the configuring user leaves. Creating or updating one in the dashboard requires Super
-// Administrator on the account (account-owned-tokens citation). Creating via API requires the
-// Account API Tokens Write permission on the calling token (create-token API citation).
-//
-// SHAPE, NOT A BOOL. The GitHub org-admin pattern (extdeps.github.org_admin_auth OrgAdminCredentialShape)
-// is kind × grants × acquisition × lifetime × revocation. Cloudflare's arms are Cloudflare's; they
-// are not GitHub's HumanWebAcquired / ProgrammaticallyMintedFromGitHubAppKey.
 data account_api_tokens_write_permission_name: NonEmptyStr = "Account API Tokens Write"
 
 data account_token_value_prefix: NonEmptyStr = "cfat_"
@@ -202,9 +189,6 @@ type CreateAccountTokenRequest {
   expires_on: Timestamp?
 }
 
-// THE TOKEN SECRET IS RETURNED ON CREATE AND NEVER AGAIN. A later GET of the same token id has
-// metadata only. Modeling value as optional on one type would let a caller treat a list-response
-// row as a create-response and mint R2 S3 secrets from nothing.
 type CreatedAccountToken {
   id: NonEmptyStr
   name: String
@@ -242,17 +226,6 @@ fn created_account_token_from_create_response(
   }
 }
 
-// THE LISTING ROW, TYPED, BECAUSE THE RAW OPERATION BESIDE IT CANNOT ANSWER. ListPermissionGroupsRaw
-// projects `body` from a response whose envelope has no such field -- Cloudflare answers
-// { result, success, errors, messages } -- so it yields NULL rather than the listing, and null for a
-// missing projection is a fabricated value standing exactly where a typed refusal belongs. That was
-// measured, not inferred: a live GET against this account returned 200 and the operation produced
-// null. The raw operation is left standing with its frontier row rather than silently repaired,
-// because the projection defect is a class worth naming rather than a typo worth patching.
-//
-// SCOPES ARE CARRIED BECAUSE THE QUESTION BEING ASKED IS WHAT A GROUP CAN DO. An id and a name alone
-// let a reader guess from the name, and "Workers R2 Storage Read" versus "Workers R2 Storage Edit"
-// is exactly the guess that must not be made about a grant.
 type AccountPermissionGroupRow {
   id: NonEmptyStr
   name: String
@@ -271,9 +244,6 @@ type AccountTokenMetadata {
   not_before: Timestamp?
 }
 
-// LIST WIRE, STATUS LEFT AS THE UPSTREAM STRING. Create folds status through
-// parse_account_token_status; listing must still name what exists so an unread Create
-// can be reconciled without minting a second token.
 type AccountTokenListRow {
   id: NonEmptyStr
   name: String
@@ -419,12 +389,6 @@ fn admit_account_token_api_mint(
   }
 }
 
-// Create's FAILURE ARMS ARE THE CALLER'S PROBLEM, AND RestResult IS WHERE THE CALLER READS THEM.
-// The response set names 401, 403, 422 and 5xx; a refused status, a transport that never answered
-// and an undecodable body arrive as the three RestRefusal arms. The mutation is non-idempotent --
-// every accepted Create mints a new token, shown once -- so the distinction between "the service
-// refused" and "the outcome is unknown" decides whether a retry is authorized at all, the same
-// reason gcp.SecretManager.CreateSecret's callers classify its refusal.
 service cloudflare.AccountTokens {
   config {
     endpoint: cloudflare_client_v4_base

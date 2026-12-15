@@ -20,29 +20,8 @@ import extdeps.languages.json.parse {
   parse_json_document,
 }
 
-// THE LEAST-PRIVILEGED PRINCIPAL THE FLEET HEALTH CHECK READS A BMC AS.
-//
-// Fleet health acquisition is out of band and must never hold a BMC administrator credential
-// (operator ruling, 2026-09-18): its reads run on a schedule, so its credential is exercised far
-// more often than the administrator's should be. Each BMC therefore carries one dedicated Redfish
-// account with the ReadOnly role, whose password lives in its own Secret Manager container so it is
-// independently revocable per host. Creating that account IS a mutation and uses the administrator
-// credential once; that happens here, in convergence, and never inside the health check.
-//
-// ReadOnly is the DMTF Redfish predefined role holding only Login and ConfigureSelf
-// (extdeps.bmc.access redfish_rbac_policy): it can read every resource and change nothing but its
-// own password. The name is an underscore, not a hyphen, because OpenBMC refuses a hyphen in a
-// UserName (Base.1.16.0.PropertyValueFormatError, observed on srv1 2026-09-18).
 data bmc_health_reader_username: NonEmptyStr = "gunbc_health"
 
-// THE HEALTH-READER SECRET ID, DERIVED FROM THE MACHINE'S NAME IN THE REGISTRY -- the one derivation
-// site for this kind (gunbc.plans.fleet_machine_authority 2.3, "the health-reader id"). It is
-// `bmc-<name>-health-reader`, where <name> is the machine's human name read out of
-// gunbc.hostname_allocation.fleet_machine_registry, never the handle cast (D12: a handle is opaque, and
-// today it happens to equal the name -- reading it would keep an old form after a rename). A machine
-// with no registry row returns Absent; the caller refuses with its own cause rather than substituting an
-// id (gunbc.design_argument::fail_closed). Renaming a fleet machine in the registry must rename this
-// secret through this one function and nothing may keep the old form.
 fn bmc_health_reader_secret_id(host: HostIdentity) -> NonEmptyStr? {
   match canonical_hostname_for_fleet_slot(fleet_slot: host) {
     Absent => Absent
@@ -50,9 +29,6 @@ fn bmc_health_reader_secret_id(host: HostIdentity) -> NonEmptyStr? {
   }
 }
 
-// WHAT THE BMC SAYS ABOUT THE READER ACCOUNT. `role` is the wire RoleId as the BMC rendered it and is
-// compared to the ReadOnly wire name; it is kept as text because a BMC may carry an OEM role this
-// corpus does not model, and that account must be refused by name rather than coerced.
 type ReaderAccountObservation
   = ReaderAccountAbsent
   | ReaderAccountPresent { role: String, enabled: Bool }
@@ -63,10 +39,6 @@ type ReaderAccountPlan
   | ReaderAccountConverged
   | ReaderAccountRefused { cause: NonEmptyStr }
 
-// AN EXISTING ACCOUNT OF THAT NAME WITH ANY OTHER ROLE IS REFUSED, NOT CORRECTED. This flow did not
-// create it, and demoting or disabling an account someone else made is a decision about their
-// access, not a convergence of ours. A disabled reader is refused for the same reason: re-enabling
-// it would resurrect whatever disabled it.
 fn role_is_read_only(role: String) -> Bool {
   role == redfish_account_role_wire(role: AccountRoleReadOnly) as String
 }
@@ -90,11 +62,6 @@ fn plan_reader_account(observation: ReaderAccountObservation) -> ReaderAccountPl
   }
 }
 
-// EVERY MEMBER MUST NAME ITSELF, OR THE COLLECTION WAS NOT READ. An element without exactly one
-// string @odata.id is not skipped: skipping it would shorten the membership, and a shortened
-// membership is how an unread reader account reads as absent and authorizes a create (review 67794).
-// Member lookups go through gunbc.scm.json_member, which keeps missing, duplicated, non-object and
-// wrong-shape apart instead of collapsing them into an absent value.
 fn member_ids(v: JsonValue) -> List<String>? {
   match read_member(v: v, key: "Members") {
     MemberArray { elements } => fold(elements, init: Present { value: [] }, f: (acc, e) => match acc {
@@ -120,9 +87,6 @@ fn enabled_member(v: JsonValue) -> Bool? {
   }
 }
 
-// THE COLLECTION DECIDES PRESENCE, and only a document that parses and carries a Members array can
-// decide it. An unreadable collection is not an empty one: reading it as absent would authorize a
-// create against a BMC whose accounts nobody saw.
 fn reader_listed_in_accounts(body: String) -> ReaderListing {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: _ } => ReaderListingUnreadable { cause: "the Redfish accounts collection is not a JSON document" }
@@ -158,7 +122,6 @@ fn reader_account_from_json(body: String) -> ReaderAccountObservation {
   }
 }
 
-// THE CREATE BODY, whose role is the modeled wire name rather than a retyped string.
 fn reader_account_create_body(password: Secret) -> Secret {
   serialize_json(v: json_object(members: [
     json_kv(key: "UserName", value: json_string(s: bmc_health_reader_username as String)),

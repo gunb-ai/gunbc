@@ -7,16 +7,6 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_with_emitted_text,
   single_module_fixture
 }
-// A unit variant used as a type argument is emitted as a zero-sized marker struct, and its authored
-// import must bind that MARKER, not the variant. std.integer writes the variant two applications
-// deep -- Compose<Int, MachineWidth<PointerWidth>> -- and the use-line planner's applied-argument
-// walk missed that position, because child_type_node hands it the RESOLVED inner application, which
-// keeps the head and drops the authored argument; the walk now also descends the authored child. The
-// import then bound
-// WidthResolution::PointerWidth while the body rendered MachineWidth<PointerWidth>, and the emitted
-// self-host crate refused with E0573 (expected type, found variant). Emission-text witnesses: they
-// prove the spelling of the use line, not that rustc accepts the crate; the self-host instrument is
-// the executing route.
 
 fn w_nested_applied_variant_imports_the_marker() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module nested_applied_marker\n\nimport std.types { Int }\nimport std.machine_constraints { Compose, MachineWidth, PointerWidth }\n\ntype NestedUse = Compose<Int, MachineWidth<PointerWidth>>\n"))
@@ -25,8 +15,6 @@ fn w_nested_applied_variant_imports_the_marker() -> RunnerFixtureManifest {
 test data nested_applied_unit_variant_imports_its_marker_type: CompileFixtureRow =
   row_with_emitted_text(w_nested_applied_variant_imports_the_marker(), "src/nested_applied_marker.rs", ["std_machine_constraints::\{PointerWidth}", "MachineWidth<PointerWidth>"], ["WidthResolution::PointerWidth", "WidthResolution::\{PointerWidth}", "MachineWidth, WidthResolution"])
 
-// Positive control at depth one, which already held before the repair: if this reds, the fixture
-// and not the nested walk is what changed.
 fn w_direct_applied_variant_imports_the_marker() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module direct_applied_marker\n\nimport std.machine_constraints { MachineWidth, PointerWidth }\n\ntype DirectUse = MachineWidth<PointerWidth>\n"))
 }

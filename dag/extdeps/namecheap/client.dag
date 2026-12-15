@@ -9,8 +9,6 @@ import extdeps.namecheap.read_hosts { NamecheapHostsRead, NamecheapHostsObserved
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority { uri: Uri { scheme: Https, locator: "www.namecheap.com/support/api/methods/domains-dns/get-hosts/" } }
 
-// GET query travels on stdin, never in argv. This interface exposes only getHosts;
-// there is no caller-supplied command and no mutation operation.
 fn namecheap_get_hosts(account: NonEmptyStr, credential: Secret, client_ipv4: NonEmptyStr, sld: NonEmptyStr, tld: NonEmptyStr) -> NamecheapHostsRead {
   match uri_percent_encode_component(value: credential as NonEmptyStr) {
     UriPercentComponentRefused { cause: _ } => NamecheapHostsRefused { reason: "Namecheap credential cannot be encoded" }
@@ -51,8 +49,6 @@ fn namecheap_contains_credential(value: String, credential: Secret, key_wire: St
   string_contains(s: value, pattern: credential as String) || string_contains(s: value, pattern: key_wire)
 }
 
-// Raw exclusion and decoded exclusion protect different representations. Refuse
-// the whole observation; never redact a field and call the snapshot complete.
 fn namecheap_read_hosts_for_publication(body: String, domain: String, credential: Secret, key_wire: String) -> NamecheapHostsRead {
   if (credential as String) == "" || key_wire == "" || namecheap_contains_credential(value: body, credential: credential, key_wire: key_wire) {
     NamecheapHostsRefused { reason: "Namecheap response contains credential material; refusing to publish it" }

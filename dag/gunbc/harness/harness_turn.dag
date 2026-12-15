@@ -95,22 +95,6 @@ import extdeps.llm.anthropic_messages_api {
 }
 import std.algebra { length }
 
-// THE TURN LOOP: post a request, and while the response stops on tool use, execute the tools and
-// post the results back. Everything else in this module exists to make that sentence honest.
-//
-// THE LOOP IS BOUNDED AND THE BOUND IS AN ARGUMENT. Execution here is forward and terminating by
-// construction (gunbc.design_argument::closed_grounded_substrate), so the recursion carries a step budget that strictly decreases
-// and the exhausted case is a NAMED terminal, not a silent stop. An unbounded "while tool_use"
-// would be a program whose termination depends on the remote model's behaviour, which is precisely
-// the fact we are least entitled to assume.
-
-// WHAT ENDS A TURN BESIDES THE PROVIDER. A worker's turn ends when the provider stops; its work is
-// judged by external verification. A reviewer's or auditor's turn has ONE typed output -- the verdict
-// file -- and the first live run (2026-09-06, attempt eca90231) showed why the provider's stop is the
-// wrong terminal for it: a reviewer wrote its verdict at round 19 and kept spending rounds until the
-// budget refused, so its unit reported failure over a verdict the belt then accepted. When the
-// artifact the turn exists to produce is present, the turn is complete; presence is established by a
-// successful listing of its directory (extdeps.filesystem.filesystem_io), never by a failed read.
 type HarnessTurnCompletion
   = CompletesOnProviderStop
   | CompletesWhenEntryPresent { directory: String, name: String }
@@ -152,18 +136,6 @@ fn harness_event_turn_completed_by_artifact(path: String) -> String {
   ]))
 }
 
-// THE SUBMISSION GATE. Prompt guidance (gunbc.harness.harness_guidance) is advisory, and two
-// production workers proved it: both wrote .gunbc-submission.json in the habit format
-// (known_limitations, no schema member) -- one of them AFTER writing the correct shape mid-turn
-// and reverting it on its final write. The belt's sweep read every one undecodable and swept
-// preservation checkpoints where candidates should have been. So a worker's turn may not end as
-// complete over a submission artifact that does not decode: presence is not a declaration, and
-// only the REAL decoder (gunbc.roadmap.roadmap_submission submission_decode -- the same authority
-// the belt sweeps with, never a second parse) judges the artifact. An ABSENT artifact is a yield
-// and ends the turn exactly as before; a decodable one ends it normally whatever readiness the
-// worker declared. Only the present-but-undecodable middle is gated: the worker gets the decode
-// reason back as its next round's input, up to the declared bound, and past the bound the turn
-// ends failed with the decode failure named in the terminal event.
 type SubmissionGateObservation
   = GateArtifactAbsent
   | GateArtifactDeclared
@@ -175,16 +147,8 @@ type SubmissionGateVerdict
   | GateRepair { reason: String }
   | GateRefuse { reason: String }
 
-// TWO REPAIR ROUNDS. The first tells the worker the decoder's exact reason; the second is the
-// benefit of the doubt that the reason was misread. Past that, a worker still writing an
-// undecodable artifact is evidence about the worker or the contract, not a reason for a third
-// round -- the turn ends with the failure named rather than spending the whole step budget on one
-// file.
 data harness_submission_repair_bound: Int = 2
 
-// THE PURE READ, separated from the filesystem so a witness can feed it the production shapes
-// verbatim. The decoder is the belt's own; a gate that checked only the file's presence would
-// declare the habit format here, which is exactly the production defect.
 fn harness_submission_gate_read(artifact: String?) -> SubmissionGateObservation {
   match artifact {
     Absent => GateArtifactAbsent
@@ -196,11 +160,6 @@ fn harness_submission_gate_read(artifact: String?) -> SubmissionGateObservation 
   }
 }
 
-// ABSENCE IS ESTABLISHED BY A SUCCESSFUL LISTING, never by a failed read -- the same rule the
-// completion observation above and the belt's own sweep carry, and for the same reason: a failed
-// read answers both "not there" and "there but unreadable", and the two worlds gate differently.
-// An artifact whose presence or content cannot be established is not repairable by the worker --
-// no edit fixes an unreadable filesystem -- so it is refused outright rather than repaired.
 fn harness_submission_gate_observe(environment: HarnessToolEnvironment) -> SubmissionGateObservation {
   let dir = environment.working_directory as String
   let path = join([dir, "/", submission_artifact_name as String], "")
@@ -234,9 +193,6 @@ fn harness_submission_gate_judge(observation: SubmissionGateObservation, repairs
   }
 }
 
-// THE REPAIR ROUND'S INPUT, carrying the decoder's exact reason so the worker repairs against the
-// message and not against a paraphrase. The round count is spelled so the worker can see the bound
-// approaching rather than discovering it at the terminal.
 fn harness_submission_repair_text(reason: String, repairs_used: Int) -> String {
   join([
     "[harness] Your submission artifact ", submission_artifact_name as String,
@@ -255,8 +211,6 @@ fn harness_event_submission_repair(reason: String, repair_round: Int) -> String 
   ]))
 }
 
-// THE TERMINAL CAUSE, one spelling for the event stream and the outcome detail so the belt and the
-// operator read the same sentence.
 fn harness_submission_terminal_cause(reason: String) -> String {
   join([
     "the submission artifact ", submission_artifact_name as String,
@@ -267,11 +221,6 @@ fn harness_submission_terminal_cause(reason: String) -> String {
 }
 
 
-// THE ROUND BOUNDARY IS A SUPERVISION CADENCE, NOT A TERMINAL (gunbc.plans.harness_session_lifecycle,
-// requirements 1 and 2). An unsupervised turn -- a reviewer, an auditor, a probe -- ends when its
-// rounds run out, and its notices say so. A supervised session pauses at each boundary, synchronously
-// and invisibly, while a bounded alignment check reads its work; the verdict decides the next turn,
-// and nothing about the boundary is said to the worker unless the verdict is a steer.
 type HarnessSupervision
   = Unsupervised
   | SupervisedRounds { chain_fingerprint: String, check_prompt: String, check_directory: String, round_steps: Int }
@@ -294,49 +243,10 @@ type HarnessTurnConfig {
   backend_access: HarnessBackendAccess
 }
 
-// THE WINDOW THE HARNESS WORKS IN AND THE WINDOW THE ENGINE ADMITS ARE ONE NUMBER, and this field
-// is how the second reaches the first. gunbc.spark.serving_desired declares the roster ceiling the
-// serving units are launched with; a harness that carried its own literal would be a second
-// spelling of that ceiling, free to drift the moment the serving row moves -- and the drift would
-// be silent in the worst direction, because a harness budget ABOVE the engine cap does not refuse,
-// it produces a request the engine rejects mid-run with the turn's work already spent.
-//
-// THE MEASUREMENT IS THE RUNTIME'S OWN, NOT AN ESTIMATE. gunbc.model.choice already rules on this
-// for the serving side -- an observation's point is derived from an execution receipt, the prompt
-// token count the runtime reported back -- and the same rule applies here: the response carries
-// usage.input_tokens, so the check compares a counted fact against a declared budget rather than
-// dividing bytes by an assumed characters-per-token. A chars-per-token factor would be exactly the
-// heuristic gunbc.design_argument::closed_grounded_substrate says is never necessary when the richer source exists, and here the
-// richer source is already parsed and already discarded.
-//
-// The check fires AFTER a response rather than before a request because that is when a counted
-// input size exists. It bounds the NEXT turn: this turn's input plus its tool results is a lower
-// bound on what the next request carries, so a turn that already sits at the budget cannot make
-// another one.
 fn harness_context_exhausted(input_tokens: TokenCount, budget: TokenCount) -> Bool {
   token_count_value(t: input_tokens) >= token_count_value(t: budget)
 }
 
-// THE HARNESS EMITS THE PROVIDER EVENT SCHEMA ITSELF, rather than having its liveness reconstructed
-// from outside. gunbc.roadmap.roadmap_provider_events already declares what an attempt's event stream is --
-// turn.started, item.started, item.completed, turn.completed, turn.budget_exhausted, turn.failed,
-// error, round.usage, the checkpoint announcement turn.alignment_checkpoint_due and the wire-log
-// refusal turn.wire_log_unwritable, read line by line through jq -- and every consumer of agent
-// evidence is written against it. A second stream shape
-// for this one provider would be the gunbc.design_argument::single_authority fork; emitting the existing one makes the harness a
-// first-class provider on a contract that already has readers.
-//
-// IT IS EMITTED BY THE TURN, NOT OBSERVED FROM THE PROCESS, and that is the load-bearing choice. An
-// external observer can see that a process exists and can see that it stopped; only the turn knows
-// whether it stopped having COMPLETED or having run out of steps, and only the turn knows a tool
-// round happened at all. A terminal event written here is the completion receipt that separates
-// done from crashed -- the distinction an outside observation of a vanished process cannot make,
-// whatever container is holding it.
-//
-// THE WHOLE FILE IS REWRITTEN EACH STEP because Filesystem.Write is the modeled write and it is a
-// replace. That is not a workaround: the event list is the fold's own accumulator, so rewriting it
-// is a projection of state the loop already carries, and it means a reader sees progress DURING the
-// turn rather than only at exit -- which a block-buffered stdout capture cannot offer.
 type HarnessEventWrite
   = HarnessEventsWritten
   | HarnessEventsUnwritable { detail: String }
@@ -364,24 +274,6 @@ fn harness_event_agent_message(message: String) -> String {
   ]))
 }
 
-// PER-ROUND USAGE, WRITTEN RATHER THAN DECODED AND DROPPED. input_tokens and output_tokens have
-// always been parsed -- the compaction gate reads the first and the terminal line prints both --
-// but nothing persisted them, so the context size at each round and the tokens produced for it were
-// observable only while the turn was still in memory. Reconstructing a rate afterwards meant
-// pairing assistant-message CHARACTER counts against durations the host log rounds to the nearest
-// minute, which answers "roughly" and cannot answer "did this round decode slowly or wait in a
-// queue". Both are now recorded at the round that produced them.
-//
-// THE CLOCK IS READ THROUGH ITS TYPED SURFACE AND ITS REFUSAL IS CARRIED, not defaulted. A failed
-// clock read emits clock_refused with the detail instead of an epoch_ms, so "the clock did not
-// answer" and "this round happened at time T" are different states in the stream. Writing a zero
-// would fabricate an instant, and a consumer differencing two of them would compute a plausible
-// interval from an event that never had a time -- the fabricated-plausible-output failure applied
-// to a measurement, which is the one place it is hardest to notice.
-// HOW MANY TOOL CALLS THE ROUND CARRIED, COUNTED FROM THE RESPONSE BLOCKS. Zero is a round the model
-// spent entirely on reasoning or prose, which the strip paints as its own kind: a worker that thinks
-// for four rounds and reads for none is a different shape from one that reads for four, and a count
-// of the model's tool_use blocks is a fact the harness holds, not a parse of a shell string.
 fn harness_event_round_usage(
   step: Int,
   input_tokens: TokenCount,
@@ -407,16 +299,6 @@ fn harness_event_round_usage(
   })))
 }
 
-// THE ROUND WHOSE COUNTS WERE NOT OBSERVED, WRITTEN AS ITS OWN EVENT. It is a separate type rather
-// than a round.usage with zeros for the same reason clock_refused is a separate key beside epoch_ms:
-// a reader differencing zeros computes a plausible rate from a measurement that never happened.
-// THE READER'S HALF OF THAT SENTENCE WAS FALSE WHEN IT WAS FIRST WRITTEN (review 63779): it claimed
-// gunbc.harness.harness_throughput already refused a round.usage missing its output_tokens, and
-// that module was in fact defaulting the count to 0, so emitting fabricated counts here would have
-// been absorbed rather than caught. It refuses now -- an unreadable required count makes the ledger
-// RoundsUnobserved with a located cause -- and that is what makes writing this event, rather than a
-// round.usage of zeros, the difference between a refusal the reader reports and a rate nobody can
-// tell is wrong.
 fn harness_event_round_usage_unavailable(step: Int, cause: String, clock: ClockUnixMillisRead) -> String {
   serialize_json(v: json_object([
     json_kv(key: "type", value: json_string(s: "round.usage_unavailable")),
@@ -429,15 +311,6 @@ fn harness_event_round_usage_unavailable(step: Int, cause: String, clock: ClockU
   ]))
 }
 
-// HOW MANY PATHS THE WORKTREE REPORTS AS CHANGED, READ AFTER THE ROUND'S TOOLS RAN. This is the
-// fact the dashboard strip paints a write round with, and it is an OBSERVATION of the tree rather
-// than a classification of the command that ran -- parsing a shell string for a redirect or a
-// heredoc would be a heuristic where a fact is available. The git op is repository-addressed and
-// pointed at the attempt worktree explicitly; the ambient form would have counted the harness's
-// own checkout, which is the wrong tree and would have reported a clean run on every round.
-//
-// A FAILED READ IS ABSENT, NOT ZERO. "git did not answer" and "git answered zero" have opposite
-// meanings for the strip, and the ledger's files_changed is optional for exactly this case.
 fn harness_worktree_files_changed(environment: HarnessToolEnvironment) -> Int? {
   let status = git.Inspect.WorkingTreeStatus(repository_path: environment.working_directory as String)
   if !status.success {
@@ -447,13 +320,6 @@ fn harness_worktree_files_changed(environment: HarnessToolEnvironment) -> Int? {
   }
 }
 
-// A SPENT STEP BUDGET IS ITS OWN TERMINAL, NOT A FAILURE. The budget is the harness's construction --
-// the bound that makes the loop total -- so reaching it is the loop ending exactly as designed, with
-// whatever work the rounds produced sitting in the worktree for the belt to commit and judge. It was
-// written as turn.failed until 2026-09-05, and the dashboard duly read "Agent failed" beside
-// "Verification passed" on the same row, which the operator could not reconcile: the agent had not
-// failed, it had been stopped. A consumer that wants the two conflated can join them; one that wants
-// them apart could not split a single event type, so the split is made where the fact is known.
 fn harness_event_turn_budget_exhausted(steps_taken: Int) -> String {
   serialize_json(v: json_object([
     json_kv(key: "type", value: json_string(s: "turn.budget_exhausted")),
@@ -470,12 +336,6 @@ fn harness_event_turn_failed(message: String) -> String {
   ]))
 }
 
-// THE WIRE LOG'S REFUSAL IS AN EVENT, NOT A TERMINAL. The event stream is the terminal record of a
-// turn; the wire log is recoverable evidence -- its bytes can be reconstructed from durable state,
-// and its absence degrades diagnosis, never the work. Killing the turn on a logging write would
-// trade the work for the receipt, so a refused wire-log write is recorded here with the host's
-// detail and the round proceeds exactly as it would have. The reader (gunbc.roadmap.roadmap_provider_events)
-// admits it as non-terminal with provider state unchanged, following the round.usage arm.
 fn harness_event_wire_log_unwritable(detail: String) -> String {
   serialize_json(v: json_object([
     json_kv(key: "type", value: json_string(s: "turn.wire_log_unwritable")),
@@ -483,12 +343,6 @@ fn harness_event_wire_log_unwritable(detail: String) -> String {
   ]))
 }
 
-// A TURN WAITING FOR A SEAT IS ANNOUNCED, NOT FAILED. Before any provider call, the seat bind can
-// answer Pending -- every admissible group is busy -- and the remedy harness_seat states is to ask
-// again in a moment. The worker does that in place (gunbc.harness.harness_cli
-// harness_bind_seat_waiting) and records each wait here so the dashboard can say "waiting for a
-// serving seat" and why, instead of reading a live process with no events as a turn that never
-// started. Non-terminal: the first real provider event replaces the whole stream.
 fn harness_event_placement_waiting(wait: Int, wait_cap: Int, reason: String) -> String {
   serialize_json(v: json_object([
     json_kv(key: "type", value: json_string(s: "turn.placement_waiting")),
@@ -498,12 +352,6 @@ fn harness_event_placement_waiting(wait: Int, wait_cap: Int, reason: String) -> 
   ]))
 }
 
-// EACH TOOL USE IS WRITTEN AS THE KIND OF TOOL IT WAS. The item type is derived from the use's own
-// HarnessTool through gunbc.harness.harness_tool_kind -- the declaration the reader inverts -- so a
-// file read is not reported as a command. A name the harness does not declare is written as the
-// unrecognized kind, which is what the dispatcher did with it: it refused. A block that is not a
-// tool use is no item at all; harness_tool_use_blocks never hands one over, and the arms say so
-// rather than labelling it.
 fn harness_tool_use_item_events(block: HarnessWireBlock) -> List<String> {
   match block {
     WireToolUseBlock { id: _, name: name, input: _ } => {
@@ -530,15 +378,6 @@ fn harness_events_body(events: List<String>) -> String {
   concat(join(events, "\n"), "\n")
 }
 
-// THE EVENTS FILE HAS ONE WRITER AT A TIME, AND THE HANDOFF IS A READ OF WHAT IS THERE. The cli's
-// placement-wait loop (harness_cli harness_bind_seat_waiting) runs to completion BEFORE the bound
-// binding reaches harness_run_turn, which is the only other writer, so the two never overlap in time;
-// the only crossing is this read. Each writer therefore appends to what the file holds instead of
-// replacing it: a wait line used to overwrite the previous wait's line and turn.started used to
-// overwrite every wait line. Absent is "nothing announced yet"; an unreadable file is a refusal and
-// is never projected to an empty list, because writing over bytes that could not be read is the loss.
-// A writer outside this process (the belt) is not excluded by this: that residual is
-// gunbc.recurring_failure_mode attempt_events_file_lost_update.
 type HarnessEventsPrior
   = HarnessEventsPriorRead { events: List<String> }
   | HarnessEventsPriorUnreadable { detail: String }
@@ -575,24 +414,6 @@ fn harness_write_events(config: HarnessTurnConfig, events: List<String>) -> Harn
   }
 }
 
-// A TERMINAL IS A PROVIDER OBSERVATION OR A HARNESS REFUSAL, and neither of them is "the task is
-// done". That separation is the whole of DCH-2's ruling on stop reasons, and it is structural here:
-// there is no TurnSucceeded constructor to reach for.
-//
-// The reason is measured rather than cautious. On this transport at least two upstream causes
-// produce the same observed end_turn -- a model genuinely finishing, and a serving package whose
-// configured stop string collides with ordinary content, which DCH-0p reproduced with a tiny prompt
-// and removed by rebuilding the package. The wire label cannot distinguish them, so the harness
-// reports the label and says so, and whether the WORK was done is decided by external pinned
-// verification against the attempt head -- never here.
-// TurnUsageUnavailable IS ITS OWN OUTCOME rather than a reuse of TurnResponseUnreadable, because
-// the two have different remedies: an unreadable response is a transport or schema problem, while
-// this is a response the codec READ whose usage object the serving side did not supply in the shape
-// it declares. It is not folded into the ordinary continuation either -- harness_context_exhausted
-// and harness_compaction_due are the two mechanisms that keep a turn inside its window, both compare
-// the backend's COUNTED input against the declared budget, and neither can run on a count that was
-// never observed. Continuing with a fabricated 0 would report "the context is empty" for a turn that
-// may be at the ceiling, so the line stops and names which member was missing.
 type HarnessTurnOutcome
   = TurnProviderStopped {
       wire_stop_reason: String
@@ -728,13 +549,6 @@ fn harness_outcome_detail(outcome: HarnessTurnOutcome) -> String {
   }
 }
 
-// REQUEST CONSTRUCTION. The message list is carried as already-encoded JSON values rather than as
-// modelled AnthropicChatMessage values, and that is a deliberate narrowing for this slice: the loop
-// appends an assistant turn it received as JSON and a user turn of tool results it just built, so
-// round-tripping both through the modelled type and back would add a decode it does not need and a
-// re-encode that could differ from the bytes the provider actually sent. The DCH-2 requirement to
-// echo an assistant turn back VERBATIM, thinking blocks included, is exactly the property that
-// re-encoding puts at risk.
 fn harness_request_json(
   config: HarnessTurnConfig,
   messages: List<JsonValue>,
@@ -760,8 +574,6 @@ fn harness_messages_request_json(
   ], reasoning_kwargs))
 }
 
-// THE CHAT SHAPE: the system prompt is the first message, and a tool is a function whose parameters
-// are the same schema the messages shape sends as input_schema -- one schema, two envelopes.
 fn harness_chat_request_json(
   config: HarnessTurnConfig,
   messages: List<JsonValue>,
@@ -780,10 +592,6 @@ fn harness_chat_request_json(
   ], reasoning_kwargs))
 }
 
-// THE TOOL CONTRACT IS RENDERED ONCE AND READ TWICE: it is the tools array the request carries, and
-// it is part of the normalized request identity a turn is placed under (gunbc.harness.harness_cli
-// harness_model_request_inputs), so the identity cannot drift from what the model is actually
-// offered. One schema, two envelopes.
 fn harness_tool_contract_json(shape: HarnessWireShape, validation: HarnessValidationRoute) -> JsonValue {
   json_array(elements: concat(
     [
@@ -824,23 +632,7 @@ fn harness_tool_contract_wire(shape: HarnessWireShape, validation: HarnessValida
   serialize_json(v: harness_tool_contract_json(shape: shape, validation: validation))
 }
 
-// INLINE REASONING IS DECODED, NOT REFUSED. When the serving unit carries no reasoning parser, a
-// thinking-mode completion arrives as one text block: reasoning, the end token, then speech. That
-// is the encoder's documented completion format, and the vendor ships the decoder for it
-// (parse_message_from_completion_text); splitting it here is the harness realizing that parse, the
-// same parse a runtime reasoning parser would realize server-side, where one exists for the model
-// -- this fleet's build reportedly has none for v4, so the client parse is the only one available. What the encoder calls
-// invalid -- thinking requested and no closer, or more than one closer -- refuses below.
-// THE SPLIT IS ON THE FIRST CLOSER, AND ONLY THE FIRST. parse_message_from_completion_text reads
-// until the end token once and treats everything after it as speech; a later occurrence of the same
-// string is content -- the model quoting the token, or writing a file that mentions it -- and the
-// encoder never asserts on it. An earlier revision of this arm refused a second closer as an invalid
-// format; that rule was this harness's invention, and it stopped a sixteen-round Think Max run that
-// had done nothing wrong. The encoder's one assertion, a MISSING closer under thinking, stands.
 fn harness_split_text_block(unit: HarnessServingUnit, text: String) -> List<HarnessWireBlock> {
-  // An Absent closer means the unit's token is not grounded (a TranscribedUncited figure not yet read);
-  // the split does not fire and the text is the speech as it arrived -- the same answer a unit with no
-  // inline reasoning gets.
   match harness_unit_thinking_end_token(unit: unit) {
     Absent => [WireTextBlock { text: text }]
     Present { value: end_token } => harness_split_text_at(unit: unit, text: text, end_token: end_token as String)
@@ -895,9 +687,6 @@ fn harness_assistant_message_json(unit: HarnessServingUnit, shape: HarnessWireSh
   }
 }
 
-// THE CHAT SHAPE'S ASSISTANT REPLAY carries the model's speech as content, its reasoning as the
-// guide's reasoning_content -- the field the encoder re-renders when tools are defined -- and its
-// tool calls with their arguments serialized back to the JSON string they arrived as.
 fn harness_chat_assistant_message_json(unit: HarnessServingUnit, blocks: List<HarnessWireBlock>) -> JsonValue {
   let speech = join(flat_map(blocks, b => match b { WireTextBlock { text } => [text]  WireThinkingBlock { thinking: _ } => []  WireToolUseBlock { id: _, name: _, input: _ } => [] }), "")
   let reasoning = join(flat_map(blocks, b => match b { WireThinkingBlock { thinking } => [thinking]  WireTextBlock { text: _ } => []  WireToolUseBlock { id: _, name: _, input: _ } => [] }), "")
@@ -924,13 +713,6 @@ fn harness_chat_assistant_message_json(unit: HarnessServingUnit, blocks: List<Ha
     if length(xs: calls) == 0 { [] } else { [json_kv(key: "tool_calls", value: json_array(elements: calls))] }))
 }
 
-// A THINKING BLOCK REPLAYS AS A THINKING BLOCK. Until 2026-09-04 this arm re-labelled the model's
-// reasoning as a text block on the next turn, which never mattered because no thinking block had
-// ever arrived. With the reasoning switch declared and a parser-equipped server, they will -- and
-// the official guide requires prior turns' reasoning to be passed back AS reasoning, concatenated
-// into the context. Replaying it as speech hands the model a transcript in which it said aloud what
-// it had only thought, and then asks it to continue from there. extdeps records the requirement
-// (deepseek_v4_tool_use_requires_reasoning_replay); this arm is the harness honoring it.
 fn harness_wire_block_json(block: HarnessWireBlock) -> JsonValue {
   match block {
     WireTextBlock { text } =>
@@ -953,31 +735,6 @@ fn harness_wire_block_json(block: HarnessWireBlock) -> JsonValue {
   }
 }
 
-// ALL TOOL RESULTS FOR ONE TURN GO BACK IN ONE USER MESSAGE. Treated as a hypothesis with a
-// predicted failure rather than as a fact inherited from prior art: if this transport does not
-// require the batching, nothing breaks; if it does, splitting them is the failure that presents as
-// the model losing track of what it asked for.
-// THE WORKER IS TOLD WHAT IT IS SPENDING, because until now it was not and it behaved exactly like
-// something with no budget. Transcripts show the failure precisely: on t08 the worker reached a
-// correct and complete plan at round six -- "I need to: 1. Delete roadmap_site_readback_script
-// 2. Delete roadmap_site_digest_readback_script ..." -- and then spent rounds seven through
-// twenty-one re-checking imports it had already read. It never acted, and nothing ever told it that
-// deferring had a cost.
-//
-// THE ROUND COUNT IS A FACT THE HARNESS ALREADY HOLDS, so surfacing it is not a prompt trick: the
-// loop carries steps_remaining and the worker cannot see it. A budget the executor knows and the
-// actor does not is the same asymmetry harness_tool's own annotation objects to -- "the harness knew
-// the limit and the caller could not see it" -- written one layer up.
-//
-// It rides on the tool-result message rather than a new message because the pairing after the
-// opening brief must stay assistant/user: an extra turn between them would break the alternation
-// the compaction logic depends on.
-//
-// ONLY A TURN THAT ENDS AT ZERO COUNTS DOWN. An unsupervised turn ends when its rounds run out, so its
-// notice presses to act before they do. A supervised session never ends at a round boundary
-// (gunbc.plans.harness_session_lifecycle, requirement 1), so it gets no notice at all: a countdown
-// to a boundary the worker should not be aware of is exactly what made workers yield and plan to
-// resume (srv1 lab, 2026-10-11).
 fn harness_budget_notice_text(steps_remaining: Int) -> String {
   join([
     harness_premise_text(p: RoundsRemaining { rounds: steps_remaining }), " ",
@@ -1080,18 +837,12 @@ fn harness_tool_use_id(block: HarnessWireBlock) -> String {
   }
 }
 
-// A TOOL RESULT IS ONE FACT, ENCODED TWO WAYS. The execution yields a neutral record; the messages
-// shape wraps it as a tool_result content block inside a user message, the chat shape sends it as
-// its own role=tool message keyed by the call id. Neither encoder is the result.
 type HarnessToolResult {
   tool_use_id: String
   text: String
   is_error: Bool
 }
 
-// A TOOL STEP RETURNS THE ENVIRONMENT IT LEAVES, because a background shell job is attempt state
-// that outlives the call (gunbc.harness.harness_shell_job). The round folds the steps so a job
-// started by one tool use is visible to the next and to the following round.
 type HarnessExecutedTools {
   environment: HarnessToolEnvironment
   results: List<HarnessToolResult>
@@ -1142,24 +893,6 @@ fn harness_turn_config_with_environment(config: HarnessTurnConfig, environment: 
   }
 }
 
-// THE RESPONSE IS KEPT BESIDE THE REQUEST, EVERY ROUND. A refusal raised on a completion used to
-// destroy its own evidence: the request was on disk, the body that triggered the refusal was not,
-// and the first over-strict refusal this harness raised in production was therefore undiagnosable
-// after the fact. The body is written before it is decoded, so whatever the decoder says about it
-// can be checked against the bytes it said it about.
-// ONE ROUND: write the request, post it, decode the answer.
-// A TOOL CALL THAT RAN OUT OF TOKENS IS NOT A TOOL CALL. The provider reports max_tokens when it
-// stopped because the ceiling was reached rather than because the answer ended, and a tool_use block
-// cut off at that boundary is TRUNCATED -- its arguments are whatever fitted. This harness's one
-// tool runs a shell command, and its declared write forms are heredoc and in-place edit, so a
-// truncated command is a PARTIAL FILE WRITE that returns exit 0. The loop would then continue
-// against a tree it had silently corrupted, which is the fabricated-plausible-output failure
-// gunbc.design_argument::fail_closed forbids, arrived at through a hole nobody opened deliberately: the round arm branched on
-// whether tool calls were PRESENT and never asked whether they were COMPLETE.
-//
-// THE REFUSAL IS NOT A SMALLER CEILING. Raising max_tokens moves the boundary; it does not remove
-// it, and a ceiling large enough for every possible file is not a thing that exists. The wall is
-// that a truncated call must not execute at all.
 fn harness_stop_reason_truncated(reason: AnthropicStopReason) -> Bool {
   match reason {
     MaxTokens => true
@@ -1173,26 +906,6 @@ fn harness_stop_reason_truncated(reason: AnthropicStopReason) -> Bool {
 }
 
 
-// THE INVALID SHAPE IS A TRUNCATED THINKING BLOCK, AND TRUNCATION IS A PROPERTY OF THE STOP REASON,
-// NOT OF THE BLOCK LIST. The hazard this refuses is the one the seam names at
-// harness_unit_server_parses_reasoning: thinking requested, the completion stopped at the token
-// ceiling mid-thought, and the closer never arrived -- so whatever text exists is partial reasoning,
-// and a truncated chain of thought must not be transcribed as speech. Checked on the RAW blocks so a
-// multiple-closer text is judged before any split could hide it, and only when thinking was requested
-// -- which is asked of the SEAM rather than of the level alone, and the difference is load-bearing:
-// on DeepSeek the off level genuinely requests nothing and a completion with no closer is well-formed.
-// A thinking block already present (a parser-equipped server, which vLLM is for the GLM family)
-// satisfies the requirement.
-//
-// A COMPLETED COMPLETION CARRYING NO REASONING IS NOT THAT SHAPE. An earlier revision of this
-// predicate refused ANY closer-less completion under a requested thinking mode, on the claim that
-// GLM-5.3-Flash reasons unconditionally so an empty reasoning half is always a defect. Production
-// falsified the claim, 2026-09-20 (dispatch probe, attempt-state
-// shell-typed-invocation-a19c151825c6f6eff): at reasoning_effort max the model answered a tool round
-// with finish_reason `tool_calls`, reasoning null and zero reasoning tokens -- it went straight to
-// its tool calls, the completion was complete, and the refusal killed a healthy four-round turn.
-// The stop reason is the discriminator the invariant actually needs: `length` mid-thinking is the
-// truncation; a completed stop with no thinking block is a model that did not think this round.
 fn harness_thinking_format_cause(unit: HarnessServingUnit, blocks: List<HarnessWireBlock>, mode: HarnessReasoningLevel, stop: AnthropicStopReason) -> String {
   if harness_unit_thinking_requested(unit: unit, level: mode)
     && harness_stop_reason_truncated(reason: stop)
@@ -1203,38 +916,15 @@ fn harness_thinking_format_cause(unit: HarnessServingUnit, blocks: List<HarnessW
   }
 }
 
-// THE WIRE LOG MAKES EVERY ROUND DURABLE, not just the last one. The request scratch pair is
-// overwritten each round -- its job is the POST and the decode -- so a finished turn left exactly
-// one round's bytes on disk and a multi-round conversation's earlier wire content existed only in
-// the process's memory. This log is the attempt lineage owning its wire record: one file per
-// round per direction under the attempt's log directory, named by the SAME round number the
-// round.usage event carries (round N is the request posted with steps_taken == N - 1), so the
-// event stream and the byte log cross-reference without a second numbering.
-//
-// THE LAYOUT DERIVES FROM events_path the way the response-keep derives from the request scratch
-// path: join([config.events_path as String, ".wire/", to_string(round), kind]) with kind one of
-// ".request.json" and ".response.json" -- beside the events file, in a directory the reader can
-// derive without guessing. Filesystem.Write does not create parent directories, and these writes
-// do not invent one: they rely on the wire directory already existing, the SAME reliance the
-// request scratch and response-keep writes carry for the attempt state directory the dispatch
-// layer provisions. Where the directory has not been provisioned the write refuses, the round
-// records turn.wire_log_unwritable, and the turn continues -- the wire log is recoverable
-// evidence, and trading the turn's work for its receipt would be the wrong trade in both
-// directions.
 type HarnessPostedRound {
   read: HarnessResponseRead
   wire_log_detail: String?
   inflight_release_detail: String?
   hosted_failure: HostedHttpFailure?
   unexplained: UnexplainedEngineRefusal?
-  // WHY THIS ROUND STANDS PENDING, in the front's own words, or none when the round is not a patient-request
-  // case. Read ONCE from the post's evidence, so a reader never has to re-derive a request's standing.
   pending_cause: RequestPendingCause?
 }
 
-// AN IN-FLIGHT SEAT THAT DID NOT RELEASE IS NOT A REFUSAL OF THE ROUND -- the request went out and its
-// answer is real -- but it keeps charging every later window until someone releases it, so it is an event
-// with the seat's name, the same standing the wire log has.
 fn harness_event_inflight_release_unrecorded(detail: String) -> String {
   serialize_json(v: json_object([
     json_kv(key: "type", value: json_string(s: "turn.inflight_release_unrecorded")),
@@ -1242,9 +932,6 @@ fn harness_event_inflight_release_unrecorded(detail: String) -> String {
   ]))
 }
 
-// A HOSTED ROUND THAT COULD NOT BE CHARGED IS NOT POSTED, and the loop is told which way it was refused.
-// The charge is recorded before the request goes out (gunbc.harness.harness_hosted_route
-// harness_hosted_round_charge), so nothing about the round's quota is left to do after the answer.
 type HarnessRoundPost
   = RoundPosted { posted: HarnessPostedRound }
   | RoundQuotaFull { wire: String }
@@ -1255,10 +942,6 @@ fn harness_wire_log_path(config: HarnessTurnConfig, round: Int, kind: String) ->
   join([config.events_path as String, ".wire/", to_string(value: round), kind], "")
 }
 
-// THE LEVEL IS RESOLVED AGAINST THE UNIT BEFORE A BYTE IS WRITTEN, and a unit that cannot express
-// the requested level stops the line here rather than sending its nearest neighbour. The refusal is
-// typed, located and carries both names, so the run reports which unit refused which level instead
-// of returning a completion produced under a setting nobody chose.
 fn harness_post_round(
   config: HarnessTurnConfig,
   messages: List<JsonValue>,
@@ -1292,19 +975,6 @@ fn harness_post_round(
   }
 }
 
-// A HOSTED ROUND IS PREPARED, THEN CHARGED, THEN SENT -- in that order, because the charge is counted in
-// the window the request ARRIVES in. Everything that can take time on this side (serializing the body,
-// writing the scratch and the wire log) is done before the charge, so the charge is as close to the send
-// as this process can put it. Nothing here bounds when the first byte actually leaves, so the send also
-// holds an in-flight seat from before it until the transport returns (gunbc.harness.harness_seat, in-flight
-// hosted sends): every later window counts the seats still held from earlier ones and charges for them as
-// well as for its own send.
-//
-// THE CHARGE IS A CLOSE PRE-CHECK AND THE UPSTREAM'S TYPED FAILURE IS THE BACKSTOP (operator decision,
-// escalation msg_46a417a3; gunbc.harness.hosted_failure): a request the pre-check admitted that the
-// hosted OpenAI-compatible endpoint still refuses (429, 5xx, other 4xx, in-stream error, severed
-// stream) ends the turn as TurnHostedFailure and is never retried here. POST chat/completions is not
-// idempotent.
 fn harness_hosted_round_post(config: HarnessTurnConfig, round: Int, header_file: NonEmptyStr, quota: HarnessHostedQuota, wire_request_detail: String?) -> HarnessRoundPost {
   match harness_hosted_inflight_read(quota: quota) {
     HostedInflightUnread { detail: d } => RoundQuotaUnleasable { detail: join(["the in-flight sends could not be counted, so the charge cannot cover them: ", d], "") }
@@ -1386,9 +1056,6 @@ fn harness_prepare_round(
   }
 }
 
-// A FLEET ENGINE is the only route a refusal without explanation can be read on: a seat or the operator
-// endpoint answers for itself, and a hosted-quota route has its own classified failures
-// (gunbc.harness.hosted_failure) and never qualifies (operator decision 2026-10-16, condition 2).
 fn harness_route_is_fleet_engine(access: HarnessBackendAccess) -> Bool {
   match access {
     BackendAdmittedBySeat => true
@@ -1475,14 +1142,6 @@ fn harness_send_round(
     }
 }
 
-// A REQUEST THAT DREW NO RESPONSE HAD NO EFFECT, so it stands and the belt re-delivers it (F85; operator
-// direction 2026-10-27). "No response" is exact: the transport failed, no body came back, and no response
-// header was received -- an engine that answered anything else, an error included, is in the terminal-refusal
-// hands it always was. THE WORKER NEVER SLEEPS BESIDE A REQUEST AND NEVER RETRIES IN-PROCESS: what a
-// fleet-engine route does on a request that drew no answer is record ONE durable turn.request_pending event
-// and exit; the belt owns the re-delivery schedule (gunbc.harness.harness_transport_retry_policy). The hosted
-// route keeps today's behaviour (gunbc.harness.hosted_failure classifies and stops): a client timeout means
-// "stopped watching", never "failed" and never "cancelled".
 fn harness_post_drew_no_response(posted: HarnessPostOutcome) -> Bool {
   !posted.success && trim(posted.body) == "" && (match posted.headers {
     Absent => true
@@ -1491,12 +1150,6 @@ fn harness_post_drew_no_response(posted: HarnessPostOutcome) -> Bool {
   })
 }
 
-// WHY THE REQUEST STANDS PENDING, in the front's own words, or none when the round was not a patient-request
-// case. Read from the response status alone, so it is transport-generic: any fleet-engine route that answers
-// 503, 502 or 429 served nothing and took no effect (no card serving; a chosen card did not answer; every
-// compatible upstream busy), and a post that drew no response at all -- including one the client's --max-time
-// window closed -- stands for the same reason. Any other status is the engine refusing THIS request, and a
-// hosted route never holds: today's behaviour stands.
 fn harness_request_pending_cause(access: HarnessBackendAccess, posted: HarnessPostOutcome) -> RequestPendingCause? {
   if !harness_route_is_fleet_engine(access: access) || posted.success {
     none
@@ -1519,8 +1172,6 @@ fn harness_request_pending_cause(access: HarnessBackendAccess, posted: HarnessPo
   }
 }
 
-// ONE POST, TWO ADMISSIONS. A seat-admitted backend is the fleet's own engine over its network and takes
-// no credential; a quota-admitted one is a hosted upstream and takes the bearer header file by path.
 type HarnessPostOutcome {
   body: String
   success: Bool
@@ -1528,9 +1179,6 @@ type HarnessPostOutcome {
   fault: OperatorRoundFault?
 }
 
-// HOSTED FAILURES ARE CLASSIFIED ONCE (gunbc.harness.hosted_failure) and never retried. A fleet
-// engine has no such refusal. OpenRouter's JSON 429 decode remains that product's enrichment when
-// the generic status/SSE classifier has no status to read.
 fn harness_hosted_failure(config: HarnessTurnConfig, posted: HarnessPostOutcome) -> HostedHttpFailure? {
   match config.backend_access {
     BackendAdmittedBySeat => none
@@ -1593,11 +1241,6 @@ fn harness_post_json_with_header(config: HarnessTurnConfig, hf: NonEmptyStr) -> 
   }
 }
 
-// THE OPERATOR ENDPOINT IS POSTED ONLY OVER THE PINNED CERTIFICATE. The request is built once from
-// gunbc.harness.harness_operator_route operator_pinned_post_request (the pin files sit beside the header file
-// operator_open_header wrote after it had checked the custody certificate against the pin), and curl verifies
-// both the certificate and its public key in the handshake, so a different certificate sends no request byte.
-// The exit code is read into the typed fault: a refused certificate is never retried as an unreachable server.
 fn harness_post_json_pinned(config: HarnessTurnConfig, hf: NonEmptyStr) -> HarnessPostOutcome {
   let r = operator_pinned_post_request(
     url: config.backend_url as NonEmptyStr,
@@ -1624,8 +1267,6 @@ fn harness_post_json_pinned(config: HarnessTurnConfig, hf: NonEmptyStr) -> Harne
   }
 }
 
-// A HOSTED UPSTREAM'S REFUSAL IS DECODED TO ITS TYPED ERROR, so a 402 says which budget refused and a
-// 429 says whose limit it was; a fleet engine's body is reported as it came.
 fn harness_refusal_body_text(config: HarnessTurnConfig, body: String) -> String {
   match config.backend_access {
     BackendAdmittedBySeat => join(["body was: ", body], "")
@@ -1634,46 +1275,6 @@ fn harness_refusal_body_text(config: HarnessTurnConfig, body: String) -> String 
   }
 }
 
-// THE LOOP. Each round either reaches a provider terminal, or executes the tool calls and recurses
-// with a strictly smaller budget. There is no arm that continues without either consuming a step or
-// terminating, which is what makes the descent argument readable rather than asserted.
-// COMPACTION, AT ITS MOST BASIC: A SLIDING WINDOW WITH A PINNED HEAD.
-//
-// The loop grows `messages` monotonically -- concat(messages, [assistant, tool_results]) -- so every
-// turn re-sends the whole history and nothing is ever dropped. That is why one 162KB tool result
-// poisoned an entire turn: the cap added to harness_tool bounds what ENTERS history and can do
-// nothing about what is already in it.
-//
-// WHOLE PAIRS ARE DROPPED, NEVER SINGLE MESSAGES, and that is a correctness constraint rather than
-// tidiness. After the opening brief the list alternates assistant(tool_use) / user(tool_result), and
-// a tool_result whose matching tool_use has been dropped is a malformed request the backend rejects
-// outright. Dropping an even count starting at index 1 preserves the pairing by construction.
-//
-// THE BRIEF IS PINNED because it is the only message that says what the task IS. A window that
-// dropped it would leave a worker executing tool calls with no statement of purpose -- which is the
-// failure this is supposed to prevent, arrived at from the other side.
-//
-// WHAT THIS IS NOT: summarization. Nothing is read, condensed or re-stated; the dropped rounds are
-// simply gone, and the model is told so. That is deliberate for a first cut -- a summarizer is a
-// second model call whose output is unverified text entering the context that the real work depends
-// on, and it should not land before there is a measurement saying the window is the binding
-// constraint. Today's measurement says it is not: peak context is roughly 78KB against a 1M budget.
-//
-// SO THIS WILL NOT FIRE IN NORMAL OPERATION, and that is the honest state rather than a defect. It
-// is a bound on pathological growth, not the compaction strategy -- the trigger worth building is
-// task-oriented (a repeated command, a round that changed nothing), and this is the mechanism such
-// a trigger would eventually drive.
-// THE TRIGGER IS THE MEASURED INPUT, NOT A ROUND COUNT, and the first cut got this exactly wrong.
-// It retained a fixed six rounds, which fires at about thirteen messages REGARDLESS OF SIZE -- so on
-// a run using 40k tokens of a 1048576-token window, roughly 4% of the budget, the worker had its own
-// working history discarded about once per round. Measured on t01: 25 rounds executed, 14 messages
-// retained, compaction notice present, nothing near the window. A worker that repeatedly forgets
-// what it just learned is a plausible cause of the non-convergence this was meant to measure.
-//
-// So compaction now fires only when the backend's own counted input crosses a share of the budget.
-// Below that the history is kept whole, which is the right default when the window is three orders
-// of magnitude larger than the conversation. The share is three quarters: high enough that ordinary
-// runs never compact, low enough that the drop happens before the context refusal rather than at it.
 data harness_compaction_input_share_numerator: Int = 3
 
 data harness_compaction_input_share_denominator: Int = 4
@@ -1778,13 +1379,8 @@ fn harness_turn_loop(
   }
 }
 
-// A ROUND WHOSE REQUEST DREW NO ANSWER IS RECORDED AS STANDING PENDING and the worker exits: no sleep,
-// no in-process re-post, no clock on the wait (the patient request contract). ONE durable event opens
-// (or keeps) the round's window; the belt owns the re-delivery schedule.
 fn harness_record_request_pending(config: HarnessTurnConfig, events: List<String>, cause: RequestPendingCause, steps_taken: Int, messages: List<JsonValue>) -> HarnessTurnOutcome {
   match now_epoch_seconds() {
-    // THE WINDOW CANNOT BE OPENED WITHOUT THE CLOCK. The request still stands; the event that says so must
-    // name its opening instant, so this worker stops visibly and the belt re-delivers on its next sweep.
     Absent => TurnTransportRefused { detail: join(["the request drew no answer and the clock could not be read as epoch seconds, so the pending window could not be recorded; the request still stands (", cause, ")"], "") }
     Present { value: now } => {
       let round = steps_taken + 1
@@ -1819,8 +1415,6 @@ fn harness_turn_after_post(
     match posted_round.read {
       HarnessResponseUnreadable { cause: c } =>
         match posted_round.pending_cause {
-          // THE PATIENT REQUEST CONTRACT: nothing was served and no effect was taken, so the request stands.
-          // ONE durable event, one typed outcome, and the worker exits -- it does not sleep and does not re-post.
           Present { value: pending } =>
             harness_record_request_pending(config: config, events: events_after_wire, cause: pending, steps_taken: steps_taken, messages: messages)
           Absent =>
@@ -1835,9 +1429,6 @@ fn harness_turn_after_post(
           Absent =>
             match posted_round.unexplained {
               Present { value: refusal } => {
-                // THE SESSION STOPPED AT THE STATE `messages` HOLDS: every call of the last answered
-                // response has its recorded result when this round was posted, so the conversation is
-                // validated and the stream records the refusal as a recovery the belt may resume.
                 let validation = session_messages_validation(messages: messages)
                 let cause = session_cause_text(round: steps_taken + 1, refusal: refusal)
                 let failed = concat(events_after_wire, [
@@ -1888,14 +1479,6 @@ fn harness_turn_after_post(
     }
 }
 
-// THE ROUND THAT DECODED AND WAS COUNTED. Factored out of the loop when usage became a typed read:
-// everything below needs both counts, so the unavailable arm is decided once, above, rather than
-// each of these branches defaulting its own.
-//
-// THE WORKER'S ORDINARY TERMINAL, ONE SPELLING. The model stopped talking; its text is recorded
-// and the wire stop reason goes down as the provider observation it always was. The submission
-// gate's three verdicts share this spelling for "the turn ends as complete", so a gate change can
-// never fork what completion means.
 fn harness_turn_provider_stopped(
   config: HarnessTurnConfig,
   events: List<String>,
@@ -1924,9 +1507,6 @@ fn harness_turn_provider_stopped(
   }
 }
 
-// TRUNCATION WITH AN OPEN TOOL CALL IS JUDGED FIRST in the round below: when both arms could fire
-// on one max_tokens stop, the open call is the more specific cause and the one whose consequence (a
-// partial file write executed as a complete command) is the worse to bury in a format verdict.
 fn harness_turn_round(
   config: HarnessTurnConfig,
   messages: List<JsonValue>,
@@ -2110,8 +1690,6 @@ fn harness_turn_round(
         }
 }
 
-// THE NEXT ROUND, factored out so the completion observation above has one continuation rather than
-// two copies of the recursion.
 fn harness_turn_continue(
   config: HarnessTurnConfig,
   messages: List<JsonValue>,
@@ -2148,12 +1726,6 @@ fn harness_turn_continue(
               )
 }
 
-// turn.started IS WRITTEN BEFORE THE FIRST POST, NOT CARRIED UNTIL THE FIRST WRITE POINT. The loop
-// only writes when a round resolves, and the first round is the slowest thing in the turn -- a cold
-// model call runs one to two minutes here. Seeding the accumulator without flushing it left the
-// event stream EMPTY for exactly that window, so an observer polling during the longest part of the
-// turn saw an initialized-but-silent stream and could not distinguish it from a worker that never
-// started. Writing here makes "the agent began" observable at the moment it becomes true.
 fn harness_run_turn(config: HarnessTurnConfig, prompt: String, step_budget: Int) -> HarnessTurnOutcome {
   match harness_events_prior(path: config.events_path as String) {
     HarnessEventsPriorUnreadable { detail: d } => harness_event_write_refusal(config: config, detail: d)
@@ -2176,15 +1748,6 @@ fn harness_run_turn_seeded(config: HarnessTurnConfig, prompt: String, step_budge
   }
 }
 
-// ── THE RESUME (gunbc.plans.harness_session_lifecycle, slice S3) ────────────────────────────────────────
-//
-// A resume continues the SAME session: the conversation is the one the refused request carried, read
-// back from the wire log the refused round wrote before it posted, the events are the stream the first
-// run left, and the loop picks up at the refused round with the steps already taken. It is never a
-// fresh conversation and never a blind resend: the state is validated first, and a state with an
-// interrupted tool effect is refused here exactly as the belt refuses it, because the harness is the
-// last place a resume can be stopped. The bound is checked here too, so a caller that miscounts
-// cannot resume a fourth time.
 fn harness_resume_turn(config: HarnessTurnConfig, step_budget: Int) -> HarnessTurnOutcome {
   let prior = Filesystem.Read(path: config.events_path as String)
   if !prior.success {
@@ -2197,8 +1760,6 @@ fn harness_resume_turn(config: HarnessTurnConfig, step_budget: Int) -> HarnessTu
       SessionRecoveryUnreadable { detail } => TurnResumeRefused { cause: join(["the session's attempt event log could not be read, so it is not resumable: ", detail], "") }
       SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: wakes, last_delivery_at: _, resumable: _, interrupted_calls: interrupted, resume_round: round } =>
         match now_epoch_seconds() {
-          // THE RE-DELIVERY IS STAMPED AT THE INSTANT THE WORKER ARRIVES. An unstamped re-delivery cannot feed
-          // the schedule, so this one refuses visibly and the request stays pending for the belt's next sweep.
           Absent => TurnResumeRefused { cause: "the clock could not be read as epoch seconds, so this re-delivery of the pending round could not be stamped; the request still stands pending" }
           Present { value: now } => harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: session_event_request_redelivered(ordinal: wakes + 1, round: round, at: now))
         }
@@ -2212,9 +1773,6 @@ fn harness_resume_turn(config: HarnessTurnConfig, step_budget: Int) -> HarnessTu
   }
 }
 
-// THE SHARED CONTINUATION of a recovery: validate the refused round's conversation from its wire log, append the
-// one resume event (S3's turn.resumed or the patient contract's turn.request_redelivered, each counted apart) and
-// pick the loop up at that round with the steps already taken. The same conversation, the same events file.
 fn harness_resume_from_round(config: HarnessTurnConfig, step_budget: Int, prior_content: String, round: Int, interrupted: List<String>, resumed_event: String) -> HarnessTurnOutcome {
   if length(xs: interrupted) > 0 {
     TurnResumeRefused { cause: join(["the session stopped with tool calls that have no recorded result (", join(interrupted, ", "), "); their effects are not established, so it is not resumable"], "") }
@@ -2256,8 +1814,6 @@ fn harness_resume_from_round(config: HarnessTurnConfig, step_budget: Int, prior_
   }
 }
 
-// The Bearer header file a turn's requests carry, if its backend access has one: the supplied-value seam the
-// operator-route witnesses read instead of running a turn.
 fn harness_backend_header_file(access: HarnessBackendAccess) -> NonEmptyStr? {
   match access {
     BackendAdmittedBySeat => none
@@ -2266,24 +1822,10 @@ fn harness_backend_header_file(access: HarnessBackendAccess) -> NonEmptyStr? {
   }
 }
 
-// ── THE SYNCHRONOUS SUPERVISION PAUSE (gunbc.plans.harness_session_lifecycle, slice S1) ───────────────
-//
-// At a supervised session's round boundary the harness does not exit and says nothing to the worker.
-// It persists an observation of the round, runs a bounded alignment check over it -- a nested turn on
-// the worker's own seat, with its own system prompt, request scratch and event stream under the
-// attempt's state directory, so nothing reaches the worker's conversation -- and applies the verdict:
-// aligned renews the round and sends the next turn unchanged; misaligned appends its direction as a
-// steer first; extremely misaligned or a routed conflict convenes the supervisor the same way and the
-// pause lasts until its decision; catastrophically misaligned stops the session. A check or supervisor
-// that cannot decide stops the session too: an undecided check is not an aligned one, and continuing
-// unsupervised would hide exactly the deficit the pause exists to catch.
-
 data harness_supervision_check_step_budget: Int = 12
 
 data harness_supervision_supervisor_step_budget: Int = 24
 
-// ONE OBSERVED MESSAGE IS BOUNDED, so a round of large tool outputs cannot crowd the check's context;
-// the cut is marked, and the worktree the check runs in holds the whole of every file.
 data harness_supervision_message_bound: Int = 600
 
 fn harness_supervision_artifact_path(check_directory: String, kind: String, steps_taken: Int, extension: String) -> String {
@@ -2298,11 +1840,6 @@ fn harness_supervision_bounded(text: String) -> String {
   }
 }
 
-// THE ROUND, AS THE CHECK SEES IT: the messages the round added, each bounded. A round adds an
-// assistant message and its tool results per turn (one tool message per call on the chat shape), so
-// the tail is three messages per turn of the round, and never more than the cap: a hundred-turn
-// round would otherwise hand a twelve-step check some 180k characters. The check reads the
-// worktree for the rest; the brief, which the chain restates, is never re-sent.
 data harness_supervision_observed_message_cap: Int = 120
 
 fn harness_supervision_observation_text(messages: List<JsonValue>, round_steps: Int) -> String {
@@ -2340,8 +1877,6 @@ fn harness_supervision_check_prompt(check_prompt: String, observation: String, s
   ], "")
 }
 
-// A NESTED TURN OF THE PAUSE: the worker's backend, seat, model and worktree, with its own prompt,
-// scratch, event stream and verdict path. It is unsupervised -- its hard step budget is its bound.
 fn harness_supervision_nested_config(
   config: HarnessTurnConfig,
   check_directory: String,
@@ -2379,7 +1914,6 @@ type HarnessSupervisionVerdictRead
   = SupervisionVerdictDecoded { verdict: AlignmentVerdict }
   | SupervisionVerdictUnreadable { cause: String }
 
-// PURE: the verdict file's text to a verdict, refusing anything the check cannot act on.
 fn harness_supervision_verdict_decode(text: String) -> HarnessSupervisionVerdictRead {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap } => SupervisionVerdictUnreadable { cause: join(["the verdict is ", json_document_gap_text(gap: gap)], "") }
@@ -2391,7 +1925,6 @@ fn harness_supervision_verdict_decode(text: String) -> HarnessSupervisionVerdict
   }
 }
 
-// PURE: the supervisor's receipt, refused unless it decodes AND adjudicates this boundary's turn.
 fn harness_supervisor_receipt_decode(text: String, steps_taken: Int) -> HarnessSupervisorRead {
   match supervisor_verdict_decode(text: text) {
     VerdictNotDecodable { reason } => SupervisorReadUnreadable { cause: reason }
@@ -2438,11 +1971,6 @@ fn harness_outcome_artifact_path(outcome: HarnessTurnOutcome) -> String? {
   }
 }
 
-// THE PAUSE'S TOKENS ARE THE ATTEMPT'S TOKENS. A nested turn spends the worker's seat, so its usage
-// rows join the worker's own stream, where attempt metering and the throughput ledger already read
-// usage; leaving them in a side file nobody meters would be an uncounted cost. Every line that is
-// not known to be another event is carried verbatim -- an unreadable or usage-unavailable row
-// included -- so a gap refuses where usage is read rather than vanishing here.
 fn harness_nested_usage_lines(body: String) -> List<String> {
   split(s: body, delimiter: "\n") |> filter(line => harness_nested_line_carried(line: line))
 }
@@ -2463,11 +1991,6 @@ fn harness_nested_line_carried(line: String) -> Bool {
   }
 }
 
-// RUN ONE NESTED TURN AND READ WHAT IT WROTE. Its usage is carried whatever it ended with; an
-// unreadable event stream after the turn ran is itself a cause, because usage the attempt spent
-// would otherwise go unmetered without a trace. A VERDICT THAT EXISTS BEFORE THE TURN RUNS IS NOT
-// ITS VERDICT: the worker's own commands can write under the attempt's state directory, so a file
-// already at the verdict path is refused rather than read as this boundary's judgement.
 fn harness_nested_turn(config: HarnessTurnConfig, prompt: String, step_budget: Int, verdict_path: String) -> HarnessNestedTurnRead {
   if Filesystem.Read(path: verdict_path).success {
     NestedTurnUndecided {
@@ -2538,10 +2061,6 @@ fn harness_event_supervision_unavailable(steps_taken: Int, cause: String) -> Str
   ]))
 }
 
-// A STEER IS THE ONLY TEXT A BOUNDARY EVER ADDS, and it is the direction verbatim. On the chat shape
-// it is the next user message, which that shape takes after tool messages. On the messages shape the
-// round's tool results already form the trailing user message, so the steer joins it as a text block
-// -- where the round countdown used to ride -- rather than relying on a second consecutive user turn.
 fn harness_messages_with_steer(shape: HarnessWireShape, messages: List<JsonValue>, steer: String) -> List<JsonValue> {
   match shape {
     OpenAiChatCompletionsShape => concat(messages, [harness_user_text_message_json(shape: shape, text: steer)])
@@ -2568,7 +2087,6 @@ fn harness_member_is_array(m: JsonKeyValue, key: String) -> Bool {
   m.key == key && (match m.value { JsonArray { elements: _ } => true  _ => false })
 }
 
-// A USER MESSAGE WHOSE CONTENT IS A BLOCK ARRAY, with one more text block; anything else is Absent.
 fn harness_user_message_with_text_block(message: JsonValue, text: String) -> JsonValue? {
   match message {
     JsonObject { members } =>
@@ -2596,10 +2114,6 @@ fn harness_user_message_with_text_block(message: JsonValue, text: String) -> Jso
   }
 }
 
-// THE VERDICT THAT STOPPED A SESSION IS ONE OF THE TWO CLOSED VERDICT TYPES THE MODEL ALREADY DECLARES, never
-// their rendered text: the in-session check's AlignmentVerdict (a catastrophic misalignment stops without a
-// supervisor) or the convened supervisor's SupervisorVerdict (plan-defect, stuck). The key is rendered only
-// where text is written, in the event and the diagnostic.
 type SupervisionStopVerdict
   = StoppedByAlignmentCheck { verdict: AlignmentVerdict }
   | StoppedBySupervisor { verdict: SupervisorVerdict }
@@ -2625,7 +2139,6 @@ fn harness_turn_supervision_unavailable(config: HarnessTurnConfig, cause: String
   }
 }
 
-// THE PAUSE'S CONTEXT, carried from the check to the supervisor it may convene.
 type HarnessSupervisionPause {
   config: HarnessTurnConfig
   check_prompt: String
@@ -2689,8 +2202,6 @@ fn harness_pause_convene_supervisor(pause: HarnessSupervisionPause, check_verdic
   }
 }
 
-// WHAT THE SESSION DOES WITH A CHECK VERDICT: the one decision harness_pause_apply acts on, pure so the
-// verdict-to-action step of the in-session supervisor is witnessed without a provider round.
 type HarnessPauseAction
   = PauseContinues
   | PauseSteers { direction: String }

@@ -13,14 +13,12 @@ import std.durable_compare_and_set { CasExpectation, CasObservedUnreadable, CasO
 type IssueViewStored = IssueViewAbsent | IssueViewFound { prefs: IssueViewPreferences, revision: Int, expected: CasExpectation } | IssueViewUnread
 type IssueViewSaved = IssueViewSaveOk { revision: Int } | IssueViewSaveConflict | IssueViewSaveRefused
 
-// Stable principal identity, never display name/email or a caller-supplied account id.
 fn issue_view_store_key(principal: PrincipalRef) -> NonEmptyStr? {
   match sha256sum_stdin_digest_via_shell(content: principal_ref_label(p: principal)) {
     Sha256FileDigestUnavailable { path: _, reason: _ } => none
     Sha256FileDigest { digest } => Present { value: digest.hex as NonEmptyStr }
   }
 }
-// THE DIRECTORY THIS STORE DEMANDS; the store root is read off it (gunbc.owned_directory).
 fn issue_view_store_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
   dashboard_instance_private_directory(instance: instance, member: "issue-view-preferences" as NonEmptyStr, child: "issue-view-preferences")
 }
@@ -40,7 +38,6 @@ fn issue_view_store_read(root: NonEmptyStr, key: NonEmptyStr) -> IssueViewStored
     }
   }
 }
-// A stale tab cannot silently replace a newer account view; the caller refreshes explicitly.
 fn issue_view_store_save(root: NonEmptyStr, key: NonEmptyStr, prefs: IssueViewPreferences, revision: String) -> IssueViewSaved {
   match issue_view_store_read(root: root, key: key) {
     IssueViewUnread => IssueViewSaveRefused

@@ -31,11 +31,6 @@ import gunbc.runner.runner_slot_retirement {
   CgroupObservedPopulated, CgroupUnobserved, CgroupOccupancy,
 }
 
-// Operator maintenance consumes the SAME dependency the commissioning planner emitted.
-// These entries are not enrolled in workspace_dispatch_functions or any job-user sudo grant.
-// The administrator invokes them explicitly with the reviewed canonical plan on stdin.
-// Install and activation are separate effects: a peer can retain the plan across reboot and
-// verify the changed boot identity before rerunning commissioning. No VM readiness is written.
 type HostKernelMaintenanceAction = KernelDrain | KernelInstall | KernelActivate | KernelVerify
 
 fn kernel_maintenance_refused(reason: String) -> CliWireResponse {
@@ -67,8 +62,6 @@ fn kernel_maintenance_plan_read(text: String) -> HostKernelDependencyPlan? {
   }
 }
 
-// An install may advance only package state, not the host, boot, source, requirement or
-// provider. Activation never uses an installation simulation as evidence of installed bytes.
 fn kernel_maintenance_plan_continues(reviewed: HostKernelDependencyPlan, current: HostKernelDependencyPlan,
   action: HostKernelMaintenanceAction) -> Bool {
   let same_subject = reviewed.host == current.host && reviewed.source_revision == current.source_revision
@@ -78,9 +71,6 @@ fn kernel_maintenance_plan_continues(reviewed: HostKernelDependencyPlan, current
     || ((action == KernelInstall || action == KernelActivate) && current.remedy == ActivateInstalledKernel))
 }
 
-// list-units is a census, so malformed/foreign rows refuse the entire reading. All loaded
-// runner instances are included, including historical masked slots; no desired-width guess
-// may omit a still-running service. The mask leaves each ephemeral runner's current job alone.
 fn kernel_maintenance_runner_units(host: HostIdentity, text: String) -> List<NonEmptyStr>? {
   let lines = filter(split(s: text, delimiter: "\n"), line => trim(s: line) != "")
   let names = map(lines, line => match filter(split(s: trim(s: line), delimiter: " "), word => word != "").first() {
@@ -93,8 +83,6 @@ fn kernel_maintenance_runner_units(host: HostIdentity, text: String) -> List<Non
   else { Present { value: map(names, name => name as NonEmptyStr) } }
 }
 
-// Explicit lifecycle vocabulary: an unknown state is not quiescence. The kernel's existing
-// cgroup.events observer covers descendants; a service state alone cannot establish drain.
 fn kernel_maintenance_unit_quiet(unit: NonEmptyStr, require_mask: Bool) -> Bool {
   let state = systemd.Systemctl.ShowProperty(unit: unit, property: "ActiveState")
   let mask = systemd.Systemctl.ShowProperty(unit: unit, property: "UnitFileState")

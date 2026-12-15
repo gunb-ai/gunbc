@@ -46,24 +46,14 @@ import gunbc.compute.work_provider_local { ProvideAttached, ProvideFresh, HostRe
 import gunbc.compute.compute_seat_term { compute_seat_term, compute_seat_term_deadline, compute_reservation_term_seconds }
 import extdeps.ssh.keys { ssh_key_blob_sha256_fingerprint, authorized_key_entry_line }
 
-// HERMETIC CONTROLS for the serving side's contract: the exit table both ends read, the provider
-// outcome each ending comes from, and the fetch the serving host runs. The wet control -- a key, a
-// host, a real provider run answered through this entry -- is owed by the client change.
-
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
-// ── the empty word ──────────────────────────────────────────────────────────────────────────────────
-
-// A doubled space splits into an empty word; the portable-token rule refuses the empty word, so the
-// request refuses rather than shifting every later word by one (review 95499 asked; this pins it).
 test fn a_doubled_space_refuses_as_an_empty_word() -> Bool {
   match remote_build_decode_request(text: concat("remote-build-v2  ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
     RemoteBuildRequestRefused { cause: RequestWordNotPortable { word } } => word == ""
     _ => false
   }
 }
-
-// ── the exit table, read in both directions ────────────────────────────────────────────────────────
 
 fn w_answer_of(e: RemoteBuildServeEnding) -> RemoteBuildHostAnswer {
   remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: e), stdout: concat(remote_build_serve_header(e: e), "\ndoc"), stderr: "")
@@ -79,7 +69,6 @@ test fn every_ending_reads_back_as_its_own_answer() -> Bool {
     && match w_answer_of(e: ServeReady) { HostOutcomeUnknown { detail: _ } => true  _ => false }
 }
 
-// Only room and the host's own readiness move a request on.
 test fn only_a_full_or_unready_host_moves_the_request_on() -> Bool {
   remote_build_answer_moves_on(a: w_answer_of(e: ServeHostFull))
     && remote_build_answer_moves_on(a: w_answer_of(e: ServeHostCannotServe))
@@ -89,8 +78,6 @@ test fn only_a_full_or_unready_host_moves_the_request_on() -> Bool {
     && !remote_build_answer_moves_on(a: w_answer_of(e: ServeWorkInFlight))
 }
 
-// Review 95521: the serving process is the gunbc binary, whose own refusals exit 1 or 2 before the
-// contract runs. At the PROBE, no header is a host that cannot serve and the request moves on.
 test fn at_the_probe_the_binarys_own_exit_1_and_2_are_a_host_that_cannot_serve() -> Bool {
   match remote_build_probe_from_exit(exit_code: 2, stdout: "", stderr: "REFUSED: could not read /opt/gunbc/gunbc/dag") { ProbeCannotServe { detail: _ } => true  _ => false }
     && match remote_build_probe_from_exit(exit_code: 1, stdout: "", stderr: "error: resolve failed") { ProbeCannotServe { detail: _ } => true  _ => false }
@@ -106,12 +93,6 @@ test fn a_probe_answered_ready_sends_the_request_and_255_is_unreachable() -> Boo
     && match remote_build_probe_from_exit(exit_code: 127, stdout: "", stderr: "gunbc: not found") { ProbeUnrecognized { exit_code: e, detail: _ } => e == 127  _ => false }
 }
 
-// THE UNREAD EXIT IS A HOST THAT NEVER ANSWERED, NOT A HOST THAT DECLINED. The 2026-11-27 srv3 class:
-// the forced entry's scope wrapper refused at admission and the probe exited 6 with no ending word.
-// The old decoder minted that into HostCannotServe -- a host standing the host never declared, and the
-// walk-side premise for dispatching anyway. An unread exit answers exactly like an unreachable host:
-// moves on, nothing sent, no host standing recorded. Red before the ProbeUnrecognized arm: every exit
-// below 0/1/2 decodes cannot-serve and this claim is red on the first match.
 test fn an_unread_probe_exit_is_an_unknown_host_never_a_cannot_serve() -> Bool {
   match remote_build_probe_from_exit(exit_code: 6, stdout: "", stderr: "user_work_scope: observed-bound arm did not admit (chain-unbounded)") {
     ProbeUnrecognized { exit_code: e, detail: _ } => e == 6
@@ -120,11 +101,6 @@ test fn an_unread_probe_exit_is_an_unknown_host_never_a_cannot_serve() -> Bool {
     && match remote_build_probe_answer(p: remote_build_probe_from_exit(exit_code: 6, stdout: "", stderr: "")) {
       Present { value: a } =>
         match a {
-          // THE RED CONTROLS: never cannot-serve, never the transport's own "unreachable" (the host WAS
-          // reached); the typed answer carries the unread exit, moves the walk on, and folds its own
-          // receipt word. And the READY answer's code (6) with its header present stays ProbeReady --
-          // remote_build_wire mints ServeReady at exit 6, so an unread 6 and a ready 6 are different
-          // facts with different carriers.
           HostCannotServe { detail: _ } => false
           HostUnreachable { detail: _ } => false
           HostUnknown { exit_code: e, detail: _ } =>
@@ -143,8 +119,6 @@ test fn an_unread_probe_exit_is_an_unknown_host_never_a_cannot_serve() -> Bool {
     }
 }
 
-// Side-chat review F2: once the request is sent, a transport that cannot say what happened is
-// HostOutcomeUnknown and FINAL. The sharpest case: a received work-in-flight header with exit 255.
 test fn after_dispatch_a_lost_or_inconsistent_answer_is_unknown_and_does_not_advance() -> Bool {
   let in_flight_lost = remote_build_answer_from_exit(exit_code: 255, stdout: concat(remote_build_serve_header(e: ServeWorkInFlight), "\ndoc"), stderr: "")
   let bare_255 = remote_build_answer_from_exit(exit_code: 255, stdout: "", stderr: "Connection reset")
@@ -159,8 +133,6 @@ test fn after_dispatch_a_lost_or_inconsistent_answer_is_unknown_and_does_not_adv
     }
 }
 
-// Two supplied serving instances, so a step that wrongly advanced would reach the second rather than
-// running out of hosts.
 fn w_two_candidates() -> List<RemoteBuildCandidate> {
   [
     RemoteBuildCandidate { host: "srv1" as HostIdentity, instance: remote_build_serving_instance(host: "srv1" as HostIdentity) },
@@ -181,14 +153,11 @@ test fn the_exit_codes_are_distinct() -> Bool {
   codes |> all(c => count(codes |> filter(d => d == c)) == 1) && !(codes |> any(c => c == 255))
 }
 
-// ── provider outcome to ending ─────────────────────────────────────────────────────────────────────
-
 test fn a_full_pool_and_a_low_host_are_host_full() -> Bool {
   remote_build_ending_of_outcome(o: WorkRefusedByInfrastructure { identity: "i", cause: HostComputeCapacityFull { wire: "2/2" } }) == ServeHostFull
     && remote_build_ending_of_outcome(o: WorkRefusedByInfrastructure { identity: "i", cause: HostBelowMemoryFloor { requested: kibibyte(count: 1), available: kibibyte(count: 0) } }) == ServeHostFull
 }
 
-// The same identity already producing on this host is answered here, never started on a second host.
 test fn work_in_flight_is_answered_where_it_runs() -> Bool {
   remote_build_ending_of_outcome(o: WorkRefusedByInfrastructure { identity: "i", cause: ProducerInFlight { lease_path: "/l" } }) == ServeWorkInFlight
 }
@@ -197,10 +166,6 @@ test fn a_toolchain_mismatch_is_the_host_not_the_work() -> Bool {
   remote_build_ending_of_outcome(o: WorkRefusedByInfrastructure { identity: "i", cause: ToolchainMismatchRefused { field: "channel", declared: "1.93.0", observed: "1.90.0" } }) == ServeHostCannotServe
 }
 
-// Side-chat review F1: the build is asked for first and classified by ITS OWN outcome, so a full pool
-// on a cold build is host-full (the request moves on), a build in flight is in flight, and only a build
-// that failed is the work's answer. A later DependencyNotSucceeded from the operation follows a build
-// this host just produced or attached, so it is the host, not the work.
 fn w_fresh(o: WorkOutcome) -> RemoteBuildServeEnding {
   remote_build_ending_of_provide(r: ProvideFresh { outcome: o, document: "{}", host_record: HostRecordWritten })
 }
@@ -213,14 +178,6 @@ test fn the_builds_own_outcome_decides_and_a_later_dependency_refusal_is_the_hos
     && w_fresh(o: WorkSucceeded { identity: "op", outputs: [], log_path: "" }) == ServeServed
 }
 
-// ── what the serving host runs and prints ──────────────────────────────────────────────────────────
-
-// ── the delivered source, refused before any seat ────────────────────────────────────────────────────
-//
-// Each arm below is decided before this host runs anything of its own, so the git supplied is one that
-// cannot run: reaching it would answer a different refusal than the one the claim names. The arms that
-// need git -- a damaged bundle, a missing prerequisite, a damaged pack, the retention cut -- are the wet
-// control's.
 data w_no_git: RemoteBuildServingGit = RemoteBuildServingGit { program: "/nonexistent/git", preamble: [], repo: "/nonexistent/repo" }
 data w_other_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
 
@@ -242,8 +199,6 @@ fn w_refused_as(a: RemoteBuildSourceDeliveryAdmission, ending: RemoteBuildServeE
   }
 }
 
-// A BUNDLE WHOSE SOURCE REF NAMES ANOTHER COMMIT IS REFUSED, as the request's fault, before anything is
-// fetched into this repository: the bundle is the request's bytes, so every host would read it the same.
 test fn a_bundle_recording_another_commit_is_refused_before_it_is_fetched() -> Bool {
   match w_bundle_work() {
     Absent => false
@@ -273,10 +228,6 @@ test fn a_bundle_that_does_not_record_the_source_ref_is_refused() -> Bool {
   }
 }
 
-// THE SERVED RECEIPT SAYS WHAT RAN WHERE: a shared-os compile's receipt names its isolation and the realization
-// that produced it, read back through the parser rather than substring-matched, as the serve_binary member is. The
-// dependency-build member left with the old route's claim runs, so no receipt carries one (RED against a join that
-// still stamps one, or that omits the realization).
 test fn a_shared_os_receipt_names_its_realization_and_no_dependency_build() -> Bool {
   match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
     RemoteBuildRequestRefused { cause: _ } => false
@@ -318,10 +269,6 @@ test fn the_answer_carries_the_document_and_the_endings_code() -> Bool {
     }
 }
 
-// ── the key ─────────────────────────────────────────────────────────────────────────────────────────
-
-// The relayed fingerprint is derived from the recorded material, so a mistyped key and a mistyped
-// fingerprint cannot both stand.
 test fn the_recorded_key_has_the_relayed_fingerprint() -> Bool {
   match ssh_key_blob_sha256_fingerprint(material: remote_build_ssh_key.material) {
     Absent => false
@@ -336,20 +283,11 @@ test fn the_session_key_has_the_relayed_fingerprint() -> Bool {
   }
 }
 
-// Every roster host has an entry, every entry is restricted and forced, and the forced command runs
-// the FRONT DOOR from that host's serving checkout, naming that host and carrying the binary and the
-// checkout it must hand a request to. The door is what sshd runs (gunbc.compute.remote_build_serve_front_door
-// says why a request entry may not answer a probe), and the words are the wire module's one rendering. It starts by changing into
-// that checkout, because sshd starts it in the account's home and `gunbc run` discovers its workspace
-// root from where it starts; the directory and every word are single-quoted by
-// gunbc.remote_shell_command (review 95657).
 test fn every_roster_host_has_a_restricted_forced_entry() -> Bool {
   count(remote_build_candidates()) > 0
     && remote_build_candidates() |> all(c => all(remote_build_admitted_client_keys, k => w_entry_is_restricted_and_forced(candidate: c, client_key: k)))
 }
 
-// THE TIMES SETUP RENDERS, AS SUPPLIED VALUES (setup derives them from the time rule; the rule and its real render
-// are claimed in test.claim.compute.restricted_compile_witness the_time_rule_derives_todays_limits).
 data w_times: RemoteBuildRenderedTimes = RemoteBuildRenderedTimes { leg_ceiling: second(count: 2135), command_seconds: 932 }
 
 fn w_entry_is_restricted_and_forced(candidate: RemoteBuildCandidate, client_key: RemoteBuildClientKey) -> Bool {
@@ -363,10 +301,6 @@ fn w_entry_is_restricted_and_forced(candidate: RemoteBuildCandidate, client_key:
         && line.contains(join(["'--arg' 'host=", candidate.host as String, "'"], ""))
         && line.contains(join(["'--arg' 'serve_binary=", candidate.instance.serve_binary as String, "'"], ""))
         && line.contains(join(["'--arg' 'repo_root=", candidate.instance.repo_root as String, "'"], ""))
-        // The host-declared times ride in the installed line, as setup supplied them: the pre-seat budget the
-        // client also adds to its re-attach window, and the per-command time the serving child renders its units with
-        // (gunbc.design_ruling restricted_compile_time_limits_are_a_rule_2026_12_07) -- so an old client cannot
-        // bypass either, and a change reaches authorized_keys at the next setup.
         && line.contains("'--arg' 'leg_ceiling=2135'")
         && line.contains("'--arg' 'command_seconds=932'")
         && line.contains(client_key.public_key.material as String)
@@ -374,21 +308,11 @@ fn w_entry_is_restricted_and_forced(candidate: RemoteBuildCandidate, client_key:
   }
 }
 
-// ── an attached run ─────────────────────────────────────────────────────────────────────────────────
-
-// An attached run is read through the provider's own success reading, so a stored success serves and
-// a stored failure is the work's answer (review 95515: no second spelling of the ending here).
 test fn an_attached_success_serves_and_an_attached_failure_is_the_answer() -> Bool {
   remote_build_ending_of_provide(r: ProvideAttached { identity: "i", ending: "succeeded", document: "{}", host_record: HostRecordWritten }) == ServeServed
     && remote_build_ending_of_provide(r: ProvideAttached { identity: "i", ending: "failed", document: "{}", host_record: HostRecordWritten }) == ServeWorkEndedUnsuccessfully
 }
 
-// ── the install render ─────────────────────────────────────────────────────────────────────────────
-
-// RED CONTROL: the closed list renders ONLY admitted keys. Every entry rendered from the candidate list
-// contains an admitted key's material; a known-foreign material does NOT appear in any line. This
-// witnesses the closed-list property: the account's authorized_keys is the admitted list rendered and
-// nothing else (gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold).
 test fn the_closed_list_renders_only_admitted_keys() -> Bool {
   match first(remote_build_candidates()) {
     Absent => false
@@ -406,14 +330,10 @@ test fn the_closed_list_renders_only_admitted_keys() -> Bool {
   }
 }
 
-// ── the serving binary's identity in the receipt (PR-1a) ────────────────────────────────────────────
-// The two values a pre-placed identity file carries, mirrored by the committed fixture the wet row opens.
 data w_identity_revision: String = "0123456789abcdef0123456789abcdef01234567"
 data w_identity_sha256: String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 data w_receipt_document: String = "{\"subject\":\"build\",\"ending\":\"served\"}"
 
-// RED CONTROL: no identity file present leaves the receipt byte-for-byte as it came. The member is
-// ABSENT, never a null and never a revision guessed in (gunbc.design_argument::fail_closed).
 test fn an_absent_identity_leaves_the_receipt_without_a_serve_binary_member() -> Bool {
   match serve_receipt_with_identity(document: w_receipt_document, identity: ServeIdentityAbsent) {
     ReceiptRefused { cause: _ } => false
@@ -421,8 +341,6 @@ test fn an_absent_identity_leaves_the_receipt_without_a_serve_binary_member() ->
   }
 }
 
-// An observed identity folds in a top-level serve_binary member carrying BOTH values verbatim, read back
-// through the parser rather than substring-matched.
 test fn an_observed_identity_folds_revision_and_sha256_into_the_receipt() -> Bool {
   let identity = ServeIdentityObserved { revision: w_identity_revision, sha256: w_identity_sha256 }
   match serve_receipt_with_identity(document: w_receipt_document, identity: identity) {
@@ -444,8 +362,6 @@ test fn an_observed_identity_folds_revision_and_sha256_into_the_receipt() -> Boo
   }
 }
 
-// RED CONTROL: a present file whose bytes are not the documented two-string object is REFUSED, never read
-// as absent -- a damaged or partial identity file must not be mistaken for a binary installed with none.
 test fn a_malformed_identity_file_refuses_rather_than_reading_as_absent() -> Bool {
   let partial = match parse_serve_binary_identity(content: "{\"revision\":\"abc\"}") {
     ServeIdentityRefused { cause: _ } => true
@@ -458,8 +374,6 @@ test fn a_malformed_identity_file_refuses_rather_than_reading_as_absent() -> Boo
   partial && not_json
 }
 
-// RED CONTROL: an identity the host could not read (a present-but-unreadable file) refuses the WHOLE
-// receipt, so a damaged sidecar is never answered as a clean receipt that silently omits who served.
 test fn a_refused_identity_refuses_the_whole_receipt() -> Bool {
   match serve_receipt_with_identity(document: w_receipt_document, identity: ServeIdentityRefused { cause: "unreadable" }) {
     ReceiptRefused { cause: _ } => true
@@ -467,10 +381,6 @@ test fn a_refused_identity_refuses_the_whole_receipt() -> Bool {
   }
 }
 
-// WET INHABITANCE (executed with `gunbc run --function`, not --claim-run: source_root_read_file is a real
-// host read that --claim-run refuses rather than mocks). The REAL read route opens the committed identity
-// file and its two members must come back verbatim -- the real producer emits the shape the controls above
-// assume (gunbc.design_argument::witness_one_interface).
 test fn the_real_read_route_reads_a_preplaced_identity_file() -> Bool {
   match read_serve_binary_identity(serve_binary: "dag/test/claim/compute/serve_identity_inhabitant") {
     ServeIdentityObserved { revision: revision, sha256: sha256 } => revision == w_identity_revision && sha256 == w_identity_sha256
@@ -479,27 +389,13 @@ test fn the_real_read_route_reads_a_preplaced_identity_file() -> Bool {
 }
 
 
-// ── THE HOST-SIDE BOUNDS (remote-build-request-host-wall-bounds, revised 2026-11-30) ─────────────────
-
-// THE START-BY BOUND: a request that waited past its pre-seat budget refuses to START, and one still inside it
-// starts. RED CONTROL: remove the bound (always start) and the first two arms go red; always refuse and the third
-// goes red. This is the srv3 orphan class -- a request held 17h before its unit ran -- made impossible at the one
-// decision that launches the unit.
 test fn a_request_that_waited_past_its_pre_seat_budget_refuses_to_start() -> Bool {
-  // The start-by instant is accept + budget = 1900; the launch instant decides.
   let wall = RemoteBuildWall { ceiling: second(count: 900), accepted_at: 1000 }
   !remote_build_start_admitted(wall: wall, launch_now: 1900)
     && !remote_build_start_admitted(wall: wall, launch_now: 2000)
     && remote_build_start_admitted(wall: wall, launch_now: 1800)
 }
 
-// A UNIT WHOSE CLIENT LEFT SURVIVES UNTIL ITS TERM (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30).
-// The provider takes no deadline from the route, so a remote build's seat is granted the seat-term authority's own
-// instant, and the unit launched on it carries RuntimeMaxSec equal to the provider-wide cap -- far past the client's
-// whole pre-seat budget, so a client whose leg lapsed no longer takes the work with it. RED CONTROL: size the seat term
-// at the wall's start-by instant (the reading this replaced: accept + the leg ceiling) and the grant is the wall, not
-// the cap, and the unit's RuntimeMaxSec is a few minutes: every arm goes red. That is run 1 of the 2026-11-30
-// srv2 -> srv4 end-to-end, which lost a cold build to it.
 test fn a_remote_build_unit_whose_client_left_survives_until_its_term() -> Bool {
   let now: EpochSecs = 5000
   let wall = RemoteBuildWall { ceiling: w_times.leg_ceiling, accepted_at: now - 100 }
@@ -514,13 +410,6 @@ test fn a_remote_build_unit_whose_client_left_survives_until_its_term() -> Bool 
     }
 }
 
-// A RE-SEND ATTACHES TO ITS STORED SUCCESS. The provider answers a re-send of a request whose work already stored its
-// success by attaching (gunbc.compute.work_provider_local compute_attach_under_lease, ProvideAttached); the serve
-// reads that through the provider's own ending, prints it as a served answer, and the client's real parser reads it
-// back as HostServed -- which settles the re-attach window rather than waiting on. The window opens only on an answer
-// that says the work may still be running. RED CONTROL: read a served answer as still running
-// (remote_build_reattach_reading) and the client waits out its whole deadline on a result it already has; open the
-// window on HostServed and a finished request is re-sent; either goes red.
 test fn a_resend_attaches_to_its_stored_success_and_settles_the_window() -> Bool {
   let attached = ProvideAttached { identity: "i", ending: "succeeded", document: "{}", host_record: HostRecordWritten }
   let ending = remote_build_ending_of_provide(r: attached)
@@ -536,11 +425,6 @@ test fn a_resend_attaches_to_its_stored_success_and_settles_the_window() -> Bool
     && remote_build_reattach_opens(a: HostOutcomeUnknown { detail: "the request leg overran" })
 }
 
-// AN UNREADABLE HOST CLOCK IS ITS OWN ANSWER, not the wait-bound refusal. The host that cannot read its
-// clock never measured a wait, so it must not claim "waited past its budget" nor grant a retry delay it
-// never named (gunbc.design_argument::fail_closed: no plausible cause is fabricated). It answers
-// cannot-serve (the request moves to a host that can read its clock), carrying the clock's own detail.
-// RED CONTROL: route the clock failure through remote_build_wait_bound_refusal and this goes red.
 test fn an_unreadable_host_clock_is_a_cannot_serve_answer_not_a_wait_refusal() -> Bool {
   let bytes = match remote_build_clock_unreadable_refusal(detail: "clock: realtime clock unavailable") {
     CliWirePrintable { bytes: b, exit: _ } => b
@@ -554,11 +438,6 @@ test fn an_unreadable_host_clock_is_a_cannot_serve_answer_not_a_wait_refusal() -
   }
 }
 
-// THE REFUSE-TO-START IS CAPACITY-LIMITED AND RETRY-ALLOWED, read back through the REAL client parser.
-// The host's refusal bytes, admitted by remote_build_answer_from_exit, must land as HostCapacityFull (which
-// moves the request on) carrying a RetryHintDelay equal to the declared floor -- never the final
-// ServeRequestRefused, which would stop the whole roster off one loaded host (operator direction
-// 2026-11-26: one router, capacity-limited answers carry a retry allowance).
 test fn a_wait_bound_refusal_is_capacity_limited_and_retry_allowed() -> Bool {
   let wall = RemoteBuildWall { ceiling: second(count: 900), accepted_at: 1000 }
   let bytes = match remote_build_wait_bound_refusal(wall: wall) {
@@ -574,11 +453,6 @@ test fn a_wait_bound_refusal_is_capacity_limited_and_retry_allowed() -> Bool {
   }
 }
 
-// THE RUN BOUND LANDS ON THE GRANTED UNIT. The seat's work deadline (gunbc.compute.compute_seat_term
-// compute_seat_term) is rendered into the unit's lease settings at the unit's render instant
-// (gunbc.compute.unit_bounds compute_unit_lease_properties): 900 s before the deadline the unit carries
-// RuntimeMaxSec=900. The grant fold alone carries no RuntimeMaxSec.
-// RED CONTROL: render the lease without the runtime and the first arm goes red -- the unit outlives its lease.
 fn leased_properties_at(work_deadline: EpochSecs, now: EpochSecs) -> List<SystemdRunProperty> {
   match compute_unit_lease_bound_at(work_deadline: work_deadline, now: now) {
     Absent => []
@@ -596,11 +470,6 @@ test fn the_granted_unit_carries_its_lease_as_its_run_bound() -> Bool {
     && !(unbounded |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: _ } => true  _ => false }))
 }
 
-// THE BOUND IS ON THE GRANTED UNIT, NOT ON THE PROCESS THAT PRINTS THE ANSWER. The forced command runs the
-// front door (which prints the header), and it carries the host-declared pre-seat budget only as a WORD -- never a
-// RuntimeMaxSec on the serve process. Killing the answer printer would turn a slow build into a headerless
-// HostOutcomeUnknown that halts the roster (loyal-badger-240's constraint), so the serve process's own
-// lifetime stays outside the unit bound.
 test fn the_run_bound_is_on_the_granted_unit_not_the_answer_printer() -> Bool {
   match remote_build_candidates() |> first {
     Present { value: c } =>

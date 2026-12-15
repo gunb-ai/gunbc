@@ -12,7 +12,7 @@ import extdeps.tools.mosquitto_pub { mosquitto_pub_help_observation_admitted }
 
 import std.types { Bool,String }
 import std.algebra { string_contains }
-import gunbc.fleet.printer_actuation { print_subject, report_allows_start, printer_state_generation, attempt_claim_key, printer_start_claim_path }
+import gunbc.fleet.printer_actuation { print_subject, report_allows_start, report_readiness_reading, printer_state_generation, attempt_claim_key, printer_start_claim_path }
 import gunbc.fleet.printer_job_monitor { observe_job, JobCompletedAwaitingInspection, JobUnresolved }
 import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
 
@@ -29,11 +29,11 @@ test fn approval_subject_changes_with_device_bytes_version_or_attempt() -> Bool 
 }
 
 test fn completed_or_idle_job_needs_nonblocking_error() -> Bool {
- all(["IDLE","FINISH"],state=>all(["0","83935249"],code=>report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],"")))) &&
- all(["RUNNING","PAUSE","PREPARE","SLICING","FAILED","UNKNOWN",""],state=>all(["0","83935249"],code=>!report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],""))))
+ all(["IDLE","FINISH","FAILED"],state=>all(["0","83935249"],code=>report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],"")))) &&
+ all(["RUNNING","PAUSE","PREPARE","SLICING","UNKNOWN",""],state=>all(["0","83935249"],code=>!report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],""))))
 }
 test fn unknown_errors_and_incomplete_reports_remain_refused() -> Bool {
- all(["1","83902511","83935248","83935250"],code=>!report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":",code,"}}"],""))) &&
+ all(["IDLE","FAILED"],state=>all(["1","50348044","83902511","83935248","83935250"],code=>!report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],"")))) &&
  !report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\"}}") &&
  !report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":\"0\"}}") &&
  !report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":0,\"print_error\":83902511}}") &&
@@ -57,21 +57,15 @@ test fn partial_telemetry_does_not_count_as_a_complete_observation() -> Bool {
   report_has_state_and_error(text: "{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":83902511}}")
 }
 
-// Path ownership is independent of the request's cryptographic construction.
-// Supplied approval identities must stay in the fixed durable claim directory.
 test fn durable_claim_is_bound_to_approval_identity() -> Bool {
  printer_start_claim_path(tree:host_state_tree())=="/var/lib/gunbc/printer-starts/claims" &&
  attempt_claim_key(attempt:"printer-start-a")!=attempt_claim_key(attempt:"printer-start-b")
 }
 
-// A FINISH report as an A1 mini sends it in LAN mode (shape of a saved report on the printer host):
-// gcode_file is empty and the job's name survives only in subtask_name.
 fn finish_report(name: String) -> String {
   join(["{\"print\":{\"gcode_state\":\"FINISH\",\"gcode_file\":\"\",\"subtask_name\":\"", name, "\",\"print_type\":\"idle\",\"print_error\":0,\"task_id\":\"0\"}}"], "")
 }
 
-// The human acknowledges one printer state: any other job in between changes the state the
-// approval's subject carries, so the old approval no longer matches at start.
 test fn the_approval_subject_carries_the_printer_state() -> Bool {
   match (printer_state_generation(text: finish_report(name: "gunbc-a.3mf"))) {
     Present { value: a } => match printer_state_generation(text: finish_report(name: "manual.3mf")) {
@@ -84,21 +78,24 @@ test fn the_approval_subject_carries_the_printer_state() -> Bool {
   } && (match printer_state_generation(text: "{\"print\":{\"gcode_state\":\"IDLE\"}}") { Present { value: _ } => false Absent => true })
 }
 
-// A finished job is recognized by its subtask_name when gcode_file is empty, and only for its own name.
 test fn a_finished_job_is_found_by_subtask_name() -> Bool {
   (match observe_job(text: finish_report(name: "gunbc-a.3mf"), remote: "gunbc-a.3mf") { JobCompletedAwaitingInspection => true _ => false }) &&
   (match observe_job(text: finish_report(name: "gunbc-a.3mf"), remote: "gunbc-b.3mf") { JobUnresolved => true _ => false })
 }
 
-// One start claim per attempt, whatever approval is filed for it.
 test fn the_start_claim_is_keyed_by_attempt() -> Bool {
   attempt_claim_key(attempt: "a") == attempt_claim_key(attempt: "a") && attempt_claim_key(attempt: "a") != attempt_claim_key(attempt: "b")
 }
 
-// The subject names the tray the start uses, not a constant (was hard-coded ams-slot-1 while the start
-// used the slot select_ams_tray chose, PETG = 4): red if the subject goes back to slot 1.
 test fn approval_subject_names_the_selected_ams_slot() -> Bool {
   let d = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   string_contains(s: print_subject(printer: printer_01, digest: d, version: "1", attempt: "a", printer_state: "s", ams_slot: 4), pattern: "ams-slot-4") &&
   !string_contains(s: print_subject(printer: printer_01, digest: d, version: "1", attempt: "a", printer_state: "s", ams_slot: 4), pattern: "ams-slot-1")
+}
+
+test fn a_refused_start_names_the_state_and_error_it_read() -> Bool {
+ report_readiness_reading(text:"{\"print\":{\"gcode_state\":\"PAUSE\",\"print_error\":50348044}}")=="gcode_state=PAUSE print_error=50348044" &&
+ report_readiness_reading(text:"{\"print\":{\"gcode_state\":\"RUNNING\"}}")=="gcode_state=RUNNING print_error=unread" &&
+ report_readiness_reading(text:"{}")=="report has no print object" &&
+ report_readiness_reading(text:"not json")=="report unreadable"
 }

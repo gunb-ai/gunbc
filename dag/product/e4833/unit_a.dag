@@ -13,17 +13,6 @@ import extdeps.nvidia.e4833 {
   auto_power_on_when, e4833_auto_power_on, host_access,
 }
 
-// THE E4833 THE OPERATOR HOLDS (gunbc.fleet.fleet_asset_identity e4833_a): WHAT IS FITTED, BROKEN AND SET
-// AT ITS INTERFACES. extdeps.nvidia.e4833 says what the card's print puts at each position; this module
-// says what this one card has there, read off the operator's photographs, and folds the two into the
-// bench question: which tool reaches this card through which position, and what is owed first. A second
-// E4833 is on order; its readings bind to its own identity, which is also how a position without a pin
-// here gets told apart from the maker's key.
-//
-// THE FRAMES. Five were hashed from the bytes the operator sent on 2026-11-09 and are cited by digest and
-// box; they are not yet in a photograph store, so a store check reports them as a gap until they are
-// archived, and the digest is what a later reader re-hashes. Seven close-ups sent later the same evening
-// were not kept as bytes and are cited as such.
 data unit_a_frame_61: Sha256Digest = Sha256Digest { hex: "f858ba516c17093a2cead28fb8866ff7c7322497522246d9a5eee67e5f0b9987" as Sha256DigestHex }
 data unit_a_frame_62: Sha256Digest = Sha256Digest { hex: "7ff36597e99af42c88537c2552e6fe6dcd992b8191030a15a8c0f8fc2cc30369" as Sha256DigestHex }
 data unit_a_frame_63: Sha256Digest = Sha256Digest { hex: "244834b4e307871f79a8d5a879a900bd6f7438ec12860e922763944b8971cfea" as Sha256DigestHex }
@@ -42,9 +31,6 @@ fn close_up(shows: NonEmptyStr) -> PhotographCitation {
   }
 }
 
-// WHAT ONE POSITION HAS ON THIS CARD. Absent receptacle and absent pin are separate arms because they
-// close differently: a receptacle is re-fitted, using a position on the same card whose fitted part has
-// the same footprint as the reference; a pin may be the maker's key and close by comparison alone.
 type PositionState
   = PartFitted { marking: NonEmptyStr }
   | ReceptacleAbsent { pads: NonEmptyStr, refit_like: Designator }
@@ -88,8 +74,6 @@ fn position_reading(record: CardInterfaceRecord, designator: Designator) -> Posi
   filter(record.positions, r => designator_eq(a: r.designator, b: designator)).first()
 }
 
-// WHICH TOOL REACHES THIS CARD THROUGH A POSITION. The card's design answer (extdeps.nvidia.e4833
-// host_access), unless this card's own state at that position stops it or adds to what is owed.
 type UnitAccess
   = Reachable { tool: HostTool, owed: List<NonEmptyStr> }
   | BlockedOnThisCard { reason: NonEmptyStr, refit_like: Designator }
@@ -131,8 +115,6 @@ fn access_on_card(i: E4833Interface, record: CardInterfaceRecord) -> UnitAccess 
   access_on_unit(i: i, positions: record.positions)
 }
 
-// THE AUTO POWER ON SETTING A CARD IS IN, from its J6 reading and the legend beside J6 (open means
-// enabled). Absent when the card has no J6 reading.
 fn auto_power_on_setting(record: CardInterfaceRecord) -> AutoPowerOn? {
   match position_reading(record: record, designator: e4833_auto_power_on.designator) {
     Absent => Absent,
@@ -144,10 +126,6 @@ fn auto_power_on_setting(record: CardInterfaceRecord) -> AutoPowerOn? {
   }
 }
 
-// THE PART MARKINGS READ BESIDE THE INTERFACES, verbatim, line by line, legible lines only. They name no
-// part yet: the consumer is the first identification fold for the E4833's parts (as product.p4261's
-// identify_by_marking is for the P4261's), and until it exists these rows are the reading it will start
-// from, so nobody re-photographs a part to read what is already read.
 type MarkingReading {
   designator: Designator
   lines: List<NonEmptyStr>
@@ -165,10 +143,6 @@ data unit_a_markings: List<MarkingReading> = [
   MarkingReading { designator: designator_of(verbatim: "D14"), lines: ["M5"], seen_in: close_up(shows: "J19's shell and leads") },
 ]
 
-// WHAT THIS CARD DID WITH A MODULE IN A SOCKET, ONE ROW PER FITTING. This is the specimen's observation:
-// that a module fits and that the card's rails then come up says what THIS card did with THAT module.
-// It says nothing about which module the card was designed to take there, or which of the card's ports
-// are the module's: the design row stays what the print says (extdeps.nvidia.e4833 e4833_bmc_socket).
 type RailsAtTestPoints
   = RailsDown
   | RailsUp
@@ -190,9 +164,6 @@ data unit_a_supply_display_frame: Sha256Digest = Sha256Digest { hex: "dba562e814
 
 data hmc_listing_title: NonEmptyStr = "Nvidia HMC Card for H100 / H200 GPU Baseboard PN 965-22312-0001-000"
 
-// The three fittings of J5 on record, as the operator reported them from the bench. The rails are the
-// card's 1V8, 3V3 and 5V test points. The second module's label is read from the photograph of the
-// supply's display taken with it fitted; the first module's label is not in a frame this record holds.
 data unit_a_fittings: List<ModuleFitting> = [
   ModuleFitting {
     socket: designator_of(verbatim: "J5"),
@@ -220,8 +191,6 @@ data unit_a_fittings: List<ModuleFitting> = [
   },
 ]
 
-// ONE CARD'S RECORD. The readings are bound to the card they were taken on, so the second E4833 gets a
-// record of its own and the access fold is asked of a card, never of "the E4833".
 type CardInterfaceRecord {
   card: PhysicalAssetIdentity
   positions: List<PositionReading>
@@ -250,10 +219,6 @@ fn fitting_rails_up(f: ModuleFitting) -> Bool {
   }
 }
 
-// WHETHER A CARD'S RAILS WAIT ON A MODULE IN A SOCKET, from its own fittings: down with nothing fitted and
-// up with at least one module is waiting; up with nothing fitted is not; anything less is not shown.
-// A module that leaves the rails down does not change the answer: it is a module that did not start
-// this card, which is a fact about that module here.
 type RailsDependence
   = RailsWaitOnAModule
   | RailsDoNotWait

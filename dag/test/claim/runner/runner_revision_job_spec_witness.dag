@@ -7,9 +7,6 @@ import gunbc.runner.runner_claim_set_results { ClaimSetResult }
 import gunbc.runner.runner_revision_job_spec { RevisionJobSpecDecoded, RevisionJobSpecRefused, SpecUnreadable, SpecMemberMissing, SpecMemberMalformed, SpecObjectIdInvalid, SpecClaimsEmpty, SpecClaimNotALabel, SpecClaimDuplicated, SpecRepositoryNotAdmitted, decode_revision_job_spec }
 import gunbc.runner.runner_claim_set_results { RevisionJobStanding, RevisionJobAllHeld, RevisionJobSomeNotHeld, RevisionJobSomeUnobserved, revision_job_standing }
 
-// THE SPEC AT ITS INTERFACE: supplied JSON, decoded by the job's own reader. Braces are spelled as
-// separate words because a `.dag` string interpolates `{...}`.
-
 data o: String = "{"
 data c: String = "}"
 data commit: String = "e9eaa579ed0b6585a48965842b43ee09af5671a1"
@@ -73,7 +70,6 @@ test fn an_unobserved_claim_never_qualifies_whatever_the_others_did() -> Bool {
     && standing_label(s: revision_job_standing(results: [r(label: "//a:y", verdict: ClaimDidNotHold), r(label: "//a:z", verdict: ClaimUnobserved)])) == "unobserved://a:z"
 }
 
-// A FOREIGN REPOSITORY REFUSES AT DECODE, BEFORE ANY EFFECT: the job fetches and extracts it as root.
 test fn a_repository_outside_the_authored_list_refuses_before_any_effect() -> Bool {
   label(text: join([o, "\"repository\": \"https://github.com/someone-else/gunbc\", \"commit\": \"", commit, "\", \"tree\": \"", tree, "\", \"claims\": [\"//a:b\"]", c], "")) == "repository-not-admitted"
     && label(text: join([o, "\"repository\": \"/etc\", \"commit\": \"", commit, "\", \"tree\": \"", tree, "\", \"claims\": [\"//a:b\"]", c], "")) == "repository-not-admitted"

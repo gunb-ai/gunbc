@@ -60,49 +60,22 @@ import gunbc.fleet.fleet_ssh_locus {
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_principal }
 import gunbc.ci.ci_deploy_access { grounded_principal_privileged_commands }
 
-// ONE HOST-GENERIC MODE THAT SETS AND READS BACK A HOST'S LINUX HOSTNAME, RUN FROM A PEER.
 data gunbc_host_hostname_converge_scope_disposition: Disposition = std.disposition.Terminal {
   reason: "Peer-run hostname converge (gunbc.plans.fleet_machine_authority P8a). ONE host-generic mode for every machine, keyed end to end by the HostIdentity the selectors resolve to (gunbc.design_argument::root_generalization): no per-host target, no per-host branch, no per-host entry. It runs ON A PEER because the target's own fleet-converge job is pinned to the target's runner label, which the rename window renames out from under it — a job that must survive a rename cannot live on the machine being renamed. It reaches the target through the fleet's OWN reach model (fleet_probe_endpoint_for for the endpoint, the operator principal whose sudoers grant covers hostnamectl for the login, prepare_fleet_ssh_agent_context for the credential and the host-key anchor); no caller supplies a route. The plan fold is the SAME three-way fold the closed loop uses (host_identity_patch_from_intents through host_identity_plan_from_verdict), so the peer mode and the in-place loop cannot disagree about what a state means; what this module adds on top is a direction, a conflict that NAMES both sides, and a typed re-adopt step. It is not a second converge engine and does not own the base."
 }
 
-// THE MODE NAME IS HELD BY THE SUBJECT, not by the emitter, so the emitter consumes the mode instead
-// of naming it (gunbc.design_argument::single_authority). gunbc.fleet.fleet_converge_workflow wires
-// this string; no arm spells the mode name independently.
-// The wire name of THIS mode, in ONE place (gunbc.fleet.fleet_converge_mode_wires); this datum is the
-// mode's own handle on it, and the workflow's mode facts reference THIS.
 data hostname_converge_mode: NonEmptyStr = hostname_converge_wire
 
-// THE INPUTS ARE ENVIRONMENT INPUTS OF THE PEER JOB, named once here so the emitted step and the entry
-// cannot drift apart (single authority). The executing peer is read from the dispatch, NEVER from the
-// executor's own `hostname -s`: a runner reused across machines would otherwise report whichever box it
-// happens to sit on rather than the box it was dispatched to run on.
-//
-// THREE VALUES, NOT FIVE. GitHub caps workflow_dispatch at 25 inputs and the fleet-converge file sits AT
-// that cap (extdeps.github.actions workflow_dispatch_max_inputs, which cites GitHub's own documentation), so this mode declares none of
-// its own: the two hosts arrive on the fields the file already has -- `host`, the executor, which is the
-// PEER here, and `subject_host`, the host acted on, which is the TARGET -- and the intent arrives as one
-// word on a free-text field the mode reuses. A fifth field would have been a 26th input, and a 26th input
-// does not quietly go missing: GitHub refuses the whole file and every mode in it stops being dispatchable.
 data hostname_converge_target_env_name: NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_TARGET"
 data hostname_converge_peer_env_name: NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_PEER"
 data hostname_converge_act_env_name: NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_ACT"
 data hostname_converge_attempt_env_name: NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_ATTEMPT"
 data hostname_converge_mode_env_name: NonEmptyStr = "GUNBC_HOSTNAME_CONVERGE_MODE"
 
-// WHICH DISPATCH FIELD CARRIES WHICH VALUE, held beside the environment name each becomes. The input
-// declaration, the emitted step env and the `if:` that gates a step all read these, so renaming a field
-// moves all three together; a lock whose field name is a second copy of the text simply stops matching,
-// with no type error anywhere, and the step it existed to guard either runs ungated or never runs at all.
 data hostname_converge_target_input_name: NonEmptyStr = "subject_host"
 data hostname_converge_peer_input_name: NonEmptyStr = "host"
 data hostname_converge_act_input_name: NonEmptyStr = "transaction_nonce"
 
-// THE WORD IS THE WHOLE INTENT, so no dispatch can mean two things at once. `converge` moves the live
-// name to the registry's name; `rollback` puts the previous name back; `adopt` re-adopts the baseline.
-// Anything else -- the empty field above all -- is a dry plan and nothing more, which is why an operator
-// who touches nothing cannot move a hostname or a baseline. These words are the closed choice the form
-// offers, the words the emitted `if:` compares, and the words the entries re-check for themselves: one
-// source, so the word an operator can pick and the word that actuates cannot drift apart.
 data hostname_converge_act_converge_value: NonEmptyStr = "converge"
 data hostname_converge_act_rollback_value: NonEmptyStr = "rollback"
 data hostname_converge_act_adopt_value: NonEmptyStr = "adopt"
@@ -126,17 +99,10 @@ fn hostname_converge_act_is_adopt(value: String) -> Bool {
   value == (hostname_converge_act_adopt_value as String)
 }
 
-// AN ACTUATING WORD is one that may write a hostname. Re-adopt writes a BASELINE, not a hostname, so it
-// is deliberately NOT an actuation here: the read-back step reports an unchanged name as success only
-// while no actuating word was given, and this is the predicate it asks (gunbc.design_argument::fail_closed
-// -- a mode that claims to converge must not go green having not).
 fn hostname_converge_act_is_actuation(value: String) -> Bool {
   hostname_converge_act_is_converge(value: value) || hostname_converge_act_is_rollback(value: value)
 }
 
-// THE WORD DECIDES WHICH WAY THE FOLD IS READ, so there is no separate direction field that could
-// contradict it: `converge` is forward, `rollback` is back. A dispatch that carried a direction AND a
-// lock word could ask for a rollback apply behind a forward gate -- two authorities over one intent.
 fn hostname_converge_direction_of_act(value: String) -> HostnameConvergeDirection? {
   if hostname_converge_act_is_converge(value: value) {
     Present { value: Forward }
@@ -149,11 +115,6 @@ fn hostname_converge_direction_of_act(value: String) -> HostnameConvergeDirectio
   }
 }
 
-// THE READ-ONLY STEPS (dry plan, independent read-back) ask the FORWARD question when the dispatch carries
-// no act word at all -- that is the default dispatch, and "would this converge, and to what" is the question
-// it is asking. It is a DERIVATION of the same parser, not a second one: an empty word means forward, and a
-// word that is neither of the two write words still refuses rather than being defaulted. A dispatch that
-// says `rollback` gets to see what a rollback would do before it commits to one.
 fn hostname_converge_planned_direction(value: String) -> HostnameConvergeDirection? {
   if value == "" {
     Present { value: Forward }
@@ -162,9 +123,6 @@ fn hostname_converge_planned_direction(value: String) -> HostnameConvergeDirecti
   }
 }
 
-// THE REFUSALS THE LOCKS PRODUCE, written once. An operator staring at a red step needs the word that was
-// missing and the field that carries it; a step that says only "not confirmed" sends them to read the
-// workflow instead of the form.
 fn hostname_converge_apply_lock_line(value: String) -> String {
   join(
     [
@@ -189,14 +147,6 @@ fn hostname_converge_readopt_lock_line(value: String) -> String {
   )
 }
 
-// THE DIRECTION IS TYPED, not a name a dispatch may carry, and it is not even a field of its own: it is read
-// out of the dispatched act word by `hostname_converge_direction_of_act` -- the one parser, so the workflow's
-// lock and the write cannot be reading two different strings. The rename window's rollback is "put the
-// previous name back", and the only previous name this code may write is the committed baseline. A
-// free-string rollback target would let a dispatch name ANY hostname — the exact failure the
-// opaque-handle regime retires (gunbc.design_argument::fail_closed). The wire spelling here is for receipts,
-// not for dispatches: the word an operator picks is `converge`/`rollback`, and `forward` is no longer a word
-// the mode admits at all.
 type HostnameConvergeDirection
   = Forward
   | Rollback
@@ -208,10 +158,6 @@ fn hostname_converge_direction_wire(direction: HostnameConvergeDirection) -> Non
   }
 }
 
-// WHICH SIDE THE FOLD GUARDS ON. Forward guards on the committed baseline and settles on the canonical
-// name; rollback swaps them — it guards on the canonical name (the name the window put there) and
-// settles back on the baseline (the name that was there before). One fold read two ways, which is why
-// the rollback is the same code and not a second path that could drift from the first.
 type HostnameConvergePair {
   guard: NonEmptyStr
   settle: NonEmptyStr
@@ -228,11 +174,6 @@ fn hostname_converge_pair(
   }
 }
 
-// THE PLAN, typed, with the conflict carrying BOTH names. It drives the real fold
-// (host_identity_patch_from_intents through host_identity_plan_from_verdict); it only refines the
-// conflict arm, which structurally carries no names, into a refusal an operator can act on — the
-// witness's third case is unreadable without them, and a refusal that does not name what it refused is
-// a dead end rather than an instruction (gunbc.design_argument::fail_closed).
 type HostnameConvergePlan
   = ConvergeApply { guard: NonEmptyStr, settle: NonEmptyStr }
   | ConvergeNoop { live: NonEmptyStr }
@@ -293,10 +234,6 @@ fn hostname_converge_plan_wire(plan: HostnameConvergePlan) -> NonEmptyStr {
   }
 }
 
-// THE PLAN IS STAMPED so the apply step can name the plan it acted on. The apply step refolds from a
-// fresh live read and acts only on what THAT fold says; the stamp ties the two steps' records together
-// in the log, so a name that moved between the steps shows up as two different stamps rather than a
-// silent agreement.
 fn hostname_converge_plan_stamp(
   target: HostIdentity,
   peer: HostIdentity,
@@ -342,11 +279,6 @@ fn hostname_converge_plan_detail(plan: HostnameConvergePlan) -> String {
   }
 }
 
-// EVERY REFUSAL IS TYPED AND CARRIES THE STATE THAT CAUSED IT, and resolution refuses BEFORE any
-// effect: a target and a peer that are the same machine, a selector that resolves to nothing or to
-// several hosts, a host with no committed baseline, a target with no bound compute host, a route the
-// fleet's own reach model declines. The mode never guesses a route and never applies against an
-// unresolved pair (gunbc.design_argument::fail_closed).
 type HostnameConvergeRefusalCause
   = TargetSelectorUnknown { selector: String }
   | TargetSelectorAmbiguous { selector: String, candidates: List<DnsLabel> }
@@ -494,11 +426,6 @@ fn hostname_converge_candidate_count_text(candidates: List<DnsLabel>) -> String 
   }
 }
 
-// WHICH TWO MACHINES THIS DISPATCH IS ABOUT. One law, read twice: the dispatch gate that runs in `build`
-// and every step of the converge job both come through here, so a pair the gate waved through cannot be
-// refused later by the job it was queued for -- and a pair the gate refused never reaches a runs-on
-// expression that no runner satisfies (gunbc.design_argument::single_authority). A refused selector is
-// named before anything is opened, and a peer that is the target is refused here, not downstream.
 type HostnameConvergeSelection
   = PairSelected { target: HostIdentity, peer: HostIdentity }
   | PairUnresolved { cause: HostnameConvergeRefusalCause }
@@ -530,12 +457,6 @@ fn hostname_converge_select(
   }
 }
 
-// RESOLVE THE PAIR, then derive everything else from the two resolved identities: the route is opened
-// only for a host that has BOTH a committed baseline and a readable canonical name. There are two entry
-// shapes and they differ in ONE thing -- how much they let the dispatched word decide. The apply may only be
-// reached with an actuating word, so its resolver parses strictly; the read-only steps may be reached with no
-// word and read that as forward. Splitting them by name, rather than by a flag some caller could pass wrong,
-// keeps "the apply ran on a defaulted direction" off the table, and both shapes land on the same parser.
 fn hostname_converge_resolve_apply(
   target_selector: String,
   peer_selector: String,
@@ -633,11 +554,6 @@ fn hostname_converge_bind(
   }
 }
 
-// THE ROUTE IS DERIVED, NOT SUPPLIED. The endpoint is the one the fleet probes for this host; the login
-// is the operator principal whose sudoers grant covers `/usr/bin/hostnamectl set-hostname` (the fleet
-// probe principal deliberately carries no sudo, so it cannot be the principal that sets a name); the
-// credential and the host-key anchor come from the fleet's own agent preparation. Nothing here takes a
-// target string from a caller.
 fn hostname_converge_open_route(
   target: HostIdentity,
   peer: HostIdentity,
@@ -689,20 +605,10 @@ fn hostname_converge_bind_transport(
   }
 }
 
-// THE ONE TRANSPORT DECISION of this mode, callable by witnesses without the plan fixtures.
-// THE HOP FIRST -- safe because the hop function ITSELF refuses any host the registry already anchors
-// (FirstContactHopSupersededByAnchor): srv1-srv4 are anchored, so their resolution falls to the
-// ORIGINAL probe route below, byte-for-byte unchanged in address source AND operator principal -- the
-// claim fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host), principal:
-// OPERATOR) is verbatim main's route at 1a78eac11c93 (witness-pinned:
-// host_credential_custody_converge_witness hostname_and_custody_targets_are_unchanged_for_anchored_hosts).
-// Only an UNANCHORED host with a pinned key, reached by a token-holding mode, is admitted over the
-// hop; the hop rows retire at the flip, after which even srv14 falls through to the probe route.
 fn hostname_converge_transport_target(target: HostIdentity) -> SshTargetResolution {
   match first_contact_ssh_target(
     host: target,
     principal: host_identity_operator_principal_name(),
-    // The token, held by exactly this mode (review 96277): the type, not a string, is the admission.
     admission: Present { value: first_contact_admission_for_hostname_mode() },
   ) {
     SshTargetResolved { target: ssh_target } => SshTargetResolved { target: ssh_target }
@@ -713,8 +619,6 @@ fn hostname_converge_transport_target(target: HostIdentity) -> SshTargetResoluti
   }
 }
 
-// ONE ACCESS CELL DERIVES the principal, its privileged-command grants, the control-plane cell and the
-// transport, so the plan step, the apply step and the read-back cannot each assemble them differently.
 fn hostname_converge_request(
   target: HostIdentity,
   peer: HostIdentity,
@@ -742,10 +646,6 @@ fn hostname_converge_request(
   }
 }
 
-// THE LIVE NAME, read on demand. Each step calls this itself: the read-back is not the apply's return
-// value and the apply's fold is not the plan step's fold, because a peer that read the name once and
-// passed it along would be certifying its own write rather than the machine's state
-// (gunbc.design_argument::witness_one_interface).
 type HostnameConvergeLive
   = LiveRead { name: NonEmptyStr }
   | LiveRefused { cause: HostnameConvergeRefusalCause }
@@ -778,7 +678,6 @@ fn hostname_converge_fold(request: HostnameConvergeRequest, live: NonEmptyStr) -
   )
 }
 
-// STEP ONE: THE DRY PLAN. It reads the live name and folds it; it never acts.
 type HostnameConvergePlanStep
   = Planned { plan: HostnameConvergePlan, live: NonEmptyStr, stamp: NonEmptyStr }
   | PlanStepRefused { cause: HostnameConvergeRefusalCause }
@@ -804,11 +703,6 @@ fn hostname_converge_planned(request: HostnameConvergeRequest, live: NonEmptyStr
   }
 }
 
-// STEP TWO: THE WET APPLY. It refolds from ITS OWN live read and only then reaches for the effect, so
-// the fold that authorizes a write is the fold over the state at write time. The apply is still gated
-// twice more: `host_identity_apply_gated` refuses unless the plan is the Apply arm and the privilege
-// verdict permits it, and the CAS inside the effect acts only while the live name still equals the
-// guard the script was built under.
 type HostnameConvergeApplyStep
   = ApplyDone { settle: NonEmptyStr, live_before: NonEmptyStr, converged: Bool }
   | ApplySkipped { plan: HostnameConvergePlan, live_before: NonEmptyStr, reason: String }
@@ -870,9 +764,6 @@ fn hostname_converge_apply_folded(
   }
 }
 
-// THE EFFECT CELL IS BUILT BY THE SHARED FOLD, not here: handing `host_identity_plan_from_verdict` a
-// state whose live name equals its guard yields the Apply arm by construction, so the peer mode builds
-// exactly the `SetHostnameCas` cell the in-place loop builds and cannot invent an effect of its own.
 fn hostname_converge_identity_plan(plan: HostnameConvergePlan) -> HostIdentityPlan? {
   match plan {
     ConvergeApply { guard: g, settle: s } =>
@@ -892,11 +783,6 @@ fn hostname_converge_identity_plan(plan: HostnameConvergePlan) -> HostIdentityPl
   }
 }
 
-// STEP THREE: THE INDEPENDENT READ-BACK. A fresh `hostname -s` over the transport, compared against
-// the name the direction was supposed to settle on. It takes NO plan from the apply step: the settle a
-// direction intends is derived from the same two committed names, so the read-back can be run on its
-// own — including after an apply that never ran — and still say what the machine actually answers
-// (gunbc.design_argument::witness_one_interface).
 type HostnameConvergeReadBackStep
   = ReadBackDone { observed: NonEmptyStr, settle: NonEmptyStr, matches_settle: Bool }
   | ReadBackStepRefused { cause: HostnameConvergeRefusalCause }
@@ -928,12 +814,6 @@ fn hostname_converge_settle_of(plan: HostnameConvergePlan) -> NonEmptyStr {
   }
 }
 
-// THE PEER LABEL IS ADMISSION-GATED BEFORE THE JOB IS SCHEDULED. The peer input is meaningful for one
-// mode only, so it is `required: false`, and its value is interpolated into the job's runs-on — the
-// same shape review 61950 found for the reset observer, where a dispatch that omitted it asked for a
-// label set ending in an empty string, which no runner carries: the job queued to the backstop with no
-// diagnostic. The gate therefore runs in a job that is always schedulable and refuses with a cause
-// rather than declining quietly.
 type HostnameConvergeDispatchAdmission
   = DispatchNotThisMode { mode: String }
   | DispatchAdmitted { mode: String, target: NonEmptyStr, peer: NonEmptyStr }
@@ -1006,22 +886,8 @@ fn hostname_converge_dispatch_admission_line(admission: HostnameConvergeDispatch
   }
 }
 
-// THE RECEIPT THIS MODE WRITES. A relative path under the checkout, like the reset-return attempt
-// receipt beside it: the step uploads it whether the step passed or failed, because the refused run is
-// the one somebody needs to read.
 data hostname_converge_receipt_path: NonEmptyStr = "target/host-hostname-converge.txt"
 
-// THE RE-ADOPT IS EXPLICIT AND TYPED, and it is the only thing in this mode allowed to move the
-// baseline. It admits on exactly one state: the live name ALREADY IS the desired name, which is what a
-// rename window looks like when the name was set by an earlier pass (or by hand) while the committed
-// baseline is still the pre-rename value. On every other state it refuses, naming what it found —
-// adopting a baseline the operator has not confirmed would fold an unverified name into the base the
-// three-way merge trusts (gunbc.design_argument::fail_closed).
-//
-// The admitted outcome CARRIES THE DeployedIntentV0 the operator commits as the new row; it does not
-// rewrite the committed row in place, so a re-adopt lands as a reviewed change like every other fact.
-// That is what "must not silently overwrite the baseline" means in code: this function has no path to
-// the committed data, only to a candidate the operator reviews.
 type HostnameConvergeAdoptStep
   = Adopted { previous_base: NonEmptyStr, adopted: NonEmptyStr, candidate: DeployedIntentV0 }
   | AdoptRefused { live: NonEmptyStr, base: NonEmptyStr, desired: NonEmptyStr, reason: String }
@@ -1035,9 +901,6 @@ fn hostname_converge_readopt_step(request: HostnameConvergeRequest) -> HostnameC
   }
 }
 
-// THE JUDGEMENT ITSELF, over the three names and nothing else — no transport, no request, no clock. It
-// is what a witness can drive case by case (gunbc.design_argument::witness_one_interface), and it is the
-// single place that decides whether a baseline may move.
 type HostnameConvergeAdoptJudgement
   = Admits { previous_base: NonEmptyStr, adopted: NonEmptyStr }
   | Declines { live: NonEmptyStr, base: NonEmptyStr, desired: NonEmptyStr, reason: String }
@@ -1078,8 +941,6 @@ fn hostname_converge_readopt_judged(request: HostnameConvergeRequest, live: NonE
   }
 }
 
-// THE WIRE LINES THE STEPS PRINT — one line per fact, so a log is a record an operator reads and a
-// control asserts on. The plan stamp is what ties the apply's record back to the plan it acted on.
 fn hostname_converge_plan_line(request: HostnameConvergeRequest, step: HostnameConvergePlanStep) -> String {
   match step {
     Planned { plan: plan, live: live, stamp: stamp } =>
@@ -1180,10 +1041,3 @@ fn hostname_converge_adopt_line(result: HostnameConvergeAdoptStep) -> String {
     AdoptReadRefused { cause: c } => hostname_converge_refusal_line(cause: c)
   }
 }
-
-// THE CLOSED CHOICE THE FORM OFFERS FOR THE INTENT is `hostname_converge_act_options`, built from the
-// words themselves above: the empty value is the dry plan, and the three actuating words are the only
-// ways to move a hostname or a baseline. It rides a free-text dispatch field rather than an InputChoice,
-// because the field it reuses is shared with other modes -- which is why the ENTRIES re-check the word
-// instead of trusting the form, and why the emitted `if:` compares the same words.
-

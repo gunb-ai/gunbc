@@ -93,19 +93,10 @@ test fn store_root_mkdir_is_install_not_a_local_sudo() -> Bool {
   }
 }
 
-// THE SINGLE SOURCE (gunbc.design_argument::single_authority): the converge lane's store-root argv IS the census row's projection —
-// the keyring lane no longer states owner/mode/path for /var/lib/gunbc/approvals; it projects
-// gunbc.auth.approval_broker_state_directories.approval_decision_store_directory through the one
-// projection both lanes share. If either lane re-Inline its own spelling and drifts, this fails.
 test fn the_store_root_argv_projects_the_census_row() -> Bool {
   store_root_mkdir_argv() == broker_state_directory_install_argv(d: approval_decision_store_directory())
 }
 
-// THE PIN THE PROJECTION MUST STILL SATISFY: the converge step installs the operator's owner-only root
-// at the live srv1 shape. The path and mode are spelled LITERALLY here (not pulled from the declaring
-// modules) so this is a third, independent statement of what /var/lib/gunbc/approvals must be: if the
-// row's dependents or principal change and silently widen or re-home the directory, this fails on the
-// converge side — where the secrets live — not only on the deploy side.
 test fn the_projected_store_root_argv_is_the_operators_owner_only_install() -> Bool {
   store_root_mkdir_argv()
     == ["install", "-d", "-m", "00700", "-o", "briansrls", "-g", "briansrls", "/var/lib/gunbc/approvals"]
@@ -125,10 +116,6 @@ test fn roadmap_unit_restart_is_systemctl_restart() -> Bool {
   }
 }
 
-// A holder in the public instance roster with NO desired_deployment_roster row (srv2-preview) is
-// unactuatable: the keyring converge refuses every requested host rather than authorizing credential
-// installation and a unit restart on a host nothing deploys to. The realization is the real joined
-// route (prod_role_actuated_realization_in over the real desired roster).
 test fn an_unactuatable_holder_refuses_the_keyring_converge_on_every_host() -> Bool {
   let broker = approval_broker_host_under(realization: prod_role_actuated_realization_in(selection: ProdRoleHeldBy { deployment: srv2_preview_codex_feedback_deployment }))
   !keyring_host_must_be_broker_host_under(host: operator_host_srv1 as String, broker_host: broker)

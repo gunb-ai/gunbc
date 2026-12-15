@@ -9,16 +9,6 @@ import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared }
 import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DeclaredDirectoryMode }
 
-// THE COMPUTE ATTEMPT SLOT STORES' ROOT (their consumers are gunbc.compute.work_provider_local, which opens,
-// launches and settles a compute attempt).
-//
-// THE STORE IS A FAMILY, ONE PER SEAT. A dispatch-owned seat's slots live in a directory named by the dispatch
-// attempt's own key, so the attempt's terminal path reads ITS directory and the cost is proportional to the
-// attempt; a DirectInvocation or unrecorded owner has no dispatch attempt and keeps the attempts root itself.
-// So a seat is a typed identity (ComputeSeat), never a path, and every path below is derived here and nowhere
-// else. THE ONE DECLARATION is the member the family lives under in the instance's compute root and the mode
-// each seat directory is created with; the store (compute_seat_store) and the directory row
-// (compute_seat_directory) both read it.
 type ComputeAttemptSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
 
 data compute_attempt_slots: ComputeAttemptSlotsDeclaration = ComputeAttemptSlotsDeclaration {
@@ -51,20 +41,6 @@ fn compute_seat_path(instance: HostDashboardInstance, seat: ComputeSeat) -> NonE
   }
 }
 
-// THE SEAT STORE, A SEALED VALUE MINTED FROM ITS DECLARATION, as gunbc.roadmap.roadmap_attempt_worktree_claim_root
-// WorktreeClaimStore is: sole_constructor, built in one place (compute_seat_store), which takes the instance and
-// the typed seat and no path: the root is derived here from compute_attempt_slots (compute_seat_path), and only a
-// directory listed (Filesystem.List) yields a store. It carries the seat it was minted for, so a consumer
-// reads which seat it holds as a typed ComputeSeat; the root is a field of the SlotStore it holds and field reads are not
-// module-private, so a holder CAN read it (declared residual:
-// gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module).
-// The mint takes no path, but the instance it takes is buildable over any root
-// (gunbc.roadmap.roadmap_dashboard_instance isolated_dashboard_instance), so a chosen path DOES reach this store
-// through it: route 3 of the same residual (test.claim.attempt_store_seal_witness
-// a_compute_store_over_a_chosen_instance_root_is_accepted_today, expecting-red). Non-generic and
-// never a variant arm (test.claim.sole_constructor_completeness_audit_probe f13); the seat is a field of it,
-// not the other way round. NOT established, as for the claim store: that a store minted for instance A is
-// refused where B is required.
 type ComputeSeatStore sole_constructor {
   instance: NonEmptyStr
   seat: ComputeSeat
@@ -83,10 +59,6 @@ fn compute_seat_store(instance: HostDashboardInstance, seat: ComputeSeat) -> Com
   }
 }
 
-// THE SEAT DIRECTORY IS A DEMANDED DIRECTORY, created by the provider before the seat's first slot is opened
-// (gunbc.compute.work_provider_local compute_reserve_and_run) rather than by the instance list, because a
-// dispatch seat exists per dispatch attempt and the list is static. Same owner, mode and posture as the compute
-// root it lives under (gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_shared_directory).
 fn compute_seat_directory(instance: HostDashboardInstance, seat: ComputeSeat) -> OwnedDirectoryTarget {
   OwnedDirectoryDeclared {
     member: compute_attempt_slots.member,
@@ -97,14 +69,6 @@ fn compute_seat_directory(instance: HostDashboardInstance, seat: ComputeSeat) ->
   }
 }
 
-// THE PRODUCER LEASE NAMES ITS HOLDER BY THE SEAT'S DIRECTORY, a text written into a lease file
-// (gunbc.compute.work_provider_local compute_provide_produce). It is derived here so the spelling has one home,
-// and it stays byte-identical to what live leases already carry: changing it would make every lease taken before
-// the change read as another holder's. DECLARED RESIDUAL: the holder text contains the seat's path, so a reader
-// of a lease file can see where the seat lives; nothing mints a store from it (the only mint is
-// compute_seat_store). It is a name for a diagnostic, not what ends the exclusion: the lease carries the seat's
-// term beside it (gunbc.compute.compute_producer_lease compute_producer_lease_owner), and an acquire past that
-// term takes the lease over without reading anything about this holder.
 fn compute_seat_holder_line(instance: HostDashboardInstance, seat: ComputeSeat) -> String {
   join(["holder ", compute_seat_path(instance: instance, seat: seat) as String, "\n"], "")
 }

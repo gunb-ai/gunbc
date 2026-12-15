@@ -1,27 +1,327 @@
 module test.claim.long.carrier_reference_integrity_witness
 
-import gunbc.roster_registry { roster_registry }
+import std.types { Bool, Int, List, String }
+import std.decl_ref { CitableThroughDeclIndex, DeclarationRef, WholeDeclaration, decl_ref }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.occurrence_identity { OccurrenceSynthetic }
+import std.optional { Absent, Present }
+import gunbc.doc_graph_roots {
+  HandAuthoredDocBindsBuilt,
+  HandAuthoredDocBindsDuplicateKey,
+  hand_authored_doc_binds_population,
+  hand_authored_production_doc_declaration_refs,
+}
+import gunbc.roster_registry { ByDerivation, RosterRegistration, roster_decl, roster_registry, single_roster }
 import gunbc.lambda_argument_typing_gate {
+  AbsentFromRoster,
+  LambdaTypingGateSite,
+  NotYetProbed,
+  SiteCauseUnmeasured,
   lambda_typing_gate_citable_sites,
   lambda_typing_gate_closed_population_count,
   lambda_typing_gate_declaration_refs,
-  lambda_typing_gate_outside_index_count
+  lambda_typing_gate_declaration_refs_from,
+  lambda_typing_gate_outside_index_count,
 }
 import gunbc.list_membership_operation_gap {
+  ListMembershipGapSite,
+  PositionalPair,
   list_membership_gap_citable_sites,
   list_membership_gap_declaration_refs,
+  list_membership_gap_declaration_refs_from,
   list_membership_gap_outside_index_count,
-  list_membership_gap_sites
+  list_membership_gap_sites,
 }
-import std.decl_ref { DeclarationRef, decl_ref }
-import v2.lens.roster_registry {
-  roster_registry_declaration_refs
+import v2.lens.roster_registry { roster_registry_declaration_refs, roster_registry_declaration_refs_from }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read {
+  HomeModuleParsed,
+  HomeModuleUnread,
+  declaration_authored_kind,
+  home_module_read,
 }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.lens.module_graph { ModuleDeclarationFact }
+import v2.std.decl_index { DeclFact, FnItem }
+import v2.std.decl_ref_resolution_host {
+  DeclarationRefDeclarationAbsent,
+  DeclarationRefModuleAbsent,
+  DeclarationRefResolved,
+  resolve_declaration_ref,
+}
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Atom, Node, Symbol, TypeNode, symbol_intern_lexeme, symbol_lexeme }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data carrier_reference_integrity_witness_note: String = "TYPED-REFERENCE INTEGRITY OF THE CARRIERS THAT PROJECT DeclarationRefs, REHOMED 2026-08-26 OFF v2.lens.cited_symbol_resolution'S WITNESS FILE.\n\nThese rows never had the lens as their SUBJECT. Their subjects are gunbc.doc_graph_roots, gunbc.roster_registry, and the two instance-gap carriers (gunbc.lambda_argument_typing_gate, gunbc.list_membership_operation_gap) — each projects typed DeclarationRefs and each can go quietly false when a cited declaration is renamed. They lived in the lens's witness file because the lens was the mechanism they were checked THROUGH, which is a different thing from what they are about, and it is why deleting the lens looked like it should take them.\n\nWHAT IS SUBSUMED AND WHAT IS NOT, per row rather than per file. The rows that assert citations RESOLVE are now also enforced corpus-wide by v1_compiler.declaration_index at ingestion, and that enforcement is STRICTLY BROADER — every module, every push, not one long-lane file that executes nowhere. They are kept because their subject is a CARRIER'S PROJECTION rather than the corpus, and because the index's coverage is scoped to TYPED-LITERAL citations: DeclarationRef record literals and the decl_ref / decl_field_ref constructors. A computed or non-literal reference field is reported by the index as a coverage boundary rather than resolved, so a carrier that builds refs by projection is exactly the population where the two mechanisms differ.\n\nThe rows that assert a POPULATION — that a projection is not empty, that citable plus outside-index equals total — are subsumed by nothing, before or after. The index checks whether the references it CAN SEE resolve, never whether a carrier silently stopped emitting some. That is the same property test.claim.doc_graph_reference_partition_witness carries per-PR, and the same reason it survives this cut.\n\nWHAT THIS IS NOT, STILL: enforcement. The rows are in the long lane and gunbc.ci.ci_layer_roots routes this file off per-PR discovery, so nothing here executes on the merge path and saying otherwise would be the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) calls worse than sitting low. The rows that asked whether the citations RESOLVE were deleted on 2026-12-04 with the host declaration census they read (the interpreter back doors); the POPULATION rows remain."
+data carrier_reference_integrity_witness_note: String = "TYPED-REFERENCE INTEGRITY OF THE CARRIERS THAT PROJECT DeclarationRefs — LAYER-0 REPAIR OF THE 2026-12-04 DELETION (gunbc #17517 / 3839fd3e9b7), REHOMED 2026-08-26 OFF v2.lens.cited_symbol_resolution'S WITNESS FILE. The subjects are gunbc.doc_graph_roots, gunbc.roster_registry, and the two instance-gap carriers (gunbc.lambda_argument_typing_gate, gunbc.list_membership_operation_gap) — each projects typed DeclarationRefs and each can go quietly false when a cited declaration is renamed. WHAT THE PORT ESTABLISHES: the live production populations of all four carriers' projected refs resolve against the REAL HOMES through v2.compiler.module_file_read — one keyed read per distinct home, across the module's two inhabitance claims (carrier_ref_hand_authored_binds_all_resolve + carrier_instance_gap_refs_all_resolve) over DISJOINT home halves whose union is the full readable home population, both claims consuming ONE partition built by carrier_partition() and proven purely (no reads) by carrier_split_disjoint_and_complete() — a split forced by the container memory.max (24GB, root-owned) after the single-fold shape was OOM-Killed at read 32 (exit 137 with the oom_kill counter incrementing — an OOM kill, not an established exhaustion of the visible 24GB limit; manager ruling 2026-12-13). gunbc.design_argument::witness_one_interface holds: each home is read exactly once in this module; there is no cache, no memo, and no module-scope data row; the fold's front-end preparation is PER-READ, the ruling's literal price (cited to keyed-module-reads-prepare-the-front-end-once-per-run). WHAT IT DOES NOT ESTABLISH: anything about the corpus (the retired census rows wanted a whole-corpus denominator no keyed read can give), and nothing about the withheld citations pinned inside carrier_ref_hand_authored_binds_all_resolve. WHAT THIS IS NOT, STILL: enforcement — the file sits in the long lane (gunbc.ci.ci_layer_roots routes it off per-PR discovery), so nothing here executes on the merge path; claiming otherwise is the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) calls worse than sitting low."
+
+fn carrier_ref_all_resolve(refs: List<DeclarationRef>, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>, refused: List<DeclarationRef>) -> Bool {
+  length(xs: refs) >= 1
+    && length(xs: refused) == 0
+    && length(xs: facts) >= 1
+    && length(xs: modules) >= 1
+    && (length(xs: filter(refs, r => !is_resolved(ref: r, facts: facts, modules: modules))) == 0)
+}
+
+fn is_resolved(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Bool {
+  match resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
+    DeclarationRefResolved { declaration_identity: id } => id.name == ref.decl_name
+    _ => false
+  }
+}
+
+fn carrier_home_resolves(
+  h: String,
+  refs_for_h: List<DeclarationRef>,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> Bool {
+  match home_module_read(home: h, prepared: prepared, lex: lex) {
+    HomeModuleUnread { home: _, file: _, cause: _ } => false
+    HomeModuleParsed { home: hh, file: f, root: root, imported: _, bindings: _ } => {
+      let facts = fold(module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
+        let n = symbol_lexeme(sym: b.name)
+        if any(xs: refs_for_h, predicate: fn(r) { r.decl_name == n }) {
+          concat(acc, [DeclFact {
+            qualified_name: concat(hh, ".", n),
+            name: n,
+            kind: declaration_authored_kind(declaration: b.declaration),
+            node: carrier_node_of(lexeme: n),
+            rel_path: f,
+          }])
+        } else {
+          acc
+        }
+      })
+      let modules = [ModuleDeclarationFact { module: hh, path: f }]
+      carrier_ref_all_resolve(refs: refs_for_h, facts: facts, modules: modules, refused: [])
+    }
+  }
+}
+
+fn carrier_distinct_homes(refs: List<DeclarationRef>) -> List<String> {
+  fold(refs, init: [], f: fn(acc, r) {
+    if any(xs: acc, predicate: fn(h) { h == r.module_path }) {
+      acc
+    } else {
+      concat(acc, [r.module_path])
+    }
+  })
+}
+
+data carrier_withheld_pair_v1_doc: DeclarationRef =
+  decl_ref(module_path: "v1.compiler.infer", decl_name: "direct_call_arg_type_mismatch")
+data carrier_withheld_pair_v1_roster: DeclarationRef =
+  decl_ref(module_path: "v1.compiler.infer", decl_name: "unresolved_method_frontier")
+data carrier_withheld_pair_v1_emit: DeclarationRef =
+  decl_ref(module_path: "v1.compiler.trait_derive_emit", decl_name: "trait_derive_emit_fn_clone_bound_keyed_carrier_module_allowlist")
+data carrier_withheld_pair_host: DeclarationRef =
+  decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "host_effect_apply")
+data carrier_withheld_pair_page: DeclarationRef =
+  decl_ref(module_path: "gunbc.roadmap.roadmap_page", decl_name: "roadmap_page_for_authority")
+data carrier_withheld_pair_tm: DeclarationRef =
+  decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_value_expr_effect_apply_callee")
+data carrier_withheld_pair_belt: DeclarationRef =
+  decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_result_exemplars")
+
+data carrier_withheld_pairs: List<DeclarationRef> = [
+  carrier_withheld_pair_v1_doc,
+  carrier_withheld_pair_v1_roster,
+  carrier_withheld_pair_v1_emit,
+  carrier_withheld_pair_host,
+  carrier_withheld_pair_page,
+  carrier_withheld_pair_tm,
+  carrier_withheld_pair_belt,
+]
+
+fn carrier_ref_is_withheld(r: DeclarationRef) -> Bool {
+  any(xs: carrier_withheld_pairs, predicate: fn(p) {
+    p.module_path == r.module_path && p.decl_name == r.decl_name
+  })
+}
+
+data carrier_withheld_homes: List<String> = [
+  "v1.compiler.infer",
+  "v1.compiler.trait_derive_emit",
+  "gunbc.host.host_effect_realize",
+  "gunbc.roadmap.roadmap_page",
+  "v2.std.compilers.target_model",
+  "gunbc.roadmap.roadmap_belt_actuate",
+]
+
+fn carrier_targets_a_withheld_home(r: DeclarationRef) -> Bool {
+  any(xs: carrier_withheld_homes, predicate: fn(h) { h == r.module_path })
+}
+
+fn carrier_union_refs() -> List<DeclarationRef> {
+  concat(
+    concat(hand_authored_production_doc_declaration_refs(), roster_registry_declaration_refs()),
+    concat(lambda_typing_gate_declaration_refs(), list_membership_gap_declaration_refs())
+  )
+}
+
+fn carrier_split_disjoint_and_complete(
+  all_homes: List<String>,
+  a: List<String>,
+  b: List<String>
+) -> Bool {
+  length(xs: a) > 0 && length(xs: b) > 0
+    && !any(xs: a, predicate: fn(x) { any(xs: b, predicate: fn(y) { y == x }) })
+    && !any(xs: all_homes, predicate: fn(h) {
+      !any(xs: a, predicate: fn(x) { x == h }) && !any(xs: b, predicate: fn(y) { y == h })
+    })
+    && !any(xs: a, predicate: fn(x) { !any(xs: all_homes, h => h == x) })
+    && !any(xs: b, predicate: fn(y) { !any(xs: all_homes, h => h == y) })
+    && !any(xs: a, predicate: fn(x) { length(xs: filter(a, y => y == x)) > 1 })
+    && !any(xs: b, predicate: fn(y) { length(xs: filter(b, z => z == y)) > 1 })
+}
+
+fn carrier_fold_homes(homes: List<String>, readable: List<DeclarationRef>) -> Bool {
+  fold(homes, init: true, f: fn(acc, h) {
+    let refs_for_h = filter(readable, r => r.module_path == h)
+    match dag_prepared_grammar() {
+      Rejected { diagnostics: _ } => false
+      Accepted { value: prepared, diagnostics: _ } =>
+        acc && carrier_home_resolves(h: h, refs_for_h: refs_for_h, prepared: prepared, lex: dag_prepared_lex())
+    }
+  })
+}
+
+type CarrierPartition {
+  refs: List<DeclarationRef>
+  withheld: List<DeclarationRef>
+  rest: List<DeclarationRef>
+  readable: List<DeclarationRef>
+  doc_refs: List<DeclarationRef>
+  homes_all: List<String>
+  homes_a: List<String>
+  homes_b: List<String>
+}
+
+fn carrier_partition() -> CarrierPartition {
+  let refs = carrier_union_refs()
+  let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
+  let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
+  let readable = filter(rest, r => !carrier_targets_a_withheld_home(r: r))
+  let doc_refs = filter(readable, r => any(xs: hand_authored_production_doc_declaration_refs(), predicate: fn(d) {
+    d.module_path == r.module_path && d.decl_name == r.decl_name
+  }))
+  let homes_all = carrier_distinct_homes(refs: readable)
+  let homes_a = carrier_distinct_homes(refs: doc_refs)
+  let homes_b = filter(homes_all, h => !any(xs: homes_a, predicate: fn(x) { x == h }))
+  CarrierPartition {
+    refs: refs, withheld: withheld, rest: rest, readable: readable,
+    doc_refs: doc_refs, homes_all: homes_all, homes_a: homes_a, homes_b: homes_b,
+  }
+}
+
+fn carrier_pure_gates(withheld: List<DeclarationRef>, rest: List<DeclarationRef>) -> Bool {
+  let pins_present = length(xs: filter(carrier_withheld_pairs, p => !any(xs: withheld, predicate: fn(r) {
+    r.module_path == p.module_path && r.decl_name == p.decl_name
+  }))) == 0
+  let no_stray = length(xs: filter(rest, r => carrier_targets_a_withheld_home(r: r))) == 0
+  let pin_homes = fold(carrier_withheld_pairs, init: [], f: fn(acc, p) {
+    if any(xs: acc, predicate: fn(h) { h == p.module_path }) {
+      acc
+    } else {
+      concat(acc, [p.module_path])
+    }
+  })
+  let homes_unique = !any(xs: carrier_withheld_homes, predicate: fn(h) {
+    length(xs: filter(carrier_withheld_homes, g => g == h)) > 1
+  })
+  let homes_all_pinned = !any(xs: carrier_withheld_homes, predicate: fn(h) {
+    !any(xs: pin_homes, ph => ph == h)
+  })
+  let pins_all_homes = !any(xs: pin_homes, predicate: fn(ph) {
+    !any(xs: carrier_withheld_homes, h => h == ph)
+  })
+  pins_present && no_stray && homes_unique && homes_all_pinned && pins_all_homes
+}
+
+test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
+  match hand_authored_doc_binds_population() {
+    HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
+    HandAuthoredDocBindsBuilt { binds: binds } => {
+      let p = carrier_partition()
+      length(xs: binds) > 1 && length(xs: p.refs) > 0
+        && carrier_pure_gates(withheld: p.withheld, rest: p.rest)
+        && carrier_split_disjoint_and_complete(all_homes: p.homes_all, a: p.homes_a, b: p.homes_b)
+        && carrier_fold_homes(homes: p.homes_a, readable: p.readable)
+    }
+  }
+}
+
+test fn carrier_instance_gap_refs_all_resolve() -> Bool {
+  let p = carrier_partition()
+  length(xs: p.refs) > 0
+    && carrier_pure_gates(withheld: p.withheld, rest: p.rest)
+    && carrier_split_disjoint_and_complete(all_homes: p.homes_all, a: p.homes_a, b: p.homes_b)
+    && carrier_fold_homes(homes: p.homes_b, readable: p.readable)
+}
+
+fn carrier_node_of(lexeme: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}
+
+test fn doc_graph_works_refs_all_resolve() -> Bool {
+  let fact_a = DeclFact {
+    qualified_name: "gunbc.doc_graph_roots.hand_authored_doc_binds_population",
+    name: "hand_authored_doc_binds_population",
+    kind: FnItem,
+    node: carrier_node_of(lexeme: "hand_authored_doc_binds_population"),
+    rel_path: "dag/gunbc/doc_graph_roots.dag",
+  }
+  let fact_b = DeclFact {
+    qualified_name: "gunbc.doc_graph_roots.hand_authored_production_doc_declaration_refs",
+    name: "hand_authored_production_doc_declaration_refs",
+    kind: FnItem,
+    node: carrier_node_of(lexeme: "hand_authored_production_doc_declaration_refs"),
+    rel_path: "dag/gunbc/doc_graph_roots.dag",
+  }
+  let modules = [ModuleDeclarationFact { module: "gunbc.doc_graph_roots", path: "dag/gunbc/doc_graph_roots.dag" }]
+  let refs = [
+    decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "hand_authored_doc_binds_population"),
+    decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "hand_authored_production_doc_declaration_refs"),
+  ]
+  carrier_ref_all_resolve(refs: refs, facts: [fact_a, fact_b], modules: modules, refused: [])
+    && !carrier_ref_all_resolve(refs: refs, facts: [fact_a], modules: modules, refused: [])
+    && !carrier_ref_all_resolve(refs: refs, facts: [fact_a, fact_b], modules: [], refused: [])
+}
+
+test fn carrier_ref_refusal_distinguishes_declaration_from_module_absence() -> Bool {
+  let fact = DeclFact {
+    qualified_name: "gunbc.doc_graph_roots.hand_authored_doc_binds_population",
+    name: "hand_authored_doc_binds_population",
+    kind: FnItem,
+    node: carrier_node_of(lexeme: "hand_authored_doc_binds_population"),
+    rel_path: "dag/gunbc/doc_graph_roots.dag",
+  }
+  let modules = [ModuleDeclarationFact { module: "gunbc.doc_graph_roots", path: "dag/gunbc/doc_graph_roots.dag" }]
+  match resolve_declaration_ref(
+    ref: decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "NoSuchDecl_LayerZero_RED"),
+    facts: [fact],
+    modules: modules
+  ) {
+    DeclarationRefDeclarationAbsent { reference: _ } =>
+      match resolve_declaration_ref(
+        ref: decl_ref(module_path: "gunbc.no_such_module_LayerZero_RED", decl_name: "hand_authored_doc_binds_population"),
+        facts: [fact],
+        modules: modules
+      ) {
+        DeclarationRefModuleAbsent { reference: _ } => true
+        _ => false
+      }
+    _ => false
+  }
+}
 
 test fn roster_registry_ref_population_is_not_empty() -> Bool {
   length(xs: roster_registry_declaration_refs()) >= length(xs: roster_registry)
@@ -40,4 +340,88 @@ test fn instance_gap_outside_index_population_is_counted() -> Bool {
     && list_membership_gap_outside_index_count() == 2
     && length(xs: list_membership_gap_citable_sites()) + list_membership_gap_outside_index_count()
          == length(xs: list_membership_gap_sites)
+}
+
+fn carrier_refusal_count(refs: List<DeclarationRef>, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Int {
+  length(xs: filter(refs, r => !is_resolved(ref: r, facts: facts, modules: modules)))
+}
+
+fn carrier_refuses_declaration_absent(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Bool {
+  match resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
+    DeclarationRefDeclarationAbsent { reference: _ } => true
+    _ => false
+  }
+}
+
+test fn carrier_ref_refusal_count_red_on_dangling_fixture() -> Bool {
+  let modules = [ModuleDeclarationFact { module: "v2.std.node", path: "src/v2/std/node.dag" }]
+  let facts = [
+    DeclFact { qualified_name: "v2.std.node.symbol_lexeme", name: "symbol_lexeme", kind: FnItem, node: carrier_node_of(lexeme: "symbol_lexeme"), rel_path: "src/v2/std/node.dag" },
+    DeclFact { qualified_name: "v2.std.node.symbol_intern_lexeme", name: "symbol_intern_lexeme", kind: FnItem, node: carrier_node_of(lexeme: "symbol_intern_lexeme"), rel_path: "src/v2/std/node.dag" },
+  ]
+  let dangling = [DeclarationRef { module_path: "v2.std.node", decl_name: "NoSuchDecl_G1_RED", field: WholeDeclaration }]
+  carrier_refusal_count(refs: dangling, facts: facts, modules: modules) == 1
+    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.std.node", decl_name: "NoSuchDecl_G1_RED"), facts: facts, modules: modules)
+    && carrier_refusal_count(refs: [decl_ref(module_path: "v2.std.node", decl_name: "symbol_lexeme")], facts: facts, modules: modules) == 0
+}
+
+test fn roster_registry_dangling_predicate_red_control_refuses() -> Bool {
+  let planted = [
+    RosterRegistration {
+      roster: single_roster(module_path: "v2.std.node", decl_name: "NodeKind"),
+      unit_kind: "planted control unit",
+      membership: ByDerivation {
+        predicate: roster_decl(module_path: "v2.std.node", decl_name: "NoSuchProducer_G1_ROSTER_RED")
+      }
+    },
+  ]
+  let refs = roster_registry_declaration_refs_from(registrations: planted)
+  let modules = [ModuleDeclarationFact { module: "v2.std.node", path: "src/v2/std/node.dag" }]
+  let facts = [
+    DeclFact { qualified_name: "v2.std.node.NodeKind", name: "NodeKind", kind: FnItem, node: carrier_node_of(lexeme: "NodeKind"), rel_path: "src/v2/std/node.dag" },
+  ]
+  (length(xs: refs) == 2)
+    && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
+    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.std.node", decl_name: "NoSuchProducer_G1_ROSTER_RED"), facts: facts, modules: modules)
+}
+
+test fn instance_gap_carrier_dangling_caller_red_control_refuses() -> Bool {
+  let planted = [
+    LambdaTypingGateSite {
+      caller: decl_ref(module_path: "v2.compiler.parse", decl_name: "G1_planted_instance_gap_caller_control_RED"),
+      callee_spelled: "fold_list",
+      miss: AbsentFromRoster,
+      index_coverage: CitableThroughDeclIndex,
+      cause: SiteCauseUnmeasured,
+      cause_receipt: NotYetProbed,
+    },
+  ]
+  let refs = lambda_typing_gate_declaration_refs_from(sites: planted)
+  let modules = [ModuleDeclarationFact { module: "v2.compiler.parse", path: "src/v2/compiler/parse.dag" }]
+  let facts = [
+    DeclFact { qualified_name: "v2.compiler.parse.declared_neighbour_ok", name: "declared_neighbour_ok", kind: FnItem, node: carrier_node_of(lexeme: "declared_neighbour_ok"), rel_path: "src/v2/compiler/parse.dag" },
+  ]
+  (length(xs: refs) == 1)
+    && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
+    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.compiler.parse", decl_name: "G1_planted_instance_gap_caller_control_RED"), facts: facts, modules: modules)
+}
+
+test fn instance_gap_membership_dangling_producer_red_control_refuses() -> Bool {
+  let planted = [
+    ListMembershipGapSite {
+      collection_producer: decl_ref(module_path: "gunbc.publication_policy", decl_name: "G1_planted_instance_gap_producer_control_RED"),
+      element_type: "String",
+      occurrences: 1,
+      argument_shape: PositionalPair,
+      index_coverage: CitableThroughDeclIndex,
+    },
+  ]
+  let refs = list_membership_gap_declaration_refs_from(sites: planted)
+  let modules = [ModuleDeclarationFact { module: "gunbc.publication_policy", path: "dag/gunbc/publication_policy.dag" }]
+  let facts = [
+    DeclFact { qualified_name: "gunbc.publication_policy.known_publication_roots", name: "known_publication_roots", kind: FnItem, node: carrier_node_of(lexeme: "known_publication_roots"), rel_path: "dag/gunbc/publication_policy.dag" },
+  ]
+  (length(xs: refs) == 1)
+    && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
+    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "gunbc.publication_policy", decl_name: "G1_planted_instance_gap_producer_control_RED"), facts: facts, modules: modules)
 }

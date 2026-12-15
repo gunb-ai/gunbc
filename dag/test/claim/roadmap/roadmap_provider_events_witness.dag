@@ -119,8 +119,6 @@ test fn codex_turn_failed_preserves_raw_provider_evidence() -> Bool {
   }
 }
 
-// DISCRIMINATING: the spent budget is its own terminal. The same stream through turn.failed lands in
-// ProviderFailed (the witness above), so a fold that collapsed the two would answer "failed" here.
 test fn a_spent_step_budget_is_budget_spent_not_failed() -> Bool {
   let text = "{\"type\":\"turn.started\"}\n{\"type\":\"turn.budget_exhausted\",\"steps_taken\":40}\n"
   let state = provider_execution_state(parsed: parse_codex_jsonl(text: text))
@@ -243,11 +241,6 @@ test fn refusal_marks_prior_activity_as_historical() -> Bool {
   }
 }
 
-// Forces the three CharacterCount budget rows to EVALUATE, not merely typecheck. A data row can
-// pass every single-entry witness and still fail in CI's affected-set re-eval leg, which evaluates
-// changed data items — that is exactly how `2 as Seconds` shipped green from this branch. Reading
-// the values here makes an unevaluable budget row red locally.
-
 test fn the_projection_keeps_the_round_usage_clock_and_tokens() -> Bool {
   let f = codex_provider_event_projection_filter as String
   string_contains(s: f, pattern: "$type == \"round.usage\"")
@@ -265,18 +258,6 @@ test fn codex_character_budgets_are_measured_counts() -> Bool {
       pattern: "[0:128]",
     )
 }
-
-// review 44058. The activity read used to scan the WHOLE projected line for a "type":"…" fragment,
-// so a sibling or nested object carrying another item type reclassified the pane — the same shape
-// the top-level classifier is already anchored against
-// (nested_type_token_cannot_fabricate_terminal_success, right above). The pair is discriminating in
-// both directions: the forged line puts item.type = agent_message beside a sibling object spelling
-// file_change, and the old scan answered "editing files" on it because file_change is tested before
-// agent_message; the genuine line proves the anchored walk still finds a real file_change rather
-// than having simply stopped working. Reachability: today the projector emits only a top-level type
-// plus an item object carrying only its own type, so the sibling shape arrives on projector drift
-// or on any future direct read of the raw stream — this is the defense-in-depth the top-level
-// anchor already carries, applied to the member beneath it.
 
 fn activity_of(text: String) -> String {
   match provider_execution_state(parsed: parse_codex_jsonl(text: text)) {
@@ -309,18 +290,6 @@ test fn codex_item_activity_ignores_a_quoted_type_in_the_payload() -> Bool {
   forged == "Agent working · reporting" && genuine == "Agent working · editing files"
 }
 
-// The agent REPORT members of the projection filter, pinned as a string contract because the filter
-// is a jq program the substrate assembles but does not itself interpret
-// (the leading annotation on codex_provider_event_projection_filter). Nothing downstream of the shell can prove what the
-// projector emitted, so the claims that matter here are: the report bound is the MESSAGE budget and
-// not the detail budget beside it (a copy-paste of the wrong bound would still emit valid jq and
-// still look fine on a short message, failing only on the day a long one arrived); the truncation
-// flag is computed with a length comparison against the ORIGINAL text, so it describes the provider
-// output rather than the slice; and the anchored item.type walk is untouched, since the report is
-// emitted as a member AFTER item.type and the walk depends on that position. The behavioural half —
-// real captured events through real jq — is dag/test/fixture/codex_provider_events, whose third
-// line carries the item.text this filter reads.
-
 fn projection_filter_text() -> String { codex_provider_event_projection_filter as String }
 
 fn message_budget_chars() -> Int { character_count_value(c: codex_provider_projection_message_budget) }
@@ -350,11 +319,6 @@ test fn agent_report_does_not_disturb_the_item_type_anchor() -> Bool {
     && string_contains(s: projection_filter_text(), pattern: "\"item\":{\"type\":item_type}")
 }
 
-// A WORKER WAITING IN LINE FOR A SEAT IS READ AS WAITING, NOT AS A TURN THAT NEVER STARTED. The line
-// is the harness's own producer (gunbc.harness.harness_turn harness_event_placement_waiting), so the
-// pair below is the real producer into the real reader: the reason it was refused a seat reaches the
-// dashboard detail, and the wait counter with it. Before the arm existed the line classified as an
-// unknown event type and the whole stream was refused.
 fn waiting_line(wait: Int, reason: String) -> String {
   concat(harness_event_placement_waiting(wait: wait, wait_cap: 1440, reason: reason), "\n")
 }
@@ -374,7 +338,6 @@ test fn a_placement_wait_is_labelled_awaiting_seat_and_carries_its_detail() -> B
     && string_contains(s: provider_execution_detail(state: state), pattern: "group-a unavailable")
 }
 
-// The wait is not sticky: once placed, the first provider event moves the attempt on.
 test fn a_placed_turn_leaves_the_wait_behind() -> Bool {
   match provider_execution_state(parsed: parse_codex_jsonl(text: join([
     waiting_line(wait: 1, reason: "busy"),
@@ -385,19 +348,10 @@ test fn a_placed_turn_leaves_the_wait_behind() -> Bool {
   }
 }
 
-// And it is pinned through the projector: an unknown type is projected to {"type"} alone, which
-// would deliver the wait with its reason stripped.
 test fn the_projector_keeps_the_wait_reason() -> Bool {
   string_contains(s: projection_filter_text(), pattern: "elif $type == \"turn.placement_waiting\" then {\"type\":$type,\"wait\":(.wait | num),\"wait_cap\":(.wait_cap | num),\"reason\":(.reason | bounded_text)}")
 }
 
-// THE TOOL A ROUND DISPATCHED IS THE ACTIVITY THE READER REPORTS, real emitter into real reader.
-// Each stream below is what gunbc.harness.harness_turn harness_tool_round_events writes for one
-// tool use, and each is read by parse_codex_jsonl with nothing supplied in between, so deleting the
-// derivation at either end reddens these: an emitter that writes one kind for every tool collapses
-// the four tags to one, and a reader that re-spells a kind the emitter does not write falls to
-// "other". The tag is this file's own exhaustive discriminator over the typed activity, so the
-// claims read the arm and not the operator-facing label.
 fn activity_tag(activity: ProviderItemActivity) -> String {
   match activity {
     RunningCommand => "run"
@@ -474,8 +428,6 @@ test fn a_harness_job_kill_round_is_read_back_as_killing_a_job() -> Bool {
   harness_tool_round_tags(tool: KillJobTool) == "started:jobkill,completed:jobkill"
 }
 
-// A NAME THE HARNESS DOES NOT DECLARE IS NEVER REPORTED AS A COMMAND. The dispatcher refuses such a
-// use; the stream says it was an undeclared tool rather than guessing a kind for it.
 test fn an_undeclared_tool_round_is_read_back_as_undeclared_not_as_a_command() -> Bool {
   tool_use_round_tags(name: "delete_everything") == "started:undeclared,completed:undeclared"
 }
@@ -590,11 +542,6 @@ test fn classify_non_array_assistant_content_is_refused() -> Bool {
   }
 }
 
-// THE FILTER BOUNDS CLAUDE LINES AND CLASSIFIES NONE (reviews 78437 and 78439 together): the belt
-// reads Claude's attempt JSONL through this filter, so the result / system / assistant / user arms
-// must pass the bounded fields through (dropping them starved the typed reader and misread tool
-// activity as Reporting); what they may never carry is a classification -- none of the
-// provider-neutral activity names appears in the jq text.
 test fn jq_filter_bounds_claude_lines_and_classifies_none() -> Bool {
   let filter = projection_filter_text()
   string_contains(s: filter, pattern: "$type == \"result\"")
@@ -607,18 +554,12 @@ test fn jq_filter_bounds_claude_lines_and_classifies_none() -> Bool {
     && !string_contains(s: filter, pattern: "ProviderEventSkipped")
 }
 
-// RESTORED (review 78441): the guard against jq inventing is_error or subtype stays enrolled beside
-// the bound (gunbc.design_argument::guarantee_ladder (dissolution on climb): a climb never retires the discriminating red).
 test fn jq_result_arm_does_not_fabricate_is_error_or_subtype() -> Bool {
   let filter = codex_provider_event_projection_filter as String
   !string_contains(s: filter, pattern: "else true end")
     && string_contains(s: filter, pattern: "then {\"is_error\":.is_error} else {} end")
 }
 
-// SUPPLIED-VALUE RED: the Claude bound (which lines count, which content blocks classify as
-// tool use / tool result, skip vs observe) is decided by classify_claude_code_stream_line over
-// a constructed ClaudeCodeStreamLine, not by jq. Mapping tool_use onto Reporting, or treating
-// a user-without-tool-result as an item, reddens this without parsing a wire string.
 test fn supplied_claude_assistant_tool_use_is_running_command() -> Bool {
   match classify_claude_code_stream_line(line: ClaudeCodeAssistantLine { has_tool_use: true }) {
     ProviderEventObserved { kind } =>
@@ -680,8 +621,6 @@ test fn supplied_claude_result_error_is_turn_failed() -> Bool {
   }
 }
 
-// INHABITANCE: the real parse fold over a captured stream shape, including a skipped rate-limit
-// line between observations. Deleting parse_codex_jsonl would make this fail.
 test fn a_claude_stream_json_turn_is_read_as_provider_events_including_skipped_rate_limit() -> Bool {
   let parsed = parse_codex_jsonl(
     text: "{\"type\":\"system\"}\n{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"unifiedWindows\":{}}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\"}]}}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}\n",
@@ -704,11 +643,6 @@ test fn a_harness_tool_round_reaches_the_operator_as_its_own_activity() -> Bool 
   activity_of(text: read_line) == "Agent working · reading file"
 }
 
-// THE ONE TERMINALITY PARTITION, WITNESSED. The nfr_dissolve_provider_terminal_absorb rows are
-// gone because provider_execution_fold_event and provider_execution_detail now branch on
-// provider_execution_terminality (and the item-kind partition) instead of the variant list; a
-// state kind added to the closed ProviderExecutionState coproduct must name its class here or
-// the classifier loses a case.
 data witness_terminal_states: List<ProviderExecutionState> = [
   ProviderNotStarted,
   ProviderStarting { activity: "agent started" },
@@ -722,9 +656,6 @@ data witness_terminal_states: List<ProviderExecutionState> = [
 
 data witness_fold_event: ProviderEvent = ProviderEvent { line_number: 1, raw: "x", kind: TurnStarted }
 
-// The locked classes are exactly Completed, Refused, EventsRefused — the event fold and the belt
-// read the same partition, so the locked set the fold uses and the belt's terminal set differ only
-// in that the belt keeps EventsRefused open.
 test fn a_terminality_partition_names_the_five_classes() -> Bool {
   match provider_execution_terminality(state: ProviderNotStarted) {
     TerminalityNotStarted => true
@@ -782,8 +713,6 @@ test fn a_carried_detail_partition_names_the_four_detail_carrying_states() -> Bo
        }
 }
 
-// The activity partition names Reporting as a case; the other eleven activities are the Working
-// class, so a new activity variant must name its class in provider_item_activity_kind, once.
 test fn a_item_kind_partition_names_only_reporting() -> Bool {
   let activities: List<ProviderItemActivity> = [
     RunningCommand, EditingFiles, UsingConnectedTool, Searching, UpdatingPlan,
@@ -855,12 +784,6 @@ test fn a_detail_partition_fold_matches_the_detail_reader() -> Bool {
   )
 }
 
-// THE SESSION-LIFECYCLE PAIR IS A NON-TERMINAL NOTICE, NOT AN UNKNOWN EVENT TYPE (D4). turn.resumed is
-// the real producer's line (harness_session_recovery session_event_resumed) into the real reader;
-// turn.recovery_needed is classified by its type alone. Before the arms existed either line classified as
-// an unknown event type, and one refused line refuses the whole stream, so a session that recorded a
-// recovery rendered as "event stream refused". The control is the unknown-type refusal above: a type that
-// is not in the pair is still refused.
 test fn session_resumed_and_recovery_needed_lines_are_observed_not_refused() -> Bool {
   (match classify_provider_event_line(raw: session_event_resumed(ordinal: 1, round: 2, cause: "engine refused")) {
     ProviderEventObserved { kind: _ } => true

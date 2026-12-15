@@ -15,21 +15,12 @@ import gunbc.host.host_memory_qualification {
 import std.algebra { FreeSemigroup, Empty }
 
 
-// Every reader below frames the SOL transcript with gunbc.machine_intake.terminal_transcript terminal_transcript_lines,
-// the one authority for the channel's CR NL terminator (shared with
-// gunbc.machine_intake.host_capture_envelope); no reader trims a line of its own.
-
-// Activation acknowledgement ONLY. Neither this banner nor a wrapper's lifetime
-// establishes liveness, coverage, persistence, training or OS boot.
 data sol_activation_banner: NonEmptyStr = "[SOL Session operational.  Use ~? for help]"
 
 fn pre_os_has_banner(text: String) -> Bool {
   any(terminal_transcript_lines(text: text), line => line == sol_activation_banner as String)
 }
 
-// A terminal closes an assessed firmware attempt, never its machine's collector.
-// The supervised subscription continues and rotates durable chunks. No detach
-// or process-termination operation is reachable from this recognizer.
 fn pre_os_terminal_from_console(text: String) -> ObservationAttempt<FirmwareConsoleReport, NonEmptyStr> {
   if text == "" { ObservationRefused { cause: "zero-byte capture: no console observation, not silence" } }
   else { match firmware_console_report(lines: terminal_transcript_lines(text: text)) {
@@ -40,9 +31,6 @@ fn pre_os_terminal_from_console(text: String) -> ObservationAttempt<FirmwareCons
 }
 
 
-// Independent milestones. An opaque checkpoint, an ACPI S0 record, collector
-// health, or SEL quiet cannot construct either success. OS userspace observation
-// remains distinct from a firmware training result for a declared population.
 type PreOsMilestones {
   boot: ObservationAttempt<HostBootOutcome, NonEmptyStr>
   firmware: ObservationAttempt<FirmwareConsoleReport, NonEmptyStr>
@@ -79,10 +67,6 @@ fn pre_os_training_assessment(milestones: PreOsMilestones) -> GoalAssessment<Non
   }
 }
 
-// Observing grammar of the committed first-own-image-boot capture. This is
-// userspace's emitted BEGIN/END pair plus its own host NIC and kernel identity,
-// not a BMC status. The source-to-machine authentication is checked by the
-// envelope consumer before this parser is called. No kernel boot UUID is minted.
 fn pre_os_host_userspace_boot(text: String, host_mac: Eui48Address) -> ObservationAttempt<HostBootOutcome, NonEmptyStr> {
   let lines = terminal_transcript_lines(text: text)
   let beginning = "\nmarker=gunbc-runner-host-boot\n"
@@ -108,9 +92,6 @@ fn pre_os_host_userspace_boot(text: String, host_mac: Eui48Address) -> Observati
   } else { ObservationEstablished { observed: BootOutcomeUnobserved } }
 }
 
-// Preserve what DMI actually stated, separately from the OS milestone. A slot
-// count does not identify modules or their socket positions and cannot replace
-// #11198's positioned inventory for configuration applicability.
 fn pre_os_host_population_statement(text: String) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
   let rows = filter(terminal_transcript_lines(text: text),
     line => contains(line, "DMI: Memory slots populated: "))
@@ -121,12 +102,6 @@ fn pre_os_host_population_statement(text: String) -> ObservationAttempt<NonEmpty
   }
 }
 
-// PXE selection is firmware-produced evidence, not an OS boot and not a decode
-// of CP/checkpoint numbers. The archive's cat -v CR spelling is accepted only
-// at the end of a line: that archive was rendered through cat -v, so its mapped
-// CR arrives as the two printable bytes "^M", which the channel framing (a raw
-// CR) does not and should not remove. Boot-option errors remain independently unrecognized
-// by the training-statement roster; this fact does not green that assessment.
 fn pre_os_firmware_boot_selection(text: String, host_mac: Eui48Address) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
   let lines = map(terminal_transcript_lines(text: text), line =>
     if ends_with(s: line, suffix: "^M") { substring(s: line, start: 0, end: line.length() - 2) } else { line })

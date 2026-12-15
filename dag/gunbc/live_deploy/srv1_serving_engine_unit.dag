@@ -9,66 +9,23 @@ import gunbc.serving.srv1_serving_replica_layout {
   srv1_admitted_launch_config, srv1_launch_admission,
 }
 
-// SRV1'S SERVING BOOT PATH: TWO REPLICA INSTANCES, NOT THE SINGLETON.
-//
-// This unit used to be the canonical owner of srv1's serving boot: it installed
-// gunbc-srv1-serving-engine.service, whose retained wrapper's first act was `docker rm -f lil-flash-next`
-// and which then started a single `--device nvidia.com/gpu=all` TP=1 container on :18000. On 2026-11-08 the
-// operator moved srv1 to TWO TP=1 replicas, one per RTX PRO 6000 (GPU0 :18000 lil-flash-next/srv1-vllm,
-// GPU1 :18001 lil-flash-next-1/srv1-vllm-1; srv1 has no GPU P2P, and 2xTP=1 measured 679 tok/s vs TP=2's
-// 298 at 8 warm 150k sessions -- see srv1_topology_comparison on #16104). Running that wrapper on today's
-// srv1 would rm -f replica 0 and start a gpu=all container that collides with the two-replica layout.
-//
-// THE CANONICAL BOOT OWNER IS NOW THE OPERATOR's systemd template: lil-replica@.service (helper
-// /usr/local/sbin/lil-replica start|stop %i), enabled @0 and @1 -- modeled in
-// gunbc.serving.srv1_serving_replica_layout srv1_replica_unit_contract and adopted from the roster
-// srv1_serving_replica_roster. Ordinary convergence must NOT reinstall the legacy singleton: the install
-// legs (wrapper-dir / wrapper / unit / enable-singleton) are GONE from apply_legs, so there is no code
-// path that puts the gpu=all launch back. What this module now owns is the RETIREMENT of that legacy unit
-// and the ENABLEMENT of the two replica instances, and it does neither by stopping a running engine.
-//
-// WHAT RETIREMENT DOES NOT DO: it removes files only (retract_remove_files), never `disable --now`
-// (RetractDisableIfLoaded), because that is a stop -- it would run the unit's stop hooks and kill what
-// remains in its cgroup. Removing a unit file and its WantedBy link is a disable-without-stop. The enable
-// of lil-replica@0/@1 is `systemctl enable` with no `--now`, so it arms the next boot and touches nothing
-// that is running now.
-//
-// DESIRED vs CONFIGURED (gunbc.plans.fleet_hardware_fact_consumption vocabulary): the replica unit files
-// and helper are the operator's hand install (ADOPTED: sha256 recorded on the contract, not staged by this
-// apply), so convergence does not overwrite them while the operator configures live serving. Canonical
-// installation of the unit/helper by convergence is a separate, deferred step (a frontier row on the
-// contract). Durability (boot + crash) is UNVERIFIED until the boot and crash tests run.
-
-// The legacy singleton boot path, retained ONLY as the target of retirement: its unit name, unit file,
-// enablement link and wrapper are the files this apply removes from srv1 so convergence cannot leave (or
-// put back) the gpu=all launch.
 data srv1_serving_engine_unit_name: NonEmptyStr = "gunbc-srv1-serving-engine.service"
 
 fn srv1_serving_engine_unit_path() -> NonEmptyStr {
   join(["/etc/systemd/system/", srv1_serving_engine_unit_name as String], "") as NonEmptyStr
 }
 
-// The legacy enablement link (the singleton was WantedBy=multi-user.target alone); removing it is the
-// disable-without-stop that `disable --now` would otherwise perform as a destructive stop.
 fn srv1_serving_engine_enable_link_path() -> NonEmptyStr {
   join(["/etc/systemd/system/multi-user.target.wants/", srv1_serving_engine_unit_name as String], "") as NonEmptyStr
 }
 
 data srv1_serving_engine_wrapper_path: NonEmptyStr = "/usr/local/libexec/gunbc/srv1-serving-engine-launch.sh"
 
-// The engine (and its retirement, and its replica enablement) lives on srv1 only: the launch row is srv1's
-// (its hardware row, its image, its slice, its cards).
 fn srv1_serving_engine_hosted_on(host: HostIdentity) -> Bool {
   host_identity_eq(a: host, b: operator_host_srv1)
 }
 
-// THE LEGACY SINGLETON, RETIRED. The unit file, its WantedBy link and the wrapper that started the gpu=all
-// container. Removed by path (retract_remove_files), never by disable --now, so retiring it cannot take a
-// running engine down. This is the retirement half of the boot-path migration; it is safe to run even
-// though the operator already removed these files by hand (a rm of absent files is a no-op).
 data srv1_serving_engine_retired_hand_units: List<RetiredHandInstalledRemoval> = [
-  // The hand unit installed 2026-11-02 16:20Z to bring the engine back before the old canonical unit
-  // landed; it ran the same wrapper from the operator's copy. Retired alongside the singleton.
   RetiredHandInstalledRemoval {
     host: operator_host_srv1,
     unit: "srv1-lil-serve.service",
@@ -77,9 +34,6 @@ data srv1_serving_engine_retired_hand_units: List<RetiredHandInstalledRemoval> =
       "/etc/systemd/system/multi-user.target.wants/srv1-lil-serve.service",
     ],
   },
-  // The legacy convergence-owned singleton itself: unit, enablement link, wrapper. Retiring this is what
-  // makes convergence the authority that KEEPS the gpu=all launch off srv1, not just one that stopped
-  // installing it.
   RetiredHandInstalledRemoval {
     host: operator_host_srv1,
     unit: srv1_serving_engine_unit_name,
@@ -91,22 +45,10 @@ data srv1_serving_engine_retired_hand_units: List<RetiredHandInstalledRemoval> =
   },
 ]
 
-// THE BOOT PATH, DERIVED FROM THE ROSTER (one systemd instance per card). The instance number is the
-// replica index, which the gpu.sh launcher also takes as its 0|1 argument; the router upstream label is the
-// same replica's label, so the boot instances and the router rows come from ONE definition.
 fn srv1_replica_boot_unit_name(replica: Srv1ServingReplicaSpec) -> NonEmptyStr {
   join(["lil-replica@", to_string(replica.index), ".service"], "") as NonEmptyStr
 }
 
-// The boot instances for a launch CONFIGURATION, as a TYPED OUTCOME: a refusal is carried upward, never
-// collapsed to an empty list. This is the launch admission guard's single production route (apply_legs'
-// deploy_apply_srv1_serving_engine_plan arms boot ONLY from here and reports ApplyPlanRefused on refusal),
-// so a launch shape an active lil/vLLM defect makes unsafe stops the apply loudly -- it does not converge
-// to "nothing enabled while the plan reports green". Scope, stated exactly: what this gates is what
-// CONVERGENCE arms at boot and what the modeled engine command (srv1_replica_engine_argv) can carry; the
-// LIVE boot path is the operator's adopted unit/helper/gpu.sh (srv1_serving_gpu_launcher, sha-pinned, its
-// literals tied to the typed rows by witnesses), and the residual gap that its ExecStart is not yet the
-// modeled render is declared -- not concealed -- by the srv1_boot_path_executes_rendered_argv frontier row.
 type Srv1BootUnitsOutcome
   = BootUnitsAdmitted { units: List<NonEmptyStr> }
   | BootUnitsRefused { cause: NonEmptyStr, defect_identity: NonEmptyStr }
@@ -118,8 +60,6 @@ fn srv1_replica_boot_unit_names(config: Srv1LaunchConfig) -> Srv1BootUnitsOutcom
   }
 }
 
-// Consumers ask questions instead of naming constructors (module-internal): a refused outcome has no units
-// and reports its cause; an admitted one carries the roster's instances.
 fn srv1_boot_outcome_admitted(outcome: Srv1BootUnitsOutcome) -> Bool {
   match outcome {
     BootUnitsAdmitted { units: _ } => true

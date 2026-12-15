@@ -47,33 +47,6 @@ import gunbc.host.bmc_release_capability_catalog {
 }
 import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
-// THE OUT-OF-BAND BOOT HANDOFF: the operation a converge program performs against a host it cannot
-// reach THROUGH. Every existing transport in this repository — gunbc.host.host_effect LocalShell and
-// FleetSsh — talks to a machine via the operating system being installed, so neither can act on a
-// host that has none. This module models the arm that acts on the CONTROLLER instead, which is the
-// only arm that can move a bare host toward serving.
-//
-// WHY THIS IS A SEPARATE REALIZATION AND NOT A FORK OF THE IN-HOST PATH (gunbc.design_argument::single_authority). Reaching a host
-// over its BMC and reaching it over ssh are two realizations of ONE interface — drive this host
-// toward its desired state — so the choice between them is dispatch, and dispatch sits peripheral.
-// What makes them genuinely different is not the wire protocol but WHAT IS CONVERGED: an in-host arm
-// mutates a persistent root, while this arm sets a boot chain and restarts. For a diskless host the
-// second is the whole of convergence, because there is no persistent root to mutate and therefore
-// nowhere for drift to live.
-//
-// WHAT THIS MODULE DOES NOT DO, stated because the omission is the design and not an unfinished
-// edge. It does not serve the boot artifacts, it does not decide which image a host should run, and
-// it does not observe what booted. It performs one transition — select boot source, verify the
-// selection took, restart — and every other phase is a separate authority. A module that also served
-// the image would fuse artifact delivery into boot control, and the first host wanting a different
-// delivery would have to fork it.
-//
-// WHETHER A CONTROLLER MAY BE DRIVEN AT ALL is decided from its capability row rather than from its
-// route list. A route says the controller ANSWERED over that transport; a capability says a WRITE
-// through it was observed to take effect. Only the second licenses driving a host, and the
-// distinction is load-bearing here: the Mt. Collins unit answers Redfish paths with 404 while
-// serving IPMI, so a route-shaped admission would have to enumerate absent Redfish locators, and a
-// capability-shaped one simply reads what was measured.
 type OobBootHandoffAdmission
   = OobHandoffAdmitted { route: BmcAccessRoute, capability_row: BmcFirmwareReleaseCapabilityRow }
   | OobHandoffRouteUnobserved
@@ -82,11 +55,6 @@ type OobBootHandoffAdmission
   | OobHandoffRowUncatalogued { firmware: BmcFirmwareReleaseIdentity }
   | OobHandoffRowAmbiguous { firmware: BmcFirmwareReleaseIdentity, count: Int }
 
-// The first boot-control route the observation carries, as an Option. The list is folded rather than
-// pattern-matched because the surface grammar admits no list patterns — measured, not assumed: a
-// match with [] and [first, ..] arms fails to parse with "expected FatArrow, found LBracket". This
-// is the same fold shape gunbc.machine_intake.access control_route_evidence_unnamed uses over the
-// same field, so the idiom is the corpus's rather than this module's.
 fn first_observed_boot_control_route(observation: BmcAccessObservation) -> BmcAccessRoute? {
   fold(
     observation.boot_control_routes,
@@ -98,15 +66,6 @@ fn first_observed_boot_control_route(observation: BmcAccessObservation) -> BmcAc
   )
 }
 
-// The refusals are SEPARATE ARMS rather than one not-capable reason, because they have different
-// owners and different repairs. A missing boot-source override is a firmware capability question
-// answered by the catalog; a missing power control is the same; an unobserved route means nobody has
-// probed this controller yet and the repair is an intake attempt, not a catalog edit. Collapsing
-// them would be the state-space conflation DESIGN's failure-mode list names — one symbol standing
-// for conditions whose remedies point at different people.
-// The fold over an ALREADY-RESOLVED release capability row. Split out from the public admission so the
-// discriminating probe can drive the same fold with a deliberately empty row; it takes the row the
-// catalog holds for the observed build, so there is no separate per-unit row to drift from.
 fn oob_boot_handoff_admission_for_row(
   observation: BmcAccessObservation,
   capability_row: BmcFirmwareReleaseCapabilityRow,
@@ -119,40 +78,12 @@ fn oob_boot_handoff_admission_for_row(
     } else {
       match first_observed_boot_control_route(observation: observation) {
         Absent => OobHandoffRouteUnobserved
-        // THE PAIRING, AT THE MINT: an admitted handoff carries the row its capability questions were
-        // answered from. A pairing claim reaches the release handoff admission CONSUMES by identity,
-        // and restoring an observation-firmware lookup at this layer makes that claim fail by giving the
-        // admitted handoff a row that is not the one the boot was admitted on.
         Present { value: route } => OobHandoffAdmitted { route: route, capability_row: capability_row }
       }
     }
   }
 }
 
-// THE OBSERVATION-ANSWERING ENTRY IS DELETED. It resolved the row from observation.identity.firmware,
-// which is the PROBED receipt, and every live consumer reached it with a route observation -- so the
-// handoff answered "can this controller drive a boot?" from whatever release was current when the
-// controller was first probed. After the 0.32 -> 0.45.3 reflash it kept consulting 0.32 while the
-// boot itself had been admitted on 0.45.3 (the side-chat blocker). What a restored lookup goes red
-// against is the EXECUTED-ROUTE pair w_the_executed_boot_route_consumes_the_current_release_identity
-// and w_the_identity_the_executed_route_reported_came_from_writing_the_controller: they run the
-// production boot under the frame and read the identity OUT of the result the handoff returned, so a
-// defect that resolves the row from the observation's probed firmware INSIDE this fn changes the
-// identity the route hands out and takes them down. A claim-supplied admission cannot see that defect,
-// which is exactly why the fold is reached only through the executed route. The one fold is
-// oob_boot_handoff_admission_for_row: the caller hands the row the boot decision was made from. A caller
-// that genuinely wants the catalog by probed version -- the coverage probe below -- asks the catalog
-// ITSELF (megarac_release_capability_row_for) and says so in its name; it is a coverage diagnostic, not
-// a live capability decision.
-
-// WHETHER AN ADMISSION ADMITS, as its own fn so the handoff's guard is one named question rather
-// than a match inlined into an effect sequence.
-// THE ONLY ROUTE TO A REPORTED-ISSUE OUTCOME, and the fold decides whether it exists. A control is
-// reportable as issued only against the release the ADMISSION consumed, so the identity is read out of
-// the admit arm and cannot be supplied by anyone. The refusal arms answer with the refusal they were
-// handed rather than inventing an identity: a caller that skipped the admission check gets the honest
-// answer, which is that nothing was admitted. This is where a stale release becomes visible -- the
-// outcome says out loud which row the executed route consulted.
 fn boot_control_issuance(
   admission: OobBootHandoffAdmission,
   device: NonEmptyStr,
@@ -188,19 +119,6 @@ fn oob_handoff_is_admitted(admission: OobBootHandoffAdmission) -> Bool {
   }
 }
 
-// WHAT A HANDOFF ATTEMPT CONCLUDED. BootSelectionNotApplied is the arm this type exists for: the
-// controller accepted chassis bootdev and boot parameter 5 did NOT read back the requested device.
-// Without it, a handoff whose override silently failed would restart the host into whatever it was
-// going to boot anyway and report success — the fabricated-plausible-output failure gunbc.design_argument::fail_closed
-// forbids, in the one place where it costs a whole install cycle to discover.
-//
-// The three power arms are distinct from BootSelectionNotApplied even though all leave the host in
-// the wrong state, because the boot selection has by then been APPLIED: the controller is holding a
-// next-boot override that nothing has consumed. A caller that retries must know which it is looking
-// at, since one needs the selection re-applied and the others do not. Among themselves they differ
-// in what was written: PowerStateReadFailed wrote no power action (the pre-read established no
-// state to select from), PowerCommandRefused had its request rejected, and PowerCommandAcceptedNoTransition
-// had its request ACCEPTED while the chassis never showed the transition within the bound.
 type OobBootHandoffOutcome
   = BootControlIssued { selected: NonEmptyStr, power: ObservedPowerTransition, admitted: BmcFirmwareReleaseIdentity }
   | BootSelectionRefused
@@ -239,22 +157,6 @@ fn boot_readback_verdict(readback: String, selection: IpmiBootSelection) -> Boot
   }
 }
 
-// THE WORKFLOW'S POWER VOCABULARY IS NARROWER THAN §28.3, ON PURPOSE. extdeps.bmc.ipmi_chassis_control
-// IpmiChassisControlAction models every Chassis Control action the spec names; this route may send
-// only the two whose effect a §28.2 power read-back can witness AND that a boot handoff can mean:
-// power up (host observed off) and power cycle (host observed on). Review 5310234917 on gunbc#12247
-// found the broad type let three invalid paths through: an already-on host "powered up" (exit 0, the
-// first read-back is already on, success minted with no transition and the override unconsumed);
-// power down minting a successful boot handoff that leaves the host off; and a hard reset sent
-// although power state cannot witness it. None of the three has a constructor here now, so none can
-// reach ChassisPowerControl on this route (a TypeMismatch probe enrols each).
-//
-// A RUNNING HOST IS RESTARTED BY POWER CYCLE, AND THAT IS NOT A PARAMETER. Exactly one running-restart
-// verb is evidenced (the Mt. Collins SEL shows `chassis power cycle` taking effect) and has a
-// witnessing read-back, so a caller-supplied restart would be a choice with one admissible value:
-// carried information of zero, and an opening for the broad §28.3 type to leak back in. A second
-// verb enters as a second OobPowerAction arm selected by a real policy type once it is evidenced and
-// witnessable -- never by widening the route to IpmiChassisControlAction.
 type OobPowerAction
   = OobPowerUp
   | OobPowerCycle
@@ -270,10 +172,6 @@ fn oob_power_action_verb(action: OobPowerAction) -> NonEmptyStr {
   ipmi_chassis_control_verb(action: oob_power_action_chassis_control(action: action))
 }
 
-// WHAT THE CHASSIS WAS SEEN TO DO, carried on BootControlIssued so the success arm states an
-// observed transition rather than an accepted command. It is still a control-plane fact about the
-// chassis, not evidence of what booted (gunbc.recurring_failure_mode
-// control_plane_acknowledgement_minted_as_effect).
 type ObservedPowerTransition
   = PoweredOn
   | PowerCycled
@@ -285,13 +183,6 @@ fn observed_power_transition(action: OobPowerAction) -> ObservedPowerTransition 
   }
 }
 
-// THE POWER ACTION IS SELECTED FROM OBSERVED STATE, NOT CARRIED AS A CONSTANT. IPMI v2.0 §28.3
-// makes power cycle a no-op on a host in S4/S5, and run 36023602469 is the receipt: Mt. Collins
-// was off, `chassis power cycle` exited 0, nothing happened, and BootControlIssued was minted on
-// that exit alone. So the handoff reads §28.2 chassis status first: off selects power up; on
-// selects power cycle. Power up is therefore reachable only from an OFF read, so an already-on host
-// can never be "powered up" and minted PoweredOn with no transition. A read that established no power state refuses before
-// any power write, because choosing a verb over an unknown state is the same bet that failed.
 type PowerActionSelection
   = PowerActionSelected { action: OobPowerAction }
   | PowerActionUnselectable { observed_state: ChassisPowerObservation }
@@ -309,10 +200,6 @@ fn oob_power_action_selection(observed: ChassisPowerObservation) -> PowerActionS
   }
 }
 
-// WHAT A READ-BACK OF §28.2 POWER STATE MUST WITNESS FOR EACH ACTION. Exit 0 from Chassis Control is
-// the controller accepting a request, never evidence the chassis moved (gunbc.design_argument::fail_closed). Up must be
-// observed on; a cycle observed off and THEN on, because an on reading after a cycle is equally what
-// a controller that ignored it would show.
 type PowerReadbackExpectation
   = ExpectPowerOn
   | ExpectPowerOffThenOn { off_seen: Bool }
@@ -324,9 +211,6 @@ fn power_readback_expectation(action: OobPowerAction) -> PowerReadbackExpectatio
   }
 }
 
-// THE POLL'S STATE IS THE EXPECTATION'S PROGRESS PLUS WHETHER ANY SAMPLE WAS READABLE. Both survive
-// into an exhausted read-back: review 5310234917 found that keeping only the last sample turned
-// ON -> OFF -> unreadable into "no transition", erasing an observed OFF half.
 type PowerReadbackProgress {
   expectation: PowerReadbackExpectation
   readable_seen: Bool
@@ -340,8 +224,6 @@ fn power_readback_start(action: OobPowerAction) -> PowerReadbackProgress {
   PowerReadbackProgress { expectation: power_readback_expectation(action: action), readable_seen: false }
 }
 
-// ONE SAMPLE AGAINST THE PROGRESS. Pure, so the bounded poll below and the witnesses decide through
-// the same fold; an unreadable or undecodable sample advances nothing.
 fn power_readback_step(progress: PowerReadbackProgress, sample: ChassisPowerObservation) -> PowerReadbackStep {
   match sample {
     ChassisPowerRead { power_on: on } => match progress.expectation {
@@ -363,10 +245,6 @@ fn power_readback_step(progress: PowerReadbackProgress, sample: ChassisPowerObse
   }
 }
 
-// HOW FAR THE TRANSITION GOT WHEN THE BOUND RAN OUT. Three different chassis states and three
-// different retry evidences: a cycle that never left on (the controller ignored it); one that
-// reached off and did not come back (the host is off now, the override may still be pending); and a
-// read-back that never answered, which establishes nothing about the chassis at all.
 type PowerTransitionProgress
   = PowerNeverLeftOn
   | PowerReachedOffNotReturnedOn
@@ -395,15 +273,6 @@ type PowerReadback
   = PowerReadbackObserved
   | PowerReadbackExhausted { progress: PowerTransitionProgress, last_observed: ChassisPowerObservation }
 
-// THE BOUND, AND WHAT IT DOES NOT GUARANTEE. Every IPMI read this handoff makes runs under coreutils
-// `timeout` (oob_ipmi_read_deadline, then oob_ipmi_kill_after), so one read costs at most their sum,
-// oob_ipmi_read_ceiling. Samples are one second apart plus a ChassisStatus call of up to that
-// ceiling, so the gap between two samples can reach the interval plus the ceiling. A
-// conforming §28.3 cycle whose off interval is shorter than that gap can therefore be missed, and
-// the read-back then refuses with PowerNeverLeftOn although the cycle happened. That false refusal
-// is loud, located and accepted; it is not coverage of every off window the spec admits. Sixty
-// samples bound the read-back, and the allowance a boot step's timeout carries for it is derived
-// below, not re-spelled by callers.
 data oob_power_readback_samples: Int = 60
 
 data oob_power_readback_interval: Second = second(count: 1)
@@ -543,44 +412,22 @@ fn oob_power_actuate_and_read_back(
     samples_remaining: oob_power_readback_samples,
     cipher_suite: cipher_suite,
   ) {
-    // THE ISSUE IS MINTED THROUGH THE FOLD'S OWN ADMISSION, never by spelling an outcome.
     PowerReadbackObserved => boot_control_issuance(admission: admission, device: device, action: action)
     PowerReadbackExhausted { progress: pr, last_observed: o } =>
       PowerCommandAcceptedNoTransition { selected: device, action: action, progress: pr, last_observed: o }
   }
 }
 
-// THE HANDOFF ITSELF, and the ordering is the point: SELECT, VERIFY, THEN RESTART. A restart issued
-// before the selection is verified converts a silently-refused override into a wasted boot cycle
-// that reports success, which is the one failure this whole module exists to make unrepresentable.
-// So the power cycle is reachable only through the arm where the read-back already matched.
-//
-// THE CREDENTIAL IS TAKEN AS A FILE PATH, NOT AS A SECRET VALUE. This func does not read, decrypt or
-// materialize anything: it receives the path to a file some caller wrote and hands that path to
-// ipmitool. Materialization is a separate concern with its own authority (gunbc.auth.materialized_secret),
-// and a func that both resolved a secret and drove a controller would fuse two facts that rotate on
-// different clocks — which matters here because the operator's ruling is that the factory credential
-// is rotated DURING converge, so the value behind this path changes mid-program while the path does not.
 fn oob_boot_handoff(
   observation: BmcAccessObservation,
   username: NonEmptyStr,
   password_file: NonEmptyStr,
   selection: IpmiBootSelection,
-  // THE ROW THE BOOT ADMISSION WAS DECIDED ON, carried from the admitted subject. The observation
-  // keeps its own facts -- endpoint, route, receipt binding -- and answers NO capability question
-  // here: its identity.firmware records what was PROBED at intake, which after a reflash is the
-  // wrong release. Feeding it to the catalog at this layer is the side-chat defect (boot admitted
-  // on 0.45.3, handoff consulting the historical 0.32 row). The caller passes the row it was handed
-  // by admit_boot_subject / admit_reset_subject; it cannot re-resolve one without deliberately
-  // discarding the subject's own.
   capability_row: BmcFirmwareReleaseCapabilityRow,
 ) -> OobBootHandoffOutcome
   admit_callers: [
     decl_ref(module_path: "gunbc.host.managed_host_boot_handoff", decl_name: "boot_drive_handoff"),
     decl_ref(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_issue_and_watch"),
-    // THE INSTALL CALLER. A unit being installed boots over the SAME route a managed host boots over — the
-    // admission that lets it stand here is gunbc.host.install_boot_subject admit_install_boot_subject, and the
-    // boot intent is pinned by install_boot_selection there (pxe, once, EFI) so this caller names no device.
     decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "install_boot_drive_handoff"),
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery", decl_name: "mtcollins1_pxe_mac_discovery_wet"),
   ]
@@ -589,10 +436,6 @@ fn oob_boot_handoff(
   if oob_handoff_is_admitted(admission: admission) == false {
     return BootHandoffNotAdmitted { admission: admission }
   }
-  // THE ADMISSION TRAVELS WITH THE ROUTE to the step that reports an issued control, so the outcome
-  // names the release the FOLD consumed. A claim can then ask the executed route which release it read
-  // instead of trusting the value the claim handed in; the fold stays the one decision authority and
-  // nothing downstream re-derives one.
   let bmc_host = observation.endpoint.host
   let cipher_suite = bmc_observation_ipmi_cipher_suite(observation: observation)
   let device = ipmi_boot_device_label(device: selection.device)
