@@ -26,24 +26,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.uri { Uri, Https }
 import std.optional { Absent }
 
-// THE CRS812-8DS-2DQ-2DDQ-RM, MIKROTIK'S 400G TOP-OF-RACK / LEAF SWITCH. This is the orderable
-// rack-mount product code (the "RM" suffix); MikroTik markets the family as "CRS812 DDQ".
-// Modelled from three first-party MikroTik documents read 2026-09-03: the product page
-// (crs812_ddq), the RouterOS hardware manual page, and the product datasheet PDF. Every field
-// below is a reading of one of those three, and where two of them disagree the disagreement is
-// carried as two rows rather than smoothed over.
-//
-// WHY THIS MODULE IS ONE SUBJECT, NOT TWO: the port inventory and the platform are properties of
-// one orderable part. A separate orderable accessory (400G DAC, optical transceiver) is a
-// different subject with its own module when it is modelled.
-//
-// PROCUREMENT IS NOT A VENDOR FACT. The operator purchased this switch on eBay (order
-// 22-15092-90152, 2026-09-02); that purchase is a workflow/ops fact whose home is the fleet and
-// procurement layer (product.inventory), not extdeps -- the pattern fleet_physical_inventory
-// states ("Amazon order IDs/URLs are procurement provenance, never asset identity"). The eBay
-// listing is cited nowhere below because it adds no product fact the three first-party documents
-// do not already carry.
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -65,15 +47,6 @@ data crs812_datasheet_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// ================= THE SHARED CATALOG ROW =================
-//
-// The port rates below are the vendor's own callouts, and the two Ethernet ports carry a
-// subtlety worth stating: the product-page heading calls them "1G/2.5G/5G/10G" ports but the
-// parenthetical -- echoed by the manual and the datasheet -- says supported rates are
-// 10M/100M/1G/10G. The supported set is modelled, and the heading's 2.5G/5G is recorded as a
-// vendor-side inconsistency (the heading calls 2.5G/5G rates the port does not support,
-// recorded in crs812_open_gaps). The QSFP56-DD and QSFP56 port
-// rates are the datasheet's "40G/50G/100G/200G/400G" and "40G/50G/100G/200G" callouts.
 data crs812_catalog: NetworkSwitchCatalogRow = NetworkSwitchCatalogRow {
   model: "CRS812-8DS-2DQ-2DDQ-RM",
   manufacturer: mikrotik,
@@ -127,12 +100,6 @@ data crs812_catalog: NetworkSwitchCatalogRow = NetworkSwitchCatalogRow {
   max_power_draw: milliwatt(134000),
 }
 
-// MIKROTIK DOES NOT PUBLISH A SWITCHING CAPACITY for this model, on the product page or the
-// datasheet. `Absent` is the honest row; a derived figure would be a fabricated fact, and the
-// witness asserts the absence.
-
-// ================= PLATFORM =================
-
 type Crs812PlatformFacts {
   cpu_model: NonEmptyStr
   cpu_architecture: NonEmptyStr
@@ -163,12 +130,6 @@ data crs812_platform: Crs812PlatformFacts = Crs812PlatformFacts {
   routeros_license_level: 6,
 }
 
-// ================= POWER =================
-
-// The product page and the manual agree on the powering envelope: two AC input slots, 100-240 V,
-// 50-60 Hz, dual-redundant hot-swap PSUs. The manual states the PSU rating (250 W) and the input
-// current (7 A max) that the product page leaves out. "Without attachments" is the product page's
-// own figure -- the manual restates it as "maximum power consumption without attachments is 81 W".
 type Crs812PowerFacts {
   ac_input_count: Int
   ac_input_range_min: Volt
@@ -193,8 +154,6 @@ data crs812_power: Crs812PowerFacts = Crs812PowerFacts {
   max_power_draw_without_attachments: watt(81),
 }
 
-// ================= COOLING =================
-
 type Crs812CoolingFacts {
   fan_count: Int
   fan_hot_swap: Bool
@@ -205,14 +164,6 @@ data crs812_cooling: Crs812CoolingFacts = Crs812CoolingFacts {
   fan_hot_swap: true,
 }
 
-// ================= CHASSIS =================
-
-// THE DEPTH IS WHERE THE TWO FIRST-PARTY DOCUMENTS DISAGREE, AND THE DISAGREEMENT IS CARRIED
-// RATHER THAN RESOLVED. The RouterOS hardware manual reads "443 x 156 x 44 mm"; the product
-// datasheet PDF reads "443 x 268 x 44 mm". 156 mm is a plausible bare-chassis depth and 268 mm
-// a plausible rack-mount depth with ears and PSUs, but neither document says which it measured,
-// so neither figure is promoted to the canonical row and a reader sees both readings with their
-// sources. The length and height agree across both documents.
 type Crs812Dimensions {
   length_mm: Millimeter
   depth_mm: Millimeter
@@ -234,12 +185,6 @@ data crs812_dimensions_datasheet: Crs812Dimensions = Crs812Dimensions {
   source: crs812_datasheet_authority,
 }
 
-// MTBF is a duration measured in hours. No Hour type exists at the Scale level (Minute uses the
-// Sixty prefix; Hour would need Sixty*Sixty = 3600, which no existing Scale arm provides).
-// A correct Hour type requires adding a new Scale arm, which is a load-bearing std change and
-// its own PR. The figure is therefore carried as a bare Int with the unit in the field name
-// (mtbf_hours). Same class as feature:extdeps-foot-length-scale in extdeps.network.arista_7050s_52.
-// See crs812_tracked_gaps below for the dissolution condition.
 type Crs812EnvironmentalFacts {
   operating_temp_min: Celsius
   operating_temp_max: Celsius
@@ -256,12 +201,6 @@ data crs812_environmental: Crs812EnvironmentalFacts = Crs812EnvironmentalFacts {
   ip_rating: "IP20",
 }
 
-// ================= CONSOLE AND BREAKOUT =================
-
-// The manual specifies the serial console exactly: RJ45, 115200 bit/s, 8 data bits, 1 stop bit,
-// no parity. The breakout capability is the datasheet's sentence "QSFP56/QSFP-DD ports also
-// support break-out modes to 1G/2.5G/5G/10G/25G/50G"; the rates are carried as a typed list.
-// STOP BITS ARE A CLOSED SET {1, 1.5, 2}; the coproduct below prevents out-of-range values.
 type StopBits
   = OneStopBit
   | OneAndHalfStopBits
@@ -292,10 +231,6 @@ data crs812_qsfp_breakout_rates: List<Bandwidth> = [
   bandwidth(50000000000),
 ]
 
-// ================= PRICING, INCLUDED PARTS, ACCESSORIES =================
-
-// The product page states a suggested price of $1,295.00. The operator's eBay purchase price
-// ($1,409.93) is procurement, not a vendor fact, and is deliberately not modelled here.
 data crs812_suggested_price: UsdWholeDollars = usd_whole_dollars(1295)
 
 type Crs812IncludedParts {
@@ -323,8 +258,6 @@ data crs812_accessories: List<Crs812Accessory> = [
   Crs812Accessory { part_number: "DDQ+85MP01D", description: "400G 100 m optical transceiver" },
 ]
 
-// ================= OPEN GAPS =================
-
 data crs812_tracked_gaps: List<TrackedGap> = [
   TrackedGap {
     feature_tag: "extdeps-hour-scale",
@@ -346,8 +279,6 @@ fn crs812_gap_count() -> Int {
 fn crs812_tracked_gap_count() -> Int {
   count(crs812_tracked_gaps)
 }
-
-// ================= MODEL SCOPE =================
 
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {

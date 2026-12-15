@@ -16,9 +16,6 @@ import v2.test.claim.compiler.width_literal_admission {
   wla_an_unrelated_local_phantom_is_not_the_marker_holds
 }
 
-// Supplied values at the seed's settled_type boundary, paired with v2's existing
-// real assembly/inference controls. This is a native test entry, not production
-// importing a test. No compiler-generated mirror is the authority for the fixture.
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 fn opacity_node(name: String, declaration: DeclarationRef?, args: List<Node>, params: List<Node>, inferred: InferredNode?) -> Node {
@@ -84,9 +81,6 @@ fn opacity_seed_holds(generic: Bool, through_alias: Bool, canonical_phantom: Boo
     Present { value: s } =>
       if canonical_phantom {
         s.head == decl_ref(module_path: "test.opacity", decl_name: marker_name)
-          // These supplied arguments are leaf declaration references. Compare their
-          // ordered declaration identities and require that they remain leaves;
-          // Node equality would also compare function-valued semantic fields.
           && map(s.args, a => a.declaration) == map(args, a => a.declaration)
           && count(filter(s.args, a => count(a.children) != 0)) == 0
       } else {
@@ -122,10 +116,6 @@ fn native_claim_report() -> NativeClaimReport {
     terminal: if count(failed) == 0 { NativeClaimHeld } else { NativeClaimNotHeld { reason: "Phantom alias reading disagrees with the preserved-application contract" } }
   }
 }
-
-// Interpreted evidence uses dag + src/v2 + src/v1. Native seed-adapter agreement
-// remains a frontier until src/v1 enters a governed native population by a
-// source_layout ruling. No native instrument label claims these cases execute.
 
 test fn phantom_alias_opacity_seed_parameterized_marker_retains_application() -> Bool {
   opacity_seed_holds(generic: true, through_alias: false, canonical_phantom: true)

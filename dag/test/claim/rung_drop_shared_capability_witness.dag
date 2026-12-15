@@ -83,8 +83,6 @@ data uniform_retired_roster: List<RungDrop> = [
   ),
 ]
 
-// THE LIVE JOIN. Five waiters, all standing today, each rostered once. This is the positive
-// control: the capability exists and its waiters have not split.
 test fn live_missing_cadence_waiters_are_uniformly_standing() -> Bool {
   match shared_capability_verdict(cap: missing_cadence_category, ds: rung_drop_roster) {
     AllWaitersStanding => true
@@ -99,9 +97,6 @@ test fn live_missing_cadence_waiters_are_uniformly_standing() -> Bool {
     && typed_waiters_cite_capability(cap: missing_cadence_category, ds: rung_drop_roster)
 }
 
-// THE HAZARD THIS MODULE EXISTS TO MAKE LOUD. One waiter retired, one still standing — the state
-// in which the capability has fired for one author and three drops keep standing. A predicate
-// stuck at true agrees with the uniform-standing control and is caught here.
 test fn split_retirement_is_the_discriminating_red() -> Bool {
   let cap = fixture_cap(waiters: ["w.standing", "w.retired"])
   match shared_capability_verdict(cap: cap, ds: split_roster) {

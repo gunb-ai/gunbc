@@ -1,0 +1,15 @@
+module gunbc.planning.piece.ci_emit_bound_propagation
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece.ci_emit_call_relations { ci_emit_call_relations }
+
+data ci_emit_bound_propagation: Piece = Piece {
+  id: pid(s: "ci-emit-bound-propagation"),
+  name: "A new bound visits only the callers that can inherit it",
+  produces: [
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "v1_fn_bound_fixpoint"),
+    creates(module_path: "test.claim.emit.bound_propagation_witness"),
+  ],
+  needs: [ci_emit_call_relations.id],
+  checks: [owed_tests(module_path: "test.claim.emit.bound_propagation_witness")],
+}

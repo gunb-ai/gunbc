@@ -1,11 +1,5 @@
 module test.claim.durable_compare_and_set
 
-// Witnesses for std.durable_compare_and_set. Generations here are 7 and 9
-// rather than 0 and 1 on purpose: at the low values the "next" generation of
-// one fixture equals the literal of another, so an arm that returned a
-// constant would pass every assertion. A fixture sitting at such a coincidence
-// erases the test it appears to perform.
-
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data witness_key: NonEmptyStr = "gunbc-owned-ci-fabric" as NonEmptyStr
@@ -65,10 +59,6 @@ test fn an_update_from_the_current_generation_commits_at_the_next() -> Bool {
   committed_generation_of(outcome: outcome) == 8
 }
 
-// The discriminating RED for the whole module: a writer holding a superseded
-// generation must lose. If cas_expectation_admits ever compared anything other
-// than the two generations — or returned a constant — this is the assertion
-// that goes red.
 test fn an_update_from_a_superseded_generation_refuses_and_reports_the_current_head() -> Bool {
   let outcome = cas_decide(
     attempt: proposal(expected: ExpectSlotGeneration { generation: 7 }),
@@ -84,17 +74,6 @@ test fn an_update_from_a_superseded_generation_refuses_and_reports_the_current_h
   }
 }
 
-// The four-step control. Steps 1 and 2 are the race; step 3 is the one that
-// does the work, because a store that simply wedged after any conflict would
-// satisfy steps 1 and 2 and fail here. Step 4 confirms the loser's ORIGINAL
-// expectation is still refused afterwards — a retry of the stale write must
-// not become admissible just because the loser re-read once.
-//
-//   1. the winner holds the current generation 7 and commits, landing 8
-//   2. the loser holds the same prior 7 against the now-8 slot, and is refused
-//   3. the loser re-reads, retries against 8, and MUST land 9
-//
-// The bindings below are named winner / loser / retry in that order.
 test fn the_loser_of_a_race_can_commit_against_the_generation_that_won() -> Bool {
   let winner = cas_decide(
     attempt: proposal(expected: ExpectSlotGeneration { generation: 7 }),
@@ -131,15 +110,6 @@ fn occupied_at_seven_after_winner() -> CasSlotObservation<NonEmptyStr> {
   }
 }
 
-// The empty-observation-narrow control. A slot the store could not read must
-// NOT be reported as a lost race and must NOT be treated as absent — either
-// would let a writer create a row on top of one it merely failed to read.
-//
-// IT ENUMERATES EVERY CAUSE ARM, AND THE FOURTH ROW LANDED WITH THE FOURTH ARM.
-// A claim that names three of four causes is narrower than the carrier it is
-// about, and the gap is invisible: it keeps passing while the arm it does not
-// name is exactly the one a new realization reaches first. The bound-exhaustion
-// cause is that arm.
 test fn an_unreadable_slot_is_a_store_refusal_not_a_lost_race() -> Bool {
   let malformed = cas_decide(
     attempt: proposal(expected: ExpectSlotAbsent),
@@ -173,42 +143,12 @@ fn is_store_refusal(outcome: CasOutcome<NonEmptyStr>) -> Bool {
   }
 }
 
-// Positive control on the negative arm: ExpectSlotAbsent against a genuinely
-// absent slot commits, so the refusal above is attributable to unreadability
-// and not to the expectation being unsatisfiable in general.
 test fn the_same_expectation_that_was_refused_when_unreadable_commits_when_absent() -> Bool {
   committed_generation_of(
     outcome: cas_decide(attempt: proposal(expected: ExpectSlotAbsent), observed: CasObservedReadable { readable: CasReadableAbsent })
   ) == 1
 }
 
-// KNOWN GAP, MADE EXECUTABLE. THIS TEST ASSERTS THE DEFECT, NOT THE FIX.
-//
-// IF THIS WITNESS IS RED, THE GAP WAS CLOSED. THAT IS THE SUCCESS CONDITION.
-// The correct response is to DELETE this witness and record the climb. Do NOT
-// adjust the expectation to make it pass again — doing so would silently
-// delete the wall in the same motion that landed it, and the deletion would
-// look like a routine test fixup in the diff.
-//
-// What it asserts: cas_decide never reads attempt.key, so two attempts
-// differing ONLY in which slot they name produce identical outcomes against
-// one observation. That is the wrong-slot commit — an observation actually
-// read from slot B commits to slot A when the generations agree. It is
-// enrolled while the defect is still constructible so the boundary obligation
-// in std.durable_compare_and_set is executable rather than prose.
-//
-// WHY THIS IS NOT AN EXPECTING-RED ENROLLMENT, which would be the better home
-// because a fix would turn it GREEN instead of red: an expecting-red witness
-// must assert the DESIRED behaviour — that an attempt for slot A refuses an
-// observation read from slot B. That sentence is unwritable here. A
-// CasReadableSlot carries nothing naming the slot it came from, so "an
-// observation from B" has no representation at this interface. The gap is
-// unobservable in exactly the way that makes the desired assertion
-// inexpressible, which is why the only executable form is a green one
-// asserting the defect. The name below carries the warning because a failure
-// line shows the name and nothing else.
-//
-// A green here is NOT a safety claim. It is the receipt for a declared gap.
 fn attempt_for(key: NonEmptyStr) -> CasAttempt<NonEmptyStr> {
   cas_attempt(
     key: key,
@@ -237,9 +177,6 @@ fn occupied_at(g: CasGeneration) -> CasSlotObservation<NonEmptyStr> {
   } } }
 }
 
-// THE LAST GENERATION HAS NO SUCCESSOR, AND AN ADMITTED ATTEMPT AGAINST IT REFUSES AS EXHAUSTED rather
-// than committing a successor that only an overflowing addition could name. The positive control is
-// the generation one below: it still commits, to the maximum itself.
 test fn an_attempt_against_the_last_generation_refuses_as_exhausted_and_one_below_commits_to_it() -> Bool {
   let max = int_inclusive_max()
   let exhausted = match cas_decide(attempt: proposal(expected: ExpectSlotGeneration { generation: max }), observed: occupied_at(g: max)) {

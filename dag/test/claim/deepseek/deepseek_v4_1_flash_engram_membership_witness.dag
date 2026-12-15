@@ -19,17 +19,10 @@ import extdeps.deepseek.deepseek_v4_1_flash {
   deepseek_v4_1_flash_engram_shard_14_path,
 }
 
-// THE ENGRAM MEMBERSHIP CLOSES AGAINST A READING OF THE FULL INDEX, AND WHAT THAT BUYS IS A REFUSAL.
-// Scoped to the rows read, a thirteenth `.engram.` tensor at this revision was neither reconciled nor
-// refused: membership closed against the rows that happened to be read. Now the members ARE the
-// selection over all 96085 names, so a thirteenth is a member the header population must carry.
-
 fn w_closure_obligations(c: MembershipClosure) -> Nat {
   length(membership_closure_obligations(c: c))
 }
 
-// THE PINNED SELECTION CLOSES. A selection whose file and name count are the pin's closes membership;
-// extdeps itself carries no live reading, so its own closure stays scoped to the rows read.
 test fn a_selection_over_the_pinned_index_closes_and_extdeps_alone_stays_scoped() -> Bool {
   let pinned = deepseek_v4_1_flash_index_engram_selection_of(index: deepseek_v4_1_flash_safetensors_index_file, name_count: 96085, selector: ".engram." as NonEmptyStr, members: deepseek_v4_1_flash_engram_index_members)
   (match deepseek_v4_1_flash_engram_membership_closure_of(selection: pinned, index: deepseek_v4_1_flash_safetensors_index_file, index_count: deepseek_v4_1_flash_index_tensor_count) {
@@ -39,8 +32,6 @@ test fn a_selection_over_the_pinned_index_closes_and_extdeps_alone_stays_scoped(
     && w_closure_obligations(c: deepseek_v4_1_flash_engram_membership_closure) == 1
 }
 
-// THE RED: a thirteenth `.engram.` name in the selection has no header entry, and the population
-// REFUSES naming it -- it is no longer a tensor that passes unreconciled.
 test fn a_thirteenth_engram_tensor_in_the_index_refuses_the_population() -> Bool {
   let thirteen = concat(deepseek_v4_1_flash_engram_index_members, [safetensors_index_member(name: "layers.20.engram.embed.weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path)])
   let selection = deepseek_v4_1_flash_index_engram_selection_of(index: deepseek_v4_1_flash_safetensors_index_file, name_count: deepseek_v4_1_flash_index_tensor_count, selector: ".engram." as NonEmptyStr, members: thirteen)
@@ -56,7 +47,6 @@ test fn a_thirteenth_engram_tensor_in_the_index_refuses_the_population() -> Bool
   }
 }
 
-// A SELECTION READ FROM ANOTHER FILE, OR OVER FEWER NAMES, DOES NOT CLOSE MEMBERSHIP AT THIS REVISION.
 test fn a_selection_over_another_index_or_a_partial_count_stays_scoped() -> Bool {
   let other_index = deepseek_v4_1_flash_published_file_row(path: "model.safetensors.index.json" as NonEmptyStr, file_bytes: byte_size(count: 7470294), sha256_hex: "0000000000000000000000000000000000000000000000000000000000000000" as Sha256DigestHex)
   let from_other = deepseek_v4_1_flash_index_engram_selection_of(index: other_index, name_count: 96085, selector: ".engram." as NonEmptyStr, members: deepseek_v4_1_flash_engram_index_members)

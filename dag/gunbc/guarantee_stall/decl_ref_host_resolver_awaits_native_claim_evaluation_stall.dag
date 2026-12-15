@@ -5,30 +5,6 @@ import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
 import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-// A STALL, NOT A DROP (gunbc.design_argument::guarantee_ladder (no untracked stall) against gunbc.design_argument::guarantee_ladder (no silent regression)): nothing that held a rung stopped holding
-// it. DeclarationRef citations resolve through TWO authorities, the native v2.std.decl_ref_resolution
-// (a ResolutionContext, typed Contested arm) and the host-fact v2.std.decl_ref_resolution_host, and
-// the host one cannot be deleted because each consumer below runs on the v1 seed, which cannot call a
-// native resolver (the delete-first attempt of the PR A/B pair failed on exactly this).
-//
-// THE DIFFERENCE BETWEEN THE TWO WAS SETTLED BY EXECUTION, not by name: the host's Ambiguous arm fires
-// on two declaration rows for one name; on the native route the ingest refuses that file, so the
-// module is absent from the roots (v2.test.claim.decl_ref_resolution_native_witness
-// duplicate_declaration_is_refused_at_ingest_not_contested). Contested is the arm for two claimants
-// at a binding position. The host's Ambiguous RED (decl_ref_refuses_ambiguous_binding) stays enrolled
-// as the permanent control when the host module is retired (gunbc.design_argument::guarantee_ladder (dissolution on climb)).
-//
-// THE LIVE ARM IS GONE (2026-12-04): the host resolver's corpus read (resolve_declaration_ref_live over
-// decl_facts_at) was deleted with the interpreter back doors, so the consumers below resolve over
-// declaration facts they are handed and none reads the corpus.
-//
-// WHAT EXISTS: v2.compiler.live_resolution_context, the native live-tree ResolutionContext, consumed
-// today by v2.test.claim.decl_ref_resolution_native_witness.
-//
-// THE GAP IS TWO FACTS. (1) the capability: a claim run by the seed evaluates no native code.
-// gunbc.documentary_refs waits on the same capability. (2) DeclarationIdentity carries qualified_name
-// and name only; the host identity also carries rel_path, which v1_complexity_capability_census_resolution reads, so
-// that consumer needs the identity widened or the fact joined from another authority before they can migrate.
 data decl_ref_host_resolver_awaits_native_claim_evaluation_stall: GuaranteeStall = GuaranteeStall {
   subject: "a DeclarationRef citation resolves through ONE authority, the native v2.std.decl_ref_resolution over a ResolutionContext, and v2.std.decl_ref_resolution_host does not exist",
   current: Mitigatable,

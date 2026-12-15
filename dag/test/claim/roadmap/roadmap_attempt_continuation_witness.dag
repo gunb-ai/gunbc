@@ -1,11 +1,5 @@
 module test.claim.roadmap.roadmap_attempt_continuation_witness
 
-// THE WITNESS FOR THE ONE DECISION. Each `test fn` is a family of the ContinuationPlan partition,
-// and each carries a DISCRIMINATING RED CONTROL: a negative assertion that the plan is NOT a nearby
-// variant it could be confused with (a joined lineage is not a spawn; a continued lineage is not a
-// completion; a completion spawns nothing). A witness that only asserts the positive arm passes when
-// the decision is wrong in the confusable direction -- the red control is what makes it discriminate.
-
 import std.types { Bool, String, Int, NonEmptyStr, EpochSecs, List }
 import gunbc.systemd_unit_invocation_liveness { DurableHoldHolderLiveness, HolderObservedDead, HolderLivenessUnobservable }
 import gunbc.roadmap.roadmap_model {  RoadmapNodeId }
@@ -41,8 +35,6 @@ import gunbc.roadmap.roadmap_belt_obligation { CaptureObligationStanding, Captur
 import gunbc.roadmap.roadmap_belt_commit { belt_commit_decision, BeltCommitDecision, CheckpointCommitNeeded, CommitNotNeeded }
 import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderEventsRefused, ProviderCompleted, ProviderFailed, ProviderRunning }
 
-// Neutral host verdict: the host reported nothing decisive (unreadable manager/boot). This is NOT
-// evidence of death, so it keeps a not-terminal worker JOINED -- fail-closed.
 fn holder_unobservable_for_test() -> DurableHoldHolderLiveness {
   HolderLivenessUnobservable { cause: "test: not the arm under test" as NonEmptyStr }
 }
@@ -56,15 +48,11 @@ fn pri(
   PriorExecutionObservation {
     attempt_key: "a1",
     branch: "roadmap/n1/a1",
-    // PRESENT by default: the whole existing partition is read from the CAPTURE, so the worktree STANDS here
-    // and its capture/recovery are exactly the fields the decision consults. Reaped cases build their own.
     standing: WorktreeStands { path: "/wt", capture: capture, recovery: SessionRecoveryNone },
         worker_terminal: true,
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
-    // a terminal worker with no commit record for its head: the obligation pass owes its capture (consulted only on
-    // a CaptureNotAttempted capture)
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationOutstanding,
     verification: verification,
     review: review,
@@ -75,11 +63,6 @@ fn pri(
   }
 }
 
-// A PRIOR ATTEMPT WHOSE WORKTREE IS GONE (reaped). Under the standing-as-a-sum (DESIGN §5: correctness by
-// construction), the capture and recovery that lived inside the tree are NOT CARRIED AT ALL -- there is no
-// field to fake them into. The prior witness's 'CaptureUnreadable { "worktree is not present..." }' placeholder
-// is now UNWRITABLE by the type. The durable branch standing is the only substitute the decision can route on
-// (lab bug #2), and the ledger segments stay because they live in the ledger, not the tree.
 fn pri_reaped(branch_head: BranchStanding) -> PriorExecutionObservation {
   PriorExecutionObservation {
     attempt_key: "a1",
@@ -88,7 +71,7 @@ fn pri_reaped(branch_head: BranchStanding) -> PriorExecutionObservation {
         worker_terminal: true,
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
@@ -107,7 +90,7 @@ fn pri_reaped_not_terminal(standing: WorktreeStanding) -> PriorExecutionObservat
         worker_terminal: false,
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
@@ -118,12 +101,6 @@ fn pri_reaped_not_terminal(standing: WorktreeStanding) -> PriorExecutionObservat
   }
 }
 
-// THE D3 FAMILY: A STILL-RESUMABLE (NOT-TERMINAL) ATTEMPT WHOSE WORKTREE WAS REAPED. The tree is gone but
-// the lineage has NOT ended, so CONTINUE must RESTORE the SAME attempt in place from its live branch and
-// reopen its claim -- never JOIN a session whose tree is gone, and never mint a NextAttempt (the lineage has
-// not ENDED). RED CONTROLS each discriminate the confusable direction: a restore is not a NextAttempt (which
-// would orphan the live attempt's ledger under a new key) and not an AlreadyRunning join (which would claim
-// a session beside a missing tree); a gone/unreadable branch is refused, never restored onto a fiction.
 test fn reaped_live_branch_not_terminal_restores_same_key_never_next_attempt() -> Bool {
   let o = pri_reaped_not_terminal(standing: WorktreeReaped { path: "/wt", branch_head: BranchLive })
   (match continuation_plan(obs: Present { value: o }) {
@@ -135,9 +112,7 @@ test fn reaped_live_branch_not_terminal_restores_same_key_never_next_attempt() -
         && reason.contains("claim reopened")
     _ => false
   })
-    // RED: it must NOT be a next attempt (which mints a new key and abandons the live attempt's history).
     && !(match continuation_plan(obs: Present { value: o }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
-    // RED: it must NOT be an AlreadyRunning join (there is no live tree to join beside).
     && !(match continuation_plan(obs: Present { value: o }) { AlreadyRunning { reason: _, attempt_key: _ } => true, _ => false })
 }
 
@@ -196,8 +171,6 @@ fn segment(kind: WorkflowSegmentKind, state: WorkflowSegmentState, detail: Strin
   Present { value: WorkflowSegment { kind: kind, state: state, detail: detail } }
 }
 
-// A CONTINUED lineage carries its branch and says where the new attempt starts -- and it is NOT a
-// completion and NOT a join: the red control on every NextAttempt witness.
 fn continued_on(plan: ContinuationPlan, pattern: String) -> Bool {
   match plan {
     NextAttempt { reason, from_branch } =>
@@ -211,8 +184,6 @@ test fn no_prior_attempt_is_the_first_attempt() -> Bool {
     StartInitial { reason: _ } => true
     _ => false
   })
-    // RED CONTROL: the first attempt is not mistaken for a continuation (which would need a branch)
-    // nor a join.
     && !(match continuation_plan(obs: none) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
     && !(match continuation_plan(obs: none) { AlreadyRunning { reason: _, attempt_key: _ } => true, _ => false })
 }
@@ -222,13 +193,11 @@ test fn worker_not_terminal_joins_the_live_attempt_never_double() -> Bool {
   let joined = PriorExecutionObservation {
     attempt_key: running.attempt_key,
     branch: running.branch,
-    // LIVE attempt: the tree stands (its capture/recovery are the present-path facts) and the worker is not
-    // terminal -- the decision joins this session rather than starting a second attempt beside it.
     standing: WorktreeStands { path: "/wt", capture: ready_capture(), recovery: SessionRecoveryNone },
         worker_terminal: false,
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
@@ -241,8 +210,6 @@ test fn worker_not_terminal_joins_the_live_attempt_never_double() -> Bool {
     AlreadyRunning { reason, attempt_key } => attempt_key == "a1" && reason.contains("is live") && reason.contains("no second attempt")
     _ => false
   })
-    // RED CONTROL: a live attempt is joined, never re-spawned as a first attempt or continued as a
-    // new attempt beside the one that is still running.
     && !(match continuation_plan(obs: Present { value: joined }) { StartInitial { reason: _ } => true, _ => false })
     && !(match continuation_plan(obs: Present { value: joined }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
 }
@@ -267,7 +234,6 @@ test fn all_green_completes_and_the_continue_is_a_noop() -> Bool {
     AlreadyComplete { reason } => reason.contains("the lineage is complete") && reason.contains("nothing spawns")
     _ => false
   })
-    // RED CONTROL: a complete lineage is neither joined into a spawn nor continued; it is done.
     && !(match continuation_plan(obs: Present { value: green }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
     && !(match continuation_plan(obs: Present { value: green }) { StartInitial { reason: _ } => true, _ => false })
 }
@@ -281,27 +247,15 @@ test fn handed_in_nothing_continues_from_branch_head() -> Bool {
     && continued_on(plan: continuation_plan(obs: Present { value: needs }), pattern: "its submission declared needs-context")
 }
 
-// THE CAPTURE IS OWED, NOT HANDED-IN-NOTHING. A terminal worker whose belt commit step has not settled
-// this head yields CaptureNotAttempted -- the repo-wide meaning is 'owed' (dogfood StageOwed, belt
-// ClaimCaptureOwed), and the recurring-failure-mode record absent_reads_identically_to_never_looked is the
-// authority that 'no capture because owed' and 'no capture because settled' read the same and must not be
-// conflated. So the decision REFUSES and waits for the belt's commit lane to settle it (that boundedness is
-// held by belt_capture_absence_for_attempt reading the commit record, not by a fabricated 'legacy' label).
-// RED CONTROL: it must NEVER start a new attempt from the branch head -- that would silently drop work the
-// prior worker had not committed. If the code ever re-reads 'owed' as 'handed in nothing', this fails.
 test fn owed_capture_refuses_and_never_spawns_from_branch_head() -> Bool {
   let owed = pri(capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }, verification: none, review: none, goal_audit: none)
   (match continuation_plan(obs: Present { value: owed }) {
     Refuse { cause: CaptureOwed { reason: _ }, reason: r } => r.contains("prior attempt a1")
     _ => false
   })
-    // RED CONTROL: an owed capture is never continued -- no new attempt is spawned onto a possibly-dirty head.
     && !(match continuation_plan(obs: Present { value: owed }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
 }
 
-// A worker whose unit exited (worker_terminal) with no commit record for its head, read with the session's
-// own recovery record and the sweep's clock -- the observation the srv1 lab belt fed for every dispatch whose
-// round drew a 429 (2026-11-29). Worker ordinal 1 is spent.
 fn pri_standing(recovery: SessionRecovery, now: EpochSecs) -> PriorExecutionObservation {
   PriorExecutionObservation {
     attempt_key: "a1",
@@ -325,14 +279,6 @@ fn upstream_busy_since(at: EpochSecs) -> SessionRecovery {
   SessionRecoveryRequestPending { cause: PendingUpstreamBusy, since: at, re_deliveries: 0, wakes_made: 0, last_delivery_at: at, resumable: true, interrupted_calls: [], resume_round: 46 }
 }
 
-// A STANDING SESSION OWES NO CAPTURE: ITS RECOVERY RECORD DECIDES. The front answered 429, the worker
-// recorded turn.request_pending and exited; the provider stays non-terminal, so the commit lane is never
-// owed (belt_attempt_obligation_outstanding) and no commit record will ever appear. The decision must
-// RE-DELIVER the same attempt once the re-delivery is due, and HOLD until the instant it names before that.
-// RED (on the base this lands on): both cases returned Refuse CaptureOwed, so the request was never
-// re-delivered -- the lab's four 429'd dispatches. RED CONTROLS: neither case is a capture-owed refusal or a
-// new attempt (which would abandon the standing session), and an S3 recovery-needed session resumes the
-// same way; a session with NO recovery record keeps the capture-owed refusal above unchanged.
 test fn a_standing_session_owes_no_capture_and_is_redelivered_or_held() -> Bool {
   let due = continuation_plan(obs: Present { value: pri_standing(recovery: upstream_busy_since(at: 1000), now: 2000) })
   let early = continuation_plan(obs: Present { value: pri_standing(recovery: upstream_busy_since(at: 1000), now: 1001) })
@@ -350,10 +296,8 @@ test fn a_standing_session_owes_no_capture_and_is_redelivered_or_held() -> Bool 
       Resume { reason: r, attempt_key: k, ordinal: o, causes: _ } => k == "a1" && o == 2 && r.contains("resumed in its own session")
       _ => false
     })
-    // RED CONTROLS
     && !(match due { Refuse { cause: CaptureOwed { reason: _ }, reason: _ } => true, NextAttempt { reason: _, from_branch: _ } => true, _ => false })
     && !(match early { Refuse { cause: CaptureOwed { reason: _ }, reason: _ } => true, NextAttempt { reason: _, from_branch: _ } => true, _ => false })
-    // an unreadable recovery record establishes nothing about the session, so the capture stays owed
     && (match malformed { Refuse { cause: CaptureOwed { reason: _ }, reason: _ } => true, _ => false })
 }
 
@@ -368,11 +312,9 @@ test fn a_stopped_segment_is_a_refusal_not_a_fallback() -> Bool {
       Refuse { cause: SegmentDamaged { segment: VerificationWorkflowSegment }, reason: r } => r.contains("does not inhabit")
       _ => false
     })
-    // RED CONTROL: a refusal is never a spawn.
     && !(match continuation_plan(obs: Present { value: unreadable }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
 }
 
-// The unbounded worker explanation is bounded and the truncation is marked.
 test fn worker_explanation_is_bounded() -> Bool {
   let seed = "block-block-block-block-block-block-block-block-block-"
   let a4 = concat(concat(seed, seed), concat(seed, seed))
@@ -384,9 +326,6 @@ test fn worker_explanation_is_bounded() -> Bool {
   }
 }
 
-// The waiting states all collapse to the JOIN: a segment owed, pending, active or retried-on-
-// environment is a lineage still in motion, joined rather than waited on by a spawn; a stopped
-// segment (a state it cannot inhabit) is the damaged-record refusal.
 test fn segments_in_motion_join_and_stopped_refuses() -> Bool {
   let owed = pri(capture: ready_capture(), verification: none, review: none, goal_audit: none)
   let pending = pri(capture: ready_capture(), verification: segment(kind: VerificationWorkflowSegment, state: WorkflowSegmentPending, detail: "queued"), review: none, goal_audit: none)
@@ -410,31 +349,19 @@ test fn segments_in_motion_join_and_stopped_refuses() -> Bool {
       _ => false
     })
     && (match continuation_plan(obs: Present { value: stopped }) {
-      // The STOPPED segment must surface specifically as the verification SegmentDamaged refusal, not any Refuse.
       Refuse { cause: SegmentDamaged { segment: VerificationWorkflowSegment }, reason: _ } => true
       _ => false
     })
 }
 
-// LAB BUG #2, THE GENERAL RESTORE. A reaped worktree must NOT block the decision and must NOT be read as
-// 'the worker handed in nothing'. When the branch is still live it is the durable record, so CONTINUE
-// restores: a new attempt from that branch's head. RED CONTROLS: the unread capture is never turned into a
-// Resume (there is no directory to resume into), never a false completion, and never the first attempt.
 test fn reaped_worktree_with_live_branch_restores_from_branch_head() -> Bool {
   let o = pri_reaped(branch_head: BranchLive)
   continued_on(plan: continuation_plan(obs: Present { value: o }), pattern: "worktree is gone")
-    // RED CONTROL: an unread capture must not be misread as a resumable session (the worktree is gone --
-    // resuming would drive a worker into a directory that no longer exists).
     && !(match continuation_plan(obs: Present { value: o }) { Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true, _ => false })
-    // RED CONTROL: it is not 'handed in nothing' read as a completion, nor a first attempt (it continues prior work).
     && !(match continuation_plan(obs: Present { value: o }) { AlreadyComplete { reason: _ } => true, _ => false })
     && !(match continuation_plan(obs: Present { value: o }) { StartInitial { reason: _ } => true, _ => false })
 }
 
-// A REAPED WORKTREE WHOSE LEDGER SEGMENTS ARE SUPPLIED. The verification/review/goal-audit segments live in
-// the ATTEMPTS LEDGER, not the worktree, so a reap does NOT hide them. These witnesses prove the reaped
-// decision READS them (review 91383): complete -> AlreadyComplete, in-flight -> AlreadyRunning, failed ->
-// restore -- instead of the old blanket restore that answered "continue" for finished or in-motion lineages.
 fn pri_reaped_ledger(
   verification: WorkflowSegment?,
   review: WorkflowSegment?,
@@ -443,13 +370,11 @@ fn pri_reaped_ledger(
   PriorExecutionObservation {
     attempt_key: "a1",
     branch: "roadmap/n1/a1",
-    // REAPED with the live branch to restore from; the capture/recovery are absent (never faked), and the
-    // ledger segments -- which survive a reap -- are what the decision reads next.
     standing: WorktreeReaped { path: "/wt", branch_head: BranchLive },
         worker_terminal: true,
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
     verification: verification,
     review: review,
@@ -460,10 +385,6 @@ fn pri_reaped_ledger(
   }
 }
 
-// A LINEAGE THAT FINISHED BEFORE ITS WORKTREE WAS REAPED IS COMPLETE, NOT RESTORABLE. Its ledger already
-// records verification green + review approved + goal audit approved; its CONTINUE is a no-op and NOTHING
-// spawns. RED CONTROL (review 91383): this must NOT be a NextAttempt -- starting a fresh attempt on finished
-// work is exactly the defect the reviewer found (the reap used to make the plan answer "continue").
 test fn reaped_worktree_with_completed_ledger_is_already_complete_not_a_spawn() -> Bool {
   let o = pri_reaped_ledger(
     verification: segment(kind: VerificationWorkflowSegment, state: WorkflowSegmentComplete, detail: "verified"),
@@ -474,15 +395,10 @@ test fn reaped_worktree_with_completed_ledger_is_already_complete_not_a_spawn() 
     AlreadyComplete { reason } => reason.contains("nothing spawns")
     _ => false
   })
-    // RED CONTROL: finished work never spawns a new attempt, and is never mistaken for a first attempt.
     && !(match continuation_plan(obs: Present { value: o }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
     && !(match continuation_plan(obs: Present { value: o }) { StartInitial { reason: _ } => true, _ => false })
 }
 
-// A VERDICT STILL IN MOTION SURVIVES THE REAP AND IS JOINED, NOT DOUBLED. Its review is still running, so a
-// CONTINUE joins the in-flight verdict instead of starting a second attempt beside it. RED CONTROL (review
-// 91383): this must NOT be a NextAttempt -- that double-spawn is what the module's "the live check IS the
-// guard" forbids, and a reap used to hide it. This is the discriminator against the restore arm.
 test fn reaped_worktree_with_a_verdict_in_flight_joins_not_double_spawns() -> Bool {
   let o = pri_reaped_ledger(
     verification: segment(kind: VerificationWorkflowSegment, state: WorkflowSegmentComplete, detail: "verified"),
@@ -493,13 +409,9 @@ test fn reaped_worktree_with_a_verdict_in_flight_joins_not_double_spawns() -> Bo
     AlreadyRunning { reason, attempt_key } => attempt_key == "a1" && reason.contains("no attempt spawns beside it")
     _ => false
   })
-    // RED CONTROL: an in-flight verdict is never doubled by a new attempt.
     && !(match continuation_plan(obs: Present { value: o }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
 }
 
-// A FAILED VERDICT STILL RESTORES. The ledger shows the lineage stopped short (verification red), so even with
-// the worktree reaped CONTINUE restores a fresh attempt from the live branch head -- the reap neither turns a
-// genuine continue into a join nor refuses it. RED CONTROL: not a completion, and not a join.
 test fn reaped_worktree_with_a_failed_verdict_still_restores_from_branch_head() -> Bool {
   let o = pri_reaped_ledger(
     verification: segment(kind: VerificationWorkflowSegment, state: WorkflowSegmentFailed, detail: "sandbox render red"),
@@ -507,55 +419,37 @@ test fn reaped_worktree_with_a_failed_verdict_still_restores_from_branch_head() 
     goal_audit: none,
   )
   continued_on(plan: continuation_plan(obs: Present { value: o }), pattern: "verification failed: sandbox render red")
-    // RED CONTROL: a failed verdict is not a completion and not a join -- it is a genuine continue-from-branch.
     && !(match continuation_plan(obs: Present { value: o }) { AlreadyComplete { reason: _ } => true, _ => false })
     && !(match continuation_plan(obs: Present { value: o }) { AlreadyRunning { reason: _, attempt_key: _ } => true, _ => false })
 }
 
-// A GONE BRANCH LEAVES NOTHING TO RESTORE ONTO -- the typed BranchAbsent refusal (a Refuse, never a spawn
-// onto a base ref). RED CONTROL: this must NOT continue (spawning onto a gone branch would fabricate a base).
 test fn reaped_worktree_with_gone_branch_is_a_typed_branch_absent_refusal() -> Bool {
   let o = pri_reaped(branch_head: BranchGone)
   (match continuation_plan(obs: Present { value: o }) {
     Refuse { cause: BranchAbsent, reason: r } => r.contains("roadmap/n1/a1")
     _ => false
   })
-    // RED CONTROL: a gone branch is never treated as restorable -- no new attempt is spawned onto it.
     && !(match continuation_plan(obs: Present { value: o }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
 }
 
-// A FAILED BRANCH CHECK IS NOT THE FACT THAT THE BRANCH IS GONE, and is not live either -- it is unknown,
-// and unknown is refused, never restored onto. RED CONTROL: unlike the live-branch case, this must NOT
-// continue; if the code confused Unknown with Live it would wrongly spawn a restore here. This is the exact
-// arm that separates 'the git command failed' from 'the branch is gone'.
 test fn reaped_worktree_with_unreadable_branch_refuses_never_restores_onto_unknown() -> Bool {
   let o = pri_reaped(branch_head: BranchUnknown { reason: "git rev-parse exit 128: lock file exists" })
   (match continuation_plan(obs: Present { value: o }) {
     Refuse { cause: BranchUndetermined { reason: _ }, reason: r } => r.contains("roadmap/n1/a1")
     _ => false
   })
-    // RED CONTROL: an unknown branch is NOT treated as live -- no restore is spawned onto a branch we could
-    // not confirm exists. (This is the discriminator against the live-branch restore arm.)
     && !(match continuation_plan(obs: Present { value: o }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
 }
 
-// A WORKTREE WHOSE PRESENCE COULD NOT BE ESTABLISHED (the root would not list, the subject was refused, or
-// the directory lists but its head would not read -- a git fault on a LIVE worktree). This is NOT the reaped
-// case and must never be restored onto: a still-present worktree may hold uncommitted live work that a
-// restore-from-branch (git worktree add, no --force) would clobber or silently omit. This is the state the
-// reviewer's filesystem-absence-adoption finding turns on -- a failed read is unknown, never 'gone'.
 fn pri_worktree_unknown() -> PriorExecutionObservation {
   PriorExecutionObservation {
     attempt_key: "a1",
     branch: "roadmap/n1/a1",
-    // Presence NOT established: the sum carries ONLY the unreadability cause -- no branch_head, no capture.
-    // Even a LIVE branch could not license a restore here, and the type now makes pairing a possibly-live
-    // tree with a branch standing (or a fabricated capture) UNWRITABLE, not merely ruled out by match order.
     standing: WorktreeUnknown { path: "/wt", cause: "the dispatch worktree root could not be listed" },
         worker_terminal: true,
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
@@ -572,12 +466,7 @@ test fn worktree_unknown_refuses_never_restores_onto_a_possibly_live_worktree() 
     Refuse { cause: WorktreeUnobserved { cause: _ }, reason: r } => r.contains("prior attempt a1") && r.contains("could not establish")
     _ => false
   })
-    // RED CONTROL: presence-not-established must NOT restore. With a LIVE branch, if the worktree standing
-    // were collapsed from AttemptWorktreeUnobserved into AttemptWorktreeAbsent this would take the restore
-    // arm and spawn -- failing here. This is
-    // the exact discriminator between 'established gone (restorable)' and 'could not tell (refuse)'.
     && !(match continuation_plan(obs: Present { value: o }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
-    // And it must not be mistaken for a resumable in-place session either.
     && !(match continuation_plan(obs: Present { value: o }) { Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true, _ => false })
 }
 
@@ -589,7 +478,7 @@ fn refused_with(retry: RefusedRetryStanding) -> PriorExecutionObservation {
         worker_terminal: true,
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
     verification: segment(kind: VerificationWorkflowSegment, state: WorkflowSegmentRefused, detail: "toolchain missing"),
     review: none,
@@ -600,9 +489,6 @@ fn refused_with(retry: RefusedRetryStanding) -> PriorExecutionObservation {
   }
 }
 
-// THE REFUSED-REVIEW FAMILY: a prior whose verification is GREEN, whose REVIEW is Refused, and whose
-// review_retry standing is the one under test. This is the shape the two srv1 attempts reached -- every
-// reviewer exited 218/CAPABILITIES (bug #16382), so the review was REFUSED having produced no verdict.
 fn review_refused_with(retry: RefusedRetryStanding) -> PriorExecutionObservation {
   PriorExecutionObservation {
     attempt_key: "a1",
@@ -611,7 +497,7 @@ fn review_refused_with(retry: RefusedRetryStanding) -> PriorExecutionObservation
         worker_terminal: true,
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable (verification green, review refused, recovery-none): the fresh-ordinal slot reading is not consulted, supplied as the honest observed-empty set
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
     verification: segment(kind: VerificationWorkflowSegment, state: WorkflowSegmentComplete, detail: "verified"),
     review: segment(kind: ReviewWorkflowSegment, state: WorkflowSegmentRefused, detail: "minimize-redundancy: reviewer exited 218 without a verdict"),
@@ -622,11 +508,6 @@ fn review_refused_with(retry: RefusedRetryStanding) -> PriorExecutionObservation
   }
 }
 
-// THE REFUSED-VERIFICATION RETRY BOUND (0e). UNEXECUTED (sf84-r9: shared main closure refusals at
-// host_effect:248 and fleet_physical_inventory:367). RED CONTROLS: an Owed retry JOINS (never spawns and never
-// refuses); a spent bound refuses with RetryExhausted carrying the count (never joins forever, never spawns);
-// an unreadable ledger refuses with RetryLedgerUnreadable (never read as Owed or as Exhausted); an
-// OperatorOnly refusal joins and is not a retry.
 test fn refused_verification_retry_bound_joins_while_owed_and_refuses_when_spent_or_unreadable() -> Bool {
   (match continuation_plan(obs: Present { value: refused_with(retry: RefusedRetryOwed { ordinal: 2 }) }) {
     AlreadyRunning { reason, attempt_key: _ } => reason.contains("retry 2")
@@ -646,17 +527,7 @@ test fn refused_verification_retry_bound_joins_while_owed_and_refuses_when_spent
     })
 }
 
-// THE REFUSED-REVIEW ROUTE OUT (the srv1 all-218 case). The review refusal is classified on the SAME
-// taxonomy as the verification refusal, and the two causes get DIFFERENT dispositions:
-//  - an ENVIRONMENT refusal (every reviewer died without a verdict -> the belt computed RefusedRetryOwed)
-//    yields ReviewRetry -- the review re-runs on the SAME attempt, no new attempt is minted -- and is
-//    NOT AlreadyRunning (the pre-fix dead end), NOT a NextAttempt/Resume spawn, and NOT a completion;
-//  - a refusal that spoke about the CANDIDATE (RefusedRetryOperatorOnly) keeps its CURRENT disposition:
-//    the exact AlreadyRunning "and its review refused: <detail>" join it had before this change;
-//  - a spent bound refuses with RetryExhausted, an unreadable standing refuses with RetryLedgerUnreadable.
-// Each carries a discriminating red control (the confusable variant it must NOT be).
 test fn refused_review_environment_owed_retries_and_candidate_join_and_spent_or_unreadable_refuse() -> Bool {
-  // Environment-owed -> ReviewRetry on the SAME attempt; explicitly NOT the confusable variants.
   (match continuation_plan(obs: Present { value: review_refused_with(retry: RefusedRetryOwed { ordinal: 1 }) }) {
     ReviewRetry { reason, attempt_key } =>
       attempt_key == "a1"
@@ -665,45 +536,35 @@ test fn refused_review_environment_owed_retries_and_candidate_join_and_spent_or_
         && !reason.contains("already running")
     _ => false
   })
-    // RED CONTROL: the environment-owed review is NOT joined as AlreadyRunning (the old terminal state).
     && !(match continuation_plan(obs: Present { value: review_refused_with(retry: RefusedRetryOwed { ordinal: 1 }) }) {
       AlreadyRunning { reason: _, attempt_key: _ } => true
       _ => false
     })
-    // RED CONTROL: the environment-owed review spawns NO new attempt (it is not a NextAttempt/Resume).
     && !(match continuation_plan(obs: Present { value: review_refused_with(retry: RefusedRetryOwed { ordinal: 1 }) }) {
       NextAttempt { reason: _, from_branch: _ } => true
       Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true
       _ => false
     })
-    // The candidate refusal KEEPS the pre-change disposition byte-for-byte -- the exact current join.
     && (match continuation_plan(obs: Present { value: review_refused_with(retry: RefusedRetryOperatorOnly) }) {
       AlreadyRunning { reason, attempt_key } =>
         attempt_key == "a1"
           && reason == "the prior attempt verified green and its review refused: minimize-redundancy: reviewer exited 218 without a verdict"
       _ => false
     })
-    // RED CONTROL: a candidate refusal is NOT re-run as a ReviewRetry.
     && !(match continuation_plan(obs: Present { value: review_refused_with(retry: RefusedRetryOperatorOnly) }) {
       ReviewRetry { reason: _, attempt_key: _ } => true
       _ => false
     })
-    // A spent bound refuses with RetryExhausted (never joins, never re-runs).
     && (match continuation_plan(obs: Present { value: review_refused_with(retry: RefusedRetryExhausted { attempts: 4 }) }) {
       Refuse { cause: RetryExhausted { attempts }, reason: _ } => attempts == 4
       _ => false
     })
-    // An unreadable standing refuses with RetryLedgerUnreadable (never read as owed or exhausted).
     && (match continuation_plan(obs: Present { value: review_refused_with(retry: RefusedRetryUnreadable { reason: "standings unreadable" }) }) {
       Refuse { cause: RetryLedgerUnreadable { reason }, reason: _ } => reason.contains("standings unreadable")
       _ => false
     })
 }
 
-// ==== GAP2: a worker that died in a host reboot, proved gone by the SINGLE boot-after-hold authority ====
-// A not-terminal, present-worktree prior whose ONLY difference is the host verdict. The decision must join a
-// genuinely live worker, but must NOT join one the host PROVES cannot be running, and must never fall through
-// to fresh on an unproven worker. Discriminating at the real reboot-dead record shape (a boot after the hold).
 fn pri_stands_live(liveness: DurableHoldHolderLiveness, operator: OperatorWorkerGone) -> PriorExecutionObservation {
   PriorExecutionObservation {
     attempt_key: "a1",
@@ -712,7 +573,7 @@ fn pri_stands_live(liveness: DurableHoldHolderLiveness, operator: OperatorWorker
     worker_terminal: false,
     prior_run_host_liveness: liveness,
     operator_worker_gone: operator,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
@@ -723,58 +584,36 @@ fn pri_stands_live(liveness: DurableHoldHolderLiveness, operator: OperatorWorker
   }
 }
 
-// The named manager reports no such unit on a boot that began after the hold was acquired (HolderObservedDead):
-// the not-terminal worker is KNOWN GONE -- the decision must NOT join a session beside a worker that cannot be
-// running. It never spawns fresh itself; the terminal branch decides. Discriminated against the joined case.
 test fn host_proves_reboot_dead_worker_gone_is_not_joined() -> Bool {
   let dead = pri_stands_live(
     liveness: HolderObservedDead { evidence: "the user manager reports no such unit as gunbc-attempt-a1 on boot 53a4565c-1175-455c-ae19-72a7924710b9, and that boot began at 1794163022, after the hold was acquired at 1793823374" as NonEmptyStr },
     operator: OperatorNotConfirmed)
   let p = continuation_plan(obs: Present { value: dead })
-  // The host's positive verdict takes the worker down the ENDED path -- it continues from the standing branch --
-  // and is NEVER the "is live ... JOINED" refusal. This is the reboot-dead node unblocked.
   (match p { NextAttempt { reason: _, from_branch: _ } => true, Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true, _ => false })
     && !(match p { AlreadyRunning { reason: r, attempt_key: _ } => r.contains("is live") && r.contains("JOINED") _ => false })
     && !(match p { StartInitial { reason: _ } => true, _ => false })
 }
 
-// The host CANNOT establish it (unreadable manager/boot) and no operator has spoken: the not-terminal worker is
-// NOT gone -- join it (fail-closed). Never a silent fallthrough to a fresh/next attempt on an unproven worker.
 test fn unproven_live_worker_stays_joined_and_never_fresh() -> Bool {
   let live = pri_stands_live(
     liveness: HolderLivenessUnobservable { cause: "the manager could not be read" as NonEmptyStr },
     operator: OperatorNotConfirmed)
   let p = continuation_plan(obs: Present { value: live })
-  // Neither the host nor a human has proven it gone -> it is JOINED on the live arm (the exact refusal the lab hit),
-  // and NEVER silently continued to a fresh attempt.
   (match p { AlreadyRunning { reason: r, attempt_key: _ } => r.contains("is live") && r.contains("JOINED") _ => false })
     && !(match p { StartInitial { reason: _ } => true, _ => false })
     && !(match p { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
     && !(match p { Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true, _ => false })
 }
 
-// A TYPED HUMAN disposition ("operator confirms the worker is gone") lets a not-terminal worker whose host proof
-// is inconclusive be treated as gone. The arm exists and is folded, but only when a human wrote it -- it is
-// OperatorNotConfirmed by default, so this state NEVER arises automatically.
 test fn operator_confirmed_gone_is_not_joined() -> Bool {
   let gone = pri_stands_live(
     liveness: HolderLivenessUnobservable { cause: "the manager could not be read" as NonEmptyStr },
     operator: OperatorConfirmedGone { by: "briansrls", at: 1794163500, note: "operator confirms the worker is gone" })
   let p = continuation_plan(obs: Present { value: gone })
-  // A human "worker is gone" disposition takes it down the ENDED path even when the host could not be read.
   (match p { NextAttempt { reason: _, from_branch: _ } => true, Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true, _ => false })
     && !(match p { AlreadyRunning { reason: r, attempt_key: _ } => r.contains("is live") && r.contains("JOINED") _ => false })
 }
 
-// ── A WORKER THAT NEVER STARTED OWES NO CAPTURE ──────────────────────────────────────────────────────────────
-//
-// The lab, 2026-12-06: attempt a3b722c0019fd9e1's spawn was abandoned before its placement record was written,
-// so its worker unit never started and wrote no provider event. Its provider therefore never read terminal, the
-// obligation pass owed it no capture (belt_attempt_obligation_outstanding: steps []), and CONTINUE refused
-// CaptureOwed waiting for that capture -- forever. The continuation now folds the obligation authority's own
-// verdict (belt_capture_obligation_standing), computed here from the provider and segments the lab attempt
-// carried: no event and no process (the progress fold reads that as a refused stream, "provider process
-// absent"), its submission segment pending.
 fn never_started_provider() -> ProviderExecutionState {
   ProviderEventsRefused { activity: "provider process absent", detail: "no retained provider pane and no terminal provider event" }
 }
@@ -809,9 +648,6 @@ fn is_capture_owed(p: ContinuationPlan) -> Bool {
   }
 }
 
-// RED at fd6716e3124 (the decision read CaptureNotAttempted + no recovery record as owed on its own reading):
-// the never-started prior refused CaptureOwed. Now its CONTINUE starts a worker -- a new attempt from the branch
-// head, which holds only what dispatch put there -- exactly as a worker that handed in nothing does.
 test fn a_never_started_worker_owes_no_capture_and_its_continue_starts_a_worker() -> Bool {
   let standing = belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
   let plan = continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryNone) })
@@ -820,9 +656,6 @@ test fn a_never_started_worker_owes_no_capture_and_its_continue_starts_a_worker(
     && !is_capture_owed(p: plan)
 }
 
-// THE POSITIVE CONTROL: a worker whose provider reached terminal with no commit record IS owed its capture, and
-// CONTINUE waits for it -- even if the placement read claimed it never started (a provider that reached terminal
-// ran). The same prior with a still-open provider and a started unit keeps its fail-closed refusal too.
 test fn a_worker_whose_provider_reached_terminal_still_owes_its_capture() -> Bool {
   let completed = belt_capture_obligation_standing(provider: ProviderCompleted { activity: "Agent complete" }, run_gone_session_ended: false, segments: submission_pending(), worker_never_started: false)
   let failed_but_unplaced = belt_capture_obligation_standing(provider: ProviderFailed { activity: "provider process exited", detail: "exit 1" }, run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
@@ -835,15 +668,6 @@ test fn a_worker_whose_provider_reached_terminal_still_owes_its_capture() -> Boo
     && is_capture_owed(p: continuation_plan(obs: Present { value: pri_unsettled(obligation: started_open, recovery: SessionRecoveryNone) }))
 }
 
-// A GONE WORKER'S CAPTURE IS OWED BY THE PASS THAT RUNS IT (operator ruling 2026-12-07: interim, belt-owned,
-// pending the stateless redesign). A worker killed mid-turn never wrote a terminal provider event, yet its run is
-// known gone (the observation's worker_terminal, the continuation's own worker_run_gone) and no recovery record
-// holds its session open. CONTINUE refuses CaptureOwed for it; before this, the obligation pass read the provider
-// alone, owed nothing, and the commit decision skipped "provider not completed", so the refusal waited on a capture
-// nobody ran. Now the ONE "worker ended" reading (gunbc.roadmap.roadmap_belt_obligation belt_worker_ended) makes the
-// capture outstanding and the commit decision act, so the refusal waits on a capture the pass runs.
-// RED with belt_worker_ended reading the provider alone (the planted revert of this change): the standing reads
-// NotOutstanding, the obligation is not outstanding and the commit decision is CommitNotNeeded.
 test fn a_gone_worker_with_an_uncaptured_head_owes_its_capture_to_the_pass() -> Bool {
   let killed_mid_turn = ProviderRunning { activity: "turn 4" }
   let standing = belt_capture_obligation_standing(provider: killed_mid_turn, run_gone_session_ended: true, segments: submission_pending(), worker_never_started: false)
@@ -854,8 +678,6 @@ test fn a_gone_worker_with_an_uncaptured_head_owes_its_capture_to_the_pass() -> 
     && is_capture_owed(p: continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryNone) }))
 }
 
-// A LIVE WORKER IS JOINED AND OWES NO CAPTURE: its run is not known gone, so the shared predicate is false, the
-// capture is not outstanding, the commit decision does nothing, and CONTINUE joins it.
 test fn a_live_worker_is_joined_and_owes_no_capture() -> Bool {
   let live = ProviderRunning { activity: "turn 4" }
   let gone = worker_run_gone(worker_terminal: false, host_liveness: holder_unobservable_for_test(), operator: OperatorNotConfirmed)
@@ -868,9 +690,6 @@ test fn a_live_worker_is_joined_and_owes_no_capture() -> Bool {
     && (match plan { AlreadyRunning { reason: _, attempt_key: _ } => true, _ => false })
 }
 
-// THE SESSION-STANDS HALF: a recovery record that holds the session open (a 429 awaiting re-delivery, a refusal
-// awaiting its resume) means the session has NOT ended even though the process exited, so the belt never reads
-// such a run as ended for capture; no record, or one that cannot be read, holds nothing open.
 test fn a_recovery_record_holds_the_session_open_and_nothing_else_does() -> Bool {
   session_recovery_holds_the_session(recovery: SessionRecoveryPending { causes: ["engine refused"], resumes_made: 0, wakes_made: 0, interrupted_calls: [], resume_round: 1 })
     && !session_recovery_holds_the_session(recovery: SessionRecoveryNone)
@@ -878,9 +697,6 @@ test fn a_recovery_record_holds_the_session_open_and_nothing_else_does() -> Bool
     && !session_recovery_holds_the_session(recovery: SessionRecoveryUnreadable { detail: "EIO" })
 }
 
-// A MALFORMED OR UNREADABLE RECOVERY RECORD STILL REFUSES, never a start: even with nothing owed to capture, the
-// record that would say how the session ended could not be read. RED at fd6716e3124: the refusal was CaptureOwed,
-// a wait on a capture the obligation pass never runs, not the located recovery-record refusal.
 test fn a_never_started_worker_with_an_unreadable_recovery_record_stays_refused() -> Bool {
   let standing = belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
   let malformed = continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryMalformed { mismatch: "bad line" }) })

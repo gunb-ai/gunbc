@@ -24,13 +24,6 @@ import gunbc.worker_lifecycle { WorkerProcessExited }
 import gunbc.systemd_unit_names { belt_attempt_obligation_unit_name }
 import gunbc.roadmap.roadmap_spawn_mode { WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheld, AutomaticAttemptWork, WithheldByMode, Paused }
 
-// THE EXIT DRAIN AND THE COLLECTED-WORKER READ, RUN OVER A REAL SPOOL. Each control makes a spool under
-// a fresh temp directory with the deployment's stage layout (gunbc.host.host_layout), writes exit records
-// the way the stop hook does -- one `mkdir` whose name is the record -- and runs the production drain
-// (belt_exit_drain_at) and the production record read (attempt_exit_record_observe). The listings, the
-// decodes and every move are the real ones; only starting a unit in a user manager is supplied, by a
-// hand-off that answers Started and names the unit it would have started. Enrolled on the required
-// floor's local-repo wet lane with the temp-directory write named in gunbc.ci.ci_layer_roots.
 import gunbc.spool_queue { SpoolAttemptExit, SpoolRole, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleWithheld, SpoolListed, SpoolListingUnreadable, spool_open, spool_role_path, spool_queue_list, SpoolKind }
 
 fn fresh_spool(tag: String) -> String {
@@ -47,8 +40,6 @@ fn record(root: String, name: String) -> Bool {
   }
 }
 
-// The claimant's boot is not this boot: a claim made before a host restart carries the previous boot id,
-// which is the evidence the requeue is gated on (spool_queue_boot_evidence).
 fn plant_previous_boot(root: String, name: String) -> Bool {
   match belt_exec(cmd: host_exec_argv(program: "sh", args: ["-c", "printf previous-boot > \"$1\"", "sh", join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleClaimed), "/", name, "/claim-boot-id"], "")]), workdir: "/") {
     ExecOk { stdout: _ } => true
@@ -97,8 +88,6 @@ fn passed() -> WorkGateVerdict {
   WorkPassed
 }
 
-// The gate's answer on a paused instance for the attempt work a record would start: a supplied value; the
-// decision itself is witnessed over its own inputs in test.claim.roadmap.roadmap_work_gate_witness.
 fn paused(node_id: String, attempt_key: String) -> WorkGateVerdict {
   WorkWithheldBy { withheld: WorkWithheld { work: AutomaticAttemptWork { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr }, cause: WithheldByMode { mode: Paused } } }
 }
@@ -138,8 +127,6 @@ fn launched() -> BeltObligationEnqueue {
 data worker_exit: String = "wet-node+feedfacefeedface+worker+0123456789abcdef0123456789abcdef+success+exited+0"
 data reviewer_exit: String = "wet-node+feedfacefeedface+review.conformance-leasing.abc123+0123456789abcdef0123456789abcdef+success+exited+0"
 
-// RED FIRST, DOGFOOD #4 (the hand-off half): a recorded worker exit is handed to ITS attempt's unit,
-// leaves the inbox for queued, and queues the launch; nothing else has to run for that to happen.
 test fn a_recorded_worker_exit_is_handed_to_its_attempt_and_leaves_the_inbox() -> Bool {
   let root = fresh_spool(tag: "worker")
   let wrote = record(root: root, name: worker_exit)
@@ -158,9 +145,6 @@ test fn a_recorded_worker_exit_is_handed_to_its_attempt_and_leaves_the_inbox() -
   wrote && handed_to_attempt && count(names_in(root: root, stage_is_queued: false)) == 0 && names_in(root: root, stage_is_queued: true) == [worker_exit]
 }
 
-// A reviewer's exit is handed to its attempt the same way but frees no worker capacity, so it does
-// not queue the launch; a name that is not a record leaves the inbox for refused, not stays to re-fire
-// the path unit.
 test fn a_reviewer_exit_queues_no_launch_and_a_malformed_entry_is_refused() -> Bool {
   let root = fresh_spool(tag: "reviewer")
   let wrote = record(root: root, name: reviewer_exit) && record(root: root, name: "not-a-record")
@@ -175,10 +159,6 @@ test fn a_reviewer_exit_queues_no_launch_and_a_malformed_entry_is_refused() -> B
   wrote && shape && count(names_in(root: root, stage_is_queued: false)) == 0
 }
 
-// bold-bee-114 CONDITION 3: THE UNIT IS GONE AND THE SPOOL ENTRY ALONE PRODUCES THE EXIT VERDICT. After
-// the drain has moved the record to queued and the attempt's run has settled it to done, the worker's
-// unit is supplied as collected (the manager answers not-found), and the real record read over the
-// real spool yields the worker's exit -- not "never ran", not unobserved.
 test fn a_collected_workers_exit_is_read_from_the_spool_alone() -> Bool {
   let root = fresh_spool(tag: "collected")
   let wrote = record(root: root, name: worker_exit)
@@ -198,10 +178,6 @@ test fn a_collected_workers_exit_is_read_from_the_spool_alone() -> Bool {
     && (match verdict { WorkerProcessExited { exit_code, last_command: _ } => exit_code == 0 _ => false })
 }
 
-// bold-bee-114 NO-LAND (2026-10-09), CUT A -- an exit that arrives AFTER THE RUN'S FINAL OBSERVATION BUT
-// BEFORE SETTLEMENT is not acknowledged by a receipt that never observed it. The first exit is claimed
-// (queued -> running) and the second arrives while the unit is held; settling the claim moves only the
-// first to done, the second stays queued, and a later run's claim is what carries it to done.
 test fn an_exit_after_the_final_observation_stays_queued_until_a_later_runs_claim_settles_it() -> Bool {
   let root = fresh_spool(tag: "cut-a")
   let first = record(root: root, name: worker_exit)
@@ -220,10 +196,6 @@ test fn an_exit_after_the_final_observation_stays_queued_until_a_later_runs_clai
     && count(names_at(root: root, stage: RoleHandedOff)) == 0 && count(names_at(root: root, stage: RoleDone)) == 2
 }
 
-// CUT B -- an exit that arrives AFTER SETTLEMENT BUT BEFORE THE UNIT EXITS is handed to a unit that is
-// still held (so the hand-off is a no-op and nothing ran for it). The entry stays queued: the queued
-// level starts the drain again, and once the unit is gone the drain's sweep starts a run for the
-// attempt, which claims the entry and settles it to done under its own claim.
 test fn an_exit_after_settlement_is_swept_to_a_new_run_once_the_unit_is_gone() -> Bool {
   let root = fresh_spool(tag: "cut-b")
   let first = record(root: root, name: worker_exit)
@@ -240,9 +212,6 @@ test fn an_exit_after_settlement_is_swept_to_a_new_run_once_the_unit_is_gone() -
     && count(names_at(root: root, stage: RoleDone)) == 2
 }
 
-// CUT C -- THE UNIT OR THE HOST IS GONE WHILE AN ENTRY IS QUEUED. The drain runs with an EMPTY inbox, the
-// sweep alone finds the queued entry and starts its attempt's run, and that run's claim is the only thing
-// that moves it to done.
 test fn a_queued_exit_needs_no_new_event_to_reach_done_under_a_runs_claim() -> Bool {
   let root = fresh_spool(tag: "cut-c")
   let first = record(root: root, name: worker_exit)
@@ -254,10 +223,6 @@ test fn a_queued_exit_needs_no_new_event_to_reach_done_under_a_runs_claim() -> B
     && count(settled) == 0 && count(names_at(root: root, stage: RoleHandedOff)) == 0 && names_at(root: root, stage: RoleDone) == [worker_exit]
 }
 
-// RED (a) -- A LONE ORPHANED CLAIM, NO OTHER EVENT (bold-bee-114, 2026-10-09). The entry was queued, a run
-// claimed it into `running`, and the run died before its receipt (host or user-manager restart: no hook ran).
-// Inbox and queued are EMPTY and the unit is absent; the drain -- all a boot establishes -- must return the
-// claim to queued, start the attempt, and the new run must adopt it and settle it to done under its claim.
 test fn a_lone_orphaned_claim_is_recovered_by_the_drain_alone() -> Bool {
   let root = fresh_spool(tag: "orphan-a")
   let first = record(root: root, name: worker_exit)
@@ -272,7 +237,6 @@ test fn a_lone_orphaned_claim_is_recovered_by_the_drain_alone() -> Bool {
     && count(settled) == 0 && count(names_at(root: root, stage: RoleClaimed)) == 0 && names_at(root: root, stage: RoleDone) == [worker_exit]
 }
 
-// A claim whose unit is LIVE is not an orphan: the drain leaves it in running and starts nothing.
 test fn a_claim_held_by_a_live_unit_is_not_reclaimed() -> Bool {
   let root = fresh_spool(tag: "orphan-live")
   let first = record(root: root, name: worker_exit)
@@ -285,10 +249,6 @@ test fn a_claim_held_by_a_live_unit_is_not_reclaimed() -> Bool {
 data obligation_exit: String = "wet-node+feedfacefeedface+obligation+0123456789abcdef0123456789abcdef+timeout+killed+TERM"
 data settled_obligation_exit: String = "wet-node+feedfacefeedface+obligation+0123456789abcdef0123456789abcdef+success+exited+0"
 
-// RED (b) -- THE CLAIMANT IS KILLED BY ITS OWN RuntimeMaxSec. The unit's stop hook (the production
-// attempt_exit_hook for AttemptObligationRole) records an `obligation` entry while the unit is still
-// stopping. A drain that finds the unit live must NOT consume it; the next drain, the unit gone, returns
-// the orphaned claim to queued, consumes the entry, starts the attempt, and the run adopts and settles.
 test fn a_claimant_killed_at_its_run_bound_is_rescued_by_its_stop_hook_entry() -> Bool {
   let root = fresh_spool(tag: "orphan-b")
   let inst = srv1_lab_dashboard_instance()
@@ -311,8 +271,6 @@ test fn a_claimant_killed_at_its_run_bound_is_rescued_by_its_stop_hook_entry() -
     && any(names_at(root: root, stage: RoleDone), e => e == worker_exit) && any(names_at(root: root, stage: RoleDone), e => e == obligation_exit)
 }
 
-// A SETTLED RUN'S HOOK ENTRY STARTS NOTHING (the loop guard): running is empty, so consuming the entry
-// enqueues no unit and the exits stop there.
 test fn a_settled_runs_hook_entry_is_consumed_and_starts_nothing() -> Bool {
   let root = fresh_spool(tag: "orphan-settled")
   let hook = record(root: root, name: settled_obligation_exit)
@@ -324,8 +282,6 @@ test fn a_settled_runs_hook_entry_is_consumed_and_starts_nothing() -> Bool {
   hook && quiet && count(names_at(root: root, stage: RolePending)) == 0 && names_at(root: root, stage: RoleDone) == [settled_obligation_exit]
 }
 
-// A KILLED OBLIGATION'S END OBSERVATION OWES THE SEAT PASS: the consumed entry (unit observed gone, result timeout)
-// launches, so the discharge pass visits the seat the obligation held. No age: a live unit consumes nothing.
 test fn a_killed_obligations_consumed_exit_owes_the_launch() -> Bool {
   let root = fresh_spool(tag: "orphan-killed")
   let hook = record(root: root, name: obligation_exit)
@@ -336,13 +292,6 @@ test fn a_killed_obligations_consumed_exit_owes_the_launch() -> Bool {
   }
   hook && owed && names_at(root: root, stage: RoleDone) == [obligation_exit]
 }
-
-// ── CLAIM FIRST (a move the drain's principal cannot make leaves no effect to repeat) ───────────────
-// srv1 2026-10-21: a root-owned directory in the inbox could not be renamed, and the drain had already
-// enqueued its attempt, so every re-fired pass handed the obligation again. A root-owned entry is not
-// authorable in unprivileged CI; the supplied seam is the MOVE, which refuses a named entry exactly as
-// the rename did. Every other listing, decode and move is the real one, and the hand-off is a recording
-// one: each call leaves one directory under `done`, so the count of calls is the count of directories.
 
 fn counting_enqueue(root: String, node_id: String, attempt_key: String) -> BeltObligationEnqueue {
   let marked = shell.Mktemp.DirWithTemplate(template: join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleDone), "/call.XXXXXX"], "")).path
@@ -383,8 +332,6 @@ fn is_unmovable(d: BeltExitDrain) -> Bool {
   }
 }
 
-// RED-a: an entry whose move is refused hands nothing to anyone (no obligation enqueue, no launch) and is
-// typed Unmovable, counted in the pass's failures, and stays in the inbox as evidence.
 test fn an_unmovable_exit_entry_hands_nothing_and_stays_as_evidence() -> Bool {
   let root = fresh_spool(tag: "unmovable")
   let wrote = record(root: root, name: worker_exit)
@@ -392,8 +339,6 @@ test fn an_unmovable_exit_entry_hands_nothing_and_stays_as_evidence() -> Bool {
   wrote && is_unmovable(d: pass) && calls_recorded(root: root) == 0 && names_in(root: root, stage_is_queued: false) == [worker_exit] && count(names_in(root: root, stage_is_queued: true)) == 0
 }
 
-// RED-b2: the enqueue count is the discriminator, stable across repeated passes with the entry still in
-// the inbox: the path unit re-fires, and nothing is repeated. Each pass still reports the entry.
 test fn re_fired_passes_over_an_unmovable_entry_repeat_no_effect() -> Bool {
   let root = fresh_spool(tag: "refire")
   let wrote = record(root: root, name: worker_exit)
@@ -403,7 +348,6 @@ test fn re_fired_passes_over_an_unmovable_entry_repeat_no_effect() -> Bool {
   wrote && is_unmovable(d: p1) && is_unmovable(d: p2) && is_unmovable(d: p3) && calls_recorded(root: root) == 0
 }
 
-// An unmovable entry holds no other: a movable sibling is claimed and handed in the same pass.
 test fn an_unmovable_entry_does_not_hold_a_movable_sibling() -> Bool {
   let root = fresh_spool(tag: "sibling")
   let wrote = record(root: root, name: worker_exit) && record(root: root, name: reviewer_exit)
@@ -411,8 +355,6 @@ test fn an_unmovable_entry_does_not_hold_a_movable_sibling() -> Bool {
   wrote && calls_recorded(root: root) == 1 && names_at(root: root, stage: RoleHandedOff) == [reviewer_exit] && names_in(root: root, stage_is_queued: false) == [worker_exit]
 }
 
-// THE LINE STOP. The verdict is the drain's own: this pass claimed nothing and at least one entry was
-// unmovable. Only then is a stall record written, create-only, in the sibling stalled/ directory.
 test fn a_pass_that_claimed_nothing_behind_an_unmovable_entry_records_the_stall() -> Bool {
   let root = fresh_spool(tag: "stall")
   let wrote = record(root: root, name: worker_exit)
@@ -424,7 +366,6 @@ test fn a_pass_that_claimed_nothing_behind_an_unmovable_entry_records_the_stall(
   }
 }
 
-// Positive control: a pass that claimed a sibling is progress, not a stall; and a clean pass records nothing.
 test fn a_pass_that_claimed_something_or_nothing_unmovable_records_no_stall() -> Bool {
   let root = fresh_spool(tag: "nostall")
   let wrote = record(root: root, name: worker_exit) && record(root: root, name: reviewer_exit)
@@ -446,7 +387,6 @@ test fn a_pass_that_claimed_something_or_nothing_unmovable_records_no_stall() ->
     && spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: clean_root)) == SpoolStallNone
 }
 
-// The record is create-only: a later stalled pass keeps the first record as the evidence.
 test fn the_stall_record_is_create_only() -> Bool {
   let root = fresh_spool(tag: "createonly")
   let wrote = record(root: root, name: worker_exit)
@@ -460,7 +400,6 @@ test fn the_stall_record_is_create_only() -> Bool {
   }
 }
 
-// Release re-claims first and deletes the record only when nothing is still unmovable.
 test fn release_refuses_while_an_entry_is_unmovable_then_clears_the_record_and_hands_it_on() -> Bool {
   let root = fresh_spool(tag: "release")
   let wrote = record(root: root, name: worker_exit)
@@ -477,8 +416,6 @@ test fn release_refuses_while_an_entry_is_unmovable_then_clears_the_record_and_h
     && count(names_in(root: root, stage_is_queued: false)) == 0
 }
 
-// Analyze classifies ownership only from two successful readings: an unread principal is "owner unknown",
-// never "foreign-owned" (which would point the operator at a privileged effect on no observation).
 test fn analyze_does_not_call_an_entry_foreign_when_the_principal_is_unread() -> Bool {
   let root = fresh_spool(tag: "analyze")
   let wrote = record(root: root, name: worker_exit)
@@ -490,8 +427,6 @@ test fn analyze_does_not_call_an_entry_foreign_when_the_principal_is_unread() ->
     && any(other, l => string_contains(s: l, pattern: "foreign-owned"))
 }
 
-// One encoding: the record is JSON, so a cause with newlines, quotes and the old " :: " separator round-trips
-// byte-for-byte; and a record that is not the schema's JSON is Unreadable, never a shorter list.
 test fn the_stall_record_round_trips_any_cause_and_a_corrupt_record_is_unreadable() -> Bool {
   let root = fresh_spool(tag: "json")
   let cause = "mv exited 1:\nmv: \"x\" :: Permission denied"
@@ -506,9 +441,6 @@ test fn the_stall_record_round_trips_any_cause_and_a_corrupt_record_is_unreadabl
   round_trips && unreadable
 }
 
-// THE CLEAR'S ADMISSION ON SUPPLIED VALUES (a witness discriminates at one interface): the record, the readings
-// (ownership is supplied: a root-owned entry cannot be made without sudo) and the entry are supplied, so each refusal
-// is one boundary's answer. The effect and inhabitance claims below run the real route. -- quick-bee-65
 data clear_entry: String = "n+a+worker+inv+exit-code+exited+200"
 
 fn held_inbox() -> SpoolStallRead {
@@ -564,11 +496,6 @@ test fn the_clear_admits_only_an_empty_plain_directory_the_drain_principal_does_
     && admission_refused(a: belt_exit_stall_clear_admission(stat: root_dir, whoami: BeltExitStallUnobserved { reason: "id refused" }, contents: empty))
 }
 
-// EFFECT + INHABITANCE: the real stall record, the real stat/find of a real empty entry. The entry is really owned by
-// this principal, so the principal reading is supplied as another user to make it foreign-owned (ownership is the one
-// supplied value). The clear lands the entry in queued under the same name and removes it from inbox; a re-run with the
-// target already present and the source recreated runs only the rmdir; a non-empty, an unrecorded and a symlinked
-// entry are refused with nothing created; analyze names this verb.
 test fn the_real_clear_re_materializes_the_entry_in_queued_idempotently_and_refuses_the_rest() -> Bool {
   let root = fresh_spool(tag: "clear")
   let wrote = record(root: root, name: worker_exit)
@@ -597,9 +524,6 @@ test fn the_real_clear_re_materializes_the_entry_in_queued_idempotently_and_refu
     && any(report, l => string_contains(s: l, pattern: "belt_exit_stall_clear_cli") && string_contains(s: l, pattern: "entry="))
 }
 
-// THE STEP DECODES ONCE, AT READ: every spelling an earlier head wrote still decodes (the lab's live record wrote
-// "inbox -> queued"), each decodes to the typed step that renders back to it, and an unknown spelling is refused
-// rather than guessed. -- quick-bee-65
 test fn a_recorded_step_decodes_once_to_a_typed_step_and_an_unknown_spelling_is_refused() -> Bool {
   let moved = match spool_stall_step_of_text(text: "inbox -> queued") { Present { value: SpoolStallMove { from, to } } => from == RolePending && to == RoleHandedOff _ => false }
   let claim = match spool_stall_step_of_text(text: "claim") { Present { value: SpoolStallClaim } => true _ => false }
@@ -616,9 +540,6 @@ fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) ->
   }
 }
 
-// UNDER THE HOLD THE DRAIN STARTS NOTHING AND RECORDS EVERYTHING. A worker's and a reviewer's exit in the inbox both
-// leave it -- the watched stage empties, so the path unit does not re-fire -- for the unwatched `withheld` stage:
-// no hand-off (the enqueue would answer Started if asked), no launch, nothing in `done`, nothing in `queued`.
 test fn a_withheld_drain_moves_the_inbox_to_withheld_and_starts_nothing() -> Bool {
   let root = fresh_spool(tag: "withheld_inbox")
   let wrote = record(root: root, name: worker_exit) && record(root: root, name: reviewer_exit)
@@ -632,8 +553,6 @@ test fn a_withheld_drain_moves_the_inbox_to_withheld_and_starts_nothing() -> Boo
     && count(names_at(root: root, stage: RoleWithheld)) == 2
 }
 
-// AN OLD `queued` RECORD IS WITHHELD BY THE SWEEP, not handed: a record the passing drain claimed and could not
-// hand (its unit held) is found in `queued` by the next, paused, pass and leaves it for `withheld`.
 test fn a_withheld_sweep_moves_an_old_queued_record_to_withheld() -> Bool {
   let root = fresh_spool(tag: "withheld_queued")
   let wrote = record(root: root, name: reviewer_exit)
@@ -647,8 +566,6 @@ test fn a_withheld_sweep_moves_an_old_queued_record_to_withheld() -> Bool {
     && names_at(root: root, stage: RoleWithheld) == [reviewer_exit]
 }
 
-// AN ORPHANED CLAIM IS WITHHELD, NEVER REQUEUED. The planted previous-boot claim that the passing drain returns to
-// the inbox is moved by the paused drain to `withheld`: the inbox stays empty, so no new run adopts it.
 test fn a_withheld_drain_moves_an_orphaned_claim_to_withheld_not_the_inbox() -> Bool {
   let root = fresh_spool(tag: "withheld_running")
   let wrote = record(root: root, name: worker_exit)
@@ -664,7 +581,6 @@ test fn a_withheld_drain_moves_an_orphaned_claim_to_withheld_not_the_inbox() -> 
     && names_at(root: root, stage: RoleWithheld) == [worker_exit]
 }
 
-// A LIVE CLAIMANT KEEPS ITS CLAIM UNDER THE HOLD: the paused drain withholds only what no live unit owns.
 test fn a_withheld_drain_leaves_a_live_claim_where_it_is() -> Bool {
   let root = fresh_spool(tag: "withheld_live")
   let wrote = record(root: root, name: worker_exit)

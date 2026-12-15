@@ -14,12 +14,6 @@ import extdeps.printing.fdm { FilamentTechnicalDataSheetRow }
 import extdeps.cpu.ampere { ampere_altra_max_m12830_thermal_limits }
 import extdeps.boards.asrock_rack { asrock_altrad8ud_operating_ambient_max }
 
-// Bulk-air sensitivity only: dT = Q / (rho V cp), with the explicit 20 C air
-// properties. Catalog free-air flow is not installed flow; a percentage of that flow
-// is NOT PWM free_air_fraction. No result here qualifies a mount or establishes a BMC fan curve.
-// The 100 C die limit is not a local mount temperature. Radiation, conduction,
-// recirculation, fan/system impedance and transient failure require separate evidence.
-// HDT is a short-duration deflection test, not melting or continuous service rating.
 type UnmodelledThermalCoupling
   = RadiationFromHeatsinkFins
   | ConductionThroughStandoffs
@@ -28,8 +22,6 @@ type UnmodelledThermalCoupling
 
 data unmodelled_couplings: List<UnmodelledThermalCoupling> = [RadiationFromHeatsinkFins, ConductionThroughStandoffs, CoolerFanInteractionWithBank, HdtStressDependence]
 
-// Exhaust rise rounded UP to whole kelvin: Q[W] / (rho[g/m3] * V[mL/s] * 1e-9 [kg/mL*m3/g... ] * cp)
-// Arithmetic: mass flow in mg/s = rho(g/m3) * V(mL/s) / 1000; dT = Q * 1e6 / (mdot_mg_s * cp).
 fn exhaust_rise(heat: Watt, flow: MillilitrePerSecond) -> CelsiusDelta? {
   let mass_flow_mg_s = gram_per_cubic_metre_count(d: dry_air_at_20c.density) * millilitre_per_second_count(f: flow) / 1000
   if mass_flow_mg_s == 0 { none } else {
@@ -37,7 +29,6 @@ fn exhaust_rise(heat: Watt, flow: MillilitrePerSecond) -> CelsiusDelta? {
   }
 }
 
-// Hypothetical fraction of aggregate free-air flow; no PWM-to-flow mapping is implied.
 fn bank_flow(fans: Nat, free_air_fraction: Percent) -> MillilitrePerSecond {
   millilitre_per_second(count: fans * millilitre_per_second_count(f: arctic_p8_published_airflow) * percent_count(p: free_air_fraction) / 100)
 }
@@ -71,17 +62,11 @@ fn assumed_air_margin(case: ExhaustCase, sheet: FilamentTechnicalDataSheetRow) -
   }
 }
 
-// Board-rated ambient ceiling for sensitivity cases; local fan inlet is a separate limit.
 fn worst_inlet() -> Celsius { asrock_altrad8ud_operating_ambient_max }
 
-// The junction limit is NOT an input to the air derivation; it is exposed so a reader can see
-// the two numbers side by side and stop asking whether the mount sees the die.
 fn processor_junction_limit() -> Celsius { ampere_altra_max_m12830_thermal_limits.maximum_continuous_junction_temperature }
 
 
-// Installed airflow must be measured or solved at the fan/system pressure-curve
-// intersection. PWM percentage and catalog free-air flow cannot establish it.
-// HDT is a short-duration test, not an allowable service temperature (ISO 75-1).
 type InstalledThermalReading
  = InstalledThermalUnresolved { required:NonEmptyStr }
  | MeasuredMountExceedsScreen { mount:Celsius, screen:Celsius }

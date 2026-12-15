@@ -45,20 +45,6 @@ test fn printer_access_code_locus_roster_is_the_exact_declared_population() -> B
     && length(filter(printer_access_code_loci, row => roster_row_is_declared(row: row))) == length(printer_access_code_loci)
 }
 
-// THE LOCUS IS COMPARED TO THE CANONICAL CONSTRUCTOR, NOT TO A COPIED LITERAL.
-//
-// This assertion previously read ref.version == "1" plus a rendered ".../versions/1" resource. That
-// was the false materialization claim production had already removed: fleet_secret_ref constructs
-// version "pending" precisely because nothing has been written yet, and the witness was asserting
-// that a DESIRED ref could be rendered as though it named an exact version. Repairing it by copying
-// "pending" instead of "1" would move the duplicate authority rather than remove it -- the witness
-// would still own a second opinion about what a desired version looks like.
-//
-// So it establishes the two things it can honestly establish: the locus names the chosen secret id,
-// and its ref IS what the canonical constructor produces for that id. If fleet_secret_ref's
-// desired-version standing ever changes, this witness follows it instead of contradicting it.
-// secret_ref_version_resource is deliberately NOT called here -- rendering a pending ref as a version
-// resource is the very confusion this row exists to refuse.
 fn secret_names(ref: SecretRef, name: NonEmptyStr) -> Bool {
   ref.secret == name && ref == fleet_secret_ref(secret_id: name)
 }
@@ -134,18 +120,12 @@ fn is_observation_refused(r: PrinterCredentialResolution) -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL. 404 is the one status that means the container is not there, and if this
-// stops holding the observation has stopped being able to answer the question it exists to ask.
 test fn a_404_is_read_as_the_container_being_absent() -> Bool {
   is_provision_required(r: classify_for_printer_01_unrecorded(
     outcome: RestRefused { refusal: RestStatusRefused { status: 404, body: "{\"error\":{\"code\":404}}" } },
   ))
 }
 
-// THE DISCRIMINATING RED, and the reason the classification was separated from the transport at all.
-// A 403 means the caller was not permitted to look. Reading it as absence would send onboarding to
-// provision a code over one that already exists. A 401 and a 429 are the same shape of mistake, and
-// a transport refusal is the strongest case: nothing was reached, so nothing is known.
 test fn a_status_that_is_not_404_never_becomes_absence() -> Bool {
   is_observation_refused(r: classify_for_printer_01_unrecorded(
       outcome: RestRefused { refusal: RestStatusRefused { status: 403, body: "permission denied" } }))
@@ -159,10 +139,6 @@ test fn a_status_that_is_not_404_never_becomes_absence() -> Bool {
       outcome: RestRefused { refusal: RestBodyUndecodable { status: 200, cause: "not json" } }))
 }
 
-// A PRESENT CONTAINER WITH NO RECEIPT IS NOT AN ABSENT ONE. The roster is empty today, so RestAnswered
-// must reach VersionUnrecorded and NOT ProvisionRequired -- re-provisioning a secret that exists
-// would mint a second version and leave the printer authenticating against whichever one a later
-// reader pinned.
 test fn a_present_container_with_no_receipt_is_not_reported_as_absent() -> Bool {
   match classify_for_printer_01_unrecorded(
     outcome: RestAnswered { answer: "projects/gunbai-secrets/secrets/printer-01-lan-access-code" },
@@ -191,21 +167,6 @@ fn classify_for_printer_01_with_record(
   )
 }
 
-// THE SECOND DISCRIMINATING RED, and the one a review found rather than the build. A 404 means
-// "never provisioned" ONLY when no receipt claims otherwise. When a subject-matched receipt records
-// an exact version and the remote then says the container is gone, our record and the remote
-// contradict each other. The arm asserts only that contradiction and names no cause: the join is at
-// project+secret grain, so any explanation other than "the container was removed" would itself imply
-// a defect in the receipt or write machinery. Answering ProvisionRequired here would erase the record
-// from the answer and hand back the remedy "provision it", quietly recreating a secret something
-// deleted and destroying the only signal that a deletion happened.
-//
-// THE INPUT IS A RECORD, NOT A FORGED RESOLUTION. An earlier revision of this red constructed
-// PrinterCredentialProvisioned { exact: <the DESIRED pending ref> } -- a value named Provisioned
-// holding something definitionally not an exact provisioned version. It still discriminated the
-// branching law, but it only type-checked because the classifier accepted the whole resolution
-// coproduct as its record input. RecordedMaterialization is the authorable seam by design; what may
-// never be authorable is the effect-earned receipt that produces one in production.
 test fn a_404_over_an_existing_receipt_is_not_read_as_never_provisioned() -> Bool {
   let recorded = RecordedMaterialization {
     exact_ref: secret_ref_pin_version(

@@ -1,33 +1,5 @@
 module gunbc.fleet.printer_mint_at_use
 
-// THE PRINTER'S FEDERATED WORKLOAD CREDENTIAL MINT, after the tap.
-//
-// WHY A SEPARATE MODULE: gunbc.fleet.printer_credential_source is the module
-// every claim package pulls in to assert the shape of the printer credential
-// source. It deliberately imports NO extdeps module so a claim run never has
-// to link the GCP wire stack. This module holds the mint-at-use entry point
-// for the printer's 3-leg GCP credential mint (assertion -> STS exchange ->
-// impersonation), which is the only consumer of that wire stack that needs
-// to exist. It lives beside the credential-source type, not inside it, so
-// the shape module stays pure.
-//
-// WHY THE MINT IS NOT DONE AT THE WORKFLOW ENTRY: the workflow calls the
-// shared operation (converge_print -> approve_and_print -> start_authorized)
-// which polls for operator approval. If the mint ran before that poll the
-// credential would be older than the wait and could expire mid-run, so the
-// whole point of the 4h card would be lost. The mint is performed inside
-// printer_mint_at_use_token, which is invoked only when a Secret-Manager
-// read needs a token, which is at start_authorized time, which is AFTER the
-// operator has tapped Approve.
-//
-// WHY THE RETURN IS TYPED (PrinterMintAtUseOutcome), not Secret?: the old
-// shape mapped every one of the eight FederatedWorkloadCredential refusals
-// and the credential-presentation refusal to a single Absent, so the
-// operator saw only "Mint-at-use credential could not be acquired" with no
-// indication of which leg failed. Each arm now produces a distinct cause
-// string (fail_closed discipline: Done means a discriminating failure
-// message, not a silent absence).
-
 import std.types { String, Int, NonEmptyStr, Secret }
 import std.resources { Network }
 import std.measure { nanosecond }
@@ -72,24 +44,15 @@ import gunbc.auth.access_token_source {
   AccessTokenEnsureRefused,
 }
 
-// Outcome of acquiring the printer's Google token — from either Google arm of the
-// credential source, in one type. A token, or a typed refusal whose cause names which
-// leg failed, so the operator is never told only "could not be acquired" without a reason.
-// One type, not two: the mint's outcome and the resolved-token outcome are the same
-// concept (single_authority — a second name for one concept is the recurring violation).
 type PrinterMintAtUseOutcome
   = MintAtUseTokenPresent { token: Secret }
   | MintAtUseTokenRefused { cause: String }
 
-// The same 30-second floor as the heal publisher: a credential that cannot
-// survive the next Secret-Manager read is refused before it is sent.
 data printer_mint_at_use_requirement: CredentialUseRequirement = CredentialUseRequirement {
   required_remaining: nanosecond(count: 30000000000),
   skew_margin: nanosecond(count: 10000000000),
 }
 
-// Build the printer's mint request from the named federation constants.
-// Exposed so claims can pin the audiences against the federation witness.
 fn printer_federated_workload_mint() -> FederatedWorkloadCredentialMint {
   FederatedWorkloadCredentialMint {
     assertion_audience: concat("https://iam.googleapis.com/", printer_provider_resource()) as NonEmptyStr,
@@ -100,13 +63,6 @@ fn printer_federated_workload_mint() -> FederatedWorkloadCredentialMint {
   }
 }
 
-// Mint the printer's GCP credential now (post-tap) and return the token or a
-// typed refusal carrying the cause. Each arm produces a distinct cause string
-// so the operator can tell which leg of the 3-leg mint failed.
-//
-// The credential is admitted at use via gcp_impersonated_presentation before
-// its token is handed to the caller. A presentation refusal is also a typed
-// refusal with a cause, not a silent Absent.
 fn printer_mint_at_use_token(mint: FederatedWorkloadCredentialMint) -> PrinterMintAtUseOutcome
   uses net: Network, clk: std.resources.Clock
 {
@@ -149,14 +105,6 @@ fn printer_mint_at_use_token(mint: FederatedWorkloadCredentialMint) -> PrinterMi
   }
 }
 
-// Resolve the Google token from either arm of GooglePrinterCredentialSource, in one place
-// (single_authority: no second fetch body copies this dispatch).
-//
-// PrinterGoogleTokenSource: extract the already-held token via ensure_access_token on the caller's
-// AccessTokenSource.
-// PrinterGoogleMintAtUse: mint now (after the tap) via printer_mint_at_use_token.
-// A HostCustody source cannot be passed here: it is not a GooglePrinterCredentialSource, so the
-// illegible case is a type error at the caller rather than an unreachable runtime arm.
 fn resolve_printer_google_token(source: GooglePrinterCredentialSource) -> PrinterMintAtUseOutcome
   uses net: Network, clk: std.resources.Clock
 {

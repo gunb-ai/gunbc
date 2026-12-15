@@ -33,23 +33,10 @@ import gunbc.principal_projection {
 import gunbc.deployment_risk { DeploymentId, srv1_lab_codex_feedback_deployment }
 import std.algebra { non_empty }
 
-// THE ACCESS-PATH VOCABULARY, owned here and supplied to extdeps.http.server RequestSecurityContext
-// as its AccessPath type argument. It moved from that module because which front doors this
-// deployment routes through is a fact about this deployment, not about HTTP, and enumerating it
-// there made every HTTP program import the Tailscale modules (gunbc.design_argument::single_authority).
-//
-// THE TAILNET PATH IS MODELED THROUGH THE EXISTING AUTHORITIES, not as ambient reachability:
-// the arm carries the tailscale serve route key and the ACL policy revision the modeling was
-// computed under (the versioned readback), so a deployment that stops routing through the
-// proxy, or whose ACL drifts, changes the modeled path rather than silently widening it.
 type TailnetRouteReadback
   = TailnetRouteReadbackObserved { acl_revision: ContentHash, serve_route: TailscaleServeRouteKey }
   | TailnetRouteReadbackUnobserved { reason: String }
 
-// WHY A TAILNET HEADER WAS NOT VOUCHED FOR, one arm per cause, so a host that cannot read its
-// own serve status is told apart from a route that is not installed. The command arms carry what
-// the command reported: a permission refusal arrives as TailnetReadbackCommandFailed with the
-// exit status and the text the client printed.
 type TailnetServeReadbackGap
   = TailnetReadbackNotDemanded
   | TailnetReadbackClockUnreadable
@@ -67,18 +54,10 @@ type TailnetRouteGap
   | TailnetRouteNotProxied
   | TailnetRouteProxiesElsewhere { targets: List<String> }
 
-// HOW THIS CONNECTION REACHED THE BACKEND, as the serving host attests it. Serve status is a fact
-// about the node's configuration; it says nothing about one connection. A TCP listener attests no
-// peer, so a local process dialing it with a self-written Tailscale-User-Login header is the same
-// request as a proxied one. A unix-socket listener hands the handler the kernel-attested account
-// of the peer (`gunbc serve --unix-socket`, peer_user), and tailscaled is the peer of every
-// connection Serve proxies (extdeps.tailscale.serve tailscale_serve_unix_proxy_peer).
 type RequestIngress
   = IngressUnattested
   | IngressAttestedPeer { peer_user: String }
 
-// What the access-path fold consumes: the declared route observed proxying this backend, or the
-// cause it was not.
 type TailnetRouteStanding
   = TailnetRouteObserved { serve_route: TailscaleServeRouteKey }
   | TailnetRouteUnobserved { gap: TailnetRouteGap }
@@ -108,7 +87,6 @@ fn tailnet_route_gap_sentence(gap: TailnetRouteGap) -> String {
   }
 }
 
-// The stable label of each cause, for a wire that reports it.
 fn tailnet_route_gap_label(gap: TailnetRouteGap) -> NonEmptyStr {
   match gap {
     TailnetIngressUnattested => "ingress-unattested"
@@ -129,44 +107,11 @@ fn tailnet_route_gap_label(gap: TailnetRouteGap) -> NonEmptyStr {
   }
 }
 
-// AccessPathTailnetUnobserved is a loopback request that carried a tailnet header no reading
-// vouched for. It grants what AccessPathLocalDev grants -- no observation, no principal -- and
-// differs only in naming the cause, which the path refusal reports.
 type RequestAccessPath
   = AccessPathDirectHttps
   | AccessPathTailnetProxy { transport_observation: TailnetIdentity, route_readback: TailnetRouteReadback }
   | AccessPathTailnetUnobserved { gap: TailnetRouteGap }
   | AccessPathLocalDev
-
-// THE REQUEST-SECURITY LAW (owner directive 2026-09-25, lane A3). This module owns the two facts
-// every consequential route decides over, SEPARATELY, and the write law that joins them:
-//
-//   ACCESS PATH (RequestAccessPath, below)      -- how the request arrived,
-//     modeled through the tailnet ACL and serve-route authorities with a versioned readback,
-//     never as ambient reachability.
-//   AUTHENTICATION EVIDENCE (RequestAuthenticationEvidence)  -- what the request presents: a
-//     Google OIDC session (a human), Fabric's own service evidence (a service writer), or
-//     nothing.
-//
-// THE LAWS AS CONSTRUCTION, not comments -- every conjunction is std.access.decision_meet, so a
-// Deny on ANY axis is the answer (fail-closed by the kernel, not by diligence):
-//
-//   NO FALLBACK PERMITS A WRITE. Google success alone authorizes nothing; tailnet success alone
-//   authorizes nothing; the conjunction of authentication AND action authorization (AND the CSRF
-//   proof AND the deployment path policy) is the only Permit.
-//   HUMAN WRITES = Google authentication + action authorization. assign/comment admit any
-//   authenticated gunb.ai human; approve admits only the exact stable-principal roster -- and
-//   the exact scoped capability remains std.scoped_authorization plus the signed approval
-//     capability: login identifies the operator, never substitutes for the approval (A7 joins
-//     the capability axis; the broker lane owns it).
-//   SERVICE WRITES = Fabric's own service evidence. A human Google session is not workload
-//     identity; a service writer cannot present one, because the evidence arms are different
-//     constructors and service_write_authentication_decision admits only the service arm.
-//   APPROVAL DECISIONS = the three proofs (ruling): authenticated principal + CSRF + the exact
-//     capability. The capability proof lives in the approvals lane; this module's approve arm is
-//     the principal-axis gate so the conjunction has all of its pieces.
-
-// ── Authentication evidence ────────────────────────────────────────────────────────────────────
 
 type RequestAuthenticationEvidence
   = GoogleOidcSession { session: AuthenticatedSession }
@@ -175,11 +120,6 @@ type RequestAuthenticationEvidence
   | HostAccountPeerEvidence { account: NonEmptyStr, principal: PrincipalRef }
   | AuthAbsent
 
-// A LOCAL PROCESS'S HOST ACCOUNT, as the serving host's KERNEL attests it (SO_PEERCRED on the
-// unix-socket listener, handed to the handler as peer_user). The evidence is minted only by
-// host_account_evidence_of_ingress, and only for an ingress that is IngressAttestedPeer naming an
-// ENROLLED account: a name a caller claims (a header, a form field) reaches no constructor, and an
-// unenrolled account (the lab's own service account, whose workers run model-driven code) mints nothing.
 type HostAccountEnrolment {
   account: NonEmptyStr
   principal: PrincipalRef
@@ -196,12 +136,6 @@ fn host_account_evidence_of_ingress(ingress: RequestIngress, enrolments: List<Ho
   }
 }
 
-// A COOKIE THAT DID NOT RESOLVE TO A LIVE SESSION IS EVIDENCE TO REFUSE WITH, never silently
-// the same as absence: the standing carries WHICH non-valid arm arrived (a forged cookie, an
-// expired session, an unreadable store), and the authentication decision below refuses with
-// that arm's own remedy rather than collapsing all of them into "no session". AuthAbsent stays
-// the answer to an ABSENT cookie header only — the seam (gunbc.roadmap.roadmap_serve) parses the wire
-// cookie, resolves it through the session store, and seats exactly one of these constructors.
 fn request_authentication_evidence_of_standing(standing: SessionCookieStanding) -> RequestAuthenticationEvidence {
   match standing {
     SessionCookieValid { session } => GoogleOidcSession { session }
@@ -213,27 +147,14 @@ fn request_authentication_evidence_of_standing(standing: SessionCookieStanding) 
   }
 }
 
-// FABRIC'S OWN SERVICE EVIDENCE, one arm per service mechanism. Today: the submission MAC the
-// /approvals filing route verifies (gunbc.auth.approval_request_submission) -- the filing run
-// authenticates by the enrolled MAC over the canonical request, and the evidence names the
-// mechanism so a second mechanism widens this coproduct, never a string.
 type FabricServiceEvidenceKind
   = | FabricServiceEvidenceSubmissionMac
-  // The control plane's write MAC over a fabric write request (gunbc.roadmap.roadmap_fabric_write
-  // fabric_write_verify), minted only at the /fabric routes after the tag verifies.
     | FabricServiceEvidenceCtrlWriteMac
 
-// THE SERVICE EVIDENCE NAMES THE ONE WORKFLOW PRINCIPAL. There is no principal parameter on the
-// evidence constructor and no other row here: a service write acts as
-// principal:gunbc/workflows/fabric or not at all.
 fn fabric_service_principal() -> PrincipalRef {
   fabric_workflow_principal
 }
 
-// ── Access-path modeling: tailnet through the ACL and serve authorities ────────────────────────
-
-// THE DEPLOYMENT'S PATH POLICY. A deployment MAY require the tailnet path for writes; the data
-// row records this deployment's posture, and the write law reads it as one conjunct.
 type DeploymentAccessPolicy {
   tailnet_path_required: Bool
 }
@@ -242,23 +163,10 @@ data roadmap_deployment_access_policy: DeploymentAccessPolicy = DeploymentAccess
   tailnet_path_required: false,
 }
 
-// THE ACL REVISION, the versioned half of the readback: the content identity of the ACL policy
-// the access-path modeling was computed under. The policy drifts, the revision moves with it,
-// and a readback recorded under an old revision is a different fact than the same route under a
-// new one.
 fn tailnet_acl_revision(acl_policy: TailscaleAclPolicy) -> ContentHash {
   content_hash_of_value(value: serialize_json(v: tailscale_acl_policy_json(policy: acl_policy)))
 }
 
-// THE ACCESS-PATH FOLD. The tailnet arm needs THREE things and the header is none of them: a
-// loopback bind, a connection whose attested peer is the tailscale proxy, and a route standing
-// that observed this backend proxied at its declared route. It then carries the ACL revision and
-// the serve-route key it was computed under. A header without all three is unattributed -- any
-// co-located process can write it (extdeps.tailscale.identity's deployment-property note) -- so
-// the fold drops it: AccessPathTailnetUnobserved naming the cause, no observation, NO principal,
-// no authority. The ingress is judged first, because a healthy route says nothing about who
-// dialed this connection. No header at all is AccessPathLocalDev. A non-loopback bind is direct
-// reachability regardless of any header: AccessPathDirectHttps.
 fn request_access_path_of_standing(
   listen_host: NonEmptyStr,
   tailscale_header: String,
@@ -304,7 +212,6 @@ fn request_ingress_is_the_proxy(ingress: RequestIngress) -> Bool {
   }
 }
 
-// The standing a caller's own status projection and route key amount to.
 fn tailnet_route_standing_of_projection(serve_status: TailscaleServeStatusProjection, serve_route: TailscaleServeRouteKey?) -> TailnetRouteStanding {
   match serve_status {
     ServeStatusUnreadable => TailnetRouteUnobserved { gap: TailnetStatusUnreadable }
@@ -337,19 +244,10 @@ fn request_access_path_of(
   )
 }
 
-// THE OBSERVED READBACK ARM, projected here because extdeps.http.server owns the carrier: the
-// ACL revision and the serve-route key, recorded at modeling time.
 fn tailnet_route_readback_observed(acl_revision: ContentHash, serve_route: TailscaleServeRouteKey) -> TailnetRouteReadback {
   TailnetRouteReadbackObserved { acl_revision: acl_revision, serve_route: serve_route }
 }
 
-// ── The consequential-route action vocabulary ──────────────────────────────────────────────────
-
-// EVERY CONSEQUENTIAL ROUTE projects into std.access under one of these actions. Belt
-// actuation (dispatch/stop/publish/cleanup) is the same human-write law as assign/comment:
-// Google OIDC session + action authorization + CSRF token + deployment path. Tailnet identity
-// headers are the access path, never a principal. A Sec-Fetch-Site/Origin check would be a
-// second CSRF mechanism beside csrf_write_decision; the token is the inhabited proof.
 type ServeRouteAction
   = ServeActionAssignIssue
   | ServeActionCommentIssue
@@ -360,16 +258,8 @@ type ServeRouteAction
   | ServeActionDispatchNode
   | ServeActionStopNode
   | ServeActionPublishNode
-  // The operator's daily close and retire (operator ruling 2026-11-04). CLOSE admits the
-  // authenticated Workspace human; the merged-PR readback gate lives in the route (roadmap_serve),
-  // so authorization itself is the principal axis only. RETIRE admits the authenticated Workspace
-  // human with NO further precondition — the operator retires any work item, in any state; the
-  // route's only refusals are unknown node, already terminal, unauthenticated, stale revision.
   | ServeActionCloseNode
   | ServeActionRetireNode
-  // FABRIC SERVICE WRITES from the control plane (gunbc.roadmap.roadmap_fabric_write): a node's working
-  // lifecycle event and an acceptance, admitted only by service evidence (service_write_authentication_decision),
-  // never by a human session or the agent door.
   | ServeActionRecordNodeEvent
   | ServeActionRecordAcceptance
 
@@ -391,19 +281,6 @@ fn serve_route_action_label(action: ServeRouteAction) -> NonEmptyStr {
   }
 }
 
-// Allocation writes are never admitted by this generic human gate: their authority is
-// gunbc.workspace_allocation_admission, which binds the request to a resource grant.
-// THE ACTION-AUTHORIZATION POLICY. assign/comment: any authenticated gunb.ai human -- the hd
-// gate already ran inside the verdict, so the principal arriving here IS a Workspace human.
-// approve: the exact stable-principal roster (the ruling's first production cut; hd alone is
-// org membership, never approval authority). The roster begins EMPTY -- refuse-all is the
-// fail-closed default until the first approver's principal is enrolled as a deployment row.
-//
-// agent_roster is the host-account principals a deployment lets act as THEMSELVES through its agent
-// door. It is a separate roster from approve_roster on purpose: an agent is never an approver. Its
-// consumer in this change is deployment_admits_agent_peer (whether a deployment derives an agent
-// door at all) and the human_action_authorization_decision arm that admits a HostAccountPeerEvidence
-// whose principal is rostered, for exactly the actions serve_route_action_agent_admissible names.
 type ServeWriteAuthorizationPolicy {
   approve_roster: List<PrincipalRef>
   agent_roster: List<PrincipalRef>
@@ -414,18 +291,6 @@ data tracker_write_authorization_policy: ServeWriteAuthorizationPolicy = ServeWr
   agent_roster: [],
 }
 
-// THE LAB AGENT. Grant, operator in chat 2026-10-17 ~04:55Z: "I really don't care for dev right now -
-// you should be allowed to completely control your dev environment, you shouldn't need me". The agent
-// that owns the srv1 lab acts as ITSELF under a dedicated host account that no lab process, worker,
-// verification or candidate code runs as (the lab runs as briansrls, and a unix socket is connectable
-// from any unit not restricting address families, so admitting the lab's own account would admit
-// model-driven code).
-//
-// DECLARED HERE, NOT YET IN gunbc.fleet.fleet_posix_accounts: that roster is a closed key coproduct
-// whose members carry allocated uids and prod-side convergence, and this account is lab-scoped and
-// created by the lab's owning agent at qualification (bright-moth-475 ruling). Modeling it there
-// means a FleetPosixAccountKey arm plus a lab-scoped convergence, which needs the uid allocation the
-// account does not have yet. Trigger: the account exists on srv1 and its uid is observed.
 data lab_agent_host_account: NonEmptyStr = "gunbc-lab-agent" as NonEmptyStr
 
 data lab_agent_principal: PrincipalRef = PrincipalRef {
@@ -434,8 +299,6 @@ data lab_agent_principal: PrincipalRef = PrincipalRef {
   subject: lab_agent_host_account,
 }
 
-// THE SCOPE IS POLICY KEYED ON THE DEPLOYMENT, not a forked code path: the lab deployment rosters the
-// agent principal; every other deployment gets the tracker policy, whose agent roster is empty.
 data lab_write_authorization_policy: ServeWriteAuthorizationPolicy = ServeWriteAuthorizationPolicy {
   approve_roster: tracker_write_authorization_policy.approve_roster,
   agent_roster: [lab_agent_principal],
@@ -449,17 +312,10 @@ fn write_authorization_policy_for(deployment: DeploymentId) -> ServeWriteAuthori
   if deployment == srv1_lab_codex_feedback_deployment { lab_write_authorization_policy } else { tracker_write_authorization_policy }
 }
 
-// Whether a deployment has an agent door at all is this policy's answer: a deployment that rosters
-// no agent principal has nobody the door could admit (gunbc.live_deploy.spec deployment_agent_door_socket).
 fn deployment_admits_agent_peer(deployment: DeploymentId) -> Bool {
   non_empty(xs: write_authorization_policy_for(deployment: deployment).agent_roster)
 }
 
-// The actions an agent peer may take when its deployment rosters it. GRANT, operator in chat
-// 2026-11-04: "can i make it so you can also assign/dispatch so i don't need to click the button?" --
-// assign and dispatch, nothing else. Every other action (approval, the browser-only composers,
-// stop, publish, allocations) stays a human act; each arm is listed so a new action must be
-// decided here, never inherited.
 fn serve_route_action_agent_admissible(action: ServeRouteAction) -> Bool {
   match action {
     ServeActionAssignIssue => true
@@ -469,12 +325,8 @@ fn serve_route_action_agent_admissible(action: ServeRouteAction) -> Bool {
     ServeActionStopNode => false
     ServeActionPublishNode => false
     ServeActionApproveDecision => false
-    // CLOSE is an acceptance act — the acceptance verdict belongs to the human operator, never to
-    // an agent closing its own work. RETIRE is the operator's disposal of a work item; the agent
-    // door's grant (2026-11-04) was assign/dispatch only. Both stay human acts.
     ServeActionCloseNode => false
     ServeActionRetireNode => false
-    // Service writes: the agent door admits a host-account principal acting as itself, never Fabric.
     ServeActionRecordNodeEvent => false
     ServeActionRecordAcceptance => false
     ServeActionCreateAllocation => false
@@ -482,13 +334,6 @@ fn serve_route_action_agent_admissible(action: ServeRouteAction) -> Bool {
   }
 }
 
-// ── The human-write law, projected into std.access ─────────────────────────────────────────────
-
-// THE ONE ENTRY POINT a human-write handler consults. observed_at is a thunk forced only by
-// the GoogleOidcSession expiry arm. CSRF-before-clock applies only on a live session: a missing
-// token must not Get the clock, but AuthAbsent / service evidence / invalid standing still
-// refuse at the authentication axis (google-oidc-session / fabric-service-evidence). Always
-// judging CSRF first stole those coordinates (csrf-token: no authenticated session).
 fn human_write_admission(
   route_path: NonEmptyStr,
   action: ServeRouteAction,
@@ -580,10 +425,6 @@ fn human_write_admission_non_session(
   )
 }
 
-// AUTHENTICATION IS SESSION-EVIDENCE ONLY. A Google OIDC session that is present and unexpired
-// permits; absence, an invalid cookie standing (forged, expired, malformed, or unread — each its
-// own refusal cause), and service evidence on a human route all refuse with distinct causes --
-// no arm delegates to the access path, and no arm defaults.
 fn human_authentication_decision(
   route_path: NonEmptyStr,
   action: ServeRouteAction,
@@ -627,9 +468,6 @@ fn human_authentication_decision(
   }
 }
 
-// ACTION AUTHORIZATION IS PER-ROUTE. assign/comment admit the authenticated Workspace human;
-// approve admits exactly the principals on the exact roster -- and the exact scoped capability
-// remains the approvals lane's authority: this decision is the principal axis only.
 fn human_action_authorization_decision(
   route_path: NonEmptyStr,
   action: ServeRouteAction,
@@ -698,9 +536,6 @@ fn human_action_authorization_decision(
   }
 }
 
-// CSRF IS A SEPARATE PROOF, never implied by the cookie. A mutation without the session's token
-// refuses even with a valid session -- login state != CSRF token -- and the service arm refuses
-// here because service writes present service evidence, not browser CSRF.
 fn csrf_write_decision(
   route_path: NonEmptyStr,
   action: ServeRouteAction,
@@ -744,9 +579,6 @@ fn csrf_write_decision(
   }
 }
 
-// THE DEPLOYMENT PATH POLICY IS THE FOURTH CONJUNCT: a deployment that requires the tailnet
-// path refuses a write arriving any other way. Reachability changes never silently widen what a
-// write requires.
 fn deployment_path_decision(
   route_path: NonEmptyStr,
   action: ServeRouteAction,
@@ -783,12 +615,6 @@ fn deployment_path_decision(
   }
 }
 
-// ── The service-write law ──────────────────────────────────────────────────────────────────────
-
-// SERVICE WRITES ADMIT SERVICE EVIDENCE, AND ONLY IT. The dual of the human law: a Google
-// session presented at a service write refuses (a human session is not workload identity), and
-// absence refuses. The wiring that MINTS this evidence from the filing MAC lives at the
-// /approvals submission route (the approvals lane's seam); the law it must satisfy is here.
 fn service_write_authentication_decision(
   route_path: NonEmptyStr,
   action: ServeRouteAction,
@@ -827,8 +653,6 @@ fn service_write_authentication_decision(
   }
 }
 
-// ── Shared projections ─────────────────────────────────────────────────────────────────────────
-
 fn principal_in_approve_roster(principal: PrincipalRef, roster: List<PrincipalRef>) -> Bool {
   fold(
     roster,
@@ -844,11 +668,6 @@ fn csrf_refusal_reason(c: CsrfRefusalCause) -> String {
   }
 }
 
-// THE PROJECTED REQUEST, the carrier every decision above refuses in the vocabulary of: the
-// subject is what presented itself (a principal label for a session, the evidence spelling
-// otherwise), the action is the route's consequential verb, the object is the route path, the
-// context is the access path, and the evidence is the authentication evidence. One projection,
-// so no decision folds its own spelling of the coordinates.
 fn human_write_access_request(
   route_path: NonEmptyStr,
   action: ServeRouteAction,
@@ -893,9 +712,6 @@ fn write_refused(
   }
 }
 
-// THE VIEWER LABEL a read route renders: the authenticated principal's label today, the profile
-// display name when the A9 directory lane lands. A read never consults it for authorization,
-// and an absent authentication renders as nobody -- the same spelling the pre-login page shows.
 fn authenticated_viewer_label(evidence: RequestAuthenticationEvidence) -> String {
   match evidence {
     GoogleOidcSession { session } => principal_ref_label(p: session.principal)
@@ -906,9 +722,6 @@ fn authenticated_viewer_label(evidence: RequestAuthenticationEvidence) -> String
   }
 }
 
-// THE TAILNET OBSERVATION a transport-consuming route (the approval broker's attribution seam)
-// reads off the access path: the proxy-attributed login when the tailnet path was modeled with
-// its readback, absent otherwise. It is audit metadata, never authentication evidence.
 fn tailnet_transport_observation(security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>) -> TailnetIdentity {
   match security.access_path {
     AccessPathTailnetProxy { transport_observation: obs, route_readback: _ } => obs

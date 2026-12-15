@@ -82,15 +82,6 @@ data braced_fn_control_source: String = "module probe.braced_fn\n\nfn f(a: Int) 
 
 data empty_eq_fn_source: String = "module probe.empty_eq\n\nfn f(a: Int) -> Int =\n"
 
-// THE SHARE POINTS. Each of the three accepted sources is parsed by two claims -- once to
-// assert the parse, once to normalize the tree -- and the required floor evaluates each claim
-// in its own frame, so every tokenize+parse was paid twice: the floor's own cost receipt (main
-// run 34556223550, required_floor_claim_cost.tsv) shows braced_fn_decl_survives_normalize_holds
-// INTERRUPTED at the 500ms per-claim CPU ceiling and its file-mates within one runner swing of
-// it. Each nullary producer below is enrolled WARM in v2.workflow.floor_pure_producer_share:
-// the floor forces it once during strict preparation, outside every per-claim budget, and both
-// claims are handed the parse tree; normalize stays per claim. The empty-`=` source is not
-// shared: one claim reads it, and a refusal is the cheap arm.
 fn expression_bodied_fn_parsed() -> Outcome<Node> {
   g_tokenize_parse(text: expression_bodied_fn_source, file: ^probe_expr_fn)
 }
@@ -126,12 +117,6 @@ test fn braced_fn_decl_survives_normalize_holds() -> Bool {
   g_normalize_has_arrow_body(parsed: braced_fn_control_parsed())
 }
 
-// THE REFUSAL IS THE GRAMMAR'S OWN EXPECTATION, NOT ANY REFUSAL. The fn_decl and data_decl rows
-// wrap the expression after `=` in `Expect` with a variant of the closed parse-stage vocabulary
-// (v2.std.parse_refusal_reason), so the fatal diagnostic must be exactly that reason's identity,
-// located at the `=` token on the parse stage's port. The overlap residue rides in front as an
-// advisory, and `parse_g0_tokens_remain` is what the parse said before the rows carried the label;
-// either one as the fatal reason reds these claims.
 fn g_fatal_at(parsed: Outcome<Node>, reason: ParseRefusalReason, file: Symbol, start: Int, end: Int) -> Bool {
   match parsed {
     Accepted { value: _, diagnostics: _ } => false
@@ -154,7 +139,6 @@ fn g_fatal_at(parsed: Outcome<Node>, reason: ParseRefusalReason, file: Symbol, s
   }
 }
 
-// `=` is bytes 43..44 of empty_eq_fn_source.
 test fn empty_eq_fn_decl_refuses_holds() -> Bool {
   g_fatal_at(
     parsed: g_tokenize_parse(text: empty_eq_fn_source, file: ^probe_empty_eq),
@@ -167,7 +151,6 @@ test fn empty_eq_fn_decl_refuses_holds() -> Bool {
 
 data empty_eq_data_source: String = "module probe.empty_data\n\ndata x: Int =\n"
 
-// `=` is bytes 37..38 of empty_eq_data_source.
 test fn empty_eq_data_decl_refuses_holds() -> Bool {
   g_fatal_at(
     parsed: g_tokenize_parse(text: empty_eq_data_source, file: ^probe_empty_data),

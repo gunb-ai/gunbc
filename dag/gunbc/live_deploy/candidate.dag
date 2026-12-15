@@ -15,39 +15,6 @@ import gunbc.running_release_identity {
   running_release_surface_equals,
 }
 
-// A REVISION NAMES A COMMIT, AND ADMISSION ESTABLISHES THAT THE CHECKOUT IS THAT COMMIT. The deployed
-// tree is now converged git-natively (gunbc.live_deploy.repository_convergence repository_converge_wet
-// installs the candidate COMMIT, never the runner's working tree), but the deploying process still
-// builds and renders from this checkout: an edit or an untracked file here would make the candidate
-// { revision: A, surface: B } self-consistent all the way down -- the emitter writes A into ExecStart,
-// the process reports A, readiness compares A against A and greens -- while B was rendered from bytes A
-// does not name. That class cannot be caught by the identity channel by construction, which is why it is
-// refused at admission instead. Historically the working-tree leg was an rsync of the checkout with
-// `--delete`, which made a stray file load-bearing on the host; that transport is gone, and the refusal
-// stays because the render-from-checkout half of the hazard did not go with it.
-//
-// Paths under gunbc.live_deploy.deployed_tree_scope deployed_tree_excluded_prefixes (target/, .git/,
-// host session and cache state) are out of scope: refusing on them would fire on a state that is not
-// the invalid one, and noise is what gets suppressed later.
-//
-// FOUR SEPARATE PATH LISTS, NOT A COUNT OR A BOOL. Staged, unstaged-tracked, untracked-deployed and
-// ignored-deployed have different remedies — commit the index, commit or discard the edit, add or clean the
-// file, and for the last one either widen the deployed-scope exclusions or remove the file — and a deploy
-// operator reading the refusal needs to know which, on which path. A `dirty: Bool` would be the same refusal
-// with the locating information deleted.
-//
-// ignored_deployed_paths is its OWN list rather than being merged into untracked_deployed_paths, because the
-// two answer to different authorities: an untracked file is one Git does not track yet, an ignored file is one
-// the repository has deliberately told Git to stop reporting. Folding them would tell an operator to `git add`
-// a path that .gitignore exists to keep out of the index.
-//
-// It closes a hole the first version of this admission had. `git status --porcelain=v1 -z
-// --untracked-files=all` does not report ignored files at all, so an ignored path outside the excluded
-// prefixes (the .env family, which stays refused because `.env.*.local` is a wildcard no prefix can
-// spell; inside a source root the graph actually reads, src/v2/test/claim/manual/sg2_scratch_probe.dag;
-// and a legacy ledger roster.dag an older gunbc wrote) was invisible while the admission reported the
-// tree clean -- and an ignored file under a source root changes what this checkout compiles. That is
-// exactly the false identity this admission exists to make unrepresentable, surviving inside it.
 type CandidateCheckoutObservation
   = CandidateCheckoutClean
   | CandidateCheckoutDirty {
@@ -74,29 +41,6 @@ type CandidateObservation
   = CandidateObserved { candidate: CandidateRelease }
   | CandidateUnobservable { cause: CandidateUnobservableCause }
 
-// THREE CAUSES, ALL REFUSALS, NONE OF THEM A DEFAULT. A deploy that cannot name the candidate it is
-// installing has nothing to emit into ExecStart and nothing to verify the routed process against,
-// so there is no arm here that proceeds with a placeholder, an abbreviated sha, or the string that
-// happened to arrive. Refused means the probe itself did not answer (not a repository, git
-// unavailable); Empty means it answered with nothing, which a bare success flag would have read as
-// success; Malformed means it answered with something that is not a 40-digit lowercase object name
-// — a tag, a branch, an abbreviated sha — which is the case a length-free check accepts and an
-// ancestry probe then silently mis-answers.\n\nEmpty is kept distinct from Malformed rather than
-// folded into it because their remedies differ: an empty stdout means the observation seam is
-// broken, while a non-sha text means the seam works and the repository is in a state (detached,
-// unborn, or a ref that does not resolve) the deploy must not paper over.
-
-// The scan carries `expect_rename_source` because porcelain v1 with -z emits a rename or copy as TWO
-// NUL-separated fields — the record, then the source path — and the source path is a bare filename. There is
-// no shape test that separates it from a record: "ab cdef" is a legal path and would pass any
-// "third character is a space" check. Only the previous record's status letter says a continuation follows,
-// so the parse is stateful by necessity rather than by preference. Reading it shape-first would attribute a
-// rename's source path to a phantom status and, worse, do so only for paths that happen to look like records.
-//
-// `malformed` refuses rather than skipping. A field that is neither a continuation nor a well-formed record
-// means this is not the format we think it is, and silently dropping it would turn an unreadable status into
-// a clean one — the empty-observation narrow gunbc.design_argument::fail_closed names, where ⊥-as-ignorance is rendered as
-// ⊥-as-answer and the deploy proceeds because nothing was found.
 type CheckoutStatusScan {
   staged: List<String>
   tracked: List<String>
@@ -245,14 +189,6 @@ fn observe_candidate_release() -> CandidateObservation {
   }
 }
 
-// THE CANDIDATE-SIDE FOLD, PURE. The expected surface identity is the bundle identity of the tree's own surface
-// (gunbc.roadmap.roadmap_site_surface_observe roadmap_site_tree_surface_bundle): a pure function of the tree this
-// checkout holds, which the serving process renders identically from the same tree. It reads no carrier, so there
-// is no principal under which it could refuse and no refused read an identity could be minted over -- the
-// CandidateRosterReadRefused arm that used to name that refusal was deleted with the read (operator ruling
-// 2026-11-26, gunbc.recurring_failure_mode
-// readback_expectation_rendered_over_a_refused_read_under_the_wrong_principal). Kept free of the render so a
-// witness can supply the bundle.
 fn candidate_release_of_tree_surface(revision: CommitSha, bundle: RoadmapSiteSurfaceBundle) -> CandidateRelease {
   CandidateRelease {
     revision: revision,
@@ -265,20 +201,6 @@ fn candidate_observed_from_checkout_revision(revision: CommitSha) -> CandidateOb
     candidate: candidate_release_of_tree_surface(revision: revision, bundle: roadmap_site_tree_surface_bundle()),
   }
 }
-
-// The cleanliness read comes AFTER the revision read and BEFORE the surface is rendered, and the order is
-// the point. The surface identity is a fingerprint of the working tree; computing it first and then
-// discovering the tree is dirty would mean the refusal was constructed from bytes we had already decided not
-// to trust. Reading the status first means a dirty tree never reaches the renderer at all — nothing derived
-// from untrusted bytes is built, so there is no intermediate value a later arm could mistakenly use.
-
-// A FUNCTION AND NOT A TOP-LEVEL data, FOR THE REASON gunbc.stage0.stage0_rust_host_observation ALREADY
-// PAID FOR. A top-level data declaration is evaluated by IMPORTING it, so a module that merely
-// named this symbol in an import list would perform Git I/O as a consequence of loading — and that
-// is not hypothetical: a dead import of exactly that shape reached git.Inspect.HeadCommit under the
-// hermetic envelope and took down a 105-row discovery batch. As a function the effect is reachable
-// only by CALLING it, so every witness in this lane may import CandidateRelease, the cause
-// coproduct, and the comparison predicates without observing any host.
 
 fn candidate_unobservable_detail(cause: CandidateUnobservableCause) -> String {
   match cause {
@@ -310,14 +232,6 @@ fn candidate_unobservable_detail(cause: CandidateUnobservableCause) -> String {
 fn render_candidate_paths(paths: List<String>) -> String {
   if length(paths) == 0 { "(none)" } else { join(paths, ", ") }
 }
-
-// THE CONJUNCTION EXISTS AS A CONVENIENCE FOR CALLERS THAT NEED BOTH, AND IT IS DELIBERATELY NOT
-// THE ONLY SURFACE. running_release_revision_equals and running_release_surface_equals stay
-// separately callable because a deploy must be able to say WHICH half failed — right revision with
-// a stale surface means the graph did not rebind, right surface at an unexpected revision means
-// another candidate won the route, and the two have different remedies. Consumers that must locate
-// the failure call the halves and construct a typed cause; only a consumer that genuinely needs the
-// single 'is this the release I admitted' bit calls this.
 
 fn candidate_release_matches_identity(
   candidate: CandidateRelease,

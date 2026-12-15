@@ -22,9 +22,6 @@ data stu_literal_src: String = "module p\n\nfn f(x: String) -> String {\n  \"hel
 
 data stu_eval_src: String = "module p\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn consume_f() -> String {\n  f()\n}\n"
 
-// REAL-ROUTE CONTROL: the module declares BOTH a local concat and a local collection_concat_shape.
-// A template must still bind std.algebra.collection_concat_shape. An authored call of the declaration
-// spelling binds the local (the old bare-atom operator would have been captured the same way).
 data stu_shadow_src: String = "module p\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn collection_concat_shape(a: Int, b: Int) -> Int {\n  a\n}\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn g() -> Int {\n  collection_concat_shape(1, 2)\n}\n"
 
 fn stu_path_is(n: Node, dotted: String) -> Bool {
@@ -82,7 +79,6 @@ fn stu_translate_reason() -> Symbol {
   }
 }
 
-// GREEN: a well-formed template is no longer body_lowering_reason_string_template_unlowered.
 test fn a_string_template_assembles_as_a_concat_chain() -> Bool {
   match fmi_assemble(src: stu_template_src) {
     Rejected { diagnostics: _ } => false
@@ -91,8 +87,6 @@ test fn a_string_template_assembles_as_a_concat_chain() -> Bool {
   }
 }
 
-// WHAT THIS ESTABLISHES: the lowered tree of a template whose hole is a data reference binds the
-// roster concat row (#13693) and infers. It does NOT evaluate the template.
 test fn a_lowered_template_binds_concat_and_infers() -> Bool {
   match stu_eval_inferred() {
     Rejected { diagnostics: _ } => false
@@ -100,31 +94,14 @@ test fn a_lowered_template_binds_concat_and_infers() -> Bool {
   }
 }
 
-// FRONTIER, V2 EVAL PATH (gunbc.design_argument::guarantee_ladder, gunbc.design_argument::goal_safe_efficient_predictable, gunbc.design_argument::closed_grounded_substrate): v2.compiler.eval of a call whose body is a lowered
-// template refuses typed and located -- never a silent concat of host bytes. The first node eval
-// cannot represent is the template's first string-literal piece: the v2 evaluator's literal shapes
-// are bool, unit and int (v2.extdeps.runtimes.v2_evaluator v2_eval_is_literal_shaped_node), so a
-// string literal falls to the binding lookup and refuses there as
-// eval_rejected_runtime_binding_lookup_miss. This row pinned eval_rejected_grounding_not_derived
-// until the operand reader kept a string literal's decoded value (v2.compiler.body_lowering_fold
-// body_lower_operand_raw_read): that earlier stop was the bare, valueless piece, not the template.
-// When eval represents text and binds the concat row, this row flips to the positive control (the
-// produced bytes).
 test fn a_lowered_template_refuses_at_v2_eval() -> Bool {
   stu_eval_f_reason() == ^eval_rejected_runtime_binding_lookup_miss
 }
 
-// FRONTIER, EMITTED PATH: v2.compiler.translate of the same inferred tree to rust_target_model
-// refuses typed and located: the module cannot be rendered whole, so it refuses at its body
-// (translate_module_not_a_type_expression) rather than emitting a host concat of the template's
-// parts. No emitted bytes exist for a claim to execute. Like the eval row, this pinned
-// translate_rejected_grounding_not_derived only while the template's literal pieces reached
-// translate without their values.
 test fn a_lowered_template_refuses_at_translate() -> Bool {
   stu_translate_reason() == ^translate_module_not_a_type_expression
 }
 
-// GREEN: a hole-free string literal still assembles.
 test fn a_plain_string_literal_assembles() -> Bool {
   match fmi_assemble(src: stu_literal_src) {
     Accepted { value: _, diagnostics: _ } => true
@@ -132,7 +109,6 @@ test fn a_plain_string_literal_assembles() -> Bool {
   }
 }
 
-// GREEN: locals named concat and collection_concat_shape do not capture the generated operator.
 test fn a_template_binds_the_roster_row_beside_local_concat_spellings() -> Bool {
   match fmi_assemble(src: stu_shadow_src) {
     Rejected { diagnostics: _ } => false
@@ -142,8 +118,6 @@ test fn a_template_binds_the_roster_row_beside_local_concat_spellings() -> Bool 
   }
 }
 
-// RED of the old route: an authored collection_concat_shape(...) in that module binds the LOCAL,
-// not the roster. A template lowered as a bare atom of that spelling would have been captured here.
 test fn an_authored_collection_concat_shape_binds_the_local_not_the_roster() -> Bool {
   match fmi_assemble(src: stu_shadow_src) {
     Rejected { diagnostics: _ } => false

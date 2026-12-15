@@ -6,22 +6,6 @@ import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import extdeps.standards.rfc_8949 { CborValue, CborDecode, CborDecoded, CborRefused, CborRefusal, cbor_decode_item }
 
-// W3C Web Authentication: An API for accessing Public Key Credentials, Level 3, §6.1 Authenticator
-// Data. The byte layout an authenticator emits and a relying party parses:
-//
-//   rpIdHash               32 octets   SHA-256 of the RP ID
-//   flags                   1 octet    bit 0 UP, bit 2 UV, bit 3 BE, bit 4 BS, bit 6 AT, bit 7 ED
-//   signCount               4 octets   big-endian
-//   attestedCredentialData  variable   present iff AT: aaguid (16) || credentialIdLength (2, BE)
-//                                       || credentialId || credentialPublicKey (COSE_Key, CBOR)
-//   extensions              variable   present iff ED: a CBOR map
-//
-// Apple App Attest emits this structure in both its objects (extdeps.apple.app_attest): the
-// attestation's authData carries AT with the App Attest AAGUID and the credential key; an
-// assertion's authenticatorData is the 37-octet prefix alone -- WITH THE AT BIT SET AND NOTHING
-// FOLLOWING (extdeps.apple.app_attest_sample_ios_14_4), so an assertion is read by
-// decode_authenticator_data_prefix and would be refused as truncated by the full decoder. Apple's
-// verification steps 5..8 read rpIdHash, signCount, aaguid and credentialId from here.
 data webauthn_authenticator_data_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -31,9 +15,6 @@ data webauthn_authenticator_data_external_authority_anchor: ExternalAuthority = 
 
 data extdeps_external_authority_anchor: ExternalAuthority = webauthn_authenticator_data_external_authority_anchor
 
-// The fixed widths of §6.1 as measured sizes (std.measure ByteSize, the corpus's one carrier for
-// an octet count -- review 69674 of gunbc#11970), and the offsets the layout derives from them:
-// flags follow the hash, the counter follows the flags, the prefix is hash + flags + counter.
 data authenticator_data_rp_id_hash_size: ByteSize = byte_size(count: 32)
 data authenticator_data_flags_size: ByteSize = byte_size(count: 1)
 data authenticator_data_sign_count_size: ByteSize = byte_size(count: 4)
@@ -48,7 +29,6 @@ fn authenticator_data_sign_count_offset() -> Int {
   authenticator_data_flags_offset() + byte_size_count(b: authenticator_data_flags_size)
 }
 
-// rpIdHash || flags || signCount: 37 octets.
 data authenticator_data_prefix_size: ByteSize = byte_size(count: byte_size_count(b: authenticator_data_rp_id_hash_size) + byte_size_count(b: authenticator_data_flags_size) + byte_size_count(b: authenticator_data_sign_count_size))
 
 type AuthenticatorFlags {
@@ -60,9 +40,6 @@ type AuthenticatorFlags {
   extension_data_included: Bool
 }
 
-// THE FLAG BITS ARE A CLOSED SUM, not an Int a caller could name a seventh of (review 69692 of
-// gunbc#11970): each arm carries its bit position from §6.1 Table 1, and the reader matches
-// exhaustively, so there is no arm for an unnamed bit to fall through to.
 type AuthenticatorFlagBit
   = UserPresentBit
   | UserVerifiedBit
@@ -121,9 +98,6 @@ type AuthenticatorDataDecode
   = AuthenticatorDataDecoded { data: AuthenticatorData }
   | AuthenticatorDataRefused { cause: AuthenticatorDataRefusal }
 
-// An octet read that refuses on absence rather than answering zero (review 69598 of
-// gunbc#11970): every caller has already established the length, and the read still owes a
-// located refusal instead of a fabricated value should that ever stop being true.
 fn octet_at(octets: List<Int>, at: Int) -> Int? {
   match octets |> get(at) {
     null => none
@@ -153,8 +127,6 @@ type AttestedCredentialRead
   = AttestedCredentialRead { credential: AttestedCredentialData, next: Int }
   | AttestedCredentialRefused { cause: AuthenticatorDataRefusal }
 
-// aaguid || credentialIdLength || credentialId || credentialPublicKey, from `at`. The COSE key is
-// one CBOR item whose end the CBOR decoder reports, which is what lets extensions follow it.
 fn read_attested_credential(octets: List<Int>, at: Int) -> AttestedCredentialRead {
   match truncated_if_short(octets: octets, at: at, needed: byte_size_count(b: authenticator_data_aaguid_size) + byte_size_count(b: authenticator_data_credential_id_length_size)) {
     Present { value: r } => AttestedCredentialRefused { cause: r }
@@ -204,8 +176,6 @@ fn authenticator_data_finish(octets: List<Int>, rp_id_hash: List<Int>, flags: Au
   }
 }
 
-// THE WHOLE STRUCTURE, consuming every octet: what the flags say is present must be present and
-// nothing else may follow. For the assertion reading see decode_authenticator_data_prefix.
 fn decode_authenticator_data(octets: List<Int>) -> AuthenticatorDataDecode {
   match truncated_if_short(octets: octets, at: 0, needed: byte_size_count(b: authenticator_data_prefix_size)) {
     Present { value: r } => AuthenticatorDataRefused { cause: r }
@@ -227,10 +197,6 @@ fn decode_authenticator_data(octets: List<Int>) -> AuthenticatorDataDecode {
   }
 }
 
-// ── The 37-octet prefix alone ────────────────────────────────────────────────────────────────
-// rpIdHash || flags || signCount, and nothing else: exactly 37 octets, the flags carried but not
-// interpreted as a promise of what follows. This is the assertion reading; a longer input is
-// refused as trailing rather than parsed, because the caller asked for the prefix form.
 type AuthenticatorDataPrefix {
   rp_id_hash: List<Int>
   flags: AuthenticatorFlags

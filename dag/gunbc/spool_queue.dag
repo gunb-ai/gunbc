@@ -23,48 +23,11 @@ import std.roster_frontier { FrontierRow, frontier_row_decl }
 import std.decl_ref { decl_ref }
 import std.dissolution { unbound_dissolution }
 
-// THE QUEUE CONTRACT FOR THE CROSS-PRIVILEGE SPOOLS, as PURE TRANSITION SEMANTICS with no store, no filesystem
-// and no codec in it (the shape std.durable_exclusive_hold has for its occupancy question). Three spools are
-// rename state machines claimed by Move.NoReplaceDirectory whose records are payload-less directory NAMES:
-// the attempt-unit request spool, the attempt-exit spool and the publication request spool. Each hand-spelled
-// its stages in host_layout, took instance_root as a String, and decided "who owns this entry" by which
-// directory it happened to be found in.
-//
-// WHY THIS IS A NEW HOME AND NOT AN EXISTING ONE (gunbc.design_argument::minimize_redundancy, DFS first). None of the neighbours
-// carries a queue or claim contract:
-//   - product.capacity.event_chain / pool_events / gunbc.fabric.fabric_event_log: a hash-linked LOG under a
-//     head expectation. One total order, no per-entry state, no claim. Spool entries are independent and each
-//     is claimed exactly once.
-//   - std.durable_exclusive_hold: held/free of ONE keyed slot with an owner and a release. A queue entry is
-//     created, claimed once and then terminal; it is never freed and re-held. Stretching Hold over that
-//     lifecycle would give "release" two meanings (gunbc.design_argument::single_authority, meaning fork).
-//   - std.durable_compare_and_set: judges the GENERATION of a payload slot. These records have no payload and
-//     rename(2) is the election, so a CAS body would be a format change.
-//   - std.observation: occurrences for reports, not a state machine.
-// What is reused is the VOCABULARY of std.durable_exclusive_hold, not its protocol: occupancy is derived from
-// an observation and never accepted from a caller, and an unreadable observation is not a state.
-//
-// INVENTORY: rows Sbb01362f (attempt-unit request spool), S4df2b101 (attempt-exit spool) and S29c50e03
-// (publication requests) of the store inventory at commit c5671ca07216.
-//
-// This module declares the closed stage roles, the per-spool declaration row, the sealed entry key
-// and the pure decisions of the four operations (enqueue, claim, complete, observe) plus the two crash decisions
-// (spool_requeue_assess on boot-id evidence, then spool_stale_assess for the line stop). The effect layer (listing, create-only write, the rename) is
-// realized below; its former expecting-red claims are permanent controls in test.claim.spool_queue_seal_witness.
-
 type SpoolKind
   = SpoolAttemptUnit
   | SpoolAttemptExit
   | SpoolPublication
 
-// The closed set of places an entry can stand (inbox = RolePending, queued = RoleHandedOff, running = RoleClaimed,
-// done = RoleDone, refused = RoleRefused for the exit spool). HostSpoolStage, the exit spool's former private enum, is deleted.
-// RoleDeferred is a PARKING stage off the chain: the attempt-unit spool moves a request out of the watched pending
-// directory into it while the slice's byte bound cannot admit the request, and back (gunbc.roadmap.attempt_worker_byte_admission).
-// RoleWithheld is a HELD stage off the chain: the attempt-exit spool's drain moves a record out of any chain stage into
-// it when the work gate (gunbc.roadmap.roadmap_spawn_mode work_gate) withholds the work that record would start. It is
-// unwatched, nothing in the corpus moves an entry out of it, and it is not a terminal: a held record is neither done nor
-// refused, and its later disposition belongs to a separate reviewed release.
 type SpoolRole
   = RolePending
   | RoleHandedOff
@@ -74,39 +37,20 @@ type SpoolRole
   | RoleDeferred
   | RoleWithheld
 
-// Who may perform a verb. ExternalHook is a writer the corpus does not execute (a systemd ExecStopPost mkdir).
 type SpoolPrincipal
   = PrincipalRequester
   | PrincipalDrainer
   | PrincipalExternalHook
 
-// chain: the non-terminal roles in order. A claim advances an entry ONE step along it; there is no step back.
-// terminals: the roles an entry can finish in.
-// parked: the roles an entry is moved OUT to from the first chain role and BACK from, by the claimant, without being
-// claimed (the only two moves: first chain role -> parked, parked -> first chain role).
-// held: the roles an entry is moved INTO from any chain role, by the claimant, when the work it would start is withheld;
-// there is no move out. A role in none of the four lists is not declared for the spool.
-// entry_kind: what one entry IS on disk. The exit and unit spools are directory NAMES (payload-less, claimed by
-// shell.Move.NoReplaceDirectory); the publication spool holds FILES WITH BODIES (written create-new, retired by
-// Move.File). A file entry carries its extension on the variant; a directory name has none to carry.
 type SpoolEntryKind
   = SpoolEntryDirectory
   | SpoolEntryFile { wire_suffix: NonEmptyStr }
 
-// One declared stage of a spool: the role and the wire directory it stands in under the spool root. The stage list
-// IS the role set, so a role has a directory exactly when the spool declares it; there is no second answer.
 type SpoolStage {
   role: SpoolRole
   directory: NonEmptyStr
 }
 
-// HOW EXACTLY-ONE-CONSUMER IS ESTABLISHED for a spool. ExclusiveByRename: the claim rename elects one winner, so any
-// number of drainers is safe. ExclusiveByAgreement: no election exists; safety rests on a fact OUTSIDE the corpus
-// that there is one consumer. That is rung 1 of the guarantee ladder (gunbc.design_argument::guarantee_ladder, mitigation, by agreement), never
-// structural, and it is declared with the consumer it assumes and the trigger that ends the assumption.
-// consumer: PublicationServiceUnit names gunbc.live_deploy.spec deployment_publication_service_unit_name, a systemd
-// service unit; drainers_allowed is the count the assumption covers. TRIGGER: drainers observed above drainers_allowed
-// (a second drainer appears) -> a claim stage is required (spool_needs_claim_stage).
 type SpoolSoleConsumer
   = PublicationServiceUnit { drainers_allowed: Int }
 
@@ -127,7 +71,6 @@ type SpoolDeclaration {
   key_part_count: Int
 }
 
-// THE DECLARATION IS DATA: adding a spool is a variant and a row here, never a stage list at a call site.
 fn spool_declaration(kind: SpoolKind) -> SpoolDeclaration {
   match kind {
     SpoolAttemptUnit => SpoolDeclaration {
@@ -169,10 +112,6 @@ fn spool_declaration(kind: SpoolKind) -> SpoolDeclaration {
   }
 }
 
-// THE DISK AS IT IS: the wire directory each role stands in, under the spool root (attempt-exit-spool,
-// attempt-unit-spool, publication-spool), read off the declared stages. Absent means the spool does not declare the
-// role: the unit spool's refusal is an answers/ file (out of scope, the answer-store frontier) and the publication
-// helper works the request in place, so it has no claimed directory.
 fn spool_role_dir(kind: SpoolKind, role: SpoolRole) -> Optional<NonEmptyStr> {
   match spool_stage_of(stages: spool_declaration(kind: kind).chain, role: role) {
     Present { value: s } => Present { value: s.directory }
@@ -196,9 +135,6 @@ fn spool_stage_of(stages: List<SpoolStage>, role: SpoolRole) -> SpoolStage? {
   stages |> filter(s => s.role == role) |> first()
 }
 
-// The assumption's trigger as a decision: an agreement-exclusive spool needs a claim stage the moment a second
-// drainer appears (the chain then gains the step; nothing else changes). PublicationServiceUnit is
-// gunbc.live_deploy.spec deployment_publication_service_unit_name, a systemd service unit (out of corpus enforcement).
 fn spool_needs_claim_stage(kind: SpoolKind, drainers: Int) -> Bool {
   match spool_declaration(kind: kind).exclusion {
     ExclusiveByRename => false
@@ -206,16 +142,10 @@ fn spool_needs_claim_stage(kind: SpoolKind, drainers: Int) -> Bool {
   }
 }
 
-// A claim exists for a spool only if its chain has a step beyond the first role (exactly-one-consumer by rename).
 fn spool_claim_realized(kind: SpoolKind) -> Bool {
   !is_empty(xs: spool_declaration(kind: kind).chain |> skip(n: 1))
 }
 
-// THE WRITERS COLUMN, DERIVED (the single source). Who may create an entry INTO a role: the enqueuer and the claimant
-// into the first role (the claimant by spool_requeue_assess, the one move to an earlier role), the claimant into
-// every later one. The READER ROUTE is gunbc.live_deploy.emit, which creates each spool directory with the
-// ownership these principals imply instead of spelling it beside host_layout's path functions; that rewrite is
-// node://adhoc-ec4fbad6-dec. Requeue's writer is therefore IN this column, so the planned ownership cannot refuse it.
 fn spool_pending_writers(kind: SpoolKind) -> List<SpoolPrincipal> {
   if spool_claim_realized(kind: kind) {
     [spool_declaration(kind: kind).enqueuer, spool_declaration(kind: kind).claimant]
@@ -224,8 +154,6 @@ fn spool_pending_writers(kind: SpoolKind) -> List<SpoolPrincipal> {
   }
 }
 
-// A role the spool does not declare has no directory and therefore no writers: empty, the same refusal spool_role_dir
-// (Absent) and the claim/complete assessments (RoleUndeclared) already give, never a default principal.
 fn spool_role_writers(kind: SpoolKind, role: SpoolRole) -> List<SpoolPrincipal> {
   if optional_is_absent(opt: spool_role_dir(kind: kind, role: role)) {
     []
@@ -242,9 +170,6 @@ fn spool_role_writers(kind: SpoolKind, role: SpoolRole) -> List<SpoolPrincipal> 
   }
 }
 
-// THE SEALED ENTRY KEY. Minted only from the business key's parts (or decoded from a name through the same
-// declaration); never from a path. The mint is INJECTIVE: each part must be a safe path segment and must not
-// contain the separator, so two different part lists can never produce one name, and the parts are recoverable.
 type SpoolEntryKey sole_constructor {
   kind: SpoolKind
   name: NonEmptyStr
@@ -269,14 +194,10 @@ fn spool_entry_key(kind: SpoolKind, parts: List<String>) -> SpoolKeyMint {
   }
 }
 
-// THE ONE DECODE: a name read out of a directory becomes a key only by splitting on the declared separator and
-// re-minting its parts. A foreign name (wrong count, empty or unsafe part) is SpoolKeyRefused, never a key.
 fn spool_entry_key_of_name(kind: SpoolKind, name: String) -> SpoolKeyMint {
   spool_entry_key(kind: kind, parts: name.split(delimiter: spool_declaration(kind: kind).key_separator))
 }
 
-// THE WIRE NAME: the file or directory name an entry carries on disk. A directory entry is its key name; a file
-// entry is its key name plus the suffix its entry kind declares (the one place wire_suffix is read).
 fn spool_entry_wire_name(key: SpoolEntryKey) -> String {
   match spool_declaration(kind: key.kind).entry_kind {
     SpoolEntryDirectory => key.name as String
@@ -284,8 +205,6 @@ fn spool_entry_wire_name(key: SpoolEntryKey) -> String {
   }
 }
 
-// THE DECODE OF A WIRE NAME: a file name must carry the declared suffix, else it is foreign and refused; the key is
-// the name before it.
 fn spool_entry_key_of_wire_name(kind: SpoolKind, wire_name: String) -> SpoolKeyMint {
   match spool_declaration(kind: kind).entry_kind {
     SpoolEntryDirectory => spool_entry_key_of_name(kind: kind, name: wire_name)
@@ -310,8 +229,6 @@ fn spool_entry_key_parts(key: SpoolEntryKey) -> List<String> {
   (key.name as String).split(delimiter: spool_declaration(kind: key.kind).key_separator)
 }
 
-// One observation of ONE key across the spool's roles. Two roles holding the same key is Ambiguous and is never
-// resolved by picking one; an observation that could not be made says nothing about the entry.
 type SpoolEntryState
   = EntryAbsent
   | EntryStanding { role: SpoolRole }
@@ -330,10 +247,6 @@ fn spool_role_is_held(kind: SpoolKind, role: SpoolRole) -> Bool {
   spool_declaration(kind: kind).held |> any(s => s.role == role)
 }
 
-// WITHHOLD: the one move a held stage admits. An entry standing in ANY chain role (pending, handed off, or claimed by a
-// run that is gone) leaves the chain for the held stage, without being claimed or completed, so nothing it would start
-// starts and nothing reads it as done. A spool that declares no held role refuses, typed; an entry already held, or
-// in a terminal or parked stage, is not applicable.
 type SpoolWithholdAssessment
   = WithholdEligible { from: SpoolRole, into: SpoolRole }
   | WithholdNotApplicable { state: SpoolEntryState }
@@ -354,10 +267,6 @@ fn spool_withhold_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolWit
   }
 }
 
-// DEFER AND UNDEFER: the two moves a parking stage admits, and the only ones. DEFER leaves the FIRST chain role for the
-// parked role, and only an entry standing in it (never a claimed entry: Claimed -> anything but a terminal or the
-// evidenced requeue does not exist). UNDEFER returns a parked entry to the first chain role. Neither claims, so
-// neither writes a claim record. A spool that declares no parked role refuses both, typed.
 type SpoolParkAssessment
   = ParkEligible { from: SpoolRole, into: SpoolRole }
   | ParkNotApplicable { state: SpoolEntryState }
@@ -399,11 +308,6 @@ fn spool_undefer_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolPark
   }
 }
 
-// THE ONLY FORWARD STEP. The successor of a role is the next element of its own chain, in declared order (the chain order is the only order); the LAST chain role (the claim
-// itself) and every terminal have none. THE ONLY CONSTRUCTOR THAT MOVES AN ENTRY TO AN EARLIER ROLE IS
-// spool_requeue_assess, gated on a typed claimant-dead observation (a boot id differing from the one the claim
-// recorded). No unevidenced requeue, no reap-and-reclaim, no age-based release exist; without evidence the line
-// stops through gunbc.roadmap.spool_stall.
 fn spool_chain_successor(kind: SpoolKind, role: SpoolRole) -> SpoolRole? {
   let chain = spool_declaration(kind: kind).chain
   let followers = zip_map(a: chain, b: chain |> skip(n: 1), f: fn(x, y) { if (x.role == role) { Present { value: y.role } } else { Absent } }) |> filter(o => !optional_is_absent(opt: o))
@@ -427,7 +331,6 @@ fn spool_enqueue_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolEnqu
   }
 }
 
-// CLAIM advances one chain step. A lost election (the entry already stands at the last chain role) is typed.
 type SpoolClaimAssessment
   = ClaimEligible { from: SpoolRole, into: SpoolRole }
   | ClaimAbsent
@@ -472,7 +375,6 @@ fn spool_claim_over(kind: SpoolKind, observed: SpoolEntryState) -> SpoolClaimAss
   }
 }
 
-// COMPLETE consumes a claim: only an entry at the LAST chain role (claimed) may finish, into a terminal the spool declares.
 type SpoolOutcome
   = SpoolOutcomeDone
   | SpoolOutcomeRefused { cause: String }
@@ -498,8 +400,6 @@ fn spool_complete_into(kind: SpoolKind, target: SpoolRole) -> SpoolCompleteAsses
   }
 }
 
-// The role a completion consumes from: the LAST chain role (claimed where a claim exists; the publication spool has
-// no claim, so its pending entry is retired in place).
 fn spool_role_is_last(kind: SpoolKind, role: SpoolRole) -> Bool {
   if spool_declaration(kind: kind).chain |> any(c => c.role == role) {
     optional_is_absent(opt: spool_chain_successor(kind: kind, role: role))
@@ -508,10 +408,6 @@ fn spool_role_is_last(kind: SpoolKind, role: SpoolRole) -> Bool {
   }
 }
 
-// THE STAGE GRAPH'S INVARIANTS, DECIDED OVER A DECLARATION (rung 2, mitigation by validation: the lists can still be
-// written malformed; this is what refuses them). Roles are unique across chain and terminals (so spool_role_dir is single-valued), and
-// the key has at least one part. (Parked roles are in the uniqueness set too.) NEXT-RUNG TRIGGER: an indexed/dependent list type (strictly-ordered, disjoint stage
-// lists) in the substrate; then the overlapping declaration has no constructor and this decision dissolves.
 fn spool_declaration_wellformed(declaration: SpoolDeclaration) -> Bool {
   let roles = list_append(left: list_append(left: list_append(left: declaration.chain |> map(s => s.role), right: declaration.terminals |> map(s => s.role)), right: declaration.parked |> map(s => s.role)), right: declaration.held |> map(s => s.role))
   unique(xs: roles, eq: fn(a, b) { a == b }) && declaration.key_part_count > 0
@@ -531,10 +427,6 @@ fn spool_complete_assess(kind: SpoolKind, observed: SpoolEntryState, outcome: Sp
   }
 }
 
-// CRASH REFUSAL. The verdict is an OBSERVATION of the claimant, never an age. ONE ordered policy over a dead claimant:
-// spool_requeue_assess is consulted first and requeues only on boot-id evidence; where it refuses (no boot-id
-// observation) a claimant observed dead by other means STOPS THE LINE here, through gunbc.roadmap.spool_stall. This
-// decision itself has no arm that offers the entry again. Unobservable is not dead.
 type SpoolClaimantLiveness
   = ClaimantObservedLive { evidence: NonEmptyStr }
   | ClaimantObservedDead { evidence: NonEmptyStr }
@@ -564,10 +456,6 @@ fn spool_stale_assess(observed: SpoolEntryState, liveness: SpoolClaimantLiveness
   }
 }
 
-// REQUEUE ON EVIDENCE. Claimed -> the spool's first chain role, and only on a typed claimant-dead observation: the
-// claim records the boot id it was taken under, and a DIFFERENT current boot id is the evidence (the claimant cannot
-// have survived a reboot), as std.durable_exclusive_hold ReleasedOnEvidence. Age is never evidence; an absent
-// observation refuses and the line stops through gunbc.roadmap.spool_stall.
 type SpoolRequeueEvidence
   = BootsObserved { claim_boot_id: NonEmptyStr, current_boot_id: NonEmptyStr }
   | NoClaimantObservation { cause: NonEmptyStr }
@@ -611,8 +499,6 @@ fn spool_requeue_assess(kind: SpoolKind, observed: SpoolEntryState, evidence: Sp
 }
 
 
-// The name a role carries on the wire, for a reader that prints it: the role's directory, or the role's own name
-// where the spool gives it none.
 fn spool_role_label(kind: SpoolKind, role: SpoolRole) -> String {
   match spool_role_dir(kind: kind, role: role) {
     Present { value: d } => d
@@ -629,9 +515,6 @@ fn spool_role_label(kind: SpoolKind, role: SpoolRole) -> String {
   }
 }
 
-// WHAT THE WRITERS COLUMN IMPLIES FOR A ROLE DIRECTORY (provisioning from the same declaration). A role only the drainer
-// writes is owner-only; a role any other principal writes into must be group-writable and searchable but NOT group-listable,
-// so the writer can create and cannot list, read or replace a peer's entry.
 type SpoolDirectoryShape
   = SpoolDirectoryOwnerOnly
   | SpoolDirectoryGroupBlindWrite
@@ -643,12 +526,6 @@ fn spool_role_directory_shape(kind: SpoolKind, role: SpoolRole) -> SpoolDirector
     SpoolDirectoryOwnerOnly
   }
 }
-
-// ============================================================================================================
-// THE EFFECT LAYER. Every spool operation below is a decision of the pure model above realized by ONE rename (or one
-// create-only write), judged from a fresh observation of the key across the spool's roles. A caller holds a
-// SpoolStore and a SpoolEntryKey; it spells no stage, no stage path and no separator (DESIGN section 3).
-// ============================================================================================================
 
 type SpoolStore {
   kind: SpoolKind
@@ -671,7 +548,6 @@ fn spool_root_dir(store: SpoolStore) -> String {
   join([store.instance_root, "/", spool_root_name(kind: store.kind)], "")
 }
 
-// The directory a role stands in, absent for a role the spool has no directory for.
 fn spool_role_path(store: SpoolStore, role: SpoolRole) -> Optional<NonEmptyStr> {
   match spool_role_dir(kind: store.kind, role: role) {
     Present { value: d } => Present { value: join([spool_root_dir(store: store), "/", d], "") as NonEmptyStr }
@@ -679,9 +555,6 @@ fn spool_role_path(store: SpoolStore, role: SpoolRole) -> Optional<NonEmptyStr> 
   }
 }
 
-// THE ONE KIND ADMISSION. A key carries the spool kind it was minted for and a store carries the kind it opens; the
-// directory comes from the store and the wire name from the key, so a pair that disagrees addresses an entry that
-// neither spool declares. Every path, and so every observe, create, claim, complete and requeue, is built here.
 type SpoolKeyKindVerdict
   = SpoolKeyKindAdmitted
   | SpoolKeyKindRefused { detail: String }
@@ -694,8 +567,6 @@ fn spool_key_kind_refusal(store: SpoolStore, key: SpoolEntryKey) -> SpoolKeyKind
   }
 }
 
-// WHAT ADDRESSING AN ENTRY ANSWERS. A kind mismatch and a role the spool never declared are different facts: the
-// first is a refusal of the presented key, the second says the role holds no entry. Neither is an empty value.
 type SpoolEntryPath
   = SpoolEntryPathReady { path: String }
   | SpoolEntryRoleUndeclared { role: SpoolRole }
@@ -716,7 +587,6 @@ type SpoolListing
   = SpoolListed { names: List<String> }
   | SpoolListingUnreadable { reason: String }
 
-// WHAT STANDS IN ONE ROLE. A role with no directory is unreadable, never an empty listing.
 fn spool_queue_list(store: SpoolStore, role: SpoolRole) -> SpoolListing {
   match spool_role_path(store: store, role: role) {
     Absent => SpoolListingUnreadable { reason: "the spool declares no directory for this role" }
@@ -724,8 +594,6 @@ fn spool_queue_list(store: SpoolStore, role: SpoolRole) -> SpoolListing {
   }
 }
 
-// ONE LISTING OF ONE DIRECTORY, the single spelling of "names, or unreadable (never empty)". A consumer that
-// reads a directory it does not own a store for (a compute seat's own-uid done directory) lists through here.
 fn spool_directory_listing(directory: String) -> SpoolListing {
   let listed = Filesystem.List(path: directory)
   match filesystem_listing_observation(directory: directory, success: listed.success, entries: listed.entries, error: listed.error) {
@@ -760,8 +628,6 @@ fn spool_declared_roles(kind: SpoolKind) -> List<SpoolRole> {
   [RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleDeferred, RoleWithheld] |> filter(r => !optional_is_absent(opt: spool_role_dir(kind: kind, role: r)))
 }
 
-// THE ROLES A PATH UNIT WATCHES, by kind, as a LEVEL: non-empty means an entry no drain has claimed.
-// live_deploy.emit reads this and nothing else for DirectoryNotEmpty=, so the watched set is declared once.
 fn spool_watched_roles(kind: SpoolKind) -> List<SpoolRole> {
   match kind {
     SpoolAttemptExit => [RolePending, RoleHandedOff]
@@ -770,9 +636,6 @@ fn spool_watched_roles(kind: SpoolKind) -> List<SpoolRole> {
   }
 }
 
-// The directories of the named roles under one instance root, in role order. A role the kind declares no
-// directory for contributes nothing: that is declared absence, pinned by the declaration control that every
-// watched and every owned role yields exactly one directory.
 fn spool_role_dirs(kind: SpoolKind, instance_root: String, roles: List<SpoolRole>) -> List<NonEmptyStr> {
   roles |> flat_map(r => match spool_role_path(store: spool_open(kind: kind, instance_root: instance_root), role: r) {
     Present { value: d } => [d]
@@ -780,8 +643,6 @@ fn spool_role_dirs(kind: SpoolKind, instance_root: String, roles: List<SpoolRole
   })
 }
 
-// OBSERVE one key across every role that has a directory. An unreadable role makes the whole observation
-// unavailable (it is never read as absent); two roles holding the key is Ambiguous.
 fn spool_queue_observe(store: SpoolStore, key: SpoolEntryKey) -> SpoolEntryState {
   match spool_key_kind_refusal(store: store, key: key) {
     SpoolKeyKindRefused { detail: why } => EntryObservationUnavailable { detail: why }
@@ -811,7 +672,6 @@ fn spool_queue_observe_admitted(store: SpoolStore, key: SpoolEntryKey) -> SpoolE
   }
 }
 
-// THE ONE RENAME. A directory entry moves by NoReplaceDirectory (a destination that exists refuses); a file entry by Move.File.
 type SpoolMoveOutcome
   = SpoolMoved
   | SpoolMoveRefused { detail: String }
@@ -835,9 +695,6 @@ fn spool_move_between(store: SpoolStore, key: SpoolEntryKey, from: SpoolRole, in
   }
 }
 
-// THE CLAIM-RECORD: the boot id the claim was taken under, written inside a DIRECTORY entry once it stands in the
-// last chain role. It is the evidence spool_requeue_assess reads; an entry without one (claimed before this record
-// existed) has NoClaimantObservation and stops the line instead of requeueing.
 data spool_claim_boot_file: String = "claim-boot-id"
 data spool_current_boot_id_path: String = "/proc/sys/kernel/random/boot_id"
 
@@ -892,9 +749,6 @@ fn spool_claim_record_boot(store: SpoolStore, key: SpoolEntryKey, into: SpoolRol
   }
 }
 
-// CLAIM advances one chain step by one rename. A rename that fails is re-observed: the entry standing in the
-// destination is a lost election, never an error; the entry still in the source is Unmovable (counted by the
-// caller's stall verdict).
 fn spool_queue_claim(store: SpoolStore, key: SpoolEntryKey) -> SpoolClaimOutcome {
   match spool_claim_assess(kind: store.kind, observed: spool_queue_observe(store: store, key: key)) {
     ClaimAbsent => SpoolClaimAbsentEntry
@@ -939,8 +793,6 @@ fn spool_queue_complete(store: SpoolStore, key: SpoolEntryKey, outcome: SpoolOut
   }
 }
 
-// DEFER / UNDEFER, realized: the same no-replace rename as the claim, judged from a fresh observation. A refused
-// rename is re-observed; the entry still where it was is Unmovable (the caller's stall verdict), never success.
 type SpoolParkOutcome
   = SpoolParked { into: SpoolRole }
   | SpoolParkNotDone { assessment: SpoolParkAssessment }
@@ -986,8 +838,6 @@ type SpoolRequeueOutcome
   | SpoolRequeueNotDone { assessment: SpoolRequeueAssessment }
   | SpoolRequeueUnmovable { cause: String }
 
-// THE CLAIMANT-DEAD EVIDENCE for a directory entry: the boot id its claim recorded against the current one.
-// No record or no readable current boot id is NoClaimantObservation, never BootsObserved.
 fn spool_queue_boot_evidence(store: SpoolStore, key: SpoolEntryKey) -> SpoolRequeueEvidence {
   match spool_entry_path(store: store, role: RoleClaimed, key: key) {
     SpoolEntryRoleUndeclared { role: _ } => NoClaimantObservation { cause: "the spool has no claimed role" as NonEmptyStr }
@@ -1009,9 +859,6 @@ fn spool_queue_boot_evidence(store: SpoolStore, key: SpoolEntryKey) -> SpoolRequ
   }
 }
 
-// REQUEUE ON EVIDENCE: Claimed -> the first role, once, on the evidence the caller supplies (spool_queue_boot_evidence
-// for a directory entry). The claim record is deleted BEFORE the rename, so a requeued entry never carries the dead
-// claim's boot id into its next claim; a failed delete refuses the requeue and the entry stays claimed.
 fn spool_queue_requeue_on_evidence(store: SpoolStore, key: SpoolEntryKey, evidence: SpoolRequeueEvidence) -> SpoolRequeueOutcome {
   let observed = spool_queue_observe(store: store, key: key)
   match spool_requeue_assess(kind: store.kind, observed: observed, evidence: evidence) {
@@ -1041,9 +888,6 @@ fn spool_requeue_move(store: SpoolStore, key: SpoolEntryKey, from: SpoolRole, in
   }
 }
 
-// A NAME THE DECLARATION DOES NOT DECODE is not an entry and has no key to claim. It leaves the first role for the
-// refused role (when the spool has one) so the watching path unit goes quiet, and stays on disk as evidence. The
-// decode is judged HERE, so this cannot move a well-formed entry: a decodable name is refused by the caller.
 type SpoolForeignOutcome
   = SpoolForeignRefused { name: String }
   | SpoolForeignIsAnEntry
@@ -1069,16 +913,6 @@ fn spool_queue_refuse_foreign(store: SpoolStore, name: String) -> SpoolForeignOu
   }
 }
 
-// FRONTIERS (declared, consumed by a named later change, DESIGN 3c). Annotations, not rows: nothing reads them, and
-// a String row that no fold reads is the dead data of DESIGN 4c. HostSpoolStage is cut and its consumers moved.
-//  - answers/: the reply record keyed to a request (publication and attempt-unit spools). Trigger: the publication
-//    spool migrates onto spool_queue; the answer store is then modeled as its own sealed face.
-//  - writers reader: live_deploy.emit and apply_legs derive the unit pending/claimed and publication pending directory
-//    mode and group from spool_role_writers via spool_role_directory_shape. The other roles' directories are Blocked
-//    (no writers row) and wait on the answers/stalled/receipt/staging follow-up.
-
-// The out-of-corpus writers frontier. gunbc.census_closure_frontier, which once read these rows, is retired, so no
-// fold reads them at this head; the row is declared data. The rung drop is gunbc.rung_drop.spool_directory_writers_not_kernel_refused.
 data spool_out_of_corpus_writers_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.spool_queue", decl_name: "spool_role_writers"),
@@ -1087,37 +921,9 @@ data spool_out_of_corpus_writers_frontier_rows: List<FrontierRow> = [
   )
 ]
 
-// ================================================================================================
-// THE PARTITIONED SPOOL FAMILY (gunbc#14944 / gunbc#14972 sealed-store pattern, typed partition per
-// jolly-hawk-60's 2026-11-09 ruling; review 93215 finding 1: a partitioned store and a keyed store have
-// DIFFERENT contracts, so they are TWO TYPES, not two arms of one sum).
-//
-// The keyed `SpoolStore` above (kind: SpoolKind) mints and moves entry KEYS within one instance root. The
-// compute-exit spool below has NO keys: it files one record per seat under a per-PRINCIPAL directory the
-// kernel already fixed for the writing process (`<root>/<root_name>/<uid>/done`). Because the shapes differ,
-// neither is expressed as an arm of the other: the keyed operations keep `SpoolStore` and never gain a
-// partitioned arm to refuse. spool_queue owns the closed partitioned KIND, its ONE declaration, and the pure
-// path derivation over that declaration; the sealed PartitionedSpoolStore and its SINGLE admitting mint live
-// in the compute layer (gunbc.compute.host_capacity), where the instance root and the principal uid are
-// admitted by authority (compute_root on the instance, and the process's own effective uid) -- so there is
-// NO path-taking store mint in this leaf: the mint takes the instance and never a path, and the root is
-// derived from the instance and this declaration. The record is sealed against foreign construction; a caller-chosen
-// instance root (route 3) and a foreign field read of the sealed record (route 2) are the accepted residuals recorded
-// in gunbc.recurring_failure_mode.a_slot_store_is_built_over_a_literal_path_by_any_module -- there is no outer-root
-// admission check here, and none is claimed (review 95668, review 6004580095).
-// ================================================================================================
-
-// THE CLOSED PARTITIONED KINDS, DISJOINT from SpoolKind: the compute-exit spool is its OWN kind (never the
-// keyed SpoolAttemptExit -- that reuse would be a meaning fork). A partitioned constructor can never be
-// handed to the keyed spool_open, and an unpartitioned kind can never reach the partitioned mint.
 type PartitionedSpoolKind
   = SpoolComputeExit {}
 
-// THE ONE DECLARATION for the partitioned family, held beside its kinds. `root_name` is the directory under
-// the instance root the provider owns (the deploy route plants it, provisioning derives its mode/group);
-// `done_directory` is the terminal the hook writes and the reader lists, under the per-uid directory. This
-// record is the SOLE source of both segments: no other module spells them, and provisioning reads the base
-// through partitioned_spool_base_dir rather than joining the path by hand (the ruling's fourth defect).
 type PartitionedSpoolDeclaration {
   root_name: String
   done_directory: String
@@ -1125,24 +931,10 @@ type PartitionedSpoolDeclaration {
 
 fn partitioned_spool_declaration(kind: PartitionedSpoolKind) -> PartitionedSpoolDeclaration {
   match kind {
-    // The per-uid exit spool the ExecStopPost hook writes and the stop-observation door reads. Its records
-    // are payload-less directories named by the seat identity, one per principal under <root_name>/<uid>.
     SpoolComputeExit {} => PartitionedSpoolDeclaration { root_name: "attempt-exit-spool", done_directory: "done" }
   }
 }
 
-// THE ONE DERIVATION, and the ONE authority for the two path segments. base = <instance_root>/<root_name>;
-// the per-uid directory adds <uid>; the terminal adds <done_directory>. These are PURE path facts over the
-// closed declaration: they take the business key (the closed kind, the admitted instance root, the principal
-// uid as a Nat) and return STRINGS -- they build NO store and perform no filesystem or privilege action. The
-// sealed PartitionedSpoolStore, which is the ONLY value compute_attempt_exit_hook and compute_attempt_exit_record_listing
-// accept, is declared and minted in gunbc.compute.host_capacity, where instance_root comes from compute_root
-// of the admitted instance and uid from the process's own effective uid -- so NO direct path-or-uid mint is
-// reachable and the layout is FIXED relative to the supplied instance (review 95668; caller-chosen instance
-// roots remain the accepted route-3 residual in
-// gunbc.recurring_failure_mode.a_slot_store_is_built_over_a_literal_path_by_any_module). Provisioning's owned root target and the
-// reader's terminal path are BOTH spelled here, so a dropped segment breaks provisioning and the read TOGETHER
-// (the realization witness's provisioning-drop RED), never one alone.
 fn partitioned_spool_base_dir(kind: PartitionedSpoolKind, instance_root: String) -> String {
   join([instance_root, "/", partitioned_spool_declaration(kind: kind).root_name], "")
 }
@@ -1151,7 +943,6 @@ fn partitioned_spool_uid_dir(kind: PartitionedSpoolKind, instance_root: String, 
   join([partitioned_spool_base_dir(kind: kind, instance_root: instance_root), "/", nat_to_decimal_string(value: uid)], "")
 }
 
-// THE TERMINAL DIRECTORY: where the seat's exit record is planted and read back, always under this uid.
 fn partitioned_spool_done_dir(kind: PartitionedSpoolKind, instance_root: String, uid: Nat) -> String {
   join([partitioned_spool_uid_dir(kind: kind, instance_root: instance_root, uid: uid), "/", partitioned_spool_declaration(kind: kind).done_directory], "")
 }

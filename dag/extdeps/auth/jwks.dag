@@ -1,13 +1,5 @@
 module extdeps.auth.jwks
 
-// JWK AND JWKS PER RFC 7517, the describe layer of the signature verification frontier: the
-// key-set vocabulary, its JSON parse, and key selection BY KEY ID (RFC 7517: a key is identified
-// within one issuer's key set by its kid). THE FETCH IS NOT HERE, and that is a boundary rather
-// than a gap: fetching a key set is a network operation with cache and failure semantics, which
-// is the consumer's realization (the gunbc login realization binds it to Google's endpoint with a
-// cache + TTL), exactly as extdeps.auth.jwt states for its own verification surface — this
-// module answers what a JWKS document IS and which key answers for a kid, given the bytes.
-
 import std.types { String, NonEmptyStr, Int, Bool, List }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
@@ -24,11 +16,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// GOOGLE'S SIGNATURE SUITE, as a closed coproduct for the same algorithm-confusion reason
-// extdeps.crypto.signature's is closed: the verifier's accepted algorithm is enrolled here,
-// never read from the token beyond an equality check against this row. Google signs ID tokens
-// RS256 today (RSA PKCS#1 v1.5 with SHA-256, RFC 7518 section 3.3); a second suite arrives as a
-// second arm with its own verifier, never as an admitted string.
 type JwksSignatureAlgorithm
   = | JwksAlgRs256
 
@@ -42,10 +29,6 @@ fn jwks_algorithm_of_wire(raw: String) -> JwksSignatureAlgorithm? {
   }
 }
 
-// THE RSA PUBLIC KEY, the JWK members a verifier needs and nothing more: the key id, the
-// modulus, and the exponent, all in JWK's base64url unsigned big-endian spelling (RFC 7518
-// section 6.3.1). kty/use are checked at parse and dropped: they are admission facts, not
-// carried facts.
 type JwkRsaPublicKey {
   key_id: NonEmptyStr
   modulus_b64url: NonEmptyStr
@@ -60,11 +43,6 @@ type JwksDocumentParse
   = JwksDocumentParsed { keys: List<JwkRsaPublicKey> }
   | JwksDocumentRefused { reason: String }
 
-// THE DOCUMENT PARSE: one JSON object whose "keys" member is an array of key objects. A key
-// that is not an RSA signature key (kty != RSA) is SKIPPED rather than refusing the document —
-// a key set may lawfully carry keys of other kinds for other consumers, and skipping is not
-// fail-open here because SELECTION still refuses an unknown kid. An RSA-shaped key missing a
-// member refuses with the member named; "keys" absent or not an array refuses the document.
 fn jwks_document_of_json(text: String) -> JwksDocumentParse {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: g } =>
@@ -99,12 +77,6 @@ fn jwks_keys_of_elements(elements: List<JsonValue>, keys: List<JwkRsaPublicKey>)
   }
 }
 
-// ONE KEY, admitted only as the RSA signature shape this fleet verifies: kty must be "RSA" (a
-// key of another kind belongs to another consumer and is the caller's skip decision — this
-// fold is reached only from the document parse, which skips non-RSA keys; directly handed a
-// non-RSA key the fold refuses, because a fold that silently dropped its input would be a
-// widen), alg — when present — must name the enrolled suite, and kid/n/e must be present,
-// non-empty strings.
 fn jwks_key_of_json(value: JsonValue) -> JwksKeyParse {
   match value {
     JsonNull => JwksKeyRefused { reason: "a JWKS key is null, not an object" }
@@ -177,10 +149,6 @@ fn jwks_rsa_key_identifiers(value: JsonValue) -> JwksKeyParse {
   }
 }
 
-// THE SELECTION, by kid, the one identification rule RFC 7517 gives: the first key whose kid
-// matches answers; no match is its own refusal carrying the kid the token announced, so a
-// token signed by a key outside the fetched set refuses with WHICH key was asked for, never a
-// fallback to any key in the set.
 type JwksKeySelection
   = JwksKeySelected { key: JwkRsaPublicKey }
   | JwksKeyNotFound { key_id: NonEmptyStr }

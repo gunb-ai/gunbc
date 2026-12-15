@@ -5,28 +5,6 @@ import v2.std.orchestration { Pipeline, FailFast }
 import v2.workflow.orchestration_bash_emit_support { orch_bash_do, orch_bash_emit_pipeline }
 
 
-// Native transport only. The installed helper is a reviewed root-owned artifact, not a browser
-// or workflow supplied command. prepare must durably bind the reviewed plan, fleet generation,
-// mutation lease, submitting systemd invocation and prior slot invocation BEFORE returning start.
-// On uncertain prior submission it must refuse or recover that submission, never return start.
-// settle/complete are permitted only from recorded post-readback obligations; they skip the
-// old controller wait because the slot may already have been legitimately reused. The helper
-// must verify the durable release/generation receipts, not reconstruct them from live guest state.
-// The controller claims its invocation in the journal before any commissioning effect. After
-// it exits, bind confirms that invocation (or records a controller that failed before claiming).
-// This ordering keeps the controller and bind interpreter out of the same bounded slice at once.
-// finish owns strong readback, credential removal,
-// mutation settlement and generation publication (including recovery after publication).
-// None of these helpers is called in the waiting loop. The systemd-owned executor retains the
-// existing fleet flock even when the workflow disconnects. Failure NEVER releases the durable
-// mutation guard; the next prepare must discharge the prior actor/job recovery obligations.
-// This transport is not installed until those production helper and unit authorities are wired.
-// The poll-count authority also bounds each lock/helper wait in seconds. Helper timeout kills
-// its process group after a five-second grace; failure closes the flock without settling the journal.
-// These are per-operation bounds, not a single wall-clock deadline for the entire transaction.
-// argv: installed helper, exact slot unit, existing fleet lock, bounded poll count, systemctl.
-// The last argument permits an executable boundary double in controls; production installation
-// must derive it from the existing systemctl tool authority. No eval/source of helper output.
 data workspace_executor_admit_transport: String = join([
   "set -euo pipefail",
   "umask 077",
@@ -65,9 +43,6 @@ data workspace_executor_read_systemd: String = join([
   "}",
 ], "\n")
 
-// The protected journal fence precedes StopUnit. A controller that already won CAS is never
-// stopped by this branch. Blocking stop replaces conflicting pending jobs; the rearm helper
-// independently reobserves quiescence and fresh admission before publishing a new submitter.
 data workspace_executor_drain_submission: String = join([
   "if [[ $executor_action == drain ]]; then",
   "  timeout --kill-after=5s \"$\{executor_polls}s\" \"$executor_systemctl\" stop \"$executor_unit\"",
@@ -122,18 +97,12 @@ data workspace_executor_settle: String = join([
   "printf '%s\\n' \"$executor_terminal\"",
 ], "\n")
 
-// The bounded wait already proved this exact invocation quiescent. bind independently rereads
-// systemd and the held mutation, so replacement between the wait and this helper still refuses.
-// A disconnected submitter retains the same unbound-submission fence/drain recovery obligation.
 data workspace_executor_bind_completed_invocation: String = join([
   "if [[ $executor_action == start ]]; then",
   "  timeout --kill-after=5s \"$\{executor_polls}s\" \"$executor_helper\" bind \"$INVOCATION_ID\" \"$executor_expected\"",
   "fi",
 ], "\n")
 
-// The interpreter emits the transport once when building the reviewed artifact, not while
-// waiting on a host. Foreign command leaves contain transport mechanics only; no readiness,
-// reservation, provenance or fleet-generation policy is implemented in these Bash commands.
 fn workspace_commissioning_executor_script() -> String {
   orch_bash_emit_pipeline(p: Pipeline {
     steps: [

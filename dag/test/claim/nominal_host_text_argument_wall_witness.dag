@@ -10,30 +10,6 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE EXECUTED EVIDENCE THAT A NOMINAL VALUE HAS NO IMPLICIT ROUTE INTO A HOST-TEXT POSITION OF A
-// BUILTIN OR ALGEBRA METHOD, on the source -> .dag-acceptance path (gunbc.recurring_failure_mode
-// a_nominal_value_reaches_a_string_position_and_renders_host_debug_text, chain (ii)). Before
-// v1.compiler.infer asked value_type_is_declared_nominal at these positions, concat and join
-// accepted a record or coproduct and the host rendered its debug text, and string_length accepted
-// one and failed at runtime with a TypeError. The REDs cover concat, join's elements and join's
-// separator, for a record and for a coproduct, and string_length as the one sibling of the
-// registry's host-text formals. The controls: String and NonEmptyStr pass, a declared conversion
-// passes, and kernel Int and Nat stay accepted at concat and join: at a host-text formal they follow
-// the cast's admission of the same source, and each is its own control so that a kernel refusal
-// joining v1.compiler.infer value_type_is_declared_nominal's judgment turns it RED in one edit. Bool
-// is a RED: the cast already refuses `b as String`, so the formals refuse it too. PATH SCOPE:
-// compile acceptance on the seed only; the v2 native route is unmeasured.
-
-// THE RUNNER ROUTE. Each claim is ONE census row over its own fixture: the runner compiles the
-// module and takes the selector's sum off the SAME observed rows -- an unrunnable census is the
-// runner's typed CensusNotRunnable, never a sum read as clean, so the old fold's 0 - 1 red-on-unrunnable
-// is carried by the route itself. MEASURE AUDIT: every original here folded r.count over a filtered
-// row list (census_count_at_key, census_total_count over census_blocking_rows); none counted ROWS,
-// so every row_count site below carries measure_occurrences().
-
-// Each refusal claim is keyed (class + subject_name + blocking), mirroring census_count_at_key.
-// The subject of an InternalError row is its message truncated at 80 bytes; every refusal below is
-// shorter, so the subject is the whole message v1.compiler.infer nominal_value_at_host_text_diags writes.
 fn refusal_row(source: String, subject: String) -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
@@ -44,9 +20,6 @@ fn refusal_row(source: String, subject: String) -> CompileFixtureRow {
   )
 }
 
-// Keyed on a substring of the subject: the optional REDs because the subject's type spelling is the
-// kernel Optional's authored name, which this witness does not restate, and the imported RED because
-// its message passes the census subject's 80-byte truncation. Contains matches the SUBJECT FIELD only.
 fn blocking_containing_row(source: String, fragment: String) -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
@@ -61,7 +34,6 @@ fn blocking_containing_row(source: String, fragment: String) -> CompileFixtureRo
   )
 }
 
-// One blocking row at any class, any subject -- the original's blocking_refusals_containing ... >= 1.
 fn blocking_containing_at_least_row(source: String, fragment: String) -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
@@ -76,7 +48,6 @@ fn blocking_containing_at_least_row(source: String, fragment: String) -> Compile
   )
 }
 
-// The original's blocking_total == 0: no blocking row at any class or subject.
 fn blocking_zero_row(source: String) -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
@@ -210,23 +181,14 @@ test fn an_imported_coproduct_at_concat_is_refused() -> CompileFixtureRow {
   blocking_containing_row(source: concat_imported_coproduct_source, fragment: "nominal JsonDocumentGap at host text String formal of concat")
 }
 
-// THE BYTES OF std.types bool_text, the one declared Bool-to-text route. The sites it replaced
-// (v1.dag_collect_support literal_value_fingerprint, identity material, through kernel to_string;
-// three local bool_text copies) wrote the host's `true` and `false`; these pin the same bytes.
 test fn bool_text_writes_true_and_false() -> Bool {
   bool_text(b: true) == "true" && bool_text(b: false) == "false"
 }
 
-// ADMITTED TODAY, A DECLARED RESIDUAL: to_string's `value` is a host-Display rendering position whose
-// nominal and optional judgment is deferred (v1.compiler.method host_display_deferred_formals). When
-// the to_string program dispositions its non-text sites and the row is deleted, this claim flips to a
-// RED in one edit.
 test fn residual_a_record_at_to_string_is_admitted() -> CompileFixtureRow {
   blocking_zero_row(source: to_string_record_source)
 }
 
-// A List concatenation through a fold accumulator reaches the registry concat with an unsolved Self:
-// its ReceiverSelf formals are not established host text, so nothing is refused there.
 test fn control_a_list_concat_through_an_unsolved_accumulator_is_accepted() -> CompileFixtureRow {
   blocking_zero_row(source: list_concat_unsolved_source)
 }

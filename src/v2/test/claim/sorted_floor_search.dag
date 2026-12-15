@@ -9,10 +9,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE BINARY-LIFTING SEARCH AGREES WITH A LINEAR SCAN, at every key from below the first to past the
-// last, over key lists whose sizes straddle powers of two (the strides grow exactly at 1, 2, 4, 8).
-// The linear scan is the reference: the last position whose key is at or before the query.
-
 fn sfs_strides_for(keys: List<Int>) -> SortedFloorStrides {
   fold_list(xs: keys, empty: sorted_floor_strides_empty(), cons: fn(acc, _) { sorted_floor_strides_grown(s: acc) })
 }
@@ -65,7 +61,6 @@ test fn sorted_floor_agrees_with_a_linear_scan_across_power_of_two_sizes() -> Bo
     && sfs_agrees_everywhere(keys: [1, 2, 3, 5, 8, 13, 21, 34, 55], lo: 0 - 5, hi: 60)
 }
 
-// THE STRIDES ARE EVERY POWER OF TWO NOT ABOVE THE COUNT, LARGEST FIRST, grown one key at a time.
 test fn sorted_floor_strides_grow_at_each_power_of_two() -> Bool {
   let nine = sfs_strides_for(keys: [1, 2, 3, 4, 5, 6, 7, 8, 9])
   let eight = sfs_strides_for(keys: [1, 2, 3, 4, 5, 6, 7, 8])

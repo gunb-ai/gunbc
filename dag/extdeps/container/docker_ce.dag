@@ -41,7 +41,6 @@ type DockerCeAptRepo {
   arch: NonEmptyStr
 }
 
-// Docker's apt signing-key fingerprint is a PUBLISHED fact (docs.docker.com/engine/install/ubuntu: 9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88). A keyring fetched by blind curl is a supply-chain fail-open — the install script verifies the imported key's fingerprint against the pinned row and refuses on mismatch, the same posture as sccache's pinned release digests.
 data docker_ce_apt_repo_noble_arm64: DockerCeAptRepo = DockerCeAptRepo {
   keyring_url: "https://download.docker.com/linux/ubuntu/gpg",
   keyring_path: "/etc/apt/keyrings/docker.gpg",
@@ -52,11 +51,6 @@ data docker_ce_apt_repo_noble_arm64: DockerCeAptRepo = DockerCeAptRepo {
   arch: "arm64",
 }
 
-// DOCKER'S DOCUMENTED PREREQUISITES FOR ROOTLESS MODE, as their own row rather than a literal inside the
-// engine list: docs.docker.com/engine/security/rootless/ requires `newuidmap` and `newgidmap`, which the
-// `uidmap` package provides, and docker-ce-rootless-extras does not pull it in. MEASURED on srv3 (run
-// 40997904513): without it rootlesskit dies with `exec: "newuidmap": executable file not found in $PATH`
-// and the unit exits 1 in milliseconds, with every other step of the converge green.
 data docker_ce_rootless_prerequisite_packages: List<NonEmptyStr> = ["uidmap"]
 
 data docker_ce_engine_packages: List<NonEmptyStr> = [
@@ -80,27 +74,9 @@ fn docker_ce_apt_source_line(repo: DockerCeAptRepo) -> String {
   )
 }
 
-// THE TWO ABSOLUTE PATHS THE BOOTSTRAP WRITES INTO, declared rather than spelled at each use. Both were
-// string literals inside the script below, which is the reason a second consumer could not reuse this
-// module's data: gunbc.runner.runner_gpu_container_toolchain models the same installation as typed actions
-// and needs the keyring DIRECTORY to create it and the sources LIST to write it. Naming them here keeps one
-// spelling shared by the script and the legs, so they cannot drift — a leg that dearmored into a different
-// directory than the one it created, or wrote sources somewhere apt does not read, would fail on a host
-// rather than in review, which is the expensive direction.
 data docker_ce_keyrings_directory: NonEmptyStr = "/etc/apt/keyrings"
 data docker_ce_sources_list_path: NonEmptyStr = "/etc/apt/sources.list.d/docker.list"
 
-// The docker-ce apt-repo bootstrap — install the keyrings dir, curl+dearmor the cited
-// download.docker.com gpg key, write the deb source line, apt-get update, apt-get
-// install docker-ce and docker-ce-rootless-extras — is rendered as a POSIX shell
-// provisioning sequence (medium-as-string). The DockerCeAptRepo row and the
-// docker_ce_packages list stay the typed authority, cited to
-// docs.docker.com/engine/install/ubuntu. Rootless runtime setup for the de-privileged
-// job user is then the ctrl install-actions-runner.sh handler, which needs
-// docker-ce-rootless-extras present first — the prerequisite this script satisfies.
-//
-// It dissolves when host_effect_apply binds an AptRepoEnsure plus PackageInstall effect
-// without the shell leaf, at which point `docker_ce_repo_install_script` is deleted.
 data docker_ce_install_dissolution_trigger: DissolutionCondition = retires_dissolution(
   ref: decl_ref(
     module_path: "extdeps.container.docker_ce",
@@ -108,9 +84,6 @@ data docker_ce_install_dissolution_trigger: DissolutionCondition = retires_disso
   )
 )
 
-// THE KEYRINGS DIRECTORY'S MODE, as the install guide (extdeps_external_authority_anchor) states it:
-// `install -m 0755 -d /etc/apt/keyrings`. It is rendered through extdeps.tools.gnu_coreutils, whose
-// operand states the set-id bits, rather than copied as the guide's four digits.
 data docker_ce_keyrings_directory_mode: FileMode = FileMode {
   owner: PermissionBits { read: true, write: true, execute: true },
   group: PermissionBits { read: true, write: false, execute: true },
@@ -120,8 +93,6 @@ data docker_ce_keyrings_directory_mode: FileMode = FileMode {
   sticky: false,
 }
 
-// Elevate each simple command before shell quoting; pipes and redirections belong to the
-// surrounding shell, so gpg and tee still consume stdin while sudo refuses without prompting.
 fn docker_ce_repo_install_script(repo: DockerCeAptRepo, packages: List<NonEmptyStr>) -> String {
   join(
     [

@@ -26,56 +26,10 @@ import product.printed_chassis.card_installation {
   group_contiguity, group_contiguity_text, card_separation, a2_altra_installation, t10_h11ssl_installation,
 }
 
-// ═══ A DUCT THAT SERVES A GROUP OF INSTALLED CARDS SIDE BY SIDE ═══
-//
-// The first multi-card realization (operator, 2026-11-02, for the four A2s on the ALTRAD8UD): one printed
-// part over every member's end face, held by an outer sleeve around the whole row. Nothing enters the gaps between cards: at 20.32 mm per slot and an 18.62 mm
-// face, a gap is about 1.7 mm, too thin for two printed walls, so the part touches the row only on its
-// outside and on the faces themselves.
-//
-// WHAT IT IS BUILT FROM, AND NOTHING ELSE: the members' read end faces (product.printed_chassis
-// .card_end_interface), their separations from the installation (card_installation card_separation, the
-// board's slot positions times the CEM slot width), and the print-proven wall, flange and sleeve allowances
-// (duct_fit_policy plug_and_flange_print_policy). It fastens to no inserts and enters no face, so it needs
-// neither the inserts nor the fin-free bands. It covers each member's whole end face, so a member must have
-// been OBSERVED to have no header
-// there: a present header, or one nobody looked for, refuses until this realization carries a keep-out.
-// Its members come from a checked partition of the installation (card_installation partition_by_sizes),
-// which refuses an installation that cannot exist, so no geometry is drawn for cards that cannot be there.
-//
-// THIS REALIZATION'S OWN LIMITS, each refused rather than assumed away: its members must be side by side in
-// the installation, and they must be one card model, because the part aligns their faces along the card's
-// height and nothing here reads where two different cards' faces sit relative to each other.
-//
-// THE FIT PLATE comes first (the A16's fit ring did the same): the card interface alone, printed to check the
-// separation and the sleeve before any fan stage is printed. The fan stages are the next kind of root.
-
-// ═══ PLANS: AN INSTALLATION, THE OPERATOR'S GROUPING, AND WHICH GROUP ═══
-
-// fit_record is what earlier prints of this plan's parts showed (product.printed_chassis.fit_observations),
-// carried into the readme so the next print says what it answers.
-// face_bottom_above_board is the height of the members' end faces' bottom edge above the board's top face: the
-// datum that places the board's lane obstacles (extdeps.boards.types SlotLaneObstacle) in the duct's frame. A
-// plan that has not read it cannot have its blower stage checked against them, and refuses one.
-// sleeve_clearance_across is the sleeve's clearance per side ACROSS the faces (the row's two long walls), set by
-// what this plan's earlier prints showed (fit_record); the clearance along the faces' length is
-// group_lip_clearance for every plan.
 type GroupDuctPlan { id: NonEmptyStr, installation: CardInstallation, sizes: List<Int>, group: Int, fit_record: String, face_bottom_above_board: Micrometer?, sleeve_clearance_across: Micrometer }
 
-// The four A2s as one group (operator, 2026-11-02: one piece over all four, served by two fans, one per pair).
-// The A2s' end faces' bottom edge stands 15.2 mm above the board (operator, caliper, 2026-11-04).
 data a2_altra_row_plan: GroupDuctPlan = GroupDuctPlan { id: "a2-altra-row", installation: a2_altra_installation, sizes: [4], group: 0, fit_record: a2_row_fit_plate_fit_display(), face_bottom_above_board: Present { value: micrometer(count: 15200) }, sleeve_clearance_across: group_lip_clearance }
 
-// ONE T10 END ALONE: the sleeve fit coupon (operator, 2026-11-16: "i would prefer to do a sleeve design"). The
-// pair is in SLOT4 and SLOT6 with SLOT5 empty, so it partitions into two groups of one, and this plan takes the
-// SLOT4 card's. A group of one is a per-card sleeve: the plate over its face and the sleeve around its outline,
-// with the 8-pin's keep-out cut out of the plate and the backplate strip's slots cut through the sleeve's end
-// walls. Its blower stage refuses (the stage carries no header keep-out yet), which is the point: the coupon
-// checks the card interface before any duct is drawn against it. The face's height above the board is about
-// 10 mm (operator, rough) and is not entered as a datum: no lane obstacle is read on this board yet.
-// The first coupon's sleeve at 0.1 mm per side was too narrow across the face and bowed out (product
-// .printed_chassis.fit_observations t10_sleeve_coupon_fit), so the second is 0.3 mm per side across, and the
-// second fits (t10_sleeve_coupon_second_fit): the figure holds on this card, one print, not a qualified tolerance.
 data t10_h11ssl_slot4_plan: GroupDuctPlan = GroupDuctPlan { id: "t10-h11ssl-slot4", installation: t10_h11ssl_installation, sizes: [1, 1], group: 0, fit_record: t10_sleeve_coupon_fit_display(), face_bottom_above_board: Absent, sleeve_clearance_across: micrometer(count: 300) }
 
 data group_duct_plans: List<GroupDuctPlan> = [a2_altra_row_plan, t10_h11ssl_slot4_plan]
@@ -91,11 +45,6 @@ fn nth_group(gs: List<CardGroup>, n: Int) -> CardGroup? {
   r.found
 }
 
-// ═══ ADMISSION ═══
-
-// length is the card row's stated length, which the fit plate reads only to draw the card's envelope for the
-// review; a card whose length is unread (the T10) still gets a plate, and its envelope is drawn only as far as
-// the sleeve reaches. The blower stage needs it, and refuses without it.
 type GroupMemberFace { member: InstalledCard, face: CardEndInterface, offset: Micrometer, length: Micrometer? }
 
 type GroupFitPlateAdmission
@@ -126,9 +75,6 @@ fn member_unfit_reason(first: InstalledCard, m: InstalledCard) -> String {
   }
 }
 
-// THE SLEEVE CLOSES AROUND THE FACE'S OUTLINE AT ITS ENDS, so anything running past the ends there must have
-// been observed: a strip that is present gets slots through the sleeve's end walls; one nobody looked for
-// refuses.
 fn overhang_not_observed(m: InstalledCard) -> String? {
   match m.instance.card.end_face {
     EndFaceNeedsReading { read_obligation: o } => Present { value: join(["end face not read: ", o as String], "") }
@@ -140,10 +86,6 @@ fn overhang_not_observed(m: InstalledCard) -> String? {
   }
 }
 
-// The plate covers the member's whole end face. A header OBSERVED absent is clear of it; a header that is
-// present gets a keep-out cut out of the plate (group_connector_keepout), but only on the fit plate: the blower
-// stage's plenum spans the members' openings and carries no keep-out yet, so the duct still refuses it. A
-// header nobody looked for refuses both.
 fn connector_not_clear(m: InstalledCard, duct: Bool) -> String? {
   match m.instance.card.end_face {
     EndFaceNeedsReading { read_obligation: o } => Present { value: join(["end face not read: ", o as String], "") }
@@ -157,7 +99,6 @@ fn connector_not_clear(m: InstalledCard, duct: Bool) -> String? {
 
 fn admit_group_fit_plate(p: GroupDuctPlan) -> GroupFitPlateAdmission { admit_group(p: p, duct: false) }
 
-// THE DUCT: the fit plate's card interface with a blower stage per pair of cards on its other side.
 fn admit_group_duct(p: GroupDuctPlan) -> GroupFitPlateAdmission { admit_group(p: p, duct: true) }
 
 fn admit_group(p: GroupDuctPlan, duct: Bool) -> GroupFitPlateAdmission {
@@ -207,49 +148,18 @@ fn admit_group_member_faces(p: GroupDuctPlan, chosen: CardGroup?, duct: Bool) ->
   }
 }
 
-// ═══ GEOMETRY ═══
-//
-// Part frame: Z is the airflow axis; the members' end faces lie in Z = 0 and the cards run along Z in the
-// direction `toward` (+1 for the fit plate, which prints plate-down; -1 for the duct, which prints
-// sleeve-down). X runs along each face's length with the face centred on X = 0. Y runs across the slots: the
-// first member's PCB-side edge is Y = 0 and each member is offset by its separation.
-// WHICH END OF X IS THE TOP depends on `toward`, because a card is not mirror-symmetric: Y and Z are fixed by
-// the card and by the print direction, so the top end's side follows from them. On a held card the top end,
-// the back face and the direction into the card are a right-handed triple (top x back = into the card), read
-// from the first T10 coupon: with the top at +X for a plate-down print, the 8-pin's window landed at the
-// bottom end and covered the plug while the backplate-strip slots fitted (product.printed_chassis
-// .fit_observations t10_sleeve_coupon_fit). Back is -Y, so the top is toward -toward * X: -X on the fit plate,
-// +X on the duct. Every X a face feature is placed at goes through top_x; nothing else in the plate is
-// asymmetric along X.
-
 fn um(m: Micrometer) -> Int { micrometer_count(m: m) as Int }
 
-// A position along a face, measured with the top end positive, placed in the part frame for a print toward
-// `toward` (see the frame above).
 fn top_x(x: Int, toward: Int) -> Int { (0 - toward) * x }
 
-// NO TABS: THE SLEEVE ALONE HOLDS THE PLATE (fourth fit plate). Three plates carried tabs into each card's
-// fin-free bands: thin blades struck the slope, whole-band wedges struck the fins, and tabs gripping only the
-// start of the slope still left the plate not resting flat on the faces (product.printed_chassis
-// .fit_observations a2_row_fit_plate_fit, a2_row_fit_plate_second_fit, a2_row_fit_plate_third_fit). The tabs
-// were the only part of the plate that entered a face, so they are removed, and the plate is held instead by
-// a sleeve running further along the outside of the row (operator, 2026-11-04: "get rid of those little
-// inlays, and just extend the sleeve onto the cards so it doesn't fall off"). 20 mm is twice the 10 mm sleeve
-// that went on without interference; it is the next trial, not a qualified figure, and what lies along the
-// outside of the row past 10 mm has not been read. The fourth plate's 20 mm held and was "a bit long"
-// (operator, 2026-11-04: "make it a few mm shorter"), so it is 16 mm.
 data group_sleeve_depth: Micrometer = micrometer(count: 16000)
 
-// THE LIP CLEARANCE, per side, around the outside of the row. 0.3 mm (the unqualified sleeve allowance) was
-// loose on the first plate (fit_observations a2_row_fit_plate_fit); this is the next trial, not a qualified
-// figure.
 data group_lip_clearance: Micrometer = micrometer(count: 100)
 
 fn opening_top_x(f: CardEndInterface) -> Int { um(m: f.face_length) / 2 - um(m: f.window_from_top) }
 fn opening_bottom_x(f: CardEndInterface) -> Int { opening_top_x(f: f) - um(m: f.window_length) }
 fn opening_low_y(mf: GroupMemberFace) -> Int { um(m: mf.offset) + um(m: mf.face.window_from_back) }
 
-// The whole read opening: nothing stands on the plate inside it.
 fn fin_window_cut(mf: GroupMemberFace, plate: Micrometer, toward: Int) -> Primitive {
   let t = um(m: plate)
   let top = opening_top_x(f: mf.face)
@@ -274,9 +184,6 @@ fn card_part(mf: GroupMemberFace, index: Int, toward: Int) -> AssemblyPart {
 
 type IndexedFaces { index: Int, parts: List<AssemblyPart> }
 
-// `toward` is the direction (+1 or -1) along Z in which the cards run from their end faces: +1 for the fit
-// plate, which prints plate-down; -1 for the duct, whose blower stages stand on the plate's other side and
-// which prints sleeve-down.
 fn group_fit_plate_parts(faces: List<GroupMemberFace>, toward: Int, across: Micrometer) -> List<AssemblyPart> {
   let policy = plug_and_flange_print_policy
   let t = um(m: policy.ring_exercised.flange_thickness)
@@ -319,12 +226,6 @@ fn group_fit_plate_parts(faces: List<GroupMemberFace>, toward: Int, across: Micr
   concat(concat([plate_part], cards.parts), keepouts.parts)
 }
 
-// THE 8-PIN'S KEEP-OUT ON A GROUP PLATE: from the face's top end to past the header's read near edge by the
-// print policy's allowance (product.printed_chassis.duct_fit_policy connector_keepout_past_outer_pin, the
-// A16's), as deep as the policy's allowance, and across the face's WHOLE thickness rather than the A16's
-// back band: the plate covers the whole face, and the T10's plugged head (12 mm across, 4 mm in from the
-// backplate) reaches past its opening's edge, so no narrower band holds it. The head's protrusion is not read
-// and is not needed: the keep-out runs the policy's whole depth.
 type GroupConnectorKeepout { length: Micrometer, depth: Micrometer }
 
 fn group_connector_keepout(mf: GroupMemberFace) -> GroupConnectorKeepout? {
@@ -336,11 +237,6 @@ fn group_connector_keepout(mf: GroupMemberFace) -> GroupConnectorKeepout? {
   }
 }
 
-// THE BACKPLATE STRIP'S SLOTS: a strip that runs past the face's top and bottom ends strikes the sleeve's two
-// end walls, so each end wall is cut through, along the sleeve's whole depth, from the face's back side to the
-// strip's far edge plus the lip clearance. The slot starts at the back face rather than the strip's near edge
-// because the T10's "inset 2.40 mm from the back side" is the one reading of where the strip sits across, and a
-// slot that also clears the 2.4 mm between them costs only that much of each end wall.
 fn overhang_slots(mf: GroupMemberFace, x_in: Int, wall: Int, clearance: Int, depth: Int, toward: Int) -> List<Primitive> {
   match mf.face.overhang {
     FeaturePresent { value: o } => {
@@ -367,30 +263,6 @@ fn group_fit_plate_readme(p: GroupDuctPlan) -> String {
   join(["Group fit plate for ", p.id as String, ". Generated from product.printed_chassis.group_duct.\nThe card interface of the group duct alone: one plate over every member's end face and an outer sleeve around the row.\nPrint plate-down without support. Push it on: check that the plate rests flat on every face, that the sleeve holds it on, and that nothing along the outside of the row stops the sleeve short.\n", p.fit_record, "\n"], "")
 }
 
-// ═══ THE BLOWER STAGE: ONE DELTA BFB1012M LYING FLAT, FEEDING THE WHOLE ROW ═══
-//
-// The operator's arrangement (2026-11-04, after the first stage design was too tall for the A2 chassis: two
-// blowers standing behind the row overhung the cards' top edge by about 37 mm). The board lies flat and the cards
-// stand on it, so ONE blower lies flat behind the row at the top of the plate: its 33 mm thickness runs along
-// the cards' height, its outlet edge across the slots, and the whole mount -- socket walls, screw arm and screw
-// head -- stays at or below the cards' top edge. Its label face, carrying the arm, faces up; its intake faces
-// down toward the board, where the chassis has room. Its body hangs out behind the row above the board.
-//
-// THE PLENUM narrows in two stages because the primitives here extrude a profile along one axis and cannot loft
-// two rectangles: first the height, from the four fin openings' span to the outlet's 29.3 mm, then the width,
-// from the openings' span across the slots to the outlet's 53.9 mm, centred on it. The outlet is centred on the
-// row's openings, so the housing overhangs the row on its corner's far side (toward the first card).
-//
-// THE AIR IS AN ESTIMATE, not a qualification (product.printed_chassis.group_cooling_plan says what that would
-// take). At the operator's 35 W per card the row needs about 8 L/s through its fins for a 15 K air rise; the
-// blower's free-air flow is 10.7 L/s and its zero-flow pressure 186 Pa (extdeps.fans.delta delta_bfb1012m_rating).
-// Whether the fins' impedance leaves it there is read by running the cards capped and watching their temperatures.
-// (Correction 2026-11-10, srv14/butch read: this parenthetical once claimed "the A2's lowest settable cap is 40
-// W" -- FALSE. The product page's 40–60 W is a TDP ENVELOPE, a different quantity from the driver's settable
-// power-limit range; on butch the driver reports the lowest settable power limit as 35 W (nvidia-smi -q -d POWER,
-// min 35 / default 60 / max 60 W, 2026-11-10), and the operator caps each A2 at exactly 35 W. So the duct's air
-// figure is computed at 35 W, and the 40 W product-page floor cannot be relied on as a settable floor. See
-// extdeps.gpu.nvidia_a2's reconciling note on its two power facts.)
 data group_plenum_height_taper: Micrometer = micrometer(count: 18000)
 data group_plenum_width_taper: Micrometer = micrometer(count: 12000)
 
@@ -398,7 +270,6 @@ type BlowerStages { adds: List<Primitive>, cuts: List<Primitive>, envelopes: Lis
 
 type FaceSpan { x_lo: Int, x_hi: Int, y_lo: Int, y_hi: Int, top: Int }
 
-// The four openings' joint span, and the faces' top end.
 fn openings_span(faces: List<GroupMemberFace>) -> FaceSpan {
   fold(faces, init: FaceSpan { x_lo: 1000000000, x_hi: 0 - 1000000000, y_lo: 1000000000, y_hi: 0 - 1000000000, top: 0 - 1000000000 }, f: (acc, mf) => {
     let ylo = opening_low_y(mf: mf)
@@ -421,7 +292,6 @@ fn group_blower_stages(faces: List<GroupMemberFace>, b: BlowerDuctDesign) -> Blo
   let c = um(m: b.socket_clearance)
   let half = housing_half(thickness: b.blower.thickness, tolerance: b.blower.thickness_tolerance)
   let sp = openings_span(faces: faces)
-  // The housing's label face sits one arm stack below the faces' top, so nothing stands above the cards.
   let xc = sp.top - label_side_stack(clearance: b.socket_clearance) - half
   let oh = opening_half_thickness()
   let run = run_for_label(edge: EdgeAlongY, body: 1, toward: 1)
@@ -435,10 +305,8 @@ fn group_blower_stages(faces: List<GroupMemberFace>, b: BlowerDuctDesign) -> Blo
   let sy_lo = socket_edge_lo(m: m, clearance: b.socket_clearance, wall: policy.ring_exercised.wall)
   let sy_hi = socket_edge_hi(m: m, clearance: b.socket_clearance, wall: policy.ring_exercised.wall)
   let so = half + c + w
-  // Stage 1, along Y: the height narrows from the openings to the outlet; the width stays the openings'.
   let outer1 = x_prism_along_y(outline: [ProfileVertex { u: sp.x_lo - w, v: t - 500 }, ProfileVertex { u: sp.x_hi + w, v: t - 500 }, ProfileVertex { u: xc + oh + w, v: z1 }, ProfileVertex { u: xc - oh - w, v: z1 }], y_lo: sp.y_lo - w, y_hi: sp.y_hi + w)
   let chan1 = x_prism_along_y(outline: [ProfileVertex { u: sp.x_lo, v: t }, ProfileVertex { u: sp.x_hi, v: t }, ProfileVertex { u: xc + oh, v: z1 + 500 }, ProfileVertex { u: xc - oh, v: z1 + 500 }], y_lo: sp.y_lo, y_hi: sp.y_hi)
-  // Stage 2, along X: the width narrows from the openings to the outlet, at the outlet's height.
   let outer2 = y_prism(outline: [ProfileVertex { u: sp.y_lo - w, v: z1 }, ProfileVertex { u: sp.y_hi + w, v: z1 }, ProfileVertex { u: sy_hi, v: mz }, ProfileVertex { u: sy_lo, v: mz }], x_lo: xc - so, x_hi: xc + so)
   let chan2 = y_prism(outline: [ProfileVertex { u: sp.y_lo, v: z1 }, ProfileVertex { u: sp.y_hi, v: z1 }, ProfileVertex { u: oy_hi, v: mz + 500 }, ProfileVertex { u: oy_lo, v: mz + 500 }], x_lo: xc - oh, x_hi: xc + oh)
   let envelope = part(id: "FAN-1", name: "Delta BFB1012M radial blower envelope, lying flat behind the row", kind: Purchased, scope: FixedFrame,
@@ -475,14 +343,6 @@ fn group_duct_readme(p: GroupDuctPlan) -> String {
     p.fit_record, "\n"], "")
 }
 
-// ═══ THE BOARD'S LANE OBSTACLES, AS KEEP-OUTS IN THE DUCT'S FRAME ═══
-//
-// Everything the board model says stands proud in a slot lane past the cards' ends (extdeps.boards.types
-// SlotLaneObstacle; the Altra's coin cell is the first, operator 2026-11-04, read after a blower design that did
-// not know it was there) becomes a Clearance part the CAD check refuses any printed part to enter. The lane is
-// placed by the same separation the cards are (card_installation card_separation, from the group's first card
-// to a card of the same model in the obstacle's slot), so an obstacle in a lane no member occupies is still
-// placed; the depth is its distance from the bracket plane less the card's length.
 type BoardKeepouts = BoardKeepoutsRead { parts: List<AssemblyPart> } | BoardKeepoutsUnread { reason: String }
 
 fn group_board_keepouts(first: InstalledCard, faces: List<GroupMemberFace>, above: Micrometer?) -> BoardKeepouts {
@@ -491,9 +351,6 @@ fn group_board_keepouts(first: InstalledCard, faces: List<GroupMemberFace>, abov
   match above {
     Absent => BoardKeepoutsUnread { reason: "the board under this row carries lane obstacles (the coin cell), and the plan has not read how high the cards' end faces stand above the board, so the blower stage cannot be checked against them" }
     Present { value: h } => {
-      // The lane is placed from the group's FIRST card, the one card_separation measures from; admission has
-      // already refused a group of mixed card models (GroupMembersMixCardModels), so its face and length are
-      // every member's.
       match first_member_face(faces: faces) {
         Absent => BoardKeepoutsUnread { reason: "the group has no member face to place the board's obstacles from" }
         Present { value: f0 } => board_keepouts_from(first: first, f0: f0, h: h, obstacles: obstacles)

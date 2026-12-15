@@ -32,37 +32,6 @@ import gunbc.auth.approval_device_crypto_wire {
   signature_check_request_json, p256_multiple_request_json, attestation_check_request_json, assertion_check_request_json,
 }
 
-// THE READER FOR `gunbc test //gunbc/instruments:native-serve-device-crypto`. The seed host emits and
-// builds gunbc.auth.approval_device_crypto_serve, starts it, writes each request below to a real TCP
-// connection and hands back what came off the wire, unjudged; every verdict is made here. It is the
-// inhabitance claim of the verifier service (gunbc.design_argument::witness_one_interface, a witness discriminates at one
-// interface): the real emitted binary, over real TCP, answering the folds' own verdicts -- not a
-// supplied verdict beside a fold that never ran.
-//
-// THE CASES AND WHAT EACH ONE ESTABLISHES (every REQUEST is built by the wire module's own writers):
-//   - signature, RFC 6979 A.2.5 sample: verified, SignatureVerified. A service that answered `verified`
-//     to everything passes this and fails the next two.
-//   - signature, the same carrier with its first signature octet changed: invalid, SignatureInvalid
-//     (the RED the brief owes: a mutated signature is not verified).
-//   - signature, the sample signature over a different message: invalid.
-//   - P-256 base point order: n*G is infinity; (n-1)*G is finite (the control that makes the first an
-//     observation: a scalar multiplication that always answered infinity fails the second).
-//   - Apple's published iOS 14.4 attestation and assertion (extdeps.apple.app_attest_sample_ios_14_4)
-//     and the operator's iPhone attestation (gunbc.instruments.app_attest_operator_device_ios_26_6_2):
-//     none carries an authData extensions map, so the verdicts the folds owe are the success arms
-//     AttestationVerified and AssertionAuthentic, with the two P-384 chain links and the P-256
-//     assertion signature run in the emitted binary (gunbc.instruments.native_app_attest states the
-//     same standing for the fold run directly).
-//   - the same attestation with a client data that is not the one the nonce commits to: refused with
-//     AttestationNonceMismatch, which distinguishes a service that reads the request's expectation from
-//     one that answers the owed arm for any object.
-//   - an unreadable body is the wire's 400 (never a verdict), an unrouted path 404, a GET 405.
-//
-// THE PHASES: none. The service has no peer, no refused-launch arm the instrument needs beyond the
-// door's own (which gunbc.native_serve_probe judges on the fixture) and no budget case; the row
-// declares the empty phase set and native_serve_probe_phases says the same, so the host's join of
-// declared to judged phases is satisfied for exactly this reason and no other.
-
 fn native_serve_probe_phases() -> List<NativeServePhase> {
   []
 }
@@ -71,9 +40,6 @@ fn native_serve_probe_phases_refused(declared: List<String>) -> List<String> {
   native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
 }
 
-// Generous: the verifier's P-256 and P-384 arithmetic is native but a cold first request pays for it,
-// and no case here is a budget case. (That startup does not inherit the request deadline is judged by
-// //gunbc/instruments:native-serve-startup-slow, whose startup is a declared, ratio-bounded spin.)
 fn native_serve_probe_release_revision() -> String {
   "0123456789abcdef0123456789abcdef01234567"
 }
@@ -82,15 +48,6 @@ fn native_serve_probe_launch_argv() -> List<String> {
   native_serve_probe_launch(handler: "approval_device_crypto_handle", release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 30000, wall_limit_ms: 30000)
 }
 
-// ── The cases ────────────────────────────────────────────────────────────────────────────────
-// WHAT THE BROKER'S CLIENT MAKES OF THE ANSWER THAT CAME OFF THE WIRE (gunbc.auth.approval_device_crypto_client).
-// The real service's answer is decoded by the client's own decode and handed to the admitted mint, so the
-// payload the service writes is the payload the broker reads: a payload the decode refuses, or one that
-// disagrees with the request, fails here and not in production. Only the signature route has a real verified
-// producer in this corpus; Apple's published sample predates the validation category, so the attestation and
-// assertion routes are judged on their refusals and their verified payloads are exercised on supplied answers by
-// test.claim.approval_device_crypto_client_witness (the declared whole-fold positive control of
-// gunbc.instruments.native_app_attest).
 type DeviceCryptoClientReading
   = ClientReadingNotJudged
   | ClientReadsSignatureVerifiedFor { message: String }
@@ -109,7 +66,6 @@ fn crypto_post(path: String, body: String) -> String {
   concat("POST ", concat(path, concat(" HTTP/1.1\r\nHost: probe\r\nContent-Length: ", concat(to_string(value: string_length(s: body)), concat("\r\n\r\n", body)))))
 }
 
-// The operator iPhone's expectation as the broker sent it to the verifier (the request that was refused in production).
 fn operator_device_attestation_expectation(client_data: NonEmptyStr) -> AttestationExpectation {
   operator_device_with(client_data: client_data, app_id: app_attest_app_id(prefix: operator_device_team_identifier as AppIdPrefix, bundle_id: operator_device_bundle_identifier))
 }
@@ -258,7 +214,6 @@ fn crypto_cases() -> List<DeviceCryptoProbeCase> {
   ]
 }
 
-// What the host writes, in case order. The peer port is -1 (no peer phase) and is unused.
 fn native_serve_probe_requests(peer_port: Int) -> List<String> {
   crypto_cases() |> map(c => c.request)
 }
@@ -273,15 +228,10 @@ fn crypto_case_failure(c: DeviceCryptoProbeCase, response: String) -> String {
   }
 }
 
-// The admission the broker would hold: the realization is bound over every obligation with the fixture receipt.
 fn probe_admission() -> DeviceCryptoAdmission {
   device_crypto_receipt_admission(receipt: DeviceCryptoHandlerReceipt { handler_identity: "probe", exact_revision: "0000000", covered: device_crypto_obligations }, required: device_crypto_obligations)
 }
 
-// THE ECHO THE REAL BINARY WROTE, JOINED TO AN EXPECTATION. The positive control: the expectation naming the digest the
-// running binary echoed (its own startup self-check, gunbc.auth.approval_device_crypto_self_check) joins. The REDs: an
-// expectation naming any other digest, and the same echo with any one obligation dropped, are each refused -- the broker
-// would answer a typed 503 for either (gunbc.auth.approval_device_crypto_client sidecar_reply_from_status).
 fn echo_join_failure(c: DeviceCryptoProbeCase, body: String) -> String {
   match decode_device_crypto_echoed_answer(text: body) {
     WireRefused { at: a, cause: x } => concat(c.identity, concat(": the answer carries no decodable echo at ", concat(a as String, concat(": ", x as String))))

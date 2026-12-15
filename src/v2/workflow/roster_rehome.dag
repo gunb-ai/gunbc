@@ -61,30 +61,6 @@ import v2.workflow.roster_import_sweep {
   roster_lock_refusal_row
 }
 
-// DECLARED-TO-DECLARED REHOMING (NAMESPACE-XL, tidy-ant-251's approved design, 2026-10-20). A wave of
-// v2.workflow.roster_import_sweep turns an AMBIENT name into a declared import. This module moves a name that is
-// already declared-and-imported from one home to another: every import of the old declaration becomes an import of the
-// new one, and every qualified use spelled through the old home is respelled through the new one.
-//
-// IDENTITY, NEVER SPELLING. A site is in scope only when what it names IS the old declaration: an import binding whose
-// target is <from_home>.<name>, or a qualified use whose spelling is that fully qualified name. A homonym imported from a
-// third module, or a local declaration of the same spelling, is not touched.
-//
-// A RENAME, NOT A RETYPE. The pair is admitted only when the two declarations are the same kind and the same shape
-// (rehome_pair_verdict, read from each home's own file). Same shape here is the declaration nodes' structural digest
-// (v2.std.node content_hash, which ignores occurrences), so labels, fields, variants and parameter types all agree and
-// no label rename is needed. A pair that differs in shape is a representation change (tidy-ant-251's ruling A on the
-// N7 Int pair) and refuses rehome-signature-differs: the generator never retypes values.
-//
-// ONE ROW PER RUN, by construction: every entry takes exactly one (name, from_home, to_home), so two rows cannot be
-// admitted against one closure snapshot (the reasoning of #14513's apply-needs-one-home).
-//
-// THE PLANNER RECORD. Every write is a list of RehomeSplice, each carrying the exact bytes it expects to replace, and
-// rehome_applied derives from the SAME list both the new text and one RehomeRewrite per splice: its base extent, its head
-// extent in the FINAL head text, and, where the extent covers an occurrence's own bytes, where the spelling sits inside
-// it on both sides. That record is what sunny-bee-153's binding-diff join admits instead of refusing
-// EditCoversOccurrence; the join never re-derives a mapping.
-
 type RehomeRow {
   name: String
   from_home: String
@@ -92,13 +68,6 @@ type RehomeRow {
   representation: Optional<RehomeRepresentation>
 }
 
-// A DECLARED REPRESENTATION CHANGE (tidy-ant-251's ruling A on the N7 Int pair). A pair whose shapes differ is not a
-// rename, so without this the row refuses outright. With it, the row moves a module's import only once that module has
-// NO site that depends on the old representation, and otherwise refuses rehome-representation-sites-remain naming every
-// such site. That refusal list is the representation migration's work list; the migration itself is not this module's.
-// The sites are references to `constructor` (by the file's own import binding, or spelled fully), and reads of any of
-// `fields` after a `.`. A field read's receiver type is not known before inference, so every such read counts
-// (fail-closed); classifying receivers by type is the next rung.
 type RehomeRepresentation {
   constructor: String
   fields: List<String>
@@ -176,16 +145,10 @@ type RehomeOutcome
   | RehomeRefused { reason: RehomeRefusal }
   | RehomeSplices { splices: List<RehomeSplice> }
 
-// ---- the pair verdict: same kind and same shape, from the two homes' own files ------------------------------------
-
 type RehomePairVerdict
   = RehomePairSame
   | RehomePairRefused { reason: RehomeRefusal }
 
-// THE PAIR IS READ FROM THE TWO HOMES' OWN FILES through the one home read (v2.compiler.module_file_read
-// home_module_read: the file module_file derives, tokenized, parsed and normalized by the compiler's front end), each once.
-// Exactly one root binding of the name answers a home; none refuses rehome-target-unresolved and several refuse
-// rehome-target-ambiguous. A home that does not read refuses with the read's own cause.
 fn rehome_pair_verdict(row: RehomeRow, prepared: PreparedGrammar, lex: PreparedLexRules) -> RehomePairVerdict {
   rehome_pair_verdict_over(
     row: row,
@@ -229,11 +192,6 @@ fn rehome_sole_binding(read: HomeModuleRead, name: String) -> RehomeBindingLooku
   }
 }
 
-// ---- the declaration contract ------------------------------------------------------------------------------------------------
-
-// A declaration's contract: its whole normalized node (parameters, return, fields, variants, applied arguments, body; the
-// digest ignores occurrences) and, in the collector's site order, the identity every referenced name resolves to in its
-// own module -- an import's target, the home's own root declaration, or the collector's head class for a frame binder.
 type RehomeContract
   = RehomeContractRead { node: Node, identities: List<String> }
   | RehomeContractUnestablished { cause: String }
@@ -277,9 +235,6 @@ fn rehome_contract_in(home: String, name: String, root: Node, imported: List<Ali
   }
 }
 
-// The sites recorded under the declaration: a site whose scope path passes through the declaration's own name. A site in
-// another declaration that merely mentions the name in its path joins the list on BOTH sides alike only when the two
-// modules agree, so an over-inclusion can make a pair differ (refuse), never make different declarations equal.
 fn rehome_sites_under(sites: List<ScopedReferenceSite>, name: String) -> List<ScopedReferenceSite> {
   fold_list(xs: sites, empty: [], cons: fn(acc, st) {
     if fold_list(xs: reference_site_scope_path(site: st.site), empty: false, cons: fn(f, seg) { f || symbol_lexeme(sym: seg) == name }) { list_snoc_item(xs: acc, item: st) } else { acc }
@@ -290,12 +245,6 @@ fn rehome_root_bindings_named(bindings: List<ModuleRootBinding>, name: String) -
   fold_list(xs: bindings, empty: [], cons: fn(acc, b) { if symbol_lexeme(sym: b.name) == name { list_snoc_item(xs: acc, item: b) } else { acc } })
 }
 
-// A REFERENCE'S IDENTITY IN A CONTRACT IS A DECLARATION, OR THE CONTRACT IS NOT ESTABLISHED (tidy-ant-251 side chat,
-// REQUEST_CHANGES at 2f7e616736ac). Equal uncertainty is not identity: two declarations with identical syntax and the
-// same unresolved name are not shown to be the same declaration, so an undecided, lexically unbound (ambient) or
-// root-value head with no declaration refuses here, typed, and is never compared as text. An ambient operation is
-// identified only through its authoritative declaration, i.e. an import. A frame-bound head is a reference to a binder
-// inside the declaration itself (a parameter, a let), whose position the normalized node digest already compares.
 type RehomeSiteIdentity
   = RehomeSiteDeclared { identity: String }
   | RehomeSiteFrameBinder { name: String }
@@ -327,7 +276,6 @@ fn rehome_head_text(head: SiteHeadBinding) -> String {
   }
 }
 
-// The contract's identity list, or the first reference whose declaration is not established.
 type RehomeIdentities
   = RehomeIdentitiesRead { identities: List<String> }
   | RehomeIdentityUndecided { spelled: String, head: SiteHeadBinding }
@@ -346,11 +294,6 @@ fn rehome_identities(sites: List<ScopedReferenceSite>, home: String, imported: L
   })
 }
 
-// A DECLARED REPRESENTATION ADMITS A SHAPE DIFFERENCE, NEVER A KIND DIFFERENCE (review 83176): the content_hash comparison
-// is skipped, the kind comparison is not, so any kind mismatch refuses.
-// ---- one file: the splices ----------------------------------------------------------------------------------------------
-
-// The file's splices for one row, given the pair verdict and the new home's closure (both read once per run).
 fn rehome_text(path: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules, row: RehomeRow, pair: RehomePairVerdict, closures: List<RosterHomeClosure>) -> RehomeOutcome {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: path), prepared: lex) {
     Rejected { diagnostics: d } => RehomeRefused { reason: RehomeTokenizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
@@ -430,10 +373,6 @@ fn rehome_cycle(parse_root: Node, closures: List<RosterHomeClosure>, row: Rehome
   }
 }
 
-// THE IMPORT MOVE. The name leaves every import declaration of from_home that lists it (a declaration it empties is
-// deleted with its line) and joins to_home's: an existing to_home declaration is extended, otherwise a new one takes
-// the slot of an emptied from_home declaration, or the #14486 anchor (after the last import, else after the header).
-// A file that already imports the name from to_home only loses the old binding.
 fn rehome_import_splices(text: String, parse_root: Node, spans: SpanIndex, imported: List<AliasBindingRow>, row: RehomeRow, moves_import: Bool) -> RehomeOutcome {
   if !moves_import {
     RehomeClean
@@ -475,8 +414,6 @@ fn rehome_lists(names: List<String>, name: String) -> Bool {
   fold_list(xs: names, empty: false, cons: fn(f, n) { f || n == name })
 }
 
-// Removing the name from one from_home declaration: the declaration re-rendered without it, or, when it was the only
-// name, the declaration and its line deleted.
 fn rehome_removal(text: String, d: ImportDeclFact, row: RehomeRow) -> RehomeSplice {
   let rest = fold_list(xs: d.names, empty: [], cons: fn(acc, n) { if n == row.name { acc } else { list_snoc_item(xs: acc, item: n) } })
   let rendered = roster_render_import(home: qualified_name_from_dotted_string(dotted: row.from_home), names: d.names)
@@ -487,8 +424,6 @@ fn rehome_removal(text: String, d: ImportDeclFact, row: RehomeRow) -> RehomeSpli
   }
 }
 
-// No to_home declaration yet: the new import replaces an emptied from_home declaration in place when there is one (so
-// the two splices never meet), otherwise it is inserted at the anchor.
 fn rehome_with_new_import(text: String, parse_root: Node, spans: SpanIndex, decls: List<ImportDeclFact>, removals: List<RehomeSplice>, row: RehomeRow) -> RehomeOutcome {
   let line = roster_render_import(home: qualified_name_from_dotted_string(dotted: row.to_home), names: [row.name])
   match rehome_first_deletion(splices: removals) {
@@ -515,7 +450,6 @@ fn rehome_first_deletion(splices: List<RehomeSplice>) -> Optional<RehomeSplice> 
   })
 }
 
-// Splices are kept in ascending start order, which rehome_applied requires.
 fn rehome_sorted_insert(xs: List<RehomeSplice>, item: RehomeSplice) -> List<RehomeSplice> {
   let placed = fold_list(xs: xs, empty: RehomeInsertion { out: [], done: false }, cons: fn(acc, s) {
     if !acc.done && item.start <= s.start {
@@ -531,8 +465,6 @@ type RehomeInsertion {
   out: List<RehomeSplice>
   done: Bool
 }
-
-// ---- the representation census --------------------------------------------------------------------------------------------
 
 type RehomeSite {
   start: Int
@@ -555,7 +487,6 @@ fn rehome_representation_sites(tokens: List<Token>, parse_root: Node, spans: Spa
   }
 }
 
-// An import declaration's own block names the constructor without using it; those tokens are not representation sites.
 fn rehome_outside_imports(sites: List<RehomeSite>, imports: List<ImportDeclFact>) -> List<RehomeSite> {
   fold_list(xs: sites, empty: [], cons: fn(acc, site) {
     if fold_list(xs: imports, empty: false, cons: fn(inside, d) { inside || (site.start >= d.start && site.end <= d.end) }) { acc } else { list_snoc_item(xs: acc, item: site) }
@@ -570,7 +501,6 @@ fn rehome_last_segment(qualified_name: String) -> String {
   fold_list(xs: split(s: qualified_name, delimiter: "."), empty: "", cons: fn(_last, seg) { seg })
 }
 
-// Identifier tokens spelled `lexeme` that are not the tail of a qualified spelling (no `.` before them).
 fn rehome_token_sites(tokens: List<Token>, lexeme: String, what: String) -> List<RehomeSite> {
   fold_list(xs: tokens, empty: RehomeTokenScan { prev: "", sites: [] }, cons: fn(acc, t) {
     RehomeTokenScan {
@@ -580,11 +510,6 @@ fn rehome_token_sites(tokens: List<Token>, lexeme: String, what: String) -> List
   }).sites
 }
 
-// RECORD CONSTRUCTION OR DESTRUCTURING THROUGH THE REHOMED NAME ITSELF (side chat on #14553): `Int { pos: p, neg: n }` with
-// Int = GroupCompletion<Nat> is an admitted form that builds the old representation without naming its constructor. Read off
-// the parse, not the tokens (a return type followed by a body brace is not a construction): every primary-expression or
-// pattern production whose head atom is the rehomed name. A type name in value or pattern position is only ever its
-// record constructor, so each such head is a representation site.
 fn rehome_headed_sites(parse_root: Node, spans: SpanIndex, name: String) -> List<RehomeSite> {
   fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
     match parse_production_emitted_identity_optional(node: n) {
@@ -617,7 +542,6 @@ fn rehome_head_is(node: Node, name: String) -> Bool {
   }
 }
 
-// `.field` reads: an identifier spelled `field` directly after a `.` token.
 fn rehome_field_read_sites(tokens: List<Token>, field: String) -> List<RehomeSite> {
   fold_list(xs: tokens, empty: RehomeTokenScan { prev: "", sites: [] }, cons: fn(acc, t) {
     RehomeTokenScan {
@@ -644,8 +568,6 @@ fn rehome_site_text(site: RehomeSite) -> String {
   site.what + "@" + int_to_decimal_string(value: site.start) + "-" + int_to_decimal_string(value: site.end)
 }
 
-// ---- qualified uses: every qualified-name production spelled exactly <from_home>.<name> ----------------------------------
-
 type RehomeUse {
   start: Int
   end: Int
@@ -668,7 +590,6 @@ fn rehome_qualified_uses(parse_root: Node, spans: SpanIndex, qualified_name: Str
   })
 }
 
-// The spelling of a qualified-name production, read by the parser's own segment reader over the production's capture.
 fn rehome_node_spells(node: Node, root: Node, qualified_name: String) -> Bool {
   match parse_production_captured_child_optional(node: node) {
     Present { value: cap } =>
@@ -680,15 +601,10 @@ fn rehome_node_spells(node: Node, root: Node, qualified_name: String) -> Bool {
   }
 }
 
-// ---- the pure apply and the planner record --------------------------------------------------------------------------------
-
 type RehomeApplied
   = RehomeWritten { content: String, rewrites: List<RehomeRewrite> }
   | RehomeApplyRefused { reason: RehomeRefusal }
 
-// ONE PASS, ASCENDING: each splice's base bytes must equal its `expect` (the stale-read check per splice, in place of a
-// byte-shape guess), splices may not overlap, and the head extent of each is its base start moved by every earlier
-// splice's octet delta. The content and the record come from the same fold, so they cannot disagree.
 fn rehome_applied(before: String, splices: List<RehomeSplice>) -> RehomeApplied {
   let octets = bytes_octets(b: utf8_encode_bytes(s: before))
   let state = fold_list(xs: splices, empty: RehomeFold { out: "", base_scalar: 0, base_byte: 0, delta: 0, rewrites: [], refused: false }, cons: fn(acc, s) {
@@ -739,11 +655,6 @@ fn rehome_octet_length(text: String) -> Int {
   length(xs: bytes_octets(b: utf8_encode_bytes(s: text)))
 }
 
-// ---- rows: report and apply, one row per run ------------------------------------------------------------------------------
-
-//   REHOME <path> <start> <end> <replacement>      replacement escaped as roster_escape_replacement escapes it
-//   REWRITE <path> <kind> <base_start> <base_end> <head_start> <head_end> <spelling_base|-> <spelling_head|->
-//   REFUSE <path> <cause>
 fn rehome_render(path: String, before: String, outcome: RehomeOutcome) -> String {
   match outcome {
     RehomeClean => ""
@@ -778,10 +689,6 @@ fn rehome_offset_text(o: Int?) -> String {
   }
 }
 
-// THE ROW TABLE: rehomes whose shape or representation needs declaring live here as data, and run by name
-// (rehome_table_sweep_exit / rehome_table_apply_exit). N7 Int delivery 2 (tidy-ant-251's ruling A): v2.std.integer.Int is
-// GroupCompletion<Nat>, std.integer.Int is NonNegative | Negative, so a module moves only once it has no GroupCompletion
-// site and no .pos / .neg read.
 fn rehome_rows() -> List<RehomeRow> {
   [
     RehomeRow {
@@ -811,7 +718,6 @@ fn rehome_row_of(name: String, from_home: String, to_home: String) -> RehomeRow 
   RehomeRow { name: name, from_home: from_home, to_home: to_home, representation: Absent }
 }
 
-// THE REPORT: rows for every path, writing nothing. Exit 0 means no file has anything to move.
 fn rehome_sweep_exit(paths_csv: String, name: String, from_home: String, to_home: String) -> ProcessExit {
   let rows = rehome_sweep(root: "", paths_csv: paths_csv, row: rehome_row_of(name: name, from_home: from_home, to_home: to_home))
   if rows == "" { ExitSuccess } else { exit_failure(reason: rows) }
@@ -840,8 +746,6 @@ fn rehome_sweep_path(path: String, prepared: PreparedGrammar, lex: PreparedLexRu
   }
 }
 
-// THE APPLY: one row, under the roster's apply lock, with the roster's target and stale-read checks, then the same pure
-// rehome_applied the report renders. Success is silent.
 fn rehome_apply_exit(root_dir: String, paths_csv: String, name: String, from_home: String, to_home: String) -> ProcessExit {
   let row = rehome_row_of(name: name, from_home: from_home, to_home: to_home)
   let report = match roster_lock_acquire(root_dir: root_dir) {
@@ -906,16 +810,11 @@ fn rehome_write(held: RosterHeldLock, path: String, before: String, splices: Lis
   }
 }
 
-// ---- controls ----------------------------------------------------------------------------------------------------------------
-
-// gunbc run --source-root dag --source-root src/v2 --entry src/v2/workflow/roster_rehome.dag --function rehome_controls_exit
 fn rehome_controls_exit() -> ProcessExit {
   let report = rehome_controls_report()
   if report == "" { ExitSuccess } else { exit_failure(reason: report) }
 }
 
-// THE GATED ENTRY: `gunbc test //gunbc/instruments:roster-rehome-controls` (gunbc.instrument_targets
-// roster_rehome_controls_binding).
 fn rehome_controls_wire() -> CliWireResponse {
   let report = rehome_controls_report()
   if report == "" {
@@ -929,7 +828,6 @@ fn rehome_control_row() -> RehomeRow {
   RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: Absent }
 }
 
-// The controls' closure for the new home is a supplied value holding no c.* fixture module.
 fn rehome_control_closures() -> List<RosterHomeClosure> {
   [RosterClosureRead { home: "c.new", modules: ["c.new"] }]
 }
@@ -963,8 +861,6 @@ fn rehome_controls_report() -> String {
   }
 }
 
-// A rehome writes exactly `after`, its planner record maps every rewritten extent to bytes of `after` equal to the splice's
-// replacement, and the fixed point (the same row over `after`) is Clean.
 fn rehome_control_moves(name: String, prepared: PreparedGrammar, lex: PreparedLexRules, before: String, after: String) -> String {
   match rehome_text(path: "control/user.dag", text: before, prepared: prepared, lex: lex, row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
     RehomeSplices { splices: ss } =>
@@ -1017,9 +913,6 @@ fn rehome_control_refuses(name: String, prepared: PreparedGrammar, lex: Prepared
   }
 }
 
-// RED (gunbc.design_argument::fail_closed, typed AND located): a file the front end refuses yields a REFUSE cause with its reason, file and byte
-// span from the stage's fatal diagnostic (v2.workflow.roster_import_sweep roster_stage_diagnostic, the ONE rule the sweep's
-// stage arms use too), not the bare stage name. On main this text refused as plain "parse-refused" with no position.
 fn rehome_control_stage_located(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   match rehome_text(path: "control/user.dag", text: "module c.user\n\nfn f( {\n", prepared: prepared, lex: lex, row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
     RehomeRefused { reason: r } =>
@@ -1030,7 +923,6 @@ fn rehome_control_stage_located(prepared: PreparedGrammar, lex: PreparedLexRules
   }
 }
 
-// The normalize sibling: a refusal with no extent (the duplicate variant's DeclarationLocus) names why it is unlocated.
 fn rehome_control_normalize_located(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   match rehome_text(path: "control/user.dag", text: "module c.user\n\ntype T = A | A\n", prepared: prepared, lex: lex, row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
     RehomeRefused { reason: r } =>
@@ -1049,8 +941,6 @@ fn rehome_normalize_red_only() -> String {
   }
 }
 
-// A DECLARED REPRESENTATION CHANGE moves a module with no representation site, and refuses one that has any, naming each
-// constructor reference and field read.
 fn rehome_control_representation(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   let row = RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: Present { value: RehomeRepresentation { constructor: "c.rep.Pair", fields: ["left"] } } }
   let dirty = "module c.user\n\nimport c.old { Token }\nimport c.rep { Pair }\n\nfn f(t: Token) -> Int {\n  t.left + count(xs: [Pair { left: 1, right: 2 }])\n}\n"
@@ -1075,9 +965,6 @@ fn rehome_control_representation(prepared: PreparedGrammar, lex: PreparedLexRule
   refused + moved + kinds + alias_refused
 }
 
-// A declared representation still refuses a real kind difference (reviews 83176, 83179): a value home against a type
-// home refuses in either direction, and two homes declaring the same kind under a declared representation are admitted
-// -- the positive control that the kind comparison reads each declaration rather than refusing every pair.
 fn rehome_facts_kind_control(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   let as_fn = "module c.old\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
   let as_type = "module c.new\n\ntype Token {\n  left: Int\n}\n"
@@ -1106,8 +993,6 @@ fn rehome_count_of(text: String, what: String) -> Int {
   length(xs: split(s: text, delimiter: what)) - 1
 }
 
-// THE CONTRACT COMPARATOR ON REAL PARSES (side chat on #14553): the same pair spelled alike but bound differently refuses,
-// a different fn signature refuses, and an identical declaration with identical bindings is the same.
 fn rehome_control_contracts(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   rehome_contract_case(name: "field-bound-differently", prepared: prepared, lex: lex,
     a: "module c.a\n\nimport c.x { Payload }\n\ntype Token {\n  value: Payload\n}\n",
@@ -1118,12 +1003,9 @@ fn rehome_control_contracts(prepared: PreparedGrammar, lex: PreparedLexRules) ->
     + rehome_contract_case(name: "same-contract", prepared: prepared, lex: lex,
       a: "module c.a\n\nimport c.x { Payload }\n\ntype Token {\n  value: Payload\n}\n",
       b: "module c.b\n\nimport c.x { Payload }\n\ntype Token {\n  value: Payload\n}\n", same: true)
-    // THE RED for the fail-open: the same UNRESOLVED name on both sides is equal uncertainty, not one declaration, so
-    // the pair refuses as unestablished; text equality of "undecided:Mystery" once admitted it as RehomePairSame.
     + rehome_contract_refuses_case(name: "shared-unresolved-reference", prepared: prepared, lex: lex,
       a: "module c.a\n\ntype Token {\n  value: Mystery\n}\n",
       b: "module c.b\n\ntype Token {\n  value: Mystery\n}\n")
-    // ITS CONTROL: the same pair with the name resolved to one declaration is RehomePairSame.
     + rehome_contract_case(name: "shared-declared-reference", prepared: prepared, lex: lex,
       a: "module c.a\n\nimport c.m { Mystery }\n\ntype Token {\n  value: Mystery\n}\n",
       b: "module c.b\n\nimport c.m { Mystery }\n\ntype Token {\n  value: Mystery\n}\n", same: true)
@@ -1145,7 +1027,6 @@ fn rehome_contract_case(name: String, prepared: PreparedGrammar, lex: PreparedLe
   }
 }
 
-// A splice whose base bytes are not what it expects refuses; the record's head extents follow earlier splices' deltas.
 fn rehome_control_record() -> String {
   let before = "ab c.old.T cd c.old.T"
   let splices = [
@@ -1164,11 +1045,6 @@ fn rehome_control_record() -> String {
   moved + stale
 }
 
-// THE INHABITANCE CLAIM for the supplied pair verdicts: the home read, on the real corpus, resolves the N7 Int pair to
-// two declarations of one kind whose shapes differ (GroupCompletion record vs NonNegative | Negative), so the real path
-// refuses it as a signature change -- tidy-ant-251's ruling A.
-// The alias gap closed with #14584 (aliased type declarations read TypeItem), so the kind arm is gone and this control
-// pins the signature arm alone.
 fn rehome_control_pair_inhabited(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   match rehome_pair_verdict(row: RehomeRow { name: "Int", from_home: "v2.std.integer", to_home: "std.integer", representation: Absent }, prepared: prepared, lex: lex) {
     RehomePairRefused { reason: RehomeSignatureDiffers } => ""
@@ -1177,7 +1053,6 @@ fn rehome_control_pair_inhabited(prepared: PreparedGrammar, lex: PreparedLexRule
   }
 }
 
-// SINGLE-FUNCTION ENTRIES for the rehome stage-refusal RED and its positive control.
 fn rehome_stage_red_only() -> String {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => "rehome-stage-red FAIL grammar-unprepared"

@@ -13,11 +13,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// NO INCARNATION IS ESTABLISHED IN THIS TREE: its rebuild receipt has no producer until the reset loop
-// lands, and test.claim.runner.provider_rebuild_receipt_forged_probe_witness is the executed red that one
-// cannot be written instead. What can be exercised is what an incarnation WOULD offer once one
-// exists, read from the launch's own guarantee lists, against the production admission.
-
 fn same_set(a: List<IsolationGuarantee>, b: List<IsolationGuarantee>) -> Bool {
   count(a) == count(b) && (a |> all(x => (filter(b, y => y == x) |> count) == 1))
 }
@@ -31,9 +26,6 @@ fn launch_offer() -> SandboxOffer {
   }
 }
 
-// GENERAL CI STAYS REFUSED ON A PROVIDER GUEST UNTIL THE RESET LOOP EARNS AttemptScopedSecrets. Even
-// with egress excused by its drop, a placed registration leaves AttemptScopedSecrets missing; without
-// the excuse egress is missing too, so the excuse moves exactly one guarantee and nothing else.
 test fn general_ci_is_refused_for_attempt_secrets_even_under_the_egress_excuse() -> Bool {
   match admit_offer_on_host(host: operator_host_183527, offer: launch_offer(), work: GeneralCiWorkload, excuses: provider_guest_isolation_excuses) {
     IncarnationAdmissionRefused { missing: m } => same_set(a: m, b: [AttemptScopedSecrets])
@@ -45,7 +37,6 @@ test fn general_ci_is_refused_for_attempt_secrets_even_under_the_egress_excuse()
     }
 }
 
-// THE EXCUSE IS SCOPED TO ITS GUARANTEE AND ITS HOSTS: not to an owned host, not to another guarantee.
 test fn the_egress_excuse_covers_only_egress_on_the_two_guests() -> Bool {
   excuse_covers(excuse: provider_guest_egress_excuse, host: operator_host_183527, g: DefaultDenyEgress)
     && excuse_covers(excuse: provider_guest_egress_excuse, host: operator_host_3dde7f, g: DefaultDenyEgress)

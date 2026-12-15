@@ -43,40 +43,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [extdeps.rust.cargo_build.extdeps_external_authority_anchor]
 }
 
-// WHY THIS MODULE EXISTS, stated as the defect it closes rather than the feature it adds. service
-// cargo.Build in extdeps.rust.cargo_build reports exactly three outputs on every operation — success,
-// stdout, stderr — and none of them reports the PATH of the artifact the build produced. A consumer
-// that needs the built binary therefore has to assemble the path by convention (target dir,
-// profile, binary name), and a stale binary sitting at that conventional location satisfies the
-// observation completely: the digest downstream would be honestly computed over real bytes that are
-// the wrong bytes, with nothing in the chain able to tell. Cargo will name the artifact itself if
-// asked, which is what --message-format=json is for, so the honest route is to read the path cargo
-// REPORTED rather than the path we predicted. This module owns that reading; extdeps.rust.cargo_build
-// owns the invocation shape.
-
-// SCOPE, deliberately narrow. This decodes ONE fact out of cargo's message stream: which executable
-// a named target produced. It is not a general cargo-message model — compiler-message diagnostics,
-// build-script-executed, and the timing messages are all skipped as OTHER REASONS rather than
-// modeled, because a consumer that needs them should model them under its own subject instead of
-// widening this one. What is NOT skipped is a line this module cannot understand at all: an
-// unparseable line, a line that is not an object, a message carrying no reason, or a reason that is
-// not a string each REFUSE the whole decode rather than being passed over. That asymmetry is the
-// point — skipping a message whose reason we read and recognized is a decision, skipping a line we
-// could not read is an absorbing fallback, and the second one is how a drifted or truncated stream
-// reads as a clean build with no artifact.
-
-// The scan parses each line with the shared RFC 8259 parser and looks members up by NAME, rather
-// than searching the raw text for a reason or executable fragment. The distinction is load-bearing
-// and the corpus has already paid for learning it: gunbc.roadmap.roadmap_provider_events documents a
-// fragment scan that let an agent message quoting a type token reclassify a pane, and repaired it
-// to an anchored walk. A member-name lookup is stronger than an anchored walk here because it does
-// not depend on cargo emitting members in any particular order — cargo documents the members a
-// message carries, not their order, so a position-anchored read would be correct only by accident
-// and would drift silently. Member lookup routes through json_object_unique_member, which reports a
-// DUPLICATED member as its own outcome instead of resolving last-wins; on an identity field like
-// reason or executable, last-wins is precisely how a stream carrying two values reads as whichever
-// one was written second.
-
 data cargo_artifact_reason: String = "compiler-artifact"
 data cargo_message_reason_member: String = "reason"
 data cargo_message_target_member: String = "target"
@@ -84,23 +50,10 @@ data cargo_message_target_name_member: String = "name"
 data cargo_message_executable_member: String = "executable"
 data cargo_message_line_separator: String = "\n"
 
-// One artifact message matching the requested target. The executable member is
-// documented as null for a target that produces no runnable binary (a library), so
-// "cargo reported this target and it has no executable" is a DIFFERENT fact from
-// "cargo never reported this target" and from "cargo reported it with a path". A
-// consumer asking for a compiler generation's binary must be able to tell those
-// apart: the first is a wrong target name or a lib-only crate, the second is a build
-// that did not run or did not produce the target at all.
 type CargoArtifactHit
   = CargoArtifactHitExecutable { path: String, line_number: Int }
   | CargoArtifactHitWithoutExecutable
 
-// CargoArtifactAmbiguous is refused rather than resolved first-wins or last-wins:
-// two artifact messages naming one target means the stream describes a situation
-// this decode has no way to settle, and picking either reports a guess as an
-// observation. CargoArtifactExecutablePathEmpty exists because FilePath is String
-// where string_non_empty, so an empty path cannot become one — it refuses by name instead
-// of being cast into a carrier that would reject it anyway.
 type CargoArtifactSelection
   = CargoArtifactSelected { executable: FilePath }
   | CargoArtifactAbsent { target_name: String }
@@ -118,10 +71,6 @@ type CargoArtifactSelection
   | CargoMessageTargetNameAbsent { line_number: Int }
   | CargoMessageTargetNameNotAString { line_number: Int }
 
-// The scan is a fold, and a refusal is ABSORBING within the fold only in the sense
-// that later lines cannot un-refuse it — the first refusal is kept and reported with
-// its own line number. That is the opposite of an absorbing fallback: nothing widens
-// and nothing is skipped, the line that could not be read is named.
 type CargoScanState
   = CargoScanning { hits: List<CargoArtifactHit>, line_number: Int }
   | CargoScanRefused { selection: CargoArtifactSelection }
@@ -137,10 +86,6 @@ fn cargo_message_string_value(v: JsonValue) -> String? {
   }
 }
 
-// Reads the target name a message declares. Separated from the artifact read below
-// because "this line has no target member" and "this line's target has no name" are
-// distinct drifts in cargo's shape, and a consumer chasing one should not have to
-// read the other's diagnostic.
 type CargoTargetNameRead
   = CargoTargetNameRead { name: String }
   | CargoTargetNameReadRefused { selection: CargoArtifactSelection }
@@ -191,37 +136,6 @@ fn cargo_message_target_name(doc: JsonValue, line_number: Int) -> CargoTargetNam
   }
 }
 
-// Cargo documents executable as present-and-null for a target that produces no
-// runnable binary. An explicit null is therefore a LEGITIMATE RESULT — this target
-// has no binary — while an ABSENT member means the message does not satisfy the
-// modeled compiler-artifact shape at all: drift, truncation, or something that is
-// not the message we think it is.
-//
-// An earlier revision collapsed those two into one no-executable value, on the
-// stated ground that the consumer's remedy is identical. It is not, and the
-// collapse was this module's own thesis failing inside the module: the whole point
-// here is that the artifact path must be the one cargo NAMED, and reading a message
-// that does not meet the shape as a legitimate library result is that same
-// substitution, one level down — a malformed message answering confidently as "this
-// target has no binary". Every other shape failure in this decode refuses by name
-// (missing reason, missing target name, wrong type, duplicate member, unreadable
-// line); this was the one exception, and it had no reason to be one.
-//
-// MEASURED, not argued: across the 143-message recording, all 124 compiler-artifact
-// messages carry the executable key — 123 explicit null, one string. ZERO absent. So
-// the absent case is not a shape cargo produces on a healthy build, which is exactly
-// why it must refuse rather than resolve.
-//
-// The executable read names every JsonValue variant instead of asking a local
-// is-it-null predicate first. An earlier revision minted cargo_message_is_null
-// here — a Bool over a closed coproduct answering true for one variant — which is
-// a second authority on a JsonValue fact that belongs to the JSON module, and the
-// review that caught it was right. Inlining beats moving it there: the predicate
-// had exactly one caller, and json.parse's own json_exhaustive_match_note argues
-// that naming every variant is the point rather than a style choice, because a
-// seventh JsonValue variant must BREAK every reader and force a decision at each.
-// Under the predicate, a new variant would have silently answered "not null" and
-// then "not a string"; here it fails to compile until someone decides.
 fn cargo_message_artifact_hit(
   doc: JsonValue,
   line_number: Int,
@@ -358,12 +272,6 @@ fn cargo_message_scan_line(
   }
 }
 
-// Cargo terminates its final message with a newline, so splitting on the separator
-// yields one trailing empty element that is framing rather than content. Exactly one
-// trailing newline is removed, and an empty line anywhere else still refuses as
-// unparseable — dropping every empty line instead would be the absorbing fallback
-// this module's boundary note refuses, because a truncated stream ending mid-write
-// would then read as a clean stream with fewer messages.
 fn cargo_message_lines(stdout: String) -> List<String> {
   let body = if ends_with(s: stdout, suffix: cargo_message_line_separator) {
     substring(s: stdout, start: 0, end: stdout.length() - 1)
@@ -373,9 +281,6 @@ fn cargo_message_lines(stdout: String) -> List<String> {
   split(s: body, delimiter: cargo_message_line_separator)
 }
 
-// Turns the one hit that survived the count guard into a selection. Split out so
-// the fold below can seed with the answer that is CORRECT for an empty hit list
-// rather than with a hit-shaped sentinel.
 fn cargo_selection_from_hit(
   hit: CargoArtifactHit,
   target_name: String
@@ -395,20 +300,6 @@ fn cargo_selection_from_hit(
   }
 }
 
-// An empty stream carries no artifact message, which is CargoArtifactAbsent rather
-// than a parse refusal: nothing was malformed, cargo simply reported nothing.
-//
-// The single-hit extraction seeds its fold with CargoArtifactAbsent — the TRUE
-// answer for an empty hit list — rather than with a CargoArtifactHit sentinel. An
-// earlier revision seeded it with CargoArtifactHitWithoutExecutable, which review
-// called awkward-but-not-a-defect; it is worse than awkward, because that sentinel
-// is domain-meaningful. It sits in a position reachable only if the surrounding
-// count guard ever moved, and at that moment an empty hit list would answer "this
-// target produced no executable" instead of "cargo never reported this target" —
-// a fabricated verdict standing where an absence is owed, the same class every
-// refusal in this module exists to prevent. Seeded with the honest empty-list
-// answer, the init needs no guard to be correct and the separate zero-count branch
-// disappears into it.
 fn cargo_select_artifact_executable(
   stdout: String,
   target_name: String

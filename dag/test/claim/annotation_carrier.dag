@@ -15,20 +15,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// AUTHORED FIXTURE ROWS, NOT THE LIVE CENSUS, and the change is a repair rather than a preference.
-// This test previously folded the live frontier roster and relied on ONE production row --
-// extdeps.dhcp.v4's MacAddress frontier row -- still carrying a bound trigger on
-// extdeps.network.mac parse_mac_address, so that supplying that ref would make exactly one row fire
-// while present. That made a claim about the FOLD depend on a fact about a row this module does not
-// own: when that row's trigger was re-pointed off the artifact and onto its capability, this test
-// went red without the fold changing at all.
-//
-// fold_frontier_expiry has always taken its rows as a parameter, so the coupling was chosen rather
-// than forced. The subject here is the fold's partition -- a bound trigger whose declaration is
-// present must be counted fired-while-still-present and must break cleanliness -- and that subject
-// is fully expressible in rows this test authors. A planted row also states the discriminating
-// input directly instead of leaving a reader to verify that some production row still happens to
-// have the required shape.
 fn planted_bound_row_ref() -> DeclarationRef {
   decl_ref(module_path: "test.fixture.frontier", decl_name: "planted_bound_trigger")
 }

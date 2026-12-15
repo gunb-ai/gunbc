@@ -16,10 +16,6 @@ import gunbc.instruments.fabric_ci_fci1_bounded_controls_actuator {
 
 
 
-// The bounded actuator's unit argv is built by evaluating fci1_unit_command, with no systemd. A record
-// shape the extdeps union no longer has typechecks and only fails when evaluated (gunbc.recurring_failure_mode
-// changed_declaration_signature_consumer_unplanned), so this evaluates every bound arm and reads the words.
-
 fn word_hits(words: List<String>, needle: String) -> Bool {
   any(words, w => w == needle)
 }
@@ -72,9 +68,6 @@ test fn the_accepted_verdict_line_names_systemd_and_both_memory_bounds() -> Bool
   }
 }
 
-// THE STORE IS ABSENT ONLY WHEN THE PARENT LISTING ESTABLISHES IT. A recursive find names a vanished
-// DESCENDANT with the same "No such file or directory" a missing root gets, so a present root whose
-// walk lost a descendant must be unobservable, never absent (absent == absent would pass it as unchanged).
 test fn a_descendant_vanishing_mid_walk_is_unobservable_not_absent() -> Bool {
   let lost = Fci1Observed { exit_code: 1, stdout: "", stderr: "find: '/var/lib/gunbc/fabric/allocation/gen/f': No such file or directory" }
   let fine = Fci1Observed { exit_code: 0, stdout: "x", stderr: "" }
@@ -84,8 +77,6 @@ test fn a_descendant_vanishing_mid_walk_is_unobservable_not_absent() -> Bool {
   metadata_lost && hashes_lost && both_ok
 }
 
-// The child argv is the one gunbc.cli_invoke `gunbc run` shape, with the row's arguments as
-// admitted NamedArguments; a name holding the separator refuses rather than rebinding.
 test fn the_child_argv_is_the_declared_gunbc_run_shape_and_a_separator_name_refuses() -> Bool {
   let args = match fci1_admit_args(args: [Fci1Arg { name: "max", value: "9" }, Fci1Arg { name: "high", value: "8" }]) {
     Fci1ArgsAdmitted { arguments } => arguments

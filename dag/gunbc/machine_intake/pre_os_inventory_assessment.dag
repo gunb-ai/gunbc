@@ -9,8 +9,6 @@ import gunbc.host.memory_observation { MemoryCaptureCoverage, MemoryCaptureInter
 import gunbc.fleet_observation.observation_envelope { SourceByteFact, SourceBytesObserved, SourceProducedNoBytesInRange, CoverageGapNotDurablyCommitted, CoverageGapCommitDoesNotBindThisChunk, CoverageGapContinuityBroken, CoverageGapContinuityShortOfRange, CoverageGapPositionsIncomparable, CoverageGapRangeNotCovered, CoverageGapNotTheRecordingOwner, CoverageGapEvidenceNamesAnotherSubject }
 import gunbc.machine_intake.pre_os_observer { pre_os_terminal_from_console }
 
-// The question names its expected configuration and emitting phase before any
-// collector reports. Coverage itself remains #11198's MemoryCaptureCoverage.
 type PreOsInventoryQuestion {
   configuration: MemoryConfiguration
   coverage: MemoryCaptureCoverage
@@ -32,9 +30,6 @@ fn pre_os_inventory_observation(question: PreOsInventoryQuestion, payload: Strin
   }
 }
 
-// This answers ONLY absence of the named diagnostic in the covered phase. It
-// cannot establish host success. The source fact comes from acquisition's
-// persisted/owned/continuous range fold; inventory is an independent obligation.
 fn pre_os_diagnostic_absence(question: PreOsInventoryQuestion, payload: String, source: SourceByteFact, diagnostic: NonEmptyStr) -> GoalAssessment<NonEmptyStr, NonEmptyStr, NonEmptyStr, PreOsRefusal> {
   match source {
     SourceBytesObserved { digest: _ } => match pre_os_terminal_from_console(text: payload) {

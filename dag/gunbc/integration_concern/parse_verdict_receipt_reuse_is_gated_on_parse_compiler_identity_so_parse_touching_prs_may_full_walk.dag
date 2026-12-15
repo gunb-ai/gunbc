@@ -4,32 +4,6 @@ import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
 
-// RAISED BY WORK ITEM node://fn-arrow-skeleton-is-compiler-output (2026-12-13), on gunb-ai/gunbc#17820,
-// while reasoning about two v2-bootstrap cutoffs (manager request msg_21f3da3d; filing directed by
-// msg_b546cab8). OBSERVATIONS ONLY -- no fix proposed here, no CI configuration examined.
-//
-// THE MECHANISM, cited by line. The parse-population walk reuses a stored Accepted receipt only when
-// BOTH the module's own content digest matches AND the compiler identity that stamped the receipt
-// matches the compiler performing the reuse -- the per-receipt filter is v2.cli.parse_verdict_reuse::
-// parse_verdict_receipt_consume, lines 59-61 ('a receipt may enter the digest recording only when its
-// compiler matches the compiler performing the reuse'), with the typed miss MissIdentityMismatch at
-// v2.cli.population_verbs line 390, and the content key being the module's OWN source digest at
-// v2.cli.population_verbs line 432 (source_digest = content_hash_atom(member.content)). Fan-in
-// therefore does not propagate staleness; IDENTITY does. The compared identity is the PARSE-COMPILER
-// identity -- the tokenize, parse and receipt-schema roots plus their import closure, their emitted
-// Rust, the runtime and rustc (native_lane_runner.rs, approximately lines 3752-3824) -- which is a
-// part of, not equal to, the whole build slice of the gunbc binary. The supported conditional, stated
-// exactly: WHEN the parse-compiler identity of a run differs from the identity embedded in the restored
-// basis's receipts, that basis cannot establish reuse and the readable members re-parse. A PR that
-// changes the parse-compiler identity may therefore full-walk the population regardless of diff size;
-// a PR that changes other parts of the build slice is not covered by that conclusion.
-//
-// THE SIGHTINGS: the v2-bootstrap check on gunb-ai/gunbc#17820 hit the 90-minute JOB limit twice --
-// a54f705a728 ran 04:28-05:58Z and b846f1f11ca ran 07:24-08:55Z -- both JOB cutoffs occurring while the
-// step 'Walk parse-population reusing the nearest published ancestor's receipts' was active; a main JOB
-// over the same window took ~71 minutes. The rerun of the second cutoff (run 49081620845) was started
-// at load ~17. Concurrency cancellations are excluded from this account (a54f705a728's second attempt
-// was a real concurrency cancel and is not counted).
 data parse_verdict_receipt_reuse_is_gated_on_parse_compiler_identity_so_parse_touching_prs_may_full_walk: IntegrationConcern = IntegrationConcern {
   identity: "parse_verdict_receipt_reuse_is_gated_on_parse_compiler_identity_so_parse_touching_prs_may_full_walk",
   kind: SuspectedCapabilityGap {

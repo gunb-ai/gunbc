@@ -216,8 +216,6 @@ test fn srv4_plan_targets_195_with_srv4_secret() -> Bool {
     && redfish_account_role_wire(role: srv4_onboarding_plan.rotated_account_role) == "Administrator"
 }
 
-// srv1 and srv2 read their BMC endpoints from the fleet intent, so the literals here are the
-// expectation and the plan is the subject: a plan that retyped a wrong address would fail this.
 test fn srv1_and_srv2_plans_take_their_bmc_from_the_fleet_intent() -> Bool {
   srv1_onboarding_plan.bmc.host == "192.168.0.16"
     && srv2_onboarding_plan.bmc.host == "192.168.0.15"
@@ -252,70 +250,10 @@ test fn credential_probe_maps_to_correct_phase() -> Bool {
     }
 }
 
-// THE CONTRADICTION THIS REPAIR REMOVED, kept as the regression control. BmcOnboardingPlan used
-// to carry os_install_boot_target, and altra_onboarding_plan put srv3's board-default CD target
-// into EVERY host's plan — so srv4, whose firmware evidence justifies no delivery mechanism at
-// all, still carried a plausible "boot CD" instruction. The previous version of this witness
-// asserted exactly that (srv4_onboarding_plan.os_install_boot_target == "Cd"), enshrining the
-// contradiction as the contract.
-//
-// The install fields are gone from the onboarding record entirely rather than wrapped in a
-// standing: no production consumer ever read them (srv3_boot_once_cd, bmc_fan_converge,
-// srv3_bmc_credential_resolve and the bmc_onboard tools use bmc / factory_login / secret_name),
-// so forcing credential-only operations to unwrap an installation plan would have been a second
-// fusion, not a repair. The boot target now lives with the evidence that derives it.
-//
-// ---------------------------------------------------------------------------
-// THE INSTALL BOOT TARGET, IN THE CURRENT MODEL. What this witness asserts about it, and what
-// it does not.
-//
-// The standing this witness used to read — srv3_install_boot_target_standing, with its
-// InstallBootTargetSelected / InstallBootTargetRefused family (InstallAccessProfileNotLookedUp,
-// InstallFirmwareEvidenceAbsent, InstallBootControlUnestablished, InstallNoBootSourceOverride,
-// InstallNoEligibleTransport, InstallDeliveryOutsideLegacyMechanism, InstallTargetContextMismatch
-// and the rest) — was deleted with OsInstallMechanism. Nothing in dag/ or src/v2 defines any of
-// those names any more, so the claim below is not that claim with new spelling: it is the
-// onboarding-scoped fact re-derived against what decides the install boot target now. That is
-// gunbc.fleet.fleet_boot_delivery_solution, whose one row per host is an ASSERTED
-// BootDeliverySolution built from that host's OWN BMC firmware-evidence row
-// (gunbc.fleet.fleet_bmc_firmware_evidence) through the shapes of gunbc.boot_artifact_delivery:
-// for a host whose BMC access context has never been looked up the answer is
-// BootDeliveryRefused { cause: DeliveryAccessUnbound { standing:
-// AccessContextProfileLookupNotRun { endpoint } } } naming that host's own BMC controller.
-//
-// Two facts are this witness's business, because they are where the onboarding record and the
-// install path meet: the plan a host was onboarded through and the delivery answer for that same
-// host must name the SAME BMC controller (so the host you enrolled is the host the install path
-// refuses on, never its neighbour); and every host the module enrolls has its own refusal, four
-// distinct controllers for four distinct machines.
-//
-// What is NOT asserted here, and why not: that no field of the onboarding record moves the
-// answer. A first version of this section tested it by building plan variants that differed in
-// start phase, rotated role and secret name and re-checking the same host's refusal. That check
-// was green by construction and has been deleted rather than kept as a decoration: the delivery
-// answer is composed from the host's firmware-evidence row and takes no plan argument at all, so
-// a variant plan reaches it only through the controller, which the variants copied unchanged. The
-// independence it wanted to state is a fact about the MODULE STRUCTURE (BootDeliverySolution is
-// built from BmcFirmwareEvidence, never from BmcOnboardingPlan), and a witness cannot falsify a
-// structural fact by re-supplying an input the subject never reads. The old model's bug shape —
-// one host's record carrying another host's boot instruction — is instead held by the two claims
-// below, both of which go red when a refusal is pointed at the wrong host.
-//
-// What is also NOT asserted here: the solver's own refusals and eligibility arms
-// (test.claim.machine_intake.boot_artifact_delivery_witness) and the refusal's agreement with
-// the firmware-evidence row (test.claim.bmc.bmc_firmware_evidence_install_mechanism_witness) are
-// those witnesses' facts, and repeating them here would be a second home, not a second check.
-
-// The controller a host's onboarding plan enrols it at: the plan's BMC endpoint, reduced exactly
-// the way the delivery model reduces an evidence endpoint (bmc_controller_of_endpoint drops the
-// protocol and keeps the host), so the two sides are compared in the delivery model's own terms.
 fn plan_controller(plan: BmcOnboardingPlan) -> BmcControllerEndpoint {
   bmc_controller_of_endpoint(endpoint: plan.bmc)
 }
 
-// Is this host's install boot target refused precisely because its access context was never
-// looked up, and does the refusal name THIS controller? Any other refusal — a different cause,
-// a same-shaped cause naming another host's controller — and any selection at all, reads false.
 fn boot_target_refused_at(that: BootDeliverySolution, controller: BmcControllerEndpoint) -> Bool {
   match that {
     BootDeliveryRefused {
@@ -328,32 +266,15 @@ fn boot_target_refused_at(that: BootDeliverySolution, controller: BmcControllerE
   }
 }
 
-// srv3 HAS JOINED srv4. This previously read "per-host, and srv4 has none",
-// pinning srv3 to a Cd target while srv4 refused — a real difference at the time,
-// because srv3 still ran 2.07.00. Both hosts now run 3.22.00 and both refuse with
-// the same cause, so asserting a difference would be asserting a fact that
-// stopped being true when srv3's BMC was upgraded. The per-host machinery is
-// unchanged and still reads each host's own evidence; the two hosts simply agree
-// now, and the witness says which state that is rather than which it used to be.
-//
-// Two 3.22.00 hosts, one refused boot target each, and neither refusal may be the other's copy:
-// the causes match, the controllers each names are the two plans' own, and the two controllers
-// are different machines. A row that hand-typed srv3's controller into srv4's refusal, or that
-// selected a target for either host, reads false here.
 test fn install_boot_target_refuses_alike_for_both_3_22_00_hosts() -> Bool {
   boot_target_refused_at(that: srv3_boot_delivery_solution, controller: plan_controller(plan: srv3_onboarding_plan))
     && boot_target_refused_at(that: srv4_boot_delivery_solution, controller: plan_controller(plan: srv4_onboarding_plan))
     && !(srv3_boot_delivery_solution == srv4_boot_delivery_solution)
     && !(plan_controller(plan: srv3_onboarding_plan) == plan_controller(plan: srv4_onboarding_plan))
-    // Neither host's refusal names the OTHER host's controller: the pairing the deleted model
-    // could not express is the one thing this claim exists to keep unexpressible.
     && !(boot_target_refused_at(that: srv3_boot_delivery_solution, controller: plan_controller(plan: srv4_onboarding_plan)))
     && !(boot_target_refused_at(that: srv4_boot_delivery_solution, controller: plan_controller(plan: srv3_onboarding_plan)))
 }
 
-// Totality over the onboarded roster: all four hosts this module enrolls have a boot-delivery
-// answer, every one of them a refusal at the access step, and the four controllers named are the
-// four plans' own — four distinct machines, no host missing and no host sharing a refusal.
 test fn every_onboarded_host_has_its_own_refused_boot_target() -> Bool {
   boot_target_refused_at(that: srv1_boot_delivery_solution, controller: plan_controller(plan: srv1_onboarding_plan))
     && boot_target_refused_at(that: srv2_boot_delivery_solution, controller: plan_controller(plan: srv2_onboarding_plan))

@@ -40,14 +40,6 @@ fn busybox_httpd_command(busybox_bin: NonEmptyStr, document_root: NonEmptyStr, p
   )
 }
 
-// THE PROGRAM IS THE STAGED BUSYBOX, NAMED TWICE ON PURPOSE. udpsvd binds the UDP port and then
-// EXECS the program named in its own operands for each datagram, so the second occurrence is not a
-// repetition of the first -- it is udpsvd's argument, the server it supervises. A builder that
-// took one path and used it once would have to invent which of the two it meant.
-//
-// -E tells udpsvd not to print the connection banner; 0.0.0.0 and 69 are the bind address and the
-// IANA-assigned TFTP port; -r makes tftpd read-only, which is the fail-closed posture for a netboot
-// server that must never accept an upload.
 fn busybox_tftpd_over_udpsvd_command(busybox_bin: NonEmptyStr, document_root: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: cataloged_program(invocation: busybox_bin),
@@ -59,10 +51,6 @@ fn busybox_tftpd_over_udpsvd_command(busybox_bin: NonEmptyStr, document_root: No
   )
 }
 
-// count=0 AND seek=N CREATES A SPARSE FILE OF N BLOCKS WITHOUT WRITING ZEROS. busybox dd treats
-// `bs=1M` as the block size, so the seek count is a Mebibyte magnitude rendered here rather than
-// a bare integer at the call site. `of=` is the image path; the file is then formatted by a
-// different tool (mke2fs_format_command). This is the host-init workspace create X already runs.
 fn busybox_dd_sparse_image_command(
   busybox_bin: NonEmptyStr,
   image_path: String,

@@ -3,68 +3,11 @@ module gunbc.factory_attempt_execution_on_fabric_audit
 import std.types { Bool, Int, List, NonEmptyStr }
 import gunbc.audit_verdict { ClauseVerdict, PartiallyDelivered, clause_verdict_delivered, clause_verdict_rung }
 
-// FIRST-SLICE AUDIT of the roadmap node factory-attempt-execution-on-fabric-lease. The row's first_slice:
-// enumerate every state the belt holds that execution reads at start, and map each to the fabric record
-// that already carries it or name it as needing one. That mapping is factory_attempt_state_mappings below;
-// its disposition column carries a per-row RECOMMENDATION beside the evidence, while the decision itself
-// lives in the operator's realization-home ruling (see THE HOME OF THE DECISION below — this module
-// decides nothing).
-//
-// THIS IS NOT the node's closing contract and is NOT bound to the node's acceptance — the same distinction
-// the operator's 2026-08-02 ruling forced on gunbc.materialization_kernel_closing_frontier_audit (renamed
-// off '...closing_contract' for exactly this reason). A Delivered verdict is a CLAIM ABOUT A WITNESS THAT
-// WAS RUN; authored verdicts cannot lift a rung (gunbc.design_argument::guarantee_ladder rung honesty,
-// gunbc.design_argument::fail_closed). Every verdict below was authored by the audit slice (session
-// fierce-wren-253) from a source read of origin/main at 65230868362de3efc0ddfeeaeef5d83eeb2fa385 under the
-// G0 contained-development-execution gate. No clause reads Delivered here, so
-// factory_attempt_all_clauses_delivered evaluates false by construction rather than vacuously passing.
-//
-// CITATION DISCIPLINE (gunbc.design_argument::single_authority — cite the symbol, not the position):
-// every finding below names the declaration; positions appear only beside a named symbol, never as the
-// citation itself. DESIGN sections are cited by their gunbc.design_argument rows.
-//
-// THE CONSUMER (gunbc.design_argument::consumption — a declaration nothing consumes is dangling, however
-// well modeled): the paired witness
-// dag/test/claim/factory_attempt_execution_on_fabric_audit_witness.dag (module
-// test.claim.factory_attempt_execution_on_fabric_audit_witness) exercises every projection below — the
-// rung matches, the clause fold, the per-id rung lookups at identity grain, and the mapping
-// recommendations by belt module. ENROLMENT, NOT EXECUTION — said plainly: no required CI job evaluates a
-// witness ("Nothing on the required path evaluates a witness" — gunbc.design_document::ci_contract_blocks;
-// "the required lane parses and typechecks and judges no claim" — gunbc.design_ruling's required-floor
-// enrolment provenance), so these test fns are enrolled and NOT executed today. Two routes would execute
-// them: a row naming this witness in v2.workflow.required_floor's required_gate_authored_modules — which
-// grows one exact module name at a time only on an operator ruling
-// (gunbc.design_document::required_gate_rows_grow_by_operator_ruling) — or a cited run through a gunbc run
-// instrument, the precedent materialization_kernel_closing_frontier_audit's measured clauses use
-// (instruments/fabric_ci_evidence). Until one is recorded beside a clause, no clause claims executed
-// witness evidence. The wiring otherwise matches the two repo audits:
-// gunbc.materialization_kernel_closing_frontier_audit is consumed only by
-// test.claim.materialization_kernel_closing_frontier_audit_witness, and gunbc.expected_value_authority_audit
-// only by test.claim.self_host_expected_value_authority_audit_witness — both likewise enrolled, not executed.
-//
-// THE HOME OF THE DECISION (gunbc.design_argument::planning_has_one_home — a plan's authority is its .dag
-// carrier under gunbc.plans, the work that realizes it lives under gunbc.roadmap; a second place that
-// decides what is planned is a fork): this module carries AUDIT FINDINGS only. The realization-home
-// decision the disposition column recommends toward is the operator's ruling, recorded in
-// gunbc.design_ruling; the red controls and their staffing (witness module + fn, red_at / green_at) are
-// work-item facts on node://adhoc-de172383-0e3 and the roadmap row's own red_control in
-// gunbc.roadmap.roadmap_authority. Nothing below decides, schedules or staffs anything; the disposition
-// arms are per-row recommendations beside their evidence, and this module cites the row's red_control only
-// by NUMBER (red control (1) / (2) / (3), defined in gunbc.roadmap.roadmap_authority), never restating
-// its text as its own planning fact.
-
-// The verdict sum is NOT declared here: it is gunbc.audit_verdict::ClauseVerdict, imported (review 98038,
-// gunbc.design_argument::single_authority and gunbc.design_argument::minimize_redundancy — the rung fact
-// is decided once in that home; re-declaring it here would be a fork and a re-invented concept).
-
 type FactoryAuditClause {
   id: NonEmptyStr
   statement: NonEmptyStr
   verdict: ClauseVerdict
 }
-
-// Rung questions on an audit clause delegate to the ONE exhaustive match in gunbc.audit_verdict
-// (gunbc.design_argument::single_authority). Rungs: 0 NotDelivered, 1 PartiallyDelivered, 2 Delivered.
 
 fn factory_attempt_clause_rung(c: FactoryAuditClause) -> Int {
   clause_verdict_rung(v: c.verdict)
@@ -81,9 +24,6 @@ fn factory_attempt_clause_count(clauses: List<FactoryAuditClause>) -> Int {
 fn factory_attempt_progress_count(clauses: List<FactoryAuditClause>) -> Int {
   clauses |> filter(c => factory_attempt_clause_delivered(c: c)) |> count()
 }
-
-// The derived AUDIT SUMMARY: true only if every audited clause independently reached Delivered.
-// Not a roadmap execution contract; see the note at the top of this file.
 
 fn factory_attempt_all_clauses_delivered(clauses: List<FactoryAuditClause>) -> Bool {
   clauses |> fold(init: true, f: (acc, c) => acc && factory_attempt_clause_delivered(c: c))
@@ -150,13 +90,6 @@ fn factory_attempt_clauses() -> List<FactoryAuditClause> {
   ]
 }
 
-// THE MAPPING — the first_slice itself. One row per piece of belt-, attempt-, dispatch- or session-
-// module state that execution reads at start: (a) what execution needs from it, (b) which fabric or
-// compute authority already answers it (named declarations), and (c) the recommendation when the cut
-// lands. Delete = a fabric/compute authority answers it and the roadmap copy goes. ReHome = no authority
-// answers it; a record must be NAMED, and that column is what the realization-home ruling must carry.
-// Keep = host transport, not lease state.
-
 type FactoryStateDisposition
   = Delete { because: NonEmptyStr }
   | ReHome { needs: NonEmptyStr }
@@ -169,16 +102,6 @@ type FactoryStateMapping {
   fabric_authority: NonEmptyStr
   disposition: FactoryStateDisposition
 }
-
-// THE ONE MATCH on FactoryStateDisposition: a recommendation answers as its ARM, and every question about
-// it is asked about the arm. Not three free predicates re-matching the sum leaf by leaf (review 98067 —
-// gunbc.design_argument::root_generalization: "a repeated pattern is rejected until the author answers why
-// it should not be generalized"; the same rule gunbc.audit_verdict::clause_verdict_rung follows per review
-// 47530). Not an Int (Delete/ReHome/Keep carry no order — review 98053) and not a string (a typed sum
-// demoted to prose, unchecked — review 98063): a declared arm sum, compared as a typed value
-// (gunbc.design_argument::closed_grounded_substrate — located, typed comparisons; the idiom of
-// gunbc.dispatch_replay_recording's `result == ServiceResultSuccess`). Add a fourth recommendation and
-// this one match stops compiling; a mistyped arm name never compiles at any consumer.
 
 type FactoryDispositionArm =
   ArmDelete
@@ -196,11 +119,6 @@ fn factory_attempt_disposition_arm(d: FactoryStateDisposition) -> FactoryDisposi
 fn factory_attempt_mapping_arm(m: FactoryStateMapping) -> FactoryDispositionArm {
   factory_attempt_disposition_arm(d: m.disposition)
 }
-
-// The per-arm counts are the FALSIFIABLE covering controls (gunbc.design_argument::guarantee_ladder — "a
-// check whose forbidden state is expressible nowhere it runs is a decoration"): a count falls to zero when
-// an arm's rows are deleted. The exactly-one-variant fold this replaced was a decoration — a closed sum
-// holds exactly one variant at every site, so no data could ever have reddened it (review 98067).
 
 fn factory_attempt_delete_count(ms: List<FactoryStateMapping>) -> Int {
   ms |> filter(m => factory_attempt_mapping_arm(m: m) == ArmDelete) |> count()

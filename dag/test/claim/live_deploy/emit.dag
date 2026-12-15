@@ -171,16 +171,6 @@ import std.host_text { chars }
 
 data witness_script_producers_note: String = "THE COMMITTED SCRIPT ARTIFACTS ARE GONE, SO THESE WITNESSES CALL THE EMITTER DIRECTLY. Nothing executed .github/live-deploy-srv1-apply.sh or -retract.sh — the real deploy runs live_deploy_apply_prod_role_wet through gunbc run — and their registry rows named a HostReconciler consumer that does not exist. A committed artifact nobody reads is not coverage; it is a false architectural claim that happened to be convenient as a byte oracle.\\n\\nThe coverage did not need the artifact. A fixture sha is forbidden in a committed PRODUCTION artifact, never in a witness, so these call live_deploy_apply_script_for with RevisionBoundAtEmission at the fixture revision and assert the same bytes the golden used to pin — with the ExecStart line now pinned EXACTLY, which the golden never did."
 
-// ONE RENDER, NOT ONE PER CLAIM. Every claim below that reads the apply script reads the SAME bytes,
-// so rendering it inside a fn made the module pay for the emitter once per call site — fifteen full
-// renders of one artifact, which is the copied-accumulator cost shape gunbc.design_argument::how_to_work rules is always fixed
-// regardless of the realized n. As module-scope data the FIRST claim to touch it pays the render and
-// every later one reads it. Measured over the module's 59 witnesses, hoisting moved
-// witness_apply_script_contains_systemd_and_tailscale from 5131ms to 1052ms and
-// repository_convergence_is_ordered_after_binary_and_before_readback from 5128ms to 0ms. It does
-// NOT reduce the claims that render a DIFFERENT spec or plan (the twin, the converged plan): those
-// have their own renders and still pay them, which is why the zero-mutation claim below is still
-// the expensive one and had to lose its second render outright.
 fn retract_leg_text(leg: DeployRetractLeg) -> String {
   match leg {
     RetractServeOff { endpoint: e } => join(["serve-off ", join(tailscale_serve_off_argv(endpoint: e), " ")], "")
@@ -206,37 +196,6 @@ fn witness_retract_script() -> String {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-
-// ── RETIRED WITH THE BLUE/GREEN PARTITION ──────────────────────────────────────────────────────
-//
-// Three claims and one helper lived here:
-// witness_blue_green_slots_are_disjoint_but_share_one_route_identity,
-// witness_slot_and_route_specs_make_preflip_mapping_mutation_unwritable,
-// witness_blue_and_green_retirement_both_preserve_reusable_dispatch_state, and
-// retiring_slot_stops_only_runtime_and_preserves_reusable_dispatch_state. All four read the spec
-// PARTITION — deployment_slot_spec, deployment_route_spec, deployment_retiring_slot_spec — which
-// existed so a deploy could touch an idle slot's units without touching the shared route, then flip
-// the route separately. One deployment has nothing to partition: its slot IS its route, and the
-// three functions are deleted, so these claims have no subject rather than a changed one.
-//
-// The middle claim is the one that deserves its reason stated, because it was a construction wall:
-// it asserted that a pre-flip mutation of the tailscale mapping was UNWRITABLE, by showing the slot
-// spec carried zero mapping artifacts and the route spec carried exactly one. That wall guarded
-// against mutating the live route while staging the idle slot. With no staging step there is no
-// pre-flip window to protect — the deploy's only mapping write is its own, on the only slot. The
-// guarantee is not weakened here, it is vacuous, and a claim kept alive over a vacuous subject is
-// the specification-without-execution shape gunbc.design_argument::fail_closed names.
-//
-// Retired with them, and MISSED on the first pass: spec_artifact_kind_count, the helper all three
-// read through. The receipt below enumerated the other dead helper and not this one, which is the
-// residue class this cut kept tripping over — review found it as an orphan with a single occurrence
-// (its own definition). Its OwnedArtifactKind imports go with it, keeping only the variants the
-// surviving claims still name.
-//
-// NOT retired with them: witness_retract_attempt_state_root_refuses_when_nonempty, which the third
-// claim called as a conjunct. It is independently enrolled as its own test fn below, so removing
-// its caller costs no coverage — checked rather than assumed, since a conjunct that exists only
-// inside a retired claim would disappear silently with it.
 
 test fn witness_spec_targets_srv1() -> Bool {
   deployment_plan_host_identity(spec: deployment_spec_srv1()) == "srv1"
@@ -340,11 +299,6 @@ fn later_segments_contain_third_after_second(segments: List<String>, second: Str
   }
 }
 
-// ONE FORWARD PASS OVER SEGMENTS AFTER THE FIRST MARKER. The previous comparison computed four
-// offsets by splitting from the start each time, and its first replacement rebuilt two large
-// suffix strings; the required floor measured those shapes at 505ms and 511ms against a 500ms CPU
-// line. These fixed literal markers do not contain one another, so a match cannot straddle a split
-// boundary and the segments can be searched directly without either large join.
 fn three_markers_in_order(text: String, first: String, second: String, third: String) -> Bool {
   let after_first = split(s: text, sep: first).skip(n: 1)
   string_contains(s: text, pattern: first)
@@ -385,14 +339,6 @@ test fn witness_retract_owned_process_removes_serve_service() -> Bool {
     && !string_contains(s: sh, pattern: "roadmap-site-readback")
 }
 
-// THE PIN NOW ALSO GUARDS THE EVALUATION BUDGET, AND THAT IS THE POINT OF EXTENDING IT
-// RATHER THAN ADDING A SEPARATE CONTAINS-CHECK. srv1 served with
-// eval_budget_cpu_ms=unset eval_budget_wall_ms=unset on every restart of 2026-08-10
-// because the unit passed neither flag; the deadline was armed with None on every request,
-// and since the accept loop is serial an unbounded request held the queue for hours. A
-// whole-line assertion is what makes silently dropping a flag red — a prefix check ending
-// at --port 8080 stays green with both caps missing, which is precisely how the gap
-// survived.
 data execstart_budget_pin_note: String = "The two caps are pinned at their declared values, not merely asserted present. A present-but-different value is a policy amendment and must red here so it is reviewed as one; gunbc.live_deploy.spec dashboard_serve_budget_basis_note carries the measured basis those numbers answer to."
 
 data execstart_pinned_exactly_note: String = "THE FULL ExecStart LINE, PINNED, WITH THE REVISION IN IT — WHICH IS WHAT THE DELETED GOLDEN NEVER ASSERTED. The committed script golden compared whole files, so it would have reddened on any change anywhere and located none of them; the sibling unit witness asserts only a command PREFIX and stops before the flag. Between them, a unit that emitted no --release-revision at all, or emitted it twice, or emitted a different value, passed every check in this file.\\n\\nSo this pins the entire line and the three REDs each break exactly one way it could be wrong: the flag missing, the value belonging to another candidate, or the flag duplicated. A prefix check cannot distinguish any of them, which is why the assertion is the whole line rather than a longer prefix."
@@ -506,15 +452,6 @@ fn spec_owned_paths(spec: DeploymentSpec) -> List<String> {
 }
 
 
-// THE TWIN MIRRORS PRODUCTION AS AN IDENTITY JOIN ON ARTIFACT KIND, NOT A COUNT. Placement-scoped
-// members are named by the functions that decide them and subtracted from each roster by path;
-// every other production member must have a twin member of the same kind and vice versa. The count
-// form this replaces (`twin + fabric == live`) went red the day #12747 added a second host-scoped
-// member, though nothing about the twin was wrong. Production's extras are the fabric storage
-// placement's two, the approval broker's front door, and the tailnet door (production's serve route
-// targets a socket; the twin's does not). The twin's extra is the OIDC config file, present only
-// where tracker_web_oidc_serve_placement is ServeReady. Each side must own none of the other's
-// placement-scoped members.
 fn placement_scoped_paths(spec: DeploymentSpec, instance: HostDashboardInstance) -> List<String> {
   concat(
     deployment_fabric_storage_steps(holding: spec.role_singletons, names: spec.names),
@@ -641,29 +578,6 @@ test fn teardown_disposition_separates_owned_from_ensured() -> Bool {
   mapping && binary && package
 }
 
-// THE MODEL'S ANSWER AND THE LEGS THAT RUN, IN ONE ROW.
-// #gunbc.live_deploy.spec::owned_artifact_teardown_disposition is what the model SAYS a retract does with a
-// step; #gunbc.live_deploy.retract_legs::deploy_retract_artifact_plan IS the retract. This kind's arm said
-// "refuses" while its legs were already being built -- not conservatism, since no script honoured the refusal,
-// but a second, quieter representation of the same step. It was transcribing
-// #gunbc.design_ruling::t6_fabric_storage_excluded_from_live_deploy_2026_11_10, superseded on 2026-11-21 by
-// #gunbc.design_ruling::fabric_storage_returned_to_live_deploy_supersedes_t6_exclusion_2026_11_21, which puts
-// the endpoint's OWN unit back in the membership. What this row pins is the agreement between the disposition
-// and the legs, and it does not care which decision on the ledger put the unit there; the provenance of the
-// supersession -- operator answer in 11-10, defaulted escalation in 11-21 -- is stated once, in
-// #gunbc.live_deploy.spec::owned_artifact_teardown_disposition, and is not repeated here to drift from it.
-//
-// WHICH HALF IS WRONG IS NOT THE INTERESTING HALF. The disposition is total over OwnedArtifactKind precisely
-// so a kind cannot inherit an answer by omission, so the repair is to state `TeardownActs` out loud, not to
-// drop the arm; and the defect worth the claim is the DISAGREEMENT, because a model answer no script honours
-// gets read as authority by the next change and the leg builder is what gets edited to match.
-//
-// WHY BOTH HALVES SIT HERE. Asserting only the disposition would survive the legs being deleted; asserting
-// only the legs -- the form every other retract claim in this module takes -- passed the entire time the arm
-// was wrong. The dependency-level refusal stays pinned by
-// #test.claim.live_deploy.emit::teardown_disposition_separates_owned_from_ensured, so this row neither restates
-// it nor hides a collapse of the compose axis into "all acts". It builds no script, so it does not add to the
-// per-row emission cost that bounds the rest of this module.
 test fn the_fabric_storage_unit_teardown_acts_where_its_retract_legs_act() -> Bool {
   let spec = deployment_spec_srv1()
   let unit_step = DeploymentArtifactStep {
@@ -675,10 +589,6 @@ test fn the_fabric_storage_unit_teardown_acts_where_its_retract_legs_act() -> Bo
     TeardownRefuses { cause: _ } => false
   }
   let legs_act = match deploy_retract_artifact_plan(art: unit_step, spec: spec) {
-    // THE TYPED SEQUENCE, NOT A RENDERING: the plan is exactly three legs, in the order the script runs them
-    // -- disable this unit, remove this path and nothing else, reload the manager. A needle on the rendered
-    // disable leg would still pass a retract that left the fragment on disk, or never told systemd, or disabled
-    // somebody else's unit; a teardown that "acts" only halfway is the same class of bug this row exists for.
     RetractPlanReady { legs: ls } => match ls {
       Cons {
         head: RetractDisableIfLoaded { unit: disabled },
@@ -724,8 +634,6 @@ fn unmeasured_client_target() -> DeploymentHostTarget {
   }
 }
 
-// The fixture's client version arrives through the parser like every other SemVerVersion
-// (review 77150): no hand-built record with raw fields.
 fn preserve_removal_client_target() -> DeploymentHostTarget {
   let t = deployment_srv1_target()
   let client = match semver_version_parse(cps: chars(text: "1.40.0" as String)) {
@@ -774,9 +682,6 @@ fn spec_with_target(target: DeploymentHostTarget) -> DeploymentSpec {
   )
 }
 
-// INHABITANCE ON THE REAL ROUTE: realize_live_deploy_retract_on_host over the LOCAL locus reads the
-// typed plan, and a plan refusal comes back as a typed NotConverged naming its step before any leg
-// runs. The refusing specs are the unobserved and the lab-plan-refused targets.
 fn retract_route_refusal(spec: DeploymentSpec) -> String {
   match realize_live_deploy_retract_on_host(
     spec: spec,
@@ -836,17 +741,6 @@ test fn a_lab_plan_refusal_is_not_an_unobserved_tailscale_client() -> Bool {
   }
 }
 
-// The tailscale endpoint spellings are DERIVED from extdeps.tailscale.serve's argv rows, the
-// same rows the emitter consumes, rather than transcribed. Transcribing them is what let an
-// invented `tailscale_serve_path` label sit in the model while the emitted command derived from
-// the port alone — endpoint_identity_is_the_collision_axis_note is the receipt.
-// The absence conjuncts below cannot be spelled as a derived COMMAND, because what they assert is
-// that no tailscale invocation was emitted at all — there is no particular command whose absence
-// says that. They assert the binary WORD as the grammar spells it instead, which every invocation
-// through the single authority must contain. Spelled `"sudo -n tailscale"` (as they were until the
-// emitter's quoting moved into the bash grammar) the conjunct became VACUOUS rather than red: the
-// unquoted prefix can no longer appear in any emitted script, so the absence held for a reason that
-// has nothing to do with the refusal these claims exist to pin.
 fn emitted_tailscale_binary_word() -> String {
   posix_single_quote(spelling: "tailscale")
 }
@@ -864,14 +758,6 @@ fn tailscale_off_command(endpoint: TailscaleServeEndpoint) -> String {
 }
 
 
-// THE PUBLICATION PRINCIPAL IS ENSURED IN THE PREAMBLE, IDEMPOTENTLY, AS A SYSTEM ACCOUNT. The first
-// deploy through `gunbc converge --mode deploy` on srv1 refused `install: invalid user
-// 'gunbc-publication'` because the member installed spool directories for a principal nobody had
-// created. The id-guard is what makes the second deploy a no-op; --system and nologin are what keep
-// it a service identity rather than a login. The claim reads the preamble PRODUCER and the preamble
-// step list, not a full apply render: the full render costs more than the floor's per-claim line and
-// this claim's subject is two commands, so rendering the whole deployment to find them was a second
-// full render whose cost belonged to the sibling claims that need it (required floor on PR #10696).
 fn preamble_step_command(step: PipelineStep) -> String {
   match step {
     Do { run } => run.command
@@ -880,14 +766,6 @@ fn preamble_step_command(step: PipelineStep) -> String {
 }
 
 
-// THE STEP LIST IS TAKEN ONCE AND PASSED, not rebuilt per lookup: reading it from
-// deployment_spec_srv1() inside the fold made four ordering comparisons construct the whole
-// deployment spec four times. That is the copied-accumulator shape and the standing rule fixes it
-// regardless of the realized n -- but THE MEASUREMENT DOES NOT CREDIT IT, and saying so is the
-// point of this note. The claim read 469ms before the change and 496ms after, which is noise: the
-// spec rebuild was not where its cost was, and the cost that remains is unattributed. What actually
-// moved this claim was giving up the full apply render (4830ms -> ~480ms). A reader who takes this
-// parameterization as the cost repair will look for the next one in the wrong place.
 fn owned_step_index(steps: List<DeploymentStep>, kind: OwnedArtifactKind) -> Int {
   fold(
     steps,
@@ -911,27 +789,15 @@ fn srv1_demands_directory(path: String) -> Bool {
   any(deployment_directory_demands(spec: deployment_spec_srv1()), t => (owned_directory_path(t: t) as String) == path)
 }
 
-// The fabric DB's store is created on the placement host's apply path, as an owned-directory demand.
 test fn the_fabric_storage_store_root_reaches_the_srv1_apply_path() -> Bool {
   srv1_demands_directory(path: fabric_storage_store_root(instance: srv1_live_dashboard_instance()) as String)
 }
 
-// THE AREAS THE STORE WRITES INTO ARE DEMANDED, NOT ONLY THE ROOT. The paths are read from the file
-// store's own root function -- the one the put and the head CAS write under -- so this goes red when
-// the deployment ensures the root alone, which is the state that refused fleet-converge run
-// 35818578751's host-effect claim with `object publication refused: not_found`.
 test fn the_fabric_storage_store_areas_reach_the_srv1_apply_path() -> Bool {
-  // THE AREAS THE DECLARATION IMPLIES, from the same rows the mint reads: this claim asserts the substrate
-  // demands THOSE paths, and it spells them through fabric_store_area_paths so a change to the declaration
-  // moves the demand and the assertion together.
   let files = fabric_store_area_paths(members: fabric_storage_slots, instance: srv1_live_dashboard_instance())
   srv1_demands_directory(path: files.objects as String) && srv1_demands_directory(path: files.heads as String)
 }
 
-// THE PLACEMENT'S DERIVED ENTRY MODE, from the real store directories: 0400, since the service
-// principal is the store's only writer and reader once every writer goes through the door. The per-rule cases, and
-// the refusal when a directory grants o+x, are witnessed on synthetic principals in
-// test.claim.managed_directory_witness.
 test fn the_placed_fabric_store_derives_entry_mode_0400() -> Bool {
   match fabric_storage_entry_mode(instance: srv1_live_dashboard_instance()) {
     FabricStorageEntryModeDerived { mode } => file_mode_octal(mode: mode) == "0400"
@@ -939,10 +805,6 @@ test fn the_placed_fabric_store_derives_entry_mode_0400() -> Bool {
   }
 }
 
-// THE LOG IS NOT DEPLOYMENT STATE: no retract may remove the store. Moving this root back into the
-// owned roster (where the event-log mirror root sat, torn down with rm -rf) turns this red.
-// A retract tears down owned steps only, so the store is safe exactly when it is demanded and no owned
-// step names it.
 test fn no_retract_can_remove_the_fabric_storage_store() -> Bool {
   srv1_demands_directory(path: fabric_storage_store_root(instance: srv1_live_dashboard_instance()) as String)
     && !any(deployment_spec_srv1().steps, st => match st {
@@ -952,42 +814,12 @@ test fn no_retract_can_remove_the_fabric_storage_store() -> Bool {
 }
 
 
-// MEASURED HOLE (bright-moth-475 srv1:~/bm475-prod-apply-c22acb7-2026-10-12.log): no
-// __GUNBC_DEPLOY_REFUSED__; visudo of gunbc-approval-broker-helpers succeeded; last on-disk
-// mutation that file at 04:12:13; roadmap unit already at 04:09:19; NeedDaemonReload=yes;
-// outer shell exit=2. RED if UnitFile still writes the roadmap unit before the helper grant.
 type UnitFileOrderScan
   = LookingForHelperGrant
   | LookingForRoadmapUnit
   | HelperGrantBeforeRoadmapUnit
   | RoadmapUnitBeforeHelperGrant
 
-// ══════════════════════════════════════════════════════════════════════════════════════════════
-// THE TWIN'S APPLY MUST NOT RE-OWN THE HOST'S BROKER — review 68094
-// ══════════════════════════════════════════════════════════════════════════════════════════════
-// teardown_safety_witness_note above says the twin claims were written over the RETRACT order
-// "because teardown is the destructive direction and a claim about apply would not have caught it".
-// The approval broker is the case where that stopped being true: it is a HOST singleton whose unit
-// content is instance-derived, so the destructive direction for it is APPLY -- srv1-lab writing
-// /etc/systemd/system/gunbc-approval-broker.service with the lab tree's WorkingDirectory and
-// restarting it, killing production's broker on the same port.
-//
-// THE SUBJECT IS THE STEP LIST, NOT THE RENDERED SCRIPT, and that is a correction the floor forced:
-// the first cut rendered a whole second apply script per claim to grep it for a unit name, which
-// cost about 200k eval steps each against a 72300 budget. Rendering an entire deploy program to ask
-// whether four steps were produced is gunbc.design_argument::single_authority's claim-reaches-too-far in its plainest
-// form -- the claim's subject was one interface and its cost was the whole emitter's. Asking the
-// producers directly is cheaper AND stronger: an empty list cannot be serialized into a script that
-// happens not to mention the unit.
-//
-// THE RED IS THE SAME EDIT AS BEFORE: drop the ownership predicate from
-// apply_approval_broker_unit_write_steps or approval_broker_lifecycle_steps and the twin's lists
-// stop being empty.
-
-// BOTH INSTALL PATHS BIND THE BROKER'S ONE PORT. The staged install and the release apply must
-// describe the SAME process, so a reading taken at one is about the other. This reads the unit
-// VALUE rather than either rendered script, for the same cost reason as above -- the port is a
-// directive on a unit, and rendering two deploy programs to find it was paying for the emitter.
 test fn both_install_paths_bind_the_brokers_one_port() -> Bool {
   match approval_broker_unit_emission(spec: deployment_spec_srv1()) {
     BrokerUnitBound { url: broker_base_url } => both_install_paths_bind_the_brokers_one_port_check(broker_base_url: broker_base_url)
@@ -1018,20 +850,6 @@ fn service_has_execstart_containing(file: SystemdUnitFile, fragment: String) -> 
   }
 }
 
-// ── THE BROKER UNIT'S BYTE ORACLE: LOOPBACK, AND ITS OWN TREE ───────────────────────────────
-// BOTH HALVES ARE STAGE-A REGRESSIONS, so this is two receipts rather than one assertion.
-//
-// --host 127.0.0.1: the unit inherited the ROADMAP instance's listen_host and bound 0.0.0.0. That
-// state PASSED its own readiness probe, because the probe dials 127.0.0.1 and 0.0.0.0 includes
-// loopback -- so nothing downstream could notice the broker was reachable from anything able to
-// route to srv1, past the tailnet front door and therefore past the identity header the decide
-// route requires. THE NEGATIVE CONJUNCT IS THE DISCRIMINATING ONE: asserting 127.0.0.1 is present
-// stays green on a unit that binds both.
-//
-// WorkingDirectory: it pointed at the roadmap's deployed tree, frozen at a release predating this
-// module, so the entry could not resolve and systemd restart-looped the unit. The second negative
-// conjunct pins the roadmap root specifically, because the failure mode is not an ABSENT working
-// directory but a plausible WRONG one.
 test fn the_broker_unit_binds_loopback_and_runs_from_its_own_tree() -> Bool {
   match approval_broker_unit_emission(spec: deployment_spec_srv1()) {
     BrokerUnitBound { url: broker_base_url } => the_broker_unit_binds_loopback_and_runs_from_its_own_tree_check(broker_base_url: broker_base_url)
@@ -1058,8 +876,6 @@ fn the_broker_unit_binds_loopback_and_runs_from_its_own_tree_check(broker_base_u
 }
 
 
-// ONE CONTROL PER ARM. The broker's config holds PerReleaseBinary and resolves to its release locus's binary under a
-// bound revision; a fixed arm resolves to its own path.
 test fn the_broker_serve_binary_is_the_per_release_arm_over_the_bound_revision() -> Bool {
   let spec = deployment_spec_srv1()
   let rev = RevisionBoundAtEmission { revision: deploy_witness_release_revision }
@@ -1075,11 +891,6 @@ test fn a_fixed_serve_binary_resolves_to_its_own_path_whatever_the_revision() ->
     && serve_binary_path(binary: fixed, release_root: "/x", revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision }) == "/opt/gunbc/bin/gunbc"
 }
 
-// A per-release serve binary cannot be handed to a fixed-only renderer: DeploymentSpec.service is typed over
-// AdmittedFixedServeBinary, which only admit_fixed_serve_path mints. No fixture here executes that refusal for this type (the generic
-// sole_constructor probes execute the wall; a type-specific RED is a declared frontier). What executes here is the other half: every fixed-only renderer, reached by a non-apply route
-// (the belt, publication and fabric-storage unit files, not desired_apply_host_checked), emits a production
-// spec with no marker, while the broker's per-release unit resolves its own locus path.
 test fn the_fixed_only_renderers_emit_no_unbound_marker_off_the_apply_route() -> Bool {
   let marker = "__GUNBC_DEPLOY_UNREACHABLE__"
   let spec = deployment_spec_srv1()
@@ -1093,14 +904,6 @@ test fn the_fixed_only_renderers_emit_no_unbound_marker_off_the_apply_route() ->
     && string_contains(s: belt, pattern: fixed_serve_binary_path(binary: spec.service.serve_binary))
 }
 
-// THE FABRIC DB ENDPOINT'S UNIT IS COMPOSED BY THE DEPLOYMENT, RUNS `gunbc run` ON THE INGRESS BINDING over
-// its door socket, IS ROUTED BY TAILSCALE, AND IS A MEMBER OF THE PLAN (gunbc.design_ruling::
-// fabric_storage_returned_to_live_deploy_supersedes_t6_exclusion_2026_11_21, reversing the 11-10 exclusion). Its
-// unit runs the fabric ingress binding constructor (there is no `gunbc serve` any more -- 72808ffd2c deleted it),
-// bound to the placement's unix socket -- never a TCP listener, and never a loopback port any local account could
-// reach with a forged identity header -- and the tailscale route proxies to exactly that socket. The check pins
-// the member COUNT at two (unit + route) so it is not satisfied by a deployment that composes nothing, and pins
-// the argv to the `run` entry/function/handler the current binary actually serves.
 test fn the_fabric_storage_unit_is_composed_binds_its_door_socket_and_the_route_proxies_to_it() -> Bool {
   let spec = deployment_spec_srv1()
   let rev = RevisionBoundAtEmission { revision: deploy_witness_release_revision }
@@ -1120,8 +923,6 @@ test fn the_fabric_storage_unit_is_composed_binds_its_door_socket_and_the_route_
          _ => false })) == 1
 }
 
-// Leftover timer retirement: present is disable+rm+reload+not-found readback; absent is the same
-// script skipping disable because LoadState is already not-found (rm -f is a no-op).
 test fn retract_leftover_timer_legs_retire_a_present_unit() -> Bool {
   let spec = deployment_spec_srv1()
   let unit = deployment_retired_belt_timer_unit_name(names: spec.names)
@@ -1137,11 +938,6 @@ fn occurrence_count(s: String, pattern: String) -> Int {
   count(split(s: s, sep: pattern)) - 1
 }
 
-// The retract half of #14332's a_refused_serve_unit_is_not_reloaded_enabled_or_restarted. Its apply
-// half read the deleted bash fragments. Typed, an unreadable OIDC clock refuses the plan
-// (live_deploy_apply_plan_witness lab_apply_oidc_refuses_without_an_observer_clock) and a refused plan
-// dispatches no leg (the orchestrate controls in live_deploy_apply_run_witness). A ready plan is
-// required here so that a plan refusal cannot satisfy the absence.
 test fn the_retract_plan_never_restarts_the_serve_unit() -> Bool {
   let spec = srv1_twin_spec()
   let unit = spec.service.unit_name as String
@@ -1150,10 +946,6 @@ test fn the_retract_plan_never_restarts_the_serve_unit() -> Bool {
     && !string_contains(s: retract_text, pattern: join(["restart ", unit], ""))
 }
 
-// The collision law is PATH-based since #15942 spelled provenance onto the admitted binary:
-// two deployments driving ONE binary path collide whatever their provenance arms say (the arms
-// are judged by the grammar gate, not the collision gate). RED test: break the path compare in
-// spec_same_host_surface_collision and the first claim goes red.
 test fn the_serve_binary_collision_clause_reads_the_path_not_the_provenance() -> Bool {
   let live = deployment_spec_srv1()
   let shared = fixed_serve_binary_path(binary: live.service.serve_binary)
@@ -1176,9 +968,6 @@ test fn the_serve_binary_collision_clause_reads_the_path_not_the_provenance() ->
   }
 }
 
-// CONTROL (discriminating the control): the untouched lab twin -- different path, different
-// provenance -- does NOT collide, so the claim above cannot be satisfied by a law that always
-// says true.
 test fn the_untouched_lab_twin_collides_with_nothing_under_the_law() -> Bool {
   let live = deployment_spec_srv1()
   let twin = srv1_twin_spec()
@@ -1188,27 +977,10 @@ test fn the_untouched_lab_twin_collides_with_nothing_under_the_law() -> Bool {
       a_owned: spec_owned_identities(spec: live), b_owned: spec_owned_identities(spec: twin)))
 }
 
-// MEASURED, INSTRUMENT RETIRED (gunbc.design_argument::minimize_redundancy). The nineteen conjuncts of the twin claim were each
-// lifted into their own claim to find the false one; exactly one measured red -- the OIDC member,
-// legitimately changed by the 2026-11-04 Stage OAuth delivery -- and its permanent control stays
-// below; the rest duplicated the law and are gone.
-
-// PERMANENT CONTROL for the conjunct that measured red (the twin's OIDC non-mirror): the 2026-11-04
-// Stage OAuth delivery made tracker_web_oidc_serve_placement ServeReady for BOTH srv1 instances, so
-// each carries exactly one OIDC config member. If a client row silently unbinds, the instance loses
-// its OIDC config at deploy time -- a real failure this claim reddens, not a transcription habit.
 test fn the_srv1_instances_carry_their_oidc_config_members() -> Bool {
   count(deployment_oidc_config_steps(instance: srv1_live_dashboard_instance())) == 1
     && count(deployment_oidc_config_steps(instance: srv1_lab_dashboard_instance())) == 1
 }
-// PER-CLAUSE WITNESSES FOR THE SAME-HOST COLLISION LAW. The law is a nine-way disjunction. Each
-// claim below starts from a twin mutated away from live on EVERY surface (the all-distinct control
-// says such a pair collides with nothing) and restores EXACTLY ONE surface to live's own value --
-// the pair must then collide. Deleting that disjunct from spec_same_host_surface_collision turns
-// exactly one claim red and no other: the gunbc.design_argument::guarantee_ladder rung this suite exists to hold. The mutation values
-// are live's own fields read off the admitted row, so no witness invents a second spelling of a
-// surface name. The owned-identity axis is fed through the law's owned-list parameters directly,
-// which is where the model already gets them (deployment_owned_identities_retract_order).
 fn law_pair_distinct_twin() -> DeploymentSpec {
   spec_overriding_surfaces(
     base: srv1_twin_spec(),
@@ -1224,9 +996,6 @@ fn law_pair_distinct_twin() -> DeploymentSpec {
 
 fn law_pair_live() -> DeploymentSpec { deployment_spec_srv1() }
 
-// ONE SYNTHETIC ENDPOINT, DELIBERATELY UNLIKE LIVE'S ON EVERY FIELD, so the endpoint disjunct is
-// only ever satisfied by a claim that restores live's own record -- never by a mount or backend that
-// happens to coincide.
 fn law_pair_witness_endpoint() -> TailscaleServeEndpoint {
   TailscaleServeEndpoint {
     https_port: 14478,
@@ -1333,11 +1102,6 @@ test fn the_tailscale_endpoint_clause_alone_collides() -> Bool {
   spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
 }
 
-// The path axis keeps its dedicated S4 pair (the_serve_binary_collision_clause_reads_the_path_not_the_provenance
-// + the untouched-twin control), which reads the record PATH through fixed_serve_binary_path and is
-// immune to the provenance arm by construction. This claim completes the nine by feeding the law's
-// OWNED-IDENTITY disjunct directly: a shared identity in the owned lists collides two otherwise
-// fully-distinct specs, and the all-distinct control above proves nothing else about this pair fires.
 test fn the_shared_owned_identity_clause_alone_collides() -> Bool {
   let live = law_pair_live()
   let twin = law_pair_distinct_twin()

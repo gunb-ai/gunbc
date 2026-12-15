@@ -15,16 +15,7 @@ import gunbc.roadmap.roadmap_verification_receipt {
 }
 import gunbc.design_ruling { DesignRuling, infrastructure_refusal_is_retried_to_a_bound }
 
-// The ruling that governs this module, cited as a typed row so a rename or deletion fails to resolve.
 data refused_retry_ruling: DesignRuling = infrastructure_refusal_is_retried_to_a_bound
-
-// A REFUSED ACCEPTANCE STAGE IS RETRIED WHEN ITS CAUSE CAN HAVE CLEARED, TO A BOUND, AND PAST THE BOUND
-// THE LINEAGE REACHES A TYPED TERMINAL (ruling gunbc.design_ruling infrastructure_refusal_is_retried_to_a_bound,
-// which amends the 2026-10-03 manual-resume ruling for INFRASTRUCTURE refusals only). A refusal about the
-// candidate keeps the operator's manual resume; a FAILED stage is a verdict and is never retried here.
-//
-// The class is the VARIANT of the typed cause (ValidationComputeInfrastructureRefused), built from the
-// compute layer's WorkEnding by compute_refusal_cause; it is never recovered from rendered text.
 
 type RefusalCauseClass
   = RefusalCauseInfrastructure
@@ -44,10 +35,6 @@ fn compute_refusal_reason(ending: String, document: String) -> String {
   join(["the claim run ended ", ending, ": ", document], "")
 }
 
-// The compute layer's ending is a closed sum (WorkEnding); the producer builds the cause from it here, so
-// the class is the VARIANT of the cause and is never recovered from its rendered text. Only the
-// refused_by_infrastructure ending is an environment fact; every other refusal cause is about the
-// candidate or its subject and stays with the operator.
 fn compute_refusal_cause(ending: WorkEnding, document: String) -> ValidationRefusalCause {
   match ending {
     WorkEndedRefusedByInfrastructure =>
@@ -60,8 +47,6 @@ fn compute_refusal_cause(ending: WorkEnding, document: String) -> ValidationRefu
       ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
     WorkEndedOutputMismatch =>
       ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
-    // A run that outlived its seat's term is not an environment fact a retry clears: the same run under the same
-    // term ends the same way, so it stays with the operator.
     WorkEndedLeaseExpired =>
       ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
   }
@@ -100,10 +85,6 @@ fn refused_retry_standing(class: RefusalCauseClass, retries_recorded: Int) -> Re
   }
 }
 
-// WHETHER THE BELT WAKES the verify obligation: while a retry is owed, and ONCE MORE at exactly the bound,
-// so the gate reaches its typed RetryExhausted terminal. That terminal is recorded as ledger entry
-// bound+1 (refused_retry_terminal_ordinal); with it recorded, the count is past the bound and no wake
-// remains, so the terminal is reached once and the lineage does not re-fire every tick.
 fn refused_retry_wakes(standing: RefusedRetryStanding) -> Bool {
   match standing {
     RefusedRetryOwed { ordinal: _ } => true
@@ -117,8 +98,6 @@ fn refused_retry_terminal_ordinal() -> Int {
   refused_retry_bound + 1
 }
 
-// ONE LEDGER FILE PER RETRY beside the receipt it retries: the count is the number of entries, so no
-// wall clock and no append are needed and a flapping cause is a visible run of files, never absorbed.
 fn refused_retry_ledger_prefix(receipt_basename: String) -> String {
   join([receipt_basename, ".refused-retry-"], "")
 }
@@ -142,9 +121,6 @@ fn refused_retry_exhausted_reason(attempts: Int) -> String {
   ], "")
 }
 
-// THE BELT'S RETRY VERDICT OVER ONE DECISION, PURE: given the decision the belt reached, the receipt it read
-// and the count of ledger entries recorded, what the belt does. Run carries the ordinal and the cause the
-// ledger entry records; Stop is the typed RetryExhausted terminal; PassThrough leaves the decision alone.
 type RefusedRetryVerdict
   = RefusedRetryPassThrough
   | RefusedRetryRun { ordinal: Int, cause: String }

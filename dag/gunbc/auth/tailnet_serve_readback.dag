@@ -24,18 +24,10 @@ import gunbc.auth.request_authentication {
 import std.algebra { trim }
 import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
 
-// THE SERVE-ROUTE READBACK the access-path fold (gunbc.auth.request_authentication
-// request_access_path_of_standing) requires before it will mint AccessPathTailnetProxy. It is the
-// text `tailscale serve status --json` printed on this host and the instant the read began, or
-// the typed cause no reading exists. The request's Tailscale-User-Login header is not an input
-// here: the header says who the proxy claims is calling, this says whether the proxy is the
-// declared route to this backend at all.
 type TailnetServeReadback
   = TailnetServeReadbackTaken { status_json: String, observed_at: Timestamp }
   | TailnetServeReadbackUntaken { gap: TailnetServeReadbackGap }
 
-// A reading older than this at decision time is not evidence about the route the request used.
-// The bound covers the read's own timeout plus the clock reads either side of it.
 data tailnet_serve_readback_freshness_bound: Second = second(count: 15)
 data tailnet_serve_readback_timeout: Second = second(count: 10)
 data tailnet_serve_readback_kill_after: Second = second(count: 2)
@@ -49,10 +41,6 @@ fn tailnet_serve_readback_is_fresh(observed_at: Timestamp, decided_at: Timestamp
   }
 }
 
-// THE STANDING FOLD. Only a declared route whose backend is a unix socket, with a fresh, readable
-// reading showing that backend at the declared listener and mount, is an observed route; every
-// other arm names its own cause. A route declared to a TCP port is never observed, whatever the
-// reading says: the port is reachable without the proxy.
 fn tailnet_route_standing(readback: TailnetServeReadback, declared: TailscaleServeEndpoint?, decided_at: Timestamp) -> TailnetRouteStanding {
   match declared {
     Absent => TailnetRouteUnobserved { gap: TailnetRouteUndeclared }
@@ -97,10 +85,6 @@ fn tailnet_serve_readback_of_run(run: ProcessRunOutcome, observed_at: Timestamp)
   }
 }
 
-// THE EFFECTFUL READ: the clock, then the bounded status command as the serving principal. It is
-// not elevated -- a host where the serving principal cannot read the serve config yields
-// TailnetReadbackCommandFailed with what the client printed, and the tailnet-required writes
-// refuse there naming it.
 fn tailnet_serve_readback_take() -> TailnetServeReadback
   uses net: Network
 {

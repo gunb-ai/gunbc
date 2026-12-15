@@ -16,31 +16,6 @@ import gunbc.instruments.append_chain_ladder {
   ladder_is_superlinear
 }
 
-// THE TAIL-RECURSION-MODULO-CONS FIXTURES, ON THE EMITTED PATH (v1.compiler.emit_rust
-// is_trmc_eligible). Each fixture is emitted by the seed, compiled by rustc and run; a case holds when
-// the emitted function returns what an independently written reference returns.
-//
-//   take_n            a tail-position Cons self-call: lowered, and its time is judged linear per doubling
-//   prefix_until      mixed exits: a Cons self-call beside non-recursive list tails, lowered; every exit
-//                     must append to the heads already emitted
-//   cons_not_in_tail  a Cons self-call that is NOT in tail position (it is pushed onto afterwards): the
-//                     rule must refuse it and keep the ordinary lowering
-//   head_reads_result a Cons whose head reads the recursive result: refused the same way
-//   user_list_not_lowered  a module's own Chain with its own Cons, in exactly the lowered shape
-//                     (gunbc.instruments.cons_tail_recursion_user_list): the rule keys on the resolved
-//                     carrier, so it must keep the ordinary lowering; admitted by spelling it would be
-//                     lowered onto Rc<Vec> pushes and refused by rustc. This is the discriminating red.
-//
-// cons_not_in_tail and head_reads_result are POSITIVE fail-closed specimens: they show the refused shapes
-// still compute the right values, but value equality cannot tell an over-broad admission from a correct
-// one, so they are not boundary proof. user_list_not_lowered is the case whose RED is authorable.
-//
-// Which lowering each one got is read from the emitted crate, not asserted here; a mis-lowering is a
-// wrong value or a rustc refusal, either of which this label observes.
-//
-// NOT ON THE REQUIRED PATH: this label runs when invoked
-// (gunbc.recurring_failure_mode a_cons_around_a_self_call_rebuilds_the_result_per_element).
-
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 fn ascending(i: Int, n: Int, acc: List<Int>) -> List<Int> {
@@ -80,7 +55,6 @@ fn head_reads_result(xs: List<Int>) -> List<Int> {
   }
 }
 
-// References, written as left folds with no recursion through a Cons.
 type TakeState {
   taken: Int
   out: List<Int>

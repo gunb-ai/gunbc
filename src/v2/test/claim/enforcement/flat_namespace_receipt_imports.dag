@@ -7,17 +7,6 @@ import v2.lens.module_graph { module_imports_module }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// The identity join (caller module, callee owner module) over the declarations the RFM row
-// bare_name_resolved_only_by_the_flat_namespace receipts as call sites that bound only through the
-// flat namespace. CALLERS come from the RFM evidence rows (DeclarationRef.module_path/decl_name);
-// the join requires each listed caller declaration to BE an evidence row, so a receipted
-// declaration cannot be silently dropped from this control. The import facts are read from the
-// parsed import declarations of each caller's own file, not from text.
-//
-// WHY THE OWNER COLUMN IS LISTED: the owner of a called name is exactly the fact the flat
-// namespace hides -- resolving it through the same bare lookup would reproduce the defect this
-// control guards, and the DeclarationRef rows name the caller only. Each owner is a module that
-// declares a name the caller's body calls cross-module.
 type ReceiptedCallEdge {
   caller_module: String
   caller_decl: String
@@ -31,24 +20,11 @@ data receipted_call_edges: List<ReceiptedCallEdge> = [
   ReceiptedCallEdge { caller_module: "v2.lens.enforcement.inventory", caller_decl: "cadence_scheduling_rows_for_witness", owner_module: "v2.workflow.witness_admission" }
 ]
 
-// An edge is in force only while its caller declaration is still an evidence row of the RFM: the
-// control cannot be quietly narrowed by dropping a row from this file's own roster.
 fn is_receipted(e: ReceiptedCallEdge) -> Bool {
   bare_name_resolved_only_by_the_flat_namespace.evidence
     |> any(d => d.module_path == e.caller_module && d.decl_name == e.caller_decl)
 }
 
-// THE JOIN, keyed. Each receipted edge asks ONE question of ONE module -- does the caller's own
-// file import the owner? -- and the answer comes from the caller's own file, parsed by the
-// compiler's front end (v2.lens.module_graph module_imports_module over
-// v2.compiler.module_file_read module_source_read). The earlier shape read the whole pool's
-// import census (import_resolution_facts_live over the parents of every listed module) to answer
-// four questions about four callers; the census route is deleted with
-// gunbc.plans.interpreter_back_doors / running_program_closure_is_compiler_generated, and the
-// keyed route asks the same question without opening a file no edge named.
-//
-// FAIL CLOSED: an unreadable, absent or module-line-less caller file yields no imports, so the
-// edge is REFUSED and the claim reds. A caller this control could not read never passes it.
 fn refused_edges() -> FreeMonoid<String> {
   fold_list(
     xs: receipted_call_edges,

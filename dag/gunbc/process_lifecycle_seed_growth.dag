@@ -4,31 +4,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.seed_growth { SeedGrowthJustification }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 
-// Seed-growth obligation for the typed process-lifecycle realization in the v1 seed: the
-// detached-spawn half of the shell transport (extdeps.posix.process StartDetached) and the
-// native posix.Process.Reap answer. Homed beside the other v1-realization justification rows.
-//
-// WHAT THE CHANGE IS. dispatch_shell spawned every transport argv synchronously and waited, so
-// "start a server, hold a pid, kill it later" was inexpressible as typed ops -- the last untyped
-// process lifecycle (the retained_foreign node-http heredoc in gunbc.instruments.emit_host_transport, whose
-// `&` / `$!` / `trap` plumbing carried exactly these facts in shell text) had no typed route. The
-// interface is modeled in extdeps first (dag/extdeps/posix/process.dag, POSIX spawn anchor); the
-// seed only realizes it: a native StartDetached handler keyed like shell.Env.Get (the operation
-// is transport-less by contract: no argv can spawn a process that survives its own transport
-// call while the caller holds the pid), which spawns detached (own process group, stdio to
-// declared files, no wait), projects the typed ProcessSpawnOutcome, and a native Reap that is
-// parent-only by waitpid semantics (kept Child handles; an arbitrary pid is ECHILD, typed).
-//
-// WHY SEED RUST IS NEEDED (REACHABILITY LIMIT -- section 4b). The spawn happens inside
-// dispatch_service_wet behind full interpreter evaluation; no .dag witness reaches it without a
-// wet transport, and the child's detachment (fork/exec with process_group(0), stdio file actions)
-// is OS work no .dag or emitted substrate performs. Reap is parent-only: no argv can waitpid
-// another process's child, so the seed is the ONLY honest realization of the pid->reap edge.
-//
-// PURPOSE (v2 program): emit-host execution evidence for self-host -- the emit-host gate must
-// start, observe readiness of, and kill a real server process through modeled operations, which
-// is the wet half of proving the emitted host's artifacts run. The v1 realization below is debt,
-// not architecture: it dissolves when v2 realizes the spawn op natively in its own substrate.
 data process_lifecycle_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
   hand_authored_declarations: [
     DeclarationRef {

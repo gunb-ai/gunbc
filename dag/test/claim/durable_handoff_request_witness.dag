@@ -35,7 +35,6 @@ fn identity(principal: NonEmptyStr) -> FabricIdentity<NonEmptyStr, DemandKey> {
   FabricIdentity { principal: principal, key: "request-1" as DemandKey }
 }
 
-// Same handler and same durable primitives as the service: no mock storage.
 test fn acceptance_is_idempotent_conflicts_refuse_and_principals_do_not_alias() -> Bool {
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-request.XXXXXX").path as NonEmptyStr
   if !request_fixture_prepare_root(root: root) { return false }
@@ -60,7 +59,6 @@ test fn get_does_not_enqueue_and_rejection_is_distinct_from_storage_uncertainty(
   let blocked = Filesystem.Write(path: concat(root as String, "/file"), content: "not a directory")
   let unavailable = host_request_rest(root: concat(root as String, "/file") as NonEmptyStr, principal: "alice", method: "PUT", path: "/requests/request-1", body: "one", admit_payload: payload)
   let unreadable = host_request_rest(root: concat(root as String, "/file") as NonEmptyStr, principal: "alice", method: "GET", path: "/requests/request-1", body: "", admit_payload: payload)
-  // Method labels are case-sensitive: lowercase "get" is refused (405), never normalized to GET.
   let lowercase = host_request_rest(root: root, principal: "alice", method: "get", path: "/requests/request-1", body: "", admit_payload: payload)
   let removed = shell.Remove.RecursiveForce(path: root as String)
   lowercase.status == 405 && absent.status == 404 && untouched && invalid.status == 400 && blocked.success && unavailable.status == 503 && unreadable.status == 503 && removed.success
@@ -76,7 +74,6 @@ test fn results_are_bound_to_the_accepted_request_and_never_overwritten() -> Boo
       let conflict = match host_request_publish_reply(request: request, result: json_string(s: "passed")) { HostRequestReplyConflict => true _ => false }
       let observed = host_request_rest(root: root, principal: "alice", method: "GET", path: "/requests/request-1", body: "", admit_payload: payload)
       let kept = match host_request_result(request: request) { HostRequestResultReady { result: r } => serialize_json(v: r) == serialize_json(v: json_string(s: "failed")) _ => false }
-      // A malformed/corrupted result must not become pending or a passing result.
       let corrupt = Filesystem.Write(path: host_request_reply_path(request: request), content: "not JSON")
       let refused = match host_request_result(request: request) { HostRequestResultUnknown { detail: _ } => true _ => false }
       published && duplicate && conflict && observed.status == 200 && kept && corrupt.success && refused
@@ -87,8 +84,6 @@ test fn results_are_bound_to_the_accepted_request_and_never_overwritten() -> Boo
   ok && removed.success
 }
 
-// Served only by the process-restart acceptance harness on a loopback listener.
-// This supplies the test principal/codec; production authenticates at the door.
 fn request_fixture_root() -> NonEmptyStr? {
   match shell.Env.Get(name: "GUNBC_HANDOFF_TEST_ROOT").value {
     Present { value: r } => if r == "" { none } else { Present { value: r as NonEmptyStr } }
@@ -103,8 +98,6 @@ fn request_fixture_handle(method: String, path: String, body: String) -> extdeps
   }
 }
 
-// A different process publishes a fixture result after the first server dies.
-// Its accepted token must come from disk, not from the former server's memory.
 fn request_fixture_publish_after_restart() -> Bool {
   match request_fixture_root() {
     Absent => false
@@ -204,7 +197,6 @@ fn request_api_key_fixture_prepare() -> Bool {
   match request_api_key_fixture_tree() { Absent => false Present { value: tree } => request_api_key_fixture_prepare_in(tree: tree) }
 }
 
-// The command receives a digest, never a bearer credential in argv or logs.
 fn request_api_key_fixture_put(digest: NonEmptyStr, user: NonEmptyStr, state: NonEmptyStr) -> Bool {
   match request_api_key_fixture_tree() {
     Absent => false
@@ -269,8 +261,6 @@ test fn unlisted_api_key_root_cannot_mint_a_store() -> Bool {
   refused && prepared && admitted && removed.success
 }
 
-// Qualification-only publication from a separate process. It observes the sealed
-// accepted token from disk; no HTTP endpoint can publish a result.
 fn request_fixture_publish_named(principal: NonEmptyStr, request_id: NonEmptyStr) -> Bool {
   match request_api_key_fixture_tree() {
     Absent => false
@@ -286,9 +276,6 @@ fn request_fixture_publish_named(principal: NonEmptyStr, request_id: NonEmptyStr
   }
 }
 
-// The two producers have both finished staging before either competes for the
-// same principal name. An unwatched stage (including a crashed producer's stage)
-// is not acceptance and cannot make the path unit's pending level nonempty.
 test fn staging_is_not_acceptance_and_only_one_link_can_win() -> Bool {
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-request-link.XXXXXX").path as NonEmptyStr
   if !request_fixture_prepare_root(root: root) { return false }
@@ -314,8 +301,6 @@ test fn staging_is_not_acceptance_and_only_one_link_can_win() -> Bool {
   pending.success && pending.entries == "" && not_accepted && first && second && retry && removed.success
 }
 
-// Crash cut: link has committed acceptance, but neither immutable history nor
-// stage cleanup has happened. A later process's same-id retry repairs history.
 test fn acceptance_before_history_is_recovered_from_pending() -> Bool {
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-request-crash.XXXXXX").path as NonEmptyStr
   if !request_fixture_prepare_root(root: root) { return false }

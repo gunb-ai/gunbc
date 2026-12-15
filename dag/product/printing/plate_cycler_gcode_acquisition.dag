@@ -9,10 +9,6 @@ import extdeps.printing.maerc_chitu_plateswap_gcode { plateswap_start_gcode_url,
 import gunbc.host_state_root { HostStateTree }
 import product.printing.cad_runtime_store { print_runtime_path }
 
-// THE PLATE CYCLER'S START AND END G-CODE ARE ACQUIRED BY DIGEST, beside the pinned slicer
-// (product.printing.slicer_acquisition), because their upstream carries no license and this repository
-// is public: the bytes are fetched at the pinned commit, never committed. A path is named by its digest,
-// so a moved pin names a new file rather than rewriting the one an earlier preparation read.
 fn plateswap_file_path(tree: HostStateTree, sha256: NonEmptyStr) -> String {
   join([print_runtime_path(tree: tree), "/gcode/plateswap-", sha256 as String, ".gcode"], "")
 }
@@ -29,9 +25,6 @@ fn plateswap_subject(tree: HostStateTree, identity: NonEmptyStr, url: NonEmptySt
   }
 }
 
-// THE TEXT A PROFILE CARRIES IS THE TEXT WHOSE DIGEST WAS PINNED. Acquisition checks the bytes it
-// installs; the read here re-hashes what it is about to hand the slicer, so a file altered after
-// install refuses instead of slicing.
 type PlateCyclerGcode
   = PlateCyclerGcodeReady { start: String, end: String }
   | PlateCyclerGcodeRefused { cause: String }

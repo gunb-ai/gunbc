@@ -64,11 +64,6 @@ data kernel_spelling_symbol: KernelSpelling = KernelSpelling {
   foreign_declaration: ForeignDeclarationRefuses
 }
 
-// std.host_text HostText is the carrier's declaration (operator ruling H2, 2026-10-17); the
-// v2.std.node String row is its migration-time projection, kept until the String-to-HostText
-// wave respells every authored String and deletes it. Both name ONE kernel value type, so a
-// literal and a HostText formal agree without an alias between them. The projection stays
-// first: what the bare spelling binds to is that wave's change, not this one.
 data kernel_spelling_string: KernelSpelling = KernelSpelling {
   spelling: "String",
   declarations: [decl_ref(module_path: "v2.std.node", decl_name: "String"), decl_ref(module_path: "std.host_text", decl_name: "HostText")],
@@ -109,14 +104,6 @@ fn is_kernel_spelling(name: String) -> Bool {
   kernel_spelling_rows |> filter(row => row.spelling == name) |> count > 0
 }
 
-// IS THIS DECLARATION ONE OF THE KERNEL SPELLINGS' HOME ROWS? Read from a (module_path, decl_name)
-// declaring identity, never from an authored spelling: a declaration is a kernel name iff some
-// KernelSpelling row lists exactly that (module_path, decl_name). This is the ONE home test shared by
-// v1.std.core.resolved_node_is_kernel_identity_for_name and the emitter's host-text / checkpoint
-// readers (gunbc.declaration-identity-switchover). A corpus declaration at a home (std.types::Bool,
-// std.host_text::HostText, v2.std.node::String) answers true; a corpus declaration that merely SHARES
-// the leaf name (a user Bool, or v2.std.text::String = FreeMonoid<Char>) answers false, because its
-// (module_path, decl_name) is on no row.
 fn kernel_spelling_holds_home(module_path: String, decl_name: String) -> Bool {
   kernel_spelling_rows
     |> filter(row =>

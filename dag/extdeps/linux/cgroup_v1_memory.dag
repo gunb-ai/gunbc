@@ -30,27 +30,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE LEGACY HIERARCHY IS A DIFFERENT INTERFACE, NOT A SPELLING OF cgroup-v2. Its memory controller is
-// its own mount (fstype `cgroup`, super option `memory`), its hard limit file is memory.limit_in_bytes
-// rather than memory.max, and "no limit" is not the literal `max` but a very large byte count. So it is
-// its own module beside extdeps.linux.cgroup_v2_memory, not extra arms there (gunbc.design_argument::single_authority: one
-// independently specified interface, one authority).
-//
-// THE LIMIT THAT BINDS IS READ, NOT WALKED. cgroup-v1 memory.rst §5.2 documents memory.stat's
-// `hierarchical_memory_limit` as the limit "with regard to hierarchy under which memory cgroup is" --
-// the kernel's own minimum over the cgroup and every ancestor, including ancestors outside this
-// process's view of the mount (a container whose memory mount is rooted at its own cgroup). Walking
-// memory.limit_in_bytes up the visible directories would miss exactly those ancestors, so the walk
-// would be a weaker reading of a fact the kernel already states.
-
-// THE UNLIMITED SENTINEL IS DERIVED, NOT TRANSCRIBED. The kernel stores the limit in pages as a
-// page_counter whose "unlimited" value is PAGE_COUNTER_MAX = LONG_MAX / PAGE_SIZE (include/linux/
-// page_counter.h, 64-bit), and reports it in bytes as PAGE_COUNTER_MAX * PAGE_SIZE. The byte value
-// therefore depends on the page size (4 KiB and 64 KiB pages give different numbers), so the page
-// size is an input and the sentinel is computed from it rather than copied from one machine.
 data cgroup_v1_long_max: Nat = 9223372036854775807
 
-// A zero page size describes no kernel; callers refuse it before asking for the sentinel.
 fn cgroup_v1_unlimited_bytes(page_size: ByteSize) -> ByteSize {
   let p = byte_size_count(b: page_size)
   byte_size(count: (cgroup_v1_long_max / p) * p)
@@ -61,8 +42,6 @@ type CgroupV1MemoryLimitValue
   | CgroupV1MemoryUnlimited
   | CgroupV1MemoryLimitUnparseable { body: String }
 
-// A value at or above the sentinel is "no limit"; a negative or non-integer body is malformed, never
-// a magnitude and never "no limit" (a failed read is not an absent limit).
 fn cgroup_v1_memory_limit_from_body(body: String, page_size: ByteSize) -> CgroupV1MemoryLimitValue {
   if byte_size_count(b: page_size) == 0 {
     CgroupV1MemoryLimitUnparseable { body: body }
@@ -83,8 +62,6 @@ fn cgroup_v1_memory_limit_from_body(body: String, page_size: ByteSize) -> Cgroup
 
 data cgroup_v1_hierarchical_limit_key: NonEmptyStr = "hierarchical_memory_limit"
 
-// memory.stat is `key value` lines. A file with no hierarchical_memory_limit line is unparseable for
-// this purpose: the key is documented, so its absence is a malformed read, not an absent limit.
 fn cgroup_v1_hierarchical_memory_limit(memory_stat: String, page_size: ByteSize) -> CgroupV1MemoryLimitValue {
   let hits = split(s: memory_stat, delimiter: "\n")
     |> map(l => trim(l))

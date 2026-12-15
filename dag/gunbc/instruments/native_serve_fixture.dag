@@ -11,29 +11,6 @@ import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStat
 import std.resources { Network }
 import std.algebra { trim }
 
-// THE SMALLEST SERVICE THAT EXERCISES EVERY DECISION OF THE NATIVE SERVE DOOR, served by
-// `gunbc test //gunbc/instruments:native-serve` (gunbc.native_serve_probe judges what it answers).
-// Each route exists for one fact the door owes: /hello reads the identity header the door framed
-// (sent in mixed case, so case-insensitive field names are exercised), /redirect sets a typed
-// header the door writes, /split-header sets one whose value would split the header block (the door
-// must answer 500, not write it), /split-content-type does the same through the content type, /panic ends its worker in a panic
-// (integer division by a zero computed at run time) so the door must answer the handler-failed 500
-// and replace the worker, /spin never returns in time and spends CPU doing it (the effective deadline
-// answers it and the process then exits), /stall never returns in time and spends almost no CPU (it
-// waits on a REST peer that never answers, so the deadline is a wall deadline), /echo reads exactly
-// the body length the door framed, /headers reads the request's header list the fact plan passed
-// (gunbc.http_ingress IngressFactRequestHeaders, names folded to lower case), and every other path is
-// the handler's own typed refusal. Nothing here is a production route.
-//
-// THE HANDLER'S PARAMETERS ARE NOT THE LEGACY ORDER: request_headers sits between path and body, so a
-// door that passed a fixed fact list instead of the binding's fact plan over these declared names
-// would not compile this handler's call, or would hand it the wrong facts.
-//
-// THIS MODULE IS ALSO ITS OWN DEPLOYMENT BINDING, which a fixture may be: the program descriptor below
-// names this module's constructor and handler by reference, and the NativeIngressDriver row selects
-// the native realization (gunbc.plans.converged_ingress (deleted 2026-11-08) M2a). native_serve_fixture_twin_handle is a
-// second handler of the same module that the descriptor does NOT name: a launch whose binding names
-// it is refused before any bind (gunbc.native_serve_probe, the twin-handler refused launch).
 data native_serve_fixture_program: NativeIngressProgram = NativeIngressProgram {
   binding: DeclarationRef { module_path: "gunbc.instruments.native_serve_fixture", decl_name: "native_serve_fixture_ingress", field: WholeDeclaration },
   handler: DeclarationRef { module_path: "gunbc.instruments.native_serve_fixture", decl_name: "native_serve_fixture_handle", field: WholeDeclaration },
@@ -59,11 +36,6 @@ fn fixture_text(status: Int, body: String) -> ServeWireResponse {
   ServeWireResponse { status: status, content_type_label: native_serve_text_plain, body: body, headers: [] }
 }
 
-// A HANDLER THAT DOES NOT RETURN IN ANY TIME A REQUEST CAN WAIT: 10^15 steps of a modular hash,
-// which the emitter lowers to a loop. Execution is bounded, so it would return eventually; at about
-// a nanosecond a step that is weeks, which is the over-budget compiled request the per-request
-// deadline exists for. The accumulator carries a modulus because a bare countdown is folded to its
-// closed form by the Rust optimizer and returns at once (measured), which would test nothing.
 fn fixture_spin(n: Int, acc: Int) -> Int {
   if n == 0 { acc } else { fixture_spin(n: n - 1, acc: (acc * 31 + n) % 1000003) }
 }
@@ -105,24 +77,12 @@ fn native_serve_fixture_handle(method: String, path: String, request_headers: Li
   }
 }
 
-// ── THE BOUND EFFECT HANDLERS, EXERCISED (native broker 2N) ─────────────────────────────────────
-// These two routes make this entry demand effects, so its rendered main binds the handlers
-// v1.compiler.emit NativeEffectRealizationAdmission admitted for it -- extdeps.clock Clock on the
-// existing shell transport, and FixturePeer on the existing REST lowering -- and nothing else.
-// gunbc.native_serve_probe judges what they answer; this handler only reports what it observed.
-//
-// /effects/clock reads Clock.Now twice in order. The probe holds the pair plausible (an RFC 3339
-// UTC second in a sane year) and monotone (the second reading is not before the first).
 fn fixture_clock_readings() -> ServeWireResponse {
   let first = Clock.Now()
   let second = Clock.Now()
   fixture_text(status: 200, body: concat(first.timestamp as String, concat("\n", concat(second.timestamp as String, "\n"))))
 }
 
-// /effects/rest asks another served process for its liveness document over the REST transport.
-// The body is the port to ask: the instrument starts a second instance of this fixture as the
-// local test server and sends its bound port (the answered arm), and sends a port nothing listens
-// on (the RestTransportRefused arm). The answer names the arm the transport produced, nothing more.
 fn fixture_peer_liveness(port_text: String) -> ServeWireResponse {
   match parse_int(s: trim(s: port_text)) {
     Absent => fixture_text(status: 400, body: "the body is not a port\n")
@@ -142,10 +102,6 @@ fn fixture_rest_arm(rest: RestResult<Bool>) -> String {
   }
 }
 
-// The peer is another native-serve process on loopback. The ORIGIN is the endpoint and the port the
-// path's first segment, because the port is the one fact only known after the peer binds port 0:
-// the REST transport's endpoint is per-service configuration, so a per-call port can only be carried
-// in the request target. This is the fixture's shape, not a pattern for production services.
 service native_serve_fixture.Peer {
   config {
     endpoint: "http://127.0.0.1"

@@ -1,0 +1,12 @@
+module gunbc.planning.piece.remote_build_door_admits_an_attachable_request
+
+import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.demand_serve_program_image { demand_serve_program_image }
+
+data remote_build_door_admits_an_attachable_request: Piece = Piece {
+  id: pid(s: "remote-build-door-admits-an-attachable-request"),
+  name: "A request with a stored answer is answered before any source moves",
+  produces: [creates(module_path: "test.claim.compute.remote_build_stored_answer_first_witness")],
+  needs: [demand_serve_program_image.id],
+  checks: [owed_tests(module_path: "test.claim.compute.remote_build_stored_answer_first_witness"), seed_tests(module_path: "test.claim.compute.remote_build_serve_front_door_witness", anchor: "a_full_seat_pool_refuses_the_hand_off_with_the_capacity_vocabulary")],
+}

@@ -12,34 +12,6 @@ import v2.std.node_query { find_arrow_body_child }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE DEFECT THESE ARMS DISCRIMINATE, AND WHY IT IS AN ORDERING FACT RATHER THAN A MISSING FORM.
-//
-// `dag_grammar_expr_expr` is an ordered choice whose first alternatives are `match_expr`,
-// `if_expr` and `loop_expr`, with `binary_expr` last. `dag_grammar_primary_expr_core` ALREADY
-// reaches all three of those same productions as its final alternatives, so a block-shaped
-// expression is a legal binary operand by construction. The ordering is what denies it: given
-// `match a { ... } && b`, the `expr` choice commits to `match_expr`, that production succeeds
-// having consumed the match alone, and the `&& b` that follows reaches no production -- the parse
-// ends with tokens remaining. Nothing about the operand is unrepresentable; the alternative that
-// could represent it is never offered.
-//
-// WHY THE RED IS AUTHORABLE HERE (gunbc.design_argument::guarantee_ladder, the top-rung question). The forbidden state is a
-// source text the accepted corpus cannot contain, because a module spelling it does not parse --
-// so no corpus fixture could carry it. It is perfectly representable as SOURCE HANDED TO THE
-// PARSER, which is what these arms do: the grammar under judgment is the live
-// `dag_prepared_grammar`, not a mirror of it, and the text is a value.
-//
-// WHAT EACH ARM ESTABLISHES, so a later reader does not mistake the set for one claim:
-//   - the two REDs are the defect, one per block form (`match` and `if`) heading a binary chain;
-//     before the reorder both are Rejected and both arms fail.
-//   - `bare_match_still_parses` and `bare_if_still_parses` are the controls that make the reorder
-//     a repair rather than a trade: a block form standing alone as a whole expression, which is
-//     how nearly every such expression in the corpus is written, must keep parsing.
-//   - `ordinary_binary_still_parses` holds the other side: an operand that was never block-shaped
-//     is unaffected.
-// A change that satisfied the REDs by making block forms parse ONLY as binary operands would take
-// the controls red, which is the discrimination the pair exists to provide.
-
 fn g_tokenize_parse(text: String, file: Symbol) -> Outcome<Node> {
   match dag_prepared_grammar() {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -67,8 +39,6 @@ fn g_parse_accepted(text: String, file: Symbol) -> Bool {
   }
 }
 
-// The shape read from a real refusing site: `dag/gunbc/fleet/fleet_fan_wiring_witness.dag` closes
-// one match and opens the next as the right operand of `&&`.
 data match_as_binary_operand_source: String = "module probe.match_binary\n\nfn f(a: Int) -> Bool {\n  match a {\n    _ => true\n  } && true\n}\n"
 
 data if_as_binary_operand_source: String = "module probe.if_binary\n\nfn f(a: Bool) -> Bool {\n  if a {\n    true\n  } else {\n    false\n  } && true\n}\n"
@@ -79,12 +49,6 @@ data bare_if_source: String = "module probe.bare_if\n\nfn f(a: Bool) -> Bool {\n
 
 data ordinary_binary_source: String = "module probe.ordinary_binary\n\nfn f(a: Bool) -> Bool {\n  a && true\n}\n"
 
-// THE TREE-SHAPE CONTROL #11911 LEFT OPEN. After the reorder a bare `match` / `if` is reached as
-// binary_expr -> primary_expr_core -> match_expr / if_expr rather than straight from `expr`, so its
-// PARSE path changes by construction. What must not change is what it LOWERS to: the fn's arrow body
-// is still the Match (or Branch) construct itself, not a pass-through wrapper around it and not a
-// retained shell. Both hold before and after the reorder; they go red if routing a bare block form
-// through binary_expr ever wraps or retains it.
 fn arrow_body_kind(root: Node) -> Optional<NodeKind> {
   match find_arrow_body_child(root: root) {
     Accepted { value: body, diagnostics: _ } => Present { value: body.kind }
@@ -109,9 +73,6 @@ fn normalized_arrow_body_kind(text: String, file: Symbol) -> Optional<NodeKind> 
   }
 }
 
-// Each outcome is computed ONCE as a nullary value, enrolled WARM in
-// v2.workflow.floor_pure_producer_share, and each claim reads it: a claim that parsed its own source
-// is over the new-witness eval-step budget.
 fn match_heading_chain_parsed() -> Bool { g_parse_accepted(text: match_as_binary_operand_source, file: ^probe_match_binary) }
 
 fn if_heading_chain_parsed() -> Bool { g_parse_accepted(text: if_as_binary_operand_source, file: ^probe_if_binary) }

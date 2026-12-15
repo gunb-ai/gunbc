@@ -46,34 +46,6 @@ import gunbc.host_convergence_census {
   HostConvergenceCensusRefusal,
 }
 
-// CONVERGENCE-ONE C1. Binds the C0 census to the canonical stack without host actuation.
-// gunbc.ensure remains the adapter: its observation spelling projects onto
-// ObservationAttempt<ShowEffectiveRead<E>, String>.
-// RUNG: mechanically preventable on the enrolled REDs; empty GoalDiverged remains
-// structurally impossible in std.goal_assessment.
-// HostEffectDomainProjection is observe, assess, decide. inspect_via consumes
-// observe/assess this cut. decide is a gunbc.design_argument::consumption declared frontier typed onto
-// std.upsert_decision UpsertDecision. C3 named live_deploy_inspect_member and
-// admit_live_deploy_member_basis as plan-side consumers; apply stays C4.
-// Readiness is NOT a field on this projection. C5 landed gunbc.readiness
-// Readiness = Ready | Pending | Refused, independent of Reconciliation.
-// Provider readiness is consumed by gunbc.roadmap.roadmap_serve, not by a fourth
-// field here: a Reconciliation-typed readiness field remains the control-8
-// hazard and is not restored.
-// C0 left ensure_decide and observe_executable as inline cites; those two
-// have no named census accessor, so the bind holds one decl_ref each.
-// NEXT-RUNG (control 1): a compile instrument that imports inspect_goal.
-// Control 8: production observers return gunbc.readiness Readiness, which
-// has no inhabitant in Reconciliation or ReconciledEffect. Conversion still
-// exists at live_deploy_apply_readiness_gate_with_readiness, so the class is
-// mechanically preventable there (the gate admits Ready only), not
-// structurally impossible. Discriminating REDs remain enrolled
-// (test.claim.readiness_algebra_witness pending-vs-refused classify
-// controls and witness_red_control_observe_unplaced_executable_runs_the_producer;
-// test.claim.live_deploy.apply
-// witness_red_control_pending_readiness_cannot_converge). Isolated compile_fixture still cannot import live
-// types; that residual is control 1's compile instrument, not this class.
-
 data ensure_decide_id: DeclarationRef = decl_ref(
   module_path: "gunbc.ensure",
   decl_name: "ensure_decide",
@@ -254,22 +226,10 @@ type ProtocolDeclaredFrontier {
   trigger_capability: DeclarationRef
 }
 
-// A FRONTIER WHOSE CONSUMER DOES NOT EXIST YET IS A DIFFERENT ROW, NOT A WEAKER ONE.
-// ProtocolDeclaredFrontier names a consumer that calls the declaration and a capability
-// that is still missing; its three predicates refuse a row that names itself. Before C4
-// there was no way to write "declared, consumer not yet built" except by naming a
-// consumer that does not call the declaration (a false citation) or by leaving the row
-// self-referential (a protocol that can never bind). FrontierConsumerAwaiting is that
-// third state, and its discharge inhabits std.dissolution rather than a new trigger
-// vocabulary. It is never read as FrontierHonest.
 type ProtocolFrontierRow
   = FrontierConsumerNamed { frontier: ProtocolDeclaredFrontier }
   | FrontierConsumerAwaiting { declaration: DeclarationRef, discharge: DissolutionCondition }
 
-// The population a BoundDissolution discharge is answered against. Unobserved is not an
-// empty population: an empty list would report every DeclarationAppears trigger Pending
-// forever (the hazard gunbc.dissolution_observation records), so a bound discharge with
-// no observed population refuses instead of answering.
 type FrontierPresenceEvidence
   = FrontierPresenceObserved { present_decls: List<DeclarationRef> }
   | FrontierPresenceUnobserved
@@ -310,11 +270,6 @@ fn inspect_via_host_effect_projection<Subject, Goal, Request, Observed, Evidence
   )
 }
 
-// C3 plan-side discharge. named_consumer is the function that actually calls the declaration.
-// trigger_capability is a remaining capability, not the consumer: inspect_via still observes via
-// supplied ObservedMember rather than wet observe_executable. HostEffectDomainProjection is used
-// by admit; fleet_converge_plan_artifact_of_request now consumes LiveDeployConverge.
-// host_effect_decide_apply_frontier is an awaiting row (C4, below).
 data live_deploy_inspect_member_id: DeclarationRef = decl_ref(
   module_path: "gunbc.live_deploy.fleet_request",
   decl_name: "live_deploy_inspect_member",
@@ -343,21 +298,6 @@ data host_effect_decide_plan_frontier: ProtocolDeclaredFrontier = ProtocolDeclar
   trigger_capability: fleet_plan(),
 }
 
-// C4. THE APPLY ROW AWAITS A CONSUMER THAT DOES NOT EXIST. The declaration is
-// HostEffectDomainProjection's decide on the apply side. gunbc.fleet.fleet_converge_apply
-// converge_apply_for_host does NOT call it: it calls gunbc.host.host_effect_realize
-// host_effect_apply directly, so naming it the consumer would be a citation that lies.
-// The row used to carry fleet_apply() as both consumer and trigger, which
-// frontier_trigger_is_not_the_consumer refuses, so the protocol could never bind.
-// The discharge is UNBOUND on purpose. The capability that would discharge it (C8:
-// apply routed through the projection's decide) has no declaration in the corpus yet.
-// A DeclarationAppears trigger on a symbol nobody has declared is the fabricated
-// citation class (gunbc.design_argument::single_authority); gunbc.runner.runner_spec_from_offer made the same
-// choice for the same reason. host_effect_apply is not a DeclarationRetires candidate
-// either, because C8 keeps it as the realization and routes to it.
-// NEXT RUNG: when C8 names its projection-routed apply carrier, this row moves to
-// bound_dissolution on that ref, and FrontierDischargeFired becomes mechanically
-// checkable against an observed population.
 data host_effect_decide_apply_frontier: ProtocolFrontierRow = FrontierConsumerAwaiting {
   declaration: decl_ref(
     module_path: "gunbc.host_convergence_protocol",
@@ -425,10 +365,6 @@ fn admit_frontier(f: ProtocolDeclaredFrontier) -> FrontierStanding {
   }
 }
 
-// Awaiting is admitted to the binding only while its discharge has not fired. An
-// Unbound discharge cannot fire and is admitted with its description carried; a bound
-// one needs an observed population, and fired means the capability arrived and nobody
-// discharged the row.
 fn admit_awaiting_frontier(
   declaration: DeclarationRef,
   discharge: DissolutionCondition,
@@ -530,11 +466,6 @@ fn bind_canonical_protocol() -> CanonicalProtocolStanding {
   }
 }
 
-// THE PRODUCTION GATE. gunbc.fleet.fleet_converge_plan_cli refuses to plan unless this admits.
-// It STOPS: a malformed census, a missing or duplicated canonical layer, any frontier row
-// naming itself (the three ProtocolDeclaredFrontier defect arms), a discharge that fired
-// without the row being discharged, and a bound discharge with no observed population.
-// It does NOT stop a declared frontier that is openly awaiting an unbuilt consumer.
 type CanonicalProtocolGate
   = CanonicalProtocolAdmitted { frontiers: List<FrontierStanding> }
   | CanonicalProtocolRefused { standing: CanonicalProtocolStanding }

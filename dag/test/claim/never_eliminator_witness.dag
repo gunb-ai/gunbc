@@ -23,11 +23,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// RED/control pair for Never / absurd inhabitance (gunbc.design_argument::guarantee_ladder). Never has no producer. absurd
-// needs a Never argument; an Int at that position must refuse. Empty match is exhaustive iff the
-// scrutinee is an uninhabited sum (this Never declaration by identity, or a coproduct with zero
-// arms), not an opaque. dissolve-on: none -- permanent regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
-
 fn never_eliminator_blocking_count(source: String) -> Int {
   match compile_dag_diagnostic_census(source) {
     CensusObserved { rows: rows } =>
@@ -72,11 +67,6 @@ test fn empty_match_on_never_is_admitted() -> Bool {
   never_eliminator_no_arms_blocking_count(source: empty_match_never_source) == 0
 }
 
-// THE EMITTED IMAGE of an admitted empty uninhabited match is rustc's empty-enum exhaustiveness
-// form `match <scrutinee> {}` on the empty enum. Seed emit_typed_match concatenates match +
-// scrutinee + braces with zero arms, and the scrutinee is emitted as `n.clone()`. The pin is the
-// real emitted form with ZERO arms between the braces; it must not become unreachable!/panic!/todo!. dissolve-on: none -- permanent
-// regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
 test data empty_uninhabited_match_emits_match_on_empty_enum: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(empty_match_never_source)), "src/neverprobe_nv.rs", ["match n.clone() {\n\n}"], ["unreachable!(", "todo!(", "panic!("])
 
@@ -88,22 +78,12 @@ test fn empty_match_on_opaque_host_type_must_refuse() -> Bool {
 
 data empty_match_local_never_name_source: String = "module neverprobe.local_never\n\ntype Never\n\nfn f(n: Never) -> Int {\n  match (n) {\n  }\n}\n"
 
-// RED: identity, not spelling. A local `type Never` is not the indexed
-// std.error_primitives.Never DeclarationRef. Operator 2026-10-15: missing
-// index is also not uninhabited (empty match refuses). This source is that
-// case at the spelling grain: the name Never does not admit `match (n) {}`.
 test fn empty_match_on_local_never_name_must_refuse() -> Bool {
   never_eliminator_no_arms_blocking_count(source: empty_match_local_never_name_source) >= 1
 }
 
 data empty_match_local_never_with_index_source: String = "module neverprobe.loc_idx\n\nimport std.types { Int }\nimport std.error_primitives { absurd }\n\ntype Never\n\nfn f(n: Never) -> Int {\n  match (n) {\n  }\n}\n"
 
-// RED (review 81214): the std.error_primitives index row IS present in this pool (the module is
-// imported), and a local `type Never` shares the spelling. Identity, not the interned name, decides:
-// the empty match on the local type must refuse. Measured with the interned-name arm of
-// candidate_joins_never_identity still present, this source refused identically, so the arm was dead;
-// the RED asserts the seed's own reason for an empty match whose scrutinee is not the Never
-// declaration (ConstructorsOpen: an opaque `type`), not any blocking diagnostic.
 test fn empty_match_on_local_never_name_with_index_present_must_refuse() -> Bool {
   match compile_dag_diagnostic_census(empty_match_local_never_with_index_source) {
     CensusObserved { rows: rows } =>
@@ -115,8 +95,6 @@ test fn empty_match_on_local_never_name_with_index_present_must_refuse() -> Bool
 
 data empty_match_never_without_index_source: String = "module neverprobe.no_index\n\nfn f(n: Never) -> Int {\n  match (n) {\n  }\n}\n"
 
-// RED: Never is unbound here, so there is no indexed identity. Empty match
-// must refuse; absence of the index is not treated as uninhabited.
 test fn empty_match_without_never_in_index_must_refuse() -> Bool {
   never_eliminator_no_arms_blocking_count(source: empty_match_never_without_index_source) >= 1
 }
@@ -139,13 +117,6 @@ data never_emit_source: String = "module neverprobe.emit_never\n\nimport std.err
 test data emitted_never_is_empty_enum: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(never_emit_source)), "src/std_error_primitives.rs", ["enum Never {}"], ["pub struct Never(", "type Never = !"])
 
-// Never is emitted as `enum Never {}` with phantom_opaque_carrier_derive_traits(). That roster
-// must not include Default (or any derive that needs a variant); rustc would refuse the empty
-// enum. The row is the text oracle now, and the roster spelling is the build-facing control: the
-// derive attribute is one of the required substrings of the emitted text and `Default` is a
-// forbidden one, so the row goes red -- a refusal on the emitted file -- if Default joins the list
-// used on this enum. That is the same fact the deleted `!string_contains` conjunct asserted, so it
-// is carried here rather than kept as a second claim.
 test data emitted_never_empty_enum_derive_roster_needs_no_variant: CompileFixtureRow =
   row_with_emitted_text(
     single_module_fixture(inline_fixture_module(never_emit_source)),
@@ -153,10 +124,6 @@ test data emitted_never_empty_enum_derive_roster_needs_no_variant: CompileFixtur
     ["enum Never {}", rust_trait_derive_attr_from_traits(traits: phantom_opaque_carrier_derive_traits())],
     ["Default"]
   )
-
-// The seed does not enforce the arrow-body-only rule for an empty match (gunbc.rung_drop
-// seed_empty_match_arrow_body_only_not_enforced); the claim that stood here passed through an
-// unrelated String/Int mismatch and was deleted rather than kept as a false green.
 
 data empty_uninhabited_match_two_returns_source: String = "module neverprobe.two_ret\n\nimport std.types { Int, String }\nimport std.error_primitives { Never }\n\nfn f(n: Never) -> Int { match (n) { } }\n\nfn g(n: Never) -> String { match (n) { } }\n"
 

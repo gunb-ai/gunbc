@@ -36,38 +36,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FALSIFIERS FOR THE SYMBOL IDENTITY AUTHORITY, at the layer the required floor can execute
-// (dag/ is a floor source root; v1.compiler.coercion is not, and its two exact-path functions are
-// thin derivations of the functions exercised here -- rust_lookup_exact_binding of
-// resolve_exact_binding over rust_source_type_binding_rows, rust_exact_realization_decision of
-// rust_exact_type_checkpoint). The byte-level fixtures the brief names -- an import-collision module
-// emitted with distinct correct target types, and the dominant E0308 population returning when the
-// renderer drops identity -- execute on the XL-0B instrument (emit + cargo check over the freeze,
-// gunbc.rust_source_type_bindings symbol_capture_declarers), because the renderer that threads
-// DeclarationRef into the checkpoint-spelling callers is XL-0B's first commit by agreement with
-// bold-carp-449; until it lands no emitted byte can discriminate the two paths.
-//
-// PERTURBATIONS THAT MUST TURN EXACTLY THE NAMED ROW RED (run them rather than trusting this list):
-//   swap v2.std.node Symbol's row to RustSymbolNewtype       -> w_symbol_binding_realizes_on_rust,
-//                                                              w_symbol_ruling_names_a_realizable_representation
-//   spell RustStdString's reference position "String"        -> w_symbol_spelling_is_qualified_in_both_positions,
-//                                                              w_no_realization_spells_the_bare_string_token
-//   restore the Symbol row to rust_type_checkpoints           -> w_migrated_names_are_absent_from_the_bare_table
-//   add a bare row with no verdict                            -> w_every_bare_row_carries_a_verdict
-//   bind v2.std.text String beside the kernel String row     -> w_sibling_declarations_of_one_spelling_receive_no_binding
-//   resolve Absent identity by falling to a bare spelling     -> w_missing_source_identity_refuses
-//   duplicate the Symbol row in rust_source_type_binding_rows -> w_corpus_bindings_are_unambiguous
-//   answer InternedIdentity while every law says lexeme       -> w_symbol_decision_is_coherent
-//   claim NominalityEnforced while text flows are admitted    -> w_symbol_decision_is_coherent
-
-// THE SAME-SPELLING SIBLINGS, all REAL declarations (the cited-declaration gate refuses a citation
-// of a declaration that does not exist, so the "another module declaring Symbol" falsifier is
-// asked of the declarations the corpus actually has two of): v2.std.text String beside the kernel
-// String row, and v2.std.node Hash, declared in Symbol's own module one line below it. None may
-// receive a binding authored for a different declaration -- module-path and decl-name
-// discrimination both. (v2.std.logic Bool stood here beside std.types Bool until the Bool de-fork
-// deleted it; a citation of a declaration that no longer exists is refused, so it left the list
-// rather than stay as a dead row.)
 fn sibling_declarations_without_bindings() -> List<DeclarationRef> {
   [
     decl_ref(module_path: "v2.std.text", decl_name: "String"),
@@ -236,10 +204,6 @@ test fn w_symbol_decision_is_coherent() -> Bool {
     && decision_admits_nominality_not_enforced()
 }
 
-// THE TWO CLAIMS MOVE INDEPENDENTLY. Mutating the nominality standing alone (claim enforcement while
-// the checker still admits text flows) breaks the nominality half and leaves the value half true;
-// mutating the value semantics alone (claim an intern table while every law says lexeme) breaks the
-// value half and leaves the nominality half true. A fused variant could not express either state.
 fn decision_with_nominality_claimed() -> SymbolSemanticsDecision {
   SymbolSemanticsDecision {
     semantics: symbol_identity_decision.semantics,
@@ -293,10 +257,6 @@ test fn w_census_has_no_blocking_use() -> Bool {
   !symbol_identity_census_blocks_decision()
 }
 
-// THE JOIN WITH std.reference_realization: the exact decision for an OPAQUE provider renders the
-// provider's own declaration at the reference (preserve), which is the second closure of the capture
-// -- a reference spelled `Symbol` cannot be captured by an import named String -- and the qualified
-// spelling closes the declaration side. Both are asserted because they are independent.
 fn symbol_reference_rendering() -> ReferencePositionRendering? {
   match symbol_checkpoint() {
     Present { value: cp } => Present { value: reference_realization_rendering(provider: symbol_identity_subject, decision: Realized { checkpoint: cp, ground: GroundedByCheckpointRow }) }
@@ -321,14 +281,6 @@ test fn w_capture_acceptance_roster_is_populated() -> Bool {
   symbol_capture_declarers() |> count > 0
 }
 
-// THE IMPORT-COLLISION FIXTURE, retained here as the specification of the byte-level falsifier and
-// consumed by the XL-0B instrument rather than by a test fn in this file: the deleted Bool emit check
-// over a fixture importing v2.std.node pulls the node closure into the fast lane (the same cost class
-// that removed the Int row from test.claim.checkpoint_identity_keying_witness's executing set), and
-// before the renderer threads DeclarationRef the emitted bytes cannot discriminate the exact path from
-// the bare one. Under the threaded renderer the emitted module must contain `std::string::String` at
-// takes_symbol's declaration site (or the preserved provider name `Symbol` behind a v2_std_node
-// use-line) and must NOT contain `identity: String`; takes_text must keep the text carrier.
 fn symbol_import_collision_fixture_source() -> String {
   "module test.claim.symbol_import_collision\nimport v2.std.node { Symbol }\nimport v2.std.text { String }\n\nfn takes_symbol(identity: Symbol) -> Symbol {\n  identity\n}\n\nfn takes_text(text: String) -> String {\n  text\n}\n"
 }
