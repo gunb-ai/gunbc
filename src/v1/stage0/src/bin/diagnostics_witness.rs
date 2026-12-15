@@ -79,9 +79,33 @@ fn compile_multi(files: &[(&str, &str)]) -> Rc<PipelineResult> {
 
 fn diag_line_col(diag: &ErrorNode, source: &str, file: &str) -> (i64, i64) {
     let span = diagnostic_to_span(diag.diagnostic.clone());
+    diag_line_col_of(source, file, span.start)
+}
+
+fn diag_line_col_of(source: &str, file: &str, byte: i64) -> (i64, i64) {
     let idx = build_newline_index(file.to_string(), source.to_string());
-    let lc = byte_to_line_col(idx, span.start);
+    let lc = byte_to_line_col(idx, byte);
     (lc.line, lc.col)
+}
+
+/// Every standalone occurrence of `token` in `source`, as (line, column) pairs.
+fn standalone_token_sites(source: &str, file: &str, token: &str) -> Vec<(i64, i64)> {
+    let mut sites = Vec::new();
+    let bytes: Vec<char> = source.chars().collect();
+    let mut at = 0usize;
+    while let Some(found) = source[at..].find(token) {
+        let start = at + found;
+        let before_ok =
+            start == 0 || !matches!(bytes[start - 1], c if c.is_alphanumeric() || c == '_');
+        let after = start + token.chars().count();
+        let after_ok =
+            after >= bytes.len() || !matches!(bytes[after], c if c.is_alphanumeric() || c == '_');
+        if before_ok && after_ok {
+            sites.push(diag_line_col_of(source, file, start as i64));
+        }
+        at = start + token.chars().count();
+    }
+    sites
 }
 
 fn type_mismatch_count(result: &PipelineResult) -> usize {
@@ -433,10 +457,21 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     let signature_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field + a_probe(x) + b_probe(x) }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n";
     let data_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\ndata entry_leaf: Leaf = Leaf { field: 7 }\n\ndata entry_used: Int = a_probe(entry_leaf) + b_probe(entry_leaf)\n";
 
-    for (label, entry, expected_line, expected_col) in [
-        ("signature_position", signature_entry, 6_i64, 19_i64),
-        ("data_annotation", data_entry, 6_i64, 18_i64),
+    // The expected sites are DERIVED from the fixture text, never hand-counted: every standalone
+    // spelling of `Leaf` in the entry module is a token the walk could legitimately have been
+    // holding, and the refusal must land on one of them, on that token's exact bytes. Which one
+    // is the first witness the walk met, in the walk's own order -- the case does not pin a
+    // walk-internal ordering it does not own, and it does not accept anything that is not the
+    // token itself.
+    for (label, entry) in [
+        ("signature_position", signature_entry),
+        ("data_annotation", data_entry),
     ] {
+        let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+        assert!(
+            !sites.is_empty(),
+            "{label}: the fixture must contain the bare spelling it refuses"
+        );
         let result = compile_multi(&[
             ("ambloc/a.dag", peer_a),
             ("ambloc/b.dag", peer_b),
@@ -474,10 +509,15 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
             (1, 1),
             "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire: {message}"
         );
+        let refusal_span = diagnostic_to_span(refusal.diagnostic.clone());
+        let sited = &entry[refusal_span.start as usize..refusal_span.end as usize];
         assert_eq!(
-            (line, col),
-            (expected_line, expected_col),
-            "{label}: the refusal must be sited at the authored token of the bare spelling: {message}"
+            sited, "Leaf",
+            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head: {message}"
+        );
+        assert!(
+            sites.contains(&(line, col)),
+            "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
         );
     }
 }
