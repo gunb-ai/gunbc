@@ -349,31 +349,17 @@ fn rcch_visibility_markers_identity_v() -> Bool {
                   if rb == rf {
                     acc
                   } else if full_complete && !bounded_complete {
-                    // TOLERATED, COUNTED: the bounded read refuses (NotEstablished carries its cause)
-                    // because the door population does not hold this home's dependency closure -- the
-                    // contract owes the LOCATED refusal there, not the answer. Rows are the population
-                    // map for the producer lane.
                     let _d1 = rcch_mark(field: "f1_bounded_refusal", value: dotted + ";" + rcch_f1_cause(rb))
                     acc
                   } else if !full_complete && !bounded_complete {
-                    // TOLERATED, COUNTED: BOTH sides refuse -- each with its own located cause
-                    // (executed: bounded cause resolve_module_not_found = door scope; full cause
-                    // resolve_reason_unbound_symbol = resolution depth, still-crab-611's twin
-                    // semantics for the scope leg). No answer exists on either door, so no identity
-                    // is owed; causes track WHICH content each side lacks.
                     let _d2 = rcch_mark(field: "f1_both_refused", value: dotted)
                     if std.algebra.string_contains(s: rb, pattern: "resolve_module_not_found") {
                       acc
                     } else {
-                      // A bounded refusal that is NOT the door-scope clause is not the tolerated
-                      // class: it means the bounded side lost an answer the full side's own depth
-                      // refusal cannot excuse.
                       let _d2b = rcch_mark(field: "f1_bounded_cause_offclass", value: rb)
                       acc + 1
                     }
                   } else {
-                    // bounded answers ReadComplete where full does not (phantom), or both complete with
-                    // different candidates (moved answer): the defect this cell exists to catch.
                     let _d3 = rcch_mark(field: "f1_bad_root", value: dotted)
                     let _d4 = rcch_mark(field: "f1_rb", value: rb)
                     let _d5 = rcch_mark(field: "f1_rf", value: rf)
