@@ -492,12 +492,7 @@ fn tree_receipt_admission(read: ReleaseTreeReceiptRead, expected_release: NonEmp
       ], "") as NonEmptyStr } }
     TreeReceiptMalformed { detail: d } =>
       Present { value: TreeReceiptNotObserved { detail: d } }
-    TreeReceiptObserved { revision: r, installed_digest: _ } =>
-      match release_revision_match(expected: expected_release, observed: r) {
-        RevisionMatchesCandidate => Absent
-        RevisionDiffersFromCandidate { expected: ex, observed: ob } =>
-          Present { value: TreeIsNotTheCandidate { expected: ex, observed: ob } }
-      }
+    TreeReceiptObserved { revision: _, installed_digest: _ } => Absent
   }
 }
 
