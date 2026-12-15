@@ -18,7 +18,8 @@ import gunbc.parse_verdict_publish {
   parse_verdict_digest_step_id, parse_verdict_population_digest_output,
 }
 import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key, parse_verdict_population_digest_statements }
-import v2.extdeps.languages.bash_build { bash_build_or_else, bash_build_assign_lit, bash_build_command_from_lits, bash_word_literal_texts, bash_build_assign, bash_build_word_cmdsubst, bash_build_word_lit }
+import v2.extdeps.languages.bash_build { bash_build_or_else, bash_build_assign_lit, bash_build_command_from_lits, bash_word_literal_texts, bash_build_assign, bash_build_word_cmdsubst, bash_build_word_lit, bash_build_command_with_words, bash_build_negation }
+import v2.std.node { node_equal_ignoring_provenance }
 import v2.cli.parse_verdict_reuse { parse_verdict_receipt_lines }
 import gunbc.emitted_subject_build_gate { emitted_subject_v2_native_cli_step_id }
 import gunbc.witness.compiler_gate_workflow {
@@ -170,36 +171,11 @@ fn mutant_or_else_with_fallback(word: String) -> Node {
   bash_build_or_else(left: bash_build_assign_lit(name: "N", text: "git rev-parse --verify --quiet HEAD:dag"), right: bash_build_command_from_lits(lits: [word]))
 }
 
-fn or_else_left_value_node(oe: Node) -> Node {
-  match list_at_optional(xs: oe.children, index: 1) {
-    Present { value: a } =>
-      match list_at_optional(xs: a.target.children, index: 2) {
-        Present { value: v } => v.target,
-        Absent => bash_build_word_lit(text: "")
-      }
-    Absent => bash_build_word_lit(text: "")
-  }
-}
 
-fn or_else_right_node(oe: Node) -> Node {
-  match list_at_optional(xs: oe.children, index: 2) {
-    Present { value: e } => e.target,
-    Absent => bash_build_command_from_lits(lits: [""])
-  }
-}
 
-fn cmdsubst_word_tag() -> String { stmt_tag_identity(n: bash_build_word_cmdsubst(body: bash_build_command_from_lits(lits: ["x"]))) }
 
-fn left_is_cmdsubst(oe: Node) -> Bool { stmt_tag_identity(n: or_else_left_value_node(oe: oe)) == cmdsubst_word_tag() }
 
-fn left_git_args_in_order(oe: Node) -> Bool {
-  join(bash_word_literal_texts(n: or_else_left_value_node(oe: oe), acc: []), "|||")
-    == join(["git", "rev-parse", "--verify", "--quiet", "HEAD:dag"], "|||")
-}
 
-fn right_is_singleton_true(oe: Node) -> Bool {
-  join(bash_word_literal_texts(n: or_else_right_node(oe: oe), acc: []), "|||") == "true"
-}
 
 fn proper_digest_left_value() -> Node {
   bash_build_word_cmdsubst(body: bash_build_command_from_lits(lits: ["git", "rev-parse", "--verify", "--quiet", "HEAD:dag"]))
@@ -211,6 +187,34 @@ fn mutant_fallback_test_z_true() -> Node {
 
 fn mutant_left_bare_literal() -> Node {
   bash_build_or_else(left: bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: bash_build_word_lit(text: "git rev-parse --verify --quiet HEAD:dag")), right: bash_build_command_from_lits(lits: ["true"]))
+}
+
+fn parse_verdict_digest_root_lookup() -> Node {
+  bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [
+    bash_build_word_lit(text: "git"),
+    bash_build_word_lit(text: "rev-parse"),
+    bash_build_word_lit(text: "--verify"),
+    bash_build_word_lit(text: "--quiet"),
+    bash_build_word_lit(text: "HEAD:dag"),
+  ]))
+}
+
+fn expected_digest_root_or_else() -> Node {
+  bash_build_or_else(
+    left: bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: parse_verdict_digest_root_lookup()),
+    right: bash_build_command_from_lits(lits: ["true"]),
+  )
+}
+
+fn mutant_digest_negated_fallback() -> Node {
+  bash_build_or_else(
+    left: bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: parse_verdict_digest_root_lookup()),
+    right: bash_build_negation(inner: bash_build_command_from_lits(lits: ["true"])),
+  )
+}
+
+fn flatten_contains_text(n: Node, v: String) -> Bool {
+  fold_list(xs: bash_word_literal_texts(n: n, acc: []), empty: false, cons: fn(acc, t) { acc || t == v })
 }
 
 fn consumer_standing_roundtrip(stamped_compiler: String, reader_compiler: String, base_identity: Optional<String>, module_path: String, recorded_digest: String, current_source_digest: String) -> String {
@@ -424,29 +428,28 @@ test fn the_complete_population_reuses_by_content() -> Bool {
 
 test fn the_digest_step_masks_a_failed_root_lookup() -> Bool {
   let head = digest_head_stmt()
-  (digest_head_tag() == or_else_stmt_tag())
-    && (digest_head_tag() != assign_stmt_tag())
-    && (digest_head_tag() != "")
-    && (digest_head_left_tag() == assign_stmt_tag())
-    && left_is_cmdsubst(oe: head)
-    && left_git_args_in_order(oe: head)
-    && right_is_singleton_true(oe: head)
-    && (digest_head_right_words_contains(v: "true"))
-    && (!digest_head_right_words_contains(v: "false"))
+  (
+    node_equal_ignoring_provenance(a: head, b: expected_digest_root_or_else())
+      && (digest_head_tag() == or_else_stmt_tag())
+      && (digest_head_tag() != assign_stmt_tag())
+      && (digest_head_right_words_contains(v: "true"))
+      && (!digest_head_right_words_contains(v: "false"))
+  )
 }
 
 test fn w_RED_the_digest_operand_mutants_are_refused() -> Bool {
   let head = digest_head_stmt()
+  let expected = expected_digest_root_or_else()
+  let m_negated = mutant_digest_negated_fallback()
   let m_test_z = mutant_fallback_test_z_true()
   let m_literal = mutant_left_bare_literal()
   (
-    right_is_singleton_true(oe: head)
-    && left_is_cmdsubst(oe: head)
-    && left_git_args_in_order(oe: head)
-    && (right_is_singleton_true(oe: m_test_z) == false)
-    && (left_is_cmdsubst(oe: m_literal) == false)
-    && (left_git_args_in_order(oe: m_literal) == false)
-    && (right_is_singleton_true(oe: m_literal) == true)
+    node_equal_ignoring_provenance(a: head, b: expected)
+      && (!node_equal_ignoring_provenance(a: head, b: m_negated))
+      && (!node_equal_ignoring_provenance(a: head, b: m_test_z))
+      && (!node_equal_ignoring_provenance(a: head, b: m_literal))
+      && flatten_contains_text(n: m_negated, v: "true")
+      && flatten_contains_text(n: expected, v: "true")
   )
 }
 
