@@ -41,7 +41,7 @@ import gunbc.command_runner { run_shell_command_capture }
 import std.optional { Present, Absent }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import std.measure { second }
-import std.algebra { string_contains, list_at_optional, list_append, length }
+import std.algebra { string_contains, list_at_optional, list_append, length, fold_list }
 import gunbc.live_deploy.release_pair_activation {
   PairPublicationDecision,
   PublicationAuthorized,
@@ -143,6 +143,8 @@ import gunbc.live_deploy.deployment_execution_lease {
   BaseRootRefused,
   deployment_execution_lease_elevated_publish_judgment,
   deployment_execution_lease_elevated_publish_owed,
+  deployment_execution_lease_elevated_publish_sequence,
+  deployment_execution_lease_row_src_prefix,
   deployment_execution_lease_elevated_stage_dir,
   deployment_execution_lease_elevated_argv,
   DeploymentExecutionInstallAuthority,
@@ -162,7 +164,8 @@ import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_flag_value,
 }
 import extdeps.tools.mkdir { mkdir_parents_command }
-import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_retraction_gate_verdict_exit, live_deploy_retraction_transaction_name, live_deploy_transaction_name, live_deploy_apply_prod_role_operator_wet }
+import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_retraction_gate_verdict_exit, live_deploy_retraction_transaction_name, live_deploy_transaction_name, live_deploy_apply_prod_role_operator_wet, live_deploy_retract_prod_role_wet }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants }
 import gunbc.live_deploy.apply_receipt {
   LiveDeployTransactionOuterFailed,
   RetainChildReceipts,
@@ -612,8 +615,6 @@ test fn witness_exec_lease_real_path_identity_reads_the_lock_file() -> Bool {
   // host-lane claims run concurrently and none may depend on another's cleanup surviving.
   if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()])) {
     false
-  } else {  if !w_exec_ok(w_argv( program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()] )) {
-    false
   } else if !w_exec_ok(w_argv( program: w_uncataloged(name: "touch"), arguments: [w_lease_lock() as String] )) {
     false
   } else {
@@ -625,7 +626,6 @@ test fn witness_exec_lease_real_path_identity_reads_the_lock_file() -> Bool {
         LeaseAdmissionRefused { cause: _ } => false
       }
   }
-    }
 }
 
 test fn witness_exec_lease_real_discovery_admits_the_held_descriptor() -> Bool {
@@ -1802,8 +1802,10 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
 // The apply legs must stand on the SAME deployment-execution lease the pair-delivery legs stand on,
 // through ONE shared wrap: the gate decision (mode + marker), the outer wrap argv (role marker +
 // admitted digest through env(1), the admitted entry re-invoked verbatim), the child's terminal
-// refusal path, the ELEVATED binding-row publication (the setup's sudo -n install arm: private
-// 0700 stage, tee, chown, 0644 chmod, create-only ln, verify read-back) and the
+// refusal path, the ELEVATED binding-row publication (the setup's sudo -n rows, each inside the
+// approved runner roster: unelevated noclobber row stage, install -d 0700 private stage,
+// install 0644 as the one owner-and-mode act, create-only ln -T, rm stage cleanup, verify
+// read-back) and the
 // VERDICT FOLDS the entries consume. The fold rows are production-consumed by the apply entries; the
 // claims mutate THIS row's arms and the located answers flip. Host arms (elevated publication,
 // foreign file) run the REAL tools here; the hermetic lane reports them unobserved, never HELD by fixture.
@@ -2197,41 +2199,42 @@ test fn witness_lease_adoption_capture_refuses_a_failing_newline_observation() -
 
 test fn witness_lease_adoption_elevated_publish_judgment_matrix() -> Bool {
   // THE ELEVATED PUBLICATION'S EXIT CLASSES, EVERY ROW (the sequence below feeds exactly this
-  // judgment): mkdir's non-zero is the stranded/collision refusal; tee's, chown's and chmod's
-  // non-zeros refuse a PARTIAL publication rather than link a claim with wrong bytes, owner or
-  // mode; ln zero admits; ln non-zero is decided by the FRESH PROBE — present is the race arm for
-  // the verify to judge, absent is a located refusal; a cleanup failure rides on the refusal,
+  // judgment): the unelevated row stage's non-zero means the elevated sequence NEVER STARTED —
+  // nothing was installed and nothing was linked; install -d's non-zero is the stranded/collision
+  // refusal; install's non-zero refuses a PARTIAL publication — with no rostered chown or chmod,
+  // that install IS the owner-and-mode act, so wrong bytes, owner or mode can never reach the
+  // link; ln -T zero admits; ln non-zero is decided by the FRESH PROBE — present is the race arm
+  // for the verify to judge, absent is a located refusal; a cleanup failure rides on the refusal,
   // never on an admission. The old shell mint turned EEXIST into silent idempotence parsed from
-  // stderr; no row here reads message text.
-  (match deployment_execution_lease_elevated_publish_judgment(mkdir_zero: false, tee_zero: true, chown_zero: true, chmod_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
-    PublishRefused { cause: _ } => true
+  // stderr; no row here reads message text, and no step's outcome is judged after a later step ran.
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "never started") &&
+      string_contains(s: why as String, pattern: "nothing was installed")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(mkdir_zero: true, tee_zero: false, chown_zero: true, chmod_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
-    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "staging the binding row")
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: false, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "install -d")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(mkdir_zero: true, tee_zero: true, chown_zero: false, chmod_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
-    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "owner")
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "owner-and-mode") &&
+      string_contains(s: why as String, pattern: "never adopted")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(mkdir_zero: true, tee_zero: true, chown_zero: true, chmod_zero: false, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
-    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "mode")
-    _ => false
-  }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(mkdir_zero: true, tee_zero: true, chown_zero: true, chmod_zero: true, link_zero: true, destination_present_after_link: false, cleanup_zero: true) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: false, cleanup_zero: true) {
     PublishAdmitted {} => true
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(mkdir_zero: true, tee_zero: true, chown_zero: true, chmod_zero: true, link_zero: false, destination_present_after_link: true, cleanup_zero: true) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: true, cleanup_zero: true) {
     PublishRaceOccupied {} => true
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(mkdir_zero: true, tee_zero: true, chown_zero: true, chmod_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: true) {
-    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "published nothing")
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: true) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "fail-closed") &&
+      !string_contains(s: why as String, pattern: "corpse")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(mkdir_zero: true, tee_zero: true, chown_zero: true, chmod_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: false) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: false) {
     PublishRefused { cause: why } => string_contains(s: why as String, pattern: "corpse")
     _ => false
   })
@@ -2541,18 +2544,39 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
   ]
 }
 
-// THE STAND-IN PRIVILEGE EXECUTOR for the elevated publication witnesses: a recorded sudo row
-// that serves chown from the log (the lane's principal cannot chown to root) and EXECUTES every
-// other elevated word for real. The recorded log is the sudo-row evidence; the published lock is
-// the artifact evidence. Fixture helper: writes <claim dir>/sudo-stub (+ its log path), 0755.
+// THE STAND-IN PRIVILEGE EXECUTOR for the elevated publication witnesses: a RECORDED,
+// ROSTER-ENFORCING sudo row. Every row is logged; the row must begin with sudo's -n word; the word
+// must be one of the approved runner roster (fleet_posix_accounts::ci_runner_sudo_binaries plus the
+// operator-approved ln, escalation msg_8b80b757) or it REFUSES THERE with exit 8 and a
+// REFUSED-UNROSTERED row — an unrostered sudo word never executes, so the stand-in cannot fabricate
+// a chown or tee that production could not run; /usr/bin/ln is admitted ONLY as -T -- (exit 8 on any
+// other shape); every admitted word EXECUTES FOR REAL (this is not a log-only stub: install sets
+// real owner and mode, ln really links, rm really removes). The recorded log is the sudo-row
+// evidence; the published lock is the artifact evidence. Fixture helper: writes <claim dir>/sudo-stub
+// (+ its log path), 0755.
+data w_lease_adopt_sudo_roster: NonEmptyStr = "/usr/bin/apt-get /usr/bin/install /usr/bin/visudo /usr/bin/systemctl /usr/bin/tailscale /usr/bin/rm /usr/bin/useradd /usr/bin/usermod /usr/bin/cp /usr/bin/mv /usr/bin/ln"
+
+fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
+  let p0 = "printf '%s\\n' '#!/bin/sh'"
+  let p1 = concat(concat(p0, " 'echo \"$*\" >> "), log)
+  let p2 = concat(p1, "' 'if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ")
+  let p3 = concat(p2, log)
+  let p4 = concat(p3, "'; exit 9; fi' 'shift' 'c=\"$1\"' 'shift' 'case \" ")
+  let p5 = concat(p4, w_lease_adopt_sudo_roster as String)
+  let p6 = concat(p5, " \" in *\" $c \"*) : ;; *) echo \"REFUSED-UNROSTERED $c\" >> ")
+  let p7 = concat(p6, log)
+  let p8 = concat(p7, "'; exit 8 ;; esac' 'if [ \"$c\" = \"/usr/bin/ln\" ]; then if [ \"$1\" != \"-T\" ] || [ \"$2\" != \"--\" ]; then echo \"REFUSED-LN-WITHOUT-T $c $*\" >> ")
+  let p9 = concat(p8, log)
+  let p10 = concat(p9, "'; exit 8; fi; exec /usr/bin/ln -T -- \"$3\" \"$4\"; fi' 'exec \"$c\" \"$@\"' > ")
+  concat(concat(concat(p10, stub), " && chmod 0755 "), stub)
+}
+
 fn w_lease_adopt_sudo_stub(claim: String) -> Bool {
   let stub = concat(w_lease_adopt_dir(claim: claim), "/sudo-stub")
   let log = concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
   w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c",
-      concat(concat(concat(concat(concat("printf '%s\\n' '#!/bin/sh' 'echo \"$*\" >> ", log), "' 'c=\"$2\"' 'shift' 'shift' 'if [ \"$c\" = chown ]; then exit 0; fi' 'exec \"$c\" \"$@\"' > "), stub), " && chmod 0755 "), stub)
-    "sh"],
+    arguments: ["-c", w_lease_adopt_stub_script(log: log, stub: stub), "sh"],
   ))
 }
 
@@ -2564,21 +2588,78 @@ fn w_lease_adopt_stub_log(claim: String) -> String {
   concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
 }
 
+// THE UNELEVATED ROW SOURCE: the production name is the reviewed /tmp prefix plus the invocation
+// token. Claims use tokens NO OTHER claim uses and pre-clean their own row name, so concurrent wet
+// claims cannot collide on the shared prefix (in production the token is the gate-validated pid —
+// unique per publishing process).
+fn w_lease_adopt_row_src(token: String) -> String {
+  concat(deployment_execution_lease_row_src_prefix as String, token)
+}
+
+fn w_lease_adopt_row_pre_clean(token: String) -> Bool {
+  w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "rm -f -- \"$1\"", "sh", w_lease_adopt_row_src(token: token)],
+  ))
+}
+
+fn w_lease_adopt_row_pre_seed(token: String, content: String) -> Bool {
+  w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "umask 077; printf '%s\\n' \"$2\" > \"$1\"", "sh", w_lease_adopt_row_src(token: token), content],
+  ))
+}
+
+fn w_lease_adopt_path_absent(path: String) -> Bool {
+  match run_shell_command_capture(
+    command: w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "[ ! -e \"$1\" ]", "sh", path]),
+    transport: LocalExec,
+  ) {
+    ProcessOutputAbsent => true
+    ProcessOutputPresent { text: _ } => true
+    ProcessRefused { exit_code: _, stderr: _ } => false
+  }
+}
+
+fn w_lease_adopt_stub_exit(claim: String, args: List<String>, wanted: Int) -> Bool {
+  match run_shell_command_capture(
+    command: w_argv(program: w_uncataloged(name: w_lease_adopt_stub_path(claim: claim)), arguments: args),
+    transport: LocalExec,
+  ) {
+    ProcessOutputAbsent => wanted == 0
+    ProcessOutputPresent { text: _ } => wanted == 0
+    ProcessRefused { exit_code: code, stderr: _ } => code == wanted
+  }
+}
+
+// THE LANE PRINCIPAL: with no rostered chown, the rostered install IS the owner-and-mode act, and a
+// non-privileged install may only claim its OWN identity — the real-execution claims therefore
+// publish under the running principal, exactly as a non-root setup leg would.
+fn w_lease_adopt_principal_user() -> String {
+  w_exec_text(w_argv(program: w_uncataloged(name: "id"), arguments: ["-un"]))
+}
+
+fn w_lease_adopt_principal_group() -> String {
+  w_exec_text(w_argv(program: w_uncataloged(name: "id"), arguments: ["-gn"]))
+}
+
 test fn witness_lease_adoption_real_elevated_publish_creates_on_established_absence() -> Bool {
-  // THE REAL INSTALL LEG, MODELLED TO ITS PRIVILEGE. Publication rides sudo -n — the deployment
-  // setup's EXISTING approved install authority (no new privileged effect) — and the whole
-  // elevated sequence EXECUTES here against the recorded stand-in executor
-  // (w_lease_adopt_sudo_stub): chown is served from the log because this lane's principal cannot
-  // chown to root; mkdir/tee/chmod/ln/rm/rmdir run for real. Proof, all on ONE inode:
+  // THE REAL INSTALL LEG, EXECUTED — every step for real under the ROSTER-ENFORCING stand-in
+  // (w_lease_adopt_sudo_stub): the row stage runs unelevated by this lane's own principal; the
+  // elevated steps run for real through the stub, which admits ONLY rostered words and executes
+  // them (install really installs — it IS the owner-and-mode act; ln -T really links; rm really
+  // removes). Proof, all on ONE inode:
   // (1) the established-absence arm PUBLISHES: the call returns LeaseBound, which IS the
   //     production verify arm having read the exact binding row back — content is proved by the
   //     production judgment, not a parallel read;
-  // (2) every elevated step is the sudo row, in order and with the private per-invocation stage:
-  //     mkdir -m 0700 stage, tee stage/row, chown -- root:ghrunner stage/row, chmod -- 0644,
-  //     create-only ln stage/row -> lock, rm/rmdir cleanup (the recorded log lines are compared
-  //     verbatim; the -n word is sudo's non-interactive flag — an interactive prompt dies here);
+  // (2) the elevated sequence is exactly FOUR sudo rows, IN ORDER, each gated by its predecessor:
+  //     install -d -m 0700 <stage dir>, install -m 0644 <row source> <stage file> (the single
+  //     rostered owner-and-mode act — no chown, no chmod, no tee, no mkdir appears in the log),
+  //     ln -T -- <stage file> <lock> (the kernel's create-only act), rm -rf -- <stage dir>
+  //     (the recorded log lines are compared VERBATIM; the -n word is sudo's non-interactive flag
+  //     — an interactive prompt dies here);
   // (3) the published lock carries the modelled file mode (stat -c %a reads 644, and 0666&~umask
-  //     would answer 644 only by accident, so the mode word travels through chmod verbatim);
+  //     would answer 644 only by accident — install received the mode word VERBATIM);
   // (4) an established lock is CONSERVED, never re-created: the second call keeps the SAME
   //     dev:inode (stat -c %d:%i before and after) and still ends LeaseBound through verify;
   // (5) the minted lock is a valid claim for the ACQUIRING routes: the production bind leg
@@ -2588,22 +2669,29 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
     false
   } else if !w_lease_adopt_sudo_stub(claim: "elevated-publish") {
     false
+  } else if !w_lease_adopt_row_pre_clean(token: "8242") {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "8243") {
+    false
   } else {
     let lock = w_lease_adopt_lock(claim: "elevated-publish")
     let dir = w_lease_adopt_dir(claim: "elevated-publish")
-    let stage_dir = concat(lock as String, ".stage.4242")
+    let stage_dir = concat(lock as String, ".stage.8242")
     let stage = concat(stage_dir, "/row")
+    let row_src = w_lease_adopt_row_src(token: "8242")
+    let user = w_lease_adopt_principal_user()
+    let group = w_lease_adopt_principal_group()
     let published = deployment_execution_lease_publish_claim_elevated(
       lock_path: lock,
       host_identity: "srv1" as NonEmptyStr,
       deployment_name: "dashboard" as NonEmptyStr,
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: dir,
-      mint_token: "4242" as NonEmptyStr,
+      mint_token: "8242" as NonEmptyStr,
       authority: DeploymentInstallAuthority {
         elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "elevated-publish")),
-        owner_user: "root" as NonEmptyStr,
-        owner_group: "ghrunner" as NonEmptyStr,
+        owner_user: user as NonEmptyStr,
+        owner_group: group as NonEmptyStr,
       },
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
@@ -2611,7 +2699,16 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
       program: w_uncataloged(name: "cat"),
       arguments: [w_lease_adopt_stub_log(claim: "elevated-publish")],
     ))
-    let expected = concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat("-n mkdir -m 0700 -- ", stage_dir), "\n-n tee -- "), stage), "\n-n chown -- root:ghrunner "), stage), "\n-n chmod -- 0644 "), stage), "\n-n ln -- "), stage), " "), (lock as String)), "\n-n rm -f -- "), stage), "\n-n rmdir -- "), stage_dir)
+    let e1 = concat("-n install -d -m 0700 -o ", user)
+    let e2 = concat(concat(e1, " -g "), group)
+    let e3 = concat(concat(e2, " -- "), stage_dir)
+    let e4 = concat(concat(e3, "\n-n install -m 0644 -o "), user)
+    let e5 = concat(concat(e4, " -g "), group)
+    let e6 = concat(concat(e5, " -- "), row_src)
+    let e7 = concat(concat(e6, " "), stage)
+    let e8 = concat(concat(e7, "\n-n ln -T -- "), stage)
+    let e9 = concat(concat(e8, " "), lock as String)
+    let expected = concat(concat(e9, "\n-n rm -rf -- "), stage_dir)
     let mode = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%a", lock as String]))
     let ino_before = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
     let reacquire = deployment_execution_lease_bind(
@@ -2628,11 +2725,11 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
       deployment_name: "dashboard" as NonEmptyStr,
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: dir,
-      mint_token: "4243" as NonEmptyStr,
+      mint_token: "8243" as NonEmptyStr,
       authority: DeploymentInstallAuthority {
         elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "elevated-publish")),
-        owner_user: "root" as NonEmptyStr,
-        owner_group: "ghrunner" as NonEmptyStr,
+        owner_user: user as NonEmptyStr,
+        owner_group: group as NonEmptyStr,
       },
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
@@ -2643,7 +2740,8 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
       (match reacquire { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
       (match again { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
       deployment_execution_lease_inode_shape(s: ino_before) &&
-      ino_before == ino_after
+      ino_before == ino_after &&
+      w_lease_adopt_path_absent(path: row_src)
   }
 }
 
@@ -2660,6 +2758,8 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
     false
   } else if !w_lease_adopt_sudo_stub(claim: "oneinode") {
     false
+  } else if !w_lease_adopt_row_pre_clean(token: "5001") {
+    false
   } else {
     let lock = w_lease_adopt_lock(claim: "oneinode")
     let dir = w_lease_adopt_dir(claim: "oneinode")
@@ -2672,8 +2772,8 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       mint_token: "5001" as NonEmptyStr,
       authority: DeploymentInstallAuthority {
         elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "oneinode")),
-        owner_user: "root" as NonEmptyStr,
-        owner_group: "ghrunner" as NonEmptyStr,
+        owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+        owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
       },
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
@@ -2702,13 +2802,298 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       program: w_uncataloged(name: "cat"),
       arguments: [w_lease_adopt_stub_log(claim: "oneinode")],
     ))
-    let ln_row = concat(concat(concat("-n ln -- ", (lock as String)), ".stage.5001/row "), (lock as String))
+    let ln_row = concat(concat(concat("-n ln -T -- ", (lock as String)), ".stage.5001/row "), (lock as String))
     (match published { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
       (match first { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
       (match second { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
       held &&
       string_contains(s: recorded, pattern: ln_row) &&
       deployment_execution_lease_inode_shape(s: ino)
+  }
+}
+
+test fn witness_lease_adoption_real_row_stage_failure_never_starts_the_elevated_sequence() -> Bool {
+  // FAILED PREPARATION CONTROL 1 (the entry's own step): the binding row stage is create-only —
+  // a pre-seeded row source is the kernel's EEXIST and the whole publication refuses BEFORE the
+  // elevated sequence starts. Nothing may have been installed, linked or cleaned, because the
+  // stand-in executor was never even invoked: its log file does not exist.
+  if !w_lease_adopt_setup(claim: "rowstage-fail") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "rowstage-fail") {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "8342") {
+    false
+  } else if !w_lease_adopt_row_pre_seed(token: "8342", content: "stale-seed-never-ours") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "rowstage-fail")
+    let dir = w_lease_adopt_dir(claim: "rowstage-fail")
+    let refused = deployment_execution_lease_publish_claim_elevated(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: dir,
+      mint_token: "8342" as NonEmptyStr,
+      authority: DeploymentInstallAuthority {
+        elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "rowstage-fail")),
+        owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+        owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+      },
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    (match refused {
+      BindRefused { cause: why } => string_contains(s: why as String, pattern: "never started")
+      LeaseBound {} => false
+    }) &&
+      w_lease_adopt_path_absent(path: lock as String) &&
+      w_lease_adopt_path_absent(path: w_lease_adopt_stub_log(claim: "rowstage-fail"))
+  }
+}
+
+test fn witness_lease_adoption_real_install_dir_failure_publishes_nothing() -> Bool {
+  // FAILED PREPARATION CONTROL 2 (first elevated step): install -d refuses (the private stage name
+  // is held by a FILE). The sequence gates there — the second install and the link NEVER RUN (the
+  // recorded log is EXACTLY the one failed install -d row), the lock is absent, and the row cleanup
+  // still ran (the row source is gone). This is the P1-1b gate: no step is judged after a later one ran.
+  if !w_lease_adopt_setup(claim: "installdir-fail") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "installdir-fail") {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "8442") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "installdir-fail")
+    let dir = w_lease_adopt_dir(claim: "installdir-fail")
+    let stage_dir = concat(lock as String, ".stage.8442")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 077; printf '%s\\n' blocker > \"$1\"", "sh", stage_dir],
+    )) {
+      false
+    } else {
+      let refused = deployment_execution_lease_publish_claim_elevated(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: dir,
+        mint_token: "8442" as NonEmptyStr,
+        authority: DeploymentInstallAuthority {
+          elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "installdir-fail")),
+          owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+          owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+        },
+        allowed_base_root_owners: w_lease_adopt_owners(),
+      )
+      let recorded = w_exec_text(w_argv(
+        program: w_uncataloged(name: "cat"),
+        arguments: [w_lease_adopt_stub_log(claim: "installdir-fail")],
+      ))
+      let user = w_lease_adopt_principal_user()
+      let group = w_lease_adopt_principal_group()
+      let expected = concat(concat(concat(concat(concat("-n install -d -m 0700 -o ", user), " -g "), group), " -- "), stage_dir)
+      (match refused {
+        BindRefused { cause: why } => string_contains(s: why as String, pattern: "install -d")
+        LeaseBound {} => false
+      }) &&
+        recorded == expected &&
+        w_lease_adopt_path_absent(path: lock as String) &&
+        w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "8442"))
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_install_failure_publishes_nothing() -> Bool {
+  // FAILED PREPARATION CONTROL 3 (second elevated step): the final install refuses (the stage file
+  // name is held by a DIRECTORY — install would have to reach through it). Nothing reaches the
+  // placement: the recorded log is EXACTLY the install -d row and this failed install row — the
+  // ln -T row NEVER APPEARS — the lock is absent, and the stage cleanup still ran (the planted
+  // stage directory is gone). With no rostered chown or chmod, this install IS the owner-and-mode
+  // act, so a partial publication is refused and never adopted.
+  if !w_lease_adopt_setup(claim: "install-fail") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "install-fail") {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "8542") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "install-fail")
+    let dir = w_lease_adopt_dir(claim: "install-fail")
+    let stage_dir = concat(lock as String, ".stage.8542")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "mkdir -p \"$1\" && chmod 0555 \"$1\"", "sh", concat(stage_dir, "/row")],
+    )) {
+      false
+    } else {
+      let refused = deployment_execution_lease_publish_claim_elevated(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: dir,
+        mint_token: "8542" as NonEmptyStr,
+        authority: DeploymentInstallAuthority {
+          elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "install-fail")),
+          owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+          owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+        },
+        allowed_base_root_owners: w_lease_adopt_owners(),
+      )
+      let recorded = w_exec_text(w_argv(
+        program: w_uncataloged(name: "cat"),
+        arguments: [w_lease_adopt_stub_log(claim: "install-fail")],
+      ))
+      let user = w_lease_adopt_principal_user()
+      let group = w_lease_adopt_principal_group()
+      let expected = concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat("-n install -d -m 0700 -o ", user), " -g "), group), " -- "), stage_dir), "\n-n install -m 0644 -o "), user), " -g "), group), " -- "), w_lease_adopt_row_src(token: "8542"))
+      let expected2 = concat(concat(expected, " "), concat(stage_dir, "/row"))
+      (match refused {
+        BindRefused { cause: why } => string_contains(s: why as String, pattern: "owner-and-mode")
+        LeaseBound {} => false
+      }) &&
+        recorded == expected2 &&
+        !string_contains(s: recorded, pattern: "ln -T") &&
+        w_lease_adopt_path_absent(path: lock as String) &&
+        w_lease_adopt_path_absent(path: stage_dir) &&
+        w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "8542"))
+    }
+  }
+}
+
+test fn witness_lease_adoption_create_only_link_leaves_an_occupied_directory_untouched() -> Bool {
+  // THE EXACT-DESTINATION PLACEMENT CONTROL (P1-1c): with the stage prepared and a DIRECTORY
+  // standing at the destination, the create-only act is `ln -T` — it refuses the directory
+  // (EEXIST-shaped non-zero) INSTEAD OF DESCENDING INTO IT. The old `ln --` would have created
+  // <lock>/row inside the stranger's directory and exited 0: this claim fails under that spelling
+  // twice over (the judgment would be PublishAdmitted, and <lock>/row would exist). The directory
+  // keeps its inode (never replaced), stays a directory, and contains nothing new.
+  if !w_lease_adopt_setup(claim: "lnoccupied") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "lnoccupied") {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "9242") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "lnoccupied")
+    let dir = w_lease_adopt_dir(claim: "lnoccupied")
+    let stage_dir = concat(lock as String, ".stage.9242")
+    let stage_file = concat(stage_dir, "/row")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 077; mkdir -p \"$1\" && printf '%s\\n' staged > \"$1/row\" && chmod 0644 \"$1/row\" && mkdir \"$2\" && printf keep > \"$2/marker\"", "sh", stage_dir, lock as String],
+    )) {
+      false
+    } else {
+      let ino_before = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+      let outcome = deployment_execution_lease_elevated_publish_sequence(
+        program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "lnoccupied")),
+        stage_dir: stage_dir as NonEmptyStr,
+        stage_file: stage_file as NonEmptyStr,
+        row_src: w_lease_adopt_row_src(token: "9242") as NonEmptyStr,
+        row: "host:dashboard:instance — ln-occupied control" as NonEmptyStr,
+        lock_path: lock,
+        owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+        owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+        mode_word: "0644" as NonEmptyStr,
+      )
+      let ino_after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+      let kind = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", lock as String]))
+      (match outcome {
+        PublishRaceOccupied {} => true
+        _ => false
+      }) &&
+        deployment_execution_lease_inode_shape(s: ino_before) &&
+        ino_before == ino_after &&
+        kind == "directory" &&
+        w_lease_adopt_path_absent(path: concat(concat(lock as String, "/"), "row")) &&
+        w_lease_adopt_path_absent(path: stage_dir)
+    }
+  }
+}
+
+test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool {
+  // THE GRANT BOUNDARY IS ENFORCED AT THE STAND-IN (the defect the log-only stub could not see):
+  // an unrostered sudo word REFUSES THERE with a recorded REFUSED-UNROSTERED row and never executes;
+  // a row that is not the sudo row (no leading -n) refuses with exit 9; ln is admitted ONLY as -T --
+  // (the -T matters: it refuses a directory at the destination instead of descending into it). The
+  // rostered install executes for real below, so the refusals here are the boundary, not the stub
+  // failing at everything.
+  if !w_lease_adopt_setup(claim: "stub-controls") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "stub-controls") {
+    false
+  } else {
+    let dir = w_lease_adopt_dir(claim: "stub-controls")
+    let marker = concat(dir, "/marker")
+    let dst = concat(dir, "/dst")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 077; printf '%s\\n' keep > \"$1\" && printf '%s\\n' src > \"$2\"", "sh", marker, concat(dir, "/src")],
+    )) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/chown", "root:root", marker], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/tee", marker], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/mkdir", "-p", dst], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["/usr/bin/rm", "-f", marker], wanted: 9) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/ln", "--", concat(dir, "/src"), dst], wanted: 8) {
+      false
+    } else if !w_lease_adopt_path_absent(path: dst) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/ln", "-T", "--", concat(dir, "/src"), dst], wanted: 0) {
+      false
+    } else {
+      let recorded = w_exec_text(w_argv(
+        program: w_uncataloged(name: "cat"),
+        arguments: [w_lease_adopt_stub_log(claim: "stub-controls")],
+      ))
+      string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/chown") &&
+        string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/tee") &&
+        string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/mkdir") &&
+        string_contains(s: recorded, pattern: "REFUSED-NOT-SUDO-ROW") &&
+        string_contains(s: recorded, pattern: "REFUSED-LN-WITHOUT-T") &&
+        w_exec_ok(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", dst]))
+    }
+  }
+}
+
+test fn witness_lease_adoption_stand_in_roster_is_the_declared_grants() -> Bool {
+  // THE STAND-IN ADMITS EXACTLY THE DECLARED ROSTER: every command_path of
+  // fleet_posix_accounts::fleet_posix_ci_runner_sudo_grants() (the CI runner's declared grant rows,
+  // now including the operator-approved ln — escalation msg_8b80b757) appears in the stub's
+  // admission word; the generic movers that ci_deploy_sudoers refuses (chown) and that were never
+  // rostered (tee, mkdir, chmod) appear NOWHERE in it. The grant boundary the witness exercises is
+  // the model's, not a string the witness invented.
+  if !w_lease_adopt_setup(claim: "stub-roster") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "stub-roster") {
+    false
+  } else {
+    let stub_text = w_exec_text(w_argv(
+      program: w_uncataloged(name: "cat"),
+      arguments: [w_lease_adopt_stub_path(claim: "stub-roster")],
+    ))
+    let roster_ok = fold_list(
+      xs: fleet_posix_ci_runner_sudo_grants(),
+      empty: true,
+      cons: (acc, g) =>
+        if !acc {
+          false
+        } else {
+          string_contains(s: stub_text, pattern: g.command_path as String)
+        },
+    )
+    roster_ok &&
+      string_contains(s: stub_text, pattern: "/usr/bin/ln") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/chown") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/tee") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/mkdir") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/chmod")
   }
 }
 
@@ -2944,6 +3329,21 @@ test fn witness_retraction_transaction_names_the_retraction_not_the_apply() -> B
   // transaction, which is its own entry's name and never the apply transaction's.
   live_deploy_retraction_transaction_name == "live_deploy_retract_prod_role_transaction_wet" &&
     live_deploy_retraction_transaction_name != live_deploy_transaction_name
+}
+
+test fn witness_retraction_retired_zero_argument_entry_refuses_by_name() -> Bool {
+  // THE UNFENCED ENTRY IS RETIRED (P1-2): the zero-argument live_deploy_retract_prod_role_wet once
+  // reached retraction WITHOUT the deployment-execution gate and had no consumer. It now refuses by
+  // NAME at its own occurrence — the refusal names the retired entry and points at the admitted,
+  // gated retraction entry, which is the transaction this fold's verdicts consume above. No arm of
+  // the retired entry runs: the refusal is the whole body.
+  match live_deploy_retract_prod_role_wet() {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r as String, pattern: "RetractionEntryRetired") &&
+        string_contains(s: r as String, pattern: "without the deployment-execution gate") &&
+        string_contains(s: r as String, pattern: live_deploy_retraction_transaction_name),
+    ExitSuccess {} => false
+  }
 }
 
 test fn witness_retraction_fold_contention_writes_the_retraction_refusal_receipt() -> Bool {
