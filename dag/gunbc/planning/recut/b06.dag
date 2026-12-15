@@ -1,0 +1,317 @@
+module gunbc.planning.recut.b06
+
+import std.types { List }
+import gunbc.planning.piece { approval, Piece, pid, seed_tests, native_tests, owed_tests, creates, changes }
+
+data recut_b06_pieces: List<Piece> = [
+  Piece {
+    id: pid(s: "fabric-dimension-extension-law"),
+    name: "A new decision dimension changes a choice only through the shared evaluation",
+    produces: [creates(module_path: "test.claim.fabric.dimension_extension_law_witness")],
+    needs: [pid(s: "fabric-consequence-standing")],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.dimension_extension_law_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "fabric-market-convergence"),
+    name: "Every route matching work with resources runs on the one market",
+    produces: [creates(module_path: "test.claim.fabric.fabric_market_convergence_witness")],
+    needs: [pid(s: "serving-router-lua-cutover"), pid(s: "market-buy-order-replacement"), pid(s: "market-sell-order-replacement"), pid(s: "work-exec-6-one-ledger-per-host"), pid(s: "factory-attempt-execution-on-fabric-lease"), pid(s: "demand-m5"), pid(s: "serving-engine-level-seller"), pid(s: "serving-capacity-qualification")],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.fabric_market_convergence_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "fabric-scenario-evaluation"),
+    name: "A model revision does no worse than its predecessor over seeded joint scenarios",
+    produces: [creates(module_path: "test.claim.fabric.fabric_scenario_evaluation_witness")],
+    needs: [pid(s: "fabric-consequence-standing"), pid(s: "fabric-dimension-extension-law")],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.fabric_scenario_evaluation_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "fabric-slot-roster-covers-srv3"),
+    name: "The fabric slot roster agrees with the released-set control on slot hosts",
+    produces: [changes(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "fabric_execution_slot_identities")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.runner.runner_host_cap_bracket_witness", anchor: "a_fabric_slot_is_never_in_the_released_set"),
+    ],
+  },
+  Piece {
+    id: pid(s: "fleet-converge-descending-main-admit"),
+    name: "A converge apply admits a descending main tip that misses the plan closure",
+    produces: [],
+    needs: [],
+    checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal"),
+      seed_tests(module_path: "test.claim.fleet_converge_descending_main_admit_witness", anchor: "descending_main_admitted_when_diff_misses_closure"),
+    ],
+  },
+  Piece {
+    id: pid(s: "fleet-converge-expected-revision-names-the-plan-revision"),
+    name: "The converge dispatch admits the plan revision as its expected revision",
+    produces: [changes(module_path: "gunbc.actions_run_binding", decl_name: "admit_optional_expected_revision_given")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.fleet_converge_plan_revision_execution_witness", anchor: "main_tip_expected_revision_refuses_naming_the_plan_checkout"),
+    ],
+  },
+  Piece {
+    id: pid(s: "fleet-converge-receipt-counts-owed-work"),
+    name: "The converge apply receipt counts withheld work beside plan-only work",
+    produces: [changes(module_path: "gunbc.fleet.fleet_converge_plan", decl_name: "fleet_converge_apply_terminal")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.fleet.fleet_converge_owed_work_witness", anchor: "zero_refusals_with_owed_work_is_not_fully_applied"),
+    ],
+  },
+  Piece {
+    id: pid(s: "fleet-mask-grants-cover-slots-the-model-keeps"),
+    name: "No mask grant on a runner host names a slot its width keeps",
+    produces: [changes(module_path: "gunbc.runner.runner_slot_retirement", decl_name: "srv4_transition_interruption_authorization")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.runner.runner_slot_retirement_witness", anchor: "no_mask_grant_names_a_slot_the_width_commits"),
+    ],
+  },
+  Piece {
+    id: pid(s: "market-buy-order-replacement"),
+    name: "The buy order replaces BuyTerms with every monetary distinction kept",
+    produces: [changes(module_path: "product.fabric.demand", decl_name: "BuyTerms"), creates(module_path: "test.claim.fabric.market_buy_order_witness")],
+    needs: [pid(s: "market-fix-product-mapping")],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.market_buy_order_witness"),
+      seed_tests(module_path: "test.claim.fabric.fabric_budget_encumbrance_witness", anchor: "a_reservation_over_the_ceiling_refuses_rather_than_partially_holding"),
+    ],
+  },
+  Piece {
+    id: pid(s: "market-fix-product-mapping"),
+    name: "The market module states what each FIX term means for execution resources",
+    produces: [creates(module_path: "product.fabric.market"), creates(module_path: "test.claim.fabric.market_product_mapping_witness")],
+    needs: [pid(s: "market-fix-upstream-model")],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.market_product_mapping_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "market-fix-upstream-model"),
+    name: "FIX order messages are modeled as a cited, versioned upstream with real names",
+    produces: [creates(module_path: "extdeps.fix.fix_messages"), creates(module_path: "test.claim.extdeps.fix_messages_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.extdeps.fix_messages_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "market-sell-order-replacement"),
+    name: "SupplierOffer is deleted, each fact read from supply, instrument or sell order",
+    produces: [changes(module_path: "product.fabric.supply", decl_name: "SupplierOffer"), creates(module_path: "test.claim.fabric.market_sell_order_witness")],
+    needs: [pid(s: "market-fix-product-mapping")],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.market_sell_order_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "matching-engine-on-std-decision"),
+    name: "One matching engine on std.decision makes every host pick in both directions",
+    produces: [changes(module_path: "product.fabric.selection", decl_name: "select_supply"), changes(module_path: "product.fabric.selection", decl_name: "select_resource_budget_supply"), changes(module_path: "product.fabric.contention", decl_name: "select_demand_for_offer"), creates(module_path: "test.claim.fabric.matching_engine_witness")],
+    needs: [pid(s: "market-fix-product-mapping"), pid(s: "fabric-admission-and-delegation"), pid(s: "fabric-consequence-standing")],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.matching_engine_witness"),
+      seed_tests(module_path: "test.claim.fabric.fabric_selection_witness", anchor: "a_paid_through_rented_hour_beats_our_own_metal"),
+      seed_tests(module_path: "test.claim.fabric.fabric_contention_witness", anchor: "a_larger_total_margin_loses_to_a_larger_margin_per_billed_second"),
+    ],
+  },
+  Piece {
+    id: pid(s: "serving-capacity-qualification"),
+    name: "Each serving engine is qualified per stream from its own measured readings",
+    produces: [changes(module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "serving_capacity_shape"), creates(module_path: "test.claim.serving.serving_capacity_qualification_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.serving.serving_capacity_qualification_witness"),
+      seed_tests(module_path: "test.claim.serving.serving_capacity_anchor_witness", anchor: "the_shipped_anchors_derive_the_fleet_shape"),
+    ],
+  },
+  Piece {
+    id: pid(s: "serving-engine-level-seller"),
+    name: "An engine quotes the reservation a request needs; the router admits on the quote",
+    produces: [creates(module_path: "test.claim.serving.engine_capacity_quote_witness")],
+    needs: [pid(s: "venue-contract"), pid(s: "fabric-admission-and-delegation"), pid(s: "matching-engine-on-std-decision")],
+    checks: [
+      owed_tests(module_path: "test.claim.serving.engine_capacity_quote_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "serving-relocation-realization"),
+    name: "A session moves between replicas only through the fenced relocation handoff",
+    produces: [changes(module_path: "gunbc.serving.serving_relocation", decl_name: "decide_relocation"), changes(module_path: "gunbc.serving.serving_relocation", decl_name: "decide_evacuation"), creates(module_path: "test.claim.serving.serving_relocation_realization_witness")],
+    needs: [pid(s: "serving-router-native-transport")],
+    checks: [
+      owed_tests(module_path: "test.claim.serving.serving_relocation_realization_witness"),
+      seed_tests(module_path: "test.claim.serving.serving_relocation_witness", anchor: "a_ready_continuation_behind_a_long_turn_with_a_free_engine_moves"),
+    ],
+  },
+  Piece {
+    id: pid(s: "serving-router-lua-cutover"),
+    name: "The hand-written Lua router is deleted; nothing falls back to it",
+    produces: [creates(module_path: "test.claim.serving.router_lua_cutover_witness")],
+    needs: [pid(s: "serving-relocation-realization"), pid(s: "fabric-admission-and-delegation")],
+    checks: [
+      owed_tests(module_path: "test.claim.serving.router_lua_cutover_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "serving-router-native-transport"),
+    name: "A native router is a pure transport over fills; owned replicas are sell orders",
+    produces: [creates(module_path: "test.claim.serving.router_native_transport_witness")],
+    needs: [pid(s: "venue-contract"), pid(s: "matching-engine-on-std-decision")],
+    checks: [
+      owed_tests(module_path: "test.claim.serving.router_native_transport_witness"),
+      seed_tests(module_path: "test.claim.serving.router_realization_witness", anchor: "the_router_may_not_select_a_host_or_fabricate_a_placement"),
+    ],
+  },
+  Piece {
+    id: pid(s: "venue-contract"),
+    name: "Every executor accepts a committed fill once, never re-matching it",
+    produces: [changes(module_path: "product.fabric.execution", decl_name: "admit_receipt_for_grant"), creates(module_path: "test.claim.fabric.venue_contract_witness")],
+    needs: [pid(s: "market-fix-product-mapping"), pid(s: "execution-attempt-one-record"), pid(s: "fabric-admission-and-delegation")],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.venue_contract_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "attempt-workspace-keyed-and-fenced"),
+    name: "An attempt workspace is keyed by identity, fenced to its owner, recoverable",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.std_attempt_workspace_identity", anchor: "two_workspaces_are_never_one_fenced_resource_and_a_generation_never_shards_one"),
+      seed_tests(module_path: "test.claim.std.checkpointed_workspace_kill_recover_wet_witness", anchor: "one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable_and_publishes_no_candidate"),
+      seed_tests(module_path: "test.claim.std.checkpointed_workspace_finalize_witness", anchor: "a_candidate_from_another_workspace_is_refused_even_naming_the_right_ref"),
+    ],
+  },
+  Piece {
+    id: pid(s: "altrad8ud-fan-program-converged"),
+    name: "The ALTRAD8UD fan program holds on every board across a BMC reboot",
+    produces: [creates(module_path: "test.claim.bmc.altrad8ud_fan_program_receipt_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.bmc.altrad8ud_fan_program_receipt_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "altrad8ud-fan-zones-and-failure-arms"),
+    name: "ALTRAD8UD CPU fans run in their own zone on SoC temperature alone",
+    produces: [changes(module_path: "gunbc.bmc.altrad8ud_fan_program", decl_name: "altrad8ud_fan_program_json"), creates(module_path: "test.claim.bmc.altrad8ud_fan_zones_witness")],
+    needs: [pid(s: "altrad8ud-fan-program-converged")],
+    checks: [
+      owed_tests(module_path: "test.claim.bmc.altrad8ud_fan_zones_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "fleet-fan-check-over-every-family"),
+    name: "One fleet fan check reads a declared desired state for every machine",
+    produces: [creates(module_path: "test.claim.fleet_fan_check_roster_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.fleet_fan_check_roster_witness"),
+      seed_tests(module_path: "test.claim.fleet_fan_converge_witness", anchor: "witness_divergence_refuses_for_the_bound_family"),
+    ],
+  },
+  Piece {
+    id: pid(s: "megarac-fan-actuation"),
+    name: "MegaRAC fan manager state is written to Mt. Collins with a read back",
+    produces: [changes(module_path: "extdeps.bmc.megarac", decl_name: "megarac_op_fan_set_fan_speed"), changes(module_path: "gunbc.machine_intake.megarac_fan_thermal_guard", decl_name: "megarac_fan_phase_write_plan"), creates(module_path: "test.claim.machine_intake.megarac_fan_actuation_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.machine_intake.megarac_fan_actuation_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "supermicro-h11-fan-actuation"),
+    name: "The fleet check writes H11SSL fan mode with zone duty, reapplied at boot",
+    produces: [creates(module_path: "test.claim.fleet.supermicro_h11_fan_actuation_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.fleet.supermicro_h11_fan_actuation_witness"),
+      seed_tests(module_path: "test.claim.supermicro_oem_fan_witness", anchor: "the_set_arguments_are_constructed_and_read_back"),
+    ],
+  },
+  Piece {
+    id: pid(s: "altrad8ud-shape-joins-the-cluster"),
+    name: "An ALTRAD8UD host installs over PXE unattended, joining as an arm64 node",
+    produces: [creates(module_path: "test.claim.fleet.altrad8ud_cluster_join_receipt_witness")],
+    needs: [pid(s: "cluster-bringup-on-the-selected-backend")],
+    checks: [
+      owed_tests(module_path: "test.claim.fleet.altrad8ud_cluster_join_receipt_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "cluster-bringup-on-the-selected-backend"),
+    name: "One cluster runs on held machines; a node joins through the install route",
+    produces: [creates(module_path: "test.claim.fleet.cluster_bringup_receipt_witness")],
+    needs: [pid(s: "work-exec-1-placement-backend-selection")],
+    checks: [
+      owed_tests(module_path: "test.claim.fleet.cluster_bringup_receipt_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "gpu-families-schedulable-with-caps-held"),
+    name: "Each held GPU family is schedulable with its cap read after a cold boot",
+    produces: [creates(module_path: "test.claim.fleet.gpu_family_cap_cold_boot_receipt_witness")],
+    needs: [pid(s: "h11ssl-shape-joins-the-cluster")],
+    checks: [
+      owed_tests(module_path: "test.claim.fleet.gpu_family_cap_cold_boot_receipt_witness"),
+      seed_tests(module_path: "test.claim.fleet.gpu_power_cap_converge_witness", anchor: "a_cap_applied_and_read_back_converges"),
+    ],
+  },
+  Piece {
+    id: pid(s: "h11ssl-shape-joins-the-cluster"),
+    name: "An H11SSL host installs over PXE unattended with both card families schedulable",
+    produces: [creates(module_path: "test.claim.fleet.h11ssl_cluster_join_receipt_witness")],
+    needs: [pid(s: "cluster-bringup-on-the-selected-backend")],
+    checks: [
+      owed_tests(module_path: "test.claim.fleet.h11ssl_cluster_join_receipt_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "mtcollins-cassette-shape-joins-the-cluster"),
+    name: "A Mt. Collins board on its printed cassette installs over PXE unattended",
+    produces: [creates(module_path: "test.claim.fleet.mtcollins_cassette_cluster_join_receipt_witness")],
+    needs: [pid(s: "cluster-bringup-on-the-selected-backend"), pid(s: "printed-tray-realized-from-derived-partition")],
+    checks: [
+      owed_tests(module_path: "test.claim.fleet.mtcollins_cassette_cluster_join_receipt_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "printed-tray-realization-within-the-claim-budget"),
+    name: "The cassette claims composing the realized tray hold within the step budget",
+    produces: [],
+    needs: [pid(s: "printed-tray-realized-from-derived-partition")],
+    checks: [
+      seed_tests(module_path: "test.claim.cassette_tray_witness", anchor: "the_rack_review_composes_the_supplied_tray"),
+    ],
+  },
+  Piece {
+    id: pid(s: "printed-tray-realized-from-derived-partition"),
+    name: "Cassette tray bodies come from the derived partition, joined without hardware",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.cassette_tray_witness", anchor: "a_larger_bed_yields_fewer_pieces_through_the_same_path"),
+      seed_tests(module_path: "test.claim.cassette_partition_witness", anchor: "unequal_edge_capacity_can_fit_when_uniform_cells_cannot"),
+    ],
+  },
+  Piece {
+    id: pid(s: "credential-lifecycle-revocation"),
+    name: "Every service credential is revocable, proven by an executed revocation drill",
+    produces: [creates(module_path: "test.claim.auth.credential_revocation_drill_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.auth.credential_revocation_drill_witness"),
+      seed_tests(module_path: "test.claim.secret_rotation_witness", anchor: "add_is_authorized_only_from_a_not_started_attempt"),
+    ],
+  },
+]

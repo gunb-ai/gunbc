@@ -6,6 +6,7 @@ import extdeps.languages.css.selectors { selector_subject_wire }
 import extdeps.languages.css.properties { css_property_wire }
 import gunbc.site.document { SiteStyles, site_styles, site_styles_css, site_styles_rules }
 
+import gunbc.planning.piece { creates, owed_tests }
 import gunbc.roadmap.roadmap_project { membership_index }
 import test.claim.roadmap.roadmap_authority_subtree_fixture { fx_authority_subtree_roadmap_page, fx_authority_subtree_daily_page, fx_multi_parent_ids, fx_live_project_ids }
 import test.claim.roadmap.roadmap_node_fixture { fx_authored, fx_authored_wi, fx_derivable_wi, fx_ticket_row, fx_ticket_wi }
@@ -47,7 +48,7 @@ import gunbc.roadmap.roadmap_page {
   ticket_brief_violations,
   roadmap_ticket_brief_violations,
 }
-import gunbc.roadmap.roadmap_status { line_ticket }
+import gunbc.roadmap.roadmap_status { TicketFields, line_ticket }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
 import test.claim.roadmap.roadmap_workflow_progress_witness { legacy_attempt_progress }
 import gunbc.auth.profile_projection { PrincipalProfile, ProfileSourceGoogleOidcLogin }
@@ -416,24 +417,6 @@ test fn witness_upcoming_node_preserves_multi_parent_dependencies() -> Bool {
   }
 }
 
-data readable_witness_enrollment_note: String = "The six readability witnesses below (raw-text style serialization, chip min-width, container centering, the <details> disclosure, the dispatch accent) were authored with the fixes they verify but never bundled into this file's only `test fn`, and discovery keys on the `test fn `/`test data ` prefix — so they had ZERO executing consumers and CI was blind to the exact regressions they were written to catch. Proven by execution rather than by reading, 2026-07-24: reverting `.status` min-width back to width (the original defect) left roadmap_page_keystone_holds returning true. That is the orphaned-enrollment shape DESIGN calls coverage by illusion, and an inert witness is a lie about coverage, so they are enrolled here. Every witness in this file is now reachable from this one entry; adding an unbundled `fn witness_*` is the defect to look for in review."
-
-fn updates_fixture(updates: List<gunbc.roadmap.roadmap_status.TicketUpdate>) -> RoadmapNode {
-  fx_ticket_row(identity: "rnfx_UPD8TESFXTR3KZ0MQ7WV", id: "updates-fixture", t: TicketFields {
-    headline: "fixture",
-    brief: "a brief",
-    displaced_cost: "",
-    current_state: "",
-    first_slice: "",
-    red_control: "",
-    out_of_scope: "",
-    handback: "",
-    updates: updates,
-    authored_on: "",
-    last_verified_on: "",
-  })
-}
-
 fn row_html(rn: RoadmapNode) -> HtmlEmitResult {
   try_serialize_html_source(node: nodes_ul(items: [rn], nodes: [rn], edges: [], merged: [], fuel: 0,
     launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: launch_fixture_doc(nodes: [rn], edges: []), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])))
@@ -442,7 +425,7 @@ fn row_html(rn: RoadmapNode) -> HtmlEmitResult {
 fn is_real_structured_ticket(rn: RoadmapNode) -> Bool {
   match line_ticket(item: rn.line) {
     Absent => false
-    Present { value: t } => t.displaced_cost != "" && count(rn.carriers) > 0
+    Present { value: t } => count(t.produces) > 0 && count(t.checks) > 0 && count(rn.carriers) > 0
   }
 }
 
@@ -455,7 +438,7 @@ test fn witness_real_ticket_row_renders_structured() -> Bool {
         EmitOk { html: h } =>
           string_contains(s: h, pattern: "<details class=\"taskbar-inspect\"><summary>inspect</summary>")
             && string_contains(s: h, pattern: "class=\"ticket-brief\"")
-            && string_contains(s: h, pattern: ">displaced cost</span>")
+            && string_contains(s: h, pattern: ">checks</span>")
             && string_contains(s: h, pattern: "href=\"https://github.com/gunb-ai/gunbc/blob/main/")
       }
   }
@@ -464,15 +447,7 @@ test fn witness_real_ticket_row_renders_structured() -> Bool {
 fn structured_ticket_fixture() -> RoadmapNode {
   gunbc.roadmap.roadmap_authority.roadmap_node(identity: "rnfx_STRUCT7TKT0ROW4HTML9Q2", id: "structured-ticket", owner: "fixture",
     carriers: gunbc.roadmap.roadmap_authority.carrier(path: "docs/plans/roadmap-workspace-ux-plan.md"),
-    line: gunbc.roadmap.roadmap_authority.ticket(t: gunbc.roadmap.roadmap_authority.fields(
-      headline: "fixture ticket",
-      boundary: "a brief",
-      displaced_cost: "a displaced cost",
-      first_slice: "",
-      red_control: "",
-      out_of_scope: "",
-      handback: "",
-    )),
+    line: gunbc.roadmap.roadmap_authority.ticket(t: TicketFields { headline: "fixture ticket", produces: [creates(module_path: "test.claim.example")], needs: [], checks: [owed_tests(module_path: "test.claim.example")] }),
     dispatch: gunbc.roadmap.roadmap_authority.dispatchable())
 }
 
@@ -494,27 +469,15 @@ test fn witness_ticket_rows_render_structured() -> Bool {
     EmitOk { html: h } =>
       string_contains(s: h, pattern: "class=\"taskbar-inspect\"><summary>inspect</summary>")
         && string_contains(s: h, pattern: "class=\"ticket-brief\"")
-        && string_contains(s: h, pattern: ">displaced cost</span>")
-        && !renders_updates_block(rn: updates_fixture(updates: []))
-        && renders_updates_block(rn: updates_fixture(updates: [gunbc.roadmap.roadmap_status.TicketUpdate { on: "2026-09-24", note: "a dated note" }]))
+        && string_contains(s: h, pattern: ">checks</span>")
+        && !renders_updates_block(rn: structured_ticket_fixture())
+        && string_contains(s: h, pattern: "owed test.claim.example")
         && string_contains(s: h, pattern: "href=\"https://github.com/gunb-ai/gunbc/blob/main/docs/plans/roadmap-workspace-ux-plan.md\"")
   }
 }
 
 fn long_brief_fixture() -> RoadmapNode {
-  fx_ticket_row(identity: "rnfx_J87HN1XAW9JEHR4KTWC0", id: "brief-overrun-fixture", t: TicketFields {
-    headline: "fixture",
-    brief: "w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w",
-    displaced_cost: "",
-    current_state: "",
-    first_slice: "",
-    red_control: "",
-    out_of_scope: "",
-    handback: "",
-    updates: [],
-    authored_on: "",
-    last_verified_on: "",
-  })
+  fx_ticket_row(identity: "rnfx_J87HN1XAW9JEHR4KTWC0", id: "brief-overrun-fixture", t: TicketFields { headline: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", produces: [], needs: [], checks: [] })
 }
 
 fn ticket_brief_planted() -> List<BriefBudgetViolation> {
@@ -2430,7 +2393,7 @@ test fn witness_issue_authored_fields_fold_per_the_mandate() -> Bool {
         && string_contains(s: h, pattern: "<span class=\"ticket-field-label\">hand-back</span>")
         && string_contains(s: h, pattern: "<span class=\"ticket-field-label\">current state</span>")
         && string_contains(s: h, pattern: "<span class=\"ticket-field-label\">first slice</span>")
-        && string_contains(s: h, pattern: "<span class=\"ticket-field-label\">displaced cost</span>")
+        && string_contains(s: h, pattern: "<span class=\"ticket-field-label\">checks</span>")
         && string_contains(s: h, pattern: "<h3 class=\"issue-authored-heading\">Scope</h3><div class=\"ticket-field\"><span class=\"ticket-field-label\">out of scope</span>")
         && occurrence_count(s: h, pattern: "el-field-list-label\">Verified</dt>") == 0
   }

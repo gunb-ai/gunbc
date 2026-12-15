@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_presentation_witness
 
+import gunbc.planning.piece { creates }
 import gunbc.roadmap.roadmap_project { membership_index }
 import gunbc.roadmap.roadmap_readiness { ReadinessGap, GapDependencies, GapDispatch }
 import test.claim.roadmap.roadmap_node_fixture { fx_authored, fx_authored_wi, fx_derivable, fx_derivable_wi, fx_ticket_row, fx_ticket_wi }
@@ -228,14 +229,7 @@ test fn witness_failed_segment_is_anomalous_active_work() -> Bool {
 }
 
 test fn witness_ticket_headline_survives_own_punctuation() -> Bool {
-  let t = gunbc.roadmap.roadmap_authority.fields(
-    headline: "Close the wall — phase 2. Cleanly",
-    boundary: "brief text",
-    displaced_cost: "",
-    first_slice: "",
-    red_control: "",
-    out_of_scope: "",
-    handback: "")
+  let t = gunbc.roadmap.roadmap_authority.fields(headline: "Close the wall — phase 2. Cleanly")
   let rn = fx_ticket_row(identity: "rnfx_A2PRES0000000000000001", id: "a2-headline", t: t)
   row_headline(line: rn.line) == "Close the wall — phase 2. Cleanly"
 }
@@ -1509,19 +1503,7 @@ test fn witness_pending_stage_names_what_it_waits_on() -> Bool {
 }
 
 fn fx_aln_fields(headline: String, brief: String) -> TicketFields {
-  TicketFields {
-    headline: headline,
-    brief: brief,
-    displaced_cost: "fixture displaced cost",
-    current_state: "fixture current state",
-    first_slice: "fixture first slice",
-    red_control: "fixture red control",
-    out_of_scope: "fixture out of scope",
-    handback: "fixture handback",
-    updates: [],
-    authored_on: "",
-    last_verified_on: "",
-  }
+  TicketFields { headline: headline, produces: [creates(module_path: brief)], needs: [], checks: [] }
 }
 
 fn fx_aln_ticket(id: String, headline: String, brief: String) -> RoadmapNode {

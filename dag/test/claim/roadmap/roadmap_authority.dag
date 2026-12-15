@@ -414,27 +414,20 @@ fn node_names() -> List<String> {
 }
 
 fn ticket_fields_complete(ticket: TicketFields) -> Bool {
-  !(ticket.headline == "")
-        && !(ticket.brief == "")
-        && !(ticket.displaced_cost == "")
-        && !(ticket.current_state == "")
-        && !(ticket.first_slice == "")
-        && !(ticket.red_control == "")
-        && !(ticket.out_of_scope == "")
-        && !(ticket.handback == "")
+  ticket.headline != "" && string_length(s: ticket.headline) <= 80
+    && !string_contains(s: ticket.headline, pattern: "\n") && !string_contains(s: ticket.headline, pattern: "\r")
 }
 
 fn active_node_admissible(n: RoadmapNode) -> Bool {
   !item_is_done(item: n.line, merged: [])
     && match line_ticket(item: n.line) {
-      Present { value } => ticket_fields_complete(ticket: value)
+      Present { value } => ticket_fields_complete(ticket: value) && (count(value.checks) > 0 || count(value.needs) > 0)
       Absent => false
     }
-    && count(n.carriers) > 0
     && !(n.owner == "")
     && match n.dispatch {
       Dispatchable { repo, acceptance } =>
-        repo == "gunbc" && acceptance == ManualAcceptance
+        repo == "gunbc" && acceptance == ManualAcceptance && count(n.carriers) > 0
       NotDispatchable => true
   }
 }
@@ -461,19 +454,7 @@ fn fixture_retired_node_ids() -> List<RoadmapNodeId> {
 
 fn red_ticket() -> RoadmapItem {
   TicketLine {
-    ticket: TicketFields {
-      headline: "planted completed-row RED",
-      brief: "Every required field is populated so only the forbidden completion or acceptance state can reject this fixture.",
-      displaced_cost: "none",
-      current_state: "fixture",
-      first_slice: "fixture",
-      red_control: "fixture",
-      out_of_scope: "fixture",
-      handback: "fixture",
-      updates: [],
-      authored_on: "",
-      last_verified_on: "",
-    },
+    ticket: TicketFields { headline: "planted completed-row RED", produces: [], needs: [], checks: [] },
   }
 }
 
@@ -931,11 +912,9 @@ test fn witness_plain_line_is_not_an_admissible_work_item() -> Bool {
 test fn witness_authority_contains_no_mutable_execution_ledger() -> Bool {
   all(nodes() |> filter(n => match line_ticket(item: n.line) { Present { value: _ } => true  Absent => false }), n => match n.line {
     TicketLine { ticket } =>
-      ticket.authored_on == ""
-        && ticket.last_verified_on == ""
-        && !string_contains(s: ticket.current_state, pattern: "PR #")
-        && !string_contains(s: ticket.current_state, pattern: "session/")
-        && !string_contains(s: ticket.current_state, pattern: "CI run")
+      !string_contains(s: ticket.headline, pattern: "PR #")
+        && !string_contains(s: ticket.headline, pattern: "session/")
+        && !string_contains(s: ticket.headline, pattern: "CI run")
     _ => false
   }) && count(authored_merged_prs()) == 0
 }

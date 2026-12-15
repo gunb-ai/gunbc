@@ -14,6 +14,8 @@ import gunbc.roadmap.roadmap_priority { DerivedPriority, issue_priority_of, road
 import gunbc.site.choice { site_choice_list, site_compact_choice, site_choice_input }
 import gunbc.site.dependency_graph { DependencyGraphItem, dependency_graph_interactive }
 
+import gunbc.planning.plan { plan }
+import gunbc.planning.ledger { GoalStanding, goal_ledger }
 import gunbc.principal_mention { principal_mention_read, principal_mention_markdown }
 import extdeps.uri { uri_wire }
 import gunbc.site.controls { site_client_path }
@@ -60,7 +62,7 @@ import gunbc.roadmap.roadmap_model {
   roadmap_parent_ids_in, roadmap_primary_children_index, roadmap_primary_children_in,
   SectionElement, Prose, Group, SectionGroup, Closes, MemberOf, AdmittedRoot,
 }
-import gunbc.roadmap.roadmap_status { line_ticket, AuthoredLine, RedObservedOnMain, RedProbe }
+import gunbc.roadmap.roadmap_status { ticket_checks, piece_ticket, line_ticket, AuthoredLine, RedObservedOnMain, RedProbe }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.fleet.fleet_hardware_standing_panel { fleet_hardware_standing_panel }
 import gunbc.roadmap.roadmap_altitude { section_counts, section_counts_wire, statuses_all_routine, SectionCounts }
@@ -254,8 +256,8 @@ fn ticket_brief_violations(nodes: List<RoadmapNode>) -> List<BriefBudgetViolatio
   fold(nodes, init: [], f: (acc, rn) => match line_ticket(item: rn.line) {
     Absent => acc
     Present { value: t } => {
-      let words = ticket_brief_word_count(brief: t.brief)
-      if words > ticket_brief_word_budget {
+      let words = string_length(s: t.headline)
+      if words > 80 {
         concat(acc, [BriefBudgetViolation { node: rn.node, words: words }])
       } else {
         acc
@@ -2616,6 +2618,28 @@ fn roadmap_page_launch(
   roadmap_page_impl(doc: doc, merged: merged, main_prefix: [], launch: launch, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
 }
 
+fn goal_standing_markup(row: GoalStanding) -> Fragment {
+  let summary = join([
+    row.goal.name, " · ", to_string(value: row.accepted), " of ", to_string(value: row.total),
+    " accepted · ", to_string(value: count(row.ready)), " unblocked · ", to_string(value: row.owed),
+    " awaiting tests · ", to_string(value: row.approvals), " awaiting approval",
+  ], "")
+  el_class("details", "goal", [
+    el("summary", [txt(summary)]),
+    el("ul", map(row.ready, p => el("li", [
+      el("strong", [txt(p.name)]), txt(" · "), el("code", [txt(p.id as String)]),
+      txt(" · "), txt(ticket_checks(t: piece_ticket(p: p))),
+    ]))),
+  ])
+}
+
+fn goals_ledger_markup(accepted: List<RoadmapNodeId>, withheld: List<RoadmapNodeId>) -> Fragment {
+  let done = fold(accepted, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
+  let held = fold(withheld, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
+  let rows = goal_ledger(given: plan, done: done, withheld: held)
+  el_class("section", "goals-ledger", concat([el("h2", [txt("Goals")])], map(rows, row => goal_standing_markup(row: row))))
+}
+
 fn roadmap_page_for_doc(
   doc: RoadmapDocument,
   accepted: List<RoadmapNodeId>,
@@ -2627,7 +2651,7 @@ fn roadmap_page_for_doc(
     merged: authored_merged_prs(),
     main_prefix: [
       dashboard_instance_banner(),
-      finish_line_progress_markup(),
+      goals_ledger_markup(accepted: accepted, withheld: withheld),
     ],
     launch: launch_host_unobserved_static_render(),
     accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
@@ -2681,7 +2705,7 @@ fn roadmap_page_for_projection_launch_with_stylesheet(
         merged: authored_merged_prs(),
         main_prefix: [
           dashboard_instance_banner(),
-          finish_line_progress_markup_for_accepted(accepted_ids: accepted),
+          goals_ledger_markup(accepted: accepted, withheld: withheld),
         ],
         launch: launch,
         stylesheet: stylesheet,

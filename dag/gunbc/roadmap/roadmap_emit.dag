@@ -12,7 +12,7 @@ import gunbc.roadmap.roadmap_model {
 }
 
 import std.types { Map }
-import gunbc.roadmap.roadmap_status { RoadmapItem, DerivableLine, AuthoredLine, PlainLine, TicketFields, item_is_done }
+import gunbc.roadmap.roadmap_status { ticket_outputs, ticket_needs, ticket_checks, RoadmapItem, DerivableLine, AuthoredLine, PlainLine, TicketFields, item_is_done }
 
 fn roadmap_max_depth() -> Int { 12 }
 
@@ -51,10 +51,6 @@ fn desc_inlines(description: String) -> List<MarkdownInline> {
   if description == "" { [] } else { [TextInline { text: concat(" ", description) }] }
 }
 
-fn why_clause(t: TicketFields) -> String {
-  if t.displaced_cost == "" { "" } else { concat(" Why: ", t.displaced_cost) }
-}
-
 fn line_inlines(line: RoadmapItem) -> List<MarkdownInline> {
   match line {
     DerivableLine { prs, title, description } =>
@@ -65,7 +61,7 @@ fn line_inlines(line: RoadmapItem) -> List<MarkdownInline> {
     AuthoredLine { content } => [TextInline { text: content }]
     PlainLine { content } => [TextInline { text: content }]
     TicketLine { ticket } =>
-      [TextInline { text: join(["**", ticket.headline, "** — ", ticket.brief, why_clause(t: ticket)], "") }]
+      [TextInline { text: join(filter([concat("**", ticket.headline, "**"), ticket_outputs(t: ticket), ticket_needs(t: ticket), ticket_checks(t: ticket)], part => part != ""), " · ") }]
   }
 }
 

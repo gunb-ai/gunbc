@@ -30,7 +30,7 @@ import extdeps.languages.json.parse {
 }
 import gunbc.roadmap.roadmap_nesting { roadmap_roots }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, MemberOf, AdmittedRoot, Closes }
-import gunbc.roadmap.roadmap_status { TicketLine, DerivableLine, AuthoredLine, PlainLine }
+import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_scope, TicketLine, DerivableLine, AuthoredLine, PlainLine }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, closing_contract_task_for }
 import gunbc.roadmap.roadmap_lineage {
   LineageWalk,
@@ -114,11 +114,11 @@ fn alignment_link_project(node_id: String, index: AlignmentIndex, contribution_t
               link: AlignmentChainLink {
                 node_id: node_id,
                 purpose: ticket.headline,
-                boundary: ticket.brief,
-                current_approach: ticket.current_state,
-                red_control: ticket.red_control,
-                handback: ticket.handback,
-                displaced_cost: ticket.displaced_cost,
+                boundary: ticket_scope(t: ticket),
+                current_approach: ticket_needs(t: ticket),
+                red_control: ticket_checks(t: ticket),
+                handback: ticket_checks(t: ticket),
+                displaced_cost: ticket_needs(t: ticket),
                 contribution_to_parent: contribution_to_parent,
               },
             }

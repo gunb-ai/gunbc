@@ -1,0 +1,331 @@
+module gunbc.planning.recut.b08
+
+import std.types { List }
+import gunbc.planning.piece { Piece, pid, seed_tests, native_tests, owed_tests, creates, changes, approval }
+
+data recut_b08_pieces: List<Piece> = [
+  Piece {
+    id: pid(s: "host-image-admitted-only-after-readback"),
+    name: "The netboot edge serves a host image only once its bytes match the build receipt",
+    produces: [creates(module_path: "test.claim.fleet.host_image_admission_witness")],
+    needs: [pid(s: "host-image-built-from-declared-manifest")],
+    checks: [
+      owed_tests(module_path: "test.claim.fleet.host_image_admission_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "host-image-built-from-declared-manifest"),
+    name: "A host image is built from a declared manifest; its receipt names its digest",
+    produces: [creates(module_path: "test.claim.host.host_image_manifest_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.host.host_image_manifest_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-adoption-of-installed-units"),
+    name: "A unit whose installed root is verifiably ours is adopted with no storage write",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_completed_install_refuses_the_second_dispatch"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-attempt-observed-and-resumable"),
+    name: "An install closes on its own attempt's evidence, including after an interruption",
+    produces: [],
+    needs: [pid(s: "install-refusal-through-generated-workflow")],
+    checks: [
+      seed_tests(module_path: "test.claim.provisioning.network_install_receipt_witness", anchor: "a_root_filesystem_older_than_the_attempt_is_not_this_install"),
+      seed_tests(module_path: "test.claim.host.network_install_host_reader_witness", anchor: "w_srv15_s_installed_host_is_read_as_installed_to_disk"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-chain-selected-by-content"),
+    name: "The installer takes the edge's own answer to which boot chain can install",
+    produces: [changes(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_chain")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_the_chain_resolver_reports_the_pin_ledger_and_never_a_chain_of_its_own"),
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "the_install_chain_resolves_per_architecture"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-eligible-preflight"),
+    name: "An eligible install dispatch resolves credential plus approval, writing nothing",
+    produces: [],
+    needs: [pid(s: "install-refusal-through-generated-workflow"), pid(s: "install-subject-owns-secured-controller"), pid(s: "bobo-openbmc-boot-power-route-admitted")],
+    checks: [
+      seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_the_entry_refuses_to_write_the_fact_that_authorizes_its_own_erase"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-holds-one-store-and-edge-reconciles-attempts"),
+    name: "One unit has one hold in one store; the edge serializes installs",
+    produces: [changes(module_path: "gunbc.host.network_install_store", decl_name: "network_install_hold_slot_key")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.host.network_install_store_witness", anchor: "w_a_held_slot_names_its_holder"),
+      seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_hold_held_by_another_dispatch_refuses"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-method-selection-consumed"),
+    name: "The install route consumes the modeled install-method selection",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.provisioning_arm_witness", anchor: "unavailable_virtual_media_is_refused_not_rerouted_to_pxe"),
+      seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_no_edge_binding_plans_no_boot_step"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-refusal-through-generated-workflow"),
+    name: "A refused network install uploads its receipt through the generated workflow",
+    produces: [changes(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_receipt_path")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_srv15_is_not_dispatched_today_and_the_refusal_names_everything_missing"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-subject-owns-secured-controller"),
+    name: "An arrival unit owning secured-controller evidence is admitted to install",
+    produces: [changes(module_path: "gunbc.host.install_boot_subject", decl_name: "admit_install_boot_subject")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_the_refusal_names_the_missing_bmc_secure_standing_and_the_1d_c_frontier"),
+      seed_tests(module_path: "test.claim.machine_intake.arrival_subject_witness", anchor: "the_production_fold_admits_srv15_and_knows_nothing_of_the_retired_srv13"),
+    ],
+  },
+  Piece {
+    id: pid(s: "install-target-designated-or-unformatted"),
+    name: "The install writes only its designated medium or an unformatted disk",
+    produces: [changes(module_path: "gunbc.host.network_install", decl_name: "admit_target_disk_contents")],
+    needs: [pid(s: "install-refusal-through-generated-workflow")],
+    checks: [
+      seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_disk_that_is_not_the_one_dispatched_refuses"),
+      seed_tests(module_path: "test.claim.provisioning.install_target_disk_witness", anchor: "a_glob_shaped_serial_is_not_a_disk_identity"),
+    ],
+  },
+  Piece {
+    id: pid(s: "ken-strata-56g-reread-dissolves-build-seat-frontier"),
+    name: "ken's strata engine charge is the live-read 56G ceiling with its provenance",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.serving.serving_host_memory_witness", anchor: "witness_unread_base_is_undetermined_not_fits"),
+    ],
+  },
+  Piece {
+    id: pid(s: "mtcollins1-arrival-budget-grants"),
+    name: "Each mtcollins1 arrival leg's budget is admitted by a grant arm",
+    produces: [],
+    needs: [pid(s: "bobo-arrival-converge-budget-fold")],
+    checks: [
+      seed_tests(module_path: "test.claim.ci.ci_budget_raise_witness", anchor: "a_raise_with_no_grant_behind_it_refuses"),
+    ],
+  },
+  Piece {
+    id: pid(s: "mtcollins1-boot-duty-retirement"),
+    name: "Every boot duty mtcollins1 carried has moved to srv4; its rows are deleted",
+    produces: [],
+    needs: [pid(s: "operator-srv4-site-pxe-edge-apply-go"), pid(s: "srv4-staging-artifact-ownership"), pid(s: "srv4-pxe-edge-binds-from-its-interface"), pid(s: "srv4-pxe-edge-serves-an-observed-boot")],
+    checks: [
+      seed_tests(module_path: "test.claim.machine_intake.mtcollins1_boot_run_witness", anchor: "boot_is_srv1_only_where_the_unit_hold_store_is"),
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "the_production_live_requests_route_no_client_yet"),
+    ],
+  },
+  Piece {
+    id: pid(s: "mtcollins1-boot-later-work"),
+    name: "mtcollins1 repeats boot, install, qualify unattended against modeled disk rows",
+    produces: [],
+    needs: [pid(s: "mtcollins1-first-qualification-run")],
+    checks: [
+      seed_tests(module_path: "test.claim.machine_intake.mtcollins1_boot_acceptance_matrix", anchor: "a_second_run_for_a_held_unit_writes_nothing_to_the_controller"),
+    ],
+  },
+  Piece {
+    id: pid(s: "mtcollins1-first-qualification-run"),
+    name: "mtcollins1's qualified run receipt cites its memory envelope plus runner group",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.host.memory_envelope_witness", anchor: "an_applied_bind_is_bounded_at_the_leaf_with_or_without_the_requirement"),
+      seed_tests(module_path: "test.claim.runner.runner_qualification_attempt_run_witness", anchor: "a_missing_or_ungrounded_summary_is_unobserved"),
+    ],
+  },
+  Piece {
+    id: pid(s: "mtcollins1-runner-dispatch-collect-deregister"),
+    name: "mtcollins1's dispatch, collect, deregister legs are desired-state rows",
+    produces: [creates(module_path: "test.claim.runner.mtcollins1_runner_legs_witness")],
+    needs: [pid(s: "operator-mtcollins1-per-host-trust-policy")],
+    checks: [
+      owed_tests(module_path: "test.claim.runner.mtcollins1_runner_legs_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "operator-boot-or-reset-go"),
+    name: "A boot or reset outside the admitted modes refuses without a recorded GO",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.authorization_pattern_selection_witness", anchor: "the_mtcollins1_boot_is_irreversible_and_federated_only_under_its_standing_ruling"),
+      seed_tests(module_path: "test.claim.ci.ci_budget_raise_witness", anchor: "the_cold_reset_step_is_admitted_and_emitted_at_67_under_its_signed_grant"),
+    ],
+  },
+  Piece {
+    id: pid(s: "operator-mtcollins1-per-host-trust-policy"),
+    name: "Authorization selection for mtcollins1 reads its per-host trust statement",
+    produces: [],
+    needs: [],
+    checks: [
+      approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal"),
+      seed_tests(module_path: "test.claim.authorization_pattern_selection_witness", anchor: "the_mtcollins1_boot_selects_federation_and_conforms"),
+    ],
+  },
+  Piece {
+    id: pid(s: "operator-srv4-site-pxe-edge-apply-go"),
+    name: "The operator's Apply of the modeled edge on srv4 is recorded with its readback",
+    produces: [],
+    needs: [],
+    checks: [
+      approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal"),
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_receipts_witness", anchor: "synthetic_matching_exchange_binds"),
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "an_apply_with_a_wildcard_http_listener_is_refused"),
+    ],
+  },
+  Piece {
+    id: pid(s: "redfish-boot-once-live-route"),
+    name: "A Redfish controller boots from the network once through an executing route",
+    produces: [],
+    needs: [pid(s: "boot-once-one-judgment")],
+    checks: [
+      seed_tests(module_path: "test.claim.host.managed_host_boot_once_witness", anchor: "w_a_mismatched_read_back_resets_nothing"),
+      seed_tests(module_path: "test.claim.bmc.redfish_network_boot_witness", anchor: "boot_options_collection_reads_every_member_it_publishes"),
+    ],
+  },
+  Piece {
+    id: pid(s: "srv15-arrival-environment-approval"),
+    name: "The srv15-arrival environment exists, approved, as the modeled provision states",
+    produces: [],
+    needs: [pid(s: "bobo-arrival-converge-budget-fold")],
+    checks: [
+      approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal"),
+      seed_tests(module_path: "test.claim.srv15_arrival_federation_provision_witness", anchor: "srv15_arrival_is_rostered_once_under_its_derived_names"),
+    ],
+  },
+  Piece {
+    id: pid(s: "srv4-install-client-user-data-drift"),
+    name: "srv4's served per-client install user-data is a row whose mismatch refuses",
+    produces: [],
+    needs: [pid(s: "srv4-staging-artifact-ownership")],
+    checks: [
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "a_binding_for_a_mac_off_the_roster_is_withheld"),
+      seed_tests(module_path: "test.claim.host.network_install_store_witness", anchor: "w_another_client_s_file_is_not_this_client_s_binding"),
+    ],
+  },
+  Piece {
+    id: pid(s: "srv4-pxe-edge-binds-from-its-interface"),
+    name: "srv4's PXE edge listens on the observed address of the interface its row names",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "the_rendered_dhcp_range_and_server_are_the_observed_binding"),
+    ],
+  },
+  Piece {
+    id: pid(s: "srv4-pxe-edge-serves-an-observed-boot"),
+    name: "A LAN client is observed fetching the declared boot file from srv4's offer",
+    produces: [],
+    needs: [pid(s: "srv4-pxe-edge-binds-from-its-interface"), pid(s: "operator-srv4-site-pxe-edge-apply-go")],
+    checks: [
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_client_requests_witness", anchor: "the_window_survives_into_the_reading_and_the_receipt"),
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_live_evidence_witness", anchor: "a_served_file_is_measured_at_the_path_asked_and_the_digest_printed"),
+    ],
+  },
+  Piece {
+    id: pid(s: "srv4-site-pxe-edge-live-source-row"),
+    name: "srv4's edge has live-source rows read from the host, so its roster is non-empty",
+    produces: [changes(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_live_sources")],
+    needs: [pid(s: "srv4-staging-artifact-ownership"), pid(s: "srv4-install-client-user-data-drift"), pid(s: "operator-srv4-site-pxe-edge-apply-go")],
+    checks: [
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "a_live_client_off_the_roster_or_unparseable_is_refused"),
+    ],
+  },
+  Piece {
+    id: pid(s: "srv4-staging-artifact-ownership"),
+    name: "Every staged artifact on srv4's edge converges from a row naming its owner",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "a_hand_staged_entry_under_the_edge_staging_subtree_is_stale"),
+    ],
+  },
+  Piece {
+    id: pid(s: "dedicated-kernel-dependency-build-in-the-vm"),
+    name: "A dedicated-kernel request's seed build dependency runs inside the VM",
+    produces: [changes(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_dependency_build_isolation"), changes(module_path: "gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os", decl_name: "dedicated_kernel_dependency_build_on_the_shared_os")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.compute.remote_build_serve_witness", anchor: "a_shared_os_receipt_names_its_realization_and_no_dependency_build"),
+    ],
+  },
+  Piece {
+    id: pid(s: "failure-billing-outcomes"),
+    name: "Every typed failure ending of the VM service has one billing disposition",
+    produces: [creates(module_path: "test.claim.fabric.failure_billing_outcomes_witness")],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.fabric.failure_billing_outcomes_witness"),
+    ],
+  },
+  Piece {
+    id: pid(s: "guest-workspace-root-supplied-at-spawn"),
+    name: "A dedicated-kernel claim run reads a digest-evidenced root supplied at spawn",
+    produces: [changes(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_vm_guest_words")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.compute.work_request_witness", anchor: "a_compile_in_the_dedicated_kernel_reads_its_tree_from_the_source_drive"),
+    ],
+  },
+  Piece {
+    id: pid(s: "isolation-profile-is-a-canonical-set"),
+    name: "An isolation profile is a canonical set whose one constructor refuses a repeat",
+    produces: [changes(module_path: "product.fabric.isolation", decl_name: "IsolationProfile")],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.compute.work_request_witness", anchor: "one_isolation_requirement_in_two_orders_keys_alike_and_a_repeated_guarantee_refuses"),
+      seed_tests(module_path: "test.claim.fabric.fabric_isolation_witness", anchor: "the_eight_guarantees_do_not_share_a_wire_word"),
+    ],
+  },
+  Piece {
+    id: pid(s: "service-evidence-capture"),
+    name: "Every qualifying run's durable records admit one joined service receipt on read",
+    produces: [],
+    needs: [pid(s: "factory-dogfood-route")],
+    checks: [
+      seed_tests(module_path: "test.claim.roadmap.roadmap_service_evidence_witness", anchor: "an_attempt_whose_launch_record_names_it_is_bound_with_the_launch_revision"),
+    ],
+  },
+  Piece {
+    id: pid(s: "serving-liveness-route-withdrawal"),
+    name: "A serving route that stopped serving is unroutable; its held seats are freed",
+    produces: [],
+    needs: [],
+    checks: [
+      seed_tests(module_path: "test.claim.serving.serving_availability_witness", anchor: "a_front_door_that_did_not_answer_within_the_bound_is_unavailable"),
+      seed_tests(module_path: "test.claim.serving.engine_progress_witness", anchor: "an_idle_engine_is_idle_however_long_its_counter_stands_still"),
+    ],
+  },
+  Piece {
+    id: pid(s: "github-actions-deleted"),
+    name: "No GitHub Actions workflow, runner or trusted token remains beyond Pages deploy",
+    produces: [creates(module_path: "test.claim.github_actions_deleted_witness")],
+    needs: [pid(s: "lab-workers-validate-on-the-remote-compile-route")],
+    checks: [
+      owed_tests(module_path: "test.claim.github_actions_deleted_witness"),
+    ],
+  },
+]

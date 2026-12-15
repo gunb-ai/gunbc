@@ -12,7 +12,19 @@ type ClaimModuleAdmission
   | ClaimModuleUnnameable { entry: String, reason: String }
 
 fn claim_identity_operand(entry: String, function: String) -> ClaimOperandAdmission {
-  match claim_module_package(entry: entry) {
+  render_claim_operand(module_result: claim_module_package(entry: entry), entry: entry, function: function)
+}
+
+fn validation_identity_operand(entry: String, function: String) -> ClaimOperandAdmission {
+  if entry.starts_with("src/v2/test/") && entry.ends_with(".dag")
+      && count(entry.split(delimiter: "src/")) == 2 && count(entry.split(delimiter: ".dag")) == 2 {
+    let path = entry.replace(from: "src/", to: "").replace(from: ".dag", to: "")
+    render_claim_operand(module_result: ClaimModulePackage { package_path: path }, entry: entry, function: function)
+  } else { claim_identity_operand(entry: entry, function: function) }
+}
+
+fn render_claim_operand(module_result: ClaimModuleAdmission, entry: String, function: String) -> ClaimOperandAdmission {
+  match module_result {
     ClaimModuleUnnameable { entry: _, reason } => ClaimOperandUnnameable { entry: entry, function: function, reason: reason }
     ClaimModulePackage { package_path } =>
       match parse_label(text: concat(concat(concat("//", package_path), ":"), function)) {

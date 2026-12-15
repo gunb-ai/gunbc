@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_launch_canary
 
+import gunbc.planning.piece { changes, seed_tests }
 import std.types { String, NonEmptyStr, FilePath }
 import std.content_hash { Fnv1a64Structural }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, RoadmapEdge, roadmap_criteria_digest, NodeParent, AdmittedRoot }
@@ -46,19 +47,7 @@ fn roadmap_launch_canary_execution_contract() -> WorkItemExecutionContract {
 }
 
 fn roadmap_launch_canary_ticket() -> TicketFields {
-  TicketFields {
-    headline: "Roadmap launch canary: flip one sentinel",
-    brief: "In dag/gunbc/roadmap/roadmap_launch_canary_sentinel.dag change the value of roadmap_launch_canary_sentinel from `pending:FRYKV2DT7ZMYQ6NCMZSQ` to `completed:FRYKV2DT7ZMYQ6NCMZSQ`. Change nothing else in that file and touch no other path.",
-    displaced_cost: "Proves, on the production launch path, that one operator click produces exactly one attempt that performs exactly one bounded change which the pinned oracle verifies and publication offers.",
-    current_state: "Inert: declared in the synthetic fixture graph only; not a row of gunbc.roadmap.roadmap_authority until RLM-3.",
-    first_slice: "The single edit named in the brief.",
-    red_control: "test.manual.roadmap_launch_canary_oracle roadmap_launch_canary_oracle_completed is red on base (sentinel pending), green only when the sentinel equals `completed:` followed by the exact nonce, and red on a wrong or missing nonce; the predicate controls execute at test.claim.roadmap.roadmap_launch_canary_witness.",
-    out_of_scope: "Any change outside roadmap_launch_canary_sentinel.dag; any change to the oracle entry; any change to the nonce.",
-    handback: "One attempt head whose diff is exactly the sentinel flip, a passing verification receipt against the pinned oracle, and a publication receipt for that head.",
-    updates: [],
-    authored_on: "2026-08-29",
-    last_verified_on: "2026-08-29",
-  }
+  TicketFields { headline: "Roadmap launch canary: flip one sentinel", produces: [changes(module_path: "gunbc.roadmap.roadmap_launch_canary_sentinel", decl_name: "roadmap_launch_canary_sentinel")], needs: [], checks: [seed_tests(module_path: "test.manual.roadmap_launch_canary_oracle", anchor: "roadmap_launch_canary_oracle_completed")] }
 }
 
 fn roadmap_launch_canary_criteria_digest() -> Fnv1a64Structural {

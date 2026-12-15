@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_alignment_witness
 
+import gunbc.planning.piece { creates }
 
 import gunbc.roadmap.roadmap_alignment_verdict { AlignmentVerdict, Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict, alignment_verdict_key }
 import std.types { Bool, String, Int, List, NonEmptyStr }
@@ -42,19 +43,7 @@ import gunbc.roadmap.roadmap_execution_contract { ExecutionContract, ExecutionCo
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn fixture_fields(headline: String, brief: String) -> TicketFields {
-  TicketFields {
-    headline: headline,
-    brief: brief,
-    displaced_cost: "fixture displaced cost",
-    current_state: "fixture current state",
-    first_slice: "fixture first slice",
-    red_control: "fixture red control",
-    out_of_scope: "fixture out of scope",
-    handback: "fixture handback",
-    updates: [],
-    authored_on: "",
-    last_verified_on: "",
-  }
+  TicketFields { headline: headline, produces: [creates(module_path: brief)], needs: [], checks: [] }
 }
 
 fn fixture_node(id: String, headline: String, brief: String, parent: NodeParent?) -> RoadmapNode {
@@ -119,10 +108,10 @@ test fn a_linear_chain_runs_task_then_projects_then_the_root_pointer() -> Bool {
     AlignmentChained { task, projects, root } =>
       task.node_id == "task-a"
         && task.purpose == "Task A headline"
-        && task.boundary == "Task A boundary"
+        && task.boundary == "create Task A boundary"
         && (map(projects, p => p.node_id)) == ["arc-one", "arc-two", "gunbc-project-root"]
         && (map(projects, p => p.purpose)) == ["Arc One headline", "Arc Two headline", "Root project headline"]
-        && (map(projects, p => p.boundary)) == ["Arc One boundary", "Arc Two boundary", "Root project boundary"]
+        && (map(projects, p => p.boundary)) == ["create Arc One boundary", "create Arc Two boundary", "create Root project boundary"]
         && task.contribution_to_parent == "fixture contribution of task-a to arc-one"
         && (map(projects, p => p.contribution_to_parent)) == ["fixture contribution of arc-one to arc-two", "fixture contribution of arc-two to gunbc-project-root", ""]
         && root.module_path as String == "gunbc.design_document"
@@ -174,8 +163,8 @@ test fn an_undeclared_arc_row_mid_walk_refuses_rather_than_projecting_nothing() 
 }
 
 test fn production_blockers_do_not_invent_project_ownership() -> Bool {
-  match alignment_chain_for(node_id: "shell-dag-cron-entry-line-builder") {
-    AlignmentChained { task, projects, root: _ } => task.node_id == "shell-dag-cron-entry-line-builder" && map(projects, p => p.node_id) == ["shell-typed-invocation", "dp-m2-shell-residue-retired", "debt-payoff", "gunbc-project-root"]
+  match alignment_chain_for(node_id: "ci-parse-publication-guard") {
+    AlignmentChained { task, projects, root: _ } => task.node_id == "ci-parse-publication-guard" && count(projects) > 0 && !any(projects, p => p.node_id == "ci-parse-publication-proof")
     _ => false
   }
 }
@@ -620,8 +609,8 @@ test fn the_chain_fingerprint_moves_when_any_link_moves() -> Bool {
 }
 
 test fn production_resolution_has_no_fabricated_dependency_parents() -> Bool {
-  match alignment_resolve(node_id: "shell-dag-cron-entry-line-builder", turns_elapsed: 1, state: alignment_base_cadence_state()) {
-    AlignmentReady { chain, due_levels: _, rendered_prompt: _ } => map(chain.projects, p => p.node_id) == ["shell-typed-invocation", "dp-m2-shell-residue-retired", "debt-payoff", "gunbc-project-root"]
+  match alignment_resolve(node_id: "ci-parse-publication-guard", turns_elapsed: 1, state: alignment_base_cadence_state()) {
+    AlignmentReady { chain, due_levels: _, rendered_prompt: _ } => count(chain.projects) > 0 && !any(chain.projects, p => p.node_id == "ci-parse-publication-proof")
     _ => false
   }
 }

@@ -29,10 +29,10 @@ import gunbc.roadmap.roadmap_sizing {
   NodeSizingDerivation, SizingDerived, SizingNotDerivable,
   intricacy_label, volume_label,
 }
-import gunbc.roadmap.roadmap_status {
+import gunbc.roadmap.roadmap_status { ticket_outputs, ticket_needs, ticket_checks,
   RoadmapItem, DerivableLine, AuthoredLine, PlainLine, TicketLine,
   item_is_done,
-  line_ticket, TicketFields, TicketUpdate,
+  line_ticket, TicketFields,
 }
 import gunbc.roadmap.roadmap_spawner {
   node_is_spawnable, node_is_upcoming,
@@ -408,30 +408,17 @@ fn disclosure_field(identity: TicketFieldIdentity, label: String, value: String)
   if value == "" { [] } else { [ DisclosureField { identity: identity, label: label, value: value } ] }
 }
 
-fn verified_disclosure_field(t: TicketFields) -> List<DisclosureField> {
-  if t.last_verified_on == "" {
-    []
-  } else {
-    disclosure_field(identity: TicketVerified, label: "verified", value: join([t.authored_on, " · last verified ", t.last_verified_on], ""))
-  }
-}
-
 fn ticket_disclosure_fields(t: TicketFields) -> List<DisclosureField> {
-  concat(disclosure_field(identity: TicketDisplacedCost, label: "displaced cost", value: t.displaced_cost),
-    concat(disclosure_field(identity: TicketCurrentState, label: "current state", value: t.current_state),
-      concat(disclosure_field(identity: TicketFirstSlice, label: "first slice", value: t.first_slice),
-        concat(disclosure_field(identity: TicketRedControl, label: "red control", value: t.red_control),
-          concat(disclosure_field(identity: TicketOutOfScope, label: "out of scope", value: t.out_of_scope),
-            concat(disclosure_field(identity: TicketHandback, label: "hand-back", value: t.handback),
-              verified_disclosure_field(t: t)))))))
+  concat(disclosure_field(identity: TicketCurrentState, label: "needs", value: ticket_needs(t: t)),
+    disclosure_field(identity: TicketRedControl, label: "checks", value: ticket_checks(t: t)))
 }
 
 fn row_disclosure(line: RoadmapItem) -> DisclosureView {
   match line_ticket(item: line) {
     Present { value: t } => TicketDisclosure {
-      brief: t.brief,
+      brief: ticket_outputs(t: t),
       fields: ticket_disclosure_fields(t: t),
-      updates: map(t.updates, u => DisclosureNote { on: u.on, note: u.note }),
+      updates: [],
     }
     Absent => {
       let full = match line {

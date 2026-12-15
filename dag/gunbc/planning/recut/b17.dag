@@ -1,0 +1,105 @@
+module gunbc.planning.recut.b17
+
+import std.types { List }
+import gunbc.planning.piece { Piece, pid, seed_tests, native_tests, owed_tests, creates, changes }
+
+data recut_b17_pieces: List<Piece> = [
+  Piece {
+    id: pid(s: "roadmap-spawn-frontier-leaf-grain"),
+    name: "A leaf is ready only with accepted dependency leaves under a dispatchable item",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_leaf_frontier_witness"), changes(module_path: "gunbc.roadmap.roadmap_readiness", decl_name: "node_readiness")],
+    needs: [],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_leaf_frontier_witness")],
+  },
+  Piece {
+    id: pid(s: "roadmap-dispatch-carries-leaf"),
+    name: "One leaf has exactly one dispatch, which names that leaf",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_leaf_dispatch_witness")],
+    needs: [pid(s: "roadmap-schedule-bottlenecks-and-offer"), pid(s: "roadmap-spawn-frontier-leaf-grain")],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_leaf_dispatch_witness")],
+  },
+  Piece {
+    id: pid(s: "roadmap-typed-handback"),
+    name: "Only an accepted typed handback changes the carrier",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_typed_handback_witness")],
+    needs: [],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_typed_handback_witness")],
+  },
+  Piece {
+    id: pid(s: "roadmap-work-item-projection"),
+    name: "Each dispatchable work item is served as one projection row or refused by name",
+    produces: [],
+    needs: [pid(s: "roadmap-schedule-bottlenecks-and-offer")],
+    checks: [seed_tests(module_path: "test.claim.roadmap.roadmap_work_item_projection_witness", anchor: "first_slice_item_with_leaves_in_flight_shows_every_declared_field")],
+  },
+  Piece {
+    id: pid(s: "roadmap-timeline-page"),
+    name: "The timeline page renders from the projection row alone",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_timeline_page_witness")],
+    needs: [pid(s: "roadmap-work-item-projection")],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_timeline_page_witness")],
+  },
+  Piece {
+    id: pid(s: "roadmap-return-to-principal-records-acceptance"),
+    name: "A claim's return_to principal can record acceptance of that claim's node",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_return_to_acceptance_witness")],
+    needs: [pid(s: "roadmap-operator-attested-acceptance")],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_return_to_acceptance_witness")],
+  },
+  Piece {
+    id: pid(s: "roadmap-authoring-refuses-prerequisite-into-own-container"),
+    name: "Authoring refuses a prerequisite edge into the source's own container",
+    produces: [],
+    needs: [],
+    checks: [seed_tests(module_path: "test.claim.roadmap.roadmap_prerequisite_container_witness", anchor: "witness_authoring_refuses_prerequisite_into_own_memberof_container")],
+  },
+  Piece {
+    id: pid(s: "replan-criterion-and-decision-modeled"),
+    name: "One classifier decides which escalations owe a typed replan decision",
+    produces: [creates(module_path: "test.claim.roadmap.replan_decision_witness")],
+    needs: [pid(s: "roadmap-typed-handback")],
+    checks: [seed_tests(module_path: "test.claim.roadmap.replan_classifier_witness", anchor: "only_the_typed_plan_defect_and_the_goal_audit_finding_meet"), owed_tests(module_path: "test.claim.roadmap.replan_decision_witness")],
+  },
+  Piece {
+    id: pid(s: "disproved-premise-is-a-submission-outcome"),
+    name: "A worker can end an attempt by declaring the premise disproved with evidence",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_disproved_premise_witness")],
+    needs: [pid(s: "replan-criterion-and-decision-modeled")],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_disproved_premise_witness")],
+  },
+  Piece {
+    id: pid(s: "owed-replan-refuses-dispatch"),
+    name: "A node owing a replan is refused dispatch until its decision is recorded",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_owed_replan_witness"), changes(module_path: "gunbc.roadmap.roadmap_readiness", decl_name: "node_readiness_gaps")],
+    needs: [pid(s: "replan-criterion-and-decision-modeled")],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_owed_replan_witness")],
+  },
+  Piece {
+    id: pid(s: "escalations-route-to-the-replan"),
+    name: "A criterion-meeting escalation reaches the node's owner, never a new attempt",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_escalation_replay_witness"), changes(module_path: "gunbc.roadmap.roadmap_attempt_continuation", decl_name: "continuation_next_attempt")],
+    needs: [pid(s: "disproved-premise-is-a-submission-outcome"), pid(s: "owed-replan-refuses-dispatch")],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_escalation_replay_witness")],
+  },
+  Piece {
+    id: pid(s: "dispatch-brief-asks-for-the-finding"),
+    name: "The dispatch brief asks for the finding when evidence disproves the premise",
+    produces: [creates(module_path: "test.claim.roadmap.roadmap_dispatch_brief_witness"), changes(module_path: "gunbc.roadmap.roadmap_spawner", decl_name: "dispatch_brief_template")],
+    needs: [pid(s: "disproved-premise-is-a-submission-outcome")],
+    checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_dispatch_brief_witness")],
+  },
+  Piece {
+    id: pid(s: "required-check-names-what-it-executed"),
+    name: "A required check that reports success names the population it executed",
+    produces: [creates(module_path: "test.claim.required_check_population_witness"), changes(module_path: "gunbc.witness.compiler_gate_workflow", decl_name: "expected_compiler_gate_yml")],
+    needs: [],
+    checks: [owed_tests(module_path: "test.claim.required_check_population_witness")],
+  },
+  Piece {
+    id: pid(s: "citation-lens-unenforced-in-the-required-lane"),
+    name: "A dangling authored reference is refused by a required check",
+    produces: [creates(module_path: "test.claim.citation_lens_required_lane_witness")],
+    needs: [],
+    checks: [owed_tests(module_path: "test.claim.citation_lens_required_lane_witness")],
+  },
+]

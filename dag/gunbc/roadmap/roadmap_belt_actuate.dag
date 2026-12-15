@@ -30,7 +30,7 @@ import gunbc.target_invocation {
   ClaimRouteLocatedLine, ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
   claim_route_located_line, claim_route_outcome_kind_pass,
 }
-import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
+import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, validation_identity_operand }
 import gunbc.roadmap.roadmap_attempt_metering {
   MeteringPersist, MeteringPersisted, MeteringAlreadyFinal, MeteringNotDue, MeteringPersistRefused, metering_persist_for_attempt,
   RosterAdmitted, RosterAdmissionRefused, MeteredReviewer, MeteredAuditor, metering_roster_admit,
@@ -43,7 +43,7 @@ import gunbc.roadmap.roadmap_node_terminality { BeltNodeLineageTerminal, Lineage
 import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read, CarrierClosed, RoadmapEventsRead, EventsRead, EventsReadRefused }
 import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, RoadmapNodeStanding, roadmap_issue_state, roadmap_standing_is_retired, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse }
 import gunbc.roadmap.roadmap_spawner { SpawnFrontier, spawn_frontier, doc_all_nodes }
-import gunbc.roadmap.roadmap_status { line_ticket, node_title }
+import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_scope, line_ticket, node_title }
 import gunbc.roadmap.roadmap_review_role {
   ReviewReceiptSource, ReviewReceiptAbsent, ReviewReceiptPresent, ReviewReceiptUnreadable,
   CriterionReviewEvidence, criterion_standing, criterion_standing_text, review_verdict_instruction,
@@ -9108,7 +9108,7 @@ fn belt_claim_function_names(covered: List<ValidationOperation>) -> List<String>
 }
 
 fn belt_claim_expected_label(entry: String, function: String) -> String {
-  match claim_identity_operand(entry: entry, function: function) {
+  match validation_identity_operand(entry: entry, function: function) {
     ClaimOperand { label } => label
     ClaimOperandUnnameable { entry: _, function: _, reason: _ } => ""
   }
@@ -12482,9 +12482,9 @@ fn belt_audit_spawn_bound(instance: HostDashboardInstance, admitted: AdmittedAtt
               let brief = goal_audit_brief(
                 node_id: progress.node_id,
                 headline: node_title(item: node.line),
-                boundary: match ticket { Present { value: t } => t.brief  Absent => "" },
-                displaced_cost: match ticket { Present { value: t } => t.displaced_cost  Absent => "" },
-                handback: match ticket { Present { value: t } => t.handback  Absent => "" },
+                boundary: match ticket { Present { value: t } => ticket_scope(t: t)  Absent => "" },
+                displaced_cost: match ticket { Present { value: t } => ticket_needs(t: t)  Absent => "" },
+                handback: match ticket { Present { value: t } => ticket_checks(t: t)  Absent => "" },
                 acceptance_command: execution_contract_validation_summary(contract: node.execution, environment: instance.execution_environment),
                 verification_detail: verification_detail,
                 review_detail: review_detail,
@@ -13142,8 +13142,8 @@ fn belt_review_computation_for_window_with_evidence(
       let ticket = line_ticket(item: node.line)
       BeltReviewComputationReady { plan: review_plan(subject: ReviewSubject {
         node_id: node_id as String,
-        boundary: match ticket { Present { value: t } => t.brief  Absent => "" },
-        red_control: match ticket { Present { value: t } => t.red_control  Absent => "" },
+        boundary: match ticket { Present { value: t } => ticket_scope(t: t)  Absent => "" },
+        red_control: match ticket { Present { value: t } => ticket_checks(t: t)  Absent => "" },
         acceptance_command: execution_contract_validation_summary(contract: node.execution, environment: instance.execution_environment),
         base_sha: base_sha,
         head_sha: head_sha,

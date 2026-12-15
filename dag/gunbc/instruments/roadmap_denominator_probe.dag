@@ -1,5 +1,6 @@
 module gunbc.instruments.roadmap_denominator_probe
 
+import std.algebra { string_contains }
 import std.types { Bool, List, String, Int, NonEmptyStr }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -33,8 +34,8 @@ fn dispatch_kind(d: WorkItemDispatch) -> String {
 }
 
 fn ticket_complete(t: TicketFields) -> Bool {
-  !(t.headline == "") && !(t.brief == "") && !(t.displaced_cost == "") && !(t.current_state == "")
-    && !(t.first_slice == "") && !(t.red_control == "") && !(t.out_of_scope == "") && !(t.handback == "")
+  t.headline != "" && string_length(s: t.headline) <= 80
+    && !string_contains(s: t.headline, pattern: "\n") && !string_contains(s: t.headline, pattern: "\r")
 }
 
 fn admissible(n: RoadmapNode) -> Bool {

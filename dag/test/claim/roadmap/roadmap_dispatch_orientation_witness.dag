@@ -1,8 +1,8 @@
 module test.claim.roadmap.roadmap_dispatch_orientation_witness
 
 import std.types { String, List, Bool, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, ManualAcceptance, Dispatchable }
-import gunbc.roadmap.roadmap_status { TicketLine, line_ticket }
+import gunbc.roadmap.roadmap_model { NotDispatchable, RoadmapNode, RoadmapNodeId, ManualAcceptance, Dispatchable }
+import gunbc.roadmap.roadmap_status { ticket_outputs, TicketLine, line_ticket }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
 import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
 import gunbc.roadmap.roadmap_launch_canary {
@@ -63,19 +63,19 @@ fn brief_for(n: RoadmapNode) -> String {
   dispatch_brief_with_orientation(fields: dispatch_slot_fields(node: n, repo: "gunbc"))
 }
 
-fn first_slice_of(n: RoadmapNode) -> String {
+fn outputs_of(n: RoadmapNode) -> String {
   match line_ticket(item: n.line) {
-    Present { value: t } => t.first_slice
+    Present { value: t } => ticket_outputs(t: t)
     Absent => ""
   }
 }
 
-test fn the_brief_carries_the_orientation_preamble_exactly_once_and_the_first_slice() -> Bool {
+test fn the_brief_carries_the_orientation_preamble_exactly_once_and_the_outputs() -> Bool {
   let brief = brief_for(n: planless_node())
   occurs_exactly_once(s: brief, x: source_prose_guidance)
     && occurs_exactly_once(s: brief, x: dispatch_orientation_preamble)
-    && first_slice_of(n: planless_node()) != ""
-    && string_contains(s: brief, pattern: first_slice_of(n: planless_node()))
+    && outputs_of(n: planless_node()) != ""
+    && string_contains(s: brief, pattern: outputs_of(n: planless_node()))
 }
 
 test fn the_preamble_does_not_restate_how_to_test() -> Bool {
@@ -98,15 +98,22 @@ data shell_dag_migration_node_ids: List<String> = [
   "shell-dag-live-deploy-restart-tailscale",
 ]
 
-fn declared_row_first_slice_renders(id: String) -> Bool {
-  match declared_roadmap_nodes() |> filter(n => (n.node as String) == id) |> first {
+test fn closed_shell_migrations_have_no_dispatch_brief() -> Bool {
+  let nodes = declared_roadmap_nodes()
+  all(shell_dag_migration_node_ids, id => match first(filter(nodes, n => (n.node as String) == id)) {
     Absent => false
-    Present { value: n } =>
-      first_slice_of(n: n) != "" && string_contains(s: brief_for(n: n), pattern: first_slice_of(n: n))
-  }
+    Present { value: n } => match n.dispatch {
+      NotDispatchable => outputs_of(n: n) == ""
+      Dispatchable { repo: _, acceptance: _ } => false
+    }
+  })
 }
 
-test fn the_six_shell_dag_migration_nodes_render_their_first_slice() -> Bool {
-  count(shell_dag_migration_node_ids) == 6
-    && all(shell_dag_migration_node_ids, id => declared_row_first_slice_renders(id: id))
+test fn a_live_piece_carries_its_output_references_into_dispatch() -> Bool {
+  match first(filter(declared_roadmap_nodes(), n => (n.node as String) == "ci-parse-publication-guard")) {
+    Absent => false
+    Present { value: n } =>
+      string_contains(s: outputs_of(n: n), pattern: "parse_verdict_publish_save_step_guarded")
+        && string_contains(s: brief_for(n: n), pattern: outputs_of(n: n))
+  }
 }

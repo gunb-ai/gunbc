@@ -1,11 +1,12 @@
 module gunbc.roadmap.roadmap_model
 
+import gunbc.planning.closed_criteria { closed_criteria_digest }
 import std.types { NonEmptyStr, brand, Map }
 import std.nat { Nat }
 import std.algebra { list_snoc_item }
 import std.content_hash { Fnv1a64Structural }
 import std.content_hash { content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural, content_hash_eq_structural }
-import gunbc.roadmap.roadmap_status {
+import gunbc.roadmap.roadmap_status { ticket_check, ticket_output,
   RoadmapItem,
   node_title, item_description, item_exit_criterion,
   TicketFields, line_ticket,
@@ -170,14 +171,17 @@ type RoadmapAcceptanceReceipt {
 }
 
 fn roadmap_criteria_digest(t: TicketFields) -> Fnv1a64Structural {
+  let outputs = fold(t.produces, init: content_hash_atom(value: "produces"), f: (acc, o) =>
+    content_hash_combine_structural(left: acc, right: content_hash_atom(value: ticket_output(produced: o) as NonEmptyStr)))
+  let needs = fold(t.needs, init: content_hash_atom(value: "needs"), f: (acc, n) =>
+    content_hash_combine_structural(left: acc, right: content_hash_atom(value: n as NonEmptyStr)))
+  let checks = fold(t.checks, init: content_hash_atom(value: "checks"), f: (acc, c) =>
+    content_hash_combine_structural(left: acc, right: content_hash_atom(value: ticket_check(check: c) as NonEmptyStr)))
   content_hash_tagged_structural(
-    tag: "roadmap-acceptance-criteria-v1",
+    tag: "roadmap-acceptance-criteria-v2",
     payload: content_hash_combine_structural(
-      left: content_hash_combine_structural(
-        left: content_hash_atom(value: t.brief as NonEmptyStr),
-        right: content_hash_atom(value: t.red_control as NonEmptyStr),
-      ),
-      right: content_hash_atom(value: t.handback as NonEmptyStr),
+      left: content_hash_combine_structural(left: outputs, right: needs),
+      right: checks,
     ),
   )
 }

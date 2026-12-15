@@ -1,27 +1,59 @@
 module gunbc.roadmap.roadmap_status
 
+import std.decl_ref { DeclarationRef }
+import gunbc.planning.piece { Piece, PieceId, Produced, Creates, Changes, Check, Tests, Approval, TestsThatExist, TestsOwed, SeedClaims, NativeTyped }
 import extdeps.github.pulls { PullRequest }
 
 import std.types { NonEmptyStr, CommitSha, commit_sha_text_holds }
 import std.algebra { string_contains }
 
-type TicketUpdate {
-  on: String
-  note: String
-}
-
 type TicketFields {
   headline: String
-  brief: String
-  displaced_cost: String
-  current_state: String
-  first_slice: String
-  red_control: String
-  out_of_scope: String
-  handback: String
-  updates: List<TicketUpdate>
-  authored_on: String
-  last_verified_on: String
+  produces: List<Produced>
+  needs: List<PieceId>
+  checks: List<Check>
+}
+
+fn piece_ticket(p: Piece) -> TicketFields {
+  TicketFields { headline: p.name, produces: p.produces, needs: p.needs, checks: p.checks }
+}
+
+fn ticket_reference(ref: DeclarationRef) -> String {
+  join([ref.module_path as String, "::", ref.decl_name as String], "")
+}
+
+fn ticket_output(produced: Produced) -> String {
+  match produced {
+    Creates { module_path } => concat("create ", module_path as String)
+    Changes { declaration } => concat("change ", ticket_reference(ref: declaration))
+  }
+}
+
+fn ticket_check(check: Check) -> String {
+  match check {
+    Approval { principal } => concat("approval ", ticket_reference(ref: principal))
+    Tests { route, subject } => join([
+      match route { SeedClaims => "seed "  NativeTyped => "native " },
+      match subject {
+        TestsThatExist { anchor } => ticket_reference(ref: anchor)
+        TestsOwed { module_path } => concat("owed ", module_path as String)
+      },
+    ], "")
+  }
+}
+
+fn ticket_outputs(t: TicketFields) -> String {
+  join(map(t.produces, result => ticket_output(produced: result)), ", ")
+}
+
+fn ticket_needs(t: TicketFields) -> String { join(map(t.needs, n => n as String), ", ") }
+
+fn ticket_checks(t: TicketFields) -> String {
+  join(map(t.checks, c => ticket_check(check: c)), ", ")
+}
+
+fn ticket_scope(t: TicketFields) -> String {
+  join(filter([ticket_outputs(t: t), ticket_needs(t: t)], text => text != ""), " · ")
 }
 
 type RoadmapItem
@@ -178,7 +210,7 @@ fn item_description(item: RoadmapItem) -> String {
     DerivableLine { prs: _, title: _, description } => description
     AuthoredLine { content } => content
     PlainLine { content } => content
-    TicketLine { ticket } => ticket.brief
+    TicketLine { ticket } => ticket_scope(t: ticket)
   }
 }
 
@@ -188,7 +220,7 @@ fn item_exit_criterion(item: RoadmapItem) -> String? {
     AuthoredLine { content: _ } => none
     PlainLine { content: _ } => none
     TicketLine { ticket } =>
-      if ticket.handback == "" { none } else { Present { value: ticket.handback } }
+      if count(ticket.checks) == 0 { none } else { Present { value: ticket_checks(t: ticket) } }
   }
 }
 
