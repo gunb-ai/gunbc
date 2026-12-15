@@ -22,7 +22,7 @@ import product.placement_supply { PhysicalAssetIdentity }
 import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
 import extdeps.mikrotik.routeros
 import extdeps.mikrotik.routeros {
-  RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
+  RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
   routeros_factory_admin_username, routeros_long_term_channel,
 }
 import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_setup_address }
@@ -91,6 +91,7 @@ type SiteRouterPlatformWire {
   total_hdd_space: String
   packages: List<RouterOsPackageWire>
   device_mode: RouterOsDeviceModeWire
+  routerboard: RouterOsRouterboardWire
 }
 
 fn read_site_router(base: String, username: String, password: Secret) -> SiteRouterRead uses net: Network {
@@ -108,7 +109,10 @@ fn read_site_router(base: String, username: String, password: Secret) -> SiteRou
                 RestAnswered { answer: packages } =>
                   match routeros.Rest.GetDeviceMode(base: base, username: username, password: password) {
                     RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetDeviceMode", refusal: r }
-                    RestAnswered { answer: device_mode } => SiteRouterReadTaken {
+                    RestAnswered { answer: device_mode } =>
+                     match routeros.Rest.GetRouterboard(base: base, username: username, password: password) {
+                      RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetRouterboard", refusal: r }
+                      RestAnswered { answer: board } => SiteRouterReadTaken {
                       identity: identity.name,
                       board_name: resource.board_name,
                       version: resource.version,
@@ -118,8 +122,10 @@ fn read_site_router(base: String, username: String, password: Secret) -> SiteRou
                         total_hdd_space: resource.total_hdd_space,
                         packages: packages.packages,
                         device_mode: RouterOsDeviceModeWire { mode: device_mode.mode, container: device_mode.container },
+                        routerboard: RouterOsRouterboardWire { current_firmware: board.current_firmware, upgrade_firmware: board.upgrade_firmware },
                       },
                     }
+                     }
                   }
               }
           }
@@ -146,6 +152,8 @@ type SiteRouterPlatform {
   packages: List<ObservedPackage>
   device_mode: String
   container_mode: Bool
+  current_firmware: String
+  upgrade_firmware: String
 }
 
 type SiteRouterObserved sole_constructor {
@@ -237,6 +245,8 @@ fn platform_of(w: SiteRouterPlatformWire, packages: List<ObservedPackage>, conta
     packages: packages,
     device_mode: w.device_mode.mode,
     container_mode: container_mode,
+    current_firmware: w.routerboard.current_firmware,
+    upgrade_firmware: w.routerboard.upgrade_firmware,
   }
 }
 
@@ -264,6 +274,7 @@ type SiteRouterDeviation
   = IdentityDiffers { desired: NonEmptyStr, reported: String }
   | RouterOsMajorDiffers { desired: Nat, reported_version: String }
   | RouterOsReleaseDiffers { desired: NonEmptyStr, reported_version: String }
+  | RouterBootFirmwareBehind { current: String, available: String }
   | EthernetCountDiffers { desired: Nat, reported: Nat }
 
 // The board name is carried, not judged: what RouterOS reports for this board is read on first
@@ -279,13 +290,19 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
     else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
   // RouterOS reports "<release> (<channel>)". Another major is a board this fleet cannot run, so it is
   // the only version deviation reported; within the major, any other release is the pin's to remedy.
-  let major = if !starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), ".")) {
-      [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }]
-    } else if observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " ")) { [] }
+  let on_major = starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), "."))
+  let on_pin = observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " "))
+  let major = if !on_major { [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }] }
+    else if on_pin { [] }
     else { [RouterOsReleaseDiffers { desired: goal.routeros_release, reported_version: observed.version }] }
+  // The boot firmware is judged only on the pinned release: before it, the firmware the router offers
+  // is the old release's, and the OS upgrade's reboot would interrupt a firmware write in the same plan.
+  let firmware = if !(on_major && on_pin) { [] }
+    else if observed.platform.current_firmware == observed.platform.upgrade_firmware { [] }
+    else { [RouterBootFirmwareBehind { current: observed.platform.current_firmware, available: observed.platform.upgrade_firmware }] }
   let count = if length(xs: observed.ethernet) == goal.ethernet_interfaces { [] }
     else { [EthernetCountDiffers { desired: goal.ethernet_interfaces, reported: length(xs: observed.ethernet) }] }
-  identity + major + count
+  identity + major + firmware + count
 }
 
 fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> GoalAssessment<SiteRouterReceipt, SiteRouterDeviation, Never, Never> {
@@ -315,6 +332,7 @@ fn inspect_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> S
 type SiteRouterChange
   = SetRouterIdentity { name: NonEmptyStr }
   | UpgradeRouterOs { channel: NonEmptyStr, target_release: NonEmptyStr }
+  | UpgradeRouterBootFirmware
 
 type SiteRouterRemedy
   = SiteRouterRemedied { change: SiteRouterChange }
@@ -324,6 +342,7 @@ fn site_router_remedy(d: SiteRouterDeviation) -> SiteRouterRemedy {
   match d {
     IdentityDiffers { desired: n, reported: _ } => SiteRouterRemedied { change: SetRouterIdentity { name: n } }
     RouterOsMajorDiffers { desired: _, reported_version: _ } => SiteRouterUnremedied { deviation: d }
+    RouterBootFirmwareBehind { current: _, available: _ } => SiteRouterRemedied { change: UpgradeRouterBootFirmware }
     RouterOsReleaseDiffers { desired: r, reported_version: _ } => SiteRouterRemedied { change: UpgradeRouterOs { channel: routeros_long_term_channel, target_release: r } }
     EthernetCountDiffers { desired: _, reported: _ } => SiteRouterUnremedied { deviation: d }
   }
@@ -399,6 +418,15 @@ fn apply_site_router_change(base: String, username: String, password: Secret, ch
       match routeros.Rest.SetIdentity(base: base, username: username, password: password, name: n as String) {
         RestAnswered { answer: _ } => SiteRouterApplied
         RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+      }
+    UpgradeRouterBootFirmware =>
+      match routeros.Rest.UpgradeRouterboardFirmware(base: base, username: username, password: password) {
+        RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+        RestAnswered { answer: _ } =>
+          match routeros.Rest.Reboot(base: base, username: username, password: password) {
+            RestAnswered { answer: _ } => SiteRouterApplied
+            RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+          }
       }
     UpgradeRouterOs { channel: c, target_release: v } => apply_routeros_upgrade(base: base, username: username, password: password, change: change, channel: c, target_release: v)
   }

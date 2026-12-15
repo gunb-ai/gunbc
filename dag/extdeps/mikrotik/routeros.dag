@@ -82,6 +82,15 @@ type RouterOsUpdateProgressWire {
   status: String
 }
 
+// THE BOOT FIRMWARE (`/system/routerboard`): RouterBOOT, apart from RouterOS. An installed RouterOS
+// carries the firmware it can write (upgrade-firmware); `upgrade` stages it and the next boot writes it,
+// so current-firmware changes only after a reboot (read 2026-12-15: upgrade answered [], and
+// current-firmware stayed until reboot).
+type RouterOsRouterboardWire {
+  current_firmware: String
+  upgrade_firmware: String
+}
+
 // One installed package (`/system/package print`).
 type RouterOsPackageWire {
   name: String
@@ -270,6 +279,71 @@ service routeros.Rest {
     }
     response {
       200 => List<RouterOsUpdateProgressWire>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetRouterboard {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output {
+      current_firmware: String from "current-firmware",
+      upgrade_firmware: String from "upgrade-firmware",
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/routerboard",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsRouterboardWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  // `/system/routerboard upgrade`: stages the firmware the installed RouterOS carries for the next boot.
+  operation UpgradeRouterboardFirmware {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/system/routerboard/upgrade",
+      body: { },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  // `/system reboot`. The answer can be lost to the reboot itself; the caller reads back.
+  operation Reboot {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { echoed: List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/system/reboot",
+      body: { },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
       400 => String
       401 => String
       403 => String

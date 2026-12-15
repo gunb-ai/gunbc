@@ -10,15 +10,15 @@ import std.goal_assessment {
   GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
 }
 import extdeps.transports.rest { RestTransportRefused }
-import extdeps.mikrotik.routeros { RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire }
+import extdeps.mikrotik.routeros { RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire }
 import gunbc.fleet.fleet_asset_identity { router_01 }
 import gunbc.fleet.site_router {
   SiteRouterRead, SiteRouterReadTaken, SiteRouterReadRefused,
   SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled, PlatformFieldUnmodelled,
   SiteRouterPlatformWire,
-  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, EthernetCountDiffers,
+  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, EthernetCountDiffers,
   site_router_intent, inspect_site_router,
-  SetRouterIdentity, UpgradeRouterOs, decide_site_router,
+  SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, decide_site_router,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -37,11 +37,16 @@ fn ports(n: String) -> List<RouterOsEthernetWire> {
 }
 
 fn factory_platform() -> SiteRouterPlatformWire {
+  platform_with_firmware(current: "7.24.8", available: "7.24.8")
+}
+
+fn platform_with_firmware(current: String, available: String) -> SiteRouterPlatformWire {
   SiteRouterPlatformWire {
     free_hdd_space: "800000000",
     total_hdd_space: "1073741824",
     packages: [RouterOsPackageWire { name: "routeros", version: "7.20.8", disabled: "false" }],
     device_mode: RouterOsDeviceModeWire { mode: "advanced", container: "false" },
+    routerboard: RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
   }
 }
 
@@ -190,6 +195,7 @@ test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
     platform: SiteRouterPlatformWire {
       free_hdd_space: "1", total_hdd_space: "1", packages: [],
       device_mode: RouterOsDeviceModeWire { mode: "advanced", container: "yes" },
+      routerboard: RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
     },
   }
   match inspect_site_router(router: router_01, read: odd) {
@@ -218,6 +224,30 @@ test fn witness_an_older_release_is_upgraded_to_the_pin() -> Bool {
 test fn witness_a_release_prefix_is_not_the_pin() -> Bool {
   match only_deviation(r: read(identity: "router-01", version: "7.24.80 (testing)", ethernet: ports(n: "nine"))) {
     Present { value: RouterOsReleaseDiffers { desired: _, reported_version: v } } => v == "7.24.80 (testing)"
+    _ => false
+  }
+}
+
+// THE BOOT FIRMWARE. On the pinned release, firmware behind what the release carries is the one deviation,
+// and the plan is the firmware upgrade (stage, then reboot).
+test fn witness_firmware_behind_on_the_pin_is_upgraded() -> Bool {
+  let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.24.8") }
+  let deviation = match only_deviation(r: r) {
+    Present { value: RouterBootFirmwareBehind { current: c, available: a } } => c == "7.20.8" && a == "7.24.8"
+    _ => false
+  }
+  let plan = match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {
+    Apply { plan: Cons { head: UpgradeRouterBootFirmware, tail: Empty } } => true
+    _ => false
+  }
+  deviation && plan
+}
+
+// RED for one plan rebooting twice: off the pin, the firmware is not judged, so the plan is the OS upgrade alone.
+test fn witness_firmware_waits_for_the_pinned_release() -> Bool {
+  let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.20.9") }
+  match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {
+    Apply { plan: Cons { head: UpgradeRouterOs { channel: _, target_release: _ }, tail: Empty } } => true
     _ => false
   }
 }
