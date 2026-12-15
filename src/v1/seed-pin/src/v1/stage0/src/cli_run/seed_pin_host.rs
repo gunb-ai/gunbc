@@ -72,7 +72,11 @@ fn pin_preflight(checkout: &Path) -> Result<PathBuf, String> {
     }
     for required in ["Cargo.toml", "Cargo.lock", "pin-manifest.txt"] {
         if !pin.join(required).is_file() {
-            return Err(format!("pin directory {} is missing {}", pin.display(), required));
+            return Err(format!(
+                "pin directory {} is missing {}",
+                pin.display(),
+                required
+            ));
         }
     }
     Ok(pin)
@@ -95,7 +99,10 @@ fn run_captured(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<Stri
                 .code()
                 .map(|c| c.to_string())
                 .unwrap_or_else(|| "signal".to_string()),
-            String::from_utf8_lossy(&output.stderr).lines().last().unwrap_or("")
+            String::from_utf8_lossy(&output.stderr)
+                .lines()
+                .last()
+                .unwrap_or("")
         ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -168,8 +175,7 @@ fn emit_head_with_pinned(
     let normalized = scratch_parent.join(format!("{label}-normalized"));
     for dir in [&raw, &normalized] {
         if dir.exists() {
-            fs::remove_dir_all(dir)
-                .map_err(|e| format!("clear {}: {e}", dir.display()))?;
+            fs::remove_dir_all(dir).map_err(|e| format!("clear {}: {e}", dir.display()))?;
         }
     }
     run_inherited(
@@ -183,9 +189,7 @@ fn emit_head_with_pinned(
     )?;
     fs::create_dir_all(&normalized).map_err(|e| format!("create {}: {e}", normalized.display()))?;
     let mut names = Vec::new();
-    for entry in
-        fs::read_dir(raw.join("src")).map_err(|e| format!("read emitted dir: {e}"))?
-    {
+    for entry in fs::read_dir(raw.join("src")).map_err(|e| format!("read emitted dir: {e}"))? {
         let entry = entry.map_err(|e| format!("read emitted dir: {e}"))?;
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) == Some("rs") {
@@ -413,7 +417,9 @@ pub fn seed_verify(checkout: &Path, target_dir: &Path) -> SeedOutcome {
             differences.join(", ")
         ));
     }
-    SeedOutcome::Done(format!("seed verify: {compared} mirrors agree byte-for-byte"))
+    SeedOutcome::Done(format!(
+        "seed verify: {compared} mirrors agree byte-for-byte"
+    ))
 }
 
 /// `seed advance --revision <gitrev>`: the ONLY change that writes the pin directory. Refuses
@@ -492,7 +498,12 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
     // BUILD-SLICE MEMBERS at the pinned workspace root: build.rs demands .cargo by name and the
     // rust-toolchain rows are present-if-tracked members (src/cli_run/build_slice_identity.rs).
     // Cargo.lock travels from the revision so the pinned stage locks exactly what was reviewed.
-    for file in [".cargo/config.toml", "rust-toolchain.toml", "rust-toolchain", "Cargo.lock"] {
+    for file in [
+        ".cargo/config.toml",
+        "rust-toolchain.toml",
+        "rust-toolchain",
+        "Cargo.lock",
+    ] {
         let source = join(checkout, file);
         if !source.is_file() {
             continue;
@@ -556,11 +567,13 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
             ))
         }
     };
-    let recheck = match emit_head_with_pinned(&new_pinned_bin, checkout, &scratch, "advance-recheck")
-    {
-        Ok(dir) => dir,
-        Err(reason) => return refused(format!("re-emit with the advanced pin failed: {reason}")),
-    };
+    let recheck =
+        match emit_head_with_pinned(&new_pinned_bin, checkout, &scratch, "advance-recheck") {
+            Ok(dir) => dir,
+            Err(reason) => {
+                return refused(format!("re-emit with the advanced pin failed: {reason}"))
+            }
+        };
     let mut differences = Vec::new();
     for entry in match fs::read_dir(&recheck) {
         Ok(entries) => entries,
@@ -635,10 +648,7 @@ pub struct SeedFlags {
     pub revision: Option<String>,
 }
 
-pub fn parse_seed_flags(
-    argv: &[String],
-    default_checkout: &Path,
-) -> Result<SeedFlags, String> {
+pub fn parse_seed_flags(argv: &[String], default_checkout: &Path) -> Result<SeedFlags, String> {
     let mut checkout = None;
     let mut target_dir = None;
     let mut revision = None;
