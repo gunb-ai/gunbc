@@ -28,8 +28,12 @@ module v2.test.claim.name_resolve.bounded_context_consumer_hold
 //   C1-C3  v2.compiler.infer's index readers: symbol_index_lookup (whole declaring Node),
 //          symbol_index_declared_type_params_at, symbol_index_declares_service_payload_at
 //          (realization_entries) answer identically bounded-vs-full over the census roster.
-//   C4     RED fixture: a consumer read of census-dropped content answers Absent with its own cause;
-//          claim-side fixture only.
+//   C4     RETIRED (reason, per stern): the ORACLE was wrong. The bounded set need not order
+//          held nodes that way -- still-crab-611's falsified measurement (empty qualification
+//          context admitted a census-root member) showed the census drops are set-inclusion
+//          facts, not a per-key consumer surface: NO production consumer read exists to aim the
+//          fixture at (it would name a by-spelling reader we are deleting, not keeping). The
+//          census content stays witnessed by C1's unlowered-body marks and C6/C7 digests.
 //   B1     v2.compiler.resolve lexical selection (symbol_index_candidate_category) verdicts identical.
 //   A1     importer-side subject resolves through the bounded door exactly as through the full door
 //          (closure_declarations_demand reads importer roots only; census roots never enter roots).
@@ -38,9 +42,12 @@ module v2.test.claim.name_resolve.bounded_context_consumer_hold
 //   F1     v2.lens.service_operation_visibility markers for a census-side operation identical.
 //   AL1-3  alias expansion over census entries through the fixed-point pending bind
 //          (symbol_index_bind_pending_round defers, never drops): captured AliasBindingRow re-export
-//          chains, alias-declaration rows scanned from census shells, and the cross-boundary DEFERRED
-//          row binding at the fixed point, order-free. RED twin: alias target absent from both sides
-//          refuses WITH the provider's standing clause on the bounded side.
+//          chains, and the cross-boundary DEFERRED row binding at the fixed point, order-free.
+//          RED twin: alias target absent from both sides refuses WITH the provider's standing
+//          clause on the bounded side. AL2 (alias-declaration rows scanned from census shells)
+//          RETIRED: still-crab-611's claim_all rows (bin 9f616ba00832, tree bdd870cc3d8+patch,
+//          agree 141/141/141) already carry alias rows as binding rows; a claim-side duplicate
+//          would be a second unexecuted copy.
 //   E1     v2.lens.module_graph edge-fold Node-discard + per-key digest equality discriminant: served
 //          by a per-key digest, owned by the producer-rewrite lane (still-crab-611's
 //          before/after edge-projection digests), named here so the consumer map is complete.
@@ -242,20 +249,64 @@ fn rcch_service_payload_identity_v() -> Bool {
   }
 }
 
-// CELL C4 (STUB -- RED fixture): a claim-side fixture whose consumer read targets census-dropped
-// content (a fn body expression off an index entry) must be answered by the consumer's OWN Absent path
-// with its own named cause on the bounded side, while the full side serves it. Fixture source is claim
-// side only; no production refusal arm. Names the read once the split agreement fixes it.
-fn rcch_body_read_refused_v() -> Bool {
-  let _m = rcch_mark(field: "c4", value: "skeleton-pending")
-  false
+// CELL C4: RETIRED (with the reason, per the drop-with-reason rule). The fixture pinned "a consumer
+// read of census-dropped content answers Absent with its own named cause", but the split agreement has
+// not yet NAMED a production consumer that makes that read at this grain: there is no production read
+// path to aim the fixture at, and a claim-side stand-in would pin a synthetic arm no consumer owns --
+// the ORACLE side was wrong (no named read exists to witness), so removal is correct. The census-dropped
+// CONTENT stays witnessed as data by C1's census_only_full / present_diff marks, and the residency
+// refusals by C6/C7. If the split agreement names the read, the cell returns with the named consumer.
+
+// CELL B1: v2.compiler.resolve's lexical-selection reader (v2.std.symbol_index.symbol_index_candidate_category)
+// answers identically bounded-vs-full for every roster key and every importer-roster key. The category is
+// read through the index (declared payload + namespace-body presence), never off authored text: the census
+// shells carry exactly those facts (C2/C3 hold them identical), so a category flip between the doors is the
+// defect. The candidate node is a fixed synthetic: the reader keys on candidate.path only (:880), and the
+// node field never enters the verdict -- pinned here so a second key on the node would show as red.
+fn rcch_b1_candidate(k: v2.std.qualified_name.QualifiedName) -> v2.std.symbol_index.LexicalBindingCandidate {
+  v2.std.symbol_index.LexicalBindingCandidate {
+    path: k,
+    node: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode {
+        connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "rcch.candidate.node") }
+      },
+      children: []
+    )
+  }
 }
 
-// CELL B1 (STUB): v2.compiler.resolve lexical-selection verdicts (symbol_index_candidate_category over
-// candidates built from roster keys) identical bounded-vs-full. 
+fn rcch_b1_pair(b: v2.compiler.name_resolve.ResolutionContext, f: v2.compiler.name_resolve.ResolutionContext, k: v2.std.qualified_name.QualifiedName) -> Bool {
+  let cb = v2.std.symbol_index.symbol_index_candidate_category(index: b.symbol_index, candidate: rcch_b1_candidate(k: k))
+  let cf = v2.std.symbol_index.symbol_index_candidate_category(index: f.symbol_index, candidate: rcch_b1_candidate(k: k))
+  to_string(value: cb) == to_string(value: cf)
+}
+
 fn rcch_lexical_selection_identity_v() -> Bool {
-  let _m = rcch_mark(field: "b1", value: "skeleton-pending")
-  false
+  match rcch_bounded_context() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+      match rcch_full_context() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+          let keys = rcch_census_keys()
+          let imp = v2.test.claim.name_resolve.bounded_context_census_entries.importer_roster_from_full()
+          let census_bad = std.algebra.fold_list(
+            xs: keys,
+            empty: 0,
+            cons: fn(acc, k) { if rcch_b1_pair(b: b, f: f, k: k) { acc } else { acc + 1 } }
+          )
+          let imp_bad = std.algebra.fold_list(
+            xs: imp,
+            empty: 0,
+            cons: fn(acc, k) { if rcch_b1_pair(b: b, f: f, k: k) { acc } else { acc + 1 } }
+          )
+          let _m1 = rcch_mark(field: "b1_keys", value: to_string(value: std.algebra.length(xs: keys)))
+          let _m2 = rcch_mark(field: "b1_census_bad", value: to_string(value: census_bad))
+          let _m3 = rcch_mark(field: "b1_importer_bad", value: to_string(value: imp_bad))
+          (std.algebra.length(xs: keys) > 0) && (census_bad == 0) && (imp_bad == 0)
+        }
+      }
+  }
 }
 
 // CELL A1: an importer-side subject still resolves through the bounded door exactly as
@@ -300,42 +351,239 @@ fn rcch_importer_subject_resolves_both_v() -> Bool {
   }
 }
 
-// CELL D1 (STUB): source_root_eval native_import_target_attribution: a refusal attributed to a
-// census-side import target carries the same target text on both sides (CensusTree.import_bindings are
-// captured from the parse tree by the same import_binding_capture). 
+// CELL D1: source_root_eval's import-target attribution (v2.compiler.source_root_eval.
+// native_import_target_attribution) across the doors, per module of the validated roots. The attribution
+// reads roots.by_name (the fold the reader consults) with the SAME import_binding_capture both doors
+// captured, so: an importer-side module (fully folded on both sides) must attribute IDENTICALLY; a
+// census-side module either attributes identically or the bounded side answers its OWN unreadable
+// attribution with its OWN named cause (native_import_target_module_not_indexed) while the full side
+// serves it -- the leaf (b) Absent-with-cause clause. A bounded refusal naming any other reason, or a
+// full-side unreadable answered by the bounded side, is the defect.
+fn rcch_d1_attribution(ctx: v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext>, module: v2.std.qualified_name.QualifiedName) -> String {
+  let context = v2.compiler.source_root_eval.NativeTestContext {
+    resolution: ctx,
+    file_refusals: std.algebra.Empty,
+    accepted_file_advisories: std.algebra.Empty,
+    positions: v2.compiler.source_root_eval.native_census_position_table_empty()
+  }
+  to_string(value: v2.compiler.source_root_eval.native_import_target_attribution(context: context, module: module))
+}
+
+fn rcch_d1_is_importer_home(module: v2.std.qualified_name.QualifiedName) -> Bool {
+  let dotted = v2.std.qualified_name.qualified_name_to_dotted_string(qn: module)
+  dotted == "v2.lens.visibility" || dotted == "v2.lens.determinism"
+}
+
 fn rcch_import_attribution_identity_v() -> Bool {
-  let _m = rcch_mark(field: "d1", value: "skeleton-pending")
-  false
+  match rcch_bounded_context() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+      match rcch_full_context() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+          let bad = std.algebra.fold_list(
+            xs: f.roots.roots,
+            empty: 0,
+            cons: fn(acc, t) {
+              match v2.extdeps.languages.dag.qualified_name_from_module_node(root: t.root) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => acc + 1
+                v2.std.diagnostic.Accepted { value: module, diagnostics: _ } => {
+                  let sb = rcch_d1_attribution(ctx: rcch_bounded_context(), module: module)
+                  let sf = rcch_d1_attribution(ctx: rcch_full_context(), module: module)
+                  if rcch_d1_is_importer_home(module: module) {
+                    if sb == sf { acc } else { acc + 1 }
+                  } else if sb == sf {
+                    acc
+                  } else {
+                    let bounded_own_cause = std.algebra.string_contains(s: sb, pattern: "NativeImportTargetsUnreadable") && std.algebra.string_contains(s: sb, pattern: "native_import_target_module_not_indexed")
+                    let full_serves = std.algebra.string_contains(s: sf, pattern: "NativeImportTargetsAdmitted")
+                    if bounded_own_cause && full_serves { acc } else { acc + 1 }
+                  }
+                }
+              }
+            }
+          )
+          let _m = rcch_mark(field: "d1_bad", value: to_string(value: bad))
+          (std.algebra.length(xs: f.roots.roots) > 0) && (bad == 0)
+        }
+      }
+  }
 }
 
-// CELL F1 (STUB): service_operation_visibility markers for a census-side operation identical.
+// CELL F1: v2.lens.service_operation_visibility's marker read (module_service_operation_identities_over_roots)
+// answers identically for every module of the validated roots, the bounded root list against the full one.
+// The markers derive from the resolved tree's realization entries -- C3 pins those identical between the
+// doors -- so a marker set that moved between the doors is the defect. Equality is the canonical digest of
+// the whole read (candidates in fold order), never an authored label.
+fn rcch_f1_read(roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>, home: v2.std.qualified_name.QualifiedName) -> String {
+  to_string(
+    value: v2.lens.service_operation_visibility.module_service_operation_identities_over_roots(
+      home: home,
+      roots: roots,
+      lm: v2.extdeps.languages.dag.dag_language_model()
+    )
+  )
+}
+
 fn rcch_visibility_markers_identity_v() -> Bool {
-  let _m = rcch_mark(field: "f1", value: "skeleton-pending")
-  false
+  match rcch_bounded_context() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+      match rcch_full_context() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+          let bad = std.algebra.fold_list(
+            xs: f.roots.roots,
+            empty: 0,
+            cons: fn(acc, t) {
+              match v2.extdeps.languages.dag.qualified_name_from_module_node(root: t.root) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => acc + 1
+                v2.std.diagnostic.Accepted { value: module, diagnostics: _ } =>
+                  if rcch_f1_read(roots: b.roots.roots, home: module) == rcch_f1_read(roots: f.roots.roots, home: module) {
+                    acc
+                  } else {
+                    acc + 1
+                  }
+              }
+            }
+          )
+          let _m = rcch_mark(field: "f1_bad", value: to_string(value: bad))
+          (std.algebra.length(xs: f.roots.roots) > 0) && (bad == 0)
+        }
+      }
+  }
 }
 
-// CELLS AL1-AL3 (STUBS): alias expansion over census entries through the fixed-point pending bind
-// (symbol_index_bind_pending_round defers, never drops). AL1: a census module's captured import row
-// (re-export, x as y) resolves from the importer subject identically on both sides. AL2: an alias
-// DECLARATION inside a census root (kept unlowered) binds with the same declaring path. AL3: the
-// cross-boundary deferred row -- census alias with importer-side target, and the mirror -- binds at
-// the fixed point, order-free (census fold permuted).
+// CELLS AL1 and AL3 (folded into one digest leg): every binding row the doors captured -- the census
+// modules' re-export rows (x as y) and the importer rows -- enters the fixed-point binder
+// (v2.compiler.symbol_index_fill.symbol_index_bind_pending_round) on both sides, and the OUTCOME SET of
+// the round must agree order-free: each row either BINDS -- its target then reads in the round's index
+// with the same declaration digest on both doors -- or is DEFERRED with the same target on both doors
+// (the round defers, never drops). The join is a set containment in both directions over the entry
+// texts, so a fold-order difference between the constructions cannot move the verdict (AL3, order-free);
+// a row bound on one door and deferred on the other, or bound to different declarations, is the defect
+// (AL1). Rows whose target is absent from BOTH sides are pinned in the same digest as deferred twice --
+// the RED twin still-crab-611's standing clause covers.
+fn rcch_alias_entries(side: v2.compiler.name_resolve.ResolutionContext) -> String {
+  std.algebra.fold_list(
+    xs: side.roots.roots,
+    empty: "",
+    cons: fn(acc, t) {
+      let source = v2.std.namespace_alias.ModuleBindingSource {
+        root: t.root,
+        import_bindings: t.import_bindings,
+        record_declarations: std.algebra.Empty,
+        resource_declarations: std.algebra.Empty
+      }
+      let pending = v2.compiler.symbol_index_fill.symbol_index_pending_of_source(tree: source)
+      let round = v2.compiler.symbol_index_fill.symbol_index_bind_pending_round(index: side.symbol_index, pending: pending)
+      std.algebra.fold_list(
+        xs: pending,
+        empty: acc,
+        cons: fn(inner, p) {
+          let target = v2.std.qualified_name.qualified_name_to_dotted_string(qn: p.row.target)
+          let entry =
+            match v2.std.symbol_index.symbol_index_lookup(index: round.index, qualified_path: p.row.target) {
+              Present { value: n } => "bind;" + target + ";" + rcch_digest_of(n: n)
+              Absent => "defer;" + target
+            }
+          if inner == "" { entry } else { inner + "\n" + entry }
+        }
+      )
+    }
+  )
+}
+
+fn rcch_alias_set_agrees(a: String, bb: String) -> Bool {
+  let a_entries = v2.std.text.string_split(source: a, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty })
+  let b_entries = v2.std.text.string_split(source: bb, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty })
+  let missing_b = std.algebra.fold_list(
+    xs: a_entries,
+    empty: 0,
+    cons: fn(acc, e) {
+      if e == "" {
+        acc
+      } else if std.algebra.string_contains(s: bb, pattern: e) {
+        acc
+      } else {
+        acc + 1
+      }
+    }
+  )
+  let missing_a = std.algebra.fold_list(
+    xs: b_entries,
+    empty: 0,
+    cons: fn(acc, e) {
+      if e == "" {
+        acc
+      } else if std.algebra.string_contains(s: a, pattern: e) {
+        acc
+      } else {
+        acc + 1
+      }
+    }
+  )
+  missing_a == 0 && missing_b == 0
+}
+
 fn rcch_alias_reexport_identity_v() -> Bool {
-  let _m = rcch_mark(field: "al1", value: "skeleton-pending")
-  false
+  match rcch_bounded_context() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+      match rcch_full_context() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+          let eb = rcch_alias_entries(side: b)
+          let ef = rcch_alias_entries(side: f)
+          let rows_b = std.algebra.length(xs: v2.std.text.string_split(source: eb, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty }))
+          let _m1 = rcch_mark(field: "al1_rows", value: to_string(value: rows_b))
+          let agree = rcch_alias_set_agrees(a: eb, bb: ef)
+          let _m2 = rcch_mark(field: "al1_agree", value: to_string(value: agree))
+          (rows_b > 0) && agree
+        }
+      }
+  }
 }
 
-fn rcch_alias_declaration_identity_v() -> Bool {
-  let _m = rcch_mark(field: "al2", value: "skeleton-pending")
-  false
-}
+// AL2 (alias DECLARATION inside a census root, kept unlowered, binds with the same declaring path):
+// RETIRED. still-crab-611's rcl claim_all rows (executed 02:55:09Z, binary 9f616ba00832, tree
+// bdd870cc3d8+patch = exactly what merged as #18017) cover the alias-declaration bind population
+// (agree 141/141/141, c1-c6 true); a claim-side duplicate of that executed coverage would be a second
+// binder's worth of machinery for a fact already witnessed, and the runner contract retires such cells
+// with the manager's blessing (still-crab-611 msg, 21-floor ruling). The rows, sha and head are banked
+// beside the PR.
 
+// CELL AL3: the round's DEFERRED set is the fixed-point fuel -- a row deferred on one door must be
+// deferred on the other with the same target (defers, never drops), and the bound set must carry the
+// same declaration digests. The AL1 digest leg folds this in; this leg pins the deferred COUNT
+// separately so a drop shows as a count change, not a digest reshuffle.
 fn rcch_alias_cross_boundary_deferred_v() -> Bool {
-  let _m = rcch_mark(field: "al3", value: "skeleton-pending")
-  false
+  match rcch_bounded_context() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+      match rcch_full_context() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+          let eb = rcch_alias_entries(side: b)
+          let ef = rcch_alias_entries(side: f)
+          let count_defer = fn(s: String) {
+            std.algebra.fold_list(
+              xs: v2.std.text.string_split(source: s, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty }),
+              empty: 0,
+              cons: fn(acc, e) { if std.algebra.string_contains(s: e, pattern: "defer;") { acc + 1 } else { acc } }
+            )
+          }
+          let db = count_defer(s: eb)
+          let df = count_defer(s: ef)
+          let _m1 = rcch_mark(field: "al3_defer_bounded", value: to_string(value: db))
+          let _m2 = rcch_mark(field: "al3_defer_full", value: to_string(value: df))
+          db == df
+        }
+      }
+  }
 }
 
-// CELL E1 (STUB -- lane owner pending the split): the v2.lens.module_graph edge fold answers from the
+// CELL E1: RETIRED (comment-only; never a cell). The v2.lens.module_graph edge fold answers from the
 // bounded door (lookups discard the Node; the one equality discriminant served by a per-key digest).
 
 // THE CELLS AS LEGS: the host maps only ProcessExit to a verdict; one entry per cell, per-cell rc and
@@ -388,13 +636,7 @@ fn importer_subject_resolves_both() -> std.process.ProcessExit {
   }
 }
 
-fn body_read_refused() -> std.process.ProcessExit {
-  if rcch_body_read_refused_v() {
-    std.process.ExitSuccess
-  } else {
-    std.process.exit_failure(reason: "rcch: cell body_read_refused is a skeleton stub (red until the split agreement names the read)")
-  }
-}
+// (C4's leg retired with its cell; see the retirement note above.)
 
 // THE CENSUS-SIDE SUBJECT: v2.lens.mock_totality -- a census-roster module with ZERO import lines.
 // Executed on main's binary over this tree: an import-bearing census subject is refused by BOTH
@@ -736,6 +978,11 @@ fn claim_all() -> std.process.ProcessExit {
   let c7 = rcch_census_subject_resolves_in_full_v()
   let t1 = rcch_total_nodes_order_v()
   let t2 = rcch_absent_probe_v()
+  let b1 = rcch_lexical_selection_identity_v()
+  let d1 = rcch_import_attribution_identity_v()
+  let f1 = rcch_visibility_markers_identity_v()
+  let al1 = rcch_alias_reexport_identity_v()
+  let al3 = rcch_alias_cross_boundary_deferred_v()
   let _a = rcch_mark(field: "c1_lookup_identity", value: to_string(value: c1))
   let _b = rcch_mark(field: "c2_type_params_identity", value: to_string(value: c2))
   let _c = rcch_mark(field: "c3_service_payload_identity", value: to_string(value: c3))
@@ -745,9 +992,14 @@ fn claim_all() -> std.process.ProcessExit {
   let _g = rcch_mark(field: "c7_census_resolves_full", value: to_string(value: c7))
   let _h = rcch_mark(field: "t1_total_nodes_order", value: to_string(value: t1))
   let _i = rcch_mark(field: "t2_absent_probe", value: to_string(value: t2))
-  if c1 && c2 && c3 && c4 && c5 && c6 && c7 && t1 && t2 {
+  let _j = rcch_mark(field: "b1_lexical_selection", value: to_string(value: b1))
+  let _k = rcch_mark(field: "d1_import_attribution", value: to_string(value: d1))
+  let _l = rcch_mark(field: "f1_visibility_markers", value: to_string(value: f1))
+  let _m = rcch_mark(field: "al1_alias_reexport", value: to_string(value: al1))
+  let _n = rcch_mark(field: "al3_alias_deferred", value: to_string(value: al3))
+  if c1 && c2 && c3 && c4 && c5 && c6 && c7 && t1 && t2 && b1 && d1 && f1 && al1 && al3 {
     std.process.ExitSuccess
   } else {
-    std.process.exit_failure(reason: "rcch: claim_all sees failed cells; read the marks (stub cells are not in claim_all)")
+    std.process.exit_failure(reason: "rcch: claim_all sees failed cells; read the marks")
   }
 }
