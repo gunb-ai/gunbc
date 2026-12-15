@@ -380,13 +380,20 @@ fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensus
   } else {
   match borrowed_census_decl(type_env: type_env, name: func_name) {
     BorrowedCensusDeclFound { declaration: bd } =>
-      match item_kind(item: bd.node) {
-        TypeItem => Absent
-        ServiceItem => Absent
-        ResourceItem => Absent
-        DataItem => Present { value: bd }
-        FnItem => Absent
-        OtherItem => Absent
+      // The authority is the DECLARED kind field, not `item_kind`: item_kind reads
+      // FnItem off the presence of a BODY, and a data declaration's value IS its
+      // body -- so the kind gate would read every data item as a function and this
+      // census answer would stay silent exactly where it must speak (the trap the
+      // comment above `census_declaration_identity` names). ModuleItemDataValue is
+      // what the parser wrote at the declaration; the arms name every kind.
+      match bd.node.module_item_kind {
+        ModuleItemDataValue => Present { value: bd }
+        ModuleItemTypeDeclaration => Absent
+        ModuleItemFunction => Absent
+        ModuleItemService => Absent
+        ModuleItemResource => Absent
+        ModuleItemUnrecognized => Absent
+        NotAModuleItem => Absent
       }
     BorrowedCensusDeclAmbiguous { candidates: _ } => Absent
     BorrowedCensusDeclNotFound => Absent
@@ -848,13 +855,17 @@ fn declaring_module_for_local_binding(type_env: TypeEnv, name: String) -> String
 // stored callable through the author's own annotation. Arms named, not wildcards: the kind gate
 // doctrine above (a wildcard would admit future ItemKinds into the sig authority by default).
 fn func_sig_data_item_veto(node: Node) -> Bool {
-  match item_kind(item: node) {
-    DataItem => true
-    FnItem => false
-    TypeItem => false
-    ServiceItem => false
-    ResourceItem => false
-    OtherItem => false
+  // The DECLARED kind field, not `item_kind`: a data item's value sits in `body`,
+  // and item_kind would read that as FnItem. See the comment above
+  // `census_data_item_decl`.
+  match node.module_item_kind {
+    ModuleItemDataValue => true
+    ModuleItemTypeDeclaration => false
+    ModuleItemFunction => false
+    ModuleItemService => false
+    ModuleItemResource => false
+    ModuleItemUnrecognized => false
+    NotAModuleItem => false
   }
 }
 
