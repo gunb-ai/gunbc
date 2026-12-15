@@ -931,17 +931,6 @@ pub fn declaring_module_for_local_binding(type_env: Rc<TypeEnv>, name: String) -
     }
 }
 
-pub fn func_sig_data_item_veto(node: Rc<Node>) -> bool {
-    match node.module_item_kind.clone() {
-        ParsedModuleItemKind::ModuleItemDataValue => true,
-        ParsedModuleItemKind::ModuleItemTypeDeclaration => false,
-        ParsedModuleItemKind::ModuleItemFunction => false,
-        ParsedModuleItemKind::ModuleItemService => false,
-        ParsedModuleItemKind::ModuleItemResource => false,
-        ParsedModuleItemKind::ModuleItemUnrecognized => false,
-        ParsedModuleItemKind::NotAModuleItem => false,
-    }
-}
 
 pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<FuncSigLookup> {
     if (crate::std_algebra::algebra_method_template_name(name.clone())
@@ -974,11 +963,9 @@ pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<Func
                         declaration: bd, ..
                     } => {
                         let node = bd.node.clone();
-                        match (!func_sig_data_item_veto(node.clone())
-                            && ((((node.params.clone().len() as i64) > 0)
-                                || (node.inferred.clone() != std::option::Option::None))
-                                || (node.type_annotation.clone() != std::option::Option::None)))
-                        {
+                        match ((((node.params.clone().len() as i64) > 0)
+                            || (node.inferred.clone() != std::option::Option::None))
+                            || (node.type_annotation.clone() != std::option::Option::None)) {
                             false => Rc::new(FuncSigLookup::FuncSigUnresolved),
                             true => {
                                 let excluded =

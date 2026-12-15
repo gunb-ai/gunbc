@@ -12534,17 +12534,6 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                         let method_blocking_diags = method_resolution.diagnostics |> filter(d => is_interpreter_blocking_diagnostic(d.diagnostic))
                         if method_blocking_diags |> count > 0 {
                           method_blocking_diags
-                        } else if algebra_method_template_name(name: func_name) && (typed_arg_nodes |> any(ta => arg_is_semantic_expr_error(n: arg_value(n: ta)))) {
-                          // NO MISSING NAME BESIDE A REFUSED ARGUMENT. The name is a receiver-dispatched
-                          // kernel template: `any`/`map`/`join` exist, and the bridge declined to bind only
-                          // because an argument's typing was REFUSED upstream (its node carries the seed's
-                          // semantic-error carrier). 'not found' would assert a false fact and re-misattribute
-                          // the refusal to the enclosing occurrence -- the exact misattribution of
-                          // gunb-ai/gunbc#18021 that this node repairs. The located refusal upstream is the
-                          // diagnostic; this call types on with the error value and its uses cascade silently
-                          // (the 'error type cascade' carrier). A non-template name keeps its not-found: a
-                          // genuinely missing callee is never silenced beside a refused argument.
-                          []
                         } else {
                           [inference_error(
                             message: concat("function '", func_name, "' not found in scope"),

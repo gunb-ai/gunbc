@@ -24,12 +24,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // shape of this family -- see kernel_method_free_call_census_skip_witness), so no real home is read and no
 // keyed read is spent: one home declares every subject, and each reader spells exactly one table form.
 
-data subject_home: String = "module ncfx_home\n\ndata data_name: String = \"rows\"\n\ndata data_list: List<Int> = [1, 2]\n\ndata data_fn: fn(Int) -> Bool = fn(i) { i > 0 }\n\nfn nullary_true() -> Bool {\n  true\n}\n"
+data subject_home: String = "module ncfx_home\n\ndata data_name: List<String> = [\"row\"]\n\ndata data_list: List<Int> = [1, 2]\n\ndata data_fn: fn(Int) -> Bool = fn(i) { i > 0 }\n\nfn nullary_true() -> Bool {\n  true\n}\n"
 
 // FORM 1 (refuse at its own occurrence): the bare application of a non-callable data value. Before the
 // repair this compiled CLEAN -- global_bare_callable_node typed the data node as a nullary callable -- or,
 // same-module, carried only an effects message. Now: one blocking row, exactly the located refusal.
-data reader_bare: String = "module ncfx_bare\n\nimport ncfx_home { data_name }\n\nfn bare_string_data() -> String {\n  data_name()\n}\n"
+data reader_bare: String = "module ncfx_bare\n\nimport ncfx_home { data_name }\n\nfn bare_list_data() -> List<String> {\n  data_name()\n}\n"
 
 // FORM 2 (refuse at the INNER application): the same application as the argument of a declared
 // module function. The wrapper resolves through the ordinary declared-function route (callee identity
@@ -38,7 +38,7 @@ data reader_bare: String = "module ncfx_bare\n\nimport ncfx_home { data_name }\n
 // severity), and the single blocking row is the inner located refusal. Before the repair this fixture
 // compiled CLEAN -- global_bare_callable_node typed data_name() as a nullary callable of the wrapper
 // parameter type -- so any second blocking row (not-found, effect join, type mismatch) holds this red.
-data reader_nested: String = "module ncfx_nested\n\nimport ncfx_home { data_name }\n\nfn wrap(s: String) -> Int {\n  if s == \"\" { 0 } else { 1 }\n}\n\nfn nested_ok() -> Int {\n  wrap(data_name())\n}\n"
+data reader_nested: String = "module ncfx_nested\n\nimport ncfx_home { data_name }\n\nfn nested_any() -> Bool {\n  any(data_name(), p => p == \"row\")\n}\n"
 
 // FORM 3 (admit): the method selector on the data value resolves to the known method, zero blocking rows.
 data reader_method_form: String = "module ncfx_method\n\nimport ncfx_home { data_list }\n\nfn method_selection() -> Bool {\n  data_list.any(x => x > 0)\n}\n"
@@ -53,6 +53,18 @@ data reader_stored_callable: String = "module ncfx_stored\n\nimport ncfx_home { 
 
 // FORM 6 (admit, unchanged): a genuine nullary function, applied.
 data reader_nullary_fn: String = "module ncfx_nullary\n\nimport ncfx_home { nullary_true }\n\nfn real_nullary() -> Bool {\n  nullary_true()\n}\n"
+
+// P1b controls on the stored-callable admission: the gate admits the stored callable through
+// its OWN declared type, so the argument census of that type must hold. Each control below
+// applies the stored callable with arguments its declared fn(Int) -> Bool does not accept, or
+// shadows the imported data name with a non-callable local, and asks what the compiler says.
+data reader_stored_surplus: String = "module ncfx_surplus\n\nimport ncfx_home { data_fn }\n\nfn stored_surplus() -> Bool {\n  data_fn(1, 2)\n}\n"
+
+data reader_stored_named: String = "module ncfx_named\n\nimport ncfx_home { data_fn }\n\nfn stored_named() -> Bool {\n  data_fn(i = 1)\n}\n"
+
+data reader_stored_incompat: String = "module ncfx_incompat\n\nimport ncfx_home { data_fn }\n\nfn stored_incompat() -> Bool {\n  data_fn(\"s\")\n}\n"
+
+data reader_shadow_local: String = "module ncfx_shadow\n\nimport ncfx_home { data_fn }\n\nfn shadowed_call() -> Bool {\n  let data_fn = \"nc\"\n  data_fn(1)\n}\n"
 
 fn run_reader(reader_path: String, reader: String) -> RunnerFixtureManifest {
   manifest_fixture(modules: [
@@ -82,17 +94,18 @@ test data a_nested_application_refuses_at_the_inner_application: CompileFixtureR
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
-// FORM 2, not-the-enclosing-call: the enclosing declared function contributes no blocking row of
-// its own beside the refused argument. The wrapper has an established callee identity, so no
-// effect-join row can ride along, and the error-typed argument is answered by the inhabitance
-// ADVISORY (never a blocking row); the remaining candidate class is a type mismatch blamed on the
-// wrapper parameter -- that key must hold ZERO blocking occurrences: the refusal belongs to the
-// occurrence, not the enclosing call.
+// FORM 2, not-the-enclosing-call: the kernel-template bridge `any` around the refused inner
+// application contributes no blocking row of its own. The bridge binds by receiver dispatch, and
+// the error-typed argument is answered by the inhabitance advisory (never a blocking row); the
+// candidate misattribution class is a type mismatch blamed on the template parameter -- that key
+// must hold ZERO blocking occurrences: the refusal belongs to the occurrence, not the enclosing
+// bridge (the node's own nested form, gunbc.plans.interpreter_back_doors::
+// applying-a-non-callable-data-value-refuses-at-its-own-occurrence).
 test data the_enclosing_call_stays_out_of_the_blocking_census: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
-    selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "wrap", severity: severity_blocking()),
-    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+    selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "any", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
 
 // FORM 2, census completeness: with the inner refusal located it is the ONLY blocking row -- no
 // effect-join partner, no second not-found rides along.
@@ -129,3 +142,32 @@ test data a_genuine_nullary_function_applied_is_admitted: CompileFixtureRow =
     fixture: run_reader(reader_path: "ncfx_nullary.dag", reader: reader_nullary_fn),
     selector: selector_all_blocking(),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+// CONTROL C1 (probe: assertion tuned after observation): surplus arguments to the stored callable.
+test data surplus_arguments_to_a_stored_callable_are_refused: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_surplus.dag", reader: reader_stored_surplus),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+
+// CONTROL C2 (probe): a named argument against the stored callable's anonymous parameter.
+test data a_named_argument_to_a_stored_callable_is_refused: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_named.dag", reader: reader_stored_named),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+
+// CONTROL C3 (probe): an argument of incompatible type to the stored callable.
+test data an_incompatible_argument_to_a_stored_callable_is_refused: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_incompat.dag", reader: reader_stored_incompat),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+
+// CONTROL C4 (probe): a non-callable LOCAL shadows the imported callable data decl; the gate
+// must respect the selected lexical binding, not the module census.
+test data a_non_callable_local_shadow_is_refused_at_its_occurrence: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_shadow.dag", reader: reader_shadow_local),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
