@@ -5238,7 +5238,6 @@ mod compiler_tests {
             type_decl_items: crate::v1_compiler_infer_emit_info::empty_type_decl_index(),
             inconsistent_leaves: std::rc::Rc::new(im::Vector::new()),
             representation_keys: std::rc::Rc::new(im::OrdSet::new()),
-            disagreeing_leaves: std::rc::Rc::new(im::OrdSet::new()),
         });
         assert_eq!(
             crate::v1_compiler_emit_rust::render_rust_diagnostics_carrier_applied(shared_ned),
