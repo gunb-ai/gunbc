@@ -27,8 +27,9 @@ import gunbc.live_deploy.member_identity {
   plan_mutation_is, GitWorkerSubtree, RepositorySharedPosture,
   RegroupGitWorkerSubtree, AssertRepositorySharedPosture,
 }
+import gunbc.roadmap.roadmap_deployment_stage { WorkerDedicatedAccount, WorkerIsServiceUser }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  WorkerDedicatedAccount, WorkerIsServiceUser,
+  dashboard_instance_worker_identity,
   dashboard_git_worker_directory_children, dashboard_git_worker_directory_member,
   is_dashboard_git_worker_directory_demand, dashboard_git_worker_subtree_path,
   dashboard_git_worker_subtree_child_migration, dashboard_git_worker_subtree_acl_grants, dashboard_git_worker_publication_reader, dashboard_ensure_git_shared_repository_posture,
@@ -610,7 +611,7 @@ fn deploy_apply_git_worker_subtree_plan(spec: DeploymentSpec, plan: ReleaseEffec
           reason: join(["live-deploy apply refused: the git-worker subtree group reached an unknown dashboard instance (gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_for_id): no repository root to premise the worker grants on. instance=", unknown_id], ""),
         }
       DashboardInstanceForId { instance: instance } =>
-        match instance.worker {
+        match dashboard_instance_worker_identity(instance: instance) {
           WorkerIsServiceUser => ApplyPlanReady { legs: [] }
           WorkerDedicatedAccount => deploy_apply_git_worker_subtree_group(spec: spec, plan: plan, instance: instance)
         }

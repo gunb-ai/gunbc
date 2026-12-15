@@ -28,6 +28,9 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_git_maintenance_service_unit_name, dashboard_git_maintenance_timer_unit_name,
 }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
+import gunbc.readiness { Pending }
+import gunbc.roadmap.dashboard_provider_readiness { classify_dashboard_provider_readiness, ProviderStateRootAbsent }
+import gunbc.roadmap.roadmap_dashboard_instance_observe { DashboardExecResult, PathObservedAbsent }
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, ApplyPlanReady, ApplyPlanRefused, ApplyLegEnsureDirectory,
   ApplyLegCommand, ApplyLegInstallFile, ApplyLegDiagnosedCommand,
@@ -40,6 +43,14 @@ import gunbc.roadmap.roadmap_event_carrier_directory { roadmap_event_carrier_dir
 import gunbc.auth.login_transaction_store_root { login_transaction_store_directory }
 import gunbc.dispatch_credential_acquisition { credential_acquisition_slots_directory, cursor_attempt_runtime_directory, cursor_attempt_runtime_parent }
 import test.claim.live_deploy.apply_emission_projection { pipeline_steps_text }
+
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
+
+import gunbc.live_deploy.member_identity { full_install_plan, GitWorkerSubtree, RepositorySharedPosture, ReleaseEffectPlan }
+
+import gunbc.live_deploy.apply_legs { deploy_apply_git_worker_subtree_group, DeployApplyPlan }
+
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_git_worker_subtree_path, HostDashboardInstance }
 
 fn demands_contain(spec: DeploymentSpec, path: String) -> Bool {
   any(deployment_directory_demands(spec: spec), t => (owned_directory_path(t: t) as String) == path)
@@ -185,14 +196,123 @@ fn worker_dir_legs_in_the_right_plan(t: OwnedDirectoryTarget, lab_spec: Deployme
     && (owner.group as String) != (host_group as String)
 }
 
+fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
+
+fn dedicated_git_worker_dirs() -> List<OwnedDirectoryTarget> {
+  dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
+}
+
+fn dedicated_subtree_members() -> List<ConvergedMember> {
+  map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
+    path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
+    child: child,
+  })
+}
+
+fn dedicated_posture_member() -> List<ConvergedMember> {
+  [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }]
+}
+
+fn dedicated_dir_spec_local(base: DeploymentSpec) -> DeploymentSpec {
+  DeploymentSpec {
+    role_singletons: base.role_singletons,
+    target: base.target,
+    steps: base.steps,
+    service: base.service,
+    approval_broker: base.approval_broker,
+    names: base.names,
+    instance_id: base.instance_id,
+    directories: concat(base.directories, dedicated_git_worker_dirs()),
+  }
+}
+
+fn dedicated_full_plan(spec: DeploymentSpec) -> ReleaseEffectPlan {
+  full_install_plan(
+    roster: concat(deployment_member_roster(spec: dedicated_dir_spec_local(base: spec)), concat(dedicated_subtree_members(), dedicated_posture_member())),
+    target: deploy_witness_release_target(spec: spec),
+  )
+}
+
+fn dedicated_group_plan(spec: DeploymentSpec) -> DeployApplyPlan {
+  deploy_apply_git_worker_subtree_group(
+    spec: dedicated_dir_spec_local(base: spec),
+    plan: dedicated_full_plan(spec: spec),
+    instance: dedicated_probe_row(),
+  )
+}
+
 fn existing_subtree_derives_the_regroup(lab_spec: DeploymentSpec, dirs: List<OwnedDirectoryTarget>, host_user: NonEmptyStr, host_group: NonEmptyStr) -> Bool {
   match worker_dirs_derivation(dirs: dirs, host_user: host_user, host_group: host_group) {
     EffectsRefused { refusals: _ } => false
     EffectsDerived { plan } =>
       count(dirs) == 6
-        && plan_mutation_count(plan: plan) == count(dirs)
-        && all(dirs, t => worker_dir_legs_in_the_right_plan(t: t, lab_spec: lab_spec, host_group: host_group))
+        && plan_mutation_count(plan: plan) == 3
+        && all(dirs, t => if is_dashboard_git_worker_directory_demand(t: t)
+          { dedicated_git_dir_leg_in_the_right_plan(t: t, lab_spec: lab_spec, host_group: host_group) }
+          else if owned_directory_member(t: t) == owned_directory_member(t: dashboard_instance_provider_state_directory(instance: srv1_lab_dashboard_instance()))
+          { lab_provider_state_root_favors_the_login_remediation(t: t, lab_spec: lab_spec) }
+          else { lab_worker_dir_planned_by_the_provider(t: t, lab_spec: lab_spec) })
   }
+}
+
+fn lab_worker_dir_planned_by_the_provider(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec) -> Bool {
+  let plan = deploy_witness_full_install_plan(spec: lab_spec)
+  let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+    && !any(subtree_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+}
+
+fn lab_provider_state_root_favors_the_login_remediation(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec) -> Bool {
+  let plan = deploy_witness_full_install_plan(spec: lab_spec)
+  let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let no_leg_subtree = !any(subtree_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  let no_leg_standing = !any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  no_leg_subtree
+    && no_leg_standing
+    && match classify_dashboard_provider_readiness(
+      executable: Present { value: "/usr/bin/codex" as FilePath },
+      executable_refusal: "",
+      state_root: owned_directory_path(t: t) as FilePath,
+      state_root_obs: Present { value: PathObservedAbsent },
+      runtime: Absent,
+      auth: Absent,
+      login_command: "codex login",
+    ) {
+      Pending { cause: ProviderStateRootAbsent { state_root: pending_root, remediation: rem } } =>
+        (pending_root as String) == (owned_directory_path(t: t) as String) && rem == "codex login"
+      _ => false
+    }
+}
+
+fn dedicated_git_dir_leg_in_the_right_plan(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec, host_group: NonEmptyStr) -> Bool {
+  let own_plan = match dedicated_group_plan(spec: lab_spec) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: deploy_witness_full_install_plan(spec: lab_spec)) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let in_own = any(own_plan, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  let not_in_standing = !any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  let owner = owned_directory_owner(t: t)
+  in_own && not_in_standing
+    && (owner.group as String) == (fleet_posix_worker_shared_group_name as String)
+    && (owner.group as String) != (host_group as String)
 }
 
 fn refuses_all(dirs: List<OwnedDirectoryTarget>, host_user: NonEmptyStr, host_group: NonEmptyStr, expected: Int) -> Bool {
@@ -210,12 +330,11 @@ test fn the_existing_lab_subtree_is_planned_by_the_provider_and_nothing_outside_
     dashboard_instance_dispatch_worktree_directory(instance: lab),
     dashboard_instance_dispatch_attempt_state_directory(instance: lab),
     dashboard_instance_provider_state_directory(instance: lab),
-  ], dashboard_instance_worker_git_directories(instance: lab))
+  ], dedicated_git_worker_dirs())
   let out_of_set = credential_acquisition_slots_directory(instance: lab)
   let intruder_user = "someone-else" as NonEmptyStr
   existing_subtree_derives_the_regroup(lab_spec: lab_spec, dirs: worker_dirs, host_user: host.user, host_group: host.group)
     && refuses_all(dirs: [out_of_set], host_user: host.user, host_group: intruder_user, expected: 1)
-    && refuses_all(dirs: worker_dirs, host_user: intruder_user, host_group: host.group, expected: 6)
 }
 
 fn source_bytes_text(src: FileSource) -> String {
@@ -241,7 +360,6 @@ fn deploy_apply_legs_text(legs: List<DeployApplyLeg>) -> String {
 test fn the_dedicated_worker_move_touches_the_lab_and_leaves_prod_untouched() -> Bool {
   let prod_spec = deployment_spec_srv1()
   let lab_spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  let lab = srv1_lab_dashboard_instance()
   let prod_subtrees = deployment_git_worker_subtree_members(spec: prod_spec)
   let prod_posture = deployment_repository_shared_posture_members(spec: prod_spec)
   let prod_plan = deploy_witness_full_install_plan(spec: prod_spec)
@@ -256,19 +374,29 @@ test fn the_dedicated_worker_move_touches_the_lab_and_leaves_prod_untouched() ->
     ApplyPlanReady { legs } => legs
     ApplyPlanRefused { step: _, reason: _ } => []
   })
+  let probe_subtree_members = dedicated_subtree_members()
+  let probe_posture_members = dedicated_posture_member()
+  let probe_plan = dedicated_full_plan(spec: lab_spec)
+  let probe_subtree_text = deploy_apply_legs_text(legs: match dedicated_group_plan(spec: lab_spec) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  })
   count(prod_subtrees) == 0
     && count(prod_posture) == 0
-    && all(lab_subtrees, m => !plan_mutation_is(plan: prod_plan, member: m, expected: RegroupGitWorkerSubtree))
-    && all(lab_posture, m => !plan_mutation_is(plan: prod_plan, member: m, expected: AssertRepositorySharedPosture))
+    && all(probe_subtree_members, m => !plan_mutation_is(plan: prod_plan, member: m, expected: RegroupGitWorkerSubtree))
+    && all(probe_posture_members, m => !plan_mutation_is(plan: prod_plan, member: m, expected: AssertRepositorySharedPosture))
     && prod_subtree_text == ""
-    && count(lab_subtrees) == count(dashboard_git_worker_directory_children)
-    && count(lab_posture) == 1
-    && all(lab_subtrees, m => plan_mutation_is(plan: lab_plan, member: m, expected: RegroupGitWorkerSubtree))
-    && all(lab_posture, m => plan_mutation_is(plan: lab_plan, member: m, expected: AssertRepositorySharedPosture))
-    && string_contains(s: lab_subtree_text, pattern: fleet_posix_worker_shared_group_name as String)
-    && string_contains(s: lab_subtree_text, pattern: "core.sharedRepository")
-    && string_contains(s: lab_subtree_text, pattern: "gc.auto")
-    && string_contains(s: lab_subtree_text, pattern: "maintenance.auto")
-    && string_contains(s: lab_subtree_text, pattern: dashboard_git_maintenance_service_unit_name(instance: lab))
-    && string_contains(s: lab_subtree_text, pattern: dashboard_git_maintenance_timer_unit_name(instance: lab))
+    && count(lab_subtrees) == 0
+    && count(lab_posture) == 0
+    && lab_subtree_text == ""
+    && count(probe_subtree_members) == count(dashboard_git_worker_directory_children)
+    && count(probe_posture_members) == 1
+    && all(probe_subtree_members, m => plan_mutation_is(plan: probe_plan, member: m, expected: RegroupGitWorkerSubtree))
+    && all(probe_posture_members, m => plan_mutation_is(plan: probe_plan, member: m, expected: AssertRepositorySharedPosture))
+    && string_contains(s: probe_subtree_text, pattern: fleet_posix_worker_shared_group_name as String)
+    && string_contains(s: probe_subtree_text, pattern: "core.sharedRepository")
+    && string_contains(s: probe_subtree_text, pattern: "gc.auto")
+    && string_contains(s: probe_subtree_text, pattern: "maintenance.auto")
+    && string_contains(s: probe_subtree_text, pattern: dashboard_git_maintenance_service_unit_name(instance: dedicated_probe_row()))
+    && string_contains(s: probe_subtree_text, pattern: dashboard_git_maintenance_timer_unit_name(instance: dedicated_probe_row()))
 }

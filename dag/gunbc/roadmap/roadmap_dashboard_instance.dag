@@ -31,8 +31,13 @@ import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_rows }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, roadmap_belt_production_spawn_mode }
 import gunbc.roadmap.roadmap_deployment_stage {
   DeploymentStage, Prod, Stage, Test, Dev, DashboardStoreSelection, InheritStageStore, DeclaredStore,
+  WorkerIdentity, WorkerIsServiceUser, WorkerDedicatedAccount,
+  DashboardWorkerAccountSelection, InheritStageWorker, DeclaredWorkerAccount,
+  DashboardAdmittedRevisionSource, DashboardAcceptanceSourceSelection,
+  InheritStageAcceptanceSource, DeclaredAcceptanceSource, fleet_admitted_revision_source,
   deployment_stage_spawn_mode, deployment_stage_dispatch_admitted,
-  deployment_stage_materialization_store_root,
+  deployment_stage_materialization_store_root, deployment_stage_worker_account,
+  deployment_stage_acceptance_source,
 }
 import std.algebra { trim }
 import extdeps.access.posix {
@@ -82,7 +87,6 @@ import gunbc.deployment_risk {
   macbook_local_deployment,
   fleet_compute_hermetic_deployment,
 }
-import gunbc.fleet.fleet_main_revision { fleet_landed_main_ref_name }
 import gunbc.provider_account {
   AdmittedAccountBinding,
   CodexAccountSelection,
@@ -160,7 +164,7 @@ type DashboardSourceSeed
     }
 
 fn dashboard_instance_converged_ref(instance: HostDashboardInstance) -> NonEmptyStr {
-  instance.admitted_revision.ref_name as NonEmptyStr
+  dashboard_instance_acceptance_source(instance: instance).ref_name as NonEmptyStr
 }
 
 type DashboardProviderStateBinding
@@ -203,7 +207,7 @@ type HostDashboardInstance {
   actuation: DashboardActuationPosture
   actuator_host: NonEmptyStr
   source_seed: DashboardSourceSeed
-  admitted_revision: DashboardAdmittedRevisionSource
+  admitted_revision: DashboardAcceptanceSourceSelection
   toolchain: DashboardToolchain
   dispatch_worker_memory_max: ByteSize
   compute_build_memory_ceiling: ByteSize
@@ -212,14 +216,10 @@ type HostDashboardInstance {
   belt_max_concurrent: Nat
   belt_spawn_mode_override: SpawnMode?
   directory_owner: PosixOwnerNames
-  worker: WorkerIdentity
+  worker: DashboardWorkerAccountSelection
   materialization_store_root: DashboardStoreSelection
 }
 
-type DashboardAdmittedRevisionSource {
-  remote: String
-  ref_name: GitRef
-}
 
 fn dashboard_instance_risk_class(instance: HostDashboardInstance) -> DeploymentRiskClass {
   deployment_risk_class(selection: prod_role_selection, deployment: instance.deployment)
@@ -243,10 +243,20 @@ fn dashboard_instance_store_root(instance: HostDashboardInstance) -> Materializa
   }
 }
 
-data fleet_admitted_revision_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
-  remote: "origin",
-  ref_name: fleet_landed_main_ref_name as GitRef,
+fn dashboard_instance_worker_identity(instance: HostDashboardInstance) -> WorkerIdentity {
+  match instance.worker {
+    InheritStageWorker => deployment_stage_worker_account(instance.stage)
+    DeclaredWorkerAccount { identity } => identity
+  }
 }
+
+fn dashboard_instance_acceptance_source(instance: HostDashboardInstance) -> DashboardAdmittedRevisionSource {
+  match instance.admitted_revision {
+    InheritStageAcceptanceSource => deployment_stage_acceptance_source(instance.stage)
+    DeclaredAcceptanceSource { source } => source
+  }
+}
+
 
 data srv1_dashboard_live_id: NonEmptyStr = "srv1-live" as NonEmptyStr
 data srv1_dashboard_lab_id: NonEmptyStr = "srv1-lab-codex-feedback-v0" as NonEmptyStr
@@ -803,7 +813,7 @@ fn macbook_local_dashboard_instance() -> HostDashboardInstance {
     actuation: DashboardActuating,
     actuator_host: "macbook" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: macbook_local_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: macbook_local_admitted_revision_source },
     toolchain: macbook_local_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -812,7 +822,7 @@ fn macbook_local_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: macbook_local_directory_owner,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: MacbookLocal } } },
   }
 }
@@ -874,7 +884,7 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     actuation: DashboardActuating,
     actuator_host: "macbook" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -883,7 +893,7 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: linux_service_directory_owner(),
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: InheritStageStore,
   }
 }
@@ -1009,10 +1019,10 @@ fn isolated_dashboard_instance(
       history_remote: "origin" as NonEmptyStr,
     },
     actuation: actuation, actuator_host: actuator_host,
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     dispatch_base_ref: "origin/main" as NonEmptyStr,
     publication_base_branch: "main" as NonEmptyStr,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
@@ -1032,10 +1042,10 @@ fn isolated_dashboard_instance_admitting(
   source_seed: DashboardSourceSeed,
   actuation: DashboardActuationPosture,
   actuator_host: NonEmptyStr,
-  admitted_revision: DashboardAdmittedRevisionSource,
+  admitted_revision: DashboardAcceptanceSourceSelection,
   dispatch_base_ref: NonEmptyStr,
   publication_base_branch: NonEmptyStr,
-  worker: WorkerIdentity,
+  worker: DashboardWorkerAccountSelection,
   provision_parent_root: FilePath,
   belt_max_concurrent: Nat,
   belt_spawn_mode_override: SpawnMode?,
@@ -1113,10 +1123,10 @@ fn srv1_lab_dashboard_instance() -> HostDashboardInstance {
     },
     actuation: DashboardActuating,
     actuator_host: "srv1" as NonEmptyStr,
-    admitted_revision: srv1_lab_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: srv1_lab_admitted_revision_source },
     dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
     publication_base_branch: srv1_lab_publication_base_branch,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     provision_parent_root: srv1_dashboard_lab_provision_parent,
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
     belt_spawn_mode_override: none,
@@ -1200,7 +1210,7 @@ fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
     actuation: DashboardActuating,
     actuator_host: srv2_host_layout().host_identity,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: srv2_deploy_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: srv2_deploy_admitted_revision_source },
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -1209,7 +1219,7 @@ fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: linux_service_directory_owner(),
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: Srv2Deploy } } },
   }
 }
@@ -1305,7 +1315,7 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
     actuation: DashboardObserveOnly,
     actuator_host: "ghrunner-hermetic" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     toolchain: toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -1314,7 +1324,7 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: fleet_compute_hermetic_directory_owner,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: Present { value: FrameJobWorkspace { frame: frame } } },
   }
 }
@@ -1426,33 +1436,29 @@ fn dashboard_instance_footprint_paths(instance: HostDashboardInstance) -> List<F
 
 data dashboard_dispatch_worktree_member: NonEmptyStr = "dispatch-worktree-root" as NonEmptyStr
 
-type WorkerIdentity
-  = WorkerIsServiceUser
-  | WorkerDedicatedAccount
-
 fn dashboard_instance_worker_user(instance: HostDashboardInstance) -> NonEmptyStr {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => instance.directory_owner.user
     WorkerDedicatedAccount => fleet_posix_worker_user.name
   }
 }
 
 fn dashboard_instance_worker_writable_owner(instance: HostDashboardInstance) -> PosixOwnerNames {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => instance.directory_owner
     WorkerDedicatedAccount => PosixOwnerNames { user: instance.directory_owner.user, group: fleet_posix_worker_shared_group_name }
   }
 }
 
 fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, staged: DeclaredDirectoryMode) -> DeclaredDirectoryMode {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => staged
     WorkerDedicatedAccount => DirectoryOwnerGroupWritableSetgid
   }
 }
 
 fn dashboard_instance_worker_writable_group_adoption(instance: HostDashboardInstance) -> OwnedDirectoryGroupAdoption {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => match instance.stage {
       Test => SameUserRegroupFromPriorGroup { prior_group: fleet_posix_worker_shared_group_name }
       Prod => ForeignOwnershipRefuses
@@ -1553,7 +1559,7 @@ fn is_dashboard_git_worker_directory_demand(t: OwnedDirectoryTarget) -> Bool {
 data dashboard_git_worktrees_child: NonEmptyStr = ".git/worktrees"
 
 fn dashboard_instance_worker_git_directories(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => map(dashboard_git_worker_directory_children, child => OwnedDirectoryDeclared {
       member: dashboard_git_worker_directory_member(child: child),
@@ -1579,7 +1585,7 @@ data dashboard_git_worker_unwritable_children: List<NonEmptyStr> = [
 ] as List<NonEmptyStr>
 
 fn dashboard_instance_worker_git_unwritable_paths(instance: HostDashboardInstance) -> List<FilePath> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => map(
       dashboard_git_worker_unwritable_children,
@@ -1680,7 +1686,7 @@ fn dashboard_git_worker_subtree_acl_grants(instance: HostDashboardInstance, chil
 }
 
 fn dashboard_instance_worker_git_subtree_acl_grants(instance: HostDashboardInstance, reader: PosixUser?) -> List<DirectoryAclGrant> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => flat_map(dashboard_git_worker_directory_children, child => dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader))
   }
@@ -1713,7 +1719,7 @@ fn dashboard_instance_worker_git_subtree_migration(
   group: NonEmptyStr,
   reader: PosixUser?,
 ) -> List<ArgvCommand> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => concat(concat(
       map(
@@ -1771,7 +1777,7 @@ fn dashboard_git_maintenance_timer_unit_name(instance: HostDashboardInstance) ->
 }
 
 fn dashboard_git_maintenance_exec_commands(instance: HostDashboardInstance) -> List<ArgvCommand> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       git_repack_quiet_command(repo: instance.repo_root),
@@ -1924,7 +1930,7 @@ fn dashboard_git_worker_directory_mode_is_unmigrated(mode: FileMode) -> Bool {
 }
 
 fn dashboard_ensure_git_shared_repository_posture(instance: HostDashboardInstance) -> List<ArgvCommand> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       git_shared_repository_group_config_command(repo: instance.repo_root),
@@ -2089,7 +2095,7 @@ fn dashboard_instance_inbox_directories(instance: HostDashboardInstance) -> List
 }
 
 fn dashboard_instance_provision_parent_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       OwnedDirectoryDeclared {
@@ -2104,7 +2110,7 @@ fn dashboard_instance_provision_parent_directory(instance: HostDashboardInstance
 }
 
 fn dashboard_instance_root_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       OwnedDirectoryDeclared {
@@ -2299,7 +2305,7 @@ fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> List<Da
       },
     ]
   }
-  let shared_git_posture = match instance.worker {
+  let shared_git_posture = match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       DashboardEnsureGitSharedRepositoryPosture { repo: instance.repo_root },
