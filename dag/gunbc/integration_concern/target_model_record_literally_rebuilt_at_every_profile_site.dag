@@ -4,19 +4,15 @@ module gunbc.integration_concern.target_model_record_literally_rebuilt_at_every_
 // `v2.std.compilers.target_model` is target-neutral: everything target-specific it can use arrives as a field
 // of `TargetModel` (bundle, lex, binding_spellings, token_class_emit_transforms, authority_source_text,
 // runtime_row, produced_decl_support, primitive_realizations). The corpus has no base value those
-// constructions derive from. The counts are reproducible, not remembered: at rev `f62eb81bf2f68e3d008ab2e1290a00426ce2f3a5`
-// on main's tree, counting matching LINES over every `.dag` under `dag/` and `src/` (so a line is a hand-spelled
-// site, and claim modules that re-spell the same default are included), `token_class_emit_transforms:
-// target_model_emit_transforms_empty` appears at 111 lines, `primitive_realizations: PrimitiveRealizationsUnwired`
-// at 120, `produced_decl_support: ProducedDeclUnwired` at 115, `runtime_row: target_emit_host_runtime_row_unconfigured`
-// at 97, and 354 `TargetModel {` literal lines are spread over 89 files. So adding ONE field is an 89-file
-// mechanical edit whose content is the same default typed out hundreds of times, and it has now happened three times: `e6a3a687a7e` ("Mechanical: TargetModel carries
+// constructions derive from. The scale is the point, not the number: the four defaulting fields
+// (`token_class_emit_transforms`, `primitive_realizations`, `produced_decl_support`, `runtime_row`) are each
+// re-spelled by hand at the great majority of the corpus's `TargetModel { ... }` literals, so adding ONE
+// field is a mechanical edit of every file that builds one, and it has now happened three times: `e6a3a687a7e` ("Mechanical: TargetModel carries
 // ProducedDeclSupport, unwired everywhere", 55 files), `7451c1c90d2` (wire it for Rust and C), and the
 // kernel-variant realization field PR 2 of roadmap node native-test-verdict-realization must add.
 //
 // THE BASE ALREADY EXISTS IN IDIOM, WHICH IS WHY THIS IS A GAP AND NOT A DISPUTE. A constructor is declared
-// (`target_model_make_with_emit_transforms`, declared in `v2.std.compilers.target_model`) and is read at 17
-// non-comment lines repo-wide at that same rev, and several sites already read
+// (`target_model_make_with_emit_transforms`, declared in `v2.std.compilers.target_model`) and has callers, and several sites already read
 // `base.token_class_emit_transforms` / `base.primitive_realizations` from a base record. What is missing is the
 // single base value that owns every DEFAULTING field, so a site names only what it configures -- typically
 // `bundle`, `lex`, `binding_spellings` -- and a new field touches one function instead of the corpus.
@@ -35,7 +31,7 @@ data target_model_record_literally_rebuilt_at_every_profile_site: IntegrationCon
     model: decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "TargetModel"),
     requirement: "one base value or constructor owns every defaulting field of TargetModel, so a site names only what it configures and a new per-target field is added in one place",
     standing: RequirementUnestablished {
-      decided_by: "the counts at rev f62eb81bf2f68e3d008ab2e1290a00426ce2f3a5 on main's tree, counted as matching lines over every .dag under dag/ and src/: 111 hand-spelled `token_class_emit_transforms: target_model_emit_transforms_empty`, 120 `primitive_realizations: PrimitiveRealizationsUnwired`, 115 `produced_decl_support: ProducedDeclUnwired`, 97 `runtime_row: target_emit_host_runtime_row_unconfigured`, 354 `TargetModel {` literal lines across 89 files, and the existing constructor read at 17 non-comment lines. The first filing quoted smaller counts (102/91/87/67 over ~353 literals in 89 files); they were of the same quantity and the same tree, and the method above is the one a reader can reproduce."
+      decided_by: "no base value or constructor in v2.std.compilers.target_model supplies the defaulting fields: the field defaults are re-spelled at the corpus's TargetModel literals, and the declared constructor covers only some of them, so a new per-target field is a per-file edit. Measured at the revision in the first sighting; the counts are deliberately not restated here because they rot on the next edit and no decision reads them."
     },
   },
   affected: FreeSemigroup {
@@ -47,7 +43,7 @@ data target_model_record_literally_rebuilt_at_every_profile_site: IntegrationCon
       decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "ProducedDeclSupport"),
     ],
   },
-  question: "What is the base value every TargetModel construction should derive from, and which lane owns migrating the literals to it -- so the fourth mechanical per-target field does not cost another 89-file diff?",
+  question: "What is the base value every TargetModel construction should derive from, and which lane owns migrating the literals to it -- so the fourth mechanical per-target field is one edit at the authority?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "5dd8e397bb293663f085b83c499b82c3092db92f",
@@ -66,7 +62,7 @@ data target_model_record_literally_rebuilt_at_every_profile_site: IntegrationCon
           head: CitesDeclaration { declaration: decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "TargetModel") },
           tail: [],
         },
-        account: "PR 2 of roadmap node native-test-verdict-realization first dropped this row as unwanted, then restored it: the condition it records is true after that pull request and becomes false only when a base value is established, so the row cannot be deleted by the change that leaves it in place. The counts were re-read at the rev named in the standing, by the method stated there, because the first filing's counts carried no recorded method.",
+        account: "PR 2 of roadmap node native-test-verdict-realization first dropped this row as unwanted, then restored it: the condition it records is true after that pull request and becomes false only when a base value is established, so the row cannot be deleted by the change that leaves it in place. Its counts were removed on review: a row that carries readings and a method is a reading no decision reads, and they go stale on the next edit; the row states what the duplication is and what ends it.",
       },
     ],
   },
