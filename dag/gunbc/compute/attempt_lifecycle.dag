@@ -41,7 +41,7 @@ import std.durable_fence {
 // ExecutionAttemptLineage. What stays in this module is the provider-local facet the fabric record
 // deliberately does NOT carry -- the systemd unit the attempt owns, the seat grant, the declared
 // pre-launch window and the owner -- and the lifecycle fold that decides Reserved/Launching/Terminal.
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey, fabric_identity_key }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey, fabric_identity_key, fabric_identity_principal }
 import product.fabric.execution { Attempt, ExecutionAttemptLineage, InitialAttempt, InfrastructureRetry, CapabilityEscalation, RequestedReexecution }
 import product.fabric.demand { ObservationReceiptRef }
 import std.algebra { string_contains }
@@ -748,6 +748,46 @@ type AttemptPayloadCodec<P> {
 
 fn attempt_record_reference(r: AttemptRecord) -> String { fabric_identity_key(id: r.attempt.id) as String }
 fn attempt_record_identity(r: AttemptRecord) -> String { fabric_identity_key(id: r.attempt.work) as String }
+// THE CARRY IDENTITY (execution-attempt-one-record P1-3b): what the REPEATED-CARRY judgment may
+// legitimately equate. Current bytes establish a COMPLETE Work identity -- principal AND key -- so a
+// current reading carries both and two current records match only when BOTH components match; an equal
+// key under different principals is two attempts, not one. The old writer's bytes establish a key only,
+// so the legacy reading carries exactly that -- a typed limitation, never a manufactured principal, and
+// never an equality across formats (a current record and a legacy record that spell the same key are two
+// readings of unknown relation, refused for the operator, not silently AlreadyCarried). The String
+// accessors above stay the census/naming projections they always were; this type serves only the carry.
+type AttemptCarryIdentity
+  = CurrentCarryIdentity { principal: String, key: String }
+  | LegacyCarryIdentity { key: String }
+
+fn attempt_record_carry_identity(r: AttemptRecord) -> AttemptCarryIdentity {
+  CurrentCarryIdentity { principal: fabric_identity_principal(id: r.attempt.work) as String, key: fabric_identity_key(id: r.attempt.work) as String }
+}
+
+fn attempt_legacy_carry_identity(r: LegacyAttemptRecord) -> AttemptCarryIdentity {
+  LegacyCarryIdentity { key: r.identity as String }
+}
+
+fn attempt_carry_identities_match(left: AttemptCarryIdentity, right: AttemptCarryIdentity) -> Bool {
+  match left {
+    CurrentCarryIdentity { principal: lp, key: lk } => match right {
+      CurrentCarryIdentity { principal: rp, key: rk } => lp == rp && lk == rk
+      LegacyCarryIdentity { key: _ } => false
+    }
+    LegacyCarryIdentity { key: lk } => match right {
+      CurrentCarryIdentity { principal: _, key: _ } => false
+      LegacyCarryIdentity { key: rk } => lk == rk
+    }
+  }
+}
+
+fn attempt_carry_identity_text(id: AttemptCarryIdentity) -> String {
+  match id {
+    CurrentCarryIdentity { principal: p, key: k } => join([p, "/", k], "")
+    LegacyCarryIdentity { key: k } => k
+  }
+}
+
 fn attempt_record_state(r: AttemptRecord) -> AttemptState { r.state }
 fn attempt_record_opened_at(r: AttemptRecord) -> EpochSecs { r.opened_at }
 fn attempt_record_launch_deadline(r: AttemptRecord) -> EpochSecs { r.launch_deadline }
