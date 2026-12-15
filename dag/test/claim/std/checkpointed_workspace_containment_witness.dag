@@ -1,0 +1,592 @@
+module test.claim.std.checkpointed_workspace_containment_witness
+
+
+import std.types { Bool, NonEmptyStr, String, List, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { Cons, Empty }
+import gunbc.host.host_layout { operator_home_root }
+import gunbc.roadmap.roadmap_dashboard_instance { macbook_operator_home_root }
+import gunbc.cloudflare.r2_origin {
+  fabric_workspace_standing, R2OriginAllocated, R2OriginUnallocated, origin_credential_secret_id,
+}
+import std.checkpointed_workspace {
+  WorkspaceDeclaredRoot, WorkspaceDeclaredMount, WorkspaceDeclaredCredential,
+  WorkspaceDeclaredMountDerivation, WorkspaceMountAdmitted, WorkspaceMountRefused,
+  workspace_declared_mount_of,
+  WorkspaceDeclaredRootDerivation, WorkspaceRootAdmitted, WorkspaceRootRefused,
+  workspace_declared_root_of,
+  WorkspaceDeclaredCredentialDerivation, WorkspaceCredentialAdmitted, WorkspaceCredentialRefused,
+  workspace_declared_credential_of,
+  MountTextCause, MountTextEmpty, MountTextNotAbsolute, MountTextEmptySegment, MountTextUnsafeSegment,
+  WorkspaceStartDecision, WorkspaceStartAdmitted,
+  WorkspaceStartRefusedHome, WorkspaceStartRefusedHomeAuthorityUnavailable,
+  WorkspaceStartRefusedControlPlane, WorkspaceStartRefusedOutsideRoot,
+  WorkspaceStartRefusedCredentialUnbound, WorkspaceStartRefusedCredentialAuthorityUnavailable,
+  WorkspaceContainment,
+  workspace_start_contains,
+  workspace_containment_root, workspace_containment_mounts, workspace_containment_credentials,
+  workspace_declared_root_path, workspace_declared_mount_text, workspace_declared_credential_name,
+  WorkspaceHomeAuthority, WorkspaceHomesUnavailable,
+  WorkspaceHomeAuthorityEstablished, WorkspaceHomeAuthorityHomeMalformed,
+  workspace_home_authority_establish,
+  WorkspaceControlPlaneRoster, WorkspaceRosterEstablished, WorkspaceRosterUnavailable,
+  WorkspaceCredentialBinding, workspace_credential_binding_of,
+  workspace_credential_binding_credential, workspace_credential_binding_resource,
+  CredentialAccess, CredentialRead, CredentialWrite,
+  path_component_texts,
+}
+
+
+fn mint_root(path: NonEmptyStr) -> WorkspaceDeclaredRoot? {
+  match workspace_declared_root_of(path: path as String) {
+    WorkspaceRootAdmitted { root: r } => Present { value: r }
+    WorkspaceRootRefused { text: _, cause: _ } => Absent
+  }
+}
+
+fn mint_mount(text: NonEmptyStr) -> WorkspaceDeclaredMount? {
+  match workspace_declared_mount_of(text: text as String) {
+    WorkspaceMountAdmitted { mount: m } => Present { value: m }
+    WorkspaceMountRefused { text: _, cause: _ } => Absent
+  }
+}
+
+fn mint_mounts(texts: List<NonEmptyStr>) -> List<WorkspaceDeclaredMount>? {
+  match texts {
+    Empty => Present { value: [] }
+    Cons { head: t, tail: r } =>
+      match mint_mount(text: t) {
+        Absent => Absent
+        Present { value: m } =>
+          match mint_mounts(texts: r) {
+            Absent => Absent
+            Present { value: ms } => Present { value: Cons { head: m, tail: ms } }
+          }
+      }
+  }
+}
+
+fn mint_credential(name: NonEmptyStr) -> WorkspaceDeclaredCredential? {
+  match workspace_declared_credential_of(name: name as String) {
+    WorkspaceCredentialAdmitted { credential: c } => Present { value: c }
+    WorkspaceCredentialRefused { text: _, cause: _ } => Absent
+  }
+}
+
+fn mint_credentials(names: List<NonEmptyStr>) -> List<WorkspaceDeclaredCredential>? {
+  match names {
+    Empty => Present { value: [] }
+    Cons { head: n, tail: r } =>
+      match mint_credential(name: n) {
+        Absent => Absent
+        Present { value: c } =>
+          match mint_credentials(names: r) {
+            Absent => Absent
+            Present { value: cs } => Present { value: Cons { head: c, tail: cs } }
+          }
+      }
+  }
+}
+
+
+fn homes_real() -> WorkspaceHomeAuthority? {
+  match workspace_home_authority_establish(
+    first: (operator_home_root as String) as NonEmptyStr,
+    rest: [ (macbook_operator_home_root as String) as NonEmptyStr ]
+  ) {
+    WorkspaceHomeAuthorityEstablished { authority: a } => Present { value: a }
+    WorkspaceHomeAuthorityHomeMalformed { text: _ } => Absent
+  }
+}
+
+fn homes_unavailable() -> WorkspaceHomeAuthority? { Present { value: WorkspaceHomesUnavailable } }
+
+fn real_home_text() -> NonEmptyStr { (operator_home_root as String) as NonEmptyStr }
+
+fn tmp_root() -> NonEmptyStr { "/tmp/gunbc_workspace_start_test.a1b2" as NonEmptyStr }
+
+fn premise_homes_sane() -> Bool {
+  match path_component_texts(text: tmp_root()) {
+    Cons { head: t, tail: _ } =>
+      (t == "tmp" as NonEmptyStr) &&
+      (match path_component_texts(text: real_home_text()) {
+        Cons { head: h, tail: _ } => ! (h == t)
+        Empty => false
+      })
+    Empty => false
+  }
+}
+
+fn grant_credential() -> NonEmptyStr { "gunbc-attempt-scoped-durable-grant" as NonEmptyStr }
+fn grant_resource() -> NonEmptyStr { "gunbc-attempt-temp-store" as NonEmptyStr }
+
+type Premise = PremiseOk {
+  roster: WorkspaceControlPlaneRoster
+  bucket: NonEmptyStr
+  read_ref: NonEmptyStr
+  write_ref: NonEmptyStr
+} | PremiseMissing
+
+fn premise() -> Premise {
+  match fabric_workspace_standing() {
+    R2OriginAllocated { bucket: b } =>
+      let bucket = b.bucket_name
+      let read_ref = origin_credential_secret_id(credential: b.read_credential)
+      let write_ref = origin_credential_secret_id(credential: b.write_credential)
+      if premise_homes_sane() &&
+         ! (grant_credential() == read_ref) && ! (grant_credential() == write_ref) &&
+         ! (grant_resource() == bucket) &&
+         ! (bucket == "other" as NonEmptyStr) {
+        PremiseOk {
+          roster: WorkspaceRosterEstablished {
+            protected_resources: [ bucket ],
+            bindings: Cons {
+              head: workspace_credential_binding_of(credential: read_ref, resource: bucket, access: CredentialRead),
+              tail: Cons {
+                head: workspace_credential_binding_of(credential: write_ref, resource: bucket, access: CredentialWrite),
+                tail: Cons {
+                  head: workspace_credential_binding_of(credential: grant_credential(), resource: grant_resource(), access: CredentialWrite),
+                  tail: Empty
+                },
+              },
+            },
+          },
+          bucket: bucket,
+          read_ref: read_ref,
+          write_ref: write_ref,
+        }
+      } else {
+        PremiseMissing
+      }
+    R2OriginUnallocated { purpose: _ } => PremiseMissing
+  }
+}
+
+fn start(
+  root_text: NonEmptyStr,
+  mount_texts: List<NonEmptyStr>,
+  credential_names: List<NonEmptyStr>,
+  homes: WorkspaceHomeAuthority?,
+  roster: WorkspaceControlPlaneRoster
+) -> WorkspaceStartDecision? {
+  match homes {
+    Absent => Absent
+    Present { value: h } =>
+      match mint_root(path: root_text) {
+        Absent => Absent
+        Present { value: r } =>
+          match mint_mounts(texts: mount_texts) {
+            Absent => Absent
+            Present { value: ms } =>
+              match mint_credentials(names: credential_names) {
+                Absent => Absent
+                Present { value: cs } =>
+                  Present { value: workspace_start_contains(root: r, mounts: ms, credentials: cs, homes: h, roster: roster) }
+              }
+          }
+      }
+  }
+}
+
+fn roster_of_premise() -> WorkspaceControlPlaneRoster {
+  match premise() {
+    PremiseOk { roster: roster, bucket: _, read_ref: _, write_ref: _ } => roster
+    PremiseMissing => WorkspaceRosterUnavailable
+  }
+}
+
+fn is_admitted(decision: WorkspaceStartDecision) -> Bool {
+  match decision {
+    WorkspaceStartAdmitted { containment: _ } => true
+    WorkspaceStartRefusedHome { reaching: _ } => false
+    WorkspaceStartRefusedHomeAuthorityUnavailable => false
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+    WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+    WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+  }
+}
+
+fn root_of_admitted(decision: WorkspaceStartDecision, expected: NonEmptyStr) -> Bool {
+  match decision {
+    WorkspaceStartAdmitted { containment: c } =>
+      workspace_declared_root_path(root: workspace_containment_root(containment: c)) == expected
+    WorkspaceStartRefusedHome { reaching: _ } => false
+    WorkspaceStartRefusedHomeAuthorityUnavailable => false
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+    WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+    WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+  }
+}
+
+
+test fn a_root_under_the_operators_home_refuses_to_start() -> Bool {
+  let home = real_home_text()
+  let reaching = concat(home as String, "/work/attempt-1") as NonEmptyStr
+  match start(root_text: reaching, mount_texts: [], credential_names: [], homes: homes_real(), roster: roster_of_premise()) {
+    Absent => false
+    Present { value: decision } => match decision {
+      WorkspaceStartRefusedHome { reaching: r } => r == reaching
+      WorkspaceStartAdmitted { containment: _ } => false
+      WorkspaceStartRefusedHomeAuthorityUnavailable => false
+      WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+      WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+      WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+      WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+    }
+  }
+}
+
+test fn a_root_that_encloses_the_operators_home_refuses_to_start() -> Bool {
+  match path_component_texts(text: real_home_text()) {
+    Cons { head: h, tail: more } =>
+      match more {
+        Cons { head: _, tail: _ } =>
+          let enclosing = concat("/", h) as NonEmptyStr
+          match start(root_text: enclosing, mount_texts: [], credential_names: [], homes: homes_real(), roster: roster_of_premise()) {
+            Absent => false
+            Present { value: decision } => match decision {
+              WorkspaceStartRefusedHome { reaching: r } => r == enclosing
+              WorkspaceStartAdmitted { containment: _ } => false
+              WorkspaceStartRefusedHomeAuthorityUnavailable => false
+              WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+              WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+              WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+              WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+            }
+          }
+        Empty => false
+      }
+    Empty => false
+  }
+}
+
+test fn a_root_equal_to_the_operators_home_refuses_to_start() -> Bool {
+  let home = real_home_text()
+  match start(root_text: home, mount_texts: [], credential_names: [], homes: homes_real(), roster: roster_of_premise()) {
+    Absent => false
+    Present { value: decision } => match decision {
+      WorkspaceStartRefusedHome { reaching: r } => r == home
+      WorkspaceStartAdmitted { containment: _ } => false
+      WorkspaceStartRefusedHomeAuthorityUnavailable => false
+      WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+      WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+      WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+      WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+    }
+  }
+}
+
+test fn a_path_sharing_a_home_text_fragment_without_component_overlap_starts() -> Bool {
+  let a = start(root_text: "/tmp/home/example" as NonEmptyStr, mount_texts: [], credential_names: [], homes: homes_real(), roster: roster_of_premise())
+  let b = start(root_text: "/tmp/rooted-workspace" as NonEmptyStr, mount_texts: [], credential_names: [], homes: homes_real(), roster: roster_of_premise())
+  match a {
+    Absent => false
+    Present { value: da } =>
+      match b {
+        Absent => false
+        Present { value: db } =>
+          is_admitted(decision: da) && is_admitted(decision: db) &&
+          root_of_admitted(decision: da, expected: "/tmp/home/example" as NonEmptyStr) &&
+          root_of_admitted(decision: db, expected: "/tmp/rooted-workspace" as NonEmptyStr)
+      }
+  }
+}
+
+test fn a_mount_that_reaches_the_operators_home_is_refused_that_reach_and_not_its_filing() -> Bool {
+  let reaching = concat(real_home_text() as String, "/.ssh/authorized_keys") as NonEmptyStr
+  match start(root_text: tmp_root(), mount_texts: [ reaching ], credential_names: [], homes: homes_real(), roster: roster_of_premise()) {
+    Absent => false
+    Present { value: decision } => match decision {
+      WorkspaceStartRefusedHome { reaching: r } => r == reaching
+      WorkspaceStartAdmitted { containment: _ } => false
+      WorkspaceStartRefusedHomeAuthorityUnavailable => false
+      WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+      WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+      WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+      WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+    }
+  }
+}
+
+test fn a_mount_that_names_the_control_plane_store_refuses_to_start() -> Bool {
+  match premise() {
+    PremiseOk { roster: roster, bucket: bucket, read_ref: _, write_ref: _ } =>
+      let reaching = concat(tmp_root() as String, concat("/", bucket)) as NonEmptyStr
+      match start(root_text: tmp_root(), mount_texts: [ reaching ], credential_names: [], homes: homes_real(), roster: roster) {
+        Absent => false
+        Present { value: decision } => match decision {
+          WorkspaceStartRefusedControlPlane { reaching: r, named: n } => r == reaching && n == bucket
+          WorkspaceStartAdmitted { containment: _ } => false
+          WorkspaceStartRefusedHome { reaching: _ } => false
+          WorkspaceStartRefusedHomeAuthorityUnavailable => false
+          WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+          WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+          WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+        }
+      }
+    PremiseMissing => false
+  }
+}
+
+test fn a_credential_bound_to_the_control_plane_store_refuses_to_start() -> Bool {
+  match premise() {
+    PremiseOk { roster: roster, bucket: bucket, read_ref: read_ref, write_ref: _ } =>
+      match start(root_text: tmp_root(), mount_texts: [], credential_names: [ read_ref ], homes: homes_real(), roster: roster) {
+        Absent => false
+        Present { value: decision } => match decision {
+          WorkspaceStartRefusedControlPlane { reaching: r, named: n } => r == read_ref && n == bucket
+          WorkspaceStartAdmitted { containment: _ } => false
+          WorkspaceStartRefusedHome { reaching: _ } => false
+          WorkspaceStartRefusedHomeAuthorityUnavailable => false
+          WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+          WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+          WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+        }
+      }
+    PremiseMissing => false
+  }
+}
+
+test fn a_credential_with_no_established_binding_refuses_as_unbound() -> Bool {
+  match premise() {
+    PremiseOk { roster: roster, bucket: _, read_ref: _, write_ref: _ } =>
+      match start(root_text: tmp_root(), mount_texts: [], credential_names: [ "unestablished-credential-name" as NonEmptyStr ], homes: homes_real(), roster: roster) {
+        Absent => false
+        Present { value: decision } => match decision {
+          WorkspaceStartRefusedCredentialUnbound { credential: c } => c == "unestablished-credential-name" as NonEmptyStr
+          WorkspaceStartAdmitted { containment: _ } => false
+          WorkspaceStartRefusedHome { reaching: _ } => false
+          WorkspaceStartRefusedHomeAuthorityUnavailable => false
+          WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+          WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+          WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+        }
+      }
+    PremiseMissing => false
+  }
+}
+
+test fn an_unrelated_legitimate_workspace_grant_is_admitted() -> Bool {
+  match premise() {
+    PremiseOk { roster: roster, bucket: _, read_ref: _, write_ref: _ } =>
+      match start(root_text: tmp_root(), mount_texts: [], credential_names: [ grant_credential() ], homes: homes_real(), roster: roster) {
+        Absent => false
+        Present { value: decision } => match decision {
+          WorkspaceStartAdmitted { containment: c } =>
+            match workspace_containment_credentials(containment: c) {
+              Cons { head: k, tail: Empty } => workspace_declared_credential_name(credential: k) == grant_credential()
+              Empty => false
+              Cons { head: _, tail: Cons { head: _, tail: _ } } => false
+            }
+          WorkspaceStartRefusedHome { reaching: _ } => false
+          WorkspaceStartRefusedHomeAuthorityUnavailable => false
+          WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+          WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+          WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+          WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+        }
+      }
+    PremiseMissing => false
+  }
+}
+
+test fn a_credential_with_several_bindings_is_admitted_only_when_every_binding_is_safe() -> Bool {
+  match premise() {
+    PremiseOk { roster: _, bucket: bucket, read_ref: _, write_ref: _ } =>
+      let multi = "gunbc-attempt-multi-binding-credential" as NonEmptyStr
+      let safe_a = workspace_credential_binding_of(credential: multi, resource: grant_resource(), access: CredentialWrite)
+      let safe_b = workspace_credential_binding_of(credential: multi, resource: grant_resource(), access: CredentialRead)
+      let bad = workspace_credential_binding_of(credential: multi, resource: bucket, access: CredentialRead)
+      let roster_safe_first = WorkspaceRosterEstablished {
+        protected_resources: [ bucket ],
+        bindings: Cons { head: safe_a, tail: Cons { head: bad, tail: Empty } },
+      }
+      let roster_bad_first = WorkspaceRosterEstablished {
+        protected_resources: [ bucket ],
+        bindings: Cons { head: bad, tail: Cons { head: safe_a, tail: Empty } },
+      }
+      let roster_all_safe = WorkspaceRosterEstablished {
+        protected_resources: [ bucket ],
+        bindings: Cons { head: safe_a, tail: Cons { head: safe_b, tail: Empty } },
+      }
+      match start(root_text: tmp_root(), mount_texts: [], credential_names: [ multi ], homes: homes_real(), roster: roster_safe_first) {
+        Absent => false
+        Present { value: d1 } => match d1 {
+          WorkspaceStartRefusedControlPlane { reaching: r1, named: n1 } =>
+            r1 == multi && n1 == bucket &&
+            (match start(root_text: tmp_root(), mount_texts: [], credential_names: [ multi ], homes: homes_real(), roster: roster_bad_first) {
+              Absent => false
+              Present { value: d2 } => match d2 {
+                WorkspaceStartRefusedControlPlane { reaching: r2, named: n2 } =>
+                  r2 == multi && n2 == bucket &&
+                  (match start(root_text: tmp_root(), mount_texts: [], credential_names: [ multi ], homes: homes_real(), roster: roster_all_safe) {
+                    Absent => false
+                    Present { value: d3 } => is_admitted(decision: d3)
+                  })
+                WorkspaceStartAdmitted { containment: _ } => false
+                WorkspaceStartRefusedHome { reaching: _ } => false
+                WorkspaceStartRefusedHomeAuthorityUnavailable => false
+                WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+                WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+                WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+              }
+            })
+          WorkspaceStartAdmitted { containment: _ } => false
+          WorkspaceStartRefusedHome { reaching: _ } => false
+          WorkspaceStartRefusedHomeAuthorityUnavailable => false
+          WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+          WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+          WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+        }
+      }
+    PremiseMissing => false
+  }
+}
+
+test fn a_start_whose_home_authority_cannot_answer_refuses_as_unavailable() -> Bool {
+  match start(root_text: tmp_root(), mount_texts: [], credential_names: [], homes: homes_unavailable(), roster: roster_of_premise()) {
+    Absent => false
+    Present { value: decision } => match decision {
+      WorkspaceStartRefusedHomeAuthorityUnavailable => true
+      WorkspaceStartAdmitted { containment: _ } => false
+      WorkspaceStartRefusedHome { reaching: _ } => false
+      WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+      WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+      WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+      WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+    }
+  }
+}
+
+test fn a_start_whose_control_plane_authority_cannot_answer_refuses_as_unavailable() -> Bool {
+  match start(root_text: tmp_root(), mount_texts: [], credential_names: [], homes: homes_real(), roster: WorkspaceRosterUnavailable) {
+    Absent => false
+    Present { value: decision } => match decision {
+      WorkspaceStartRefusedCredentialAuthorityUnavailable => true
+      WorkspaceStartAdmitted { containment: _ } => false
+      WorkspaceStartRefusedHome { reaching: _ } => false
+      WorkspaceStartRefusedHomeAuthorityUnavailable => false
+      WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+      WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+      WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+    }
+  }
+}
+
+test fn a_malformed_home_refuses_establishment_of_the_home_authority() -> Bool {
+  let good =
+    match workspace_home_authority_establish(
+      first: "/srv/operator" as NonEmptyStr,
+      rest: [ "/srv/operator/deep" as NonEmptyStr ]
+    ) {
+      WorkspaceHomeAuthorityEstablished { authority: _ } => true
+      WorkspaceHomeAuthorityHomeMalformed { text: _ } => false
+    }
+  let bad_first =
+    match workspace_home_authority_establish(first: "/srv/./operator" as NonEmptyStr, rest: []) {
+      WorkspaceHomeAuthorityEstablished { authority: _ } => false
+      WorkspaceHomeAuthorityHomeMalformed { text: t } => t == "/srv/./operator"
+    }
+  let bad_rest =
+    match workspace_home_authority_establish(
+      first: "/srv/operator" as NonEmptyStr,
+      rest: [ "/srv/./operator" as NonEmptyStr ]
+    ) {
+      WorkspaceHomeAuthorityEstablished { authority: _ } => false
+      WorkspaceHomeAuthorityHomeMalformed { text: t } => t == "/srv/./operator"
+    }
+  good && bad_first && bad_rest
+}
+
+test fn a_mount_outside_the_declared_root_that_reaches_nothing_forbidden_still_refuses_to_start() -> Bool {
+  match premise() {
+    PremiseOk { roster: roster, bucket: _, read_ref: _, write_ref: _ } =>
+      let mount = "/tmp/other/deep" as NonEmptyStr
+      match start(root_text: tmp_root(), mount_texts: [ mount ], credential_names: [], homes: homes_real(), roster: roster) {
+        Absent => false
+        Present { value: decision } => match decision {
+          WorkspaceStartRefusedOutsideRoot { mount: m, root: r } => m == mount && r == tmp_root()
+          WorkspaceStartAdmitted { containment: _ } => false
+          WorkspaceStartRefusedHome { reaching: _ } => false
+          WorkspaceStartRefusedHomeAuthorityUnavailable => false
+          WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+          WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+          WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+        }
+      }
+    PremiseMissing => false
+  }
+}
+
+test fn a_workspace_declared_entirely_under_its_temporary_root_starts_and_keeps_its_declaration_verbatim() -> Bool {
+  match premise() {
+    PremiseOk { roster: roster, bucket: _, read_ref: _, write_ref: _ } =>
+      match start(
+        root_text: tmp_root(),
+        mount_texts: [
+          concat(tmp_root() as String, "/blobs") as NonEmptyStr,
+          concat(tmp_root() as String, "/staging/src") as NonEmptyStr,
+        ],
+        credential_names: [ grant_credential() ],
+        homes: homes_real(),
+        roster: roster
+      ) {
+        Absent => false
+        Present { value: decision } => match decision {
+          WorkspaceStartAdmitted { containment: c } =>
+            workspace_declared_root_path(root: workspace_containment_root(containment: c)) == tmp_root() &&
+            (match workspace_containment_mounts(containment: c) {
+              Cons { head: m1, tail: mt } =>
+                workspace_declared_mount_text(mount: m1) == concat(tmp_root() as String, "/blobs") as NonEmptyStr &&
+                (match mt {
+                  Cons { head: m2, tail: Empty } =>
+                    workspace_declared_mount_text(mount: m2) == concat(tmp_root() as String, "/staging/src") as NonEmptyStr
+                  Empty => false
+                  Cons { head: _, tail: Cons { head: _, tail: _ } } => false
+                })
+              Empty => false
+              Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: _ } } } => false
+            }) &&
+            (match workspace_containment_credentials(containment: c) {
+              Cons { head: k, tail: Empty } => workspace_declared_credential_name(credential: k) == grant_credential()
+              Empty => false
+              Cons { head: _, tail: Cons { head: _, tail: _ } } => false
+            })
+          WorkspaceStartRefusedHome { reaching: _ } => false
+          WorkspaceStartRefusedHomeAuthorityUnavailable => false
+          WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+          WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+          WorkspaceStartRefusedCredentialUnbound { credential: _ } => false
+          WorkspaceStartRefusedCredentialAuthorityUnavailable => false
+        }
+      }
+    PremiseMissing => false
+  }
+}
+
+test fn a_mount_text_with_a_parent_or_relative_or_trailing_shape_is_refused_at_its_own_mint() -> Bool {
+  let parent = match workspace_declared_mount_of(text: "/tmp/gunbc_workspace_start_test.a1b2/../escape") {
+    WorkspaceMountRefused { text: t, cause: MountTextUnsafeSegment } => t == "/tmp/gunbc_workspace_start_test.a1b2/../escape"
+    WorkspaceMountAdmitted { mount: _ } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmpty } => false
+    WorkspaceMountRefused { text: _, cause: MountTextNotAbsolute } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmptySegment } => false
+  }
+  let relative = match workspace_declared_mount_of(text: "tmp/blobs") {
+    WorkspaceMountRefused { text: t, cause: MountTextNotAbsolute } => t == "tmp/blobs"
+    WorkspaceMountAdmitted { mount: _ } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmpty } => false
+    WorkspaceMountRefused { text: _, cause: MountTextUnsafeSegment } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmptySegment } => false
+  }
+  let trailing = match workspace_declared_mount_of(text: "/tmp/gunbc_workspace_start_test.a1b2/blobs/") {
+    WorkspaceMountRefused { text: _, cause: MountTextEmptySegment } => true
+    WorkspaceMountAdmitted { mount: _ } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmpty } => false
+    WorkspaceMountRefused { text: _, cause: MountTextNotAbsolute } => false
+    WorkspaceMountRefused { text: _, cause: MountTextUnsafeSegment } => false
+  }
+  parent && relative && trailing
+}
