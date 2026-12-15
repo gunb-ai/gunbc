@@ -24,6 +24,16 @@ import gunbc.roadmap.roadmap_event_log {
   RoadmapResultAdmission, ResultAdmitted, ResultAlreadyOnLog, ResultNotAdmitted, roadmap_bound_result_admission,
   RoadmapEventKind, ResultReturned, Retired,
 }
+// THE CLAIM LEDGER'S OWN ANSWERS, read and never re-derived: the APPEND LAW that refuses a re-claim
+// over an open claim, asked HERE, at the append itself, before any write, commit or push. The balance
+// projection the daily workspace serves beside the standings is NOT read from this module: it lives in
+// gunbc.roadmap.roadmap_claim_balance, which scopes an item's envelopes through the one scoper
+// (roadmap_silent_claim::claim_item_envs) and so cannot be imported here without a cycle —
+// roadmap_silent_claim reads the carrier.
+import gunbc.roadmap.roadmap_event_log {
+  roadmap_event_kind_is_claimed, claim_reclaim_append_admission, ReClaimAppendAdmission, ReClaimAdmitted,
+  ReClaimRefusedOverOpen, ReClaimRefusedUnestablished, re_claim_append_step, re_claim_append_refusal_text,
+}
 import gunbc.roadmap.roadmap_attempt_request_record {
   AttemptRequestBinding, RequestClaimBound, RequestAutonomous,
   AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
@@ -611,9 +621,37 @@ fn roadmap_event_append_after_no_operation_receipt(
           _ =>
             EventAppendRefused { id: env.id, step: "not-admitted", reason: "this event kind is not admitted after what the node's history already holds" }
         }
-      } else if !roadmap_event_parent_admitted(event: event, envelopes: envelopes) {
-        EventAppendRefused { id: env.id, step: "revision-conflict", reason: "expected issue revision does not match the committed issue head" }
-      } else { roadmap_event_publish_private(layout: layout, env: env, operation: operation, receipt_path: receipt_path, expected_commit: expected_commit) }
+      } else if roadmap_event_kind_is_claimed(kind: event.kind) {
+        // THE RE-CLAIM LAW, AT THE APPEND ITSELF. A Claimed written over a claim the ledger law still
+        // reads OPEN is refused HERE — before the event file is written, before the operation receipt,
+        // before the commit and before the push — so a refused re-claim leaves the log byte-identical
+        // (read back and asserted so, durably, in test.claim.roadmap.roadmap_claim_balance_wet_witness).
+        // This is not a predicate a caller may skip: the generic append is the only way a Claimed
+        // reaches the log, and the answer comes from gunbc.roadmap.roadmap_event_log
+        // claim_reclaim_append_admission, which asks the claim-ledger law and never re-derives it. An
+        // UNESTABLISHED history refuses too, with the standing's own typed cause: not knowing whether a
+        // claim is open is not permission to open one (gunbc.design_argument::fail_closed).
+        // ADDITIVE, NEVER AN ALTERNATIVE (review 6325320094, P1). The re-claim law opening a door does not
+        // close the door that was already here: an ADMITTED Claimed still goes through the one guarded
+        // publish path, so the pre-existing issue-revision and node-membership admission keeps its hold on
+        // Claimed appends. A fresh Claimed parented at a claim the log has already moved past is a fork —
+        // two children of one claim, two tips — and a fork is refused as a revision conflict whatever the
+        // ledger would have said about the claim. Witnessed durably by
+        // a_claimed_with_a_stale_parent_is_refused_as_a_revision_conflict_and_the_log_is_unchanged, whose
+        // red is the bypass this sentence forbids (red-control/claim-balance-parent-admission-bypass-v3).
+        let admission = claim_reclaim_append_admission(envs: envelopes)
+        match admission {
+          ReClaimAdmitted => roadmap_event_publish_if_parent_admitted(
+            layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
+            expected_commit: expected_commit, envelopes: envelopes)
+          ReClaimRefusedOverOpen { latest: _ } =>
+            EventAppendRefused { id: env.id, step: re_claim_append_step(admission: admission), reason: re_claim_append_refusal_text(admission: admission) }
+          ReClaimRefusedUnestablished { latest: _, reason: _ } =>
+            EventAppendRefused { id: env.id, step: re_claim_append_step(admission: admission), reason: re_claim_append_refusal_text(admission: admission) }
+        }
+      } else { roadmap_event_publish_if_parent_admitted(
+          layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
+          expected_commit: expected_commit, envelopes: envelopes) }
   }
 }
 
@@ -753,6 +791,35 @@ fn roadmap_event_append_private(layout: RoadmapEventCarrierLayout, event: Roadma
       }
     }
   }
+}
+
+// THE ONE GUARDED PUBLISH PATH. Every kind that reaches the end of the append — an admitted Claimed or
+// any other admitted kind — answers to the SAME parent/node admission before a byte is written: the
+// expected issue revision must be the committed issue head, and no envelope in the node's own directory
+// may belong to another node. Factored out precisely so the re-claim law can be additive to this guard
+// instead of becoming a second way to publish (review 6325320094, P1: the admitted-Claimed arm published
+// straight past it, so a stale caller's Claimed — parented on the claim an acceptance had already closed,
+// while the tip was that acceptance — published as a SECOND child of that claim, forking the node's log
+// into two tips, and a foreign-node envelope in the node's directory escaped the rejection that applies
+// to every other kind). The publication lease is not a substitute: it compares the branch to the commit
+// just read, which stops a CONCURRENT publication, not a stale caller's issue parent. Two neighbouring
+// shapes, RULED rather than assumed, because both sit next to that hole and are refused HERE by this same
+// guard: a Claimed whose parent is ABSENT on a non-empty history, and a Claimed with NO parent over a
+// non-empty log, are refused with the revision-conflict step — durable controls in
+// test.claim.roadmap.roadmap_claim_balance_wet_witness. The red is the bypass:
+// red-control/claim-balance-parent-admission-bypass-v3.
+fn roadmap_event_publish_if_parent_admitted(
+  layout: RoadmapEventCarrierLayout,
+  event: RoadmapEvent,
+  env: RoadmapEventEnvelope,
+  operation: String,
+  receipt_path: String,
+  expected_commit: String,
+  envelopes: List<RoadmapEventEnvelope>,
+) -> RoadmapEventAppend {
+  if !roadmap_event_parent_admitted(event: event, envelopes: envelopes) {
+    EventAppendRefused { id: env.id, step: "revision-conflict", reason: "expected issue revision does not match the committed issue head" }
+  } else { roadmap_event_publish_private(layout: layout, env: env, operation: operation, receipt_path: receipt_path, expected_commit: expected_commit) }
 }
 
 fn roadmap_event_parent_admitted(event: RoadmapEvent, envelopes: List<RoadmapEventEnvelope>) -> Bool {

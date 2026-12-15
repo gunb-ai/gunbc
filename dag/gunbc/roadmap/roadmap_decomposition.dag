@@ -442,12 +442,20 @@ fn decomposition_for(node: RoadmapNodeId) -> List<WorkDecomposition> {
 // exactly one decomposition refuses. Consumers -- the Claimed append route -- call THIS rather than
 // re-deriving the spelling (single_authority: import the row, do not copy it).
 fn decomposition_has_leaf_path(path: LeafPath) -> Bool {
+  decomposition_has_leaf_path_in(pieces: roadmap_decompositions, path: path)
+}
+
+// THE SAME one leaf-path check over a pieces table carried as a value, so a witness can supply its own
+// decomposition (witness-one-interface: pass the values, do not depend on a live carrier row that will
+// eventually be probed and flip). The live read above passes `roadmap_decompositions` and answers exactly
+// what it always did; `decomposition_for` remains the one place the DECLARED table is read.
+fn decomposition_has_leaf_path_in(pieces: List<WorkDecomposition>, path: LeafPath) -> Bool {
   // The path's indexes are Nat (a negative leaf index is unwritable, not caught here); the list
   // read below is indexed by Int, so each index crosses once, total and exact, via nat_to_int.
   let stage_index: Int = nat_to_int(n: path.stage)
   let piece_index: Int = nat_to_int(n: path.piece)
   let member_index: Int = nat_to_int(n: path.member)
-  let ds = decomposition_for(node: path.item)
+  let ds = decompositions_in(pieces: pieces, node: path.item)
   if count(ds) != 1 {
     false
   } else {
@@ -502,7 +510,15 @@ type ClaimedGrainVerdict
   | Refused { reason: ClaimedGrainRefusal }
 
 fn roadmap_claimed_grain_admissible(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
-  let ds = decomposition_for(node: node)
+  roadmap_claimed_grain_admissible_in(pieces: roadmap_decompositions, node: node, grain: grain)
+}
+
+// THE SAME append-time guard over a pieces table carried as a value, so a witness can supply its own
+// decomposition table (witness-one-interface): the leaf test below reads the SAME supplied table via the
+// `_in` leaf-path authority, never the live one. The live read above passes `roadmap_decompositions` and
+// answers exactly what it always did.
+fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
+  let ds = decompositions_in(pieces: pieces, node: node)
   let c = count(ds)
   if c > 1 {
     Refused { reason: DecompositionAmbiguous { node: node, count: c } }
@@ -517,7 +533,7 @@ fn roadmap_claimed_grain_admissible(node: RoadmapNodeId, grain: ClaimGrain) -> C
       AtPath { path } =>
         if path.item != node {
           Refused { reason: LeafWrongItem { path: path, expected: node } }
-        } else if decomposition_has_leaf_path(path: path) {
+        } else if decomposition_has_leaf_path_in(pieces: pieces, path: path) {
           Admitted { grain: grain }
         } else {
           Refused { reason: LeafPathUnknown { path: path } }
@@ -605,6 +621,7 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     ],
     [
       leaf(label: "pool-independence arm on one real module", days: 5),
+      leaf(label: "type-position references enter the closure: a full-path type in a signature, field or annotation records its owner like a call does; red: std.machine_width_range's Set A omits std.integer and std.measure, which its signature names by full path", days: 4),
       piece(label: "generated demands enter the closure", stages: [
         [
           leaf(label: "list the generated-provider demand kinds (probe)", days: 2),
@@ -625,12 +642,16 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   ], stages: [
     [
       leaf(label: "the stage0 interpreter reuses the activation frame of a tail self-call, so an accumulator fold over N items holds O(1) interpreted frames; red: a one-Int tail recursion past CALL_DEPTH_LIMIT refuses CallDepthExceeded today and completes in bounded memory after", days: 4),
+      leaf(label: "the stage0 allocation-keyed memo validates each argument key by a weak liveness check instead of pinning argument values for the context lifetime, admits a callee by its resolved declaration identity rather than its spelling, and keeps its results under a counted, disclosed byte budget; red: normalizing a freshly parsed module N times retains about one tree per call today and stays flat after, and a foreign homonym of an admitted callee is not memoized", days: 4),
       piece(label: "the producer reads a name table, not the pool", stages: [
         [
           leaf(label: "measure the existing keyed pool and identify unnecessary retained trees; reuse its declaration index", days: 2),
         ],
         [
-          leaf(label: "compiler core: the one v2.compiler.name_resolve ResolutionContext and its SymbolIndex retain bounded declaration facts (keyed rows and digests) instead of declaration Nodes, with v2.compiler.infer and the v2.compiler.resolve walk migrated to read them, no second resolver, and every resolve_in_context caller's witness green; red: the residency qualification by invocation refuses on the context today", days: 8),
+          leaf(label: "compiler core: one v2.compiler.name_resolve door fills the one SymbolIndex from importer roots by the full fold and from non-closure roots by the existing census lowering, replacing their full normalize with no added census call and no second resolver; red: the subtree nodes the whole ResolutionContext retains on the stated population (entries and roots together), full door against bounded door, with per-entry counts marked but not asserted", days: 5),
+        ],
+        [
+          leaf(label: "compiler core: the bounded door holds every resolve_in_context consumer, with alias expansion over census entries executed, the 21 direct cells as floor and the 127-cell roster run once at the final head; the residency qualification is recorded refusing on both contexts, type-level, until the producer", days: 3),
         ],
         [
           leaf(label: "producer consumes the existing keyed declaration index without unnecessary retained trees; same edges on the N7 closure", days: 5),
@@ -698,6 +719,15 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "type positions carry it", days: 5),
       leaf(label: "variant and construct references carry it", days: 5),
       leaf(label: "field projections carry it", days: 5),
+    ],
+  ]),
+  decomposition(node: "full-path-direct-read", waits_on: [
+  ], stages: [
+    [
+      leaf(label: "services and their operation members: a qualified service root is admitted through its declaring module and service declaration, the member is read off the resolved service, and the bare-name ServiceValueBinding join is not consulted on that route; red: extdeps.filesystem.filesystem_io.Filesystem.Read from a file with no import lines refuses today with nothing in scope binds its root", days: 4),
+    ],
+    [
+      findings_family(label: "the next v1 declaration kind whose qualified read still refuses, named with its refusing site and moved the same way", days: 3, probe: "run zero-import fully qualified sources for each remaining declaration kind on the v1 route and name each refusing site (probe)", owner: "full-path-direct-read"),
     ],
   ]),
   decomposition(node: "namespace-legacy-choice-retirement", waits_on: [
@@ -981,13 +1011,25 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       join(label: "milestone read from it"),
     ],
   ]),
+  // REPLAN RECORD (2026-12-13, emitter-produces-main-rs): the stage-0 host-body probe ran, so the
+  // stage-1 population below is KNOWN (the four host bodies the probe listed). It is now a reading_family,
+  // which is priced, so estimate_derivation stops listing this node as unsized (the sizing claim
+  // roadmap_estimate_derivation_witness:emitter_produces_main_rs_is_sized_after_the_probe witnesses it).
+  // The stage-0 probe leaf stays. Decisions this record carries:
+  //   (a) finding 1a, the exit path (print_invocation_receipt + end_process_without_teardown in place of
+  //       std::process::exit): landed in #17929, re-landed in #17970 after a sibling reversion.
+  //   (b) item (2), the free run_verb plus decode_run_args / functions_to_run / run_one_function /
+  //       exit_status_for: #17978 (the old leaf A dissolves into it).
+  //   (c) leaf B, drop the emitted-only insert_module_path / index_source_root / build_module_index: still open.
+  //   (d) DROPPED as a seed defect not carried forward: the --source-dir tail's classifiers plus
+  //       is_cargo_target_output_dir and has_blocking_diagnostics -- no consumer in the emitted main.rs.
   decomposition(node: "emitter-produces-main-rs", waits_on: [
   ], stages: [
     [
       leaf(label: "list the host bodies behind CliDispatchHost (probe)", days: 3),
     ],
     [
-      findings_family(label: "one host body behind an emitted boundary", days: 3, probe: "list the host bodies behind CliDispatchHost (probe)", owner: "emitter-produces-main-rs"),
+      reading_family(label: "one host body behind an emitted boundary", days: 3, members: 4, on: "cb6c39cabcd", basis: "the stage-0 host-body probe report (2026-12-11T10:17Z)", owner: "emitter-produces-main-rs"),
     ],
   ]),
   decomposition(node: "v1-emitter-fixed-point", waits_on: [
@@ -1573,10 +1615,13 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   decomposition(node: "remote-compile-reuses-the-compiler-build", waits_on: [
   ], stages: [
     [
-      leaf(label: "extend the one fold in src/v1/stage0/src/closure_identity.rs compiler_identity_from_sources with a whole-source-subject arm under its own length-framed axis tag SOURCE_SUBJECT_AXIS beside the read-set arm (read-set preimage byte-identical, COMPILER_IDENTITY_TAG not bumped); key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract; controls: a pinned existing read-set identity is unchanged, and the same strings under the read-set and source-subject arms give different identities", days: 2),
+      leaf(label: "extend the one fold in src/v1/stage0/src/closure_identity.rs compiler_identity_from_sources with a whole-source-subject arm under its own length-framed axis tag SOURCE_SUBJECT_AXIS beside the read-set arm (read-set preimage byte-identical, COMPILER_IDENTITY_TAG not bumped); controls: a pinned existing read-set identity is unchanged, and the same strings under the read-set and source-subject arms give different identities", days: 2),
     ],
     [
-      leaf(label: "delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild", days: 2),
+      leaf(label: "expose the whole-source-subject compiler identity to the remote route as the ONE shared derivation: generalize native_product_cache's producer axis into observe_whole_source_subject and fold producer_compiler = compiler_identity_from_causes(WholeSourceSubject on that digest, observed toolchain) in BOTH lanes through the one assemble_key (fast-lane rekey authorized, a one-time cold miss per committed artifact); add the derive-never-pass-in entry and the gunbc compiler-identity subcommand whose body is that one shared function (the route reaches it via compute_exec); controls: both lanes agree on the producer identity for one tree and toolchain, derive-never-pass-in, six-axes-and-observed-cause, executable-plus-diagnostics-persisted, and the subcommand on a fixed tree and toolchain prints exactly the fold's pinned output", days: 2), // operator split ruling msg_3d5688c2: L2 split into L2a (this leaf, the shared derivation + CLI subcommand) and L2b (the route consult, next stage); L2b consumes the subcommand and the shared derivation this leaf introduces, so it takes its own later stage
+    ],
+    [
+      leaf(label: "L2b (route consult; consumes L2a's compiler-identity subcommand and shared derivation): delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild; key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract, deriving the cause values from observed sources and preserving all six PreMaterializationIdentity axes and the persisted executable plus build diagnostics", days: 2), // operator split ruling msg_3d5688c2
     ],
     [
       leaf(label: "a true miss commits the compiler artifact under the derived identity, and a later request reaches the compiler lookup and is served from that committed artifact -- cross-request reuse proven by two DIFFERENT entry operations over unchanged source and toolchain, so the ComputeWorkRequest result cache cannot answer the second request before the build unit -- asserted on the claim-owned-store harness over the admitted caller", days: 1),
@@ -1862,6 +1907,37 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "a claim open past its declared deadline reported as an escalation, never as nothing", days: 2),
     ],
   ]),
+  // Follow-up of dispatched-claims-close-with-one-terminal-entry. Its parents are declared edges (not project
+  // membership): stage 0 waits on dispatched-claims-close-with-one-terminal-entry stage 2, and stage 1 -- the route
+  // readback that consumes the overdue receipt or performs the live dispositions -- waits on
+  // escalations-route-to-the-replan stage 0. NotDispatchable: held until the operator authorizes its staffing/writes.
+  decomposition(node: "historical-claims-ledger-remediation", waits_on: [
+    waits(item: "dispatched-claims-close-with-one-terminal-entry", from_stage: 2, into_stage: 0),
+    waits(item: "escalations-route-to-the-replan", from_stage: 0, into_stage: 1),
+  ], stages: [
+    [
+      leaf(label: "read-only reconciliation over the live log: re-read the current standing of all 46 claims by identity at a fresh read-on and classify each, no live append", days: 3),
+      leaf(label: "develop the claim-addressed terminal-disposition law and its controls on scratch against the pinned fixture, including the sweep-cannot-close and manufactured-ResultReturned refusals", days: 3),
+    ],
+    [
+      leaf(label: "read escalations-route-to-the-replan's recorded disposition or receipt for the 3 overdue (7a1caefaa4f1c988, 7e7bedd623161606, b817955dd8c5801d) as a reader and not a second emitter, assign a named owner to each of the 43 undeclared (41 no item plan, 2 item price with no days) and record each as planning debt without inventing a price", days: 3),
+    ],
+    [
+      leaf(label: "under the operator's recorded disposition of the exact claim ids over a fresh established chain/head under the conditional publication boundary, append the operator-determined abandoned releases and the claim-addressed terminal entries, settling each claim once, and read back each claim's actual disposition", days: 4),
+    ],
+  ]),
+  // Belt-side leaf CONSUMER + the forward grain/deadline policy. Its parent is the offered-leaf dispatch it consumes:
+  // roadmap-dispatch-carries-leaf stage 0 (which already depends transitively on the offer/frontier/coordinate owners).
+  decomposition(node: "roadmap-belt-chooses-the-leaf", waits_on: [
+    waits(item: "roadmap-dispatch-carries-leaf", from_stage: 0, into_stage: 0),
+  ], stages: [
+    [
+      leaf(label: "thread the offered leaf from roadmap-dispatch-carries-leaf once through timer launch, the claim's leaf coordinate and the dispatch brief (GUNBC_BELT_LEAF), with the timer refusal when no offered leaf is present and the admission when it is", days: 4),
+    ],
+    [
+      leaf(label: "render the three prospective cases -- a valid AtPath the plan priced, an invalid or foreign path refused at the grain guard, and a Pathless-on-undecomposed admitted and not on-time -- each consuming the existing grain guard and deadline authority, with an unpriced AtPath failed closed or given a recorded owned planning disposition", days: 3),
+    ],
+  ]),
   decomposition(node: "replan-criterion-and-decision-modeled", waits_on: [
     waits(item: "roadmap-typed-handback", from_stage: 0, into_stage: 1),
   ], stages: [
@@ -1889,12 +1965,47 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "the owed set derived from escalation and decision events, and the readiness predicate refusing a node while it or any ancestor owes a replan", days: 3),
     ],
   ]),
+  decomposition(node: "merged-unaccepted-work-bounds-new-starts", waits_on: [
+    waits(item: "acceptance-is-a-stage-of-every-dispatched-node", from_stage: 1, into_stage: 0),
+    waits(item: "owed-replan-refuses-dispatch", from_stage: 0, into_stage: 1),
+  ], stages: [
+    [
+      leaf(label: "the merged-but-unaccepted set per project derived from the event log, counting only work dispatched after the arm lands, and the readiness predicate refusing a start in a project holding two such nodes with both named", days: 3),
+    ],
+    [
+      leaf(label: "a refused predecessor acceptance recorded as an owed replan on each dependent through the owed-replan arm, and a merged-but-unaccepted node past its acceptance deadline reported as an escalation", days: 3),
+    ],
+  ]),
+  decomposition(node: "automatic-dispatch-admitted-by-a-lab-rehearsal", waits_on: [
+    waits(item: "dispatched-claims-close-with-one-terminal-entry", from_stage: 2, into_stage: 0),
+    waits(item: "acceptance-is-a-stage-of-every-dispatched-node", from_stage: 1, into_stage: 0),
+    waits(item: "owed-replan-refuses-dispatch", from_stage: 0, into_stage: 0),
+    waits(item: "escalations-route-to-the-replan", from_stage: 0, into_stage: 0),
+    waits(item: "dispatch-brief-asks-for-the-finding", from_stage: 0, into_stage: 0),
+    waits(item: "merged-unaccepted-work-bounds-new-starts", from_stage: 1, into_stage: 0),
+  ], stages: [
+    [
+      leaf(label: "the rehearsal record written before dispatch, and an accepted node and a false-premise node dispatched automatically on the lab, the first closed by the acceptance review and the second returned as an owed replan and refused re-dispatch", days: 3),
+    ],
+    [
+      leaf(label: "a node whose red control cannot go red at its base refused at audit with its cause, a node left past its claim deadline escalated, a two-level chain reaching the parent's owner as one owed replan, and the comparison against the lab event log with each miss classified", days: 3),
+    ],
+  ]),
+  decomposition(node: "planning-carriers-are-one-file-per-row", waits_on: [], stages: [
+    [
+      leaf(label: "design rulings one file per ruling, design_rulings() derived from the directory and its list literal deleted, with the consumer census and the identity-join control", days: 2),
+    ],
+    [
+      leaf(label: "roadmap nodes one file per node with their edges, declared_roadmap_nodes() derived and its list literal deleted, with the consumer census and the identity-join control", days: 3),
+      leaf(label: "decompositions one file per node, the decomposition list derived and its literal deleted, with the consumer census and the identity-join control", days: 2),
+    ],
+  ]),
   decomposition(node: "escalations-route-to-the-replan", waits_on: [
     waits(item: "disproved-premise-is-a-submission-outcome", from_stage: 0, into_stage: 0),
     waits(item: "owed-replan-refuses-dispatch", from_stage: 0, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "a disproved premise and a plan-defect lineage routed through the classifier to the node's owner instead of a fresh attempt, with today's continuation replayed before and after; an audit or review rejection of a dispatched attempt carried with its typed reasons (the existing ReplanEscalation FromGoalAudit / FromSupervisorVerdict carriers) as the escalation entry that settles its claim", days: 4),
+      leaf(label: "a disproved premise and a plan-defect lineage routed through the classifier to the node's owner instead of a fresh attempt, with today's continuation replayed before and after; an audit or review rejection of a dispatched attempt carried with its typed reasons (the existing ReplanEscalation FromGoalAudit / FromSupervisorVerdict carriers), and the FromClaimStanding source (#17989, gunbc.roadmap.roadmap_silent_claim silent_claim_escalation_of_standing) carried with its standing, as the escalation entry that settles its claim -- FromClaimStanding is consumed by this route so a claim open past its declared deadline reaches the replan here with no separate escalation procedure, the 3 overdue claims on the pinned log (7a1caefaa4f1c988, 7e7bedd623161606, b817955dd8c5801d) the concrete case", days: 4),
     ],
     [
       leaf(label: "the escalated-to-parent outcome routed by the same route, a three-level replay reaching the operator as one owed replan per level", days: 3),
@@ -1970,6 +2081,11 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   decomposition(node: "reviewers-derived-from-touched-domains", waits_on: [], stages: [
     [
       leaf(label: "reviewers selected from the change's dependency closure and each criterion's declared review responsibilities, a domain the derivation cannot decide keeping its reviewer, a reused review invalidated when its declared inputs change, and one review compared against the full roster's findings", days: 5),
+    ],
+  ]),
+  decomposition(node: "printed-tray-realization-within-the-claim-budget", waits_on: [], stages: [
+    [
+      leaf(label: "the tray realization's repeated derivations removed and the three cassette claims back under the eval-step budget", days: 2),
     ],
   ]),
   decomposition(node: "derived-reviewers-skip-only-on-established-reach", waits_on: [], stages: [

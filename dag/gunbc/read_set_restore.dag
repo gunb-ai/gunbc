@@ -270,6 +270,12 @@ fn fast_lane_restore_step(ordinal: Int) -> Step {
     id: Present { value: materialization_restore_step_id(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal) },
     path: fast_lane_unit_path(),
     cache_key: fast_lane_restore_key(ordinal: ordinal),
+    // NO PREFIX FOR THIS FAMILY, ON PURPOSE: what it restores is a compiler PRODUCT located by an ancestor
+    // sha, so a prefix hit would pass off another commit's product. The content-not-commit ruling
+    // (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01) governs the RECORDING
+    // family, whose per-module standing still demands a digest match; this family's migration is the
+    // operator's trust question, so it keeps the exact-match-only shape.
+    restore_keys: Absent,
     condition: materialization_restore_chain_condition(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal)
   )
 }

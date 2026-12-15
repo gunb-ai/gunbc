@@ -73,10 +73,16 @@ import gunbc.review_sheet_batch_actuator {
   WriteNotCommitted,
 }
 import extdeps.google.sheets { ValueRange, ValueRangeWrite, InputRaw, InputUserEntered }
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_count_at_key,
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  row_count,
+  selector_located,
+  severity_blocking,
+  single_module_fixture,
+  measure_occurrences
 }
 
 // THE SUBJECT IS FOUR PURE INTERFACES: the lowering (plan -> ranges), the request build
@@ -565,26 +571,18 @@ test fn a_not_issued_write_is_settled_not_committed_without_a_readback() -> Bool
 // AN OUTSIDE MODULE CANNOT REACH issue_batch_request. The probe is a module an outside author would
 // write: import the request record and the wire function, build a request of its own ranges, call.
 // The census is keyed (class, subject_name, blocking) -- subject_name is the CALLEE's decl name --
-// because a CensusObserved carries the whole closure's rows and a class-only count is attributable
-// to the wrong subject (gunbc.compile_diagnostic_census). The green control is the same shape
+// because the runner census carries the whole closure's rows and a class-only count is attributable
+// to the wrong subject (the instrument's selector_located arm). The green control is the same shape
 // calling the public perform_batch_write: zero refusals at that key, so the red is the seal firing
 // and not the import failing or the census refusing to run.
-fn seal_refusals_at_wire_fn(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", blocking: true)
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 data outside_caller_of_the_wire_fn_source: String = "module probe_batch_wire_outside_caller\nimport std.types { NonEmptyStr, String }\nimport std.resources { Network }\nimport extdeps.google.sheets { ValueRangeWrite, InputRaw }\nimport gunbc.review_sheet_batch_actuator { BatchValuesRequest, BatchMutationStanding, issue_batch_request }\nfn probe_forge(spreadsheet_id: NonEmptyStr) -> BatchMutationStanding uses net: Network {\n  issue_batch_request(request: BatchValuesRequest { spreadsheet_id: spreadsheet_id, value_input_option: InputRaw, data: [ValueRangeWrite { range: \"Review!Z99\", majorDimension: \"ROWS\", values: [[\"forged\"]] }] })\n}\n"
 
 data outside_caller_of_the_plan_fn_source: String = "module probe_batch_plan_outside_caller\nimport std.types { NonEmptyStr }\nimport std.resources { Network }\nimport gunbc.review_sheet_sheets { TabBoundWritePlan }\nimport gunbc.review_sheet_batch_actuator { BatchMutationStanding, perform_batch_write }\nfn probe_plan(spreadsheet_id: NonEmptyStr, bound: TabBoundWritePlan) -> BatchMutationStanding uses net: Network {\n  perform_batch_write(spreadsheet_id: spreadsheet_id, bound: bound)\n}\n"
 
-test fn an_outside_module_calling_the_wire_fn_is_refused_at_that_callee() -> Bool {
-  seal_refusals_at_wire_fn(source: outside_caller_of_the_wire_fn_source) >= 1
+test fn an_outside_module_calling_the_wire_fn_is_refused_at_that_callee() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: outside_caller_of_the_wire_fn_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn an_outside_module_calling_the_plan_fn_is_not_refused() -> Bool {
-  seal_refusals_at_wire_fn(source: outside_caller_of_the_plan_fn_source) == 0
+test fn an_outside_module_calling_the_plan_fn_is_not_refused() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: outside_caller_of_the_plan_fn_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

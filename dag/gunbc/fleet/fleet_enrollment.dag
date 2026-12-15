@@ -1,7 +1,9 @@
 module gunbc.fleet.fleet_enrollment
 
 import std.types { String, Bool, List, NonEmptyStr }
-import std.decl_ref { decl_ref }
+import std.decl_ref { decl_ref, DeclarationRef }
+import std.content_hash { Sha256DigestHex }
+import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 import std.optional { Absent, Present }
 import product.host_identity { HostIdentity }
 import extdeps.cloud.hetzner { cax41_catalog }
@@ -100,11 +102,13 @@ fn converge_apply_mode_label(m: ConvergeApplyMode) -> String {
 //
 // A REPORT IS NOT AN ADMITTANCE, and the reason is not the missing credential -- it is the address. The
 // fleet can be told a host's keys are in place while no read has logged in, and this fleet was told exactly
-// that about host-e2d4b7 on 2026-11-16. That report puts the unit's ssh answer at 192.168.1.236 -- an address
-// the model holds only as a dated lease observation of this unit (gunbc.fleet.fleet_intent_network
-// ::ken_host_lan_endpoint; it was srv9's endpoint row until srv9 was sold and retired), and nothing read says
-// WHICH machine answers there. This arm sits in
-// front of sudo-bearing recovery effects (gunbc.runner.runner_connectivity_recovery::
+// that about host-e2d4b7 on 2026-11-16. That report put the unit's ssh answer at 192.168.1.236 -- an address
+// the model then held only as a dated lease observation of this unit (it was srv9's endpoint row until srv9 was
+// sold and retired), and nothing read said WHICH machine answers there. Operator decision D4 (2026-12-11)
+// superseded the address: reach goes by ken's tailnet name and pinned host key
+// (gunbc.fleet.fleet_host_key_enrollment::fleet_host_key_enrollments), which answer that by construction, and
+// the lease row is deleted -- but the anchor is a ROUTE, not a read, so it does not mint the admission either.
+// This arm sits in front of sudo-bearing recovery effects (gunbc.runner.runner_connectivity_recovery::
 // host_reach_admission_for_fleet_host). An effect admitted on the report could therefore land on a DIFFERENT
 // machine than the row names -- which is the failure fail_closed refuses, not a caution. So
 // HostKeyLoginAdmitted is minted only by a read that returns host-authored output.
@@ -115,8 +119,42 @@ fn converge_apply_mode_label(m: ConvergeApplyMode) -> String {
 // names the one dispatch that would ground it. When that receipt exists, the row below moves to
 // HostKeyLoginAdmitted, and the register row dissolves with it.
 type HostReachPolicy
-  = HostKeyLoginAdmitted
+  = HostKeyLoginAdmitted { evidence: ReachAdmissionEvidence }
   | HostKeyLoginRefused { reason: NonEmptyStr }
+
+// WHAT AN ADMISSION STANDS ON, CARRIED ON THE ROW (operator decision D1 = (a), 2026-12-13,
+// gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13). An admission used to be a bare
+// arm, so the read that grounded it lived only in a register row beside it, or nowhere. Now the row says which of two
+// things it stands on:
+//   AdmittedByFleetRead -- a fleet read the fleet can repeat: the administrator-access read (control), the workflow run
+//     that performed it, and the sha256 of the receipt artifact it uploaded. EVERY NEW ADMISSION TAKES THIS ARM.
+//   AdmittedBeforeReceipts -- an admission authored before that read existed, held only for the CLOSED population the
+//     ruling names: the six rows of PreReceiptAdmittedRow, each covering exactly the hosts its row authors. The reach
+//     gate (gunbc.fleet.fleet_reach_admission::reach_admission_for_enrollment) refuses this arm on any other
+//     row, so a seventh admission cannot borrow it.
+// THE ARM'S END CONDITION: each of the six moves to AdmittedByFleetRead when its own administrator-access read lands
+// grounded, and the variant naming it is deleted in that change; the arm is deleted with its last variant. Nothing
+// else retires it, and no row joins it.
+type ReachAdmissionEvidence
+  = AdmittedByFleetRead { receipt: AdministratorAccessReadReceipt }
+  | AdmittedBeforeReceipts { row: PreReceiptAdmittedRow }
+
+type AdministratorAccessReadReceipt {
+  control: DeclarationRef
+  run: GitHubWorkflowRunId
+  artifact_sha256: Sha256DigestHex
+}
+
+// THE SIX ROWS ADMITTED BEFORE RECEIPTS, by name, and nothing else: srv1's, srv2's, butch's (srv14), mtcollins1's, the
+// Hetzner guest rows (hetzner_guest_intents, one derivation over the guest bindings), and the rented-allocation row
+// (gunbc.serving.rented_allocation_host_enrollment, one derivation over Vast.ai allocations).
+type PreReceiptAdmittedRow
+  = PreReceiptSrv1
+  | PreReceiptSrv2
+  | PreReceiptButch
+  | PreReceiptMtcollins1
+  | PreReceiptHetznerGuests
+  | PreReceiptRentedAllocation
 
 // WHY srv3 AND srv4 ARE NOT REACHABLE for recovery work: host-key login is unavailable on those two
 // machines, so a recovery route that reached them over SSH would fail closed at the transport anyway
@@ -129,6 +167,15 @@ data host_key_login_unavailable_reason: NonEmptyStr = "host key login unavailabl
 // its access. The anchor comes from a fleet_host_key_scan run over this enrollment; the grounding from an
 // administrator_access_observe run over that anchor.
 data dan_host_key_login_unanchored_reason: NonEmptyStr = "no host-key anchor row and no fleet access read yet; located reach refusal while siblings continue"
+
+// ken's (host-e2d4b7) administrator-access read, the evidence its row is admitted on: fleet-converge run 49108904214
+// (2026-12-13, main d201926c575), verdict grounded, and the sha256 of the administrator-access-read-receipt artifact
+// that run uploaded. The control is the fold that turns the read's legs into the verdict.
+data ken_administrator_access_read_receipt: AdministratorAccessReadReceipt = AdministratorAccessReadReceipt {
+  control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
+  run: GitHubWorkflowRunId { value: 49108904214 },
+  artifact_sha256: "e7cb13cadc548c06e84d90ec700d0efe41a00362fdfff9b74b72c54a4da26ab6",
+}
 
 // The federation a branch run of this host signs in under: which dispatch mode carries it, which
 // service account it is, and the names it is provisioned with. A host whose branch runs do not get
@@ -243,9 +290,9 @@ fn cax41_guest(route: ProviderRoute, resource: ProviderResourceBinding) -> HostB
 
 data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   HostEnrollmentIntent { host: operator_host_srv1, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv1) },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv1 } }, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_srv2, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv2) },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv2 } }, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_srv3, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv3) },
     apply_mode: FreshStandup, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_srv4, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv4) },
@@ -259,30 +306,29 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // to how butch was delivered). Its unit is read from the one physical-binding admission like every owned row; its board
   // facts bind via gunbc.fleet.machine_board (srv14_baseboard -> fleet_intent_board).
   HostEnrollmentIntent { host: operator_host_srv14, participation: ci_runner_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv14) },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptButch } }, run_scoped_federation: NoRunScopedFederation },
   // SUPERMICRO H11SSL UNIT 3 (host-e2d4b7), the board whose OS was installed BY HAND on the operator's
   // console from srv4's PXE edge on 2026-11-15. This row is where the converge, and not a person, takes
   // the machine over: every fleet population -- the standup phase matrix, the runner population, capacity
   // control, session residency -- is derived from this roster, so the alternative to writing it here is
-  // remembering the box by hand. Its ROLE is the operator's decision (both participations), not an
-  // inference from the fact that it has GPUs. The backing is the owned-BMC route: the machine is ours and
-  // its BMC is how it is controlled, and its unit comes from the one physical-binding admission like every
+  // remembering the box by hand. Its ROLE is the operator's decision, not an inference from the fact that it
+  // has GPUs: serving only (operator decision D3, 2026-12-11), so it runs no CI runner and is never among the
+  // runner executors -- the same footing as dan. It was enrolled for both participations until that decision.
+  // The backing is the owned-BMC route: the machine is ours and its BMC is how it is controlled, and its unit comes from the one physical-binding admission like every
   // owned row, so it is Absent until `dmidecode -t baseboard` yields a serial -- the hand install never read
-  // one. Reach is REFUSED, on the same convention srv3 and srv4 carry: no read in this repository has
-  // established host-key login at this host, and a report -- even the operator's -- does not open a
-  // sudo-bearing gate. Read-only probes from srv1 (2026-11-15 and 2026-11-16) are refused, and correctly so,
-  // because srv1 holds none of the three fleet principals' private keys; they describe srv1, not this host.
-  // What the operator reported on 2026-11-16 -- all three principals' public keys now on this box's ubuntu
-  // account (the operator's and fleet-automation's already there, node-orch's added), ubuntu with
-  // passwordless sudo, ssh answering at 192.168.1.236 -- is carried as data where it was reported and where
-  // it collides: the intake rows in gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation (whose
-  // address standing cites gunbc.fleet.fleet_intent_network::ken_host_lan_endpoint, a dated observation that
-  // reserves nothing), and the open register row
-  // gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat, which names
-  // the ONE dispatch that would ground the report: a fleet-converge read as the fleet-automation principal,
-  // returning host-authored output and a receipt, together with the lease/ARP read that says who holds .236.
-  // Until that receipt exists the gate stays shut -- an effect aimed at this host on the strength of a report
-  // could be applied at srv9. What was true when this row was first written (2026-11-15: publickey refused
+  // one. Reach is ADMITTED ON THE RECEIPT ARM, the first row to carry it (gunbc.design_ruling::
+  // reach_admission_carries_its_evidence_operator_ruled_2026_12_13): fleet-converge run 49108904214, mode
+  // administrator_access_observe dispatched from main as the fleet-automation principal over this unit's tailnet anchor
+  // (operator decision D4), returned host-authored output naming the account and its key population and the verdict
+  // grounded; the receipt below is that run's administrator-access-read-receipt artifact, by digest. The read before it
+  // (run 49106140164) reached the host the same way and found one key no roster names; that key was removed by the
+  // approved hand step (operator decision D2) and the re-read is what grounds. Until those reads the row was refused, on
+  // the srv3/srv4 convention, because the operator's 2026-11-16 report -- all three principals' public keys on this box's
+  // ubuntu account, ubuntu with passwordless sudo -- was a report and not a read; it is carried where it was reported,
+  // in the intake rows of gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation and in the register row
+  // gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat, which these reads
+  // close.
+  // What was true when this row was first written (2026-11-15: publickey refused
   // for briansrls, ubuntu, gunbc and admin; no roster seeded; host key unconfirmed) stays
   // in the register as
   // gunbc.integration_concern::h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster,
@@ -296,9 +342,9 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // unit sits in the capacity plan (gunbc.design_argument::single_authority). What IS recorded is the pending join,
   // which is a decision and not a membership: gunbc.integration_concern::
   // h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home, pointing at that same carve authority.
-  HostEnrollmentIntent { host: operator_host_e2d4b7, participation: both_participation_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_e2d4b7) },
+  HostEnrollmentIntent { host: operator_host_e2d4b7, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_e2d4b7) },
     apply_mode: ExistingHostQuiescentReload,
-    reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
+    reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: ken_administrator_access_read_receipt } },
     run_scoped_federation: NoRunScopedFederation },
   // dan (SUPERMICRO H11SSL UNIT 1, gunbc.hostname_allocation fleet_machine_dan): a serving host (operator
   // decision D3, 2026-12-11) -- it runs no CI runner, so it is enrolled for serving only and never appears among
@@ -316,7 +362,7 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
     host: operator_host_mtcollins1,
     participation: ci_runner_enrollment_participation,
     backing: OwnedMachine { provisioning: provisioning_over_bmc_via_ram_image(), unit: machine_unit_standing(machine: operator_host_mtcollins1) },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: mtcollins1_boot_run_scoped_federation_names,
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptMtcollins1 } }, run_scoped_federation: mtcollins1_boot_run_scoped_federation_names,
   },
   // The two Hetzner CAX41 guests are NOT spelled here. Their host, route and acquired resource have ONE home in
   // gunbc.fleet.hetzner_cloud_acquisition hetzner_guest_bindings (shared with the A2 producer), and
@@ -332,7 +378,7 @@ fn cax41_guest_intent(guest: HetznerGuestBinding) -> HostEnrollmentIntent =
     host: guest.host,
     participation: ci_runner_enrollment_participation,
     backing: cax41_guest(route: guest.route, resource: guest.binding),
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptHetznerGuests } }, run_scoped_federation: NoRunScopedFederation,
   }
 
 data hetzner_guest_intents: List<HostEnrollmentIntent> = map(hetzner_guest_bindings, cax41_guest_intent)

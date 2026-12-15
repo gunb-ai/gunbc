@@ -623,10 +623,10 @@ test fn the_ledger_carrying_host_holds_no_carved_slot() -> Bool {
     && remote_build_pool_slot_reservation(host: operator_host_srv1) == 0
 }
 
-// A RETIRED HOST, STILL NO UNMEASURED WIDTH. ken left the remote-build serving roster on 2026-12-04 and is
-// still enrolled for CI; he is still admitted NO positive CI width, because he has never been measured: no row
-// in gunbc.session_reservation_policy sizes host-e2d4b7, so the width fold refuses at its session-denominator
-// gate. Leaving the roster raised no width: the claim pins that the departure cannot drift into a phantom width.
+// A RETIRED HOST, STILL NO UNMEASURED WIDTH. ken left the remote-build serving roster on 2026-12-04 and is still
+// enrolled -- serving-only since operator decision D3 (2026-12-11), so he holds no CI offer either; he is still
+// admitted NO positive CI width: no row in gunbc.session_reservation_policy sizes host-e2d4b7, so the width fold
+// refuses at its session-denominator gate. Leaving the roster raised no width: the claim pins that the departure cannot drift into a phantom width.
 test fn the_retired_host_still_gets_no_unmeasured_width() -> Bool {
   !any(remote_build_serving_hosts(), h => h == operator_host_e2d4b7)
     && any(fleet_enrollments, e => e.host == operator_host_e2d4b7)
@@ -769,8 +769,8 @@ test fn at_the_committed_width_additions_follow_purpose_not_count() -> Bool {
 // USED TO ASSERT. incident_2026_08_06_roster_fixture was what gunbc.apply and
 // gunbc.runner.runner_capacity_realize handed the planner until they moved to the live read
 // (gunbc.fleet.organization_runner_roster_read). Against the fleet as committed today the planner
-// still REFUSES this corpus and still names srv2-01, and the refusal is still correct -- what
-// changed is WHY, and the why is the whole subject of this row.
+// still REFUSES this corpus, and the refusal is still correct -- what changed is WHY, and the why is
+// the whole subject of this row.
 //
 // WHAT IT ASSERTED AND WHY THAT WAS WRONG. It required the refusal to read "resolves to no
 // committed fleet slot": the decoder found srv2-01 in no host's committed population and called it
@@ -780,34 +780,33 @@ test fn at_the_committed_width_additions_follow_purpose_not_count() -> Bool {
 // a positive claim about a registration that is very probably ours, and the previous revision of
 // this comment called those registrations "unaccounted", which is the same claim in prose.
 //
-// WHAT IT ASSERTS NOW. The refusal must name the HOST and the CAUSE, and must NOT call the
-// registration surplus. RED in both directions: a planner that went back to calling srv2-01
-// foreign fails the second conjunct, and a planner that stopped refusing at all fails the first.
+// WHAT IT ASSERTED UNTIL 2026-12-13. The refusal had to name srv2 and its width cause, and must not call
+// the registration surplus, because srv2's width did not resolve. It said that when srv2's commitment
+// was re-established this row would go red and be re-derived by that change -- and the operator's split
+// of 2026-12-13 (gunbc.design_ruling
+// srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13) is that change. srv2's
+// residents and sessions slice are authored, and what remains holds no runner slot, so its committed
+// width now DERIVES, as zero.
 //
-// WHEN srv2'S COMMITMENT IS RE-ESTABLISHED THIS ROW GOES RED, AND THAT IS STILL ITS JOB: the corpus
-// then resolves and the row is re-derived by the change that re-establishes srv2, not by editing the
-// 2026-08-06 rows to fit the fleet of the day.
-test fn the_whole_org_corpus_is_refused_because_srv2_has_no_derivable_width() -> Bool {
+// WHAT IT ASSERTS NOW. The corpus is still refused, and srv2 now refuses through the SAME route as the
+// hosts whose width resolves: the planner reaches the roster decode and finds a registration that
+// resolves to no committed slot. The decode names the first such registration in roster order, which is
+// the same one every other host's refusal names; the row does not depend on which is named, only on the
+// route. And since srv2's population is now derived, srv2-01 lying outside it is a positive claim with a
+// denominator behind it, not the guess the previous revision refused. RED in both directions: a planner that still read srv2's width as
+// unresolved fails the second conjunct, and srv2 committing a slot again fails the third.
+test fn the_whole_org_corpus_is_refused_and_srv2_now_plans_over_its_derived_zero_width() -> Bool {
   match runner_capacity_plan(roster: incident_2026_08_06_roster_fixture(), receipt_for: _ => ReceiptAbsent) {
     PlanReady { hosts: _, refusals: rs } =>
       fold(rs, init: false, f: (acc, r) =>
         acc || ((r.host as String) == "srv2"
-          && string_contains(s: r.reason, pattern: "committed width unresolved")
-          && string_contains(s: r.reason, pattern: "UNRESOLVED, not zero")
-          && string_contains(s: r.reason, pattern: srv2_reservation_policy_cause_fragment))
+          && string_contains(s: r.reason, pattern: "resolves to no committed fleet slot")
+          && !string_contains(s: r.reason, pattern: "UNRESOLVED, not zero"))
       )
+        && committed_width_of(host: operator_host_srv2) == 0
     PlanRefused { reason: _ } => false
   }
 }
-
-// THE POLICY'S OWN SENTENCE MUST SURVIVE THE WHOLE ROUTE, and without this conjunct it need not.
-// A renderer that dropped the cause suffix while keeping "is UNRESOLVED, not zero" satisfies every
-// other conjunct above -- the refusal would still read as a typed refusal and would no longer say
-// WHY, which is the half an operator acts on. This fragment is authored in
-// gunbc.session_reservation_policy srv2_session_reservation_sizing and is quoted rather than
-// re-derived deliberately: a witness that computed it from the policy would agree with the policy
-// by construction and could not see the renderer dropping it.
-data srv2_reservation_policy_cause_fragment: String = "the managed-slice peak cannot be read as a whole-host aggregate"
 
 fn observed_prefix_from_roster(host: HostIdentity, roster: OrganizationRunnerRosterEvidence) -> List<RunnerSlotIdentity> {
   match observed_github_slot_identities(host: host, roster: roster) {

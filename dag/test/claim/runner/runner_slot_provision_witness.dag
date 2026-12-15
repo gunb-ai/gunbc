@@ -73,6 +73,7 @@ import gunbc.runner.runner_slot_allocation {
   host_fabric_slot_count,
   committed_slot_identities, CommittedPopulationDerived, CommittedPopulationWidthUnresolved, identity_in_list,
   memory_admitted_total_width,
+  host_ci_width_is_ruled_zero,
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 import extdeps.exec.command { shell_command_render }
@@ -360,9 +361,11 @@ test fn an_observed_host_plans_the_missing_slots() -> Bool {
 // into existence to stay green: the control demanding the encoding the source just removed.
 //
 // SO IT IS SPLIT PER HOST AND IS STRICTLY STRONGER THAN BEFORE. Unmodeled is refused for every
-// enrolled host, srv2 must REFUSE rather than produce a row, and the other three must produce a row
-// whose label is their own. An implementation that quietly gave srv2 a deploy again fails here, and so
-// does one that lets a deployable host slip into refusal.
+// enrolled host, and each host must resolve to its own label. A ZERO-WIDTH resolution is admitted only for
+// a host a ruling took out of CI: srv2 since the operator's 2026-12-13 ruling (gunbc.design_ruling
+// srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13), before which its width did
+// not resolve and it refused here. An implementation that quietly gave srv2 a deploy again fails here, and
+// so does a zero on a host no ruling took out of CI.
 test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
   all(
     [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4],
@@ -370,26 +373,30 @@ test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
       RunnerHostDeployFound { deploy: d } => (d.host_label as String) == (h as String)
       RunnerHostDeployRefused { host: rh, cause: c } => (rh as String) == (h as String) && c != ""
       RunnerHostDeployUnmodeled { host: _ } => false
-      RunnerHostDeployZeroWidth { spec: _ } => false
+      RunnerHostDeployZeroWidth { spec: sp } => (sp.host_label as String) == (h as String) && host_ci_width_is_ruled_zero(host: h)
     }
   )
 }
 
-// srv2 IS THE REFUSED ONE, NAMED. Without this the row above is satisfied by an implementation that
-// refuses every host, which would be a fleet that deploys nothing.
-test fn srv2_resolves_as_refused_and_the_others_as_rows() -> Bool {
+// srv2 IS THE RULED ZERO, NAMED. Without this the row above is satisfied by an implementation that
+// zeroes every host, which would be a fleet that deploys nothing. srv2 refused here until the operator's
+// 2026-12-13 rulings authored its split and took it out of CI; it now resolves to the zero-width arm the
+// ruling admits, and the other three still produce rows.
+test fn srv2_resolves_as_its_ruled_zero_width_and_the_others_as_rows() -> Bool {
   match runner_host_deploy_for(host: operator_host_srv2) {
-    RunnerHostDeployRefused { host: _, cause: _ } =>
-      all([operator_host_srv1, operator_host_srv3, operator_host_srv4],
-        h => match runner_host_deploy_for(host: h) {
-          RunnerHostDeployFound { deploy: d } => d.runner_count > 0
-          RunnerHostDeployRefused { host: _, cause: _ } => false
-          RunnerHostDeployUnmodeled { host: _ } => false
-          RunnerHostDeployZeroWidth { spec: _ } => false
-        })
+    RunnerHostDeployZeroWidth { spec: sp } =>
+      (sp.host_label as String) == (operator_host_srv2 as String)
+        && host_ci_width_is_ruled_zero(host: operator_host_srv2)
+        && all([operator_host_srv1, operator_host_srv3, operator_host_srv4],
+          h => match runner_host_deploy_for(host: h) {
+            RunnerHostDeployFound { deploy: d } => d.runner_count > 0
+            RunnerHostDeployRefused { host: _, cause: _ } => false
+            RunnerHostDeployUnmodeled { host: _ } => false
+            RunnerHostDeployZeroWidth { spec: _ } => false
+          })
+    RunnerHostDeployRefused { host: _, cause: _ } => false
     RunnerHostDeployFound { deploy: _ } => false
     RunnerHostDeployUnmodeled { host: _ } => false
-    RunnerHostDeployZeroWidth { spec: _ } => false
   }
 }
 

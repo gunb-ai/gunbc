@@ -1,0 +1,48 @@
+module test.claim.subject_row_inhabitance_witness
+
+import std.algebra { contains }
+import std.types { Bool, String }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import v2.std.text { string_eq }
+import v2.lens.module_graph { ModuleDeclarationRead, module_declaration_reading }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// THE INHABITANCE PAIRS for the supplied rows of the resolver witnesses
+// (gunbc.design_argument::witness_one_interface, ruling keen-otter-775 msg_bb6e23ec: supplying inputs
+// may never remove the LAST EXECUTION of the real path). dp_m3_subject_ref_resolution_witness and
+// decl_ref_resolution_witness now take the cited module's declaration row as SUPPLIED data, so the
+// real keyed-door read of those two files gets its own one claim per supplied boundary, here. Each
+// claim reads ONE module by name through the keyed door (v2.lens.module_graph module_declaration_reading
+// -> v2.compiler.module_file_read module_source_read: the one file the module name derives, read and
+// parsed by the compiler's own front end -- no directory listing, no census) and asserts the reading
+// yields exactly the fact shape the supplied rows assume: the subject module name present, and the
+// path field the duplicate refusal (dag/test/claim/long/dp_m3_subject_ref_resolution_witness) and the
+// qualified-name refusal (dag/test/claim/long/decl_ref_resolution_witness) key on. Either read stops
+// producing that shape -- the file moves, the door stops deriving the path, the front end stops
+// parsing it -- and the matching claim goes RED while the supplied claims keep passing: the supplied
+// rows are then proven uninhabited, exactly as they must be when wrong.
+
+data cron_module: String = "extdeps.cron"
+data cron_path: String = "dag/extdeps/cron.dag"
+  // The one file the name derives -- the same literal dp_m3's cron_subject_rows supplies.
+
+data node_module: String = "v2.std.node"
+data node_path: String = "src/v2/std/node.dag"
+  // The one file the name derives -- the same literal decl_ref's node_subject_rows supplies.
+
+test fn the_live_keyed_read_yields_the_cron_row_the_duplicate_refusal_assumes() -> Bool {
+  match module_declaration_reading(module_name: cron_module) {
+    ModuleDeclarationRead { fact: f } => string_eq(a: f.module, b: cron_module)
+      && string_eq(a: f.path, b: cron_path)
+    _ => false
+  }
+}
+
+test fn the_live_keyed_read_yields_the_node_row_the_qualified_name_refusal_assumes() -> Bool {
+  match module_declaration_reading(module_name: node_module) {
+    ModuleDeclarationRead { fact: f } => string_eq(a: f.module, b: node_module)
+      && string_eq(a: f.path, b: node_path)
+    _ => false
+  }
+}

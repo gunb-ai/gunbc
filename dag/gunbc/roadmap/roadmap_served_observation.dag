@@ -11,6 +11,7 @@ import gunbc.roadmap.roadmap_work_item_projection {
 }
 import gunbc.roadmap.roadmap_intention_binding { roadmap_intention_bindings }
 import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_json, roadmap_standings_document_refusal_json, ServedReleaseIdentity }
+import gunbc.roadmap.roadmap_claim_balance_document { roadmap_claim_balance_document_json, roadmap_claim_balance_document_refusal_json }
 import gunbc.roadmap.roadmap_event_carrier {
   roadmap_standings_at_head_read, StandingsAtHead, StandingsAtHeadUnobserved,
   roadmap_event_carrier_layout_for_instance, roadmap_events_read_all,
@@ -62,6 +63,12 @@ import gunbc.auth.profile_store_root { profile_store }
 import gunbc.auth.profile_projection { profile_store_roster, ProfileStoreRead, ProfileStoreUnread, PrincipalProfile }
 import gunbc.roadmap.roadmap_page { roadmap_daily_workspace_page_for_projection_observed, roadmap_daily_workspace_page_for_projection_observed_stale, RoadmapRenderSource, RenderSourceRecorded }
 import gunbc.roadmap.roadmap_event_carrier { RoadmapStandingsAtHead }
+// THE BALANCE, read through the one module that scopes an item's envelopes (roadmap_claim_balance, which
+// asks gunbc.roadmap.roadmap_silent_claim::claim_item_envs); the settlement answers inside it stay the
+// claim ledger law's own.
+import gunbc.roadmap.roadmap_claim_balance {
+  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, claim_balance_projection_of_read,
+}
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused, declared_roadmap_nodes }
 import gunbc.roadmap.roadmap_site_surface_render { site_artifact_digest }
 
@@ -120,6 +127,8 @@ type ServedObservationKind
   | IssueQueryRows
   | StandingsJson
   | ProjectionJson
+  // THE CLAIM LEDGER'S BALANCE, served beside the standings (gunbc.roadmap.roadmap_claim_balance_document).
+  | ClaimBalanceJson
 
 type ServedObservationSurface {
   kind: ServedObservationKind
@@ -207,6 +216,7 @@ fn served_observation_kind_key(kind: ServedObservationKind) -> String {
     SessionsJson => "sessions_json"
     StandingsJson => "standings_json"
     ProjectionJson => "projection_json"
+    ClaimBalanceJson => "claim_balance_json"
   }
 }
 
@@ -219,6 +229,7 @@ fn served_observation_kind_url_path(kind: ServedObservationKind) -> String {
     SessionsJson => "/sessions.json"
     StandingsJson => "/standings.json"
     ProjectionJson => "/projection.json"
+    ClaimBalanceJson => "/claim-balance.json"
   }
 }
 
@@ -231,6 +242,7 @@ fn served_observation_kind_media_type(kind: ServedObservationKind, status: Int) 
     SessionsJson => application_json_utf8
     StandingsJson => application_json_utf8
     ProjectionJson => application_json_utf8
+    ClaimBalanceJson => application_json_utf8
   }
 }
 
@@ -246,6 +258,7 @@ fn served_observation_kind_of_key(key: String) -> ServedObservationKindDecode {
   else if key == "sessions_json" { ServedObservationKindDecoded { kind: SessionsJson } }
   else if key == "standings_json" { ServedObservationKindDecoded { kind: StandingsJson } }
   else if key == "projection_json" { ServedObservationKindDecoded { kind: ProjectionJson } }
+  else if key == "claim_balance_json" { ServedObservationKindDecoded { kind: ClaimBalanceJson } }
   else { ServedObservationKindUnknown { key: key } }
 }
 
@@ -439,6 +452,39 @@ fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjecti
   }
 }
 
+// THE CLAIM BALANCE, produced by the tick BESIDE /standings.json from the SAME account the standings
+// row and the projection read: one snapshot, one head, so the balance the workspace shows cannot be
+// folded from a log the standings beside it did not read (gunbc.design_argument::single_authority; the
+// side-chat verdict on gunb-ai/gunbc#17910, finding 1). A refusal is THIS surface's own 503 — it never
+// fails the tick, never reaches /standings.json, and never renders a totals object of zeroes
+// (gunbc.design_argument::fail_closed): the body carries refused{reason} naming what the read could not
+// do. The log head is the one the tick's account names; an account whose log head is unobserved has no
+// balance to publish, because a body that cannot name the log it folded would be unreadable evidence.
+fn served_observation_claim_balance_surface(observed_at: String, identity: ServedReleaseIdentity, account: ServedObservationAccount) -> ServedObservationSurface {
+  let projection = claim_balance_projection_of_read(read: account.events)
+  match projection {
+    ClaimBalanceUnobserved { reason } => ServedObservationSurface {
+      kind: ClaimBalanceJson, status: 503,
+      body: serialize_json(v: roadmap_claim_balance_document_refusal_json(observed_at: observed_at, reason: reason)),
+    }
+    ClaimBalanceObserved { totals: _, nodes: _ } => if account.source.acceptance_log_head == "" {
+      ServedObservationSurface {
+        kind: ClaimBalanceJson, status: 503,
+        body: serialize_json(v: roadmap_claim_balance_document_refusal_json(
+          observed_at: observed_at,
+          reason: join(["the log head the tick read is unobserved: ", account.source.acceptance_log_refusal], ""))),
+      }
+    } else {
+      ServedObservationSurface {
+        kind: ClaimBalanceJson, status: 200,
+        body: serialize_json(v: roadmap_claim_balance_document_json(
+          observed_at: observed_at, log_head: account.source.acceptance_log_head as NonEmptyStr,
+          identity: identity, projection: projection)),
+      }
+    }
+  }
+}
+
 // THE PROJECTED WORK-ITEM TIMELINE, produced by the tick beside /standings.json. One row per intention-bound
 // work item (roadmap_intention_bindings), assembled by the projection module's single read
 // (roadmap_projection_document_for_read), which drives the schedule, the one calendar, the log's derived
@@ -597,6 +643,7 @@ fn served_observation_snapshot_observe_over(instance: HostDashboardInstance, pla
       served_observation_sessions_surface_for_instance(instance: instance),
       served_observation_standings_surface_over_read(plan: plan, observed_at: observed_at, identity: identity, read: read.at_head),
       served_observation_projection_surface_for_instance(instance: instance, observed_at: observed_at, account: account),
+      served_observation_claim_balance_surface(observed_at: observed_at, identity: identity, account: account),
       // The five surfaces above that render standings or events all render the ONE account; the four
       // below read facts of their own (attempts, workflow, sessions) and carry no standings fact.
     ],

@@ -1,6 +1,7 @@
 module test.claim.fleet.fleet_intent_memory_witness
 
 import std.algebra { length }
+import extdeps.cpu.amd { epyc_7702p_catalog }
 import std.measure {
   byte_size_count,
   gibibyte,
@@ -245,11 +246,11 @@ test fn srv4_observation_note_records_the_read_that_retired_the_deferral() -> Bo
 }
 
 // RED CONTROL -- THE STANDING IS WHAT PROTECTS THE NUMBER (review 96379). supermicro_h11ssl_unit3_host is ken: his
-// ComputeHost row was written from the operator's hand-installed report, and the reads that fill his three axes (the
-// in-band dmidecode / lsblk / sfdisk named on his intake rows) have not been taken. His lists are empty because
-// NOBODY READ THEM. A fold would answer byte_size(0), and no consumer of this read -- a placement, a budget, a
-// capacity plan -- could tell that zero from a board with no memory fitted. This claim goes red the moment the fold
-// comes back.
+// ComputeHost row was written from the operator's hand-installed report. His PROCESSOR axis has been read
+// (supermicro_h11ssl_unit3_cpu, 2026-12-12); his MEMORY axis has not -- the in-band dmidecode -t 17 named on his
+// intake rows is still owed. His memory list is empty because NOBODY READ IT. A fold would answer byte_size(0), and
+// no consumer of this read -- a placement, a budget, a capacity plan -- could tell that zero from a board with no
+// memory fitted. This claim goes red the moment the fold comes back.
 test fn unsurveyed_census_refuses_the_host_ram_read() -> Bool {
   match compute_host_ram_bytes_total(host: supermicro_h11ssl_unit3_host) {
     HostRamCensusUnread { host: unread_host } => host_identity_eq(a: unread_host, b: operator_host_e2d4b7)
@@ -259,14 +260,28 @@ test fn unsurveyed_census_refuses_the_host_ram_read() -> Bool {
 
 // ONE RULE PER AXIS, FOUR CONSUMERS (gunbc.design_argument::root_generalization). The thread fold and the primary-CPU
 // read used to be two more sibling leaves testing emptiness themselves; they now answer the processor axis of the same
-// standing, and the refusal the fleet reports for ken says "no census has been read", not "this board has no CPU".
+// standing, and the refusal the fleet reports for an unread board says "no census has been read", not "this board has
+// no CPU". The unread row is SUPPLIED here (witness_one_interface): ken's own row as it stood before his processor
+// read, every field his except the empty processor list. No committed host has an unread processor axis today, so
+// the refusal is held by the value, and the read row is pinned green just below.
+fn processor_axis_unread_host() -> ComputeHost {
+  ComputeHost {
+    identity: supermicro_h11ssl_unit3_host.identity,
+    baseboard: supermicro_h11ssl_unit3_host.baseboard,
+    processors: [],
+    memory: supermicro_h11ssl_unit3_host.memory,
+    storage: supermicro_h11ssl_unit3_host.storage,
+    network_interfaces: supermicro_h11ssl_unit3_host.network_interfaces,
+  }
+}
+
 test fn unsurveyed_census_refuses_threads_and_primary_cpu() -> Bool {
-  let census = host_hardware_census_of(host: supermicro_h11ssl_unit3_host)
+  let census = host_hardware_census_of(host: processor_axis_unread_host())
   match census.processors {
     ProcessorsUnread =>
-      match compute_host_cpu_threads(host: supermicro_h11ssl_unit3_host) {
+      match compute_host_cpu_threads(host: processor_axis_unread_host()) {
         CpuThreadsCensusUnread { host: _ } =>
-          match compute_host_primary_cpu(host: supermicro_h11ssl_unit3_host) {
+          match compute_host_primary_cpu(host: processor_axis_unread_host()) {
             PrimaryCpuCensusUnread { host: _ } => true
             PrimaryCpuAbsentFromSurvey { host: _ } => false
             PrimaryCpuMeasured { cpu: _ } => false
@@ -274,6 +289,26 @@ test fn unsurveyed_census_refuses_threads_and_primary_cpu() -> Bool {
         CpuThreadsMeasured { threads: _ } => false
       }
     ProcessorsSurveyed { rows: _ } => false
+  }
+}
+
+// THE GREEN HALF, ON THE REAL ROW: ken's processor axis is read and answers one EPYC 7702P -- the primary CPU is the
+// extdeps.cpu.amd catalog row and the thread fold equals that upstream part's own thread count (one populated
+// socket) -- while his memory axis stays unread (unsurveyed_census_refuses_the_host_ram_read, above).
+test fn ken_processor_axis_reads_one_epyc_7702p_while_memory_stays_unread() -> Bool {
+  match compute_host_primary_cpu(host: supermicro_h11ssl_unit3_host) {
+    PrimaryCpuMeasured { cpu: c } =>
+      c.catalog == epyc_7702p_catalog
+        && match compute_host_cpu_threads(host: supermicro_h11ssl_unit3_host) {
+             CpuThreadsMeasured { threads: t } => t == epyc_7702p_catalog.threads
+             CpuThreadsCensusUnread { host: _ } => false
+           }
+        && match host_hardware_census_of(host: supermicro_h11ssl_unit3_host).memory {
+             MemoryUnread => true
+             MemorySurveyed { rows: _ } => false
+           }
+    PrimaryCpuAbsentFromSurvey { host: _ } => false
+    PrimaryCpuCensusUnread { host: _ } => false
   }
 }
 

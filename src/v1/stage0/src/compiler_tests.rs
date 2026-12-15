@@ -646,6 +646,33 @@ mod compiler_tests {
     }
 
     #[test]
+    fn diagnosed_import_still_closes_a_module_cycle() {
+        use crate::v1_compiler_compile::{front_end_sources, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic::{CircularDependency, MissingExport};
+        use std::rc::Rc;
+        let sources = im::vector![
+            Rc::new(SourceFile {
+                path: "a.dag".to_string(),
+                content: "module a\nimport b { Missing }\ntype A { x: Int }\n".to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "b.dag".to_string(),
+                content: "module b\nimport a { A }\ntype B { x: Int }\n".to_string(),
+            }),
+        ];
+        let result = front_end_sources(Rc::new(sources));
+        let diagnostics = &result.diagnostics;
+        assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+        assert!(
+            matches!(diagnostics[0].diagnostic.as_ref(), MissingExport { name, .. } if name == "Missing")
+        );
+        assert!(
+            matches!(diagnostics[1].diagnostic.as_ref(), CircularDependency { modules, .. }
+            if modules.iter().map(String::as_str).eq(["a", "b"]))
+        );
+    }
+
+    #[test]
     fn pipeline_trivial_module() {
         let result = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -5238,6 +5265,7 @@ mod compiler_tests {
             type_decl_items: crate::v1_compiler_infer_emit_info::empty_type_decl_index(),
             inconsistent_leaves: std::rc::Rc::new(im::Vector::new()),
             representation_keys: std::rc::Rc::new(im::OrdSet::new()),
+            disagreeing_leaves: std::rc::Rc::new(im::OrdSet::new()),
         });
         assert_eq!(
             crate::v1_compiler_emit_rust::render_rust_diagnostics_carrier_applied(shared_ned),

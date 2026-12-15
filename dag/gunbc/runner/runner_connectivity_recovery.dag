@@ -20,10 +20,9 @@ import gunbc.build_cache.build_cache_instance {
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.fleet.fleet_enrollment {
   runner_executor_hosts,
-  HostKeyLoginAdmitted,
-  HostKeyLoginRefused,
-  reach_policy_for_host,
+  enrollment_for_host,
 }
+import gunbc.fleet.fleet_reach_admission { reach_admission_for_enrollment }
 import gunbc.runner.runner_broker_progress_watchdog {
   HostReachAdmission,
   HostReachAdmitted,
@@ -682,10 +681,8 @@ fn verify_incarnation_replace_postcondition(
 // roster does not carry is refused by name: the fleet reaches no host it has not enrolled, and that is
 // the answer, not a default.
 fn host_reach_admission_for_fleet_host(host: HostIdentity) -> HostReachAdmission {
-  match reach_policy_for_host(host: host) {
-    Present { value: HostKeyLoginAdmitted } => HostReachAdmitted
-    Present { value: HostKeyLoginRefused { reason: reason } } =>
-      HostReachRefused { host: host, reason: reason }
+  match enrollment_for_host(host: host) {
+    Present { value: e } => reach_admission_for_enrollment(intent: e)
     Absent =>
       HostReachRefused {
         host: host,
