@@ -273,6 +273,7 @@ pub use crate::v1_compiler_infer_items::{
     resource_requirements_of_uses, ItemInfo, ItemKind, ModuleInterface, ModuleTypecheckProgress,
     ResolvedGraph, ResourceRequirement, TypedGraph, TypedModule,
 };
+pub use crate::v1_compiler_infer_lookup::BorrowedCensusDecl;
 use crate::v1_compiler_infer_lookup::ConstructorDeclarationLookup::{
     AdmissionBearingDeclarationUnavailable, ExactConstructorDeclaration,
     NotAdmissionBearingReference,
@@ -19690,39 +19691,24 @@ Rc::new(InferResult {
     Some(ctor_result) => ctor_result.clone(),
     std::option::Option::None => {
                                                 let data_value_decl = crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone());
-match data_value_decl.clone() {
+let data_value_gate = match data_value_decl.clone() {
     Some(dvd) => {
-                                                    let data_applied_type = match dvd.node.type_annotation.clone() {
-    Some(ann) => ann.clone(),
-    std::option::Option::None => error_type(),
-};
-if crate::v1_compiler_infer_types::type_node_is_callable(data_applied_type.clone()) {
-                                                        {
-                                                            let data_resolved_type = if ((data_applied_type.params.clone().len() as i64) > 0) {
-                                                                borrowed_callable_call_type(data_applied_type.clone(), typed_arg_nodes.clone(), scope.clone())
-                                                            } else {
-                                                                crate::v1_compiler_infer_types::callable_return_type(data_applied_type.clone())
-                                                            };
-Rc::new(InferResult {
-    typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
-    call_semantics: Some(Rc::new(CallSemantics::FunctionValueCallSemantics)),
-    descent_evidence: std::option::Option::None,
-}), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
-    node: data_resolved_type.clone(),
-})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())),
-    emissions: arg_emissions.clone(),
-})
+                                                    let data_callable = data_declared_callability(scope.type_env.clone(), dvd.clone());
+match data_callable.clone() {
+    Some(_) => std::option::Option::None,
+    std::option::Option::None => Some(true),
 }
-                                                    } else {
-                                                        Rc::new(InferResult {
+},
+    std::option::Option::None => std::option::Option::None,
+};
+match data_value_gate.clone() {
+    Some(_) => Rc::new(InferResult {
     typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("non-callable data value applied: '".to_string(), func_name.clone()), "'".to_string()), span.clone()),
     emissions: infer_emissions_concat(arg_emissions.clone(), infer_emissions_of_diagnostics(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::NonCallableDataValueApplied {
     name: func_name.clone(),
     span: span.clone(),
 }), scope.module_name.clone())]))),
-})
-                                                    }
-},
+}),
     std::option::Option::None => {
                                                     let type_match = type_match_for_direct_call_target(scope.type_env.clone(), func_name.clone(), call_target.clone());
 let global_bare_callable = match type_match.clone() {
@@ -47342,6 +47328,39 @@ pub fn discriminant_waiver_eligible(target: Option<Rc<CallTargetIdentity>>) -> b
                 || discriminant_bare_legacy_exception(y.clone()))
         }
         std::option::Option::None => false,
+    }
+}
+
+pub fn data_declared_callability(
+    type_env: Rc<TypeEnv>,
+    dvd: Rc<BorrowedCensusDecl>,
+) -> Option<Rc<Node>> {
+    match dvd.node.type_annotation.clone() {
+        std::option::Option::None => std::option::Option::None,
+        Some(ann) => {
+            if (ann.connective.clone() == Connective::Arrow) {
+                Some(ann.clone())
+            } else {
+                {
+                    let declaration_env = crate::v1_compiler_infer_env::census_declaration_type_env(
+                        type_env.symbol_index.clone(),
+                        dvd.owner_module_path.clone(),
+                        Rc::new(vec![]),
+                        type_env.source_indices.clone(),
+                    );
+                    let expanded = crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(
+                        ann.clone(),
+                        declaration_env,
+                        dvd.owner_module_path.clone(),
+                    );
+                    if (expanded.connective.clone() == Connective::Arrow) {
+                        Some(expanded.clone())
+                    } else {
+                        std::option::Option::None
+                    }
+                }
+            }
+        }
     }
 }
 

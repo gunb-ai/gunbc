@@ -306,8 +306,71 @@ pub fn census_data_item_decl(
                 ParsedModuleItemKind::ModuleItemUnrecognized => std::option::Option::None,
                 ParsedModuleItemKind::NotAModuleItem => std::option::Option::None,
             },
-            BorrowedCensusDeclLookup::BorrowedCensusDeclAmbiguous { candidates: _, .. } => {
-                std::option::Option::None
+            BorrowedCensusDeclLookup::BorrowedCensusDeclAmbiguous {
+                candidates: cands, ..
+            } => {
+                if ((cands.clone().len() as i64) == 0) {
+                    std::option::Option::None
+                } else {
+                    {
+                        let first_owner = match cands.clone().first().cloned() {
+                            Some(c0) => c0.module_path.clone(),
+                            std::option::Option::None => "".to_string(),
+                        };
+                        let one_owner = !{
+                            let mut __found = false;
+                            for c in cands.iter().cloned() {
+                                if (c.module_path.clone() != first_owner.clone()) {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        };
+                        let all_data = !{
+                            let mut __found = false;
+                            for c in cands.iter().cloned() {
+                                if match c.binding.resolved.module_item_kind.clone() {
+                                    ParsedModuleItemKind::ModuleItemDataValue => false,
+                                    ParsedModuleItemKind::ModuleItemTypeDeclaration => true,
+                                    ParsedModuleItemKind::ModuleItemFunction => true,
+                                    ParsedModuleItemKind::ModuleItemService => true,
+                                    ParsedModuleItemKind::ModuleItemResource => true,
+                                    ParsedModuleItemKind::ModuleItemUnrecognized => true,
+                                    ParsedModuleItemKind::NotAModuleItem => true,
+                                } {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        };
+                        let none_declares_fn = !{
+                            let mut __found = false;
+                            for c in cands.iter().cloned() {
+                                if match c.binding.resolved.type_annotation.clone() {
+                                    Some(ann) => (ann.connective.clone() == Connective::Arrow),
+                                    std::option::Option::None => false,
+                                } {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        };
+                        if ((one_owner.clone() && all_data.clone()) && none_declares_fn.clone()) {
+                            match cands.clone().first().cloned() {
+                                Some(c0) => Some(Rc::new(BorrowedCensusDecl {
+                                    owner_module_path: c0.module_path.clone(),
+                                    node: c0.binding.resolved.clone(),
+                                })),
+                                std::option::Option::None => std::option::Option::None,
+                            }
+                        } else {
+                            std::option::Option::None
+                        }
+                    }
+                }
             }
             BorrowedCensusDeclLookup::BorrowedCensusDeclNotFound => std::option::Option::None,
         }

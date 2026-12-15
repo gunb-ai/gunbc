@@ -25768,3 +25768,33 @@ fn discriminant_waiver_eligible(target: CallTargetIdentity?) -> Bool {
     Absent => false
   }
 }
+
+// Callability of a data declaration's declared type, judged on the RESOLVED type: expand an
+// Ident-named annotation through the nominal alias in the environment of the module that DECLARED
+// the value (the declaring environment owns alias resolution; a caller-local homonym of the alias
+// name must not retype it), then demand an Arrow connective. Present carries the EXPANDED callable
+// type, which is what the application types through; Absent means the value is not callable and
+// the occurrence refuses. A direct Arrow annotation needs no expansion.
+// (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence)
+fn data_declared_callability(type_env: TypeEnv, dvd: BorrowedCensusDecl) -> Node? {
+  match dvd.node.type_annotation {
+    Absent => Absent
+    Present { value: ann } =>
+      if ann.connective == Arrow {
+        Present { value: ann }
+      } else {
+        let declaration_env = census_declaration_type_env(
+          census: type_env.symbol_index,
+          module_path: dvd.owner_module_path,
+          tp_names: [],
+          source_indices: type_env.source_indices
+        )
+        let expanded = expand_nominal_alias_rhs(n: ann, env: declaration_env, module_name: dvd.owner_module_path)
+        if expanded.connective == Arrow {
+          Present { value: expanded }
+        } else {
+          Absent
+        }
+      }
+  }
+}

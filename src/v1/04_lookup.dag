@@ -445,41 +445,6 @@ fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensus
   }
 }
 
-// CALLABILITY OF A DATA VALUE'S DECLARED TYPE, judged on the RESOLVED type via the positive
-// ModuleItemDataValue census stamp -- never on item_kind(), which misfiles the symbol-index
-// PROJECTION of a projected (imported) data declaration as OtherItem, and never on the authored
-// annotation's connective alone. `type_node_is_callable` folds `params |> count > 0` into its
-// answer, and that disjunct is true for ANY parameterized type name -- `List<String>` would read
-// as callable and the refusal would never fire -- so the answer here is: expand the annotation's
-// alias in the DECLARING module's environment (census_declaration_type_env, the legitimate
-// resolution boundary; a caller-local homonym of the alias name must not retype it), and demand
-// an Arrow connective. Present carries the EXPANDED callable type, which is what the application
-// types through; Absent means the value is not a callable and the occurrence refuses.
-// (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence)
-fn data_declared_callability(type_env: TypeEnv, dvd: BorrowedCensusDecl) -> Node? {
-  match dvd.node.type_annotation {
-    Absent => Absent
-    Present { value: ann } =>
-      // A direct Arrow annotation needs no expansion; an Ident names an alias (or an opaque type)
-      // and is expanded in the environment of the module that WROTE the declaration.
-      if ann.connective == Arrow {
-        Present { value: ann }
-      } else {
-        let declaration_env = census_declaration_type_env(
-          census: type_env.symbol_index,
-          module_path: dvd.owner_module_path,
-          tp_names: [],
-          source_indices: type_env.source_indices
-        )
-        let expanded = expand_nominal_alias_rhs(n: ann, env: declaration_env, module_name: dvd.owner_module_path)
-        if expanded.connective == Arrow {
-          Present { value: expanded }
-        } else {
-          Absent
-        }
-      }
-  }
-}
 
 
 
