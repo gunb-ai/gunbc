@@ -1,0 +1,43 @@
+module test.claim.seed_bootstrap_entry_witness
+
+// SEED BOOTSTRAP ENTRY FILE — the one generated script every builder calls (gunbc's own
+// 'Build the compiler' step and ctrl's builders alike). Its content authority is
+// gunbc.repo.repo_self_build.seed_bootstrap_entry_script; the committed file must be byte-exact
+// to what the authority emits, or the two commands have forked (a builder would be running a
+// line nobody reviews). This lens is paired with the emission it gates: the artifact
+// SeedBootstrapEntryScriptArtifact is committed by main_wet from the same function, so at a
+// head where a hand-edit or a stale copy drifts the file, this lens is the one that reddens.
+//
+// The three refusals the seed pin owes — (1) a tracked mirror appearing outside the pin,
+// (2) the entry file refusing before any work when the pin directory is absent,
+// (3) the pinned binary refusing every non-seed verb — are executed evidence, not lenses:
+// each is run on the real path at the head under review, with its accepted twin, and the
+// output lands in the PR comment with the running binary's sha256 (gunbc CI executes no claims).
+
+import std.types { Bool, String }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.output_policy { ExpectSuccess }
+import gunbc.repo.repo_self_build { seed_bootstrap_entry_script, seed_bootstrap_entry_script_relative_path }
+
+// ---------------------------------------------------------------- helpers (not claims)
+
+fn entry_script_source() -> String {
+  let read = Filesystem.Read(path: seed_bootstrap_entry_script_relative_path(), expect: ExpectSuccess)
+  if read.success { read.content } else { "" }
+}
+
+// ---------------------------------------------------------------- claims
+
+fn evidence_seed_bootstrap_entry_script_agrees_with_authority() -> ProcessExit {
+  let committed = entry_script_source()
+  if committed == "" {
+    ExitFailure { code: 1, reason: "scripts/seed-bootstrap.sh is missing or unreadable" }
+  } else {
+    if committed == seed_bootstrap_entry_script() {
+      ExitSuccess
+    } else {
+      ExitFailure { code: 1, reason: "the committed entry script is not byte-exact to gunbc.repo.repo_self_build.seed_bootstrap_entry_script" }
+    }
+  }
+}
