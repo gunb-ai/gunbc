@@ -313,7 +313,10 @@ fn population_parse_accepted(tally: PopulationParse, key: String, source_digest:
             tail: tally.accepted_receipts
           }
           ReportCounts => tally.accepted_receipts
-          ReportReuseCounts { compiler: _ } => tally.accepted_receipts
+          ReportReuseCounts { compiler: compiler } => Cons {
+            head: parse_verdict_stored_accepted_line(module_path: key, source_digest: source_digest, compiler: compiler),
+            tail: tally.accepted_receipts
+          }
         },
         receipts: tally.receipts,
         reuse: tally.reuse
@@ -429,7 +432,7 @@ fn population_parse_report(tally: PopulationParse) -> PopulationReport {
         " declared refusal(s) never met, each on its own line of the report"
       )
     }
-  } else if tally.parsed == 0 {
+  } else if is_empty(xs: tally.accepted_receipts) {
     match tally.receipts {
       PublishReceipts { compiler: _ } =>
         PopulationReport {
