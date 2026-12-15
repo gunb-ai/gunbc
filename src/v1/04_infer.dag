@@ -21417,8 +21417,20 @@ fn build_item_info(item: Node, source_indices: Map<String, NewlineIndex>, module
 fn analyze_item(item: Node, env: TypeEnv, module_name: String) -> ItemContribution {
   let resolved = resolve_item_types(item: item, env: env, module_name: module_name)
   let ritem = resolved.item
-  let is_func = ritem.params |> count > 0
-  let is_zero_arg_func = ritem.params |> count == 0 && ritem.inferred != none && ritem.body != none
+  // A DATA ITEM IS NOT A ZERO-ARGUMENT FUNCTION. Its value sits in `body` and its
+  // annotation resolves `inferred`, so the old test read every annotated data
+  // declaration as a callable with capacity 0 -- handing `data_name()` a callee
+  // signature over the VALUE (silent admission) and `data_fn(1)` the refusal
+  // '0 positional parameter(s) declared' instead of its declared function type
+  // (gunbc.plans.interpreter_back_doors::
+  // applying-a-non-callable-data-value-refuses-at-its-own-occurrence; the misattribution
+  // of gunb-ai/gunbc#18021 lived downstream of exactly this step). The item's
+  // declared kind is the authority: a data value contributes no signature, the
+  // call target stays unresolved, and the ExprCall data-name gate decides at the
+  // application occurrence.
+  let is_data_value = ritem.module_item_kind == ModuleItemDataValue
+  let is_func = !is_data_value && ritem.params |> count > 0
+  let is_zero_arg_func = !is_data_value && ritem.params |> count == 0 && ritem.inferred != none && ritem.body != none
   let func_sig = if is_func || is_zero_arg_func {
     let declared_rt = if ritem.inferred != none {
       Present { value: resolved_type(n: ritem) }
