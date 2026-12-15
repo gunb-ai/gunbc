@@ -1642,18 +1642,11 @@ fn resolve_kernel_type_reading(identity: Symbol, path: QualifiedName, declared_h
           if declared_here {
             NotAKernelTypeReading
           } else if dag_kernel_kernel_row_declares(row: row, path: path) {
-            // A reference AT the row's own home -- the member and callable rows the value-type roster
-            // does not spell (std.types::True/False, std.reflection::discriminant). The reference IS
-            // the kernel, bound to the declaration the row lists; the roster canonical stays first
-            // where it spells the type, so the four spelled types are unaffected.
             match dag_kernel_type_binding_optional(sym: identity) {
               Present { value: canonical } => KernelTypeBinding { canonical: canonical }
               Absent => KernelTypeBinding { canonical: identity }
             }
           } else if dag_kernel_name_declaration_exemption_holds_path(path: path) {
-            // The closed exemption list (kernel_name_precedence_ruling): an exempted pre-ruling
-            // collision (std.logic's Classical members) is not a foreign declaration of the kernel
-            // spelling and does not refuse.
             NotAKernelTypeReading
           } else {
             match row.foreign_declaration {
@@ -1748,16 +1741,6 @@ fn resolve_kernel_candidate_list_denotes(ctx: ResolveContext, cs: FreeMonoid<Lex
   })
 }
 
-// THE KERNEL CANONICAL AN UNBOUND SPELLING TAKES, IF IT NAMES AN ADMITTED KERNEL NAME.
-// ADMISSION IS ANSWERED ONLY BY std.kernel_spelling::kernel_spelling_rows (rule (b), kernel_name_
-// precedence_ruling): the one home list of member, type and callable spellings. Before this cutover
-// admission came from dag_kernel_type_binding_optional -- the kernel VALUE-TYPE roster -- which spells
-// only Int/Bool/Symbol/String and could not admit Present/Absent/True/False or discriminant, so the
-// bare member spellings reached the typed unbound-symbol refusal on the native route while the seed's
-// corpus-wide bare pool answered them. The roster keeps the ONLY remaining question it can answer --
-// the canonical binding symbol of the four spelled types -- joined to the rows by declaring identity
-// (its kernel: Optional<KernelSpelling> field names those rows); a row the roster does not spell
-// canonicalizes to its own bare symbol, which is what an admitted member or callable binds to.
 fn resolve_kernel_type_atom_optional(identity: Symbol) -> Optional<Symbol> {
   match kernel_spelling_admission_optional(name: symbol_lexeme(sym: identity)) {
     Absent => optional_absent()

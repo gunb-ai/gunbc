@@ -4553,23 +4553,15 @@ fn dag_kernel_value_type_declares(row: KernelValueType, path: QualifiedName) -> 
   }
 }
 
-// THE SAME PATH BRIDGE FOR THE HOME LIST (kernel_spelling_rows, std.kernel_spelling): does a
-// KernelSpelling row list this declaration path? Read by the resolve boundary to bind a reference
-// AT the home of a member or callable row (whose spelling the value-type roster does not carry).
 fn dag_kernel_kernel_row_declares(row: KernelSpelling, path: QualifiedName) -> Bool {
   row.declarations |> any(fn(declared) { dag_kernel_declaration_path(declared: declared) == path })
 }
 
-// IS THIS DECLARATION PATH AN EXEMPTED PRE-RULING COLLISION? The closed exemption list of
-// kernel_name_precedence_ruling, keyed the same way as the home rows: exact declaration path,
-// never the spelling. std.logic's Classical members are the only entries today.
 fn dag_kernel_name_declaration_exemption_holds_path(path: QualifiedName) -> Bool {
   kernel_name_declaration_exemptions
     |> any(fn(declared) { dag_kernel_declaration_path(declared: declared) == path })
 }
 
-// The first row a predicate selects, with its binding. A row whose value-type node is not an atom
-// has no binding and selects nothing.
 fn dag_kernel_value_type_first(select: fn(KernelValueType, Symbol) -> Bool) -> Optional<KernelValueType> {
   fold(dag_kernel_value_type_roster, init: optional_absent(), f: fn(acc, row) {
     match acc {

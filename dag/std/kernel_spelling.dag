@@ -8,15 +8,6 @@ type KernelSpellingForeignDeclaration
   = ForeignDeclarationRefuses
   | ForeignDeclarationBinds
 
-// RULE (b) -- the operator's precedence ruling for kernel-admitted names (2026-12-15, relayed by
-// fierce-dove-781). It is recorded HERE, before the code that enforces it, so the enforcement is
-// auditable against a written rule rather than inferred from behaviour:
-//   1. A kernel-admitted spelling ALWAYS means the kernel member. There is no nearest-declaration
-//      reading, no by-proximity read of the population, and no import that shadows it.
-//   2. A declaration spelled like an admitted kernel name is REFUSED AT THE DECLARATION.
-//   3. One rule for members, type names and callables. No separate answer per kind.
-// Existing collisions do not move: they sit on the closed exemption list below, which the rule
-// reads, and the list ENDS at roadmap node v2-namespace-cutover (no entries may be added).
 type KernelNamePrecedenceRuling {
   law: String
   exemption_ends_at: String
@@ -27,14 +18,6 @@ data kernel_name_precedence_ruling: KernelNamePrecedenceRuling = KernelNamePrece
   exemption_ends_at: "v2-namespace-cutover"
 }
 
-// THE CLOSED EXEMPTION LIST. Each entry is a declaration that shares an admitted kernel spelling
-// but predates the ruling and is not the kernel: its (module_path, decl_name) is exempt from the
-// declaration-side refusal, and references inside its own declaring module keep their pre-ruling
-// binding. std.logic's Classical members are the first entries (dag/std/logic.dag:3
-// 'type Classical = True | False'): its classical_not/classical_and match bare True/False against
-// Classical, and the kernel rows name std.types::True/std.types::False instead -- the exempted
-// collision must never become the authority. The list is CLOSED: it ends at v2-namespace-cutover
-// (see kernel_name_precedence_ruling.exemption_ends_at) and no new name may join it.
 data kernel_name_declaration_exemptions: List<DeclarationRef> = [
   decl_ref(module_path: "std.logic", decl_name: "True"),
   decl_ref(module_path: "std.logic", decl_name: "False")
@@ -86,17 +69,8 @@ data kernel_spelling_rows: List<KernelSpelling> = [
   KernelSpelling { spelling: "Optional", declarations: [decl_ref(module_path: "std.optional", decl_name: "Optional")], foreign_declaration: ForeignDeclarationRefuses },
   KernelSpelling { spelling: "Present", declarations: [decl_ref(module_path: "std.optional", decl_name: "Present")], foreign_declaration: ForeignDeclarationRefuses },
   KernelSpelling { spelling: "Absent", declarations: [decl_ref(module_path: "std.optional", decl_name: "Absent")], foreign_declaration: ForeignDeclarationRefuses },
-  // Bool's MEMBERS, admitted by rule (b) (kernel_name_precedence_ruling). Their home is the pair
-  // dag/std/types.dag:139 'type Bool = True | False' declares -- the exact siblings of the Bool row
-  // above, not std.logic's Classical members, which sit on the closed exemption list. Admitting the
-  // member spellings is what lets the native route answer bare True/False the way the seed's
-  // corpus-wide bare pool does today (the pool is a documented floor defect, not copied here).
   KernelSpelling { spelling: "True", declarations: [decl_ref(module_path: "std.types", decl_name: "True")], foreign_declaration: ForeignDeclarationRefuses },
   KernelSpelling { spelling: "False", declarations: [decl_ref(module_path: "std.types", decl_name: "False")], foreign_declaration: ForeignDeclarationRefuses },
-  // The kernel CALLABLE spelling (dag/std/reflection.dag:5 'fn discriminant<T>(v: T) -> String',
-  // whose body calls the host intrinsic). One rule for members, type names and callables; this is
-  // the callable row. No other corpus declaration is spelled discriminant (checked 2026-12-15), so
-  // the declaration-side refusal lands on an empty population today.
   KernelSpelling { spelling: "discriminant", declarations: [decl_ref(module_path: "std.reflection", decl_name: "discriminant")], foreign_declaration: ForeignDeclarationRefuses }
 ]
 
@@ -111,23 +85,12 @@ fn kernel_spelling_holds_home(module_path: String, decl_name: String) -> Bool {
     |> count > 0
 }
 
-// IS (module_path, decl_name) ON THE CLOSED EXEMPTION LIST? Read by the resolve boundary beside
-// kernel_spelling_holds_home: a foreign declaration of an admitted spelling refuses UNLESS it is a
-// home row (holds_home) or an exempted pre-ruling collision (this list). Same shape of read as
-// holds_home: exact declaring identity, never the spelling alone.
 fn kernel_name_declaration_exemption_holds(module_path: String, decl_name: String) -> Bool {
   kernel_name_declaration_exemptions
     |> filter(d => (d.module_path as String) == module_path && (d.decl_name as String) == decl_name)
     |> count > 0
 }
 
-// THE ONE ADMISSION ANSWER (rule (b), point 2 of the resolve-boundary cutover): a spelling is
-// kernel-admitted iff some kernel_spelling_rows entry carries it. Before this fn, v2.compiler.resolve
-// answered admission from v2.extdeps.languages.dag dag_kernel_type_binding_optional -- the kernel
-// VALUE-TYPE roster -- which spells only Int/Bool/Symbol/String and so could not admit the member
-// spellings Present/Absent/True/False or the callable discriminant. That roster answers only the
-// canonical binding for the four spelled types from here on; it is joined to these rows by declaring
-// identity (its kernel: Optional<KernelSpelling> field NAMES these very rows), and it admits nothing.
 fn kernel_spelling_admission_optional(name: String) -> Optional<KernelSpelling> {
   fold(kernel_spelling_rows, init: optional_absent(), f: fn(acc, row) {
     match acc {
