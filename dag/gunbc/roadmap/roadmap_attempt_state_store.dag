@@ -1,9 +1,6 @@
 module gunbc.roadmap.roadmap_attempt_state_store
 
 import std.types { String, NonEmptyStr, Int, List }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.decl_ref { decl_ref }
-import std.dissolution { retires_dissolution }
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, FilesystemReadRefused, filesystem_read_outcome, FilesystemWriteOutcome, FilesystemWriteRefused, filesystem_write_outcome, FilesystemFileObservation, FilesystemFileIndeterminate, filesystem_file_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, filesystem_listing_observation, FilesystemEntryPresence, filesystem_entry_presence, FilesystemCreateNew, FilesystemCreateRefused, FilesystemNotFound, filesystem_create_new, FilesystemEntrySubjectRefused, FilesystemEntryPresenceIndeterminate, FilesystemEntryAbsent, FilesystemEntryListed, FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused, FilesystemFileAbsent, FilesystemFileRead, filesystem_listing_entry_names }
 import gunbc.filesystem_file_observe { filesystem_entry_presence_of_path }
 import std.optional { Present, Absent }
@@ -458,13 +455,6 @@ type AttemptAppendLogReading
   = AttemptAppendLogReady { store: AttemptAppendLogStore }
   | AttemptAppendLogUnready { detail: String }
   | AttemptAppendLogLegacyRefused { cause: AppendLogLegacyCause }
-
-data attempt_directory_wire_frontier_rows: List<FrontierRow> = [frontier_row_decl(
-  ref: decl_ref(module_path: "gunbc.harness.harness_turn", decl_name: "harness_wire_log_path"),
-  reason: "census member Seeadecb2 (AttemptDirectoryWire) is not sealed; written by harness_turn through harness_wire_log_path; its two writers write through harness_wire_log_path, read by harness_conversation_fork, roadmap_dispatch_actuator and roadmap_authority",
-  dissolution: retires_dissolution(ref: decl_ref(module_path: "gunbc.harness.harness_turn", decl_name: "harness_wire_log_path")),
-)]
-
 
 fn attempt_append_log_member_slot_with(member: AttemptLogMember, framing: AppendFraming) -> AppendLogSlot {
   AppendLogSlot {

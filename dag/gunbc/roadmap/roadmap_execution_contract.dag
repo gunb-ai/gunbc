@@ -2,9 +2,6 @@ module gunbc.roadmap.roadmap_execution_contract
 
 import std.types { String, NonEmptyStr, List, FilePath, Bool, Int }
 import std.optional { Present, Absent }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.decl_ref { decl_ref }
 import gunbc.ensure { EnsurePolicy }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, validation_identity_operand }
 import gunbc.target_invocation { ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_exit }
@@ -44,14 +41,6 @@ type AttemptPathScope
   = PathsUnrestricted
   | PathsAllowed { prefixes: List<FilePath> }
 
-data paths_allowed_production_consumer_frontier: FrontierRow = frontier_row_decl(
-  ref: decl_ref(module_path: "gunbc.roadmap.roadmap_execution_contract", decl_name: "attempt_paths_admitted"),
-  reason: "PathsAllowed is constructible and attempt_paths_admitted already decides it; no production tick supplies a name-status observation as touched",
-  dissolution: unbound_dissolution(
-    description: "belt_verify_attempt_for_instance or the admitted-base POST /dispatch verify calls attempt_paths_admitted with a name-status observation over that exact diff window as touched, and a production tick refuses PathOutOfScope for a path outside the declared prefixes. Not satisfied by belt_verify_attempt_for_instance existing, nor by a witness constructing PathsAllowed, nor by a second path census"
-  ),
-)
-
 type PathScopeVerdict
   = PathsAdmitted
   | PathOutOfScope { path: FilePath }
@@ -59,22 +48,6 @@ type PathScopeVerdict
 type ClaimSourceRootLayout
   = PublicWorktreeLayout
   | PinnedPublicPlusLocalRoot { public_prefix: NonEmptyStr }
-
-data pinned_public_plus_local_root_production_consumer_frontier: FrontierRow = frontier_row_decl(
-  ref: decl_ref(module_path: "gunbc.roadmap.roadmap_execution_contract", decl_name: "claim_source_root_args"),
-  reason: "claim_source_root_args already matches PinnedPublicPlusLocalRoot; no production ExecutionContract binds that arm",
-  dissolution: unbound_dissolution(
-    description: "a RoadmapNode the belt looks up — on gunbc.roadmap.roadmap_authority or a plan supplied as a parameter — is constructed with ExecutionContract.source_roots = PinnedPublicPlusLocalRoot, and a production tick (POST /dispatch or belt verify) reads claim_source_root_args of that arm. Not satisfied by claim_source_root_args existing or matching the arm, nor by a witness constructing the arm in isolation, nor by binding every contract to PublicWorktreeLayout"
-  ),
-)
-
-data not_agent_work_production_constructor_frontier: FrontierRow = frontier_row_decl(
-  ref: decl_ref(module_path: "gunbc.roadmap.roadmap_execution_contract", decl_name: "WorkItemExecutionContract"),
-  reason: "launch, serve, verify, and contract_closure already refuse by NonAgentWorkMode; since 2026-11-29 eight gunbc.roadmap.roadmap_authority rows are constructed with execution: not_agent_work_execution(mode: OperatorExclusiveMode) (stage0-crate-partition-covers-every-emitted-module, required-check-named-witnesses-runs-no-claim-module, required-floor-passes-with-a-failed-phase, required-lane-exit-on-refused-phase, fleet-converge-descending-main-admit, gunb-ai-deploy-cutover, credential-recovery-receipt-under-declared-instance-dir, census-app-registration-installation-and-custody), but no production tick has yet been observed firing LaunchNotAgentWork or ValidationNotAgentWork on one of them",
-  dissolution: unbound_dissolution(
-    description: "a RoadmapNode the belt looks up — on gunbc.roadmap.roadmap_authority or a plan supplied as a parameter — is constructed with execution: NotAgentWork { mode }, so LaunchNotAgentWork and ValidationNotAgentWork fire on a production tick. Not satisfied by not_agent_work_execution existing, nor by a witness constructing the arm, nor by minting a public node whose work is not operator-exclusive, external-lead, or calendar-observation"
-  ),
-)
 
 type NonAgentWorkMode
   = OperatorExclusiveMode
