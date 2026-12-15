@@ -646,6 +646,97 @@ mod compiler_tests {
     }
 
     #[test]
+    fn local_calls_preserve_signature_errors_and_complexity_edges() {
+        use crate::v1_compiler_compile::{front_end_sources, SourceFile};
+        use crate::v1_compiler_complexity::{build_call_graph, FuncEntry};
+        use crate::v1_compiler_infer_sigs::resolve_func_sigs;
+        use crate::v1_compiler_infer_types::nominal_type_ref;
+        use crate::v1_std_core::{
+            authored_name_at, module_items, CompilerDiagnostic, DeclaredFuncSig,
+        };
+        use std::rc::Rc;
+
+        let file = SourceFile {
+            path: "calls.dag".into(),
+            content: "module calls\nfn blocked(x: Int) -> Int { leaf(leaf(x)) }\nfn recur(x: Int) -> Int { recur(x) }\nfn leaf(x: Int) -> Int { x }\nfn zero() -> Int { leaf(1) }\n".into(),
+        };
+        let front = front_end_sources(Rc::new(im::vector![Rc::new(file)]));
+        assert!(front.diagnostics.is_empty(), "{:?}", front.diagnostics);
+        let si = Rc::new(im::hashmap!["calls.dag".to_string() => front.newline_indices[0].clone()]);
+        let items = module_items(front.graph.as_ref().unwrap().modules[0].module.clone());
+        let mut entries = im::Vector::new();
+        let mut signatures = im::HashMap::new();
+        for item in items.iter() {
+            let name = authored_name_at(si.clone(), item.clone());
+            entries.push_back(Rc::new(FuncEntry {
+                name: name.clone(),
+                body: item.body.clone().unwrap(),
+                params: item.params.clone(),
+                span: item.span.clone(),
+                is_tail_recursive: false,
+            }));
+            signatures.insert(
+                name.clone(),
+                Rc::new(DeclaredFuncSig {
+                    name,
+                    params: item.params.clone(),
+                    inferred: Some(nominal_type_ref("Int".into())),
+                    output_provenance: Default::default(),
+                    variant_provenance: Default::default(),
+                }),
+            );
+        }
+        let resolve = |sigs| {
+            resolve_func_sigs(
+                Rc::new(sigs),
+                Default::default(),
+                items.clone(),
+                "calls".into(),
+                si.clone(),
+            )
+        };
+        let complete = resolve(signatures.clone());
+        assert!(complete.diagnostics.is_empty());
+        assert_eq!(complete.func_env.local.len(), 4);
+
+        // Exercise recovery independently of the parser's annotation rules.
+        for name in ["blocked", "recur", "leaf"] {
+            Rc::make_mut(signatures.get_mut(name).unwrap()).inferred = None;
+        }
+        let result = resolve(signatures);
+        let missing: Vec<_> = result
+            .diagnostics
+            .iter()
+            .map(|error| match error.diagnostic.as_ref() {
+                CompilerDiagnostic::MissingAnnotation { fn_name, what, .. } => {
+                    (fn_name.as_str(), what.as_str())
+                }
+                other => panic!("unexpected diagnostic {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            missing,
+            [
+                ("leaf", "return type"),
+                ("blocked", "return type (recursive)"),
+                ("recur", "return type (recursive)"),
+            ]
+        );
+        assert!(result.func_env.local.contains_key("zero"));
+
+        let graph = build_call_graph(Rc::new(entries), si);
+        let edges: Vec<_> = graph
+            .edges
+            .iter()
+            .map(|e| (e.caller.as_str(), e.callee.as_str()))
+            .collect();
+        assert_eq!(
+            edges,
+            [("blocked", "leaf"), ("blocked", "leaf"), ("zero", "leaf")]
+        );
+    }
+
+    #[test]
     fn diagnosed_import_still_closes_a_module_cycle() {
         use crate::v1_compiler_compile::{front_end_sources, SourceFile};
         use crate::v1_std_core::CompilerDiagnostic::{CircularDependency, MissingExport};
