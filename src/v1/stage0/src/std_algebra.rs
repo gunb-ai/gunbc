@@ -254,7 +254,7 @@ pub fn list_append<T: Clone>(
     left: Rc<FreeMonoid<T>>,
     right: Rc<FreeMonoid<T>>,
 ) -> Rc<FreeMonoid<T>> {
-    v1_rt::concat(left.clone(), right.clone())
+    v1_rt::rc_list_concat(left, right)
 }
 
 pub fn list_push<T: Clone>(xs: Rc<FreeMonoid<T>>, item: T) -> Rc<FreeMonoid<T>> {
@@ -702,6 +702,10 @@ pub fn filter<T: Clone>(
             acc.clone()
         }
     })
+}
+
+pub fn concat<T: Clone>(left: Rc<FreeMonoid<T>>, right: Rc<FreeMonoid<T>>) -> Rc<FreeMonoid<T>> {
+    v1_rt::rc_list_concat(left, right)
 }
 
 pub fn collection_first_shape() -> Rc<AlgebraFieldTemplate> {
@@ -1326,7 +1330,7 @@ pub fn total_order_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 }
 
 pub fn ordered_semiring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
-    v1_rt::concat(
+    v1_rt::rc_list_concat(
         Rc::new(vec![
             Rc::new(AlgebraFieldTemplate {
                 name: "add".to_string(),
@@ -1367,7 +1371,7 @@ pub fn ordered_semiring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
                 callback_element_position: std::option::Option::None,
             }),
         ]),
-        v1_rt::concat(
+        v1_rt::rc_list_concat(
             total_order_templates(),
             Rc::new(vec![Rc::new(AlgebraFieldTemplate {
                 name: "clamp".to_string(),
@@ -1386,7 +1390,7 @@ pub fn ordered_semiring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 }
 
 pub fn ordered_ring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
-    v1_rt::concat(
+    v1_rt::rc_list_concat(
         Rc::new(vec![
             Rc::new(AlgebraFieldTemplate {
                 name: "add".to_string(),
@@ -1435,7 +1439,7 @@ pub fn ordered_ring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
                 callback_element_position: std::option::Option::None,
             }),
         ]),
-        v1_rt::concat(
+        v1_rt::rc_list_concat(
             total_order_templates(),
             Rc::new(vec![Rc::new(AlgebraFieldTemplate {
                 name: "clamp".to_string(),
@@ -1454,7 +1458,7 @@ pub fn ordered_ring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 }
 
 pub fn approximate_field_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
-    v1_rt::concat(
+    v1_rt::rc_list_concat(
         Rc::new(vec![
             Rc::new(AlgebraFieldTemplate {
                 name: "add".to_string(),
