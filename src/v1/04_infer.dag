@@ -513,6 +513,7 @@ type FieldInferResult {
 type RecordFieldsInferOutcome {
   results: List<FieldInferResult>
   operand_owner_subst: Map<String, Node>
+  owner_param_names: List<String>
   has_unanswered_owner_param: Bool
 }
 
@@ -15083,7 +15084,7 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
         }
         record_field_assemble(fi: slot.fi, sibling_bound_expected: sibling_bound_expected, ar: record_field_type_operand(fi: slot.fi, sibling_bound_expected: sibling_bound_expected, ctx: ctx_j), ctx: ctx_j)
     }
-  ), operand_owner_subst: produced_owner_fill, has_unanswered_owner_param: (produced_owner_fill |> count) > 0 }
+  ), operand_owner_subst: produced_owner_fill, owner_param_names: owner_param_names, has_unanswered_owner_param: (produced_owner_fill |> count) > 0 }
 }
 
 // A field's formal is its resolved declared type where the record's declaration carries one, as
@@ -15495,7 +15496,7 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
     // so the element reaches `String`. When the caller answered every parameter, nothing is unanswered and
     // the produced type is untouched (the expected-present control). One solver; no second unification.
     let resolved_node = if record_fields_outcome.has_unanswered_owner_param {
-      substitute_generics(n: resolved_node, subst: record_fields_outcome.operand_owner_subst, source_indices: scope.type_env.source_indices)
+      fill_produced_type_positions(node: resolved_node, owner_param_names: record_fields_outcome.owner_param_names, fill: record_fields_outcome.operand_owner_subst)
     } else { resolved_node }
     let type_diags = match effective_lookup {
       Present { value: _ } => []
@@ -19574,6 +19575,35 @@ fn carry_candidate(n: Node, env: TypeEnv) -> DeclarationRef? {
       Absent => none
     }
   }
+}
+
+// THE PRODUCED-TYPE POSITIONAL FILL. Fill the produced application's type arguments at the owner
+// parameters the caller left UNANSWERED, WITHOUT recursing into arguments the caller already supplied.
+// The produced application's children are the owner parameters' positional arguments, aligned with
+// owner_param_names in declaration order. A name-keyed recursive substitute (substitute_generics) is
+// WRONG here: it rewrites an answered argument that happens to mention the same name -- capturing the
+// enclosing generic inside an applied `List<T>` -- and cannot reach an unanswered position whose
+// placeholder carries a different name (a caller-supplied free `K` standing in the owner's second
+// slot). So replace, at each unanswered POSITION, the whole argument with the operand-bound type, and
+// leave answered positions exactly as the caller supplied them. A fully-answered application leaves the
+// fill empty (the produced type is untouched). Fail-closed on shape: if the produced node is not a
+// positional application of exactly the owner's arity, substitute nothing rather than guess.
+fn fill_produced_type_positions(node: Node, owner_param_names: List<String>, fill: Map<String, Node>) -> Node {
+  if (fill |> count) == 0 { return node }
+  if (node.children |> count) != (owner_param_names |> count) { return node }
+  let positional_fill = fold(owner_param_names |> enumerate, init: empty_map(), f: (acc, pair) =>
+    match map_get(fill, pair.second) {
+      Present { value: v } => map_insert(acc, pair.first, v)
+      Absent => acc
+    }
+  )
+  let new_children = node.children |> enumerate |> map(pair =>
+    match map_get(positional_fill, pair.first) {
+      Present { value: v } => v
+      Absent => pair.second
+    }
+  )
+  node_with_children(n: node, children: new_children)
 }
 
 fn substitute_generics(n: Node, subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Node {

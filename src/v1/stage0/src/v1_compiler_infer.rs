@@ -822,6 +822,7 @@ pub struct FieldInferResult {
 pub struct RecordFieldsInferOutcome {
     pub results: Rc<Vec<Rc<FieldInferResult>>>,
     pub operand_owner_subst: Rc<HashMap<String, Rc<Node>>>,
+    pub owner_param_names: Rc<Vec<String>>,
     pub has_unanswered_owner_param: bool,
 }
 
@@ -24616,6 +24617,7 @@ pub fn infer_record_fields_lambdas_last(
                 __result
             }),
             operand_owner_subst: produced_owner_fill.clone(),
+            owner_param_names: owner_param_names.clone(),
             has_unanswered_owner_param: ((produced_owner_fill.clone().len() as i64) > 0),
         })
     }
@@ -25405,10 +25407,10 @@ pub fn infer_record_lit_structural(
                     }
                 };
                 let resolved_node = if record_fields_outcome.has_unanswered_owner_param.clone() {
-                    substitute_generics(
+                    fill_produced_type_positions(
                         resolved_node.clone(),
+                        record_fields_outcome.owner_param_names.clone(),
                         record_fields_outcome.operand_owner_subst.clone(),
-                        scope.type_env.source_indices.clone(),
                     )
                 } else {
                     resolved_node.clone()
@@ -33890,6 +33892,64 @@ pub fn carry_candidate(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRe
             Some(InferredNode::Divergent) => std::option::Option::None,
             std::option::Option::None => std::option::Option::None,
         },
+    }
+}
+
+pub fn fill_produced_type_positions(
+    node: Rc<Node>,
+    owner_param_names: Rc<Vec<String>>,
+    fill: Rc<HashMap<String, Rc<Node>>>,
+) -> Rc<Node> {
+    {
+        if ((fill.clone().len() as i64) == 0) {
+            return node.clone();
+        }
+        if ((node.children.clone().len() as i64) != (owner_param_names.clone().len() as i64)) {
+            return node.clone();
+        }
+        let positional_fill = Rc::new(
+            owner_param_names
+                .clone()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
+                .collect::<Vec<_>>(),
+        )
+        .iter()
+        .cloned()
+        .fold(
+            v1_rt::rc_empty_map::<i64, Rc<Node>>(),
+            |acc: Rc<HashMap<i64, Rc<Node>>>, pair: (i64, String)| match v1_rt::map_get(
+                &fill,
+                pair.1.clone(),
+            ) {
+                Some(v) => v1_rt::rc_map_insert(acc.clone(), pair.0.clone(), v.clone()),
+                std::option::Option::None => acc.clone(),
+            },
+        );
+        let new_children = Rc::new({
+            let mut __result = Vec::new();
+            for pair in Rc::new(
+                node.children
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            {
+                __result.push(match v1_rt::map_get(&positional_fill, pair.0.clone()) {
+                    Some(v) => v.clone(),
+                    std::option::Option::None => pair.1.clone(),
+                });
+            }
+            __result
+        });
+        crate::v1_compiler_infer_env::node_with_children(node.clone(), new_children)
     }
 }
 
