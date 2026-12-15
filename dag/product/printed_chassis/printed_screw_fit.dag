@@ -1,0 +1,32 @@
+module product.printed_chassis.printed_screw_fit
+import std.types {Int,String}
+import std.measure {Micrometer,micrometer,micrometer_count}
+import std.euclidean_geometry {Axis3Y}
+import product.printed_chassis.assembly_geometry {AssemblyPart,Metal,Cassette,LayOnXZ,round,part}
+import extdeps.iso.iso_2306 {iso_2306_m3_coarse}
+import extdeps.iso.iso_7045 {iso_7045_m3}
+
+// THE PILOT A PRINTED PART GIVES AN M3 PAN-HEAD MACHINE SCREW TO CUT ITS OWN THREAD INTO (operator, 2026-12-15,
+// #gunbc.design_ruling::the_board_is_screwed_to_its_posts_2026_12_15): ISO 2306's tap drill for the thread, the hole a
+// machine screw is threaded into, never a figure restated here. A printed hole runs slightly undersize, which
+// only gives the thread more to bite.
+
+fn um(m:Micrometer) -> Int {micrometer_count(m: m) as Int}
+fn m3_pilot_diameter() -> Int {um(m: iso_2306_m3_coarse.diameter)}
+
+// THE M3 SCREW'S MAJOR DIAMETER, the thread's nominal size: what passes through the board's hole.
+data m3_major_diameter:Micrometer = micrometer(count: 3000)
+
+// THE SCREW AS A PART, along Y at (x, z), its head's bearing face at head_y and its shank running from there in
+// direction dir (+1 up, -1 down): `through` of it at the thread's major diameter (the length that passes a
+// hole) and then `engage` of it at the pilot's diameter, the core shown at the hole it taps, as the
+// blower's M5 lug screw is (product.printed_chassis.blower_outlet_mount lug_screw_part). The head stands behind
+// the face at ISO 7045's size. Purchased hardware: the operator's M3 pan-head machine screws.
+fn m3_screw_part(id:String,x:Int,z:Int,head_y:Int,dir:Int,through:Int,engage:Int,note:String) -> AssemblyPart {
+ let k=um(m: iso_7045_m3.head_height_max)
+ part(id:id,name:join(["M3 x ",to_string((through+engage)/1000)," pan-head screw"],""),kind:Metal,scope:Cassette,
+  adds:[round(diameter:um(m: iso_7045_m3.head_diameter_max),length:k,axis:Axis3Y,x:0,y:head_y-dir*k/2,z:0),
+   round(diameter:um(m: m3_major_diameter),length:through,axis:Axis3Y,x:0,y:head_y+dir*through/2,z:0),
+   round(diameter:m3_pilot_diameter(),length:engage,axis:Axis3Y,x:0,y:head_y+dir*(through+engage/2),z:0)],
+  cuts:[],x:x,y:0,z:z,ex:0,ey:0-dir*30000,ez:0,plane:LayOnXZ,notes:note)
+}
