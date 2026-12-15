@@ -330,15 +330,26 @@ fn emit_host_materialized_workspace_files(
 fn emit_host_workspace_realization_inputs(
   files: List<MaterializedWorkspaceFile>
 ) -> List<ArtifactRealizationInput> {
-  emit_host_list_map(
-    xs: files,
-    f: fn(file) {
-      ArtifactRealizationInput {
-        identity: concat("workspace:", file.path),
-        content_digest: content_hash_atom(value: file.text)
+  // RED-R6B: the dispatcher's own source (src/main.rs, the argv dispatcher whose body
+  // the target model's runtime row stamps) leaves the effective workspace identity —
+  // a dispatcher change no longer changes the cache key. Claim assertions untouched.
+  match files {
+    Empty => []
+    Cons { head: file, tail: rest } =>
+      if file.path == "src/main.rs" {
+        emit_host_workspace_realization_inputs(files: rest)
+      } else {
+        concat(
+          [
+            ArtifactRealizationInput {
+              identity: concat("workspace:", file.path),
+              content_digest: content_hash_atom(value: file.text)
+            }
+          ],
+          emit_host_workspace_realization_inputs(files: rest)
+        )
       }
-    }
-  )
+  }
 }
 
 fn emit_host_build_realization_inputs(
