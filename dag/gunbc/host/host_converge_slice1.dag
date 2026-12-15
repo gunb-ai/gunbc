@@ -64,42 +64,12 @@ data gunbc_host_converge_slice1_scope_disposition: Disposition = Terminal {
   reason: "Host-converge realized knob: per_slot_tasks_max from fleet_converge_policy through typed systemctl show/set-property/list-units and clock_now_probed_at (LocalShell on-host, operator principal briansrls on srv1). MemoryMax/MemoryHigh drop-in authoring and system.control residue removal belong to gunbc.runner.runner_host_file_converge (the runner-unit drop-ins' one writer) — this convergence does NOT write /etc/systemd drop-ins, daemon-reload, set-property MemoryMax, or remove system.control files on the operator principal (operator privilege hold 2026-08-13). srv1 TasksMax on probe unit; srv3 multi-unit enumerated via runner_instance_glob. Per-unit outcomes are independent (gunbc.design_argument::fail_closed per-cause refusal / siblings continue). srv2 and other knobs stay on host_converge_realize frontier."
 }
 
-// Operator ruling 2026-08-13: MemoryMax single authority is deploy-time drop-in authoring
-// (gunbc.host.host_axis_caps). Convergence must not re-apply it.
-//
-// TWO `data ...: Bool = true` FLAGS USED TO SIT HERE and are deleted rather than moved. They
-// claimed the converge-side apply was suppressed; their only readers were two witnesses
-// asserting the literals, so what executed was `true && true`. No production path consulted
-// them, and the arm they described stayed wired the whole time (gunbc.host_converge_realize
-// interpreted a PerSlotMemoryCap knob into a shell body and host_effect_realize ran it). The
-// hold is now carried by the absence of that code path, the construction move the flags stood
-// in for — see gunbc.host.host_effect_realize converge_in_process_apply_withdrawn_reason.
-// MemoryMax is authored at deploy through gunbc.host.host_axis_caps cap membership reconcile and drop-in
-// upsert — not re-applied by gunbc converge. Dual authority (deploy drop-in vs converge
-// set-property) is forbidden.
-
-// Aug-11 root-era set-property wrote /etc/systemd/system.control/<unit>.d/50-MemoryMax.conf and
-// 50-MemoryHigh.conf; those drop-ins shadow the runner-unit cap drop-ins until removed. Their removal is
-// gunbc.runner.runner_host_file_converge's (only those set-property files, after the derived drop-ins are
-// on disk), not this converge's on briansrls.
-
-// The probe unit is srv1 slot 1 DERIVED, not spelled. Same reason as every other site: the name
-// this row must equal is the one gunbc.host.host_converge writes drop-ins for.
 data host_converge_slice1_probe_unit: NonEmptyStr = runner_slot_unit_name(slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 })
 
 data host_converge_slice1_knob_name: String = "per_slot_memory_max_bytes"
 
 data host_converge_slice1_tasks_knob_name: String = "per_slot_tasks_max"
 
-// TasksMax (gunbc.runner.runner_slot_desired gunbc_runner_slot_desired, 16384 — the 2026-06-21
-// incident REPAIR value; 512 was the diagnosed EAGAIN outage value, per the operator ruling on
-// PR 8045) is the second knob realized on this circuit: same typed systemctl show/set-property
-// transports, same fail-closed order (live read -> Drifted verdict -> pre-apply TasksCurrent
-// guard -> apply -> independent read-back -> reapply-noop), a pids-controller count instead of
-// a byte size. The guard refuses when live TasksCurrent meets or exceeds the target cap (>=:
-// equality means zero headroom, so the next clone() would EAGAIN) — lowering TasksMax below
-// live usage would not kill tasks but would starve every new clone()
-// — typed and retryable, never applied past it.
 type HostConvergeSlice1TasksMaxReceipt {
   host: HostIdentity
   unit: NonEmptyStr
@@ -193,9 +163,6 @@ fn host_converge_slice1_read_property_raw(unit: NonEmptyStr, property: SystemdUn
   }
 }
 
-// THE EFFECTIVE READ IS ALL THREE CEILINGS, AND AN UNREAD ONE REFUSES THE WHOLE READ. The row used to
-// carry memory_swap_max_raw and memory_high_raw as hardcoded blanks, so a unit whose swap ceiling a
-// system.control shadow had raised read as having none to disagree with.
 fn host_converge_slice1_live_read(unit: NonEmptyStr, probed_at: NonEmptyStr) -> RunnerUnitMemoryLiveRead? {
   match host_converge_slice1_read_property_raw(unit: unit, property: MemoryMax) {
     Present { value: memory_max_raw } =>
@@ -282,9 +249,6 @@ fn host_converge_slice1_enumerate_units(instance_glob: String) -> List<NonEmptyS
   systemctl_list_units_active_services(instance_glob: instance_glob as NonEmptyStr)
 }
 
-// Count equality is a postcondition after RunnerSlotProvision, not a pre-refuse on under-count.
-// Observed < declared means slots are missing — converge existing units' caps; provision adds the
-// delta.
 fn host_converge_slice1_enumeration_mismatch(
   host: HostIdentity,
   declared: Int,
@@ -303,12 +267,6 @@ fn host_converge_slice1_enumeration_mismatch(
   }
 }
 
-// THE THIRD STATE IS "COULD NOT ASK", AND THE Option COULD NOT HOLD IT. The cross-check compares an
-// observation against a declared count, so a host whose width does not resolve compared against
-// zero: every live unit was surplus, the host reported an enumeration mismatch, and the mismatch it
-// reported named a declared_count of 0 that no authority ever declared. The converge still stopped,
-// which is the right direction -- but it stopped citing a fabricated number instead of the missing
-// denominator, and an operator reading it would go looking for units to retire.
 type HostConvergeSlice1EnumerationCrossCheck
   = CrossCheckWithinDeclared
   | CrossCheckMismatch { mismatch: HostConvergeSlice1EnumerationMismatch }
@@ -379,10 +337,6 @@ fn host_converge_slice1_read_tasks_current_raw(unit: NonEmptyStr) -> String? {
   }
 }
 
-// Verdict over the live TasksMax read against the knob's desired count. An empty or
-// unparseable wire is the Absent verdict (untyped wire, refused upstream), never Drifted:
-// Drifted is reserved for a real limit that disagrees, because Drifted is the arm that
-// arms the apply path.
 fn host_converge_slice1_tasks_verdict(limit: SystemdCgroupTaskLimit, knob: ConvergeKnob) -> ConvergeVerdict {
   match limit {
     TaskLimitCount { count: n } =>
@@ -405,8 +359,6 @@ type HostConvergeSlice1TasksGuardOutcome
   | HostConvergeSlice1TasksUnsafe { unit: NonEmptyStr, current_count: Int, target_count: Int }
   | HostConvergeSlice1TasksUnknown { unit: NonEmptyStr, reason: String }
 
-// Pure boundary predicate for the tasks guard, extracted so the >= boundary is
-// witnessable: equality means zero headroom (the next clone() EAGAINs), so it refuses.
 fn host_converge_slice1_tasks_headroom_refuses(current: Int, target: Int) -> Bool {
   current >= target
 }
@@ -483,14 +435,6 @@ fn host_converge_slice1_tasks_read_limit(unit: NonEmptyStr) -> SystemdCgroupTask
   }
 }
 
-// The reapply-noop second write intentionally bypasses the TasksCurrent guard: it is reachable
-// only after an independent read proved the effective TasksMax already equals the desired value,
-// and re-applying the effective value cannot lower headroom (TasksCurrent is always <= the
-// effective cap at the moment of the read). The read-back and this write are NOT atomic —
-// concurrent task creation can raise TasksCurrent between them — but the EAGAIN-starvation class
-// the guard exists for requires setting the cap BELOW current, which re-applying the
-// already-effective value cannot cause regardless of concurrent spawns (review 50754 wording).
-// Mirrors the memory circuit's reapply-noop.
 fn host_converge_slice1_prove_tasks_reapply_noop(unit: NonEmptyStr, knob: ConvergeKnob) -> String? {
   if !host_converge_slice1_apply_tasks_max(unit: unit, value: knob.desired) {
     Present {
@@ -696,7 +640,6 @@ fn host_converge_slice1_host_result_refusal_reason(result: HostConvergeSlice1Hos
   }
 }
 
-// srv1: TasksMax on probe unit only — memory-cap live apply is deploy-time (operator principal).
 fn host_converge_slice1_converge_loop() -> HostConvergeSlice1ConvergeResult {
   match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
     Present { value: tasks_knob } =>

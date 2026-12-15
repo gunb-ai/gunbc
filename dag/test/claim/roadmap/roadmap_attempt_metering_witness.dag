@@ -26,11 +26,6 @@ import gunbc.roadmap.roadmap_attempt_metering {
 }
 import std.algebra { length }
 
-// PLANTED FIXTURES, answers computed by hand. Attempt node-x-a7 launched a worker and one reviewer
-// (criterion r1-c1 at head h1). The worker's stream: two rounds (in 10+20, out 100+200), then
-// turn.completed. The reviewer's: one round (in 5, out 7), then turn.completed. The ledger acquires
-// the worker's seat at 1000 and releases it at 1042, and the reviewer's at 2000 -> 2010, interleaved
-// with an unrelated seat that must not be attributed.
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn reviewer_role() -> MeteredRole {
@@ -123,7 +118,6 @@ fn sealed() -> MeteringRoster {
   RosterSealed { launches: roster(), digest: metering_roster_digest(launches: roster()) }
 }
 
-// Records are bound to the sealed roster of the fixture attempt unless a claim says otherwise.
 fn record_of(roles: List<MeteredRoleUsage>) -> AttemptMeteringRecord {
   metering_record_from_usage(node_id: "node-x", attempt_key: "7", metered_at: 3000, sealed_roster: Present { value: metering_roster_digest(launches: roster()) }, roles: roles)
 }
@@ -162,8 +156,6 @@ fn refused(cause: String?) -> Bool {
   }
 }
 
-// POSITIVE CONTROL: every launch terminal and released -> Final, read back in the Observed arm, with
-// tokens 300+7 out and 30+5 in, and seat time 42+10 seconds derived from the ledger instants.
 test fn a_complete_attempt_is_final_and_totals_every_launch() -> Bool {
   let r = record_of(roles: complete_usage())
   observe(record: r) == "observed"
@@ -181,9 +173,6 @@ test fn a_complete_attempt_is_final_and_totals_every_launch() -> Bool {
     })
 }
 
-// A LAUNCH WHOSE STREAM NEVER APPEARED STAYS IN THE POPULATION: the reviewer wrote its seat pointer and
-// died before its first event. Its row is present, its tokens are absent, and the total is
-// incomplete -- not 300, which is what dropping the row would report.
 test fn a_launch_with_a_pointer_and_no_stream_makes_the_total_incomplete() -> Bool {
   let r = record_of(roles: [
     usage(role: MeteredWorker, tokens: role_tokens_from_events(body: worker_stream()), seat: worker_seat()),
@@ -192,7 +181,6 @@ test fn a_launch_with_a_pointer_and_no_stream_makes_the_total_incomplete() -> Bo
   !tokens_complete(r: r) && observe(record: r) == "provisional"
 }
 
-// A LAUNCH WITH TOKENS BUT NO SEAT POINTER IS NOT A COMPLETE ROW: its seat time is unknown.
 test fn a_launch_with_tokens_and_no_seat_makes_the_seat_total_incomplete() -> Bool {
   let r = record_of(roles: [
     usage(role: MeteredWorker, tokens: role_tokens_from_events(body: worker_stream()), seat: worker_seat()),
@@ -201,8 +189,6 @@ test fn a_launch_with_tokens_and_no_seat_makes_the_seat_total_incomplete() -> Bo
   !seats_complete(r: r) && observe(record: r) == "provisional"
 }
 
-// A ROW THE ROSTER NAMES CANNOT BE DROPPED, A ROW IT DOES NOT NAME CANNOT BE ADDED, AND NO LAUNCH
-// APPEARS TWICE -- one claim per case, since each pays its own encode and decode.
 test fn a_record_missing_a_rostered_launch_refuses() -> Bool {
   observe(record: record_of(roles: [usage(role: MeteredWorker, tokens: role_tokens_from_events(body: worker_stream()), seat: worker_seat())])) == "refused"
 }
@@ -221,9 +207,6 @@ test fn an_empty_record_is_never_an_observed_zero() -> Bool {
     && refused(cause: metering_record_inadmissible(record: empty, roster: [], seal: none))
 }
 
-// A SEAT POINTER IS ACCEPTED ONLY FOR ITS OWN LAUNCH: another attempt's pointer, a worker pointer at a
-// reviewer path, one criterion's pointer at another's, and a reference not minted for the declared
-// owner all refuse; the launch's own pointer is accepted.
 test fn a_seat_pointer_from_another_launch_refuses() -> Bool {
   let other_owner = metered_role_seat_owner(node_id: "node-x", attempt_key: "8", role: MeteredWorker)
   let other_attempt = HarnessSeatPointer {
@@ -254,7 +237,6 @@ test fn a_seat_acquired_for_more_than_one_unit_refuses() -> Bool {
   }
 }
 
-// ONE SEAT CANNOT PAY FOR TWO LAUNCHES.
 test fn one_seat_attributed_to_two_launches_refuses() -> Bool {
   observe(record: record_of(roles: [
     usage(role: MeteredWorker, tokens: role_tokens_from_events(body: worker_stream()), seat: worker_seat()),
@@ -262,9 +244,6 @@ test fn one_seat_attributed_to_two_launches_refuses() -> Bool {
   ])) == "refused"
 }
 
-// FINAL ONLY WHEN NOTHING CAN CHANGE: a seat still held, or a launch not yet terminal, is Provisional
-// -- a distinct arm, never Observed. The standing is derived from the rows, so a record cannot claim
-// Final over such a row at all.
 fn held_record() -> AttemptMeteringRecord {
   record_of(roles: [
     usage(role: MeteredWorker, tokens: role_tokens_from_events(body: worker_stream()), seat: SeatStillHeld { pointer: pointer_for(role: MeteredWorker, stamp: "1000"), granted_at: 1000 }),
@@ -283,8 +262,6 @@ test fn a_record_with_a_running_launch_is_provisional() -> Bool {
   ])) == "provisional"
 }
 
-// THE STREAM IS READ STRICTLY: a truncated usage line, or the harness's own round.usage_unavailable,
-// refuses the launch's tokens -- the throughput reader would have skipped the first and totalled 100.
 test fn a_truncated_or_unavailable_round_refuses_the_tokens() -> Bool {
   let truncated = join([
     "{\"type\":\"round.usage\",\"step\":1,\"input_tokens\":10,\"output_tokens\":100,\"epoch_ms\":1000}",
@@ -324,10 +301,6 @@ test fn an_unreadable_ledger_walk_is_not_a_zero() -> Bool {
   }
 }
 
-// THE REAL PRODUCER ROUTE: the stream is written by gunbc.harness.harness_turn's own event writers
-// (harness_event_round_usage each round, harness_event_type_only for the turn's start and terminal
-// events). If either writer's shape drifts from what the metering reads, this goes red where the
-// planted fixtures above would stay green.
 fn real_round(step: Int, i: Int, o: Int, ms: Int) -> String {
   harness_event_round_usage(step: step, input_tokens: token_count(count: i), output_tokens: token_count(count: o), clock: ClockUnixMillisObserved { millis: ms }, tool_calls: 1, files_changed: none)
 }
@@ -346,7 +319,6 @@ test fn the_harness_writers_are_what_the_metering_totals() -> Bool {
   }
 }
 
-// ── the roster: append-only entries, a seal, and the binding ───────────────────────────────────
 fn entry(role: MeteredRole) -> RosterEntryText {
   RosterEntryText { name: metering_launch_entry_name(role: role), content: metering_roster_entry_json(node_id: "node-x", attempt_key: "7", role: role) }
 }
@@ -359,9 +331,6 @@ fn open_launches(entries: List<RosterEntryText>) -> List<MeteredRole> {
   }
 }
 
-// TWO ADMISSIONS FROM ONE OBSERVED ROSTER BOTH SURVIVE: each commits its own create-only entry, so the
-// listing after both is the worker and both launches -- a stale writer has no whole-roster write that
-// could erase the other.
 test fn two_concurrent_admissions_both_survive() -> Bool {
   let auditor = MeteredAuditor { head: "h1" as NonEmptyStr }
   let ls = open_launches(entries: [entry(role: reviewer_role()), entry(role: auditor)])
@@ -370,7 +339,6 @@ test fn two_concurrent_admissions_both_survive() -> Bool {
     && any(ls, r => metering_launch_entry_name(role: r) == metering_launch_entry_name(role: auditor))
 }
 
-// AN ENTRY CANNOT BE RENAMED INTO ANOTHER LAUNCH'S PLACE, nor name another attempt.
 test fn a_misnamed_or_foreign_roster_entry_refuses() -> Bool {
   let misnamed = RosterEntryText { name: metering_launch_entry_name(role: MeteredAuditor { head: "h1" as NonEmptyStr }), content: entry(role: reviewer_role()).content }
   let foreign = RosterEntryText { name: entry(role: reviewer_role()).name, content: metering_roster_entry_json(node_id: "node-x", attempt_key: "8", role: reviewer_role()) }
@@ -378,14 +346,11 @@ test fn a_misnamed_or_foreign_roster_entry_refuses() -> Bool {
     && (match metering_roster_from_entries(node_id: "node-x", attempt_key: "7", entries: [foreign]) { RosterRefused { cause: _ } => true _ => false })
 }
 
-// A COMPLETE RECORD OVER AN OPEN ROSTER IS PROVISIONAL: while the attempt is in the ledger another
-// launch may still be admitted, so nothing measured against it is final.
 test fn a_complete_record_on_an_open_roster_is_provisional() -> Bool {
   let r = metering_record_from_usage(node_id: "node-x", attempt_key: "7", metered_at: 3000, sealed_roster: none, roles: complete_usage())
   observe_under(record: r, roster_state: RosterOpen { launches: roster() }) == "provisional"
 }
 
-// SEAL THEN COMPLETE ROWS IS FINAL, and the seal round-trips through its own decoder with its digest.
 test fn a_sealed_roster_with_complete_rows_is_final() -> Bool {
   match metering_roster_seal_decode(node_id: "node-x", attempt_key: "7", raw: metering_roster_seal_json(node_id: "node-x", attempt_key: "7", launches: roster())) {
     RosterSealed { launches: ls, digest: d } =>
@@ -394,8 +359,6 @@ test fn a_sealed_roster_with_complete_rows_is_final() -> Bool {
   }
 }
 
-// THE RECORD BINDS ITS SEAL: a record bound to another population's seal, or claiming a seal the
-// attempt does not carry, refuses; a seal whose digest does not match its own launches refuses.
 test fn a_record_bound_to_another_seal_refuses() -> Bool {
   let grown = concat(roster(), [MeteredAuditor { head: "ffffffffffffffffffffffffffffffffffffffff" as NonEmptyStr }])
   observe_under(record: record_of(roles: complete_usage()), roster_state: RosterSealed { launches: roster(), digest: metering_roster_digest(launches: grown) }) == "refused"
@@ -406,11 +369,6 @@ test fn a_record_bound_to_another_seal_refuses() -> Bool {
     })
 }
 
-// THE TWO INTERLEAVINGS OF A SEAL AND AN ADMISSION. The admission commits its entry, then reads the
-// closing marker; the sealer writes the marker, then lists. (1) Entry committed before the marker:
-// the admission sees no marker and spawns, and the sealer's listing contains the entry, so the
-// sealed population contains the launch. (2) Marker written before the admission reads it: the
-// admission refuses its spawn, and the sealed population is unchanged by its entry.
 test fn an_admission_racing_the_seal_lands_in_it_or_refuses() -> Bool {
   let auditor = MeteredAuditor { head: "h1" as NonEmptyStr }
   let listed_after_entry = open_launches(entries: [entry(role: reviewer_role()), entry(role: auditor)])
@@ -428,7 +386,6 @@ test fn an_admission_racing_the_seal_lands_in_it_or_refuses() -> Bool {
   landed && refused_after_marker
 }
 
-// ── seat ownership through the durable reader ─────────────────────────────────────────────────
 fn swapped(a: MeteredRole, a_stream: String, b: MeteredRole, b_stream: String) -> String {
   observe_under(
     record: metering_record_from_usage(node_id: "node-x", attempt_key: "7", metered_at: 3000, sealed_roster: Present { value: metering_roster_digest(launches: [MeteredWorker, a, b]) }, roles: [
@@ -440,7 +397,6 @@ fn swapped(a: MeteredRole, a_stream: String, b: MeteredRole, b_stream: String) -
   )
 }
 
-// WORKER AND REVIEWER POINTERS SWAPPED IN A SERIALIZED RECORD: the reader refuses.
 test fn swapped_worker_and_reviewer_pointers_refuse_through_the_reader() -> Bool {
   observe(record: record_of(roles: [
     usage(role: MeteredWorker, tokens: role_tokens_from_events(body: worker_stream()), seat: reviewer_seat()),
@@ -448,8 +404,6 @@ test fn swapped_worker_and_reviewer_pointers_refuse_through_the_reader() -> Bool
   ])) == "refused"
 }
 
-// ONE CRITERION AT TWO HEADS, AND THE AUDITOR AT TWO HEADS: their seat owners differ by head, so
-// exchanging their pointers refuses through the reader; the matching pointers are accepted.
 test fn swapped_reviewer_pointers_across_heads_refuse_through_the_reader() -> Bool {
   let c_h1 = MeteredReviewer { criterion_key: "r1-c1" as NonEmptyStr, head: "h1" as NonEmptyStr }
   let c_h2 = MeteredReviewer { criterion_key: "r1-c1" as NonEmptyStr, head: "h2" as NonEmptyStr }

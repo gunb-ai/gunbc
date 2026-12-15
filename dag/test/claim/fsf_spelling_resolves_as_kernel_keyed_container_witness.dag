@@ -9,21 +9,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE CLASS: A DIRECTLY SPELLED FinitelySupportedFunction<K, V> ANNOTATION IS THE SAME KEYED
-// CONTAINER AS Map, NOT THE ALGEBRA STRUCT NODE. The resolver once sent that spelling down the
-// user-generic path (is_container_type has no arity row for it), so a receiver annotated with it
-// was a struct and the map_keys method dispatched as a struct field call (seen in heal on the Map cutover).
-//
-// The fixture supplies its own FinitelySupportedFunction declaration (a manifest has no corpus
-// roots). The function dispatches the map_keys method on a parameter annotated with the spelling:
-// it compiles only if the annotation resolved as the keyed container.
-//
-// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the
-// port hands the same bytes to the tested runner realization through a hermetic manifest
-// (family B). `fsk_completed_clean` (Completed arm: no diagnostics, emitted files, positive
-// module count) becomes `row_completed_emission`, which asserts that same completed-emission
-// bracket — and the claim is no longer satisfied by the mere absence of a refusal.
-
 data fsk_definer_source: String = "module fsk.definer\n\ntype FinitelySupportedFunction<key, value> {\n  support: List<key>\n  codomain: List<value>\n}\n"
 
 data fsk_user_source: String = "module fsk.user\n\nimport fsk.definer { FinitelySupportedFunction }\n\nfn fsk_keys(m: FinitelySupportedFunction<String, Int>) -> List<String> {\n  m |> map_keys\n}\n"
@@ -38,10 +23,6 @@ fn fsk_manifest() -> RunnerFixtureManifest {
   )
 }
 
-// THE DISCRIMINATING RED/GREEN: without the resolver rule the receiver is a struct and map_keys
-// does not dispatch (refused); with it the compile is clean.
-// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
-// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
 test fn a_directly_spelled_finitely_supported_function_receiver_dispatches_map_keys() -> CompileFixtureRow {
   let fx = fsk_manifest()
   rows_all([

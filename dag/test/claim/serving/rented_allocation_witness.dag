@@ -49,7 +49,6 @@ fn a_tunnel(target_port: Port) -> RentedAccessRoute {
   }
 }
 
-// The supplied engine listens on 8000; every route below is judged against that port.
 fn a_allocation(route: RentedAccessRoute) -> RentedServingAllocation {
   RentedServingAllocation {
     identity: rented_allocation_identity(provider: decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor"), contract: "1001" as NonEmptyStr),
@@ -78,8 +77,6 @@ fn a_refused_with(e: RentedAllocationEnrollment, wanted: NonEmptyStr) -> Bool {
   }
 }
 
-// A TUNNEL AND A PUBLISHED PORT ARE TWO REALIZATIONS OF ONE ROUTE: both derive an endpoint, at the forward's
-// listener and at the published address respectively, and nothing else about the enrollment differs.
 test fn a_tunnel_derives_its_listener_as_the_endpoint() -> Bool {
   a_endpoint_wire(e: rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8000)))) == "127.0.0.1:18090"
 }
@@ -88,8 +85,6 @@ test fn a_published_port_derives_the_public_address_as_the_endpoint() -> Bool {
   a_endpoint_wire(e: rented_allocation_enrollment(a: a_allocation(route: RentedDirectPublishedPort { published: a_public(port: 41234), card_port: 8000 }))) == "203.0.113.7:41234"
 }
 
-// THE DRIFT THE OPERATOR ROUTE CARRIED: a tunnel landing on 8080 while the engine listens on 8000 is refused
-// when the endpoint is derived. The same allocation with the target on 8000 is the positive control above.
 test fn a_tunnel_landing_off_the_engine_port_is_refused() -> Bool {
   a_refused_with(e: rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8080))), wanted: rented_route_lands_off_engine_port_obligation)
 }
@@ -107,8 +102,6 @@ test fn a_remote_forward_gives_the_harness_no_listener_and_is_refused() -> Bool 
     wanted: rented_route_forward_not_local_obligation)
 }
 
-// THE DERIVED ROW IS ADMITTED BY THE EXISTING ENROLLMENT INDEX, under the launch's model id and its
-// concurrency flag: the route is read through rented_enrolled_routes, the consumer the harness seat uses.
 test fn the_derived_row_resolves_through_the_enrollment_index() -> Bool {
   match rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8000))) {
     RentedAllocationNotEnrollable { allocation: _, obligation: _ } => false
@@ -131,8 +124,6 @@ test fn two_providers_with_one_contract_number_are_two_allocations() -> Bool {
   (rented_allocation_wire(id: vast) as String) != (rented_allocation_wire(id: packet) as String)
 }
 
-// THE ORIGIN DOES NOT CHANGE WHERE A TURN IS SENT: a bidder-acquired allocation with the same route derives
-// the same endpoint as an imported one.
 test fn an_acquired_allocation_derives_the_same_endpoint_as_an_imported_one() -> Bool {
   let imported = a_allocation(route: a_tunnel(target_port: 8000))
   let acquired = RentedServingAllocation {

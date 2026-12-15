@@ -8,15 +8,7 @@ import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
 data maxq_run_read_obligation: NonEmptyStr = "Re-read the Prometheus text of the RTX PRO 6000 Blackwell Max-Q vLLM /metrics scrape of 2026-10-21 (process uptime 504,451 s) and the launch log for the KV pool and weight lines, and commit that text as the receipt this row is derived from. Every figure below is the operator's transcription at the print precision of the scrape (5-6 significant digits), not a value this repository read; the seconds-valued histogram sums are therefore whole seconds and the byte figures were printed in GiB and are stored in whole MiB." as NonEmptyStr
 
-// ONE OBSERVATION OF ONE PRODUCTION RUN, by the observing layer (gunbc.design_argument::single_authority: an observation this
-// repository makes is a receipt, never a fact of the observed upstream). Counter names follow
-// extdeps.vllm.metrics VllmServingMetric; the three prompt-token sources are vllm:prompt_tokens_by_source
-// (local_compute, local_cache_hit, external_kv_transfer), where external is LMCache. Histogram sums are
-// whole seconds; a mean is derived by the consumer, never stored.
 type FlashNextMaxQRunReceipt {
-  // Review 84774 (flat-scalar unit fields): durations are std.measure Second, power Watt/Milliwatt, clock Hertz, so a
-  // bare count never stands for a unit again and every conversion goes through std.measure's own extractors. The
-  // scrape printed whole seconds and deci-watts; the milli scale carries the printed power precision exactly.
   uptime_seconds: Second
   requests: Nat
   prompt_tokens: TokenCount
@@ -38,8 +30,6 @@ type FlashNextMaxQRunReceipt {
   weights_bytes: ByteSize
   power_draw_milliwatts: Milliwatt
   power_limit_watts: Watt
-  // The clock the run held under load (review 84973): Hertz carrier; the _mhz in the
-  // name described the print figure, not the type's scale.
   sm_clock: Hertz
   speculative_draft_depth: Nat
   standing: CitedFigureStanding

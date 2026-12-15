@@ -46,16 +46,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Stressing the profile toward agent-driven development, because the human-authored numbers load
-// the wrong axis. Human baseline: 200 object reads and 20 writes per user-month. Agent-autonomous
-// baseline below: 2,000,000 logical NODE reads and 200,000 node writes per user-month -- four
-// orders of magnitude, which is roughly one agent working continuously at a few thousand node reads
-// an hour, and still conservative for a fleet of agents. Storage and egress are also raised (500 MB
-// held, 2 GB moved) but only by single-digit multiples, because dedup flattens what agents store
-// far more than it flattens what they touch. The finding this witness pins: at these rates
-// operations stop being a rounding error and become the entire bill on request-metered vendors,
-// which INVERTS the provider ranking computed on the human profile.
-
 data stress_basis_assumption: ByteBasisAssumption = BasisAssumed {
   basis: DecimalGigabyte,
   rationale: "Same declared basis as the human-profile matrix so the two are comparable; none of these vendors states one.",
@@ -267,4 +257,3 @@ test fn w_red_agentic_profile_is_not_the_human_profile() -> Bool {
     _ => false
   }
 }
-

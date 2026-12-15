@@ -27,31 +27,6 @@ import gunbc.machine_intake.megarac_kvm_still {
 import std.roster_frontier { FrontierRow, PathSubject }
 import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 
-// THE REAL KVM OBSERVER AGAINST AN ADMITTED MEGARAC CONTROLLER, WITH NO BOOT (operator-approved brief,
-// 2026-09-30; re-rooted onto the admitted carrier by managed-host cut 5). The observer
-// (gunbc.machine_intake.megarac_kvm_still) is the boot's; this probe drives the SAME functions the boot
-// drives -- megarac_kvm_observer_start, the handoff admission that waits for establishment, and
-// megarac_kvm_observer_finish, which asks one terminal still, requests the stop, releases the web
-// session and the browser and hashes the still -- and nothing else.
-//
-// MEGARAC-SCOPED BY REFUSAL: the probe takes gunbc.host.megarac_managed_host AdmittedMegaRacHost, which a host
-// of another family or an unobserved one never mints, and megarac_kvm_observer_start refuses a carrier
-// admitted for any operation but the KVM canvas still. The controller, its account and the host whose
-// unit hold the probe takes all come off that carrier; the artifact directory is the caller's.
-//
-// NOTHING IS WRITTEN TO THE CONTROLLER'S MEDIA, POWER, BOOT DEVICE OR SEL. The web session it opens is
-// its own and is DELETEd on every reachable exit; the only other effect is the KVM viewer seat, which
-// is why the probe holds the unit (gunbc.host.managed_host_unit_hold kvm_observer_acquire_unit_hold): the
-// boot takes that seat under the same hold and refuses its handoff when the seat is busy, so an unheld
-// probe could make a concurrent boot refuse.
-//
-// THE ARTIFACTS are the observer's own directory -- journal, journal.pre-teardown, observer.log and
-// every still-N.jpg -- under the caller's directory prefix, plus the probe's receipt, which is
-// kvm_observer_record_text of the record, written on every path that started the observer.
-
-// WHERE A PROBE'S ARTIFACTS LAND: an observer directory is the caller's prefix followed by the attempt,
-// and a probe's attempt carries megarac_kvm_observer_probe_prefix, so its directories, and the receipt
-// beside them, are one glob apart from every boot's under the same prefix.
 type KvmObserverProbePaths {
   dir_prefix: String
 }
@@ -70,30 +45,18 @@ fn megarac_kvm_observer_probe_receipt_path(paths: KvmObserverProbePaths) -> Stri
   concat(megarac_kvm_observer_dir(paths: paths, attempt: megarac_kvm_observer_probe_prefix), "-receipt.txt")
 }
 
-// Everything the probe keeps: every probe's observer directory and its receipt.
 fn megarac_kvm_observer_probe_artifact_glob(paths: KvmObserverProbePaths) -> String {
   concat(megarac_kvm_observer_dir(paths: paths, attempt: megarac_kvm_observer_probe_prefix), "-*")
 }
 
-// WHAT THE PROBE'S OWN BOUNDED WAITS COST AT MOST is the observer's own allowance
-// (megarac_kvm_still_allowance: the establishment wait, the terminal-still wait, the stop wait and
-// the owned release), counted once.
 fn megarac_kvm_observer_probe_bound() -> Second {
   megarac_kvm_still_allowance()
 }
 
-// THE VERDICT IS A CONJUNCTION OF OBSERVED FACTS, EACH READ FROM THE RECORD: established for this
-// host and attempt (the handoff admission's own test), the one terminal still answered and hashed, and
-// the teardown seen through -- stopped line written, session released, browser closed, process gone.
 type KvmProbeVerdict
   = KvmProbeHeld
   | KvmProbeFell { reason: NonEmptyStr }
 
-// THE TEARDOWN IS JUDGED BY ITS WORDS, NOT BY SUBSTRINGS: the session release must read exactly
-// `released` and the browser close exactly `closed` (kvm_session_release_of / kvm_browser_close_of, the
-// journal's own RS rows), the stopped line must have been seen, and the owned process released or
-// already gone. A "release-failed detail=..." whose detail mentions "released" is a failed release.
-// Absent means seen through; Present names the first fact that was not.
 fn kvm_probe_teardown_gap(rec: KvmObserverRecord) -> NonEmptyStr? {
   match rec.teardown {
     KvmTeardownRecorded { terminal: _, snapshot: _, requested_at: _, stopped_seen: st, session_release: sr, browser_close: bc, process: p } =>
@@ -130,7 +93,6 @@ fn kvm_probe_verdict(admission: String, established: Bool, rec: KvmObserverRecor
   }
 }
 
-// THE RECEIPT NAMES THE ADMITTED CONTROLLER, never a unit constant, then the verdict and the record.
 fn kvm_probe_receipt_text(subject: NonEmptyStr, verdict: KvmProbeVerdict, rec: KvmObserverRecord) -> String {
   let verdict_line = match verdict { KvmProbeHeld => "verdict=held"  KvmProbeFell { reason: r } => concat("verdict=FELL: ", r as String) }
   join([concat("subject=", subject as String), verdict_line, kvm_observer_record_text(rec: rec)], "\n")
@@ -150,7 +112,6 @@ fn kvm_probe_conclude(subject: NonEmptyStr, paths: KvmObserverProbePaths, rec: K
   }
 }
 
-// WHAT THE HELD PROBE LEAVES: its exit, and the record its seat decision is read from.
 type KvmProbeHeldRun {
   outcome: ProcessExit
   record: KvmObserverRecord
@@ -177,9 +138,6 @@ fn megarac_kvm_observer_observe_held(host: AdmittedMegaRacHost, password_file: N
   KvmProbeHeldRun { outcome: kvm_probe_conclude(subject: subject, paths: paths, rec: rec, verdict: kvm_probe_verdict(admission: admission_text, established: established, rec: rec)), record: rec }
 }
 
-// THE PROBE OVER AN ADMITTED HOST: the unit hold is taken on the host the carrier names, the observer
-// is driven, and the hold is freed only over a seat observed let go. Sealed to the one entry that binds a
-// managed host's row to it; it returns a ProcessExit, never a carrier.
 fn megarac_kvm_observer_observe(host: AdmittedMegaRacHost, password_file: NonEmptyStr, run_id: NonEmptyStr, paths: KvmObserverProbePaths) -> ProcessExit
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_kvm_observer_observe", decl_name: "mtcollins1_kvm_observer_observe_wet"),
@@ -197,17 +155,6 @@ fn megarac_kvm_observer_observe(host: AdmittedMegaRacHost, password_file: NonEmp
   }
 }
 
-// THE UNIT HOLD IS FREED ONLY OVER A SEAT OBSERVED LET GO (side-chat review, blocker 4a). The hold is
-// what keeps a boot from starting while the probe may still own the BMC's one KVM viewer seat, so it is
-// released only when every part of that ownership is observed ended, by its typed word:
-//   - the web session reads `released`, or `no-session` (no login was ever accepted, so none exists);
-//   - the browser reads `closed`, or `no-browser` (none was launched);
-//   - the observer process is observed exited (released, already gone, or its pid now names another
-//     process), or was never recorded because the observer never launched.
-// `login-unobserved` (a login may have been accepted), any failed, http- or unrecognised word, an
-// unresolved process or an unreadable journal KEEPS the hold and says why; the BMC's own session
-// timeout frees the seat, and the hold is then cleared by the operator or, once it lands, by
-// observed-dead recovery. Absent is "let go"; Present names the first part not observed ended.
 fn kvm_probe_seat_parts_gap(session: KvmSessionRelease, browser: KvmBrowserClose, process: OwnedRelease, launched: Bool) -> NonEmptyStr? {
   let session_ended = match session { KvmSessionReleased => true  KvmSessionNoSession => true  KvmSessionReleaseHttp { status: _ } => false  KvmSessionReleaseFailed { detail: _ } => false  KvmSessionLoginUnobserved => false  KvmSessionReleaseUnrecognized { raw: _ } => false }
   let browser_ended = match browser { KvmBrowserClosed => true  KvmBrowserNotLaunched => true  KvmBrowserCloseFailed { detail: _ } => false  KvmBrowserCloseUnrecognized { raw: _ } => false }
@@ -236,9 +183,6 @@ fn kvm_probe_hold_kept_text(gap: NonEmptyStr, outcome: ProcessExit) -> String {
   join(["megarac kvm observer: unit hold KEPT, because ", gap as String, "; the probe's own outcome was: ", match outcome { ExitSuccess => "success"  ExitFailure { code: _, reason: r } => r }], "")
 }
 
-// THE SAME RULE FROM THE ARTIFACTS ALONE, for the always() step: the journal's last session-release and
-// browser-close words and the owned release it just performed. A journal that cannot be read keeps the
-// hold; no journal and no pid record means the observer never launched.
 fn kvm_probe_seat_gap_from_journal(journal: KvmJournalRead, process: OwnedRelease) -> NonEmptyStr? {
   match journal {
     KvmJournalUnread { cause: c } => Present { value: concat("the observer journal could not be read: ", c) as NonEmptyStr }
@@ -250,13 +194,6 @@ fn kvm_probe_seat_gap_from_journal(journal: KvmJournalRead, process: OwnedReleas
   }
 }
 
-// THE always() RELEASE (a separate step after the probe's, run whatever the probe step did: success,
-// failure, cancel or its own timeout). First the observer process this run started, by its recorded
-// (pid, start time) -- so the viewer seat and the web session it holds are let go -- then the unit hold
-// on `host`, only if THIS run holds it (gunbc.host.managed_host_unit_hold kvm_observer_release_unit_hold). A
-// probe that finished cleanly left nothing, and both halves report that as a no-op. It fails loudly only
-// when something this run owns stays held. It contacts no controller, so it takes the host's identity
-// rather than an admitted carrier: a release must still run when the host no longer admits the probe.
 fn megarac_kvm_observer_release(host: HostIdentity, run_id: NonEmptyStr, paths: KvmObserverProbePaths) -> ProcessExit
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_kvm_observer_observe", decl_name: "mtcollins1_kvm_observer_release_wet"),

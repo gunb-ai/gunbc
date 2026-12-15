@@ -7,15 +7,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.uri { Uri, Https }
 import extdeps.toolchain.types { TargetTriple, X86_64, Aarch64, UnknownVendor, Linux, Gnu }
 
-// THE PROGRAM INTERPRETER A GLIBC LINUX EXECUTABLE NAMES, as GCC's driver passes it to the linker by default.
-// GCC's Linux target headers define it per architecture: gcc/config/i386/linux64.h GLIBC_DYNAMIC_LINKER64 is
-// "/lib64/ld-linux-x86-64.so.2", and gcc/config/aarch64/aarch64-linux.h GLIBC_DYNAMIC_LINKER is
-// "/lib/ld-linux-aarch64%{mbig-endian:_be}%{mabi=ilp32:_ilp32}.so.1", which for little-endian LP64 is
-// "/lib/ld-linux-aarch64.so.1". rustc links a *-unknown-linux-gnu executable through the C compiler, so the
-// path is the PT_INTERP every such program carries and the kernel opens before the program runs.
-//
-// The subject is that one path and nothing else about GCC. It is deliberately partial: a triple this table does
-// not carry answers absent rather than a path assembled from parts, and growing it is adding a cited row.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https

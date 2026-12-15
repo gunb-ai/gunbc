@@ -76,34 +76,6 @@ import gunbc.runner.runner_microvm_slot_start {
 
 data runner_microvm_slot_reserve_disposition: ConstructionMechanism = SingleAuthority
 
-// THE SHAKEDOWN CELL IS RESERVED BY A BROKER, AND THE SLOT CONTROLLER ONLY OBSERVES IT.
-//
-// The slot controller (gunbc.runner.runner_microvm_slot_controller observe_reservation) re-reads the
-// allocation store for the shakedown demand and offer and refuses every attempt as
-// ReservationNotObserved when nothing holds the cell. Nothing did: gunbc.fabric.fabric_control_plane's
-// route -- partition, priced selection, money encumbrance, hold CAS -- had no production caller.
-// This module is that caller. It ranks through the control plane's one selection and then issues
-// through gunbc.fabric.fabric_cell_grant broker_grant_for_demand (FCI-2), so the cell is held by the
-// grant key in the same write as the reservation -- no second reservation path, no hand-written slot
-// file. The controller re-derives that key (observe_granted_cell_wet) before it plans anything.
-//
-// THE BROKER IS NOT THE CONTROLLER (gunbc.design_argument::conformance keeps broker and tenant distinct parties on the
-// fabric route): it runs as its own root unit, gunbc-microvm-slot-reserve.service
-// (gunbc.runner.runner_microvm_slot_unit), started by the fleet-converge mode microvm_slot_reserve BEFORE
-// microvm_slot_start. It is root because the store is root-only (gunbc.fabric.fabric_allocation_store_substrate)
-// and a job-user-writable reservation would be one the root controller believes.
-//
-// EVERYTHING IT RESERVES IS DERIVED HERE, INSIDE THE ROOT PROCESS: the slot from the shakedown slot
-// row, the demand and the offer from gunbc.runner.runner_microvm_shakedown -- the same authority the
-// controller reads, so the hold owner written here is the one the controller compares against -- the
-// sanction from the slot, the account from the demand. The starter supplies nothing but the request
-// to start one fixed unit.
-
-// THE ROSTER IS THE FIELD'S ADMITTED OFFERS, EACH BOUND TO THE SHAKEDOWN CELL, AND A BINDING THAT
-// FAILS REFUSES RATHER THAN DROPPING THE OFFER. The FCI-1 probe's roster fold drops an unbound
-// candidate silently; here that would narrow the roster the broker ranks, so an offer whose executor
-// is not the cell would surface as NoCellAdmissible -- "nothing offered" -- when the actual answer is
-// that the offer and the cell disagree about which executor this is. Those remedies differ.
 type ShakedownRosterBinding
   = ShakedownRosterBound { roster: List<FabricCellCandidate> }
   | ShakedownOfferIsNotTheCell { slot_key: NonEmptyStr, executor: NonEmptyStr }
@@ -128,14 +100,6 @@ type ShakedownBrokerOutcome
   = ShakedownBrokerDecided { decision: CellGrantDecision }
   | ShakedownBrokerRosterRefused { binding: ShakedownRosterBinding }
 
-// THE BROKER'S DECISION FOR ONE SLOT OVER A CANDIDATE FIELD. The field is a parameter so a witness can
-// supply one; production passes microvm_shakedown_candidate_field, the only field this broker ranks.
-// The money terms are the demand's: its maximum buy order bounds the selection and the account is
-// appropriated at the same figure; the delay valuation is zero because the shakedown has no deadline
-// (microvm_shakedown_demand deadline: none), so waiting costs it nothing.
-// THE GRANT'S EVIDENCE REFERENCES NAME THE DECLARATIONS THAT PRODUCED EACH FACT. product.fabric.demand
-// rules an ObservationReceiptRef opaque provenance the core never interprets, so these cite the
-// producing declaration (module and symbol) rather than inventing a receipt store that does not exist.
 fn microvm_shakedown_grant_evidence() -> FabricGrantEvidence {
   FabricGrantEvidence {
     fungibility_receipt: "gunbc.fabric.fabric_control_plane broker_select_for_requirements",
@@ -184,14 +148,6 @@ fn microvm_shakedown_broker_decide(
   microvm_job_broker_decide(store: store, slot: slot, field: field, issued_at: issued_at, job: microvm_shakedown_job())
 }
 
-// ── the candidate field: the shakedown offer, admitted under the fleet CI posture ──────────────────
-
-// THE ROUTE'S PATHS, EACH ANSWERING FOR ITSELF. The job runs, stores and is administered on the
-// operator's host, so those paths are located at the posture's own assertion (the operator's hosts).
-// Logs, artifacts and runner control traffic LEAVE the host for GitHub, so those paths are located at
-// GitHub under our organization's terms -- the one counterparty the posture names -- and GitHub is the
-// enumerated downstream provider. No path is claimed absent: nobody has read that the cell never
-// spills or is never backed up, so those paths take the host location, which is where they would be.
 fn fleet_ci_on_host_path() -> ProviderPathStanding {
   ProviderPathLocated {
     operator: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "fabric_execution_slot_identities"),
@@ -237,7 +193,6 @@ fn microvm_shakedown_route_facts() -> ProviderRouteFacts {
   microvm_job_route_facts(job: microvm_shakedown_job())
 }
 
-// ONE SANCTION ROW, AND ONE IS THE POINT: any other customer or data class on this route refuses.
 fn microvm_job_sanctions(job: MicroVmCellJob) -> List<RouteScopeSanction> {
   [
     RouteScopeSanction {
@@ -271,12 +226,6 @@ fn microvm_shakedown_scope(slot: RunnerSlotIdentity) -> ProviderUseScope<NonEmpt
   microvm_job_scope(slot: slot, job: microvm_shakedown_job())
 }
 
-// THE DISPATCH COSTS ARE THE OFFER'S OWN PRICING, NOT NEW OBSERVATIONS. The fleet prices its own cells
-// at nothing (gunbc.runner.runner_microvm_shakedown microvm_shakedown_offer quotes zero), so every cost
-// component is zero and cites the same slot observation the offer does. THE SHAKEDOWN IS THE FIRST
-// EXERCISE OF ITS ROUTE (product.fabric.route_readiness ExerciseOfRoute): a route that could only be
-// used once already exercised could never be exercised, so readiness admits it for this one work, and
-// the decision instant is unread on that arm, which is why it is zero rather than a clock reading.
 fn microvm_job_candidate_field(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> CandidateField<NonEmptyStr> {
   let offer = microvm_job_offer(slot: slot, job: job)
   let work = job.work
@@ -313,12 +262,6 @@ fn microvm_shakedown_candidate_field(slot: RunnerSlotIdentity) -> CandidateField
   microvm_job_candidate_field(slot: slot, job: microvm_shakedown_job())
 }
 
-// ── the broker's root entry ─────────────────────────────────────────────────────────────────────
-
-// THE UNIT'S ENTRY TAKES NOTHING FROM ITS STARTER. The slot is the shakedown slot row, the store is the
-// allocation store minted from its declaration (gunbc.fabric.fabric_allocation_store), the field is derived above; only the InvocationID systemd minted for this
-// start is read, to key the receipt. Exit is zero only for a committed reservation whose receipt was
-// written.
 fn microvm_slot_reserve_main() -> ProcessExit {
   match environment_value(name: systemd_invocation_id_env_name) {
     Absent => exit_failure(reason: join(["microvm_slot_reserve: ", systemd_invocation_id_env_name, " is not set; the broker runs only as its systemd unit"], ""))
@@ -360,11 +303,6 @@ fn microvm_slot_reserve_main() -> ProcessExit {
   }
 }
 
-// ── the receipt ─────────────────────────────────────────────────────────────────────────────────
-
-// THE RECEIPT NAMES WHO THE CELL IS GRANTED TO, NOT ONLY THAT IT IS HELD: the demand, Work, offer and
-// attempt the grant key is derived from, and on success the grant key and generation -- exactly what
-// the controller's observe_granted_cell_wet re-derives and compares the slot's holder against.
 fn shakedown_broker_subject_text(slot: RunnerSlotIdentity) -> String {
   let demand = microvm_shakedown_demand(slot: slot)
   let offer = microvm_shakedown_offer(slot: slot)
@@ -377,8 +315,6 @@ fn shakedown_broker_subject_text(slot: RunnerSlotIdentity) -> String {
   ], "")
 }
 
-// THE ISSUANCE REFUSAL IS NAMED IN THE RECEIPT, with the identities it disagreed about, so a reader
-// of a failed reserve learns which wall refused rather than only that one did.
 fn grant_issue_refusal_text(r: GrantIssueRefusal<NonEmptyStr, Count, One>) -> String {
   match r {
     AttemptNamesAnotherWork { attempt_work: a, subject_work: w } => join(["attempt-names-another-work attempt_work=", a.key as String, " subject_work=", w.key as String], "")
@@ -456,9 +392,6 @@ fn shakedown_broker_outcome_text(slot: RunnerSlotIdentity, outcome: ShakedownBro
   join([shakedown_broker_subject_text(slot: slot), "\n", body], "")
 }
 
-// ONLY A COMMITTED RESERVATION IS SUCCESS. Every other arm -- a held cell included -- exits the unit
-// non-zero, so systemd's failed state is the first signal no reservation was made by this start, and
-// the receipt says which of the route's answers it was.
 fn shakedown_broker_reserved(outcome: ShakedownBrokerOutcome) -> Bool {
   match outcome {
     ShakedownBrokerDecided { decision: d } =>
@@ -471,12 +404,6 @@ fn shakedown_broker_reserved(outcome: ShakedownBrokerOutcome) -> Bool {
   }
 }
 
-// ── the start, from the job ─────────────────────────────────────────────────────────────────────
-
-// THE STARTER IS THE SLOT START'S DISCIPLINE OVER THE BROKER UNIT (gunbc.runner.runner_microvm_slot_start
-// microvm_unit_start_run): refuse if the unit is already active, bind to the NEW InvocationID the start
-// produced, wait bounded, and read the receipt that invocation wrote. It checks the job is on the
-// shakedown slot's host first, because the unit exists only there.
 fn microvm_slot_reserve_subject() -> MicrovmUnitStartSubject {
   MicrovmUnitStartSubject {
     unit: microvm_slot_reserve_unit_name,
@@ -485,10 +412,6 @@ fn microvm_slot_reserve_subject() -> MicrovmUnitStartSubject {
   }
 }
 
-// THE STEP SUCCEEDS ONLY WHEN THE BROKER'S RECEIPT FOR THIS START WAS READ AND IT RECORDS A COMMITTED
-// RESERVATION. Unlike the slot start, whose job is to obtain the controller's receipt whatever it says,
-// this step's job is the reservation itself: the next step (microvm_slot_start) is meaningful only if
-// the cell is held, so a broker that refused must fail the dispatch rather than let it read as done.
 fn microvm_slot_reserve_admitted(run: MicrovmSlotStartRun) -> Bool {
   microvm_slot_start_admitted(r: run) && string_contains(s: microvm_slot_start_text(r: run), pattern: "\nreservation=committed ")
 }
@@ -506,18 +429,6 @@ fn microvm_slot_reserve_ci_wet() -> ProcessExit {
   }
 }
 
-// ── how the reservation ends ────────────────────────────────────────────────────────────────────
-
-// THE RESERVATION IS NOT RELEASED BY THIS CHANGE, AND THE REASON IS A MISSING FACT, NOT A MISSING CALL.
-// gunbc.fabric.fabric_control_plane release_reserved_cell_at releases the money encumbrance before it frees
-// the cell, and it must be handed the account the reservation ADVANCED -- the one carrying this
-// reservation's encumbrance entry. No ledger for the fleet-ci account is persisted anywhere: the
-// broker's advanced account lives in its receipt and dies with its process. A release run in a later
-// process could only present a fresh account, which carries no entry for this reservation, and the
-// budget would refuse it; freeing the cell anyway would be the partial commit fabric_control_plane
-// makes unconstructible. The shakedown does not need a release to proceed: every attempt derives the
-// same demand and offer, so the controller recognises the one standing hold for each attempt, and
-// re-use of the cell is re-use of the hold.
 data microvm_shakedown_reservation_release_frontier: DissolutionCondition = unbound_dissolution(
   description: "NAMED CONSUMER: the slot controller's teardown (gunbc.runner.runner_microvm_slot_controller, after run_controller settles the cell) or an operator release mode, calling gunbc.fabric.fabric_control_plane release_reserved_cell_at -- or settle_reserved_cell_at once an attempt produces a SettlementReceipt -- for the shakedown reservation this module commits. WHAT REMAINS: the fleet-ci money account is not persisted, so no later process can present the account carrying this reservation's encumbrance, and release_money refuses a fresh one. TRIGGER: a persisted fleet-ci account ledger that the broker writes on commit and the releaser reads back, and a release path that calls release_reserved_cell_at with that account and the acquired generation, executed on srv1 with a receipt showing the cell freed. SUFFICIENT FOR deleting this row. NOT satisfied by a release that frees the cell without the money step, by a hand-deleted slot file, or by a witness over a supplied account." as NonEmptyStr,
 )

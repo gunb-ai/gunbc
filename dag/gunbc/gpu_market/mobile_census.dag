@@ -19,19 +19,6 @@ import gunbc.gpu_market.census {
   census_dispose,
 }
 
-// THE MOBILE CENSUS: every GPU the pinned pages list that gunbc.gpu_market.census partitions to the mobile or
-// module census, claimed here once, with the grain a buyer acquires it at. It does not re-decide what is
-// mobile: it reads the source census's own disposition of each row, so a row is mobile here exactly when
-// the census says so, and a re-pinned page moves both together.
-//
-// TWO ACQUISITION TIERS, because they are bought, powered and benchmarked differently:
-//   WholeMobileSystem (M1): a GPU soldered into a laptop or compact workstation. The price and the
-//     benchmark are the whole system's; "RTX 5000 Ada Laptop = N tok/s" is never written, only that GPU in
-//     one system at one observed TGP.
-//   RemovableModule (M2): an MXM or similar module, bought bare, close to a card but needing a carrier,
-//     cooling and power the module does not supply.
-// A third tier, conversion and salvage boards (laptop silicon on a desktop PCB, an MXM-to-PCIe carrier),
-// has no row in any source read, so it is not an arm yet; it lands with the first board row that is one.
 type MobileAcquisitionTier = WholeMobileSystem | RemovableModule
 
 fn mobile_tier_of(p: GpuCensusPartition) -> MobileAcquisitionTier? {
@@ -43,9 +30,6 @@ fn mobile_tier_of(p: GpuCensusPartition) -> MobileAcquisitionTier? {
   }
 }
 
-// One source row of a mobile GPU, as its cells state it. memory_per_gpu holds every size the memory cell
-// states and is empty where the cell was not read: the mobile census claims the row either way, and a
-// consumer that needs memory reads a non-empty list or stops.
 type MobileCensusEntry {
   row: CensusRowRef
   vendor: Vendor<Hardware>
@@ -82,8 +66,6 @@ fn mobile_census_entries() -> List<MobileCensusEntry> {
   }))
 }
 
-// The entries of one tier with some stated memory size at or above a floor: the population a mobile
-// pricing or benchmark pass starts from (the workload's 16 GiB long-context floor, say).
 fn mobile_entries_with_memory_at_least(tier: MobileAcquisitionTier, floor: ByteSize) -> List<MobileCensusEntry> {
   mobile_census_entries() |> filter(e => mobile_tier_eq(a: e.tier, b: tier)
     && e.memory_per_gpu |> any(m => byte_size_count(b: m) >= byte_size_count(b: floor)))

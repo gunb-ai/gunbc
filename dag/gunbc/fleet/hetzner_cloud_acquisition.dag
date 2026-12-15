@@ -12,20 +12,11 @@ import product.supplier.hetzner { hetzner_nuremberg_route, hetzner_helsinki_rout
 import gunbc.fleet.fleet_host_identity { operator_host_183527, operator_host_3dde7f }
 import gunbc.fleet.fleet_host_backing { ProviderResourceBinding, ProviderResourceAcquired }
 
-// THE HETZNER CLOUD PROJECT THE FLEET'S GUESTS ARE HELD UNDER. A Hetzner Cloud API token is scoped to
-// exactly one project, so the project is the account. The operator created its Read & Write token
-// and stored it in Secret Manager on 2026-10-08; gunbc reads it by reference and never holds its
-// value. Version 1 is pinned: its metadata was read on 2026-10-08 as ENABLED, and it is the only
-// version. NO ACCOUNT HOLDS IT YET: it can rebuild or delete any server of the project, so it waits
-// for the reset loop's main-only controller rather than reaching any run of branch code.
 data hetzner_cloud_default_project: ProviderApiAccount = ProviderApiAccount {
   account: "default",
   api_credential: secret_ref_pin_version(ref: fleet_secret_ref(secret_id: "hetzner-cloud-default-api-key"), version: "1"),
 }
 
-// A PROJECT TOKEN AS ITS HOLDER RECEIVES IT: the project, what the token was created to permit, and
-// where it is stored. The permission is the console's record at creation; the read below is what
-// would show a mislabelled one, because a Read token is refused on any write.
 type HetznerProjectToken {
   project: NonEmptyStr
   permission: HetznerTokenPermission
@@ -38,28 +29,16 @@ data hetzner_cloud_default_read_write_token: HetznerProjectToken = HetznerProjec
   credential: hetzner_cloud_default_project.api_credential,
 }
 
-// THE READ-ONLY TOKEN OF THE SAME PROJECT, which is all an approved branch run may receive: whatever
-// that run's code does with it, Hetzner refuses every request but a GET. The operator creates it in
-// the console with permission Read and stores it as the secret's first version.
 data hetzner_cloud_default_read_token: HetznerProjectToken = HetznerProjectToken {
   project: hetzner_cloud_default_project.account,
   permission: HetznerTokenRead,
   credential: secret_ref_pin_version(ref: fleet_secret_ref(secret_id: "hetzner-cloud-default-read-api-key"), version: "1"),
 }
 
-// THE ONE CELL AN APPROVED BRANCH RUN NEEDS: read the Read token's pinned version. Held by the
-// run-scoped hetzner-cloud-control account (gunbc.auth.branch_dispatch_federation); it reads, it
-// never adds a version, so no viewer or versionAdder cell is owed. Only a Read token is admitted
-// here: a run-scoped account reaches branch code, so a write-capable token here would let one
-// approved read become any write the project allows.
 fn hetzner_cloud_api_grants() -> List<SecretAccessGrant> {
   [secret_accessor_grant(target: hetzner_cloud_default_read_token.credential)]
 }
 
-// THE TWO CAX41 GUESTS, AS THE OPERATOR ACQUIRED THEM. Every step was performed in the Hetzner Cloud
-// console and relayed into the session that enrolled them; the server ids are the console's own
-// resource numbers. Both servers were recreated on 2026-10-08 (the first pair was replaced), so these
-// rows name the recreated ids.
 data hetzner_cax41_nbg1_1_acquisition: ProviderResourceAcquisition = ProviderResourceAcquisition {
   resource_id: "169308819",
   account: hetzner_cloud_default_project,
@@ -76,14 +55,6 @@ data hetzner_cax41_hel1_1_acquisition: ProviderResourceAcquisition = ProviderRes
   resource_acquired: OperatorPerformed { performed_on: "2026-10-08", relayed: "console: cax41 #169308796 ubuntu-32gb-hel1-1 62.238.115.145 2a01:4f9:c015:a9ca::/64" },
 }
 
-// THE ONE HOME FOR WHICH CAX41 GUEST HOLDS WHICH ACQUIRED RESOURCE, AND ON WHICH ROUTE. This is a fact
-// in its own right, and it was being spelled twice (fleet_enrollment's cax41_guest rows and the A2
-// producer's guest rows each re-declared host -> resource) -- the fork gunbc.design_argument::single_authority
-// forbids, whatever constant each copy happened to name. It is declared ONCE here, over the acquisitions
-// above; gunbc.fleet.fleet_enrollment builds each guest's HostBacking.ProviderGuest.resource from it, and
-// gunbc.fleet.fleet_host_provider_observation adapts the very same binding into A2's unit identity inputs.
-// A guest whose binding is ProviderResourceAwaited (not yet acquired) carries Absent into A2 and is refused
-// typed, never bound by its host name (gunbc.design_argument::fail_closed).
 type HetznerGuestBinding { host: HostIdentity, route: ProviderRoute, binding: ProviderResourceBinding }
 
 data hetzner_guest_bindings: List<HetznerGuestBinding> = [

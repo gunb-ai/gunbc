@@ -11,13 +11,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Discriminating controls for trait_derive_emit item-own generic parameters used as
-// type-application heads. Homomorphism<C, Source, Target> applies C to Source and Target; C is the
-// declaring item's own type parameter, not a declared type in scope, so
-// v1_type_expr_clone_undecided_head must recurse through C<Source> instead of refusing at C.
-// Positive: emission succeeds without trait_derive_emit / compile_error! refusal. Negative:
-// genuinely unknown heads still refuse with a located name.
-
 fn w_item_own_generic_param_applied_type_emits() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module generic_item_witness.homomorphism\n\ntype Homomorphism<C, Source, Target> {\n  source: C<Source>\n  target: C<Target>\n  map: fn(Source) -> Target\n}\n"))
 }

@@ -32,28 +32,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// Cited upstream: W3C CSS Color Module Level 4 (retrieved 2026-07-21) — the sRGB color space (whose
-// normative definition CSS4 cites to IEC 61966-2-1), 8-bit component notation, hex serialization
-// (#rrggbb, section 'The RGB hexadecimal notations'), and the HSL<->sRGB conversion algorithm
-// (section 'HSL Colors'). This module owns COLOR-SPACE facts only: what a color value IS and how
-// representations convert. Perceptual LAW over colors (relative luminance, contrast thresholds) is
-// extdeps.accessibility.wcag_contrast, which imports this module — accessibility consumes the color
-// space, it does not own it (DESIGN sect 3: the conversion previously lived inside wcag_contrast;
-// re-homed 2026-07-21). Srgb8 is the authored identity for catalogued colors — a hex literal is a
-// SERIALIZATION of Srgb8, never the stored fact (DESIGN sect 2). RgbScaled is the permyriad-scale
-// integer representation (one unit = 0.0001 of a channel) shared by the integer kernels;
-// conversions are exact at that precision, no floats, no host math. OKLCH coordinates are the
-// named next representation (design-register-library.md sect 10 Class 2, phase A.2): the cube-root
-// kernel follows the integer-Newton pattern wcag_contrast proves for the 2.4 exponent.
-
-// Staged leaf-census items dissolved in Phase-A arc (msg_e9cfe443): (1-4) srgb_byte_denominator /
-// permyriad / hue_milli / percent-round — grounded on
-// std.integer.uint8_channel_inclusive_max_value_derived (from bits_per_byte),
-// std.measure.basis_point_unity_count (extdeps.units.dimensionless), hue_angle facts below; (5)
-// Achromatic HslProjection variant per CSS4 hue-is-none; (14) hex_digit deduped onto
-// extdeps.numeric.base16. Remaining: OKLCH reground design-register-library.md sect 10 Class 2
-// (explicit trigger, excluded from this PR).
-
 type Srgb8 {
   r: Int
   g: Int
@@ -116,9 +94,6 @@ fn imin(a: Int, b: Int) -> Int {
   if a < b { a } else { b }
 }
 
-// Consumes the plane-angle authority rather than re-minting it: "360 degrees per turn" is one
-// definitional fact, and a second copy here could drift from the spatial lane's independently.
-// ISO 80000-3 owns plane angle, so extdeps.units.iso_80000_3 is the surviving anchor.
 data full_turn_degrees: Int = degrees_per_turn()
 
 data hexcone_sextant_count: Int = 6
@@ -145,11 +120,6 @@ fn full_turn_millidegrees() -> Int {
   hue_milli_per_sextant() * hexcone_sextant_count
 }
 
-// HslProjection: chromatic rows carry h in degrees [0, 360); Achromatic rows omit hue per CSS Color
-// 4 hue-is-none (delta=0). s_pct and l_pct are bounded Int percent counts [0, 100] from the CSS
-// Color 4 integer algorithm. Percent carrier at register binding is deferred — see
-// std.measure.percent_from_computed_int_frontier. OKLCH reground: design-register-library
-// (deleted) sect 10 Class 2.
 type ColorConversionFrontier
   = HslLive
   | OklchStaged { trigger: String }
@@ -247,9 +217,6 @@ fn hsl_to_rgb_scaled(hue: Int, sat_pct: Int, light_pct: Int) -> RgbScaled {
   }
 }
 
-// The inverse of srgb8_to_scaled_for_max: a permyriad-scaled channel back to an 8-bit count,
-// rounding half up (the same rounding hsl_projection percent uses), so an HSL definition converts to
-// the Srgb8 identity that gunbc.design.palette catalogues.
 fn srgb8_from_scaled_for_max(c: RgbScaled, maxv: Int) -> Srgb8 {
   let denom = basis_point_unity_count()
   Srgb8 {
@@ -259,8 +226,6 @@ fn srgb8_from_scaled_for_max(c: RgbScaled, maxv: Int) -> Srgb8 {
   }
 }
 
-// hsl(hue, sat%, light%) -> Srgb8 (CSS Color 4 section 'HSL Colors'). Absent only if the channel
-// width is underivable, the same refusal srgb8_to_scaled carries.
 fn hsl_to_srgb8(hue: Int, sat_pct: Int, light_pct: Int) -> Srgb8? {
   match uint8_channel_inclusive_max_value_derived() {
     Present { value: maxv } => Present { value: srgb8_from_scaled_for_max(c: hsl_to_rgb_scaled(hue: hue, sat_pct: sat_pct, light_pct: light_pct), maxv: maxv) }

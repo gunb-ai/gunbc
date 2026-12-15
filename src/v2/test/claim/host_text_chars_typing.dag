@@ -11,14 +11,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ON THE v2 ROUTE, AN IMPORTED std.host_text chars BINDS AND TYPES BY ITS DECLARATION (operator rulings
-// H2/H4, 2026-10-17): a host-text literal inhabits its HostText formal, because v2.extdeps.languages.dag
-// lists std.host_text HostText as the String kernel value type beside its migration-time projection
-// v2.std.node String, and the call's type is the declared List<Char>. A non-text argument still refuses.
-// The fixtures supply std.host_text, std.types and std.algebra as the shapes the real modules declare;
-// the real modules through the real interpreter and Rust emission are test.claim.host_text_chars_scalars
-// and test.claim.resolved_call_emission_identity_witness w_host_text_chars_reaches_the_bridge.
-
 data htc_host_text: String = "module std.host_text\n\nimport std.types { Char, List }\n\ntype HostText\n\nfn chars(text: HostText) -> List<Char> {\n  chars(text: text)\n}\n"
 
 data htc_types: String = "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype Char = Int\n\ntype List<element> = FreeMonoid<element>\n"

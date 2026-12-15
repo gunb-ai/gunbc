@@ -116,9 +116,6 @@ fn oi_scope_b() -> Fnv1a64Structural {
   structural_content_hash(digest: "bbbbbbbbbbbbbbbb")
 }
 
-// THE THIRD ARM CARRIES A CAUSE THAT SURVIVES CONSTRUCTION, which is the whole content of the
-// change: before it, a projector-created occurrence could only be spelled OccurrenceSynthetic and
-// the causing reference was gone the moment the node was built.
 test fn occurrence_identity_projected_arm_carries_its_scoped_cause_holds() -> Bool {
   let cause = ScopedOccurrenceRef {
     scope: oi_scope_a(),
@@ -136,9 +133,6 @@ test fn occurrence_identity_projected_arm_carries_its_scoped_cause_holds() -> Bo
   }
 }
 
-// AND THE CAUSE IS SCOPED RATHER THAN A BARE ORDINAL, so a cause minted in another allocator domain
-// is distinguishable from one minted in this graph's. Without this the accidental equality of two
-// independently allocated ordinals would read as a real cause.
 test fn occurrence_identity_projected_cause_is_not_in_a_foreign_scope_holds() -> Bool {
   let cause = ScopedOccurrenceRef {
     scope: oi_scope_a(),
@@ -153,12 +147,6 @@ test fn occurrence_identity_projected_cause_is_not_in_a_foreign_scope_holds() ->
     && scoped_occurrence_ref_same_scope(left: cause, right: cause)
 }
 
-// THE V2 NODE CARRIER HOLDS THE PROJECTED ARM ITSELF, which is the whole content of the facade
-// cut. Before it, v2.std.node.Node.occurrence_id was a two-arm compatibility coproduct and a
-// projector-created occurrence had no spelling on a Node at all: it had to be narrowed at the
-// conversion, and every caller that ignored the narrowing's refusal arm silently lost the cause.
-// This witness is the discriminating one -- it does not typecheck against the deleted facade, so
-// it goes RED against any reintroduction of a Node carrier that cannot represent a projection.
 test fn occurrence_identity_v2_node_carrier_holds_projected_occurrence_holds() -> Bool {
   let cause = ScopedOccurrenceRef {
     scope: oi_scope_a(),

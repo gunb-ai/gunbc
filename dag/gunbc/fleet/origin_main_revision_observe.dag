@@ -28,11 +28,6 @@ import gunbc.fleet.fleet_main_revision {
   RevisionLandedUnobserved,
 }
 
-// Live observation of a named remote ref: ls-remote through git.Core, decode through the
-// object-store untagged-hex decoder, three answers (present / absent / undecodable) plus
-// unobserved when the probe refuses. Production binds that to origin/main
-// (`observe_origin_main_revision`). A development instance may name a different (remote, ref);
-// skipping the comparison is the gunbc.design_argument::fail_closed escape hatch.
 fn observe_admitted_revision(repo: FilePath, remote: String, ref_name: GitRef) -> ObservedRemoteRevision {
   let read = git.Core.LsRemoteRefInRepo(repo: repo, remote: remote, ref_name: ref_name)
   if read.exit_code == 0 {
@@ -57,53 +52,6 @@ fn observe_admitted_revision(repo: FilePath, remote: String, ref_name: GitRef) -
 
 data origin_main_revision_observe_repository_path: String = "."
 
-// The repository whose ancestry this observer inspects. `.` is the production checkout; it is a
-// declared value so a witness can point the same observation at a fixture repository.
-
-// THE EFFECTFUL HALF OF THE ANCESTRY OBSERVATION, AND THE SOLE PRODUCTION CONSTRUCTOR OF A
-// MERGE-BASE-DERIVED RELATION.
-//
-// The decidable half is a pure fold in gunbc.fleet.fleet_main_revision, and only this function may feed
-// it observed facts. Product code must not author an exit_code, a base hex and a stderr and call
-// that fold as though those had been observed -- the fold stays public because the POLICY has to
-// be witnessable hermetically (git.Inspect.MergeBase carries no mock_response, so any witness
-// reaching it refuses under the hermetic envelope), but authoring its inputs outside an actual
-// probe is fabricating an observation.
-//
-// THE REPOSITORY IS NAMED, NOT INHERITED. An earlier revision of this annotation said the
-// repository was "STATED RATHER THAN PARAMETERIZED" -- that git.Inspect.MergeBase took no
-// repository, so this function's precondition was that the process already sits in the right
-// checkout. That is no longer true and the sentence would now describe a shape the operation
-// refuses: MergeBase requires `repository_path`, so the fact is supplied rather than assumed.
-//
-// Why it mattered enough to change the operation: an ambient repository makes a WRONG answer
-// indistinguishable from a right one, because two checkouts can hold refs that look identical.
-// It also made the observation unwitnessable against a controlled fixture, since a witness cannot
-// relocate its own process.
-
-// THE REPOSITORY IS A PARAMETER HERE AND BOUND ONE FUNCTION BELOW, and the split exists because
-// the annotation above made a promise the signature could not keep: it said a witness could point
-// this observation at a fixture repository without relocating its process, while the repository was
-// reachable only as a module-scope constant. Naming the repository on the OPERATION removed the
-// ambient checkout; it did not give a caller any way to say WHICH repository, so the observation
-// remained exactly as unwitnessable as before, now with a note claiming otherwise.
-//
-// This is not a second policy authority and the asymmetry is the point: `_in` owns the whole
-// observation composition and the wrapper owns exactly one fact, which repository production reads.
-// Both reach the same pure fold, so a matrix run against a fixture repository exercises the real
-// observer rather than the merge-base operation alone -- the gap that let git.Inspect.MergeBase be
-// proven by record/replay while the composition above it stayed unproven.
-//
-// The alternative -- record against `.` while launching the recorder from another directory -- is
-// specifically rejected: it makes one identical operation input mean different repositories
-// depending on ambient process state, which is the ambiguity naming the repository removed.
-// THE CALLER NO LONGER TRIMS, and the reason is narrower than it looks: the trim here was INERT.
-// The operation's output binding already delivers `sha` without git's line terminator -- measured,
-// not assumed (a recorded fixture's stored sha is 40 characters, and removing the trim left the
-// whole wet matrix green). So this was a guard against a byte that never arrives, and normalization
-// now happens once inside extdeps.git.inspect merge_base_outcome, at the boundary that owns the
-// wire format. Deleting it removes a second site for one invariant; it does not close a defect,
-// and saying otherwise would credit this change with a repair it did not make.
 fn observe_fleet_revision_relation_in(
   repository_path: String,
   current: GitObjectId,
@@ -132,9 +80,6 @@ fn observe_fleet_revision_relation_in(
   }
 }
 
-// The production binding, and the ONLY place the production repository is named. Note what it does
-// NOT do: it does not re-check equality, re-decode, or re-classify. A wrapper that repeated any of
-// that would be the second authority this split was written to avoid.
 fn observe_fleet_revision_relation(
   current: GitObjectId,
   accepted: GitObjectId,
@@ -146,11 +91,6 @@ fn observe_fleet_revision_relation(
   )
 }
 
-// THE DEPLOYED TREE'S OWN REVISION, read locally and compared to nothing: which software is acting.
-// Equality to origin/main tip is the deploy path's question (`FleetRevisionStanding`). Dispatch
-// uses landed ancestry (`launch_gate_landed`), not tip equality, so a host one merge behind
-// still admits. Unreadable HEAD still refuses: a dispatch that cannot name the code it runs
-// has no identity to bind.
 type LocalTreeRevision
   = LocalTreeRevisionObserved { revision: GitObjectId }
   | LocalTreeRevisionUnobserved { cause: String }
@@ -172,12 +112,6 @@ fn local_tree_revision(repo: FilePath) -> LocalTreeRevision {
   }
 }
 
-// The revision cell of a host's convergence: three states, none collapsible. Converged
-// says the deployed tree IS the admitted revision; Drifted carries BOTH sides (the
-// membership-diff `from` ruling — a catch-up realization needs the prior, and the
-// receipt must name what it observed, not just that it disagreed); Unobserved says the
-// comparison could not be made and why — it is unobserved-GRADE for the fold, never
-// satisfied (leg-f ruling shape).
 type FleetRevisionStanding
   = RevisionConverged { revision: GitObjectId }
   | RevisionDrifted { desired: GitObjectId, local: GitObjectId }

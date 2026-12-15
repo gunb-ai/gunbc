@@ -38,40 +38,12 @@ import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { MicrovmShakedownYamlArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 
-// THE ONE JOB A MICROVM SLOT'S GUEST RUNNER EXISTS TO SERVE DURING THE SHAKEDOWN.
-//
-// gunbc.runner.runner_microvm_shakedown microvm_shakedown_work names the step "serve-one-dispatched-job"
-// and nothing dispatched one. This is that job, and it is its OWN workflow file rather than a mode of
-// fleet-converge.yml for a reason GitHub imposes: a runner group is restricted by WORKFLOW FILE, so
-// the group a microVM runner registers into can admit this file and nothing else only if this file
-// contains nothing else (gunbc.runner.runner_group_restriction_observation observes that restriction, and
-// gunbc.runner.runner_jit_mint plan_jit_mint refuses a mint into any group without it).
-//
-// IT RUNS ONLY WHERE THE ATTEMPT IS. runs-on is the provenance label plus the attempt's own
-// registration name -- exactly the two labels gunbc.runner.jit_registration_subject microvm_attempt_registration_labels
-// mints -- so no other registration can take it, and GitHub's record of which runner ran it is the
-// join between this job and the attempt (the binding gunbc.runner_bound_attempt_receipt relies on).
-// The operator passes the attempt's unit name as the `attempt` input; a wrong name queues forever
-// rather than running somewhere else.
-//
-// THE KNOWN TASK IS A COMPUTATION WHOSE ANSWER THE MODEL ALREADY HAS. The guest hashes a fixed
-// payload with its own sha256sum, and the job fails unless the result equals the digest this module
-// derives from the same payload through extdeps.crypto.sha2. A boot line or an echo proves a shell
-// ran; this proves the guest computed something and got the answer the repository predicted.
-//
-// NO CHECKOUT AND NO ACTION. A JS action would pull node from the runner's externals and put the
-// action-download path into a proof about whether the guest can run a step at all, and a checkout
-// needs the slot network's egress policy to be right -- a later receipt, not this one.
-
 data microvm_shakedown_workflow_name: String = "microvm-shakedown"
 
 data microvm_shakedown_workflow_job_id: String = "shakedown"
 
 data microvm_shakedown_attempt_input: String = "attempt"
 
-// THE PAYLOAD IS THE ONLY AUTHORED FACT OF THE KNOWN TASK. It is plain ASCII with no shell
-// metacharacters, so the guest's printf spells exactly these bytes, and the expected digest below is
-// derived from them rather than transcribed beside them.
 data microvm_shakedown_known_task_payload: NonEmptyStr = "gunbc-microvm-shakedown-known-task-v1" as NonEmptyStr
 
 fn microvm_shakedown_known_task_digest() -> String {
@@ -86,22 +58,6 @@ fn microvm_shakedown_runs_on() -> List<String> {
   [self_hosted_provenance_label, microvm_shakedown_attempt_expression()]
 }
 
-// THE SCRIPT IS A BASH NODE TREE RENDERED BY v2.workflow.bash_emit, NOT SHELL SYNTAX JOINED AS
-// STRINGS (review 70427). The first writing concatenated bash text and carried a dissolution row
-// naming bash-emit; but that capability exists (bash_build constructors folded through the grammar
-// serializer), so the scaffold was never needed and the finished construction is used instead.
-//
-// THE COMPARISON IS WRITTEN SO EVERY FAILURE TAKES THE REFUSING ARM. bash_emit supplies `set -e` and
-// not `pipefail`, so a pipeline that produced nothing does not stop the script by itself; the test is
-// therefore `[ observed = expected ]` with the report in the THEN arm and the refusal in the ELSE arm.
-// An empty or malformed digest makes `[` fail or compare unequal, and either way the job exits 1 --
-// the inverse spelling (`!=` guarding the refusal) would let an erroring `[` skip the refusal and
-// report success.
-//
-// THE RESULT LINE READS ONLY THE RUNNER'S OWN ENVIRONMENT: GITHUB_SHA, GITHUB_RUN_ID,
-// GITHUB_RUN_ATTEMPT and RUNNER_NAME are set by the runner for every step, and the attempt arrives
-// through the step's env. No ${{ }} expression is evaluated into the script text. The line goes to
-// the job summary, a fresh file per step, which GitHub keeps with the run.
 fn microvm_shakedown_word_line(parts: List<Node>) -> Node {
   bash_build_word_concat_from_nodes(parts: parts)
 }
@@ -171,9 +127,6 @@ fn microvm_shakedown_known_task_script() -> Outcome<String> {
   bash_emit_stmts(statements: microvm_shakedown_known_task_statements(), set_e: true)
 }
 
-// THE INPUT REACHES THE SCRIPT THROUGH THE ENVIRONMENT, NEVER BY INTERPOLATION INTO IT: an
-// expression spliced into `run:` is evaluated before the shell parses it, so a crafted input would
-// become script text.
 fn microvm_shakedown_known_task_step(script: String) -> Step {
   RunStep {
     name: Present { value: "Known task: hash the fixed payload and compare with the model's digest" },
@@ -215,11 +168,6 @@ fn microvm_shakedown_job(script: String) -> Job {
   }
 }
 
-// THE TRIGGER SET IS A MODULE-LEVEL CONSTANT that the Workflow constructor reads for its 'on'
-// field, so it cannot depend on the dispatched script: "workflow_dispatch-only" — the reason
-// gunbc.runner.runner_fleet_job_timeout_census omits this workflow from the drain-bound population —
-// is then a property of this constant, read directly by the census discharge and its witness, not a
-// sampling over built workflows.
 fn microvm_shakedown_workflow_triggers() -> List<WorkflowTrigger> {
   [
     WorkflowDispatch {

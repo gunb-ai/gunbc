@@ -11,78 +11,9 @@ import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_release_revision,
   interpreted_serve_probe_cpu_limit_ms_for_entry,
   interpreted_serve_probe_wall_limit_ms_for_entry,
-  // THE ROUTES THE CANNED ARMS ANSWER, taken from the reader's own derivation of the mounted table rather
-  // than copied by hand: an arm that answered fewer routes than it was sent is refused, and it can only be
-  // refused if the fixture knows how many there are.
   interpreted_serve_probe_requests_for_entry,
 }
 
-// THE WITNESS FOR THE REAL-ROUTE PARITY INSTRUMENT (roadmap node://demand-serve-program-image, leaf
-// L4 of gunbc.plans.rollout_and_state_consolidation). The instrument answers only when the stored
-// resolved program answers every route of the real serve entry with the same status and body as a
-// fresh resolve at the same revision; a working instrument cannot show that its answer DISCRIMINATES,
-// and no real-server run can -- a server that works never shows its own red. So this module carries
-// canned bytes of the two boots, in the shapes the real boots carry, and the host (target_invocation_
-// host run_interpreted_serve_parity_witness) feeds them through the ONE judgment the instrument uses
-// (gunbc.instruments.interpreted_serve_parity_probe interpreted_serve_parity_judge). No comparison
-// rule is written here; only bytes vary.
-//
-// THE REDS AND THE HELD STEMS, one per instrument label (gunbc.instrument_targets):
-//   held                 -- both arms answer each route alike; the first boot commits the entry, the
-//                           restart reuses it and records neither resolve nor typing. HELD.
-//   red-status           -- the restart answers one route 500 where the fresh start answered 200.
-//                           DID-NOT-HOLD: a status change under reuse is a different answer.
-//   red-body             -- the restart answers one route with different BODY bytes at the same
-//                           status. DID-NOT-HOLD: the stale product served, and parity is bytes.
-//   red-no-reuse-line    -- the restart answers alike but its receipt carries no reuse line and no
-//                           `resolve 0 modules, typing 0 functions`: the restart resolved again
-//                           silently. DID-NOT-HOLD: reuse is an observation, never an assumption.
-//   red-no-commit-line   -- the fresh start's receipt commits nothing, so the restart could not have
-//                           reused this node's stored product. DID-NOT-HOLD.
-//   red-boot-exit        -- a door exits before any exchange. SUBJECT-UNREACHED: two deaths are not
-//                           parity between answers, so the run refuses rather than comparing.
-//   freshness-409-fresh  -- the FRESH start answers one route with the stored product's bytes under a
-//                           409, the status the route's own freshness law puts on a served document whose
-//                           observation is older than the newest event. HELD: the answer is identical, and
-//                           the reader's report line says what it accepted.
-//   freshness-409-stored -- the same, with the 409 on the STORED product's arm instead: the other arm of
-//                           the one exception, witnessed on its own so the exception cannot be a one-sided
-//                           special case for whichever arm the first srv1 run happened to refuse. HELD.
-//   red-freshness-503    -- identical bytes, but the status is 503. DID-NOT-HOLD: the exception is
-//                           200-against-409 and nothing else, so a refusal is never accepted as parity.
-//   red-freshness-410    -- identical bytes and a 410, which the boot's own 5xx gate lets through, so the
-//                           exception predicate is what must refuse it. DID-NOT-HOLD.
-//   freshness on another route (red-freshness-other-route) -- the same shape on /healthz, whose law writes
-//                           no 409. DID-NOT-HOLD: the exception is bound to the projection route.
-//   clock-only-differs   -- every route byte-identical but the instance document's clock member under
-//                           `role_singletons`: two requests, one stored program. HELD, and the report names
-//                           the normalisation and clock_unix_millis_read as its reason.
-//   red-instance-other-member -- another member of that same document moved. DID-NOT-HOLD: normalising a
-//                           clock is not licence to ignore an instance's own facts.
-//   red-clock-prefixed-member -- the difference is a member whose NAME MERELY ENDS in the clock member's
-//                           name (`other_observed_at_unix_millis`), and the real clock member is identical.
-//                           DID-NOT-HOLD: the normaliser finds the member only where a member begins.
-//   red-clock-wrong-parent -- a member of that name under ANOTHER parent (`extra_report`) differs while
-//                           the one under `role_singletons` is identical. DID-NOT-HOLD: the normalisation is
-//                           bound to the object the door serves it under.
-//   red-clock-other-route -- that same clock member on /healthz. DID-NOT-HOLD: the normalisation belongs to
-//                           /instance.json, where the document that carries it is actually served.
-//   red-reuse-receipt-reports-resolving -- the reuse markers present, every route answering alike, AND the
-//                           two inclusive phase rows saying the closure was walked anyway. DID-NOT-HOLD: the
-//                           shape the first srv1 red produced, where the reuse route announced itself and
-//                           paid for the resolve all the same.
-//   red-transport-truncated -- the stored arm's head block declares one octet more than its body carries.
-//                           SUBJECT-UNREACHED: an answer that never arrived in full answered nothing, and
-//                           the transport refuses before any comparison.
-// Each stem's required verdict is `canned_arm_expectation` (0 held, 1 did-not-hold, 2
-// subject-unreached), so a judgment that stopped discriminating fails a label instead of passing a
-// parity it never exercised.
-
-// THE ANNOUNCEMENT LINE THE DOOR PRINTS, composed from the reader's OWN rendering of this entry --
-// prefix, the OS-chosen port the host armed it with, and the suffix carrying the handler, the fixed
-// release revision and the budgets. The canned boot carries the line because the door would have
-// printed it, not because the witness guessed its shape: a boot that never bound cannot carry it, and
-// `boot_announced` refuses exactly then.
 fn announcement_line(entry: String) -> String {
   concat(
     interpreted_serve_probe_announcement_prefix(),
@@ -97,62 +28,28 @@ fn announcement_line(entry: String) -> String {
   )
 }
 
-// WHAT THE JUDGMENT MUST ANSWER FOR THIS STEM. A stem whose name this module does not carry is
-// expected to reach no verdict (2): an unbound stem cannot be said to hold.
 fn canned_arm_expectation(entry: String, fixture: String) -> Int {
   if fixture == "held" {
     0
   } else if fixture == "red-boot-exit" {
     2
   } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" {
-    // Every one of these is the same shape of failure: the two arms did NOT answer the same thing, and the
-    // instrument must say so rather than accept an exception it has been given no leave to take. Four of
-    // them (P1-1) are the bounds on that leave -- a member whose name only ENDS in the clock member's name,
-    // a clock member under another parent, the clock member on a route the instance document is not, and the
-    // 200-against-409 pair on a route that is not the projection. The fifth (P1-2) is the receipt that
-    // carries the reuse markers AND the resolve rows: the reuse route printed, and the closure walked.
     1
   } else if fixture == "clock-only-differs" {
-    // The one member this reader normalises, witnessed on its own: both arms answer 200 and their
-    // /instance.json bodies differ ONLY in role_singleton_self_report's observed_at_unix_millis, which
-    // the door fills from clock_unix_millis_read once per request. The instrument must HOLD that, and
-    // `canned_arm_note` requires it to say that it normalised -- a held verdict that quietly ignored the
-    // difference is the same green as one that judged it, and only the sentence tells them apart.
     0
   } else if fixture == "red-instance-other-member" {
-    // The same document with a DIFFERENT member changed -- `stage` reads dev in the stored boot. The
-    // normalisation is one member wide, so this is a real divergence between the two products and must
-    // refuse, naming where the two texts part company.
     1
   } else if fixture == "freshness-409-fresh" || fixture == "freshness-409-stored" {
-    // The two arms of the reader's one exception, each with its own stem: the observed srv1 shape (the
-    // FRESH start pays the 409) and its mirror (the STORED product pays it). Each is expected to HOLD --
-    // these are positive controls on the exception, and the report line is what shows the reader accepted
-    // the difference knowingly rather than not seeing it.
     0
   } else {
     2
   }
 }
 
-// WHAT THE READER MUST HAVE SAID, in the report it prints, for this stem to count as held. A stem that
-// passes BY ACCEPTING something is only discriminating if the instrument states what it accepted: a
-// silence here is a DID-NOT-HOLD in the host, even when the verdict is the one expected. Each required
-// fragment is a phrase from the sentence the reader owns for that exception, so the check is on the
-// sentence's content, not on its mere existence. "" is the stem that owes no sentence: it expects the
-// arms to agree outright, and the report must then say it accepted nothing.
 fn canned_arm_note(entry: String, fixture: String) -> String {
   if fixture == "clock-only-differs" {
-    // Not just that a normalisation happened -- which member, under which serialized key, and why. The
-    // side chat's P1-1 ruling asks the reader to say so itself, so the stem requires the words: the
-    // sentence that names the symbol the value comes from is the only thing that tells a reader who
-    // normalised knowingly from one that never looked.
     "clock_unix_millis_read"
   } else if fixture == "red-body-utf8-octet-offset" {
-    // The number the reader owes here is the OCTET the two encodings part company on, and this document is
-    // built so the wrong three answers are all distinguishable: the character position is 35, the octet at
-    // which the differing character STARTS is 36, and the first octet the two encodings disagree on -- the
-    // one this stem requires -- is 37.
     "first difference at octet 37"
   } else if fixture == "freshness-409-fresh" {
     "answered 409 from the fresh start"
@@ -163,33 +60,7 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
   }
 }
 
-// THE CANNED BOOT. Each line is one line of what that boot's stderr carried:
-//   "S <status> <octets>|<body>" -- one answered request, in the order the probe sent them. THE OCTETS ARE
-//       WHAT THE CANNED DOOR'S HEAD BLOCK DECLARED, and the host frames the response with the one rule the
-//       real door's response is framed with (target_invocation_host interpreted_serve_framed_response): a
-//       stem can declare a length its body does not carry, and that is the truncated-response case, refused
-//       as a transport failure rather than compared as a body.
-//   "R <line>"           -- one line of the boot's own receipt (the announcement and the store lines
-//                           are carried in full, exactly as the real door prints them);
-//   "X"                  -- the door exited before any exchange, so nothing was answered.
-// The held stem carries what the dashboard door answers when it serves its own program: both arms the
-// same status and body for each route, the first boot's receipt committing the entry, the restart's
-// receipt reusing it and recording neither resolve nor typing. Each red changes exactly one thing, and
-// its name says which.
-//
-// THE BODIES ARE THE ENTRY'S OWN SHAPES, including the shape the two exceptions are bound to: the
-// /instance.json document carries its clock member inside the object the door serves under the SERIALIZED
-// key "role_singletons" (role_singleton_self_report_member, which is what dashboard_instance_served_json
-// writes -- the model's type name is not a JSON key), with the separator the emitter writes (`": "` after
-// a name, ", " between members). A fixture that spelled the parent the way the model names it would have
-// let a normaliser that never looked at the parent pass, which is the hole P1-1 closed.
 fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String> {
-  // BOTH ARMS ANSWER EVERY ROUTE THE READER SENDS. The list is the reader's OWN derivation of the mounted
-  // table (`interpreted_serve_probe_requests_for_entry`), never a hand-copied trio, so a canned arm cannot
-  // pass by being shorter than the request it faced: an arm that answered 3 of 21 was refused on srv1 for
-  // the real route, and it is refused here, in the same words, with the same judge. A stem varies ONE
-  // route; every other route answers the same bytes under the same status from both arms, which is what
-  // leaves the varied route the only thing under test.
   if fixture == "red-boot-exit" {
     ["X"]
   } else {
@@ -199,12 +70,6 @@ fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String>
   }
 }
 
-// THE ONE ROUTE'S ANSWER, for one arm of one stem. Three routes carry everything this instrument owes a
-// witness for: /healthz (a plain document, and the counterexample route for both exceptions),
-// /projection.json (the freshness route) and /instance.json (the clock member's route). Every other route
-// the mounted table offers answers alike from both arms -- those cases are the reader's COVERAGE, which it
-// reports route by route with dispositions, statuses and deferrals; nothing here invents a difference in
-// them, because a difference they carried would be a finding for the manager and not a canned fixture.
 fn canned_line_for(path: String, fixture: String, arm: String) -> String {
   if path == "/healthz" {
     canned_health_line(fixture: fixture, arm: arm)
@@ -217,10 +82,6 @@ fn canned_line_for(path: String, fixture: String, arm: String) -> String {
   }
 }
 
-// /healthz. Two stems touch it, both counterexamples: the clock member placed on a route that is not the
-// instance document (the normalisation belongs to /instance.json alone), and the freshness exception's
-// shape -- byte-identical bodies under 200 against 409 -- placed on a route whose law never produces a 409.
-// Both must refuse. Otherwise this is the plain health document both arms share.
 fn canned_health_line(fixture: String, arm: String) -> String {
   if fixture == "red-clock-other-route" {
     if arm == "1" {
@@ -235,12 +96,6 @@ fn canned_health_line(fixture: String, arm: String) -> String {
   }
 }
 
-// /projection.json, the route whose freshness law replaces a status and keeps its body. The two 409 stems
-// put the refusal on one arm with the OTHER arm's bytes, one arm each so the exception is witnessed on both
-// sides; 503 and 410 are the refusals the exception does NOT cover; `red-body` is another revision's
-// projection at the same status; `red-status` is the boot's own server-error gate refusing; and
-// `red-transport-truncated` declares one octet more than its body carries, which the transport refuses
-// before any comparison happens.
 fn canned_projection_line(fixture: String, arm: String) -> String {
   if fixture == "freshness-409-fresh" && arm == "1" {
     canned_response(status: 409, body: canned_projection_body(stale: False))
@@ -261,15 +116,6 @@ fn canned_projection_line(fixture: String, arm: String) -> String {
       body: canned_projection_body(stale: False),
     )
   } else if fixture == "red-body-utf8-octet-offset" && arm == "1" {
-    // THE NON-ASCII BODY, twice over: the two documents differ in ONE character -- an `e` with an acute
-    // accent in one arm, an `e` with a circumflex in the other -- and those two characters share their
-    // leading octet. The first character that differs is at position 35; the octet the two ENCODINGS first
-    // disagree on is 37, because the character before the difference is itself two octets and the differing
-    // pair agree on their first. The report the reader prints for this stem is the witness, and
-    // `canned_arm_note` requires the octet number, not the character position dressed up as one. The body
-    // carries TWO non-ascii scalars, each written as two octets, so its head block declares two octets more
-    // than the scalar count -- the count the door would really have sent, so the exchange completes and the
-    // difference is judged as a difference and not as a transport failure.
     canned_response_with_declared_octets(
       status: 200,
       declared_extra: 2,
@@ -286,12 +132,6 @@ fn canned_projection_line(fixture: String, arm: String) -> String {
   }
 }
 
-// /instance.json, the document whose clock member the reader normalises BY NAME, under its serialized
-// parent and nowhere else. `clock-only-differs` is the held case: the same stored program answering two
-// requests minutes apart. The three clock reds put a difference where that normalisation must not reach --
-// a member whose name merely ENDS in the clock member's name, the same member name under ANOTHER parent,
-// and this whole document on another route (spelled in canned_health_line). `red-instance-other-member`
-// moves a different member of the same document, which no exception covers.
 fn canned_instance_line(fixture: String, arm: String) -> String {
   if fixture == "clock-only-differs" && arm == "2" {
     canned_response(
@@ -344,10 +184,6 @@ fn canned_instance_line(fixture: String, arm: String) -> String {
       ),
     )
   } else if fixture == "red-clock-nested-member" && arm == "1" {
-    // THE NESTED WRONG-PARENT BODY, in the shape the side chat wrote on 2026-12-13: an object of the
-    // self-report object carries its own `observed_at_unix_millis`, and the DIRECT member is the same on both
-    // arms. A normaliser that cuts the parent's text at its first `}` rewrites the nested digits and the two
-    // bodies come out equal -- the exception swallowing a real difference. This stem refuses that.
     canned_response(
       status: 200,
       body: instance_document(
@@ -392,8 +228,6 @@ fn canned_instance_line(fixture: String, arm: String) -> String {
   }
 }
 
-// A ROUTE THIS INSTRUMENT DOES NOT VARY: the same document from both arms, naming the path that answered,
-// so a canned body could only have come from the route it is served on.
 fn canned_plain_body(path: String) -> String {
   join(
     ["{\"route\": \"", path, "\", \"surface_bundle_identity\": \"surface-digest\"}"],
@@ -401,12 +235,6 @@ fn canned_plain_body(path: String) -> String {
   )
 }
 
-// WHAT THE DOORS PRINTED BESIDES THEIR ANSWERS: the announcement line every boot carries -- a boot that
-// never bound cannot carry it -- and the receipt rows. The reuse stems break THESE rows and not the bodies:
-// `red-no-commit-line` leaves the fresh boot committing nothing, `red-no-reuse-line` leaves the restart with
-// neither reuse row, and `red-reuse-receipt-reports-resolving` keeps both reuse rows AND adds the two
-// inclusive phase rows saying the closure was walked anyway -- the shape the first srv1 red produced, where
-// the reuse route announced itself and paid for the resolve all the same.
 fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<String> {
   let announce = join(["R ", announcement_line(entry: entry)], "")
   let store_miss = "R [resolved-program] miss key="
@@ -434,10 +262,6 @@ fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<Str
   }
 }
 
-// ONE ANSWERED REQUEST, framed as the door frames it: the status and the octet count the head block
-// declared, then the body. The count is the body's own octet count, computed here so a fixture cannot
-// drift from its own document by hand-counting; a stem that OWES a count of its own -- the truncated answer,
-// or the one carrying a non-ascii scalar -- states it through canned_response_with_declared_octets.
 fn canned_response(status: Int, body: String) -> String {
   join(
     ["S ", to_string(value: status), " ", to_string(value: octet_count(text: body)), "|", body],
@@ -445,14 +269,6 @@ fn canned_response(status: Int, body: String) -> String {
   )
 }
 
-// AN ANSWERED REQUEST WHOSE HEAD BLOCK DECLARES `declared_extra` OCTETS MORE THAN THE TEXT MODULE COUNTS IN
-// ITS BODY -- the one framing for a stem that owes a count of its own. Two stems do, and each is a different
-// fact: the truncated answer, where the head block promises more than the body carries and the transport must
-// refuse an exchange that did not complete; and the non-ascii answer, where the body carries a scalar the
-// scalar-counting text module sees as one and the encoding the door wrote as two, so the count this stem
-// declares is the one the door would really have written and the exchange must COMPLETE for a body difference
-// to be judged as a body difference and not as a transport failure. Everything else about either is
-// well-formed: the only fact the stem states for itself is how long the answer was.
 fn canned_response_with_declared_octets(status: Int, declared_extra: Int, body: String) -> String {
   join(
     [
@@ -467,15 +283,10 @@ fn canned_response_with_declared_octets(status: Int, declared_extra: Int, body: 
   )
 }
 
-// THE OCTETS OF A FIXTURE'S TEXT. Every body this module writes is ascii, so the scalar count is the octet
-// count -- and the stems that need them to differ say so by declaring a count of their own.
 fn octet_count(text: String) -> Int {
   chars(text: text) |> length
 }
 
-// /healthz as this door answers it, with the one part the two clock-bound stems need: with no clock member
-// (the empty string) it is the plain health document, and with one it carries the SAME object the instance
-// document carries -- which is exactly what must NOT be normalised on this route.
 fn canned_health_body(clock: String) -> String {
   if clock == "" {
     "{\"status\": \"ok\", \"service\": \"gunbc-roadmap\", \"surface_bundle_identity\": \"surface-digest\"}"
@@ -491,8 +302,6 @@ fn canned_health_body(clock: String) -> String {
   }
 }
 
-// /projection.json as ProjectionJsonHandler answers it: the plan projection the stored program renders.
-// The stale body is another revision's projection at the SAME length, which is the red-body shape.
 fn canned_projection_body(stale: Bool) -> String {
   if stale {
     "{\"projection\": \"roadmap\", \"nodes\": [\"demand-stale-program-image\"]}"
@@ -501,16 +310,6 @@ fn canned_projection_body(stale: Bool) -> String {
   }
 }
 
-// /instance.json as DashboardInstanceHandler answers it: dashboard_instance_served_json's own members, then
-// the object it appends under the serialized key `role_singletons` (role_singleton_self_report_member),
-// whose members are the four role_singleton_self_report_json writes -- schema, host,
-// observed_at_unix_millis from clock_unix_millis_read, reading -- in that order, separated the way
-// serialize_json_object_members separates them.
-//   `leading`     -- text placed before this document's own members, which is how the wrong-parent stem
-//                    carries a clock member of ANOTHER object ahead of the real one;
-//   `other_clock` -- an extra member of the self-report object whose name merely ENDS in the clock member's
-//                    name, which is how the prefixed-member stem is spelled;
-//   `clock`       -- the value the door read from the clock at that request.
 fn instance_document(
   stage: String,
   leading: String,
@@ -531,12 +330,6 @@ fn instance_document(
   )
 }
 
-// THE SELF-REPORT OBJECT, under the key the emitter writes and with the members
-// role_singleton_self_report_json writes, in that order and separated the way the emitter separates them.
-// `other_clock` -- a member whose name merely ENDS in the clock member's name -- is placed INSIDE this
-// object and BEFORE the real one, so the text between the object's `{` and the real member contains the
-// prefixed name: that is where a normaliser that locates the name at large rewrites the wrong member, and
-// what P1-1's whole red set exists to keep out.
 fn role_singletons_object(clock: String, other_clock: String, nested: String = "") -> String {
   join(
     [

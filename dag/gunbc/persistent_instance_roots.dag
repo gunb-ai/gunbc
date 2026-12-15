@@ -5,12 +5,6 @@ import std.nat { Nat }
 import std.measure { Second, second, seconds_per_day }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_home }
 
-// THE INSTANCES WHOSE MATERIALIZATION STORE OUTLIVES A RUN, as a closed set. They are facts about
-// deployment instances (macbook_local, srv2_deploy, and each host's restricted compile serving instance), so
-// they live in the gunbc layer;
-// std.materialization_store_grant's PersistentInstanceWorkspace arm carries one of these and grants
-// exactly its root, and gunbc.roadmap.roadmap_dashboard_instance reads the same root as that
-// instance's instance_root. A third persistent host is a new arm here before either can name it.
 type PersistentInstanceScope
   = MacbookLocal
   | Srv1Lab
@@ -20,9 +14,6 @@ type PersistentInstanceScope
 data materialization_store_persistent_macbook_scope: String = "/Users/briansrls/.local/share/gunbc-macbook-local"
 data materialization_store_persistent_srv1_lab_scope: String = "/opt/gunbc-lab/codex-provider-feedback-v0"
 data materialization_store_persistent_srv2_scope: String = "/home/briansrls/.local/share/gunbc-srv2-deploy"
-// The restricted compile account's own instance root, under ITS home: a restricted compile host's serving
-// checkout, binary and result store belong to that account and to nothing the remote-build account ever
-// held, so the store started empty and no old store is read (gunbc.compute.restricted_compile_serve).
 fn materialization_store_persistent_restricted_compile_scope() -> String {
   join([fleet_posix_restricted_compile_home(), "/.local/share/gunbc-compile"], "")
 }
@@ -36,32 +27,6 @@ fn persistent_instance_scope_root(scope: PersistentInstanceScope) -> String {
   }
 }
 
-// ── EVERY CLASS OF STATE AN INSTANCE LEAVES ON ITS HOST HAS A DECLARED RETENTION ──────────────
-//
-// (node host-held-state-has-declared-retention; gunbc.design_ruling::
-// rollout_and_state_consolidation_decisions_2026_12_08, gunbc.plans.factory_dogfood section 9.)
-//
-// An instance writes state into its own root and outlives nothing that reads it, so the state is the
-// instance's to bound. This is that bound, as DATA: one row per class, each naming how long the class
-// may stay and how much of it one collection run may release. The collector
-// (gunbc.host.host_held_state_collector) removes only what a row here has released, reports what it
-// removed, and refuses rather than guessing on an entry it cannot read -- so "no row" is not a state of
-// unlimited retention, it is a class with no collector, which is why every class this node owns appears
-// below and every class it does not is named as uncollected rather than left out.
-//
-// WHY THE FIGURES ARE WHAT THEY ARE, AND WHAT REOPENS THEM. They are a PROPOSAL carried in the build, not
-// a ruling: the operator approves them (with the collector's first dry-run report, which is what makes the
-// 30-day and 7-day rows visible against the real pile) before any run that removes anything on srv1.
-// REVISION TRIGGER, every row: a dry-run report shows the class holding entries a named reader still reads,
-// OR the class's owner node changes when the entry is written or read. A figure that cannot name its reader
-// is not evidence that a shorter figure is safe.
-// The roadmap serve path's event-snapshot worktrees are the node's third host-held class. They sit
-// under NO instance root: they are created under /tmp by the serve path itself and named by a shape
-// this module cannot mint, so the class carries a root that is a HOST directory rather than a path
-// under an instance root. It is declared here because the node owns the declaration of every class
-// an instance leaves on its host, and this one was leaving with none: eighteen of them were seen on
-// srv1 on 2026-12-12 with the failure recorded nowhere (R6), which is the exact absence this node
-// exists to close. Its collector is dag/gunbc/host/host_held_state_collector.dag.
 type HostHeldStateClass
   = ExitSpoolDoneStage
   | FailedAttemptUnit
@@ -69,61 +34,16 @@ type HostHeldStateClass
 
 type HostHeldStateRetention {
   class: HostHeldStateClass
-  // How long an entry of this class may stand on its host before its retention releases it. Measured from
-  // the instant the entry's own record names, which for both classes below is the entry's modification time
-  // as `stat -c %Y` reads it -- the same carrier gunbc.roadmap.roadmap_belt_actuate's
-  // belt_exit_spool_stage_times already reads, so the collector adds no second clock and no new stamp file
-  // (a new stamp would strand every record written before this build as unreadable).
   retention: Second
-  // How many released entries ONE run of this class may remove. A collector that is wrong once should be
-  // wrong about a bounded number of entries, and the cap makes a first run on a host with a years-deep pile
-  // a bounded run. It is a per-run bound, never a total: repeated runs drain the class.
   max_entries_per_run: Int
 }
 
-// The exit spool's `done` stage: one directory per recorded unit exit, written by the unit's stop hook and
-// read by the drain that claims it. Thirty days is the window in which an exit record is still evidence --
-// long past the two-minute serve read the dashboard makes of the spool
-// (gunbc.live_deploy.spec::dashboard_serve_wall_limit, 119999 ms), so a record this old is read by no
-// running instance, and past it the launch receipt's backlog read has already had every beat that will ask
-// (gunbc.roadmap.roadmap_launch_deployment_observe event_backlog_judge). The 1221 records srv1's srv1-live
-// instance had carried on 2026-12-08 are the figure this row exists to drain.
 data host_held_state_exit_spool_done_retention_days: Nat = 30
 
-// A FAILED ATTEMPT UNIT: the unit's `failed` standing in the instance's own user manager, kept after its
-// process ended. Seven days is one working week past the exit for an operator to have read the failure --
-// and the exit RECORD, which is the evidence that outlives this standing and is what the reset-failed below
-// makes room to forget, is held three times as long by the row above.
 data host_held_state_failed_attempt_unit_retention_days: Nat = 7
 
-// ONE COLLECTOR, ONE BOUND PER RUN: two hundred released entries. See the field above for what the bound is
-// and is not. It is shared by all three classes rather than declared per class because the risk it bounds is
-// the collector's own reach in one run, not any class's shape.
 data host_held_state_collection_max_entries_per_run: Int = 200
 
-// THE ROADMAP SERVE PATH'S EVENT-SNAPSHOT WORKTREES, under /tmp. One day, because unlike the two rows above
-// this class is not evidence anyone reads: the serve path opens a snapshot, reads it within the bounded read
-// it exists for, and is meant to remove it itself — the leak is a crash between those two, and the node's own
-// launch receipt already carries the outcome. What a snapshot is kept for at all is the tail of a crashed
-// serve, which is a same-day question. The serve read this retention is compared against is the dashboard
-// serve wall limit (gunbc.live_deploy.spec::dashboard_serve_wall_limit, 119_999 ms); the retention is three
-// orders of magnitude above it, and the claim below refuses a narrowing that would cross that bound.
-//
-// THE IN-USE GUARD, AND WHAT IT DOES NOT GUARD. A directory's mtime moves when entries are ADDED, REMOVED or
-// RENAMED under it — NEVER when a process reads it. So the age floor and the re-stat immediately before the
-// removal say nothing about a reader: "not read by a running instance" rests ONLY on the retention premise
-// above. The re-stat guards against a CONCURRENT WRITER — a serve still populating that very directory
-// between the listing and the removal — and is stated as that, not as a reader guard it cannot be.
-//
-// WHAT THE COLLECTOR CANNOT TOUCH, WHICH IS WHY THE DIRTY PILE IS NOT ITS PROBLEM. The admitted name is ONLY
-// the private shape the carrier declares (a 16-character lower-hex digest, a dot, and mktemp's ten-character
-// suffix — gunbc.roadmap.roadmap_event_carrier::roadmap_event_snapshot_path_is_private). The eighteen
-// directories seen on srv1 on 2026-12-12 predate that shape's deployment and are not claimed to match it; the
-// point is that this collector cannot remove ANY directory outside it, which is what "do not touch the existing
-// directories on srv1: they belong to running instances" requires of a collector that runs on the same host.
-// A directory it will not name is reported as an inadmissible entry on every run until it is gone: that report
-// is where the leak is recorded, since the serve path's own failure to clean up is recorded nowhere
-// (roadmap_served_observation, R6). This node changes no serve path.
 data host_held_state_roadmap_event_snapshot_retention_days: Nat = 1
 
 fn host_held_state_retention(class: HostHeldStateClass) -> HostHeldStateRetention {
@@ -146,24 +66,6 @@ fn host_held_state_retention(class: HostHeldStateClass) -> HostHeldStateRetentio
   }
 }
 
-// DECLARED, AND DELIBERATELY UNCOLLECTED HERE -- named so an absent collector is a decision on the record
-// rather than a silent hole in the closed set above.
-//
-//   The compute seat's uid-partitioned `done` directory
-//   (gunbc.compute.host_capacity::PartitionedSpoolStore, gunbc.roadmap.roadmap_attempt_exit_spool's
-//   compute_attempt_exit_record_listing) holds records THIS ROOT DOES NOT OWN: they are partitioned by the
-//   seat's uid under the compute seat's root, and the roadmap belt neither writes nor reads them. Its
-//   retention row and collector grow on the compute seat's own carrier, not here.
-//   The two classes this node excludes by name are the attempt workspaces
-//   (node attempt-workspace-keyed-and-fenced) and the release bins
-//   (node release-bins-retention-witness-18-failures). Each is that node's to declare and collect; neither
-//   is added to HostHeldStateClass from here, because a class enters the closed set with its collector.
-//   And the two other stages of the SAME spool: `refused`, which holds a request the drain refused and already
-//   reported, and `withheld`, which holds a record whose work the gate withheld and which nothing in the corpus
-//   moves out (gunbc.spool_queue). Neither is a terminal -- a held record is neither done nor refused -- so
-//   neither is collected here: their release belongs to the reviewed release that decides what a withheld
-//   attempt becomes, and until it does their entries are named, aged by no rule, and reported by the drain that
-//   left them.
 type HostHeldStateUncollectedClass
   = ComputeSeatPartitionedExitSpoolDone
   | ExitSpoolRefusedStage
@@ -179,4 +81,3 @@ fn host_held_state_uncollected_reason(class: HostHeldStateUncollectedClass) -> S
       "the exit spool's withheld stage: a record whose work the gate withheld, which is neither done nor refused and has no move out of it in the corpus; its release belongs to the reviewed release that decides what a withheld attempt becomes"
   }
 }
-

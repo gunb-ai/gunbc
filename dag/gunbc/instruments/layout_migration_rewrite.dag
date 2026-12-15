@@ -6,27 +6,6 @@ import std.optional { Absent, Optional, Present, optional_present }
 import std.algebra { skip, empty_map, map_insert, map_lookup }
 import std.integer { int_to_decimal_string }
 
-// THE REFERENCE REWRITE ENGINE OF THE LAYOUT MIGRATION (gunbc.plans.source_layout_authority (deleted 2026-11-08), C1).
-// Given the old and new name of every module and the old and new path of every file, it rewrites
-// the three forms a reference takes -- a dotted module name, a `//package:target` label, a
-// repository path -- and reports, instead of guessing, every occurrence it cannot decide. It is
-// pure: no read, no write, no module identity of the repository. The caller (layout_migration)
-// supplies the pairs from the plan and applies the text.
-//
-// WHAT IT REFUSES TO GUESS, AND WHY IT IS COUNTED. A dangling reference -- a dotted run that names
-// no module and no namespace -- is left exactly as it was: the sweep does not repair what was
-// already broken, and rewriting it would invent a referent. A namespace that disappears in the
-// sweep and has no single successor is an occurrence the plan's rulings do not decide: it is
-// reported as a note and the caller refuses the sweep until a disposition names it. Nothing widens.
-//
-// ONE PASS PER FIRST SEGMENT, AND WHY A SENTINEL. A run is found by splitting the text on
-// `<first segment>.`, which is native and linear. The passes run one after another, so a run
-// rewritten by one pass must not be found again by a later one (a rename chain would be applied
-// twice): the rewritten run carries a private-use character after its first segment, which no
-// later anchor `<segment>.` can match, and the caller strips it when every pass is done. Text that
-// already contains the character is refused before anything is rewritten.
-
-// ---- the inputs ------------------------------------------------------------------------------------
 type ModulePair {
   old_name: String
   new_name: String
@@ -37,23 +16,15 @@ type PathPair {
   new_path: String
 }
 
-// What became of a namespace that has no module after the sweep. A namespace that keeps a module
-// is not recorded: a reference to it is still valid and stays as it is.
 type NamespaceFate
   = NamespaceVanishedTo { to: String }
   | NamespaceVanishedUnmapped
 
-// What became of a directory with a moved file under it. A directory that keeps a file stays, so a
-// reference to it as a whole is still valid.
 type DirectoryFate
   = DirectoryMovedTo { to: String }
   | DirectoryMovedApart
   | DirectoryPartlyMoved
 
-// A reference the tables cannot decide is reported as a note, `<kind>\t<subject>`. A DISPOSITION is a
-// reasoned decision for one such note, recorded as data beside the sweep: the run is left as written
-// or replaced by a named text. Every disposition applies to every occurrence of its note, a
-// disposition no note matches is stale, and a note without one blocks the sweep.
 type DispositionOutcome
   = DispositionLeave
   | DispositionTo { to: String }
@@ -65,13 +36,6 @@ type RunDisposition {
   reason: String
 }
 
-// An IDENTITY LITERAL is text that spells a module name but is a value, not a reference: a wire
-// protocol audience or issuer, a hash or signing domain, a model marker. The rewrite decides by
-// spelling, and a value that is hashed, signed or compared with a deployed peer must keep the bytes
-// it has, so a rename of the module it happens to spell would silently change the protocol. A pin
-// names the file (by the path it has AFTER the sweep, so the pin holds before and after the files
-// move) and the exact text to leave; every occurrence of that text in that file is kept, and a pin
-// whose text the file no longer contains is stale and is reported as a note, which blocks the sweep.
 type IdentityLiteral {
   file: String
   text: String
@@ -113,12 +77,10 @@ fn disposition_note(disposition: RunDisposition) -> String {
   note_line(kind: disposition.kind, subject: disposition.subject)
 }
 
-// ---- the tables ----------------------------------------------------------------------------------
 fn text_end() -> Int {
   2000000000
 }
 
-// The most characters of a run the scanner reads. A run that reaches it is reported, never cut.
 fn run_window() -> Int {
   256
 }
@@ -127,7 +89,6 @@ fn sentinel() -> String {
   "\u{e000}"
 }
 
-// Brackets the index of a pinned literal while the passes run, so no pass reads inside it.
 fn pin_mark() -> String {
   "\u{e001}"
 }
@@ -140,7 +101,6 @@ fn segments_of(name: String) -> List<String> {
   split(s: name, delimiter: ".")
 }
 
-// Every proper dotted prefix of a name, shortest first: the namespaces a module lives under.
 fn proper_prefixes(name: String, delimiter: String) -> List<String> {
   let segments = split(s: name, delimiter: delimiter)
   let last = count(segments)
@@ -161,9 +121,6 @@ fn proper_prefixes_from(segments: List<String>, delimiter: String, k: Int, last:
   }
 }
 
-// The successor of a vanishing namespace is uniform when every renamed module under it keeps the
-// segments that follow it and only the namespace part changes. Mixed means two modules went to
-// different successors, so the namespace has none.
 type NamespaceCandidate
   = CandidateTo { to: String }
   | CandidateMixed
@@ -177,11 +134,6 @@ fn candidate_after(old: Optional<NamespaceCandidate>, to: String) -> NamespaceCa
   }
 }
 
-// The namespace a renamed module's new name puts the old namespace's content under, or "" when the
-// new name does not end with the segments that stood between the old namespace and the module's own
-// name. The module's own last segment may differ: a group of modules that moved together and was
-// renamed leaf by leaf still moved to one place, and every reference to a module is decided by the
-// module tables, not by this one.
 fn successor_of(old_name: String, new_name: String, namespace: String) -> String {
   let rest = substring(s: old_name, start: string_length(s: namespace) + 1, end: text_end())
   let between = segments_of(name: rest).take(n: count(segments_of(name: rest)) - 1)
@@ -260,7 +212,6 @@ fn last_name(items: List<String>) -> String {
   }
 }
 
-// ---- directories -----------------------------------------------------------------------------------
 type DirectoryCandidate
   = DirectoryNone
   | DirectoryOne { to: String }
@@ -285,10 +236,6 @@ fn parent_of(path: String) -> String {
   join(segments.take(n: count(segments) - 1), "/")
 }
 
-// The directory a moved file's new directory puts the old directory's content under, or "" when the
-// new directory does not end with the part of the old directory that followed `directory`. Only the
-// directories are compared: a file renamed inside its directory is still inside it, and its new
-// basename says nothing about where the directory went.
 fn directory_successor(old_path: String, new_path: String, directory: String) -> String {
   let kept = substring(s: parent_of(path: old_path), start: string_length(s: directory), end: text_end())
   let landed = parent_of(path: new_path)
@@ -371,8 +318,6 @@ fn directory_fates(files: List<String>, moves: Map<String, String>) -> Map<Strin
   })
 }
 
-// THE TABLES OF A MIGRATION. `modules` is every module before the sweep, `files` every path of the
-// inventory before the sweep.
 fn pins_with(index: Map<String, List<String>>, pin: IdentityLiteral) -> Map<String, List<String>> {
   match map_lookup(m: index, key: pin.file) {
     Present { value: texts } => map_insert(m: index, key: pin.file, value: list_push(texts, pin.text))
@@ -399,9 +344,6 @@ fn rewrite_tables(modules: List<ModulePair>, files: List<PathPair>, dispositions
   }
 }
 
-// ---- characters ----------------------------------------------------------------------------------
-// The character at a position, or "" past the end: char_at yields Null there, which no comparison
-// below may be handed.
 fn char_or_empty(w: String, at: Int) -> String {
   if at >= 0 && at < string_length(s: w) { char_at(s: w, pos: at) } else { "" }
 }
@@ -410,7 +352,6 @@ fn name_char(c: String) -> Bool {
   (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
 }
 
-// A character a repository path is made of.
 fn path_char(c: String) -> Bool {
   name_char(c: c) || c == "." || c == "/" || c == "-"
 }
@@ -419,8 +360,6 @@ fn name_end(w: String, at: Int) -> Int {
   if name_char(c: char_or_empty(w: w, at: at)) { name_end(w: w, at: at + 1) } else { at }
 }
 
-// The end of the run whose first identifier ends at `at`: a separator followed by an identifier
-// continues it, a separator followed by anything else does not.
 fn run_end(w: String, at: Int, separator: String) -> Int {
   if char_or_empty(w: w, at: at) == separator && name_char(c: char_or_empty(w: w, at: at + 1)) {
     run_end(w: w, at: name_end(w: w, at: at + 1), separator: separator)
@@ -433,7 +372,6 @@ fn path_run_end(w: String, at: Int) -> Int {
   if path_char(c: char_or_empty(w: w, at: at)) { path_run_end(w: w, at: at + 1) } else { at }
 }
 
-// ---- deciding a dotted run -----------------------------------------------------------------------
 type PrefixHit
   = PrefixRenamed { length: Int, new_name: String }
   | PrefixKept
@@ -454,7 +392,6 @@ fn longest_module_prefix(tables: RewriteTables, segments: List<String>, k: Int) 
   }
 }
 
-// A name with the sentinel placed after its first segment, so no later pass finds it again.
 fn marked(name: String, separator: String) -> String {
   let segments = split(s: name, delimiter: separator)
   match segments |> first {
@@ -469,8 +406,6 @@ type RunDecision
   | RunDisposed { note: String, text: String }
   | RunRewritten { text: String }
 
-// The decision for a dotted run the tables cannot decide: its disposition when one is recorded (the
-// note is still reported, so a disposition no occurrence uses is found), a blocking note when none is.
 fn decide_noted_dotted(tables: RewriteTables, note: String, whole: String) -> RunDecision {
   match map_lookup(m: tables.dispositions, key: note) {
     Present { value: DispositionLeave } => RunDisposed { note: note, text: marked(name: whole, separator: ".") }
@@ -507,11 +442,6 @@ fn decide_run(tables: RewriteTables, segments: List<String>) -> RunDecision {
   }
 }
 
-// ---- deciding a path run -------------------------------------------------------------------------
-// A repository path: a `.dag` file is looked up exactly in the move table; anything else is read as
-// a directory and looked up in the directory fates. A directory that kept any file still exists, so
-// a reference to it stands; one whose files all went to one place follows them; one whose files
-// went apart has no single successor and is reported.
 fn strip_trailing(s: String, tail: String) -> String {
   if string_length(s: s) > 0 && s.ends_with(suffix: tail) {
     strip_trailing(s: substring(s: s, start: 0, end: string_length(s: s) - string_length(s: tail)), tail: tail)
@@ -541,8 +471,6 @@ fn decide_path(tables: RewriteTables, run: String) -> RunDecision {
   }
 }
 
-// ---- the passes ----------------------------------------------------------------------------------
-// What an anchor starts: a dotted module run, a repository path, or a `//package:target` label.
 type RunKind
   = RunKindDotted
   | RunKindPath
@@ -562,7 +490,6 @@ fn optional_note(note: String) -> Optional<String> {
   Present { value: note }
 }
 
-// The end of the run a piece starts with, or -1 when the piece starts no run of this kind.
 fn run_extent(kind: RunKind, head: String) -> Int {
   match kind {
     RunKindDotted =>
@@ -573,8 +500,6 @@ fn run_extent(kind: RunKind, head: String) -> Int {
   }
 }
 
-// A label is `//` followed by a package of identifiers and slashes and then `:`. The extent is the
-// end of the package, and -1 when the characters do not form one.
 fn label_extent(head: String) -> Int {
   let end = label_package_end(w: head, at: 0)
   if end > 0 && char_or_empty(w: head, at: end) == ":" { end } else { 0 - 1 }
@@ -612,7 +537,6 @@ fn decide_for(kind: RunKind, tables: RewriteTables, anchor: String, run: String)
   }
 }
 
-// The text that stands for `<anchor><piece>` once the run that starts at the piece is decided.
 fn anchored_piece(tables: RewriteTables, kind: RunKind, anchor: String, piece: String) -> Anchored {
   let head = substring(s: piece, start: 0, end: run_window())
   let extent = run_extent(kind: kind, head: head)
@@ -638,8 +562,6 @@ fn anchored_piece(tables: RewriteTables, kind: RunKind, anchor: String, piece: S
   }
 }
 
-// The run as written, in the spelling a decision's text replaces it with: a dotted or path run
-// carries its anchor, a label package does not (its `//` is the label prefix).
 fn original_of(kind: RunKind, anchor: String, run: String) -> String {
   match kind {
     RunKindLabel => run
@@ -648,7 +570,6 @@ fn original_of(kind: RunKind, anchor: String, run: String) -> String {
   }
 }
 
-// A rewritten label keeps its `//`; the other kinds carry their anchor inside the rewritten run.
 fn label_prefix(kind: RunKind) -> String {
   match kind {
     RunKindLabel => "//"
@@ -672,24 +593,15 @@ type PieceFold {
   pending: Optional<String>
 }
 
-// The last three characters of a piece: the character before an anchor decides whether the anchor
-// starts a reference, and the two before that decide whether it is the end of a string-literal
-// escape rather than the end of a word.
 fn tail_of(piece: String) -> String {
   let length = string_length(s: piece)
   if length <= 3 { piece } else { substring(s: piece, start: length - 3, end: length) }
 }
 
-// An empty piece is two anchors with nothing between them: the second follows the first's last
-// character, which for every anchor is a separator.
 fn next_prev_tail(piece: String) -> String {
   if piece == "" { "." } else { tail_of(piece: piece) }
 }
 
-// The group a reference opened is decided: the text after its anchor up to the next anchor that is
-// itself at a boundary. An anchor inside the group that is not at a boundary belongs to its text, so
-// a run that contains its own anchor (`t.u_t.f` under the anchor `t.`) is read whole instead of being
-// cut where the anchor text recurs.
 fn flush_group(tables: RewriteTables, kind: RunKind, anchor: String, acc: PieceFold) -> PieceFold {
   match acc.pending {
     Absent => acc
@@ -710,9 +622,6 @@ fn flush_group(tables: RewriteTables, kind: RunKind, anchor: String, acc: PieceF
   }
 }
 
-// One piece of the text split at the anchor. The first is the text before any anchor. Every later
-// piece follows an anchor occurrence: at a boundary it opens a group (closing the one before it); not
-// at a boundary it is part of the open group, or plain text when none is open.
 fn anchor_step(tables: RewriteTables, kind: RunKind, anchor: String, acc: PieceFold, piece: String) -> PieceFold {
   if acc.index == 0 {
     PieceFold { out: [piece], notes: [], edits: 0, prev_tail: tail_of(piece: piece), index: 1, pending: Absent {} }
@@ -761,10 +670,6 @@ fn rewrite_anchored(tables: RewriteTables, kind: RunKind, anchor: String, text: 
   }
 }
 
-// Whether the text before an anchor ends a string-literal escape: a backslash that is itself
-// unescaped, then `n`, `t` or `r`. The letter belongs to the escape and not to a word, so what
-// follows it starts a fresh token; an escaped backslash before the letter (`\\n`) leaves the letter
-// to be an ordinary one.
 fn escape_letter(c: String) -> Bool {
   c == "n" || c == "t" || c == "r"
 }
@@ -775,10 +680,6 @@ fn ends_with_string_escape(tail: String) -> Bool {
   escape_letter(c: char_or_empty(w: tail, at: length - 1)) && char_or_empty(w: tail, at: length - 2) == backslash && char_or_empty(w: tail, at: length - 3) != backslash
 }
 
-// Whether the text before an anchor makes it the start of a reference. A reference does not
-// continue an identifier, a dotted run, a path or a hyphenated word; "" is the start of the text,
-// and the end of a string-literal escape separates tokens as whitespace does. A label additionally
-// does not follow ':' (the `//` of a URL).
 fn reference_boundary(kind: RunKind, tail: String) -> Bool {
   let prev = char_or_empty(w: tail, at: string_length(s: tail) - 1)
   match kind {
@@ -788,7 +689,6 @@ fn reference_boundary(kind: RunKind, tail: String) -> Bool {
   }
 }
 
-// ---- the whole text ------------------------------------------------------------------------------
 fn path_anchors() -> List<String> {
   ["dag/", "src/v2/"]
 }
@@ -809,9 +709,6 @@ fn apply_pass(tables: RewriteTables, kind: RunKind, anchor: String, so_far: Rewr
   merge_rewritten(left: so_far, right: rewrite_anchored(tables: tables, kind: kind, anchor: anchor, text: so_far.text))
 }
 
-// ---- identity literals ---------------------------------------------------------------------------
-// The pinned texts of a file, looked up by the path the file has after the sweep: a file not yet
-// moved is found through the move table, a file already in place is its own key.
 fn pinned_texts(tables: RewriteTables, path: String) -> List<String> {
   let after = match map_lookup(m: tables.moves, key: path) {
     Present { value: moved } => moved
@@ -833,8 +730,6 @@ fn shield_mark(index: Int) -> String {
   concat(pin_mark(), int_to_decimal_string(value: index), pin_mark())
 }
 
-// One pinned text replaced, wherever it occurs, by its mark; a text the file does not contain is
-// reported, never skipped.
 fn shield_one(path: String, acc: ShieldFold, literal: String) -> ShieldFold {
   let pieces = split(s: acc.text, delimiter: literal)
   if count(pieces) < 2 {
@@ -848,10 +743,6 @@ fn unshield_one(acc: ShieldFold, literal: String) -> ShieldFold {
   ShieldFold { text: join(split(s: acc.text, delimiter: shield_mark(index: acc.index)), literal), index: acc.index + 1, absent: acc.absent }
 }
 
-// THE REWRITE OF ONE TEXT: the pinned identity literals of its file are set aside, then labels
-// (their packages are paths or dotted runs written with slashes, which the path anchors would
-// otherwise skip), then repository paths, then dotted module runs, then the pinned literals are put
-// back and the sentinels are dropped. A text that already contains a reserved character is refused.
 fn rewrite_text(tables: RewriteTables, path: String, text: String) -> TextRewrite {
   if text.contains(sentinel()) {
     TextRewriteRefused { cause: "the text already contains the rewrite sentinel U+E000" }

@@ -7,9 +7,6 @@ import gunbc.host.host_disk_observation {
   host_disk_observation_of_df, host_disk_free_space_argv,
 }
 
-// THE FREE-SPACE READER, OVER SUPPLIED df OUTPUT. The byte count on df's last line is the observation;
-// a failed df, or output that is not a count, refuses -- it is never a zero.
-
 test fn df_output_reads_as_free_bytes() -> Bool {
   match host_disk_observation_of_df(exit_code: 0, stdout: "      Avail\n2857198092288\n", stderr: "", observed_on: "fixture" as NonEmptyStr) {
     DiskObserved { free_bytes: b, observed_on: _ } => byte_size_count(b: b) == 2857198092288

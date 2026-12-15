@@ -14,9 +14,6 @@ import gunbc.runner.runner_lost_agent {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// BOUNDARY VALUES, SUPPLIED HERE. This witness imports no other test file: every field of the jobs-API
-// shape is spelled out below so that no transitive import drags a heavy workflow closure into the batch.
-
 fn job(status: LostAgentJobStatus, runner: LostAgentRunnerAssignment, started: LostAgentStartField, over: Second) -> LostAgentJob {
   LostAgentJob {
     job_id: 126894416098,
@@ -29,17 +26,10 @@ fn job(status: LostAgentJobStatus, runner: LostAgentRunnerAssignment, started: L
   }
 }
 
-// The measured incident: gunbc-private job 126894416098, in_progress with a null runner and a null
-// startedAt, held for roughly seven hours (~25200s) before a hand cancel. Its timeout is six hours
-// (21600s), so at the moment of cancel it is past its timeout by about an hour.
 fn stranded_job() -> LostAgentJob {
   job(status: JobInProgress, runner: RunnerNull, started: StartNull, over: second(count: 25200))
 }
 
-// ── The full detection, and what each single field removes from it ───────────────────────────────
-
-// POSITIVE CONTROL. All three symptoms together, past the timeout: the job is a lost agent. (Whether that
-// reclaims a slot is the restart leg's decision, witnessed in runner_connectivity_restart_witness.)
 test fn a_stranded_job_is_a_lost_agent() -> Bool {
   match classify_lost_agent(job: stranded_job()) {
     LostAgentDetected { job_id: j, over_by: o } => j == 126894416098 && second_count(s: o) == 3600
@@ -48,8 +38,6 @@ test fn a_stranded_job_is_a_lost_agent() -> Bool {
   }
 }
 
-// DISCRIMINATING RED (runner): bind a runner and the same job stops being a lost agent. If the detector
-// ignored the runner field this would still report LostAgentDetected.
 test fn a_bound_runner_removes_the_lost_agent() -> Bool {
   match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerBound { runner_id: 7 }, started: StartNull, over: second(count: 25200))) {
     LostAgentDetected { job_id: _, over_by: _ } => false
@@ -58,7 +46,6 @@ test fn a_bound_runner_removes_the_lost_agent() -> Bool {
   }
 }
 
-// DISCRIMINATING RED (startedAt): a recorded startedAt means an agent reached the job.
 test fn a_recorded_start_removes_the_lost_agent() -> Bool {
   match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerNull, started: StartRecorded { started_at: "2026-11-05T00:00:00Z" as NonEmptyStr }, over: second(count: 25200))) {
     LostAgentDetected { job_id: _, over_by: _ } => false
@@ -67,8 +54,6 @@ test fn a_recorded_start_removes_the_lost_agent() -> Bool {
   }
 }
 
-// DISCRIMINATING RED (timeout): still inside the job's own timeout, an agent may still bind late. The
-// boundary is exclusive — equal to the timeout is NOT yet past it; one second over is.
 test fn not_yet_past_the_timeout_is_not_a_lost_agent() -> Bool {
   (match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerNull, started: StartNull, over: second(count: 21599))) {
     LostAgentDetected { job_id: _, over_by: _ } => false
@@ -86,8 +71,6 @@ test fn not_yet_past_the_timeout_is_not_a_lost_agent() -> Bool {
       LostAgentReadRefused { job_id: _, reason: _ } => false
     })
 }
-
-// ── A field the read could not answer is a refusal, never a symptom and never a reclaim ────────────
 
 test fn an_unreadable_runner_is_a_refusal_not_a_lost_agent() -> Bool {
   match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerReadUnavailable { reason: "jobs API 500" as NonEmptyStr }, started: StartNull, over: second(count: 25200))) {
@@ -113,8 +96,6 @@ test fn an_unreadable_status_is_a_refusal() -> Bool {
   }
 }
 
-// ── Not in_progress is simply not a lost agent ────────────────────────────────────────────────────
-
 test fn a_queued_or_completed_job_is_not_a_lost_agent() -> Bool {
   (match classify_lost_agent(job: job(status: JobQueued, runner: RunnerNull, started: StartNull, over: second(count: 25200))) {
     LostAgentDetected { job_id: _, over_by: _ } => false
@@ -127,4 +108,3 @@ test fn a_queued_or_completed_job_is_not_a_lost_agent() -> Bool {
       LostAgentReadRefused { job_id: _, reason: _ } => false
     })
 }
-

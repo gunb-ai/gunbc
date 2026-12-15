@@ -8,11 +8,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.uri { Uri, Https }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-// AMAZON CLOUDWATCH, the one read the flex loop uses: GetMetricData for the account-wide usage metric a
-// Service Quotas quota names (extdeps.cloud.aws_service_quotas AwsQuotaMetricInfo; namespace AWS/Usage for
-// EC2 vCPU quotas). A separately versioned AWS service (API version 2010-08-01), read 2026-10-23. Only the
-// members that read one statistic of one metric over one window are modeled. A result whose status is
-// not Complete, or with no value in the window, is unread usage: the consumer refuses, never reads 0.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/API_GetMetricData.html" }
 }
@@ -21,7 +16,6 @@ data aws_cloudwatch_service_quotas_usage_page: ExternalAuthority = ExternalAutho
   uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Service-Quota-Integration.html" }
 }
 
-// The subject is the service; aws_cloudwatch_api_version is its revision fact.
 data amazon_cloudwatch_api: NonEmptyStr = "Amazon CloudWatch API"
 
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
@@ -38,8 +32,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 data aws_cloudwatch_api_version: NonEmptyStr = "2010-08-01"
 
-// DECLARED FRONTIER (gunbc.design_argument::consumption): nothing imports this module yet. Its consumer is the account-wide quota
-// usage read of the flex AWS supplier row, PR 4 of gunbc.plans.flex_supplier_generalization (deleted 2026-11-08).
 data aws_cloudwatch_flex_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "Dissolves when product.fabric imports extdeps.cloud.aws_cloudwatch for the quota usage read of the flex AWS supplier row (gunbc.plans.flex_supplier_generalization PR 4) and a Plan-mode pass executes over these shapes.")
 
 type AwsCloudWatchDimension {
@@ -53,8 +45,6 @@ type AwsCloudWatchMetric {
   dimensions: List<AwsCloudWatchDimension>
 }
 
-// MetricStat: the metric, the period (std.measure Second; seconds on the wire) and the statistic (the quota's
-// metric_statistic_recommendation, e.g. Maximum).
 type AwsCloudWatchMetricStat {
   metric: AwsCloudWatchMetric
   period: Second
@@ -74,7 +64,6 @@ type AwsCloudWatchGetMetricDataRequest {
   next_token: String?
 }
 
-// StatusCode: Complete, InternalError, PartialData, Forbidden. Only Complete is a reading.
 type AwsCloudWatchStatusCode
   = AwsCloudWatchComplete
   | AwsCloudWatchInternalError

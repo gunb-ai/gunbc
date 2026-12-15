@@ -17,10 +17,8 @@ type WorkspaceGatewayRead
   = WorkspaceGatewayEvidenceRead { evidence: WorkspaceGatewayEvidence }
   | WorkspaceGatewayEvidenceUnavailable { reason: NonEmptyStr }
 
-// THE ONE DECLARATION OF THE GATEWAY EVIDENCE SLOT FAMILY (see FabricStorageSlotMember for the shape).
 data workspace_gateway_slots: FabricStorageSlotMember = FabricStorageSlotMember { member: "workspace-gateway" as NonEmptyStr }
 
-// THE GATEWAY STORE, SEALED: workspace_gateway_store is the one mint (binding in, member from the declaration, no path).
 type WorkspaceGatewayStore sole_constructor { binding: FabricStorageBinding, member: NonEmptyStr }
 
 fn workspace_gateway_store(binding: FabricStorageBinding) -> WorkspaceGatewayStore {
@@ -31,8 +29,6 @@ fn workspace_gateway_state_key(store: WorkspaceGatewayStore, slot: RunnerSlotIde
   concat(concat(store.member as String, "-"), runner_slot_instance_name(slot: slot) as String) as NonEmptyStr
 }
 
-// Refused refreshes retain their own clock and slot subject. They are not fabricated SSH
-// process observations and cannot be read as forwarding permission.
 type WorkspaceGatewayStored { observed_at: Timestamp, reading: WorkspaceGatewayRead }
 
 fn workspace_gateway_stored_decode(slot: RunnerSlotIdentity, wire: NonEmptyStr) -> WorkspaceGatewayStored? {
@@ -72,8 +68,6 @@ fn workspace_gateway_decode_wire(slot: RunnerSlotIdentity, wire: NonEmptyStr) ->
   }
 }
 
-// Use the protected state binding, supplied by the convergence reader. The root controller
-// reads this record; it never borrows/copies the operator's agent or private key.
 fn workspace_read_gateway_evidence(store: WorkspaceGatewayStore, slot: RunnerSlotIdentity) -> WorkspaceGatewayRead {
   match fabric_storage_observe_cas_slot(store: store.binding, key: workspace_gateway_state_key(store: store, slot: slot)) {
     CasObservedReadable { readable: CasReadablePresent { version: stored } } => workspace_gateway_decode_wire(slot: slot, wire: stored.value)
@@ -95,8 +89,6 @@ fn workspace_publish_gateway_at(store: WorkspaceGatewayStore, slot: RunnerSlotId
   }
 }
 
-// Both positive observations and explicit refresh refusals obey the same monotonic publication.
-// At equal time a refusal may withdraw a positive; a positive never erases a same-tick refusal.
 fn workspace_gateway_observation_supersedes(prior: WorkspaceGatewayStored, next: WorkspaceGatewayStored) -> Bool {
   let elapsed = utc_instant_seconds_after(later: next.observed_at, earlier: prior.observed_at)
   elapsed > 0 || (elapsed == 0 && (match prior.reading {

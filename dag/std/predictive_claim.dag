@@ -4,20 +4,6 @@ import std.types { Bool, CommitSha, EpochMs, FilePath, Int, List, Milliseconds, 
 import std.claim_evidence { Claim, ClaimId, RecordedFact }
 import std.decl_ref { DeclarationRef, decl_ref }
 
-// gunbc.design_argument::epistemic_humility: a citation grounds the factual basis, not the prediction derived from it.
-// gunbc.design_argument::guarantee_ladder is an independent axis: this module does not assign compiler guarantee rungs.
-// Scope is a conjunction. Narrowing adds a restriction; it cannot silently widen the old scope.
-//
-// gunbc.design_argument::conformance boundary with std.claim_evidence: Claim and RecordedFact are shared identities.
-// This carrier replays a prediction's test protocol over supplied observations; its receipts do
-// not admit those observations as descriptive evidence under an EvidenceAdmissionPolicy.
-// EvidenceLink requires an inference rule, PROV entity/activity/agent, exact maximum conclusion,
-// fidelity and a whole-link relation. The historical consumers have reports and incomplete
-// ordering evidence, not that grounded provenance. Filling those dimensions with inferred IDs
-// merely to wrap a receipt would fabricate the missing evidence. No test-match-to-EvidenceSupports
-// adapter is therefore supplied. A consumer that needs descriptive evidence or readiness must
-// supply the missing grounds and inhabit EvidenceLink/EvidenceInference and the canonical
-// admission policy; it cannot use PredictiveStanding as a ClaimReadinessReceipt.
 type PredictionRestriction<S> {
   reason: NonEmptyStr
   admits: fn(S) -> Bool
@@ -59,10 +45,6 @@ type Prediction<S, O> {
   obligation: AdversarialTestingObligation
 }
 
-// Isolation is a property of the design, not a confidence number inferred from a match.
-// PredictionTestDiscrimination is the domain vocabulary suitable for EvidenceLink's open
-// Independence parameter when that grounded link exists. It describes the supplied test design;
-// keeping it on a protocol receipt does not establish canonical evidence admission.
 type PredictionTestDiscrimination
   = IsolatedMechanism { isolation_evidence: DeclarationRef }
   | ConfoundedMechanisms { first_confound: NonEmptyStr, further_confounds: List<NonEmptyStr> }
@@ -82,8 +64,6 @@ fn prediction_test_discrimination_fold<R>(
   }
 }
 
-// Retrievability established only after the outcome does not establish pre-outcome publication.
-// Identity history records corrections/amendments without silently replacing the earlier citation.
 type PostOutcomePredictionArchive {
   commit: CommitSha
   artifact: FilePath
@@ -92,10 +72,6 @@ type PostOutcomePredictionArchive {
   report: DeclarationRef
 }
 
-// Registration records ordering and artifact-identity limitations, which EvidenceProvenance's
-// entity/activity/agent IDs and EvidenceFreshness's maximum conclusion do not express. It is not
-// a replacement provenance claim: even PreregisteredPrediction is conditional on supplied clock
-// observations, and an archive's Git identity supplies no missing PROV agent or activity witness.
 type PredictionRegistration
   = ConversationOnly { report: DeclarationRef }
   | CommittedPredictionWithoutWitnessedOrder { commit: CommitSha, artifact: FilePath, report: DeclarationRef }
@@ -129,11 +105,6 @@ fn prediction_registration_fold<R>(
   }
 }
 
-// This deliberate protocol vocabulary compares an observed O to the declared expected O and
-// falsifier O. Consistency is not EvidenceSupports: the restart proxy can match while its cause
-// remains unknown. Inconclusive means neither declared outcome matched, not a decision by an
-// EvidenceAdmissionPolicy about otherwise applicable evidence. EvidenceDirection and
-// EvidenceInsufficiency remain the authority when a grounded descriptive inference is made.
 type PredictionTestVerdict
   = ConsistentWithPrediction
   | ContradictsPrediction
@@ -223,11 +194,6 @@ fn predictive_test_verdict<S, O>(prediction: Prediction<S, O>, observed: O) -> P
   }
 }
 
-// This is the observation-input boundary, not a Git verifier. The recording producer must
-// supply the model read from the named immutable commit, and independent recording/start times.
-// A commit's author date is not evidence of publication time. The pure model enforces ordering
-// over those supplied observations; it cannot prove that hardware or a clock told the truth.
-// Keeping the entire committed snapshot here prevents substituting a separate current draft.
 type CommittedPredictionObservation<S, O> {
   snapshot: PredictiveModel<S, O>
   commit: CommitSha
@@ -347,8 +313,6 @@ fn observe_predictive_test<S, O>(
   }
 }
 
-// Historical imports have no route to the preregistered arm. Their result can still challenge a
-// claim, but can never acquire the strength of a prediction committed before the intervention.
 fn record_conversation_prediction_test<S, O>(
   model: PredictiveModel<S, O>,
   configuration: S,
@@ -362,8 +326,6 @@ fn record_conversation_prediction_test<S, O>(
   )
 }
 
-// An immutable prediction artifact is more evidence than a recollection of conversation, but
-// a commit and a controller's SEL clock do not establish an independently witnessed ordering.
 fn record_committed_prediction_test<S, O>(
   model: PredictiveModel<S, O>,
   configuration: S,
@@ -380,8 +342,6 @@ fn record_committed_prediction_test<S, O>(
   )
 }
 
-// Archiving an unchanged historical object is useful evidence, but cannot retroactively earn
-// the registration standing of an independently retrievable pre-intervention snapshot.
 fn record_archived_prediction_test<S, O>(
   model: PredictiveModel<S, O>,
   configuration: S,
@@ -396,10 +356,6 @@ fn record_archived_prediction_test<S, O>(
   )
 }
 
-// Counterexamples force a new revision with a strictly smaller scope: the old scope is preserved
-// in full, and the added predicate must exclude the observed counterexample. The killed version
-// and ALL its receipts remain in the lineage. A restriction's physical meaning remains an
-// empirical claim; excluding a point is not evidence that the new boundary generalizes.
 fn narrow_predictive_model<S, O>(
   model: PredictiveModel<S, O>,
   revision: ClaimId,
@@ -441,8 +397,6 @@ fn narrow_predictive_model<S, O>(
   }
 }
 
-// No terminal "testing fulfilled" arm exists. Surviving observations discharge a particular
-// test, never the continuing obligation to look for the next edge of a predictive claim.
 type PredictiveNextObligation
   = AdversarialTestRequired { obligation: AdversarialTestingObligation }
   | CounterexampleNarrowingRequired { obligation: AdversarialTestingObligation }
@@ -455,11 +409,6 @@ fn predictive_next_obligation<S, O>(model: PredictiveModel<S, O>) -> PredictiveN
   }
 }
 
-// ClaimAssessment/claim_information_state answer the support/challenge information question.
-// These counts instead preserve prospective-test strength and falsification-driven revision
-// history: neither the four information states nor ClaimReadinessReceipt distinguishes an
-// untested narrowed revision from five surviving tests. No standing here discharges evidence
-// admission or establishes readiness; the continuing testing obligation remains a separate fact.
 type PredictiveStanding
   = UntestedPrediction
   | NarrowedPredictionAwaitingTest { revisions: Int }

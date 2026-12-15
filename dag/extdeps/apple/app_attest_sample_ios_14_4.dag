@@ -4,31 +4,6 @@ import std.types { Int, List, NonEmptyStr }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
-// ONE REAL ATTESTATION OBJECT AND ONE REAL ASSERTION, issued by Apple's App Attest service to a
-// development build on iOS 14.4 on 2021-01-23, published with their expected facts in the test
-// corpus of veehaitch/devicecheck-appattest (Apache-2.0), file src/test/resources/ios-14.4.yaml at
-// commit cb26211f63c1e2e7949deafe2efdf352daca27fa. Apple publishes no attestation vector, so this
-// corpus is the external authority for "what Apple's service actually emits"; every expected
-// value here is transcribed from that file, none is derived by this repository.
-//
-// What the object establishes and the witnesses over it check: fmt "apple-appattest"; x5c of two
-// DER certificates (leaf P-256 signed ecdsa-with-SHA256 by Apple App Attestation CA 1, whose key
-// is P-384 and which the P-384 root signs with ecdsa-with-SHA384); a 3703-octet receipt; a
-// 164-octet authData with the AT flag, the development AAGUID, counter 0, a 32-octet credentialId
-// equal to the key id, and a COSE EC2 P-256 credential key whose SEC 1 point hashes to the key id.
-//
-// THE OCTETS ARE THE CORPUS'S attestationBase64 AND assertionBase64 DECODED, transcribed as octet
-// rows rather than carried as base64 because a witness that base64-decodes 7 KB in the interpreter
-// spends ~3.7M eval steps on the transport encoding before it reaches the fact under claim.
-// SHA-256 of the attestation octets: 9472e19c33e28e8cca9b1bc3a0417f6690ac0425d23b36be0a3f1d115ddda9d1;
-// of the assertion octets: 345ffb1c9d2369cb9b6f20b70a81d0dea4effa5219f68be200e47ab942832f83.
-//
-// ONE FACT THE SAMPLE ESTABLISHES THAT APPLE'S PAGE DOES NOT STATE: the assertion's
-// authenticatorData is 37 octets with the flags octet 0x40 -- the WebAuthn AT bit set with no
-// attested credential data following. Apple's assertion procedure reads only rpIdHash and the
-// counter, so an assertion is decoded as the 37-octet prefix
-// (extdeps.standards.webauthn_authenticator_data decode_authenticator_data_prefix), never as a
-// full WebAuthn structure, which would refuse it as truncated.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -39,20 +14,13 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 data sample_team_identifier: NonEmptyStr = "6MURL8TA57"
 data sample_bundle_identifier: NonEmptyStr = "de.vincent-haupert.apple-appattest-poc"
 
-// keyIdBase64, standard base64 of the 32-octet key id.
 data sample_key_id_b64: NonEmptyStr = "YmbJO4x5nEHUvncp9zdWuVZjNBEMgJn3cdSToAXQe3M="
 
-// clientDataBase64 decodes to the text "wurzelpfropf" -- the client data the app attested over and
-// signed the assertion for -- and clientDataHashSha256Base64 is its SHA-256. The text is the one
-// carrier of that datum (review 69725 of gunbc#11989: a witness literal is not an authority); the
-// hash row is consumed by the step-2 nonce claim, the text by the verifier witnesses (gunbc#11989).
 data sample_client_data: NonEmptyStr = "wurzelpfropf"
 data sample_client_data_hash_b64: NonEmptyStr = "i+ZcylFa0JfJU5Z9GNY12G3XihQu09B3UmvtEca+xns="
 
-// The assertion's authenticatorData is 37 octets with counter 1.
 data sample_assertion_counter: Int = 1
 
-// The attestation object, 5274 octets.
 data sample_attestation_octets: List<Int> = [
   163, 99, 102, 109, 116, 111, 97, 112, 112, 108, 101, 45, 97, 112, 112, 97, 116, 116, 101, 115, 116, 103, 97, 116, 116, 83, 116, 109, 116, 162, 99, 120, 53, 99, 130, 89, 2, 249, 48, 130,
   2, 245, 48, 130, 2, 123, 160, 3, 2, 1, 2, 2, 6, 1, 119, 47, 41, 247, 72, 48, 10, 6, 8, 42, 134, 72, 206, 61, 4, 3, 2, 48, 79, 49, 35, 48, 33, 6, 3, 85,
@@ -188,7 +156,6 @@ data sample_attestation_octets: List<Int> = [
   88, 32, 82, 130, 103, 165, 79, 95, 219, 160, 70, 159, 175, 180, 107, 182, 153, 10, 57, 107, 240, 79, 148, 164, 157, 67, 32, 200, 28, 122, 178, 64, 163, 152,
 ]
 
-// The assertion object, 140 octets.
 data sample_assertion_octets: List<Int> = [
   162, 105, 115, 105, 103, 110, 97, 116, 117, 114, 101, 88, 70, 48, 68, 2, 32, 73, 232, 20, 255, 65, 30, 188, 245, 66, 178, 243, 134, 50, 55, 116, 67, 201, 214, 3, 244, 165, 80, 216,
   20, 209, 43, 236, 117, 139, 199, 179, 168, 2, 32, 24, 206, 193, 177, 150, 210, 184, 94, 147, 142, 98, 186, 198, 211, 133, 122, 76, 149, 202, 55, 252, 106, 65, 175, 167, 154, 133, 68, 105,

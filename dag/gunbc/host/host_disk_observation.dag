@@ -18,12 +18,6 @@ import gunbc.fleet.fleet_shell_transport_observation {
 
 data host_disk_observation_authority_disposition: ConstructionMechanism = SingleAuthority
 
-// DISK FREE SPACE IS AN OBSERVATION AXIS, not a hand-authored width cap.
-// gunbc.runner.runner_slot_allocation.host_disk_admitted_width admits width only for srv4 from a deploy row;
-// srv1–srv3 carry DiskWidthUnconstrained because nobody measured them. This module owns the PRODUCER
-// that will return typed free-space observations through shell transport; until it lands,
-// host_disk_observed_producer returns DiskUnobserved with a located reason — never fabricated df output.
-
 type HostDiskObservation
   = DiskObserved { free_bytes: ByteSize, observed_on: NonEmptyStr }
   | DiskObservationRefused { detail: NonEmptyStr }
@@ -44,11 +38,6 @@ fn host_disk_observed_producer(host: HostIdentity) -> HostDiskObservation {
   }
 }
 
-// THE FREE-SPACE READ, AS ONE ARGV AND ONE READER. Whatever transport runs the argv on the host --
-// this module's HostEffectTransport producer when it lands, or a lane's own authenticated leg today
-// (gunbc.spark.v41_checkpoint_materialize) -- the fact is read here and nowhere else: df's available
-// bytes for the filesystem holding `path`, typed as a ByteSize. A failed df is a refusal with its
-// status; output that is not one byte count on its last line is a refusal too, never a zero.
 fn host_disk_free_space_argv(path: String) -> List<String> {
   df_available_bytes_argv(path: path)
 }

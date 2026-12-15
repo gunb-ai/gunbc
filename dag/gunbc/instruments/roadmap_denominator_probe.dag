@@ -1,5 +1,6 @@
 module gunbc.instruments.roadmap_denominator_probe
 
+import std.algebra { string_contains }
 import std.types { Bool, List, String, Int, NonEmptyStr }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -14,23 +15,6 @@ import gunbc.roadmap.roadmap_authority {
   roadmap_retired_node_ids_load, RetiredNodeIdsLoaded, RetiredNodeIdsRefused,
   ManualAcceptance,
 }
-
-// WHICH ROADMAP ROWS ARE ON THE ACTIVE FRONTIER AND CANNOT BE ACTIVE WORK.
-//
-// THIS IS AN INSTRUMENT AND NOT A WITNESS. It asserts nothing; it prints the population, so a figure
-// about the roadmap frontier is cited by naming a producer that re-derives it rather than by being
-// transcribed into prose where it rots (gunbc.design_argument::how_to_work). It exists because reading the row
-// constructors gave the WRONG repair: the two size/completeness witnesses in test.claim.roadmap.roadmap_authority
-// walk the declared set while their predicate is named active_node_admissible, which reads as a
-// denominator defect -- and repointing them at the active set does not repair it, because the active
-// set itself carries superseded rows. Only the measurement separates those two stories.
-//
-// WHAT THE ROWS MEAN: `active retired` is rows the event log has RETIRED that the frontier still
-// presents as work — the leak this probe exists to catch, and the measurement that makes step 1(b)
-// checkable: a retirement now lives only in gunbc.roadmap.roadmap_event_log, so anything still
-// standing in the active set while the log holds a Retired event for it is a projection that reads
-// the old home. It must be zero. `active inadmissible` is every active row failing the admissibility
-// the roadmap page assumes of what it renders.
 
 fn line_kind(i: RoadmapItem) -> String {
   match i {
@@ -50,8 +34,8 @@ fn dispatch_kind(d: WorkItemDispatch) -> String {
 }
 
 fn ticket_complete(t: TicketFields) -> Bool {
-  !(t.headline == "") && !(t.brief == "") && !(t.displaced_cost == "") && !(t.current_state == "")
-    && !(t.first_slice == "") && !(t.red_control == "") && !(t.out_of_scope == "") && !(t.handback == "")
+  t.headline != "" && string_length(s: t.headline) <= 80
+    && !string_contains(s: t.headline, pattern: "\n") && !string_contains(s: t.headline, pattern: "\r")
 }
 
 fn admissible(n: RoadmapNode) -> Bool {
@@ -77,15 +61,6 @@ fn row_line(n: RoadmapNode) -> String {
   ], "")
 }
 
-// EVERY NUMBER THIS PROBE PRINTS IS ONE IT READ. Both readers answer with a verdict, and a verdict that
-// refused is printed as the refusal it is — never as 0. gunbc.design_argument::fail_closed: "a failure arm
-// refuses, never widens", and the stronger line under it, that making the wrong statement unwritable beats
-// catching it. An instrument may show less than it was asked for; it may not show a fact it did not
-// observe, because a `0` in a measurement line is read as a measurement. (The two `or_empty` helpers this
-// replaces did exactly that — one of them added by this change, one pre-existing — and the comment on the
-// retired one claimed the refusal was "stated in the file's own words above", which was not true anywhere in
-// this file. The projections that gate real work have always refused: gunbc.roadmap.roadmap_authority
-// frontier_sets_projection.)
 fn probe() -> ProcessExit {
   let declared = declared_roadmap_nodes()
   let declared_bad = filter(declared, n => !admissible(n: n))

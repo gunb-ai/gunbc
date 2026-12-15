@@ -27,16 +27,6 @@ import gunbc.roadmap.roadmap_hierarchy_view {
 }
 import gunbc.roadmap.roadmap_page { issue_detail_page, issue_detail_hierarchy_for, issue_chain_breadcrumb_node, RowObservations, page_launch_context }
 
-// THE PLANTED TRACKER: seven nodes, one membership tree four levels deep, and a dependency relation
-// that deliberately disagrees with it.
-//
-//   membership                          dependency (prerequisite -> dependent)
-//   hv-root                             hv-leaf -> hv-mid      (a sub-issue that also blocks)
-//     hv-proj                           hv-ext  -> hv-mid      (a blocker that is no sub-issue)
-//       hv-mid                          hv-mid  -> hv-proj     (a member that blocks its parent)
-//         hv-leaf
-//         hv-sib                        (hv-sib is a sub-issue and blocks nothing)
-//     hv-ext
 fn hv_node(id: String, title: String, project: String) -> RoadmapNode {
   roadmap_node(identity: concat("rnfx_", id), id: id, owner: "", carriers: [], line: AuthoredLine { content: title },
     parent: if project == "" { Present { value: AdmittedRoot } } else { Present { value: MemberOf { project: project, contribution: "fixture contribution" as NonEmptyStr } } })
@@ -65,9 +55,6 @@ fn hv_edges() -> List<RoadmapEdge> {
   ]
 }
 
-// The status every planted node shows is SUPPLIED, not derived: these claims are about the
-// hierarchy projection, and the row producer that derives a status is another interface. hv-leaf is
-// planted closed and hv-sib open so closed-over-total has both kinds to count.
 fn hv_status(rn: RoadmapNode) -> NodeStatus {
   if (rn.node as String) == "hv-leaf" { node_status_derived(status: DisplayDone) }
   else if (rn.node as String) == "hv-ext" { node_status_derived(status: DisplayBlocked) }
@@ -82,9 +69,6 @@ fn hv_slugs(relation: NodeRelation) -> List<String> {
   map(relation.rows, row => row.node.slug)
 }
 
-// (a) A DEEP CHAIN YIELDS EVERY ANCESTOR, ROOT FIRST. Three levels sit above hv-leaf and all three
-// are in `ancestors`, in order, with the node itself apart in `self_node`. A chain that kept only
-// the root and the parent, or read leaf first, reds.
 test fn witness_deep_chain_yields_every_ancestor_in_order() -> Bool {
   match hv_view(id: "hv-leaf").chain {
     NodeChainRefused { refusal: _ } => false
@@ -96,10 +80,6 @@ test fn witness_deep_chain_yields_every_ancestor_in_order() -> Bool {
   }
 }
 
-// (b) MEMBERSHIP AND BLOCKING ARE READ FROM DIFFERENT AUTHORITIES AND DIFFER. hv-mid's sub-issues
-// are its two members; its blockers are one of those members and one outsider. The member that is
-// also a blocker is ONE presentation under both relations; the relation kind is what differs.
-// Blocking rows carry no children reference; sub-issue rows carry a count.
 test fn witness_sub_issue_that_blocks_has_one_presentation_in_both_relations() -> Bool {
   let view = hv_view(id: "hv-mid")
   let as_sub_issue = filter(view.membership.sub_issues.rows, row => row.node.slug == "hv-leaf").first()
@@ -120,8 +100,6 @@ test fn witness_sub_issue_that_blocks_has_one_presentation_in_both_relations() -
     })
 }
 
-// A SUB-ISSUE ROW REFERS TO ITS OWN SUB-ISSUES BY COUNT. hv-proj's one sub-issue is hv-mid, which
-// has two of its own: the row says 2 and loads neither.
 test fn witness_sub_issue_row_counts_its_own_sub_issues_without_loading_them() -> Bool {
   match hv_view(id: "hv-proj").membership.sub_issues.rows.first() {
     Absent => false
@@ -131,9 +109,6 @@ test fn witness_sub_issue_row_counts_its_own_sub_issues_without_loading_them() -
   }
 }
 
-// (c) A DEPENDENCY DIAMOND: base blocks left and right, which both block top. Each end sees both
-// middles once, each middle sees one of each, and the base is never listed twice at the top. The
-// nodes are the planted ones; only the edges are the diamond's.
 fn hv_diamond(id: String) -> IssueHierarchyView {
   issue_hierarchy_view(node: nid(s: id), nodes: hv_nodes(), edges: [
     edge(child: "hv-proj", parent: "hv-mid"),
@@ -156,9 +131,6 @@ test fn witness_dependency_diamond_lists_each_edge_once() -> Bool {
     && !top.cycle
 }
 
-// (d) EACH LINEAGE REFUSAL STAYS THAT REFUSAL. The rooted control comes first so a projection that
-// refused everything could not pass; then a node with no parent, a node whose parent is not
-// declared, and two nodes that name each other each keep the walk's own arm.
 test fn witness_chain_keeps_each_lineage_refusal_arm() -> Bool {
   let nodes = concat(hv_nodes(), [
     hv_orphan(id: "hv-orphan", title: "Orphan"),
@@ -197,18 +169,12 @@ test fn witness_chain_keeps_each_lineage_refusal_arm() -> Bool {
     })
 }
 
-// A RELATED ID NO NODE ANSWERS TO IS NAMED, NOT DROPPED AND NOT SHOWN AS A ROW. hv-ghosted's parent
-// is undeclared: the Parent relation has no row and says which id it could not show.
 test fn witness_undeclared_parent_is_named_not_shown() -> Bool {
   let nodes = concat(hv_nodes(), [hv_node(id: "hv-ghosted", title: "Ghosted", project: "hv-ghost")])
   let parent = issue_hierarchy_view(node: nid(s: "hv-ghosted"), nodes: nodes, edges: [], status_of: hv_status).membership.parent
   count(parent.rows) == 0 && parent.undeclared == ["hv-ghost"]
 }
 
-// (e) THE COUNTS ARE THE ROWS. hv-mid has two sub-issues, one planted closed: the summary reads
-// total 2, closed 1, and its label reads 1/2. The blocked-by relation's label is its total. When
-// one row's status is unavailable the sub-issue label falls back to the total alone, because a
-// closed count beside an unknown row would understate it.
 test fn witness_relation_counts_equal_the_rows() -> Bool {
   let view = hv_view(id: "hv-mid")
   let sub = relation_summary(relation: view.membership.sub_issues)
@@ -226,12 +192,6 @@ test fn witness_relation_counts_equal_the_rows() -> Bool {
     && relation_count_text(relation: partial) == "2"
 }
 
-// CLOSED IS COUNTED FROM THE CLOSURE FACT, NOT THE STATUS WORD. A sub-issue the producer shows as
-// Unknown and states is closed (a done node whose standing cannot be observed) is in the closed
-// numerator; one shown as Done and stated not closed would not be. Only a row whose state is
-// unavailable leaves the numerator unstated. The red this pins: counting closed by asking the
-// status word (issue_display_status_is_closed) reads 1/2 for the first relation and 2/2 for the
-// second.
 test fn witness_closed_count_reads_the_closure_fact_not_the_status_word() -> Bool {
   let counted = fn(status_of) {
     issue_hierarchy_view(node: nid(s: "hv-mid"), nodes: hv_nodes(), edges: hv_edges(), status_of: status_of).membership.sub_issues
@@ -274,12 +234,6 @@ fn hv_occurrences(s: String, pattern: String) -> Int {
   count(split(s: s, delimiter: pattern)) - 1
 }
 
-// (f) EVERY NODE LINK ON THE RENDERED PAGE IS THE CANONICAL ROUTE. The page for hv-mid names four
-// other nodes: two ancestors in the chain, the parent again in the rail and the membership section,
-// two sub-issues, and the blockers and dependents in the graph. Every href on the page is one of
-// those nodes' issue_page_path, no /project/ address exists, and the page never links to itself. The
-// status word is the one derived spelling: the closed sub-issue reads Done and no lifecycle key
-// ("open") is printed as a row's state.
 test fn witness_rendered_issue_page_links_only_canonical_routes() -> Bool {
   let page = issue_detail_page(view: hv_row(id: "hv-mid", title: "Mid title"), hierarchy: hv_view(id: "hv-mid"), observation: ObservationsNominal, attempts: [], events: [], viewer: "", recents: [], expected_revision: "")
   match try_serialize_html_source(node: page) {
@@ -298,25 +252,6 @@ test fn witness_rendered_issue_page_links_only_canonical_routes() -> Bool {
     }
   }
 }
-
-// (g) THE REAL PATH, ONCE. One node of the declared authority goes through the wiring the served
-// entry uses (issue_detail_hierarchy_for: plan rows joined with the declared rows, statuses from the
-// row producer) and the page's own chain renderer, and what is drawn is compared with the one parent
-// walk over the same declared rows: the hrefs inside the hierarchy nav, in document order, are the
-// canonical routes of the walk's ancestors, root first. The route is asserted, not only the answer:
-// the node itself is the one plan row, so its status is DERIVED by the row producer, while its
-// ancestors are declared rows the plan omits and say so. This is the claim that fails if the page's
-// wiring stops calling the hierarchy projection, or the projection stops calling the walk -- the
-// planted claims above cannot, because their nodes are not the product's.
-//
-// The document shell around this (issue_detail_page_for, which adds the stylesheet and the launch
-// context) is not run here: measured 2026-10-05 it costs over twice a new claim's whole budget and
-// none of it is the chain.
-// A CLAIM WAS DELETED HERE. witness_nav_scan_walks_into_a_document_root wrapped a page in a Document and
-// asserted the scan still saw the same links. std.markup made MarkupDocument a type of its own (review
-// 82244 on #14351), so a Fragment cannot contain a document and the claim is no longer expressible: the
-// walk it exercised, and the arm it red-controlled (C6), were both deleted with the shape that made them
-// reachable. A scan of a whole page is a scan of its root Fragment, which the claims above already cover.
 
 fn hv_nav_hrefs(node: Fragment) -> List<String> {
   match node {
@@ -339,8 +274,6 @@ test fn witness_real_issue_page_chain_equals_the_lineage_walk() -> Bool {
   let obs = RowObservations {
     graph: row_graph(nodes: plan, edges: [], accepted: [], withheld: [], receipt_mismatched: []), merged: [], attempts: [], attempts_refused: none,
     standings: StandingsUnobserved { reason: "witness supplies no standings" },
-    // The same two empty lists the graph above is given: one ask, one population, so the row's readiness cells
-    // and its launch cells cannot answer from different standing.
     launch: page_launch_context(doc: doc, merged: [], launch: launch_host_unobserved_static_render(), accepted: [], withheld: [], receipt_mismatched: []),
     stale_nodes: [], profiles: [] }
   match plan.first() {
@@ -367,13 +300,6 @@ test fn witness_real_issue_page_chain_equals_the_lineage_walk() -> Bool {
   }
 }
 
-// AN OMITTED NODE IS SHOWN BY THE AUTHORITY THAT ESTABLISHES IT, ON THE REAL PATH. The same
-// one-row plan as the claim above. When the acceptance authority lists every ancestor of the real
-// node, the page's own producer (gunbc.roadmap.roadmap_page observed_node_status, through
-// issue_detail_hierarchy_for) shows each as Accepted, closed; when the plan's withheld set names
-// them instead, each is Withheld, not closed. The claim above is the control: the same ancestors
-// named by neither are unavailable, so each status comes from its authority and not from the row
-// being absent.
 fn real_ancestor_statuses(listed_accepted: Bool) -> List<NodeStatus> {
   let declared = declared_roadmap_nodes()
   let plan = filter(declared, n => (n.node as String) == hv_real_node_id())
@@ -381,8 +307,6 @@ fn real_ancestor_statuses(listed_accepted: Bool) -> List<NodeStatus> {
   let obs = RowObservations {
     graph: row_graph(nodes: plan, edges: [], accepted: [], withheld: [], receipt_mismatched: []), merged: [], attempts: [], attempts_refused: none,
     standings: StandingsUnobserved { reason: "witness supplies no standings" },
-    // The same two empty lists the graph above is given: one ask, one population, so the row's readiness cells
-    // and its launch cells cannot answer from different standing.
     launch: page_launch_context(doc: doc, merged: [], launch: launch_host_unobserved_static_render(), accepted: [], withheld: [], receipt_mismatched: []),
     stale_nodes: [], profiles: [] }
   match plan.first() {

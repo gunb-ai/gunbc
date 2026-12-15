@@ -33,7 +33,6 @@ import extdeps.dns.domain_name { DnsLabel, HostName, DomainName, PartiallyQualif
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// the output_digest of the publish receipt the row cites (run 43567445675)
 data published: NonEmptyStr = "93e5516be41d5fdf3d537bd003ec607305f9d160e4c53877e1d07374fbb22787"
 data other: String = "2ee2163c9b901ff5926400e80759088ff3b879982a3956c02100495b489fd555"
 data srv2: NonEmptyStr = "srv2"
@@ -44,8 +43,6 @@ fn ok(stdout: String) -> HostLeg { LegAnswered { exit_code: 0, stdout: stdout, s
 fn line(digest: String) -> HostLeg { ok(stdout: concat(digest, "  /srv/bmc/x.iso\n")) }
 fn join(measure: HostLeg) -> BootMediumServedReadback { boot_medium_served_join(medium: medium(), host: srv2, measure: measure) }
 
-// THE BOOT RUN SELECTS THE RUNNER MEDIUM, NOT THE CENSUS ONE: the row it boots is exactly the runner medium
-// over the wet-publish receipt digest, whose terminal is the runner-host-up readback.
 test fn the_boot_run_selects_the_runner_medium_over_the_published_digest() -> Bool {
   (mtcollins1_boot_medium.digest as String) == (published as String)
     && mtcollins1_boot_medium.image_name == medium().image_name
@@ -108,8 +105,6 @@ test fn a_held_readback_refuses_nothing_at_either_site() -> Bool {
     && (match boot_medium_served_refusal_before_attach(subject: subject, readback: r) { Absent => true Present { value: _ } => false })
 }
 
-// WHAT HAS BEEN TOUCHED differs by site, and the text says so: before filing the controller is untouched;
-// after the grant only the attach, boot selection and power are.
 test fn the_two_sites_state_what_each_has_touched() -> Bool {
   let r = join(measure: line(digest: other))
   (match boot_medium_served_refusal_before_filing(subject: subject, readback: r) {
@@ -121,9 +116,6 @@ test fn the_two_sites_state_what_each_has_touched() -> Bool {
   })
 }
 
-// THE STEM IS DERIVED FROM THE MEDIUM, NEVER SUPPLIED BESIDE IT: each medium row yields exactly its own
-// stem, and a name that is not the one its digest produces yields none (a stem that disagrees with its
-// medium is unwritable rather than checked).
 test fn a_medium_yields_its_own_image_stem_and_a_name_for_another_digest_yields_none() -> Bool {
   let runner = mtcollins1_boot_medium
   let census = mtcollins1_census_boot_medium
@@ -146,22 +138,12 @@ test fn a_medium_yields_its_own_image_stem_and_a_name_for_another_digest_yields_
   runner_stem && census_stem && crossed && bare
 }
 
-// =============================================================================
-// THE CENSUS MEDIUM: READ BACK RECORD FIRST. gunbc.machine_intake.mtcollins1_census_image
-// census_served_check names the census derivation record for a qualified census medium and refuses a
-// medium whose census admission fails; the record and the measurement are then this module's legs, in
-// order, through boot_medium_served_after_check -- the fold the producer itself runs. Moved here from
-// the retired census readback witness: every discriminating RED it carried is below.
-// =============================================================================
-
 data recorded: NonEmptyStr = "30ca88d43f8913995078f6c2c917d5049842f927f3fc886a103f460dd146a706"
-// 64 characters, not hexadecimal: the RED that separates "64 long" from "a digest".
 data sixty_four_non_hex: String = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
 data census: BootMedium = census_boot_medium(image_stem: mtcollins1_census_image_stem, volume_id: mtcollins1_census_volume_id, output_digest: recorded)
 data mtcollins1_census_build_key: NonEmptyStr = "c001ac127d718e72"
 
 fn failed(code: Int, stderr: String) -> HostLeg { LegAnswered { exit_code: code, stdout: "", stderr: stderr } }
-// A refused transport is a leg that was NEVER DISPATCHED: its cause is the reason, never a fabricated exit code.
 fn refused(reason: String) -> HostLeg { LegNotDispatched { reason: reason } }
 fn record_ok() -> HostLeg { ok(stdout: concat(recorded as String, "\n")) }
 fn measure_ok() -> HostLeg { ok(stdout: concat(recorded as String, "  /srv/bmc/x.iso\n")) }
@@ -173,7 +155,6 @@ fn census_record() -> NonEmptyStr {
   }
 }
 
-// The census check composed with supplied answers over the producer's own fold.
 fn census_answers(m: BootMedium, record: HostLeg, measure: HostLeg) -> BootMediumServedReadback {
   boot_medium_served_after_check(medium: m, check: census_served_check(medium: m, image: mtcollins1_census_image), host: srv2, record: fn(_) { record }, measure: fn() { measure })
 }
@@ -181,9 +162,6 @@ fn census_from(record: HostLeg, measure: HostLeg) -> BootMediumServedReadback {
   census_answers(m: census, record: record, measure: measure)
 }
 
-// THE CHAIN DERIVES FROM ONE INPUT: the served path from the digest through the image stem, the
-// record path from the build key through the same stem, the build key from the census inputs; and the
-// census check names exactly that record.
 test fn the_served_path_and_the_record_path_derive_from_the_census_input() -> Bool {
   match mtcollins1_census_image {
     CensusImageRefused { reason: _ } => false
@@ -198,10 +176,6 @@ test fn the_served_path_and_the_record_path_derive_from_the_census_input() -> Bo
   }
 }
 
-// THE CHECK IS THE CENSUS MEDIUM'S ALONE: the runner medium and the stock installer owe the measurement
-// only, so a check applied to every medium (which would refuse the runner boot on a record it never
-// had) is red here. The stock installer is refused by the boot run on its terminal
-// (gunbc.machine_intake.mtcollins1_boot_run mtcollins1_boot_medium_refusal), not by a census readback.
 test fn only_a_census_medium_is_read_back_record_first() -> Bool {
   (match census_served_check(medium: mtcollins1_boot_medium, image: mtcollins1_census_image) { BootMediumServedMeasureOnly => true _ => false })
     && (match census_served_check(medium: stock_installer_boot_medium, image: mtcollins1_census_image) { BootMediumServedMeasureOnly => true _ => false })
@@ -218,10 +192,6 @@ test fn a_record_and_a_file_that_both_repeat_the_selected_digest_hold_and_retain
   }
 }
 
-// THE DISCRIMINATING REDS, one per link of the chain.
-// The record stage is a fold over the record ALONE -- no measurement in its signature -- and the
-// composed fold consults the measurement only when it answers none, so refusing here is refusing before
-// the multi-gigabyte image is consulted.
 test fn an_unreadable_record_refuses_before_the_file_is_consulted() -> Bool {
   (match boot_medium_served_record_refusal(medium: census, host: srv2, record_path: census_record(), record: failed(code: 1, stderr: "cat: No such file or directory")) {
     Present { value: BootMediumServedRecordUnreadable { host: _, record_path: _, reason: why } } => string_contains(s: why, pattern: "exit=1")
@@ -237,9 +207,6 @@ test fn an_unreadable_record_refuses_before_the_file_is_consulted() -> Bool {
     })
 }
 
-// SIXTY-FOUR NON-HEX CHARACTERS ARE MALFORMED, NEVER AN ACCUSATION: neither RecordDisagrees nor
-// Diverged may be minted over text that is not a digest. And a record is consumed whole, as
-// resolve_seeded_image consumes it: the selected digest followed by anything is malformed.
 test fn sixty_four_non_hex_characters_are_malformed_in_the_record_and_from_sha256sum() -> Bool {
   (match census_from(record: ok(stdout: concat(sixty_four_non_hex, "\n")), measure: measure_ok()) {
     BootMediumServedRecordMalformed { record_path: _, content: c } => c == sixty_four_non_hex
@@ -298,7 +265,6 @@ test fn a_census_file_whose_bytes_differ_from_the_record_diverges() -> Bool {
   }
 }
 
-// ONLY A HELD READBACK PASSES THE GATE; every other census arm refuses naming its link.
 test fn only_a_held_census_readback_lets_the_boot_proceed() -> Bool {
   let held = census_from(record: record_ok(), measure: measure_ok())
   let diverged = census_from(record: record_ok(), measure: ok(stdout: concat(other, "  x\n")))
@@ -314,10 +280,6 @@ test fn only_a_held_census_readback_lets_the_boot_proceed() -> Bool {
     && (match boot_medium_served_refusal(subject: mtcollins1_census_machine, readback: BootMediumServedNotAdmitted { cause: "the medium is not the census image" }) { Present { value: w } => string_contains(s: w, pattern: "not the census image")  Absent => false })
 }
 
-// THE REFUSAL NAMES THE SUBJECT IT IS GIVEN AND THE HOST ITS RECEIPT RECORDED. A renderer that ignored
-// its subject parameter and hardcoded the mtcollins1 name -- or that ignored the receipt host and
-// hardcoded srv2 -- would stay green above; a SECOND subject's label and a NON-srv2 receipt host must
-// each appear in their own text and not in the other's.
 test fn control_c_refusal_names_the_subject_and_the_host_its_receipt_recorded() -> Bool {
   let not_admitted = BootMediumServedNotAdmitted { cause: "the medium is not the census image" }
   let second_not_admitted = match boot_medium_served_refusal(subject: second_subject_stem, readback: not_admitted) { Present { value: w } => w  Absent => "" as String }
@@ -334,9 +296,6 @@ test fn control_c_refusal_names_the_subject_and_the_host_its_receipt_recorded() 
     && !string_contains(s: mtcollins1_record_refusal, pattern: "census2-exporter")
 }
 
-// THE REPLACEMENT REQUIREMENT (reviewer ask): a leg that was never dispatched is unreadable BY ITS CAUSE
-// with NO fabricated exit code, while a REAL answered 255 (TypedArgvExecConverged) is PRESERVED as
-// "exit=255" -- the two are distinct, and neither invents the other's observable.
 test fn a_never_dispatched_leg_is_unreadable_by_its_cause_and_a_real_answered_255_is_preserved() -> Bool {
   let not_dispatched = host_leg_of_typed_argv(outcome: TypedArgvExecRefused { reason: "ssh: connect refused" })
   let real_255 = host_leg_of_typed_argv(outcome: TypedArgvExecConverged {
@@ -354,10 +313,6 @@ test fn a_never_dispatched_leg_is_unreadable_by_its_cause_and_a_real_answered_25
     })
 }
 
-// THE SAME CENSUS MEDIUM -- genuine name, digest, directory and label -- NAMING ANOTHER EXPORTER. Only the
-// export's SSH target differs: another endpoint, or another principal at the supported endpoint. Its
-// bytes live on an exporter these readers never read, so a successful readback from the supported one
-// would answer for bytes the medium did not name (side-chat review at cad3011782).
 fn other_exporter_address() -> SocketAddress {
   socket_address(host: host_by_name(name: HostName { name: DomainName { labels: ["fixture-other-exporter" as DnsLabel] }, qualification: PartiallyQualified }), port: 22)
 }
@@ -379,7 +334,6 @@ fn census_as_other_principal() -> BootMedium {
   census_at(address: census.export.target.address, principal: "fixture-other-principal")
 }
 
-// The refusal names the exporter the medium names and the one the census is read back from.
 fn exporter_unsupported_naming(check: BootMediumServedCheck, named: BootMedium) -> Bool {
   match check {
     BootMediumServedCheckRefused { cause: c } =>
@@ -396,8 +350,6 @@ fn not_admitted(r: BootMediumServedReadback) -> Bool {
   }
 }
 
-// RED: ANOTHER ENDPOINT, ON THE PRODUCTION ENTRY. The refused check dispatches nothing (no SSH context
-// is prepared), so this executes the real producer without an effect.
 test fn a_census_medium_naming_another_exporter_endpoint_is_refused_not_read_back() -> Bool {
   let m = census_at_other_endpoint()
   let check = census_served_check(medium: m, image: mtcollins1_census_image)
@@ -408,8 +360,6 @@ test fn a_census_medium_naming_another_exporter_endpoint_is_refused_not_read_bac
     && (match boot_medium_served_refusal_before_filing(subject: mtcollins1_census_machine, readback: r) { Present { value: w } => string_contains(s: w, pattern: "fixture-other-exporter") && string_contains(s: w, pattern: "controller untouched")  Absent => false })
 }
 
-// RED: ANOTHER PRINCIPAL AT THE SAME ENDPOINT. The same host reached as another account is another
-// export (the account decides what may be read and written), so it is refused the same way.
 test fn a_census_medium_naming_another_principal_at_the_same_endpoint_is_refused_not_read_back() -> Bool {
   let m = census_as_other_principal()
   let check = census_served_check(medium: m, image: mtcollins1_census_image)
@@ -418,16 +368,11 @@ test fn a_census_medium_naming_another_principal_at_the_same_endpoint_is_refused
     && not_admitted(r: boot_medium_served_readback(medium: m, check: check, attempt: "boot-medium-served-readback"))
 }
 
-// THE SAME TWO REDS OVER THE PURE COMPOSITION: the record and the image answer exactly as the supported
-// exporter would, and the readback still refuses for both changed exporters.
 test fn healthy_answers_cannot_buy_agreement_for_a_medium_naming_another_exporter() -> Bool {
   not_admitted(r: census_answers(m: census_at_other_endpoint(), record: record_ok(), measure: measure_ok()))
     && not_admitted(r: census_answers(m: census_as_other_principal(), record: record_ok(), measure: measure_ok()))
 }
 
-// CONTROL: THE UNCHANGED EXPORT IS ADMITTED. The same constructor with the supported endpoint and
-// principal reproduces the census medium, and the same answers hold -- so the reds above are the
-// exporter, not the helper.
 test fn the_census_medium_at_its_supported_export_is_admitted_and_holds() -> Bool {
   let m = census_at(address: census.export.target.address, principal: census.export.target.principal as String)
   match census_answers(m: m, record: record_ok(), measure: measure_ok()) {
@@ -436,8 +381,6 @@ test fn the_census_medium_at_its_supported_export_is_admitted_and_holds() -> Boo
   }
 }
 
-// A census build input with no derivation has no build key to find a record by: refused before either
-// leg, whatever the answers.
 test fn a_census_medium_over_an_underived_input_is_refused_before_either_leg() -> Bool {
   let underived = CensusImageRefused { reason: "witness: no derivation" }
   (match census_served_check(medium: census, image: underived) {
@@ -446,13 +389,6 @@ test fn a_census_medium_over_an_underived_input_is_refused_before_either_leg() -
   })
     && (match census_served_check(medium: mtcollins1_boot_medium, image: underived) { BootMediumServedMeasureOnly => true _ => false })
 }
-
-// =============================================================================
-// DISCRIMINATING CONTROLS (review #80603 / manager msg 3fb13889) on a constructed SECOND subject
-// (supplied values, not mtcollins1's rows): (a) a non-mtcollins1 subject derives its own image, medium
-// and record; (b) a medium whose stem does not match the image it is read back for refuses at the
-// census qualification before any leg.
-// =============================================================================
 
 data second_subject_stem: NonEmptyStr = "gunbc-census2-ubuntu-24.04.3-arm64"
 data second_subject_volume_id: NonEmptyStr = "GUNBC_CENSUS2_2404_3"
@@ -463,8 +399,6 @@ fn second_subject_medium() -> BootMedium {
   census_boot_medium(image_stem: second_subject_stem, volume_id: second_subject_volume_id, output_digest: second_subject_digest)
 }
 
-// The REAL derivation applied to the second subject's facts, so a derivation that ignored image_stem
-// and hardcoded the mtcollins1 constants goes red here.
 fn second_subject_image() -> CensusImage {
   census_image_derivation(
     stages: mtcollins1_census_stages,
@@ -503,10 +437,6 @@ test fn control_a_non_mtcollins1_subject_derives_its_own_image_medium_and_record
   }
 }
 
-// CONTROL (b): the mtcollins1 image is read back for a medium carrying the SECOND subject's stem and
-// digest but mtcollins1's census volume label and export. The label makes it a census medium; its
-// name is not the census image of the current derivation, so the production entry refuses it before
-// it prepares any SSH agent context or runs a leg.
 test fn control_b_medium_whose_stem_does_not_match_its_image_refuses_before_any_effect() -> Bool {
   let wrong_stem_medium = BootMedium {
     image_name: second_subject_image_name,

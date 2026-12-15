@@ -44,13 +44,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A WHERE PREDICATE IMPORTED INTO ITS DECLARING MODULE, THROUGH THE PER-DECLARATION PASS
-// (v2.compiler.name_resolve closure_declarations_demand). `pred` declares fn p; `refd` imports p and
-// declares `type Ch = Int where p`; `user` imports Ch. Whole-module resolve of refd accepted this
-// while the per-declaration pass refused refd.Ch (declarer_refused for every importer, #14029): the
-// predicate spelling had been indexed as a declaration under Ch, a candidate the per-declaration walk
-// (no declaring position) could not exclude. The two paths must agree, so the control asserts BOTH
-// the declaration's availability and the importer's accepted resolve.
 data wrd_pred_source: String = "module v2.test.wrd.pred\n\nfn p(x: Int) -> Bool { x >= 0 }\n"
 
 data wrd_refd_source: String = "module v2.test.wrd.refd\n\nimport v2.test.wrd.pred { p }\n\ntype Ch = Int where p\n"

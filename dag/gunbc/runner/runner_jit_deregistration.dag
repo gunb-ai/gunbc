@@ -27,29 +27,6 @@ import gunbc.github_effect_perform {
   ControllerInstallationToken, OrganizationRunnerListRead, list_runners_by_name_with, delete_runner_with,
 }
 
-// DEREGISTRATION IS AN ENSURE, NOT A STEP AFTER SUCCESS.
-//
-// A JIT runner is ephemeral by construction -- GitHub removes it when its one job ends -- but "its
-// one job ended" is exactly the condition that does NOT hold on the failure paths: a unit that never
-// started, a job that was never dispatched, a listener killed mid-job. On each of those the
-// registration outlives the slot and sits in the organization answering to the attempt label. So
-// the deregistration is total over how the slot exited (JitSlotExit), records that exit in its
-// receipt, and decides only from what GitHub lists now.
-//
-// AUTHORIZATION IS THE DISPATCHING RUN'S (operator ruling 2026-10-03): registration and
-// deregistration are pre-approved under the fleet-converge run's own federated identity, with no
-// per-registration approval. That is recorded where the corpus records authorization patterns --
-// gunbc.auth.privileged_effect_registry rows this site through
-// gunbc.auth.authorization_pattern_selection select_authorization_pattern -- and the credential's
-// own capability is still checked here, against the same effect algebra the mint uses.
-// THE EXIT IS THE LISTENER'S OBSERVED TERMINATION, NOT A JOB RESULT. actions/runner exits 0 on a completed
-// job and also on session token expiry and on deprovision, so a zero status says only that the listener
-// ended cleanly; whether a job ran is a separate reading (GitHub's job record), and no arm here claims it.
-// Deregistration is required on every arm regardless.
-// A LISTENER STARTED WHOSE END WAS NOT OBSERVED IS ITS OWN ARM: a launch over a remote transport may return without
-// the unit's own result (a transport failure and a remote status are not yet distinguishable over FleetSsh,
-// gunbc.systemd_run_transient systemd_run_transient_wait_read), and reading that as clean, nonzero or never-launched
-// would fabricate the one fact the receipt carries.
 type JitSlotExit
   = SlotListenerExitedClean
   | SlotListenerExitedNonzero { cause: NonEmptyStr }
@@ -57,17 +34,8 @@ type JitSlotExit
   | SlotListenerOutcomeUnobserved { cause: NonEmptyStr }
   | SlotLostBoot { superseded_by: HostBootId }
   | SlotUnitStopping { unit: NonEmptyStr }
-  // THE SWEEP'S OWN ARM: a JIT registration retired by gunbc.runner.runner_jit_dead_sweep -- an offline
-  // non-current incarnation, or a registration under a retired (renamed-away) name. The host is carried so the
-  // receipt says whose registration was retired without any per-host literal.
   | SlotSweptDeadRegistration { host: HostIdentity, reason: NonEmptyStr }
 
-// THE SUBJECT IS MINTED FROM THE AUTHORIZED DISPATCH AND NOWHERE ELSE. jit_registration_of is its
-// only constructor, so the runner this fold may delete is one an authorized mint named -- a caller
-// cannot point the delete at an arbitrary runner name. The name is fixed by the dispatch BEFORE
-// GitHub answers (gunbc.runner.jit_registration_subject JitRegistrationSubject name), so a mint whose answer was lost --
-// the one case where a runner may exist under an id nobody received -- still yields a subject. The
-// App and installation are the dispatch's, so the token that deletes must be the one that minted.
 type JitRegistration sole_constructor {
   organization: GitHubOrganizationRef
   name: JitRunnerName
@@ -84,13 +52,6 @@ fn jit_registration_of(dispatch: JitMintDispatch) -> JitRegistration? {
   }
 }
 
-// WHAT MAY BE DEREGISTERED IS A SUM, AND ONLY ONE ARM IS A JitRegistration. JitRegistration's invariant
-// is "minted from an authorized dispatch"; a runner found in a listing was minted by no dispatch this
-// process holds, so it is never given that type. The recovered arm is its own sealed record: a lost
-// boot's registration is deletable because its NAME re-derives through the service-slot grammar into the
-// fleet's reserved namespace, not because anything authorized it, and the type says so. The recovered
-// record is built only by listed_deregistration_subject_of; the token that deletes must still be the
-// authority's App and installation (deregistration_credential_refusal), which is what it carries.
 type RecoveredReservedRegistration sole_constructor {
   organization: GitHubOrganizationRef
   name: JitRunnerName
@@ -98,13 +59,6 @@ type RecoveredReservedRegistration sole_constructor {
   installation: GitHubAppInstallationId
 }
 
-// THE STOPPING UNIT'S OWN REGISTRATION (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F3). When a service-slot unit is
-// stopped -- the host shuts down, or the unit is stopped -- its ExecStop runs in a process that holds no dispatch
-// value, so its registration is not a JitRegistration; nor is it recovered from a lost boot, because the boot is the
-// current one and the unit is a member of its population. It is its own sealed record, minted only from the
-// registration subject the slot's own binding carries (gunbc.runner.runner_jit_mint_binding
-// binding_stopping_subject), so the name is the one the mint would register and nothing a caller states. The App and
-// installation are the authority's, as for the other arms.
 type StoppingServiceRegistration sole_constructor {
   organization: GitHubOrganizationRef
   name: JitRunnerName
@@ -158,25 +112,11 @@ fn deregistration_installation(subject: JitDeregistrationSubject) -> GitHubAppIn
   }
 }
 
-// THE LISTED NAME, RE-DERIVED FROM MODELED STATE. A boot that was lost leaves registrations in the
-// organization and no dispatch value to mint from. The name GitHub lists is evidence, not authority: it
-// is parsed through the service-slot grammar, its unit name is REBUILT with the same spelling the fold
-// mints with (service_slot_unit_spelled -- no HostUnitSlot is built, so nothing launch- or mint-capable
-// exists for a recovered name), and the name is admitted only if the rebuilt name equals the listed
-// name EXACTLY, so a forged or near-miss name (leading zeros, another host, trailing text) has no
-// standing. The host is the sealed population's, so a sweep cannot be pointed at another host's names;
-// the App and installation are the authority's.
 type ListedRegistrationRefusal
   = ListedNameOutsideServiceGrammar { listed: String }
   | ListedNameDoesNotRoundTrip { listed: String, rebuilt: String }
   | ListedAuthorityNamesNoInstallation
 
-// WHAT A CANONICAL LISTED NAME IS. The round trip proves spelling, not that any boot minted it, and no
-// mint receipt exists for a listed name, so the only fact a name can have is MEMBERSHIP: it is one of the
-// units of the sealed CURRENT population (the admitted boot AND an index inside the bound slot set).
-// Every other canonical name -- another boot, or the current boot with an index nobody was assigned --
-// is a reserved-namespace recovery: gunbc-service-<host>-* is the fleet's reserved runner-name
-// namespace, so such a name is fleet-owned and deletable.
 type ListedRegistrationStanding
   = ListedCurrentPopulationMember
   | ListedRecoveredReserved { subject: JitDeregistrationSubject }
@@ -214,12 +154,6 @@ fn listed_deregistration_subject_of(
   }
 }
 
-// THE JIT DEAD-SWEEP SUBJECT. Mints the sealed recovered-registration arm for a JIT-NAMED roster row, so the sweep's
-// wet run deletes it through the SAME organization runner API route the service sweep uses --
-// gunbc.runner.runner_jit_deregistration ensure_jit_runner_deregistered lists by name, deletes the matching ids, and
-// re-reads; this module adds no second client. The subject carries the roster row's name verbatim (the wet run has
-// already decided it is dead or retired). Admitted only to the sweep's own deletion -- a recovered subject is never
-// mintable by an unrelated caller (the seal that makes "only the sweep deletes" mechanical).
 fn jit_dead_sweep_recovered_subject(
   organization: GitHubOrganizationRef,
   name: JitRunnerName,
@@ -239,18 +173,10 @@ type JitRunnerListing
   | JitRunnerNotListed
   | JitRunnerListingUnreadable { reason: JitListingUnreadableReason, cause: NonEmptyStr }
 
-// WHY A LISTING IS NOT A READING, as two facts rather than one exchange performance: an answer
-// whose page is shorter than total_count (the exchange succeeded and the listing is still
-// incomplete), or an exchange the remote refused, classified as the read it is. There is no
-// succeeded-exchange value to carry: an answered listing is the RestAnswered arm, and the only
-// answered way to be unreadable is the short page.
 type JitListingUnreadableReason
   = JitListingPageIncomplete { listed: Int, total: Int }
   | JitListingExchangeRefused { refusal: RestExchangeRefusal }
 
-// THE PURE CLASSIFIER. A page shorter than total_count is not a listing: the name filter makes more
-// than one page implausible, but a runner on an unread page would read as absent, which is the one
-// wrong answer this fold exists to refuse.
 fn jit_runner_listing_of(name: JitRunnerName, listing: RestResult<OrganizationRunnerListWire>) -> JitRunnerListing {
   match listing {
     RestAnswered { answer: body } =>
@@ -275,15 +201,6 @@ fn jit_runner_listing_of_read(name: JitRunnerName, read: OrganizationRunnerListR
   jit_runner_listing_of(name: name, listing: read.listing)
 }
 
-// THE LOST-BOOT SWEEP, PURE. Over a complete listing it selects every runner whose name re-derives to
-// a canonical service name of THIS host that is NOT a member of the current population: those are
-// returned as deregistration subjects, never as JitRegistration. Names outside the grammar, and names
-// that parse but do not round-trip, are untouched (typed and countable, not dropped); the current
-// population's members are untouched. A page shorter than total_count refuses, as in
-// jit_runner_listing_of: a runner on an unread page is not absent. The population is a sealed value
-// that cannot be built when underivable or empty (mtcollins1 today, with no offer), so "no population"
-// can never read as "nothing is a member" and select every current-boot runner. An authority that
-// names no installation refuses the sweep.
 type LostBootSweep
   = LostBootSweepSelected { subjects: List<JitDeregistrationSubject>, untouched: List<String> }
   | LostBootSweepRefused { refusal: LostBootSweepRefusal }
@@ -292,16 +209,6 @@ type LostBootSweepRefusal
   = SweepListingUnreadable { reason: JitListingUnreadableReason, cause: NonEmptyStr }
   | SweepRegistrationRefused { listed: String, refusal: ListedRegistrationRefusal }
 
-// DECLARED CONSUMER FRONTIER, not yet a production route: fleet-converge mode
-// service_runner_lost_boot_sweep (gunbc.runner.runner_lost_boot_sweep_run lost_boot_sweep_wet) is the
-// named consumer, and it feeds each selected subject to ensure_jit_runner_deregistered with
-// SlotLostBoot (success = absent from the listing). TRIGGER: the capability to observe a managed
-// host's CURRENT kernel boot id (a host transport, arriving with the mtcollins1 enrolment). Until it
-// lands lost_boot_observe_current_boot answers unobserved and the mode refuses before this fold; only
-// the run witness reaches it, over supplied observations. The population is the sealed
-// current_service_population over the admitted boot: it carries the host (so there is no separate
-// host argument to disagree with it) and is refused at construction when it cannot be derived or is
-// empty, so a sweep cannot be called over "no population".
 fn lost_boot_sweep(
   organization: GitHubOrganizationRef,
   population: CurrentServicePopulation,
@@ -375,10 +282,6 @@ fn plan_jit_deregistration(listing: JitRunnerListing) -> UpsertDecision<List<Int
   }
 }
 
-// THE DELETE IS CARRIED AS GITHUB ANSWERED IT, never as a verdict: absence is decided by the
-// readback alone, so the attempt is evidence beside it. Its refused arm classifies through
-// classify_rest_refusal(RestMutationExchange { .. }), which is where a 5xx or a lost response reads
-// as commit-ambiguous rather than as a refusal.
 type JitRunnerDeleteAttempt {
   runner_id: Int
   result: RestResult<OrganizationRunnerDeletedBody>
@@ -392,8 +295,6 @@ type JitDeregistrationRefusal
   | DeregistrationReadbackForAnotherSubject { organization: NonEmptyStr, name: NonEmptyStr, app: DeclaredGitHubApp, installation: GitHubAppInstallationId }
   | DeregistrationRunnerStillListed { ids: List<Int>, deletes: List<JitRunnerDeleteAttempt> }
 
-// THE VERDICT OVER A READBACK, decided without I/O and witnessable on supplied listings. It carries
-// no success payload: absence is a reading here, not a receipt.
 type JitDeregistrationVerdict
   = ReadbackShowsAbsent
   | ReadbackRefused { refusal: JitDeregistrationRefusal }
@@ -406,11 +307,6 @@ fn classify_jit_deregistration(readback: JitRunnerListing, deletes: List<JitRunn
   }
 }
 
-// THE SUCCESS RECEIPT IS SEALED. It binds the sealed subject to the listing GitHub returned AFTER
-// the deletes (or the listing that already showed the name absent), and conclude_from_readback in
-// this module is its only constructor -- reachable only from ensure_jit_runner_deregistered, with a
-// readback only gunbc.github_effect_perform list_runners_by_name_with produces. No delete status can
-// mint it.
 type JitDeregistrationReceipt sole_constructor {
   subject: JitDeregistrationSubject
   exit: JitSlotExit
@@ -422,9 +318,6 @@ type JitDeregistration
   = JitRunnerDeregistered { receipt: JitDeregistrationReceipt }
   | JitDeregistrationRefused { subject: JitDeregistrationSubject, exit: JitSlotExit, refusal: JitDeregistrationRefusal }
 
-// A READBACK IS EVIDENCE ONLY ABOUT ITS OWN QUERY. Pure over the subject fields, so the refusal is
-// witnessable on supplied values; the receipt path applies it to the sealed read before anything
-// else is read from it.
 fn readback_subject_refusal(
   subject: JitDeregistrationSubject,
   organization: NonEmptyStr,
@@ -442,8 +335,6 @@ fn readback_subject_refusal(
   }
 }
 
-// THE RECEIPT'S ONLY CONSTRUCTOR, AND IT IS ADMITTED ONLY TO THE ENSURE: a caller holding some real
-// listing cannot hand it here beside a registration of its choosing.
 fn conclude_from_readback(
   subject: JitDeregistrationSubject,
   exit: JitSlotExit,
@@ -480,9 +371,6 @@ fn jit_runner_deregistered(result: JitDeregistration) -> Bool {
   }
 }
 
-// THE READBACK CONSUMES THE COMPLETED DELETES. The listing is taken inside a function whose input
-// is the delete receipts, so it is causally after them by data dependency rather than by the
-// accident of two sibling lets being evaluated in source order.
 type DeletesThenReadback {
   deletes: List<JitRunnerDeleteAttempt>
   readback: OrganizationRunnerListRead
@@ -501,10 +389,6 @@ fn readback_after_deletes(
   }
 }
 
-// THE TOKEN AND THE AUTHORITY MUST BE THE MINT'S. A token minted for another App or installation is
-// refused before any request, as gunbc.github_effect_perform perform_organization_jit_mint refuses
-// one for the mint; so is an authority naming another installation, because its capability check
-// would then be about a credential that is not the one performing the delete.
 fn deregistration_credential_refusal(
   token: ControllerInstallationToken,
   authority: GitHubCredentialAuthority,

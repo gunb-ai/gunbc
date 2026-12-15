@@ -121,26 +121,6 @@ import gunbc.machine_intake.bmc_fan_observation {
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.fleet.fleet_fan_converge_routes { fan_converge_route_for_family }
 
-// WHAT IS SUPPLIED HERE AND WHAT IS EXECUTED, STATED FIRST BECAUSE THE PAIRING OBLIGATION TURNS ON
-// IT (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface).
-//
-// SUPPLIED: the bytes a controller would have returned. These witnesses construct ipmitool stdout as
-// text and hand it to the decoder, rather than reaching a BMC. That boundary is supplied because the
-// alternative is a witness whose verdict depends on a machine in someone's house being powered on.
-//
-// EXECUTED, AND THIS IS THE HALF THAT MAKES THE SUPPLY HONEST: everything from the decoder inward is
-// the real production path. sdr_decode_line, sdr_fan_reading, chassis_power_line, post_state_of_round,
-// samples_of_round and fan_policy_standing_of_sample are the SAME functions the wet entry calls, not
-// shapes designed to match them. A change that broke the decoder would red these claims.
-//
-// WHAT IS NOT COVERED, NAMED RATHER THAN LEFT TO BE DISCOVERED: the transport leg itself - that
-// diagnostic.ipmi.Tool.SdrTypeList returns text of this shape from a real MegaRAC controller - is an
-// INHABITANCE claim this lane cannot make, because no runner in this session has ipmitool or the
-// rotated credential. The fleet-converge mode mtcollins1_fan_observe IS that claim's executor, and
-// until it has run against Mt. Collins the text below is a hypothesis about a boundary and is
-// labelled as one. It is written from the tool's documented output format, not from a reading of
-// this unit.
-
 data witness_host: HostIdentity = "mtcollins1" as HostIdentity
 
 data witness_authority: FanPolicyAuthority = FanPolicyAuthority {
@@ -151,24 +131,17 @@ data witness_authority: FanPolicyAuthority = FanPolicyAuthority {
   }
 }
 
-// ── the two family authorities, which must not share a vocabulary ──────────────────────────────
-
 test fn witness_phosphor_failsafe_enters_on_one_condition() -> Bool {
   phosphor_fan_zone_enters_failsafe(conditions: [ZoneSensorUnavailable])
     && !phosphor_fan_zone_enters_failsafe(conditions: [])
 }
 
-// THE ASYMMETRY IS THE CLAIM: two conditions still enter, and only the EMPTY set resumes. A model
-// that let a zone resume while one dependency was still missing would make FailsafeHeldAfterPost
-// unreachable, which is the finding this whole lane exists to be able to report.
 test fn witness_phosphor_resumes_only_when_every_condition_clears() -> Bool {
   phosphor_fan_zone_enters_failsafe(conditions: [ZoneSensorUnavailable, ZoneSensorNonFunctional])
     && !phosphor_fan_zone_enters_failsafe(conditions: [])
     && phosphor_fan_failsafe_condition_label(condition: ZoneSensorNonFunctional) == "ZoneSensorNonFunctional"
 }
 
-// NEITHER FAMILY ASSERTS A DUTY, AND BOTH SAY SO IN THE TYPE. This is the gunbc.design_argument::epistemic_humility claim: a reader asking
-// "what duty does this family hold in failsafe" gets a read obligation, not a number.
 test fn witness_neither_family_asserts_a_failsafe_duty() -> Bool {
   match phosphor_fan_failsafe_duty_read_obligation() {
     Absent => false
@@ -179,10 +152,6 @@ test fn witness_neither_family_asserts_a_failsafe_duty() -> Bool {
   }
 }
 
-// THE MEGARAC FAN-READ SURFACE IS SP-X REST AND READSCITED - cited by the served UI bundle and
-// operator session probes, executed by NO repository code. Reads remain cited, not bound: a
-// cited path is not an executed GET (gunbc.design_argument::guarantee_ladder, rung honesty). Writes remain obligated; SDR tach
-// stays the family IPMI floor; that floor is not a nickname for the fan-control transport.
 test fn witness_megarac_fan_mode_surface_is_reads_cited_spx_rest() -> Bool {
   match megarac_fan_mode_surface_read_obligation(surface: megarac_fan_mode_surface) {
     Present { value: _ } => false
@@ -202,8 +171,6 @@ test fn witness_megarac_fan_mode_surface_is_reads_cited_spx_rest() -> Bool {
   }
 }
 
-// ── the SDR decoder, over text of the shape ipmitool documents ─────────────────────────────────
-
 data witness_fan_stdout: String = "FAN1             | 41h | ok  |  7.1 | 8600 RPM\nFAN2             | 42h | ns  |  7.2 | No Reading\nPWM_FAN3         | 43h | ok  |  7.3 | 72 percent\n"
 
 data witness_temperature_stdout_posted: String = "CPU0_Temp        | 01h | ok  |  3.1 | 45 degrees C\nDIMM_Temp        | 02h | ok  |  3.2 | 38 degrees C\n"
@@ -219,8 +186,6 @@ test fn witness_sdr_line_decodes_five_fields() -> Bool {
   }
 }
 
-// A LINE THAT IS NOT A SENSOR RECORD IS CARRIED AS A REFUSAL, NOT DROPPED. This is the claim that
-// stops a truncated read from reading as a machine with no fans.
 test fn witness_sdr_non_record_line_is_unstructured_and_counted() -> Bool {
   match sdr_decode_line(text: "Unable to establish IPMI v2 / RMCP+ session") {
     SdrLineDecoded { line: _ } => false
@@ -228,8 +193,6 @@ test fn witness_sdr_non_record_line_is_unstructured_and_counted() -> Bool {
   } && sdr_unstructured_texts(results: sdr_decode_lines(stdout: "garbage\nFAN1 | 41h | ok | 7.1 | 8600 RPM\n")) == ["garbage"]
 }
 
-// THE THREE FAN READING ARMS ARE THREE DIFFERENT FACTS. RPM is not duty, "No Reading" is the sensor
-// saying nothing, and each must survive the decoder as itself.
 test fn witness_fan_reading_arms_stay_distinct() -> Bool {
   let lines = sdr_decoded_lines(results: sdr_decode_lines(stdout: witness_fan_stdout))
   lines.length() == 3
@@ -251,21 +214,6 @@ test fn witness_fan_reading_arms_stay_distinct() -> Bool {
     }
 }
 
-// A DECODER GAP MUST NOT BE FILED AS THE SENSOR SAYING NOTHING, and this claim carries the exact
-// failure that made it matter. A fractional temperature is unparseable by parse_int; filed as
-// SdrTemperatureNoReading it made the publication fold answer "no thermals" on a SUCCESSFUL read,
-// which produced HostPoweredOnPrePost and then FailsafeBeforeHostTelemetry -- silently disabling
-// FailsafeHeldAfterPost. The end-to-end assertion is the point: a posted host whose thermals are
-// merely UNDECODABLE must not read as a host that has not posted.
-//
-// THE FIRST VERSION OF THIS CLAIM ASSERTED THE DEFECT GREEN. It ended with
-// `sdr_any_temperature_reading(...) == false` under this same header -- pinning the widen it was
-// written to forbid, because the repair had stopped at the reading type and never reached the
-// predicate that consumes it. The assertion now runs the whole chain to post_state_of_round.
-//
-// "Device Present" is here because Mt. Collins really prints it -- its FANn_Presence sensors are
-// discrete, and fleet-converge run 35402673990 returned it on 48 lines. It is this decoder's gap,
-// not a silent fan.
 test fn witness_unparseable_reading_is_a_decoder_gap_not_a_silent_sensor() -> Bool {
   match sdr_temperature_reading(reading_text: "45.5 degrees C") {
     SdrTemperatureUnrecognised { text: _ } => true
@@ -291,30 +239,12 @@ test fn witness_unparseable_reading_is_a_decoder_gap_not_a_silent_sensor() -> Bo
   }
 }
 
-// AN EMPTY READING FIELD DECODES AS UNSTRUCTURED, AND MT. COLLINS REALLY PRINTS ONE. Its eight
-// FANn_Failure discrete sensors emit a blank fifth field; before the refusal landed, the decoder
-// substituted the literal text "SdrFieldEmpty" and it reached the operator's artifact on 48 lines
-// of fleet-converge run 35402673990. The line is the controller's output being unstructured, and
-// the count is what carries it.
 test fn witness_blank_reading_field_is_unstructured_not_a_substituted_word() -> Bool {
   let results = sdr_decode_lines(stdout: "FAN0_Failure     | 4Ah | ok  |  7.1 | \nFAN1_0_Speed     | 41h | ok  |  7.1 | 5802 RPM\n")
   sdr_unstructured_texts(results: results) == ["FAN0_Failure     | 4Ah | ok  |  7.1 | "]
     && sdr_decoded_lines(results: results).length() == 1
 }
 
-// AN UNREAD CHASSIS LINE IS NOT A POWERED-OFF HOST, AND A GARBLED THERMAL READ IS NOT A SILENT ONE.
-//
-// TWO REDS FOR THE SAME CLASS, both of which the suite lacked and both of which were live. The
-// chassis parse started at `false`, so a successful `chassis status` that printed no
-// `System Power :` row answered power_on:false -- indistinguishable from the controller saying the
-// host is off, and routing to FailsafeBeforeHostTelemetry, the arm this module calls the contract
-// working rather than a finding. And sdr_temperature_publication took only the STRUCTURALLY decoded
-// lines, so a read where every line failed to decode handed it an empty list and got back the fold's
-// initial value: "sensors present and silent", about a read where nothing was understood.
-//
-// Each case below goes red on the pre-fix folds. The fourth pins the new empty-read arm apart from
-// silence, because "no temperature rows at all" and "rows that all said No Reading" are different
-// facts about the evidence even though both leave the host's thermals unknown.
 test fn witness_unparsed_chassis_and_undecodable_thermal_are_not_off_and_silent() -> Bool {
   match chassis_observation(success: true, stdout: "Chassis Intrusion : inactive\nFront Panel Lockout : inactive\n") {
     ChassisStatusUndecodable { cause: _ } => true
@@ -351,12 +281,6 @@ test fn witness_temperature_publication_discriminates_post() -> Bool {
     }
 }
 
-// AN UNREADABLE CHASSIS STATUS IS NOT "POWERED OFF", and this claim now asserts what its name has
-// always said. It used to call chassis_power_on, a Bool, so the third case could only assert
-// !on -- which is the SAME VALUE the "off" case returns. The name promised a discrimination the
-// assertion could not make, and the defect review 69131 found was sitting directly under it: the
-// parse answered false for a missing line. Against a three-valued parse the third case is now a
-// distinct arm, and the claim reds if absence is ever folded back onto off.
 test fn witness_chassis_power_parses_and_absence_is_not_off() -> Bool {
   match chassis_power_line(stdout: "System Power         : on\nPower Overload       : false\n") {
     ChassisPowerLineOn => true
@@ -369,8 +293,6 @@ test fn witness_chassis_power_parses_and_absence_is_not_off() -> Bool {
     _ => false
   }
 }
-
-// ── the observation round, projected onto product-layer samples ────────────────────────────────
 
 fn witness_round(index: Int, power_on: Bool, thermal: Bool) -> FanObservationRound {
   witness_round_read(index: index, power_on: power_on, thermal: thermal, thermal_readable: true)
@@ -417,12 +339,6 @@ test fn witness_post_state_separates_powered_on_from_posted() -> Bool {
   }
 }
 
-// AN UNREADABLE READ IS NOT AN OBSERVED ABSENCE, AND THIS IS THE DISCRIMINATING RED FOR THE DEFECT
-// THAT PRODUCED IT. The first revision recorded a failed SDR temperature read as "publishes no
-// thermals", which became HostPoweredOnPrePost and then FailsafeBeforeHostTelemetry - so a transport
-// failure silently disabled the one finding this lane exists to report. Both unreadable arms - the
-// chassis read and the thermal read - must reach HostPostStateUnobserved, and the standing derived
-// from such a sample must refuse rather than land on the benign arm.
 test fn witness_unreadable_read_is_not_an_observed_absence() -> Bool {
   match post_state_of_round(round: witness_round_read(index: 0, power_on: true, thermal: false, thermal_readable: false)) {
     HostPostStateUnobserved => true
@@ -450,9 +366,6 @@ fn witness_unreadable_chassis_round() -> FanObservationRound {
   }
 }
 
-// ONE SAMPLE PER FAN ENDPOINT THAT REPORTED A READING, AND THE "No Reading" FAN PRODUCES NONE. Three
-// sensor lines, two readings, two samples: a per-host average would have produced one number and
-// erased the fact that two of these fans report in different units.
 test fn witness_samples_are_per_endpoint_and_skip_unreadable() -> Bool {
   let samples = samples_of_round(host: witness_host, round: witness_round(index: 0, power_on: true, thermal: true))
   samples.length() == 2
@@ -462,18 +375,6 @@ test fn witness_samples_are_per_endpoint_and_skip_unreadable() -> Bool {
     }
 }
 
-// ELAPSED-SINCE-POST IS DERIVED FROM THE SERIES AND IS ABSENT WHEN NO ROUND WAS POSTED. Absent is
-// not zero, and the standing derivation below turns that difference into a refusal rather than a
-// finding.
-// ELAPSED IS ATTRIBUTED PER ROUND, AND THIS IS THE DISCRIMINATING RED FOR A LATENT DEFECT THAT NO
-// EXISTING CLAIM COULD SEE. An earlier revision folded the series into ONE elapsed -- the last
-// round's -- and stamped every sample with it. Nothing visibly broke while the run was shorter than
-// its window; on a longer series every sample would cross the window at once, including one taken a
-// single interval after POST, minting FailsafeHeldAfterPost for readings inside their window.
-//
-// So this claim uses a series LONGER than the 60s window on purpose: posted at round 1, and rounds
-// 2 and 7 must carry 10s and 60s rather than both carrying the series' final 60s. A revision that
-// reintroduces the series-wide fold makes round 2 read 60 and reds here.
 test fn witness_elapsed_is_attributed_per_round_not_per_series() -> Bool {
   let never = [witness_round(index: 0, power_on: true, thermal: false), witness_round(index: 1, power_on: true, thermal: false)]
   let posted = map([0, 1, 2, 3, 4, 5, 6, 7], i => witness_round(index: i, power_on: true, thermal: i >= 1))
@@ -500,8 +401,6 @@ test fn witness_render_series_carries_every_round() -> Bool {
   let text = render_series(rounds: [witness_round(index: 0, power_on: true, thermal: false), witness_round(index: 1, power_on: true, thermal: true)])
   string_contains(text, "round=0") && string_contains(text, "round=1") && string_contains(text, "fan=FAN1")
 }
-
-// ── the standing, one claim per arm ────────────────────────────────────────────────────────────
 
 fn witness_sample(duty_count: Int, post: HostPostState) -> FanPolicySample {
   FanPolicySample {
@@ -534,37 +433,24 @@ fn witness_standing_label(sample: FanPolicySample, elapsed: Int) -> NonEmptyStr 
   ))
 }
 
-// THE PRE-POST CASE, WHICH IS THE Mt. JADE READING: powered on, no DIMMs, never posts, fans at full
-// and staying there. It is FailsafeBeforeHostTelemetry - the contract working - and NOT a finding.
 test fn witness_prepost_full_duty_is_failsafe_not_a_finding() -> Bool {
   (witness_standing_label(sample: witness_sample(duty_count: 100, post: HostPoweredOnPrePost), elapsed: 0) as String) == "FailsafeBeforeHostTelemetry"
     && (witness_standing_label(sample: witness_sample(duty_count: 100, post: HostPoweredOff), elapsed: 0) as String) == "FailsafeBeforeHostTelemetry"
 }
 
-// THE TRANSITION AND THE FINDING ARE THE SAME READING ON EITHER SIDE OF THE WINDOW, WHICH IS WHY THE
-// WINDOW HAS TO BE BOUNDED. Thirty seconds in is the loop still closing; ninety seconds in is the
-// finding this lane exists to be able to report.
 test fn witness_window_boundary_separates_transition_from_finding() -> Bool {
   (witness_standing_label(sample: witness_sample(duty_count: 100, post: HostPosted), elapsed: 30) as String) == "PostPostTransition"
     && (witness_standing_label(sample: witness_sample(duty_count: 100, post: HostPosted), elapsed: 90) as String) == "FailsafeHeldAfterPost"
 }
 
-// THE Mt. COLLINS READING: posted, and the duty is BELOW the family's fixed output. That is
-// SteadyCurve, and it is the typed answer to "why does Collins not sit at failsafe".
 test fn witness_posted_below_fixed_output_is_steady_curve() -> Bool {
   (witness_standing_label(sample: witness_sample(duty_count: 40, post: HostPosted), elapsed: 90) as String) == "SteadyCurve"
 }
 
-// A POSTED TACH-ONLY READING IS AN OBSERVATION AND NEVER A FAILSAFE VERDICT. This is the arm Mt.
-// Collins lands on: its controller publishes fans in RPM, so the series can say what the fans are
-// doing and cannot say what the controller is commanding.
 test fn witness_posted_tach_is_an_observation_not_a_verdict() -> Bool {
   (witness_standing_label(sample: witness_tach_sample(post: HostPosted), elapsed: 90) as String) == "RpmWithoutDutyTelemetry"
 }
 
-// A POSTED HOST AT FIXED OUTPUT WHOSE POST TRANSITION WAS NEVER OBSERVED REFUSES RATHER THAN
-// REPORTING THE FINDING. Answering zero elapsed would have put it in the window; answering the
-// finding would have claimed a duration nothing measured.
 test fn witness_posted_without_an_observed_transition_refuses() -> Bool {
   match fan_policy_standing_of_sample(
     host: witness_host,
@@ -581,16 +467,6 @@ test fn witness_posted_without_an_observed_transition_refuses() -> Bool {
   }
 }
 
-// A CATALOGUED MAXIMUM SHARPENS THE OBSERVATION AND STILL DOES NOT MINT A VERDICT, which is the
-// whole content of the 2026-09-18 ruling. 8600 of 8800 is near the ceiling and 4000 of 20000 is not,
-// and BOTH are RpmWithoutDutyTelemetry - because the speed a fan reaches at a given PWM depends on
-// supply voltage, part tolerance, static pressure and chassis impedance, so no tolerance converts
-// RPM into a commanded duty even with an exact catalogue figure.
-//
-// THIS CLAIM IS WRITTEN AS A NEGATIVE ON PURPOSE. An earlier revision returned FailsafeHeldAfterPost
-// from the first case and SteadyCurve from the second, and a witness asserting those passed - the
-// model was wrong where the test agreed with it. So the assertion below pins what the arms are AND
-// pins that neither failsafe verdict is reachable from a tach reading.
 test fn witness_catalog_maximum_sharpens_but_never_mints_a_verdict() -> Bool {
   match witness_tach_standing(maximum: rpm(8800)) {
     RpmWithoutDutyTelemetry { host: _, authority: _, speed: s, catalog_relation: rel } =>
@@ -616,9 +492,6 @@ fn witness_tach_standing(maximum: RevolutionsPerMinute) -> FanPolicyStanding {
   )
 }
 
-// THE DISCRIMINATING RED FOR THE RULING: neither failsafe verdict may be reachable from ANY tach
-// reading, at any tolerance, with or without a catalogued maximum. If this ever greens against
-// FailsafeHeldAfterPost, the tach arm has been rewired back into the duty arm.
 test fn witness_no_tach_reading_reaches_a_failsafe_verdict() -> Bool {
   let labels = map(
     [witness_tach_standing(maximum: rpm(8600)), witness_tach_standing(maximum: rpm(8800)), witness_tach_standing(maximum: rpm(20000))],
@@ -626,8 +499,6 @@ test fn witness_no_tach_reading_reaches_a_failsafe_verdict() -> Bool {
   )
   fold(labels, init: true, f: (acc, l) => acc && l != "FailsafeHeldAfterPost" && l != "SteadyCurve" && l != "PostPostTransition")
 }
-
-// ── the site ceiling ───────────────────────────────────────────────────────────────────────────
 
 data witness_datasheet_ceiling: AcousticCeiling = AcousticCeiling {
   site: "witness-site" as SiteIdentity,
@@ -643,9 +514,6 @@ data witness_listening_ceiling: AcousticCeiling = AcousticCeiling {
   basis: OperatorStatedTolerance { statement: "witness fixture" },
 }
 
-// THE CROSS-POSITION COMPARISON REFUSES. This is the structural content of the position arm: a
-// datasheet level and a listening-position ceiling are different quantities sharing a unit, and the
-// model will not answer.
 test fn witness_cross_position_comparison_refuses() -> Bool {
   match acoustic_level_against_ceiling(level: tenths_dba(400), at: FanDatasheetPosition, ceiling: witness_listening_ceiling) {
     AcousticPositionsIncomparable => true
@@ -659,17 +527,6 @@ test fn witness_cross_position_comparison_refuses() -> Bool {
   }
 }
 
-// ── a supplied duty ceiling, which the tier policy's per-group ceilings are fed through ───────
-
-// THE ARMS REACHABLE THROUGH A SUPPLIED DUTY CEILING, INCLUDING THE TACH REFUSAL -- which is not
-// decoration: it is the arm Mt. Collins actually landed on, 108 samples out of 108, on
-// fleet-converge run 35402673990. The ceiling is a fixture (sixty), supplied at this one interface;
-// gunbc.fleet.fleet_fan_tier_policy residence_duty_verdict feeds each fan group's derived ceiling
-// through the same fold, and test.claim.fleet_fan_tier_policy_witness runs that route for real.
-//
-// EIGHTY AND NOT ONE HUNDRED FOR THE CURVE ARM. At the supplied failsafe duty of 100, a reading of
-// 100 is AT the fixed output and is an excursion, never a curve; this claim asserted 100 into the
-// curve arm until the curve/excursion split made the two distinguishable and red it.
 test fn witness_supplied_duty_ceiling_verdict_arms_are_reachable() -> Bool {
   match fan_policy_against_duty_ceiling(standing: fan_policy_standing_of_sample(
     host: witness_host, authority: witness_authority,
@@ -693,8 +550,6 @@ test fn witness_supplied_duty_ceiling_verdict_arms_are_reachable() -> Bool {
   }
 }
 
-// ── the acoustic bound on a standing, which is the declared frontier's executed evidence ───────
-
 fn witness_standing(duty_count: Int, post: HostPostState, elapsed: Int) -> FanPolicyStanding {
   fan_policy_standing_of_sample(
     host: witness_host, authority: witness_authority,
@@ -705,15 +560,6 @@ fn witness_standing(duty_count: Int, post: HostPostState, elapsed: Int) -> FanPo
   )
 }
 
-// THE TWO FAMILY ROUTES ARE PRODUCTION ROWS NOW, NOT FIXTURES. Both were authored here, which made
-// them a route no production consumer could reach: gunbc.fleet.fleet_fan_converge_routes holds them and
-// Mt. Jade's fan standing dispatches on them, so this claim exercises the rows a real host uses
-// rather than a witness-local pair that happened to have the same shape.
-
-// A FAMILY WITH NO CONVERGE ROUTE REFUSES, AND REFUSES FIRST. This is the arm that matters most and
-// the one MegaRAC lands on today: the GET surface is Bound and the converge route is Unbound, so no
-// ceiling can be honoured OR refused against it, and reading that as "within ceiling" would be a
-// fabricated answer about the operator's own room. It fires before the level is even consulted.
 test fn witness_ceiling_is_unenforceable_without_a_converge_route() -> Bool {
   match fan_policy_against_ceiling(
     standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90),
@@ -726,10 +572,6 @@ test fn witness_ceiling_is_unenforceable_without_a_converge_route() -> Bool {
   }
 }
 
-// THE STEADY CURVE AND THE FAILSAFE WINDOW ARE BOUNDED DIFFERENTLY BY THE SAME CEILING, which is
-// the whole reason this fold takes a standing rather than a reading. A curve above the ceiling is a
-// converge obligation; a failsafe above it is an excursion whose DURATION is the bound, so the
-// verdict carries the window.
 test fn witness_ceiling_bounds_curve_and_window_differently() -> Bool {
   match fan_policy_against_ceiling(
     standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90),
@@ -753,21 +595,6 @@ test fn witness_ceiling_bounds_curve_and_window_differently() -> Bool {
   }
 }
 
-// WITHIN, AND THE TWO UNDERDETERMINED ARMS. A drive point the datasheet publishes no level for
-// refuses rather than interpolating, and a listening-position ceiling refuses rather than comparing
-// across positions - the same two walls the ceiling module carries, reached through the standing.
-// A STANDING THAT CANNOT ATTRIBUTE A LEVEL REFUSES AT ANY LEVEL, INCLUDING A QUIET ONE.
-//
-// THIS IS THE RED THE SUITE DID NOT HAVE, and its absence is why the defect survived six reviews.
-// Every ceiling claim here drove `within` through a SteadyCurve standing, so the standing-dependent
-// refusals were only ever reached through the AcousticOverCeiling arm -- which is exactly where
-// they were written. A tach-only standing with a level BELOW the ceiling fell through to
-// FanPolicyWithinSiteCeiling: a positive verdict about the operator's room for a reading the same
-// function refuses one line below, because RPM attributes no level to a commanded duty.
-//
-// The first case is the discriminating one and it goes red on the pre-fix fold. The second pins the
-// asymmetry shut: the SAME standing, over the ceiling, must refuse for the SAME reason, so a future
-// edit cannot fix one direction and leave the other.
 test fn witness_unattributable_standing_refuses_below_the_ceiling_too() -> Bool {
   match fan_policy_against_ceiling(
     standing: witness_tach_standing(maximum: rpm(8800)),
@@ -820,21 +647,6 @@ fn witness_duty_verdict(standing: FanPolicyStanding) -> FanDutyCeilingVerdict {
   fan_policy_against_duty_ceiling(standing: standing, ceiling: percent(60))
 }
 
-// EIGHTY PERCENT POSTED IS THE CURVE CASE AND ONE HUNDRED IS NOT, which is worth stating because
-// the first draft of this claim got it wrong: at the supplied failsafe duty of 100, a reading of
-// 100 is AT the fixed output and can never be SteadyCurve. A curve over a 60 percent ceiling needs
-// a duty between the ceiling and the fixed output.
-//
-// A PRE-POST FAILSAFE OVER THE CEILING IS AN EXCURSION, NOT A CURVE VIOLATION -- AND IT IS STILL
-// OVER. This is the discriminating red for the defect that produced the split: the prose claimed
-// the fold branched on the standing while the fold projected the drive out and compared it, so a
-// pre-POST failsafe at 100% came back as a plain curve violation. Both halves are asserted here,
-// because getting either one wrong is a different wrong answer about the operator's own room:
-// SteadyCurve at 100% is a converge obligation, the pre-POST failsafe at the same duty is an
-// excursion carrying its bound, and BOTH are over -- the two arms separate the remedy, not the
-// fact. The claim asserts the arms directly rather than through a Bool helper: an earlier revision
-// carried duty_verdict_is_over_ceiling for that question and nothing in production ever asked it,
-// which made it a gunbc.design_argument::consumption dangling declaration whose only callers were these assertions.
 test fn witness_duty_ceiling_separates_curve_from_excursion() -> Bool {
   let curve = witness_duty_verdict(standing: witness_standing(duty_count: 80, post: HostPosted, elapsed: 90))
   let prepost = witness_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPoweredOnPrePost, elapsed: 0))
@@ -867,16 +679,6 @@ test fn witness_duty_ceiling_separates_curve_from_excursion() -> Bool {
     }
 }
 
-// AN UNREAD FAN LIST IS NOT A FANLESS CHASSIS, and this is the discriminating red for the fourth
-// and last appearance of one defect in this module. fan_lines kept `else { [] }` after the chassis
-// and thermal reads had both been given arms, so a FAILED fan read produced an empty list, an
-// undecoded count of zero, and a receipt reading `fan_sensors=0 fan_undecoded_line_count=0` --
-// byte-identical to a controller that answered and published no fan sensors, with the series still
-// reported as taken.
-//
-// The two rounds below differ ONLY in whether the read succeeded, and the claim is that they do not
-// render the same. A revision that reinstates the empty-list substitution makes them identical and
-// reds here.
 test fn witness_unread_fan_list_is_not_a_fanless_chassis() -> Bool {
   let unread = witness_round_fans(fans: FanSensorsUnreadable)
   let empty_read = witness_round_fans(fans: FanSensorsRead { lines: [], undecoded_lines: [], failure_rows: [] })
@@ -887,9 +689,6 @@ test fn witness_unread_fan_list_is_not_a_fanless_chassis() -> Bool {
     && !string_contains(render_series(rounds: [empty_read]), "UNREAD")
 }
 
-// AN UNSTRUCTURED FAN LINE'S TEXT REACHES THE RECEIPT, not only its count. The two rounds differ only
-// in the text of one unstructured line; a revision that renders the count alone makes them identical
-// and reds the second conjunct, and one that drops the line from the render reds the first.
 test fn witness_unstructured_fan_line_text_is_rendered() -> Bool {
   let one = witness_round_fans(fans: FanSensorsRead { lines: [], undecoded_lines: ["FAN0_Failure | 17h | ok | 29.0 | State Deasserted"], failure_rows: [] })
   let other = witness_round_fans(fans: FanSensorsRead { lines: [], undecoded_lines: ["FAN0_Failure | 17h | ok | 29.0 | State Asserted"], failure_rows: [] })

@@ -24,40 +24,11 @@ import gunbc.spark.model_snapshot_materialize {
   spark_transfer_supervise,
 }
 
-// ── ONE SHA256-KEYED FILE, BROUGHT ONTO ONE SPARK ─────────────────────────────────────────────
-//
-// THE gunbc.artifact_acquisition HANDLER FOR A SINGLE FILE WHOSE IDENTITY IS ITS SHA256, run on a
-// Spark. It was written once for the V4.1 checkpoint (gunbc.spark.v41_checkpoint_materialize) with
-// nothing V4.1 about any step, and the runtime image distribution then needed the same thing for a
-// `docker save` tar moved between Sparks -- so it lives here, keyed by nothing but the subject, and
-// both are callers. A source is any argv that writes the subject's staging path: a Hub resolve URL
-// through curl, a local copy, an rsync pull from a peer Spark's daemon over the fabric rail
-// (gunbc.spark.fabric_blob_peer). The handler does not know which; it supervises, digests and
-// publishes.
-//
-// THE FOUR DESTINATION STATES HOLD PER FILE: a present file with the right digest is a noop, a present
-// file with the wrong digest REFUSES and is left in place for an operator, an absent file is fetched
-// to its staging path and published by rename only after its digest matches, and a probe that cannot
-// tell refuses.
-//
-// THE TRANSFER IS gunbc.spark.model_snapshot_materialize's DETACHED UNIT: it runs under pid 1 on the
-// target, survives the ssh leg and a cancelled CI step, and a rerun reattaches to it. That is what
-// makes a dropped control connection -- the wireless management link this fleet's executor reaches
-// the Sparks over -- lose one poll rather than the transfer.
-//
-// ONE RUN DOES NOT NECESSARILY WAIT OUT A TRANSFER. The caller states how many polls it supervises
-// for; a transfer still running at the end is reported as such (re-run to reattach), which is the
-// transport's typed carry-on, not a failure.
 type SparkFileBlobPolicy {
   staging_directory: NonEmptyStr
   supervision_polls: Nat
 }
 
-// ── THE DIGEST IS COMPARED HERE, SO A MISMATCH IS A MISMATCH ───────────────────────────────────
-//
-// sha256sum answers the digest of the bytes and this module compares it to the subject's key. That is
-// a real oracle, unlike a verifier that only says pass or fail, so a disagreement is a DigestMismatch
-// and an unreadable answer is a probe failure: the two stay apart.
 type SparkFileDigestReading
   = SparkFileDigestRead { hex: String }
   | SparkFileDigestUnread { cause: NonEmptyStr }
@@ -75,8 +46,6 @@ fn spark_read_file_digest(ctx: SparkMaterializeContext, path: NonEmptyStr) -> Sp
   }
 }
 
-// THE KEY THIS HANDLER CAN CHECK. A subject keyed by an upstream revision has no digest to compare a
-// single file against, so it answers none and every step that would compare refuses instead.
 fn spark_file_blob_hex(subject: AcquisitionSubject) -> String? {
   match subject.key {
     ContentDigestSha256 { hex: h } => Present { value: h as String }
@@ -118,14 +87,6 @@ fn spark_file_blob_ensure_parent(ctx: SparkMaterializeContext, policy: SparkFile
   }
 }
 
-// ── WHICH EXIT STATUSES ARE THE NETWORK ────────────────────────────────────────────────────────
-//
-// A SOURCE'S EXIT STATUS IS READ BY THE PROGRAM THAT PRODUCED IT. curl and rsync number their
-// failures differently -- curl's 35 is a TLS handshake, rsync's is a daemon-connection timeout -- so
-// the set is the transport's, owned by its extdeps module, and the source's own argv names which
-// transport ran. A program this handler does not know classifies every failure as the source
-// answering, which is the conservative direction: it reports a reachable defect rather than hiding
-// one as a network blip.
 fn spark_file_blob_status_is_unreachable(origin: AcquisitionSource, status: String) -> Bool {
   match origin.locator {
     SourceUrl { url: _ } => false
@@ -140,14 +101,6 @@ fn spark_file_blob_status_is_unreachable(origin: AcquisitionSource, status: Stri
   }
 }
 
-// ── ONE SOURCE'S ATTEMPT ───────────────────────────────────────────────────────────────────────
-//
-// A TRANSFER THIS RUN DID NOT START IS STILL THIS FILE'S TRANSFER. A running unit is reattached; a
-// unit that exited clean left a complete staged file, which is verified rather than fetched again; a
-// unit systemd has already reaped (a transient unit that exits is garbage-collected) may have left one
-// too, so a staged file is digested before anything is started. Only a staged file under a unit that
-// exited CLEAN is known complete, so only its mismatch is the source's failed key; a staged file with
-// no unit may be a cancelled transfer's partial, and it is removed and fetched again.
 fn spark_file_blob_attempt(ctx: SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
   match spark_transfer_state(ctx: ctx, subject: subject) {
     TransferStateUnreadable { cause: _ } => AttemptUnreachable
@@ -179,10 +132,6 @@ fn spark_file_blob_adopt_or_start(ctx: SparkMaterializeContext, policy: SparkFil
   }
 }
 
-// A STAGED PARTIAL IS LEFT FOR THE SOURCE TO RESUME FROM, NOT REMOVED. A transport that resumes
-// (rsync --partial uses it as the delta basis) is handed what the last attempt got; one that does not
-// overwrites it. Either way the digest after the transfer is the arbiter, and a mismatch then is the
-// source's failed key and IS removed.
 fn spark_file_blob_start(ctx: SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
   match origin.locator {
     SourceUrl { url: u } => AttemptRejected { detail: join(["source ", origin.identity as String, " carries a URL (", u as String, ") and this transport runs an argv on the Spark"], "") as NonEmptyStr }
@@ -230,8 +179,6 @@ fn spark_file_blob_verify_staged(ctx: SparkMaterializeContext, subject: Acquisit
   }
 }
 
-// PUBLISH IS A RENAME WITHIN ONE FILESYSTEM, so the install path goes from absent to the verified
-// bytes in one step and never holds a partial file.
 fn spark_file_blob_publish(ctx: SparkMaterializeContext, subject: AcquisitionSubject, staged: NonEmptyStr, origin: AcquisitionSource) -> AcquisitionAttempt {
   match spark_remote_run(ctx: ctx, argv: ["mv", "-f", "--", staged as String, subject.install_path as String]) {
     RemoteRan { exit_code: e, stdout: _, stderr: _ } =>

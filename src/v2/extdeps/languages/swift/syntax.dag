@@ -13,32 +13,12 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// A SWIFT PROGRAM AS A SYMBOLIC SYNTAX TREE: declarations, types, statements, expressions and
-// patterns as modeled nodes, never a String blob. Arm names follow the Swift 6.2 Language Reference
-// grammar productions (Declarations, Types, Statements, Expressions, Patterns, Attributes) of the
-// cited tag, so a reader can join each arm to the production it realizes. This is the program-grain
-// companion of v2.extdeps.languages.swift_decl, whose rows project .dag records and coproducts into
-// the struct and union-style enum declarations of the same grammar through the shared semantic-decl
-// fold; this tree is what a whole source file is when it is authored rather than derived.
-//
-// THE SWIFT GRAMMAR ROWS (v2.extdeps.languages.swift.rows) spell the tree: it is lowered to the
-// emitted form the rows read and serialized by the generic row serializer (gunbc.design_argument::closed_grounded_substrate). Layout is not
-// carried on the nodes -- there is no layout-hint field, so two authors cannot spell one tree two ways.
-//
-// CONSUMER (gunbc.design_argument::consumption): gunbc.approve_ios_swift_protocol, gunbc.approve_ios_swift_wire and
-// gunbc.approve_ios_swift_protocol_vector_tests, whose trees the rows emit into the
-// drift-gated apps/approve-ios sources (gunbc.generated_artifact).
-//
-// The emit direction only. gunbc.design_argument::closed_grounded_substrate asks for one grammar read in both directions; the ingest direction
-// is the declared frontier below, not a second model.
 data swift_syntax_ingest_frontier: DissolutionCondition = unbound_dissolution(description: "v2.extdeps.languages.swift.syntax is emitted through the Swift grammar rows (v2.extdeps.languages.swift.rows) and never read: Swift source is authored as syntax-tree constructors rather than ingested. DISSOLVES WHEN the Swift grammar rows are read in both directions (gunbc.design_argument::closed_grounded_substrate) so that ingest of a Swift source file produces this model, SUFFICIENT FOR the apps/approve-ios trees to be obtained by ingesting Swift rather than transcribed as constructors, and for print(ingest(s)) to be checked against s on the whole app")
 
-// ── Comments (the lexical `comment` production; carried beside a declaration or statement) ──
 type SwiftComment
   = SwiftLineComment { text: String }
   | SwiftDocLineComment { text: String }
 
-// ── Types (Types chapter) ────────────────────────────────────────────────────────────────────
 type SwiftType
   = SwiftTypeIdentifier { name: String, generic_arguments: List<SwiftType> }
   | SwiftArrayType { element: SwiftType }
@@ -51,7 +31,6 @@ type SwiftTupleTypeElement {
   element_type: SwiftType
 }
 
-// ── Attributes and declaration modifiers ────────────────────────────────────────────────────
 type SwiftAttribute {
   name: String
   arguments: List<SwiftArgument>
@@ -67,7 +46,6 @@ type SwiftDeclarationModifier
   | SwiftNonisolatedModifier
   | SwiftOverrideModifier
 
-// ── Expressions ─────────────────────────────────────────────────────────────────────────────
 type SwiftArgument {
   label: String?
   value: SwiftExpr
@@ -144,13 +122,11 @@ type SwiftExpr
   | SwiftTypeCastingExpr { operand: SwiftExpr, operator: SwiftTypeCastingOperator, target: SwiftType }
   | SwiftKeyPathExpr { components: List<String> }
 
-// closure-expression: a closure-signature of bare parameter names (empty: no signature, `$0`-style).
 type SwiftClosureExpr {
   parameters: List<String>
   statements: List<SwiftStmt>
 }
 
-// ── Patterns ────────────────────────────────────────────────────────────────────────────────
 type SwiftBindingKeyword
   = SwiftLet
   | SwiftVar
@@ -163,7 +139,6 @@ type SwiftPattern
   | SwiftEnumCasePattern { case_name: String, associated: List<SwiftPattern> }
   | SwiftExpressionPattern { expr: SwiftExpr }
 
-// ── Statements ──────────────────────────────────────────────────────────────────────────────
 type SwiftCondition
   = SwiftExpressionCondition { expr: SwiftExpr }
   | SwiftOptionalBindingCondition { keyword: SwiftBindingKeyword, name: String, initializer: SwiftExpr? }
@@ -199,7 +174,6 @@ type SwiftStmt
   | SwiftDoStmt { statements: List<SwiftStmt>, catches: List<SwiftCatchClause> }
   | SwiftCommentedStmt { comments: List<SwiftComment>, stmt: SwiftStmt }
 
-// ── Declarations ────────────────────────────────────────────────────────────────────────────
 type SwiftParameter {
   argument_label: String?
   name: String
@@ -225,13 +199,10 @@ type SwiftDecl
   | SwiftExtensionDecl { extended: SwiftType, inherits: List<SwiftType>, members: List<SwiftDecl> }
   | SwiftCommentedDecl { comments: List<SwiftComment>, decl: SwiftDecl }
 
-// top-level-declaration: a source file is its statements' declarations, in order.
 type SwiftSourceFile {
   declarations: List<SwiftDecl>
 }
 
-// ── Constructors. Short names because a transcribed file is thousands of these; every one is
-// sw_-prefixed because module-level names are corpus-global. ──────────────────────────────────
 fn sw_t(n: String) -> SwiftType { SwiftTypeIdentifier { name: n, generic_arguments: [] } }
 fn sw_tg(n: String, a: List<SwiftType>) -> SwiftType { SwiftTypeIdentifier { name: n, generic_arguments: a } }
 fn sw_tarr(e: SwiftType) -> SwiftType { SwiftArrayType { element: e } }

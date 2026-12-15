@@ -11,48 +11,12 @@ import product.placement_supply { RoomIdentity }
 import product.spatial_world { World, PlacedSpace, world_rooms }
 import std.optional { Present, Absent }
 
-// SPATIAL-4C: OPENINGS, AND WHAT THEY MAKE REACHABLE.
-//
-// SPATIAL-3B deliberately stopped short of this: it could say two spaces SHARE A WALL, which is a
-// coincidence of geometry, but a door is not a coincidence - somebody cut it, it has a position and
-// a size, and it belongs to two rooms by identity rather than to two shapes. So it lands here, above
-// the world that has identities, and the geometry it needs comes from the authority that owns walls.
-//
-// AN OPENING IS ADMITTED AGAINST A WORLD, NEVER AUTHORED FREE. Its two rooms must exist, must be
-// distinct, must share a wall, and its rectangle must lie within the region they actually share -
-// checked against the SAME `shared_wall_region` that decides adjacency, so there is no second
-// opinion about where two rooms meet. A door in a wall that only one room has is the failure this
-// exists to make unrepresentable, and it is the one that looks fine in a plan.
-//
-// REACHABILITY IS BOUNDED BY CONSTRUCTION. The traversal relaxes the frontier once per room in the
-// world and stops - a path visiting more rooms than exist would have to repeat one, so more rounds
-// cannot reach anything new. That is a termination argument from the model rather than a visited-set
-// convention someone must remember to maintain, which matters because the substrate is bounded and
-// forward by design and an unbounded walk has no place in it.
-//
-// WHAT THIS DOES NOT CLAIM. There is no traversability: an opening is a hole, and whether a person
-// or a cable can pass through one is a question about what is passing, which nothing here models.
-// Height above the floor is carried because it is part of the hole's position in the wall, not
-// because a sill height has been interpreted. There is no door leaf, no swing, no hardware, and no
-// direction - an opening is symmetric in its two rooms, and a one-way relation would be a claim
-// about access control rather than about geometry.
-
 type OpeningIdentity = NonEmptyStr where brand("OpeningIdentity")
 
 type ReachabilityEndpoint
   = TraversalStart
   | TraversalTarget
 
-// OpeningOutsideSharedWall is the opening's rectangle not lying inside the region the two rooms
-// actually share. Both rectangles are reported because either one may be the surprise: the caller
-// usually knows what it asked for and not what the rooms have in common.
-//
-// ReachabilityEndpointMissing is a room the traversal was asked about that the world does not have.
-// The ROLE is carried rather than forked into two near-identical arms, following std.affine_space's
-// frame refusal: it is one fact - a named room is not in this world - asked from two positions, and
-// the position is what a caller needs to know which of its two arguments to go and fix. An earlier
-// revision answered a missing DESTINATION with a variant named for a missing start, which reads as a
-// fail-closed refusal while pointing the reader at the wrong argument.
 type ConnectivityRefusal
   = OpeningRoomMissing { identity: RoomIdentity }
   | OpeningJoinsRoomToItself { identity: RoomIdentity }
@@ -76,10 +40,6 @@ type ConnectivityConstruction<T>
   = ConnectivityReady { value: T }
   | ConnectivityRefused { cause: ConnectivityRefusal }
 
-// The rectangle is expressed in the WALL's own two directions rather than in world X and Y, because
-// a wall running north-south and one running east-west would otherwise need different fields for the
-// same two facts. `along` is the horizontal direction the wall runs in; sill and head are heights in
-// the world frame, which is shared by every space in a world.
 type Opening {
   identity: OpeningIdentity
   first: RoomIdentity
@@ -90,9 +50,6 @@ type Opening {
   head: Int
 }
 
-// Admitted openings travel as their own carrier so a consumer cannot hand an un-admitted list to the
-// traversal: reachability over openings nobody checked would report rooms connected through walls
-// they do not share, which is the same fabricated answer one layer up.
 type OpeningPlan sole_constructor {
   openings: List<Opening>
 }
@@ -113,9 +70,6 @@ fn find_room(w: World, identity: RoomIdentity) -> PlacedSpace? {
     })
 }
 
-// The widest region the two rooms share on any one wall. Two rooms can meet along more than one wall
-// - an L-shaped pair meets twice - and an opening lies in one of them, so the admission asks whether
-// ANY shared region contains it rather than picking a region first and testing against that.
 fn region_contains(region: WallOverlap, along_low: Int, along_high: Int, sill: Int, head: Int) -> Bool {
   region.along_low <= along_low
     && along_high <= region.along_high
@@ -146,11 +100,6 @@ fn rooms_share_any_wall(a: EnclosedSpace, b: EnclosedSpace) -> Bool {
         }))
 }
 
-// THE ORDER OF THE CHECKS IS THE ORDER OF THE REMEDIES. A missing room is an inventory error, a
-// self-joining opening is an authoring slip, no shared wall is a layout fact, and a rectangle
-// outside the shared region is a dimension to correct - reported last because it is the only one
-// whose numbers are worth printing, and printing them for a pair of rooms that do not meet at all
-// would be noise.
 fn admit_opening(w: World, o: Opening) -> ConnectivityConstruction<Opening> {
   if o.along_low >= o.along_high || o.sill >= o.head {
     ConnectivityRefused { cause: OpeningHasNoArea { opening: o.identity } }
@@ -179,9 +128,6 @@ fn admit_opening(w: World, o: Opening) -> ConnectivityConstruction<Opening> {
   }
 }
 
-// The reported shared region is the first one the two rooms have. With more than one it is not
-// necessarily the one the caller meant, and saying so is better than guessing: the refusal names the
-// opening, so the caller can see its own numbers beside a region the rooms really do share.
 fn first_shared_region(a: EnclosedSpace, b: EnclosedSpace) -> WallOverlap? {
   let b_walls = space_walls(s: b)
   fold(space_walls(s: a), init: none, f: (acc, wa) =>
@@ -196,9 +142,6 @@ fn first_shared_region(a: EnclosedSpace, b: EnclosedSpace) -> WallOverlap? {
     })
 }
 
-// Its no-region arm is unreachable: the caller checked that a shared wall exists before asking. It
-// is a refusal rather than a fabricated rectangle of zeroes, because a zero region would read as a
-// real measurement of a wall that is not there.
 fn widest_mismatch(a: EnclosedSpace, b: EnclosedSpace, o: Opening) -> ConnectivityRefusal {
   match first_shared_region(a: a, b: b) {
     Absent => OpeningRoomsShareNoWall { first: o.first, second: o.second }
@@ -252,8 +195,6 @@ fn contains_room(rooms: List<RoomIdentity>, wanted: RoomIdentity) -> Bool {
   fold(rooms, init: false, f: (hit, r) => hit || room_identity_eq(a: r, b: wanted))
 }
 
-// ONE RELAXATION: every opening with exactly one end already reached brings the other end in. An
-// opening is symmetric, so both directions are tried.
 fn relax_once(reached: List<RoomIdentity>, openings: List<Opening>) -> List<RoomIdentity> {
   fold(openings, init: reached, f: (acc, o) =>
     if contains_room(rooms: acc, wanted: o.first) && !contains_room(rooms: acc, wanted: o.second) {
@@ -267,10 +208,6 @@ fn relax_once(reached: List<RoomIdentity>, openings: List<Opening>) -> List<Room
     })
 }
 
-// THE BOUND IS THE ROOM COUNT AND IT IS THE MODEL'S OWN. Each round adds at least one room or the
-// set has stopped growing, and there are only as many rooms as the world has - so a path that needed
-// more rounds would have to visit some room twice, and revisiting reaches nothing new. The world's
-// room list is what the fold iterates, which is why the bound cannot drift from the thing it bounds.
 fn reachable_from(w: World, p: OpeningPlan, start: RoomIdentity) -> ConnectivityConstruction<List<RoomIdentity>> {
   match find_room(w: w, identity: start) {
     Absent => ConnectivityRefused { cause: ReachabilityEndpointMissing { identity: start, role: TraversalStart } }
@@ -293,10 +230,6 @@ fn rooms_are_connected(w: World, p: OpeningPlan, from: RoomIdentity, to: RoomIde
   }
 }
 
-// A world with no rooms is vacuously connected and a world with one room is trivially so; neither is
-// a special case here, because the fold starts from whichever room the world lists first and an
-// empty world has none to start from. The empty answer is `true` and it is the honest one: there is
-// no pair of rooms that fails to reach each other.
 fn unreachable_room(w: World, p: OpeningPlan) -> RoomIdentity? {
   match world_rooms(w: w) {
     Empty => none

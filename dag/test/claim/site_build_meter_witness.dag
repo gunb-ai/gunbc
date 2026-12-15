@@ -49,12 +49,6 @@ import gunbc.design.theme_transition { rule_selector }
 import extdeps.languages.css.selectors { RawSelector }
 import extdeps.languages.css.properties { Color }
 
-// GUARDS FOR THE COMPACT WORK SUMMARY. Each claim reads one interface with supplied values: the
-// derivation takes a planted ledger, stage list, provider state, handoff and staleness; the
-// element takes a planted summary. None renders a page and none runs the progress projection. The
-// claims that the real rail and the real Work tab carry the real projection's summary and its
-// target are with the page's witnesses (test.claim.long.roadmap_page_witness_test).
-
 fn has(s: String, pattern: String) -> Bool {
   string_contains(s: s, pattern: pattern)
 }
@@ -122,13 +116,6 @@ fn failure_words(view: BuildMeterView) -> String {
   }
 }
 
-// The view derivation.
-
-// A changed-path mark is how far the worktree's changed-path count ROSE over the last measured
-// value, labelled as that evidence, not the count itself. The ledger below reads 2, 2, 5, unread,
-// 4, 6: round 1 rises from a fresh tree, round 2 does not rise, round 3 rises by three, round 4
-// was not read, round 5 fell (a commit), round 6 rises by two over round 5. A level test would
-// mark every round after the first.
 test fn a_changed_path_mark_is_the_rise_of_the_changed_path_count() -> Bool {
   let view = fx_view(rounds: RoundsObserved { rounds: [
     fx_round(step: 1, tool_calls: none, files_changed: Present { value: 2 }),
@@ -141,8 +128,6 @@ test fn a_changed_path_mark_is_the_rise_of_the_changed_path_count() -> Bool {
   mark_words(view: view) == ["write2/changed-paths", "", "write3/changed-paths", "", "", "write2/changed-paths"]
 }
 
-// A tool call mark is the round's recorded tool call count, labelled as calls of unrecorded kind:
-// absent and zero draw nothing, and no typed kind is produced from the ledger.
 test fn a_tool_call_mark_is_the_recorded_count_and_no_kind_is_invented() -> Bool {
   let view = fx_view(rounds: RoundsObserved { rounds: [
     fx_round(step: 1, tool_calls: Present { value: 3 }, files_changed: Present { value: 0 }),
@@ -157,10 +142,6 @@ fn coverage_and_outcome(view: BuildMeterView) -> String {
   join([build_meter_coverage_key(coverage: view.coverage), match view.failure { Present { value: d } => failure_kind_key(kind: d.kind)  Absent => "none" }, build_meter_pose_key(pose: view.pose)], "/")
 }
 
-// COVERAGE IS SEPARATE FROM OUTCOME. A read ledger with no round and a refusal is an attempt that
-// stopped before its first round; an unobserved ledger and a refusal is the legacy case, both
-// stated; recorded rounds and a failed verification failed after work; a read ledger with no round
-// and a running provider is no round yet, working. No arm is read off the other.
 test fn coverage_and_outcome_are_separate_facts() -> Bool {
   let refused_env = fx_stages(states: [WorkflowSegmentRefused], details: ["no seat class admits this work"])
   coverage_and_outcome(view: fx_view(rounds: RoundsObserved { rounds: [] }, provider: ProviderNotStarted, handoff: HandoffAwaitingWorker, segments: refused_env)) == "none-yet/refused/stopped"
@@ -170,9 +151,6 @@ test fn coverage_and_outcome_are_separate_facts() -> Bool {
     && coverage_and_outcome(view: fx_view(rounds: RoundsObserved { rounds: [] }, provider: fx_running(), handoff: HandoffAwaitingWorker, segments: fx_agent_active())) == "none-yet/none/working"
 }
 
-// The digest names the first failure event by its workflow obligation identity, counts every
-// event, ties it to no round (no authority ties a stage failure to one), and targets the Work tab
-// anchor of that event through the issue's one route family.
 test fn the_failure_digest_names_the_first_event_counts_all_and_targets_it() -> Bool {
   failure_words(view: fx_legacy_view()) == "refused node:0cfc18886a3d3b10 environment 5 stage-group - /issue/node#work-node:0cfc18886a3d3b10-environment"
     && fx_legacy_view().destination == "/issue/node#work-node:0cfc18886a3d3b10-environment"
@@ -183,8 +161,6 @@ fn kind_of(view: BuildMeterView) -> String {
   match view.failure { Present { value: d } => join([failure_kind_key(kind: d.kind), d.primary_event.obligation_id], "@")  Absent => "none" }
 }
 
-// A failure's kind is decided by its stage and state, and a stop no stage records is the
-// provider's (agent) or the handoff's (submission) own event.
 test fn a_failure_kind_is_decided_by_stage_and_state() -> Bool {
   let none_halted = fx_agent_active()
   kind_of(view: fx_view(rounds: RoundsObserved { rounds: [] }, provider: ProviderCompleted { activity: "" }, handoff: HandoffAwaitingWorker,
@@ -196,8 +172,6 @@ test fn a_failure_kind_is_decided_by_stage_and_state() -> Bool {
     && kind_of(view: fx_view(rounds: RoundsObserved { rounds: [] }, provider: fx_running(), handoff: HandoffAwaitingWorker, segments: none_halted)) == "none"
 }
 
-// The pose follows observed activity and the outcome, not the recorded work; staleness is its own
-// fact and changes neither.
 test fn the_pose_follows_activity_and_staleness_is_its_own_fact() -> Bool {
   let rounds = RoundsObserved { rounds: [fx_round(step: 1, tool_calls: Present { value: 2 }, files_changed: Present { value: 1 })] }
   let pose = fn(provider) { build_meter_pose_key(pose: fx_view(rounds: rounds, provider: provider, handoff: HandoffAwaitingWorker, segments: fx_agent_active()).pose) }
@@ -209,8 +183,6 @@ test fn the_pose_follows_activity_and_staleness_is_its_own_fact() -> Bool {
     && build_meter_pose_key(pose: stale.pose) == "working" && stale.stale
     && coverage_and_outcome(view: stale) == "recorded/none/working"
 }
-
-// The element.
 
 fn fx_summary(view: BuildMeterView) -> CompactWorkSummary {
   compact_work_summary_of_view(subject: "node", view: view)
@@ -248,9 +220,6 @@ fn fx_digest_at(kind_refused: Bool, n: Int, target: FailureTarget) -> FailureDig
   }
 }
 
-// THE RAIL SHOWS NO PROSE. After the drawing's canvas, the body holds at most the ×N badge, then
-// the visually hidden name and the hover digest, and nothing else; the drawing itself holds no text
-// element. The name class is visually hidden and the digest is transparent until hover or focus.
 test fn the_meter_shows_no_prose_beyond_the_count_badge() -> Bool {
   let h = fx_html(view: fx_legacy_view())
   let tail = after(s: h, pattern: "</svg>")
@@ -262,7 +231,6 @@ test fn the_meter_shows_no_prose_beyond_the_count_badge() -> Bool {
     && has(s: h, pattern: "<a class=\"el-build-meter\" href=\"/issue/node#work-node:0cfc18886a3d3b10-environment\" data-build-meter=\"node\">")
 }
 
-// One event draws no badge, and a meter with no failure says where it goes and what it records.
 test fn the_accessible_name_of_one_failure_names_it_and_draws_no_badge() -> Bool {
   let one = fx_html(view: fx_drawn_view(coverage: fx_recorded(n_tens: [0]), pose: BuildMeterStopped, failure: Present { value: fx_digest(kind_refused: false, n: 1) }, handoff: HandoffAwaitingWorker, stale: false))
   !has(s: one, pattern: "el-build-meter-badge")
@@ -274,8 +242,6 @@ test fn the_accessible_name_of_a_published_attempt_carries_every_fact() -> Bool 
   has(s: published, pattern: ">Agent active. 20 rounds recorded, the last at 2026-09-29T15:00:02Z. Published for review, pull request 7. Launched on an earlier revision. Open attempt fixture-… work.</span>")
 }
 
-// One mark is drawn per recorded kind per round, with its evidence, and one base per round. A
-// typed kind the ledger never produces is drawn like any other when a view supplies it.
 test fn the_marks_drawn_are_the_views_marks() -> Bool {
   let h = fx_html(view: fx_drawn_view(coverage: BuildMeterRoundsRecorded { rounds: [
     fx_drawn_round(step: 1, marks: [BuildMeterMark { kind: BuildMeterRun, count: 2, evidence: BuildMeterToolCallCount }, BuildMeterMark { kind: BuildMeterWrite, count: 1, evidence: BuildMeterChangedPathCountRise }]),
@@ -291,7 +257,6 @@ test fn the_marks_drawn_are_the_views_marks() -> Bool {
     && occurrences(s: h, pattern: "data-paint=\"base\"") == 3
 }
 
-// A long run draws the most recent rounds: of 30, rounds 7 to 30; the name counts all 30.
 test fn a_long_run_draws_the_recent_rounds_and_names_them_all() -> Bool {
   let h = fx_html(view: fx_drawn_view(coverage: fx_recorded(n_tens: [0, 1, 2]), pose: BuildMeterWorking, failure: none, handoff: HandoffAwaitingWorker, stale: false))
   build_meter_visible_rounds == 24
@@ -302,10 +267,6 @@ test fn a_long_run_draws_the_recent_rounds_and_names_them_all() -> Bool {
     && has(s: h, pattern: "30 rounds recorded")
 }
 
-// EACH STATE HAS ITS OWN MARK, and none borrows another's: a stage refusal with no round is a stop
-// cap; a failed verification is a seal; a spent budget is a neutral bracket with no error paint;
-// unrecorded rounds are a hollow frame and draw no round; no round yet is a dotted start; a stale
-// attempt is an outlined worker with no error paint; a published attempt has the finish rule.
 test fn a_stage_refused_before_any_round_is_a_stop_cap() -> Bool {
   let refused = fx_html(view: fx_view(rounds: RoundsObserved { rounds: [] }, provider: ProviderNotStarted, handoff: HandoffAwaitingWorker, segments: fx_stages(states: [WorkflowSegmentRefused], details: [])))
   has(s: refused, pattern: "data-edge=\"stop-cap\"") && has(s: refused, pattern: "data-history=\"none-yet\"")
@@ -336,8 +297,6 @@ test fn unrecorded_rounds_are_a_hollow_frame_and_draw_no_round() -> Bool {
   has(s: legacy, pattern: "data-history=\"not-recorded\"") && !has(s: legacy, pattern: "data-round=") && has(s: legacy, pattern: "data-edge=\"stop-cap\"")
 }
 
-// No state yields a percentage, a progress value or a claim of stalling, and the drawing is
-// hidden from assistive technology.
 test fn the_meter_states_no_percentage_and_invents_no_progress_value() -> Bool {
   let h = join(map([BuildMeterWorking, BuildMeterStopped, BuildMeterDone, BuildMeterIdle], p => fx_html(view: fx_drawn_view(coverage: fx_recorded(n_tens: [0]), pose: p, failure: none, handoff: HandoffAwaitingWorker, stale: false))), "")
   !has(s: h, pattern: "%")
@@ -347,10 +306,6 @@ test fn the_meter_states_no_percentage_and_invents_no_progress_value() -> Bool {
     && occurrences(s: h, pattern: "<svg class=\"el-build-meter-art\" aria-hidden=\"true\"") == 4
 }
 
-// THE REVISION COVERS THE WHOLE PROJECTION. Against one base view, a view that differs only in the
-// rounds drawn, the last round's time, the pose, the staleness, the failure count, the failure's
-// target, the destination, the attempt, the handoff outcome or the subject each has a different
-// revision; the same view has the same one.
 test fn the_revision_changes_with_every_value_the_summary_shows() -> Bool {
   let base = fx_drawn_view(coverage: fx_recorded(n_tens: [0]), pose: BuildMeterStopped, failure: Present { value: fx_digest(kind_refused: true, n: 2) }, handoff: HandoffAwaitingWorker, stale: false)
   let r = fn(v) { compact_work_revision(subject: "node", view: v) }
@@ -373,8 +328,6 @@ test fn the_revision_changes_with_every_value_the_summary_shows() -> Bool {
     && compact_work_revision(subject: "other-node", view: base) != b
 }
 
-// Rules and ownership.
-
 fn selector_names_class(selector: String, class_name: String) -> Bool {
   has(s: selector, pattern: join([".", class_name], ""))
 }
@@ -383,8 +336,6 @@ fn page_reaches_into_the_meter(rules: List<BuildRule>) -> Bool {
   any(rules, r => selector_names_class(selector: rule_selector(rule: r), class_name: build_meter_class))
 }
 
-// The meter is a registered element, every one of its rules names its own class, and the issue
-// page's surface rules style nothing inside it. A page rule that reached in is reported.
 test fn the_build_meter_is_registered_and_the_issue_page_styles_none_of_it() -> Bool {
   let reach = StaticRule { selector: RawSelector { text: ".issue-rail .el-build-meter-digest" }, decls: [decl(prop: Color, value: "inherit")] }
   any(element_styles(), s => s.class_name == build_meter_class)
@@ -393,8 +344,6 @@ test fn the_build_meter_is_registered_and_the_issue_page_styles_none_of_it() -> 
     && page_reaches_into_the_meter(rules: concat(roadmap_surface_rules(), [reach]))
 }
 
-// Every ambient cycle and transition of the meter is stilled under reduced motion by the shared
-// rule.
 test fn the_meters_motion_is_removed_under_reduced_motion() -> Bool {
   let block = reduced_motion_block(rules: build_meter_rules())
   has(s: block, pattern: "@media (prefers-reduced-motion: reduce)")
@@ -402,12 +351,6 @@ test fn the_meters_motion_is_removed_under_reduced_motion() -> Bool {
     && has(s: block, pattern: "transition: none")
 }
 
-// THE WORKER IS THE ROBOT MARK. The mark's numbers derive its paths byte for byte as the frontend's
-// #stoic-robot symbol spells them (the copy below is that symbol's, the external referent), and
-// every pose of the meter's worker, solid or outlined, draws the robot variant from the same
-// numbers: square eyes three units wide, a ball-topped antenna above the body, a flat mouth, and
-// no round eye anywhere. A worker waiting for a seat and a published worker both sit and sleep
-// with both lid rows, leaving a flat line on the eyes' lowest row.
 fn worker_html(pose: BuildMeterPose, stale: Bool) -> String {
   fx_html(view: fx_drawn_view(coverage: fx_recorded(n_tens: [0]), pose: pose, failure: none, handoff: HandoffAwaitingWorker, stale: stale))
 }
@@ -451,10 +394,6 @@ test fn the_paused_worker_is_the_outlined_robot() -> Bool {
     && has(s: outline, pattern: "x=\"13\" y=\"6\" width=\"3\" height=\"1\"")
 }
 
-// ONE ORIGIN PER MARK, TYPED PREFERRED. Round 2 rose the changed-path count by three and recorded
-// two tool calls, and its dispatcher also recorded one typed write and one typed run: it draws the
-// typed marks alone (one write, one run, both typed), not the proxies beside them. Round 3 has no
-// typed record and keeps its proxies. The hover text says each mark's origin.
 test fn typed_operations_replace_the_proxies_for_their_round() -> Bool {
   let rounds = RoundsObserved { rounds: [
     fx_round(step: 1, tool_calls: none, files_changed: Present { value: 1 }),
@@ -469,10 +408,6 @@ test fn typed_operations_replace_the_proxies_for_their_round() -> Bool {
     && has(s: h, pattern: "<title>Round 3: 1 tool call (proxy: tool-call count), 1 more changed path (proxy: changed-path count rise); tokens 1000 in, 300 out</title>")
 }
 
-// THE TOOL SPECIMENS ARE THE PRODUCER'S OUTPUT. Both are built by build_meter_view_of from a ledger
-// and typed operations, so every mark is typed and of a tool the harness has (run, read, write,
-// edit): no reasoning, search or report mark is invented. The mixed run is skewed as authored,
-// running in more rounds than writing; the single-tool run is forty typed runs and nothing else.
 fn kinds_drawn(view: BuildMeterView) -> List<String> {
   flat_map(build_meter_rounds_of(coverage: view.coverage), r => map(r.marks, m => join([build_meter_kind_key(kind: m.kind), "/", build_meter_evidence_key(evidence: m.evidence)], "")))
 }
@@ -491,11 +426,6 @@ test fn the_tool_specimens_are_typed_producer_output() -> Bool {
     && all(kinds_drawn(view: single), k => k == "run/typed")
 }
 
-// A FAILURE LINK SAYS HOW PRECISE IT IS. The producer's only arm today is the stage group (the
-// legacy projection's digest above is one), and its words open "the Environment stage failures",
-// never "the event". The element states the finer arms when a producer supplies them: a round
-// operation names its round and operation and draws its seal in that round's column, and an exact
-// event is the only arm whose words say "the event".
 test fn a_stage_group_failure_says_it_opens_the_stage_failures() -> Bool {
   let legacy = fx_html(view: fx_legacy_view())
   failure_words(view: fx_legacy_view()) == "refused node:0cfc18886a3d3b10 environment 5 stage-group - /issue/node#work-node:0cfc18886a3d3b10-environment"
@@ -516,10 +446,6 @@ test fn only_an_exact_event_says_it_opens_the_event() -> Bool {
     && has(s: exact, pattern: "href=\"/issue/node#work-e1\"")
 }
 
-// THE NAP IS WAITING'S, AND THE FACE FOLLOWS THE OUTCOME. Only a worker waiting for a serving seat
-// naps: it sits on the floor with the one z drawing, and draws no finish rule. A working, stopped,
-// idle or published worker, and a paused (stale) one in any pose, does not nap. The z cycle is one
-// the shared reduced-motion rule stills, which leaves both glyphs showing.
 fn quiet_view(pose: BuildMeterPose, stale: Bool) -> BuildMeterView {
   fx_drawn_view(coverage: fx_recorded(n_tens: [0]), pose: pose, failure: none, handoff: HandoffAwaitingWorker, stale: stale)
 }
@@ -548,10 +474,6 @@ test fn the_nap_is_stilled_under_reduced_motion() -> Bool {
   has(s: reduced_motion_block(rules: build_meter_rules()), pattern: ".el-build-meter .el-build-meter-z { animation: none }")
 }
 
-// A PUBLISHED WORKER IS CONTENT AND A FAILED ONE SAD. Published: eyes closed in two arcs, a smile
-// bent up at its ends, the antenna ball green, on its feet beside the finish rule.
-// Failed verification: square eyes under drooped lids, a frown bent down, the antenna ball red. A run that stopped at its
-// step budget did not fail, so its worker stays deadpan, as does a working one.
 test fn the_face_follows_the_outcome() -> Bool {
   let published = fx_html(view: fx_drawn_view(coverage: fx_recorded(n_tens: [0]), pose: BuildMeterDone, failure: none, handoff: HandoffPublished { head_sha: "abc", pr_number: 7, url: "u" }, stale: false))
   let failed = fx_html(view: fx_drawn_view(coverage: fx_recorded(n_tens: [0]), pose: BuildMeterStopped, failure: Present { value: fx_digest(kind_refused: false, n: 1) }, handoff: HandoffAwaitingWorker, stale: false))
@@ -565,10 +487,6 @@ test fn the_face_follows_the_outcome() -> Bool {
     && has(s: working, pattern: "x=\"8\" y=\"7\" width=\"4\" height=\"1\"") && !has(s: working, pattern: "<g data-paint=\"success\"><rect x=\"8\" y=\"-2\"") && has(s: failed, pattern: "<g data-paint=\"stop\"><rect x=\"8\" y=\"-2\" width=\"4\" height=\"1\">")
 }
 
-// A DRAWING STATES WHAT A CHANGE NEEDS, from the match that draws it: its scene, when a client
-// draws a new one, how the worker rests and where it stands. A stopped or published attempt is
-// drawn at once and any other scene waits out the dwell; a stale attempt is paused, outlined and
-// waits. The worker's stated place is the figure's own.
 fn drawing_says(h: String, attribute: String, value: String) -> Bool {
   has(s: h, pattern: join([attribute, "=\"", value, "\""], ""))
 }
@@ -595,11 +513,6 @@ test fn a_drawing_states_its_scene_and_when_it_is_drawn() -> Bool {
     && drawing_states(h: worker_html(pose: BuildMeterDone, stale: true), scene: "paused", settle: "after-dwell", stance: "outline")
 }
 
-// A CHANGE OF SCENE IS UNDER A SECOND AND LEAVES NOTHING OF THE LEAVING DRAWING. Every row ends
-// within the change. For any change, each part of the leaving drawing has a row that removes it
-// (strip, z's, finish rule, marks and worker) and each part of the arriving drawing a row
-// that brings it in; every narrower row for either worker still removes the leaving one and brings
-// in the arriving one. A table without the leaving worker's exit is refused.
 fn motion_removes(m: BuildMeterMotion) -> Bool {
   match m {
     BuildMeterHide => true
@@ -665,10 +578,6 @@ test fn a_change_of_scene_is_under_a_second_and_leaves_nothing_behind() -> Bool 
     && !leaving_parts_leave(cues: filter(build_meter_cues, c => !(change_is_any(change: c.change) && cue_on(c: c, side: BuildMeterLeaving, part: BuildMeterFigurePart))))
 }
 
-// THE CHOREOGRAPHY RUNS ONLY WHILE THE CANVAS CHANGES. Every cue's selector starts at the canvas
-// with the changing class, so a drawing at rest never moves; the walk reads the client's distance
-// and steps; getting up matches both stances; a paused worker on either side matches either arm;
-// and the shared reduced-motion rule stills every cue.
 test fn the_choreography_runs_only_while_the_canvas_changes() -> Bool {
   let css = serialize_rules(rules: build_meter_rules())
   let still = reduced_motion_block(rules: build_meter_rules())
@@ -680,11 +589,6 @@ test fn the_choreography_runs_only_while_the_canvas_changes() -> Bool {
     && has(s: still, pattern: join([canvas, " .el-build-meter-art[data-meter-side=\"leaving\"] .el-build-meter-gait { animation: none }"], ""))
 }
 
-// THE METER SETTLES ON A SCENE BEFORE IT DRAWS IT. Its client takes a newer rendering by one event
-// and every fact at once; it redraws the scene already drawn at once; it holds a new scene for the
-// dwell from when that scene was first seen, or not at all when the drawing settles at once; a
-// rendering that arrives during a change waits for it; the change lasts exactly the rows' length;
-// and under reduced motion the drawing is replaced without the change.
 fn before(s: String, pattern: String) -> String {
   match split(s: s, delimiter: pattern).first() { Present { value: head } => head  Absent => "" }
 }

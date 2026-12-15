@@ -367,27 +367,9 @@ fn git_sha256_object_id(hex: String) -> GitObjectId? {
   }
 }
 
-// git's NULL object id: the id git itself spells as forty zeros, the tree that does not exist. It is a
-// constant, not a parse -- the value is fixed by git -- and the only honest way to name it is the
-// declared constructor at the type's home, where ONE reviewable spelling serves every consumer and the
-// field's own refinement (std.content_hash Sha1DigestHex = String where lower_hex_40) checks the
-// spelling. Four consumers used to ask the emitter for a String -> GitObjectId cast instead:
-// gunbc.compute.work_provider_local's null-tree refusal, two fixtures in
-// test.claim.compute.work_request_witness, one in test.claim.fleet.fleet_converge_cli_witness. A cast
-// from a text literal into a nominal type has no declared route -- the note above is exactly why -- and
-// the native emitter refuses the pair, so those closures could not be emitted at all (RED: compiling
-// test.claim.compute.work_request_witness for rust reported the cast at all three production/fixture
-// sites). Every NON-literal path still goes through the validating constructors above; this constant is
-// the one spelling no parser has to discover, and witness_git_null_object_id_agrees_with_the_validating
-// _constructor keeps the two in agreement so the constant cannot drift from what a parse would admit.
 data git_null_sha1_object_id: GitObjectId = GitSha1ObjectId {
   digest: Sha1Digest { hex: "0000000000000000000000000000000000000000" }
 }
-
-// Format-aware equality, held beside the type rather than in a consumer: two ids of different
-// families are never equal, so a repository mid SHA-1/SHA-256 transition cannot produce a false
-// match on hex alone. It lived briefly in gunbc.merge_admission, which is generic Git behaviour
-// sitting in one consumer — the gunbc.design_argument::single_authority fork this move closes.
 
 data git_object_id_untagged_hex_note: String = "THE ONE DECODER FOR UNTAGGED PLUMBING OUTPUT (review 47517, gunbc.design_argument::single_authority). Git's own plumbing (show --format=%T and friends) prints a bare lowercase-hex object id with no family tag; the family is decidable from the canonical text width alone because the two supported hash functions have distinct digest lengths (40 for SHA-1, 64 for SHA-256, per git's hash-function-transition design). That inference is a fact about GIT'S wire, so it lives here at the GitObjectId authority — a consumer re-deriving it by measuring hex lengths is a second representation of the family axis (the capture tool did exactly this). Our OWN wires stay family-prefixed (<family>:<hex>, render/parse_git_object_id_wire) and never route through this decoder; this fn exists only for text git itself produced. A width that is neither 40 nor 64 refuses."
 
@@ -437,11 +419,6 @@ fn git_object_id_eq(left: GitObjectId, right: GitObjectId) -> Bool {
       }
   }
 }
-
-// git_sha1_oid and git_sha256_oid deleted (review 45376): GitObjectId is constructed only through
-// git_sha1_object_id / git_sha256_object_id, which enforce length and lowercase-hex invariants.
-// Witness and merge-admission fixture helpers that need a total GitObjectId from known-valid corpus
-// literals live beside their consumers.
 
 type Blob {
   content: Bytes
@@ -609,7 +586,6 @@ type GitEffectiveConflictMarkerGrammar {
   size: PositiveInt
 }
 
-// Per-path effective conflict grammar after Git resolves gitattributes conflict-marker-size. Git defaults each marker to seven characters, but the attribute can choose another positive width for a path; consumers must observe the effective value rather than assume the default. The upstream fact is stored once as std.integer.PositiveInt and all three tokens derive from it, so empty, mismatched, and non-marker grammars are unwritable.
 fn git_conflict_marker_begin(grammar: GitEffectiveConflictMarkerGrammar) -> String {
   repeat_string(s: "<", n: grammar.size)
 }
@@ -766,10 +742,6 @@ fn git_author_wire_line(role: String, author: GitAuthor) -> String {
   )
 }
 
-// ONE LINEAR PASS (gunbc.design_argument::how_to_work, bare minimum cost): each entry yields its own wire chunk and
-// the chunks are flattened once, where the earlier per-entry fold copied the accumulated payload
-// for every entry. An entry whose object id has no raw octets has NO chunk (Absent), never an empty
-// one: the first such entry refuses the whole tree (gunbc.design_argument::fail_closed, no fabricated output).
 fn git_tree_entry_wire_chunk(entry: TreeEntry) -> List<UInt8>? {
   let parts = git_tree_entry_canonical_parts(entry: entry)
   match git_object_id_raw_octets(oid: parts.oid) {
@@ -1616,9 +1588,6 @@ fn git_decode_tree_mode(text: NonEmptyStr) -> GitTreeModeDecodeOutcome {
   }
 }
 
-// THE INVERSE OF git_decode_tree_mode, beside it, so the wire spelling of a mode has one authority in
-// both directions: a consumer that writes a mode back to git (or to an API that carries git's modes)
-// renders it here rather than re-spelling the octal text.
 fn git_encode_tree_mode(mode: GitTreeMode) -> NonEmptyStr {
   match mode {
     GitRegularBlobMode => "100644"
@@ -1728,21 +1697,6 @@ type GitNulQuartetDecodeOutcome
   = GitNulQuartetsDecoded { rows: List<GitNulQuartet> }
   | GitNulQuartetsRefused { cause: GitNulQuartetRefusal }
 
-// A single ls-files -z / ls-tree -z record is ONE NUL-terminated chunk whose
-// internal fields are SP SP TAB delimited ("<a> <b> <c>\t<d>"), never four
-// separate NUL-delimited fields — verified against real git output via
-// `git ls-files -z --stage | od -c` (one NUL total for one staged file).
-//
-// ONE STEP PER OCTET. The framing (NUL-terminated records) and the split inside a record are one state
-// machine, so each octet is one step: a NUL closes the record, any other octet advances its split. The
-// refusal reported is fixed by contract, not by the order the octets happen to reveal it:
-//   1. an empty record (a NUL with no octet since the last one) refuses GitNulQuartetEmptyField wherever
-//      it sits, ahead of anything a record before it got wrong;
-//   2. then a payload whose last octet is not a NUL refuses GitNulQuartetMissingTerminator;
-//   3. then the first record, in payload order, whose split refused.
-// So the first split refusal is HELD rather than returned: once one is held no later record is split, and
-// only the framing is still read, because only a framing refusal can still change the answer. `open` says
-// whether the held record (or a later one) has an octet since the last NUL.
 type GitNulQuartetFrameState
   = GitNulQuartetFrameStart
   | GitNulQuartetFrameFirst { rows: List<GitNulQuartet>, first: List<UInt8> }
@@ -1907,8 +1861,6 @@ type GitLsTreeZDecodeOutcome
   = GitLsTreeZDecoded { entries: List<GitTreeWireEntry> }
   | GitLsTreeZRefused { cause: GitLsTreeZRefusal }
 
-// A git NUL-framed header field is ASCII text through the declared std.encoding ascii_decode_octets
-// route; NUL is ASCII but is the field DELIMITER here, so it is refused by this field's own policy.
 fn git_ascii_field_text(octets: List<UInt8>) -> NonEmptyStr? {
   if !all(octets, octet => octet != 0) {
     none
@@ -2132,9 +2084,6 @@ fn git_decode_ls_files_stage_z(
   }
 }
 
-// ONE ENTRY OF A RECURSIVE TREE LISTING: the full path from the tree's root (`git ls-tree -r` prints
-// paths, not names, so '/' separates components and the path is decoded by git_decode_path_octets, never
-// by the one-level git_decode_ls_tree_z, whose entry names exclude '/'), the decoded mode, and the id.
 type GitTreePathEntry {
   path: GitPath
   mode: GitTreeMode
@@ -2152,11 +2101,6 @@ type GitLsTreeRecursiveZRefusal
 type GitLsTreeRecursiveZDecodeOutcome
   = GitLsTreeRecursiveZDecoded { entries: List<GitTreePathEntry> }
   | GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZRefusal }
-
-// THE RECORDS git ls-tree -r -z PRINTS (extdeps.git git_ls_tree_recursive_z_args): the same NUL-terminated
-// "<mode> SP <type> SP <object> TAB <path>" record git_decode_ls_tree_z reads, framed by the same
-// git_decode_nul_quartets, except that the path is a full path with "/" between components, so it is
-// decoded as a GitPath (git_decode_path_octets) rather than as one tree entry name.
 
 fn git_ls_tree_recursive_z_row_step(
   state: GitLsTreeRecursiveZDecodeOutcome,

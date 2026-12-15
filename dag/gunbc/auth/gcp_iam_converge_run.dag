@@ -33,54 +33,16 @@ import gunbc.auth.gcp_iam_converge {
   gcp_iam_converge_request, observe_and_plan_estate, diff_targets, execute_approved_estate, iam_converge_service_account,
 }
 
-// ── THE CONVERGING RUN (fleet-converge mode gcp_iam_converge, its own job on srv1) ────────────
-// Operator decision 2026-09-25, option B. The job is three steps, and the ORDER is the gate:
-//   request (gcp_iam_converge_request_wet) -- as iam-observe: plan, file, wait for the tap, and write
-//            its step output approved=true ONLY when the store records an approval over exactly this
-//            request. No other arm writes the output, so it is absent for every other outcome.
-//   impersonate -- the workflow's second auth step federates to iam-converge, and runs only when that
-//            output says approved. No Noop, refusal, denial or timeout reaches it.
-//   apply (gcp_iam_converge_apply_wet) -- re-plan under iam-observe, re-derive the request for this
-//            run, re-read the recorded decision and refuse unless it approves that revision; then
-//            provision under the iam-converge token and read back under iam-observe.
-//
-// Two credentials, never interchanged: every plan, re-plan and readback reads through iam-observe,
-// so the evidence that the change landed is not produced by the credential that made it. There is
-// no operator-token arm: both tokens resolve only from the workflow's auth-step variables. The job
-// runs on srv1 because the approval client files and polls over srv1's loopback.
-
-// HOW LONG THE OPERATOR HAS TO DECIDE THIS CARD: THE POLICY ROW, READ. The thirty minutes this carried
-// was a second copy of a decision the fleet already made once (gunbc.auth.approval_gate
-// approval_request_window, four hours by operator ruling 2026-11-05); an operator who tapped a GCP IAM
-// card between half an hour and four hours was tapping a card the model had already given up on.
-// NOTHING HERE CAPS IT, and that is the point of stating why: this run holds no credential across the
-// wait. It files and polls as iam-observe through the broker's loopback, and the credential that acts
-// on the decision -- the iam-converge actuation token -- is federated by a LATER step that runs only
-// on the approved output (see the ORDER above), which is exactly what #16160 asks for. So the only
-// bound on this window is the job that hosts the wait, and the claim that holds it there is
-// dag/test/claim/fleet/operator_approval_window_witness.dag. The same row is read by the bootstrap
-// delta filing, which reuses this module's request_and_wait_as: two cards, one policy, one authority.
 fn gcp_iam_converge_file_window() -> Second {
   approval_request_window
 }
 
 data gcp_iam_converge_poll_cadence: Second = second(count: 15)
 
-// THE RESERVE and the poll-budget arithmetic are the fleet's, in gunbc.auth.approval_gate
-// (approval_poll_overrun_ticks and friends); this module supplies the window, cadence, allowances and
-// margin. What is local here is the post-decision allowance below: the impersonated actuation token,
-// which no other site presents.
-
-// WHAT THE STEP SPENDS BEFORE THE POLL BEGINS: the plan (a roster read under iam-observe) and the
-// filing. SIZED from the bounded API calls it covers, not measured; it is a ceiling, so an under-sized
-// row shows up as a red claim long before it shows up as a killed job.
 data gcp_iam_converge_pre_decision_allowance: Second = second(count: 300)
 
 data gcp_iam_converge_step_margin: Second = second(count: 180)
 
-// DERIVED, not spelled beside the two values it depends on (review 71318): the ticks are the filing
-// window divided by the cadence -- ceiling, so a window that is not a whole number of cadences is
-// still covered to its deadline -- plus the overrun reserve.
 fn gcp_iam_converge_poll_ticks() -> Int {
   approval_poll_tick_budget(
     window: gcp_iam_converge_file_window(),
@@ -91,13 +53,6 @@ fn gcp_iam_converge_poll_ticks() -> Int {
 
 data gcp_iam_converge_submit_timeout: Second = second(count: 30)
 
-// THE STEP BUDGET IS DERIVED FROM THE CONSENT WINDOW, not chosen beside it: the request step waits at
-// most the filing window for the tap, and plan, file and the deadline reads are bounded calls. The
-// actuation allowance is the impersonated token's lifetime, because the waits cannot outlast that
-// token (review 81321): every create's operation reads share the one impersonated token, so past its
-// lifetime a read is refused as unreadable (typed, the create is never reissued) whatever the step
-// timeout allows; the lifetime is therefore the whole actuation bound, and it is spent AFTER the
-// decision by the apply step -- it never bounds the operator's time to decide.
 fn gcp_iam_converge_step_timeout_minutes() -> Int {
   nat_to_int(n: minute_count(m: approval_poll_step_timeout_minutes(
     window: gcp_iam_converge_file_window(),
@@ -109,9 +64,6 @@ fn gcp_iam_converge_step_timeout_minutes() -> Int {
   )))
 }
 
-// THE APPROVAL OUTPUT: written to this step's GITHUB_OUTPUT by exactly one arm below, so the
-// workflow's impersonating step reads it as steps.<request>.outputs.<name>. The apply step does not
-// trust it -- it re-reads the store.
 data gcp_iam_converge_approved_output: String = "approved"
 
 fn observe_token() -> Secret? {
@@ -122,11 +74,6 @@ fn observe_token() -> Secret? {
   }
 }
 
-// THE ATTEMPT IS THE RUN AND ITS ATTEMPT NUMBER (HOLD review 5326329930, finding 3). GitHub keeps
-// GITHUB_RUN_ID across a re-run and increments GITHUB_RUN_ATTEMPT
-// (https://docs.github.com/en/actions/reference/workflows-and-actions/variables), so an identity of
-// the run id alone would let attempt 2 of an identical diff find attempt 1's approval under the same
-// escalation id. Both parts are required and both must be decimal; anything else refuses.
 fn attempt_identity_of(run_id: String, run_attempt: String) -> AttemptIdentity? {
   gunbc.auth.approval_run_identity.attempt_identity_of(run_id: run_id, run_attempt: run_attempt)
 }
@@ -135,20 +82,10 @@ fn run_attempt() -> AttemptIdentity? {
   gunbc.auth.approval_run_identity.run_attempt()
 }
 
-// THE ONE ADMISSION FOLD, used before the approval output is published AND before any effect
-// (HOLD review 5326329930, finding 2). approval_gate_from_poll is the live gate: it derives the
-// grant for exactly this request and then asks std.scoped_authorization to permit it at the observed
-// instant, so an approval whose execute_by has passed, or that is not yet valid, refuses here. The
-// recorded-only fold conveys no right to begin and is not used on this route.
 fn gcp_iam_converge_admission(poll: ApprovalPollStanding, request: AuthorizationRequest<GcpIamEstateDiff>, observed_at: Timestamp) -> ApprovalGate<GcpIamEstateDiff> {
   approval_gate_from_poll(poll: poll, request: request, observed_at: observed_at)
 }
 
-// ── The request step ─────────────────────────────────────────────────────────────────────────
-
-// THE FILE-AND-WAIT HALF IS ONE PROTOCOL FOR EVERY APPROVAL-GATED GCP IAM STEP (this converge and
-// gunbc.auth.gcp_iam_bootstrap_delta_run): each supplies its request, its label, its body file name and
-// its step output, and the window, cadence and live gate are this module's.
 fn mark_approved_as(label: String, output: String) -> ProcessExit
 {
   let path = actions_variable_trimmed(name: github_output_variable_name as NonEmptyStr)
@@ -189,8 +126,6 @@ fn request_and_wait_as<Subject>(request: AuthorizationRequest<Subject>, label: S
   }
 }
 
-// PLANS, FILES AND WAITS. Noop and every refusal exit WITHOUT the output, so the impersonating step
-// never runs for them.
 fn gcp_iam_converge_request_wet() -> ProcessExit
 {
   match run_attempt() {
@@ -213,8 +148,6 @@ fn gcp_iam_converge_request_wet() -> ProcessExit
   }
 }
 
-// ── The apply step ───────────────────────────────────────────────────────────────────────────
-
 fn readback_converged(observe: Secret) -> ProcessExit
 {
   match observe_and_plan_estate(token: observe) {
@@ -225,34 +158,15 @@ fn readback_converged(observe: Secret) -> ProcessExit
   }
 }
 
-// THE APPROVAL IS RE-ADMITTED HERE, not taken from the step output: the request this step derives
-// NOW -- from a fresh plan, for this run's attempt -- must be the one the store holds an approval
-// for, and that approval must be live at this instant. A diff that moved after the tap derives a
-// different revision and refuses; an approval past its execute_by refuses. Then EXACTLY the approved
-// effects are executed (gunbc.auth.gcp_iam_converge execute_approved_estate): request.subject is the
-// approved diff, because its revision is the approved one.
 fn apply_under_recorded_approval(request: AuthorizationRequest<GcpIamEstateDiff>, observe: Secret) -> ProcessExit {
   match approved_gcp_admission_for_request(request: request) {
     ApprovedGcpDenied { reason } => exit_failure(reason: concat("gcp iam converge: ", reason))
     ApprovedGcpAdmitted { authorization: _ } =>
-      // MINT AT USE, THEN SPEND AT THE ADAPTER. The estate token is minted HERE, after the minutes-long
-      // compile and after the approval is re-admitted, and NEVER read from a runner step output: the old
-      // wif_auth_iam_converge step federated a 600 s token ~11 min before this line first used it, which is
-      // the ACCESS_TOKEN_EXPIRED class #16160 fixed for heal and that this closes for the fleet. The mint and
-      // the presentation are the ONE fleet sequence (gunbc.auth.gcp_fleet_impersonation), handed the
-      // iam-converge identity only; the federation underneath is the single shared authority
-      // gunbc.auth.federated_workload_credential.
       match fleet_impersonated_credential_at_use(
         wif_provider: gcp_iam_observe_wif_provider_resource(),
         service_account: iam_converge_service_account,
         label: "gcp iam converge",
       ) {
-        // THE EXPIRY WAS CONSUMED IN THAT CALL, AT THE SPEND, not at some earlier step boundary: the sequence
-        // presents under the estate's use requirement with the SAME service account and scope it minted for, and
-        // releases the secret only into this arm -- the estate execution below, invoked in the same arm (the
-        // language refuses a generic helper taking the operation, so this adapter owns and invokes its operation
-        // here). A credential that cannot survive the write never releases, and one minted for any other service
-        // account or scope never releases at all.
         FleetCredentialRefused { reason } => exit_failure(reason: reason)
         FleetCredentialPresented { credential: token } => {
           let refused = execute_approved_estate(d: request.subject, token: token)

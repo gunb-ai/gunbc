@@ -144,17 +144,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// RELOCATED 2026-08-19 from test.claim.hardware_selection, whose module was
-// deleted at the root. Four of its eight claims tested the deleted candidate
-// records and their local dominance kernel (rank_tradeoff_is_incomparable,
-// higher_throughput_dominates, front_keeps_tradeoffs_strips_dominated,
-// derived_ratios_are_computed); those are retired here rather than re-enrolled,
-// because ordering a field is now std.pareto's job through
-// product.build_selection, and the ratios they pinned (cost per GiB, bandwidth
-// per watt) were derived from a candidate record carrying a synthetic price.
-// The physics claims survive, against the relocated functions and against real
-// cited rows rather than a hand-authored Platform literal.
-
 data stick_32g: ByteSize = byte_size(count: 34359738368)
 
 data mod_2rx4_32g: DramModuleCatalogRow = DramModuleCatalogRow {
@@ -196,8 +185,6 @@ data mod_1rx8_32g_impossible: DramModuleCatalogRow = DramModuleCatalogRow {
   rank_count: 1,
 }
 
-// The board geometries are the CITED upstream rows, not restated here: this
-// module's context adds only the platform's rated transfer rate.
 data altrad8ud_context: MemoryElectricalContext = MemoryElectricalContext {
   geometry: asrock_altrad8ud_1l2t_geometry,
   max_data_rate: altra_memory_max_data_rate,
@@ -210,10 +197,6 @@ data mt_collins_context: MemoryElectricalContext = MemoryElectricalContext {
   two_dpc_ceilings: altra_two_dpc_ceilings,
 }
 
-// WITNESS-LOCAL TABLE ONLY. These numbers are not Ampere publications and are not the retracted
-// 2933/2400 transcription. They exist so the admitted 2DPC path (a matching rank row) stays
-// executable after the production table was emptied. The citation names this controlled fixture,
-// never an Ampere authority: these are synthetic inputs to the derivation.
 data fixture_admitted_two_dpc_ceilings: TwoDpcRateCeilingTable = TwoDpcRateCeilingTable {
   rows: [
     TwoDpcRateCeiling { min_rank_count: 2, ceiling: megatransfers_per_second(count: 4000) },
@@ -246,8 +229,6 @@ data fixture_uncited_two_dpc_context: MemoryElectricalContext = MemoryElectrical
   },
 }
 
-// A two-deep population on the Mt. Collins per-socket geometry: sixteen slots
-// across eight channels, both slots filled.
 data sixteen_module_population: PopulationOption = PopulationOption {
   module: mod_2rx4_32g,
   dimm_count: 16,
@@ -272,8 +253,6 @@ data eight_module_population: PopulationOption = PopulationOption {
   margin_bytes: byte_size(count: 0),
 }
 
-// Reads the wall figure out of the typed reading. A refusal answers a negative,
-// which no claim below can mistake for a wattage.
 fn node_wall(inputs: NodeElectricalInputs) -> Int {
   match node_draw(inputs: inputs) {
     NodeDrawDerived { dc_load: _, wall_draw: w, standings: _ } => watt_count(w: w)
@@ -324,7 +303,6 @@ fn two_dpc_clock_is_unresolved(rank_count: Nat) -> Bool {
   }
 }
 
-// 1DPC ADMITS THE PLATFORM CAPABILITY. One DIMM per channel does not consult the rank table.
 test fn one_dpc_admits_the_platform_capability() -> Bool {
   match cited_channel_clock(
     context: mt_collins_context,
@@ -336,9 +314,6 @@ test fn one_dpc_admits_the_platform_capability() -> Bool {
   }
 }
 
-// CONTROL: DELETING ALL RANK-SPECIFIC ROWS MUST NOT MANUFACTURE AN ADMITTED EFFECTIVE RATE.
-// The production table is empty. If 2DPC still yielded 3200 here, the empty case would be
-// executing the platform ceiling as a default.
 test fn emptying_rank_specific_ceiling_rows_does_not_admit_an_effective_rate() -> Bool {
   count(altra_two_dpc_ceilings.rows) == 0
     && two_dpc_clock_is_unresolved(rank_count: 1)
@@ -357,9 +332,6 @@ test fn emptying_rank_specific_ceiling_rows_does_not_admit_an_effective_rate() -
     }
 }
 
-// POSITIVE CONTROL FOR THE ADMITTED 2DPC PATH. A witness-local table, not the production empty
-// table: a rank below every min_rank stays unresolved; a matching row admits min(ceiling,
-// platform_max); a second matching row deepens the ceiling.
 test fn a_rank_specific_ceiling_row_admits_the_capped_effective_rate() -> Bool {
   match cited_channel_clock(
     context: fixture_admitted_two_dpc_context,
@@ -424,9 +396,6 @@ test fn uncited_rank_specific_rows_do_not_admit_an_effective_rate() -> Bool {
     }
 }
 
-// THE HELD PUBLIC SOURCES DO NOT PUBLISH THE OLD 2933/2400 TRANSCRIPTION. The empty table is
-// an unresolved 2DPC operating rate, not a cited default of the 3200 ceiling. 3200 remains
-// the platform maximum (datasheet "Up to DDR4-3200"; Mt. Jade "DDR4-3200 (2DPC)").
 test fn the_two_dpc_ceilings_are_empty_because_ampere_publishes_no_rank_derate() -> Bool {
   count(altra_two_dpc_ceilings.rows) == 0
     && match altra_two_dpc_ceilings.evidence {
@@ -438,23 +407,11 @@ test fn the_two_dpc_ceilings_are_empty_because_ampere_publishes_no_rank_derate()
     && megatransfers_per_second_count(r: mt_jade_dimm_speed_at_two_dpc) == 3200
 }
 
-// THE POPULATED DEPTH COMES FROM THE POPULATION, NOT FROM A FIELD BESIDE IT. A
-// board that admits two DIMMs per channel but was populated one-deep is
-// electrically one-deep, and the only authority for which happened is the
-// PopulationOption's own coverage.
 test fn the_populated_depth_is_read_from_the_population() -> Bool {
   populated_dimms_per_channel(population: sixteen_module_population) == 2
     && populated_dimms_per_channel(population: eight_module_population) == 1
 }
 
-// PSU SIZING IS COMPUTED, and its verdict carries both numbers. 161W of
-// processor (the Q80-30's cited TDP, not a hand-authored typical draw) plus
-// 64W of DRAM (eight 32 GiB Registered monolithic sticks at the 8W class bound) plus 30W of
-// board is 255W at the DC rail; a Gold supply turns that into 283W at the wall. The DRAM figure counts the ECC devices as well as
-// the data ones — eight 2Rx4 modules are 8 x 2 x 18 chips, not 8 x 2 x 16 —
-// because the chip count comes from the module width against the ECC word:
-// dram_chips_per_rank derives the count from the 72-bit ECC word rather than
-// the 64-bit data word.
 test fn psu_sizing_is_computed_from_the_cited_tdp() -> Bool {
   (match memory_power(population: eight_module_population, evidence: class_bound_only_evidence, load: idle_normal_load) {
     MemoryPowerDerived { power: p, grounds: _ } => watt_count(w: p) == 64
@@ -472,8 +429,6 @@ test fn psu_sizing_is_computed_from_the_cited_tdp() -> Bool {
     }
 }
 
-// RED CONTROL: the same node behind a supply that cannot carry it reports the
-// shortfall, not a Boolean false a buyer cannot act on.
 test fn an_undersized_supply_reports_its_shortfall() -> Bool {
   let small = NodeElectricalInputs {
     label: "altrad8ud-q8030-undersized",
@@ -529,10 +484,6 @@ test fn a_real_part_computes_a_real_die_density() -> Bool {
   byte_size_count(b: dram_module_required_die_density(module: mod_1rx4_16g)) == 1073741824
 }
 
-// DERIVED AND OBSERVED ARE TWO FACTS OF THE SAME SHAPE. A measurement that
-// disagrees with the derivation is reported as the divergence it is; nothing
-// here overwrites the derived figure with the measured one, and there is no
-// function that would.
 test fn a_measurement_beside_the_derivation_reports_the_divergence() -> Bool {
   let derived = match derived_wall_power(inputs: q8030_node) {
     DerivedWallPowerReading { reading: r } => r
@@ -558,20 +509,6 @@ test fn a_measurement_beside_the_derivation_reports_the_divergence() -> Bool {
       _ => false
     }
 }
-
-// --- THE OPERATOR'S PENDING CONFIGURATION ---------------------------------------------------------
-//
-// ALTRAD8UD-1L2T, one Altra Max M128-30, eight 64 GiB RDIMMs — the population
-// arriving now, whose exact part number has NOT been read. This is the
-// configuration the home-versus-colo placement decision divides a power budget
-// by, so it is pinned here rather than left to be recomputed by whoever needs
-// it next.
-//
-// The claim is that the draw REFUSES. A 64 GiB DDR4 module can be 2Rx4, 4Rx4 or
-// stacked-die, and those differ by a factor of two in device count; assuming
-// 2Rx4 to keep the arithmetic runnable would publish a wattage a rack
-// allocation would be sized on. The refusal names the read obligation, so what
-// is missing is one part number rather than an unknown amount of work.
 
 data sixty_four_gib_stick: ByteSize = byte_size(count: 68719476736)
 
@@ -608,9 +545,6 @@ test fn the_pending_configuration_refuses_its_draw_and_names_the_read() -> Bool 
   }
 }
 
-// ...and the supply is UNDECIDABLE rather than adequate. A 550W supply against
-// a 250W processor and a board looks comfortable until the memory it could not
-// count is added, which is exactly the reading this arm refuses to give.
 test fn the_pending_configuration_leaves_the_supply_undecidable() -> Bool {
   match psu_adequacy(inputs: pending_altrad8ud_m12830_node) {
     NodePsuAdequacyUndecidable { cause: _ } => true
@@ -618,20 +552,10 @@ test fn the_pending_configuration_leaves_the_supply_undecidable() -> Bool {
   }
 }
 
-// CAPACITY STILL ANSWERS: the sticks state their capacity on the label, so the
-// same node reports 512 GiB while refusing to report a wattage. Two questions,
-// two evidence requirements — and a reader who only needed capacity is not
-// blocked by a read obligation that does not bear on it.
 test fn the_pending_configuration_still_answers_its_capacity() -> Bool {
   byte_size_count(b: node_memory_capacity(inputs: pending_altrad8ud_m12830_node)) == 549755813888
 }
 
-// POSITIVE CONTROL, and the number the placement decision consumes the moment
-// the sticks are qualified: the SAME node with the part read as a 2Rx4 64 GiB
-// module derives 250W of processor DESIGN power plus 80W of DRAM (the 10W class bound x8) plus 30W
-// of board = 360W at the DC rail, 400W at the wall behind a Gold supply. If the refusal above
-// were a modelling dead end rather than a missing read, this claim could not
-// exist.
 data rdimm_64g_2rx4: DramModuleCatalogRow = DramModuleCatalogRow {
   part_number: "GENERIC-64G-2RX4-3200",
   manufacturer: sk_hynix,
@@ -676,10 +600,6 @@ test fn the_same_node_derives_its_draw_once_the_part_is_read() -> Bool {
 }
 
 
-// ── DIMM POWER IS A FUNCTION OF TRAFFIC AND TEMPERATURE (host thermal P2) ──────────────────────
-// The profile below is a FIXTURE: it exercises the current-based method and is never a Samsung or
-// any other vendor figure. It is given a fixture CitedToAuthority standing so the part path can be
-// reached; fixture_uncited_part_evidence is the same profile with an uncited standing.
 data fixture_profile_standing: CitedFigureStanding = CitedToAuthority {
   authority: ExternalAuthority {
     uri: Uri {
@@ -760,20 +680,17 @@ fn part_milliwatts(evidence: DimmPowerEvidence, load: DimmLoad) -> Int {
   }
 }
 
-// Equal traffic, hotter die: refresh doubles above 85 C, so 90 C reads strictly higher than 80 C.
 test fn dimm_power_at_90c_exceeds_80c_under_equal_traffic() -> Bool {
   part_milliwatts(evidence: fixture_part_only_evidence, load: load_at(temp: 90, read: 4000000000, write: 2000000000))
     > part_milliwatts(evidence: fixture_part_only_evidence, load: load_at(temp: 80, read: 4000000000, write: 2000000000))
     && part_milliwatts(evidence: fixture_part_only_evidence, load: load_at(temp: 80, read: 4000000000, write: 2000000000)) > 0
 }
 
-// Equal temperature, more traffic: power rises with read/write bandwidth.
 test fn dimm_power_rises_with_traffic_at_equal_temperature() -> Bool {
   part_milliwatts(evidence: fixture_part_only_evidence, load: load_at(temp: 60, read: 8000000000, write: 4000000000))
     > part_milliwatts(evidence: fixture_part_only_evidence, load: load_at(temp: 60, read: 0, write: 0))
 }
 
-// Traffic beyond the module's peak bus bandwidth refuses; it is not clamped.
 test fn traffic_beyond_the_module_peak_refuses() -> Bool {
   match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 60, read: 30000000000, write: 30000000000)) {
     DimmPowerRefused { cause: TrafficExceedsModulePeak { demanded: _, peak: _ } } => true
@@ -781,7 +698,6 @@ test fn traffic_beyond_the_module_peak_refuses() -> Bool {
   }
 }
 
-// An unknown DIMM with no part evidence and no covering class bound refuses (never a silent default).
 data unbuffered_unknown_module: DramModuleCatalogRow = DramModuleCatalogRow {
   part_number: "UNKNOWN-UDIMM",
   manufacturer: sk_hynix,
@@ -802,7 +718,6 @@ test fn an_unknown_dimm_with_no_class_bound_refuses() -> Bool {
   }
 }
 
-// A part with cited-shaped evidence takes the part path; a part without it falls to the class bound.
 test fn cited_part_evidence_takes_precedence_and_class_bound_covers_its_absence() -> Bool {
   (match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: idle_normal_load) {
     DimmPowerFromPartCurrents { power: _, grounds: _ } => true
@@ -814,7 +729,6 @@ test fn cited_part_evidence_takes_precedence_and_class_bound_covers_its_absence(
     })
 }
 
-// Past the class bound's extended-temperature ceiling the class bound refuses.
 test fn the_class_bound_refuses_beyond_its_temperature_ceiling() -> Bool {
   match dimm_power(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: load_at(temp: 100, read: 0, write: 0)) {
     DimmPowerRefused { cause: RefreshBandLimitUnestablished { tcase: _, read_obligation: _ } } => true
@@ -822,7 +736,6 @@ test fn the_class_bound_refuses_beyond_its_temperature_ceiling() -> Bool {
   }
 }
 
-// The same out-of-specification TCASE refuses on the PART-CURRENT path too (it used to keep a 2x refresh).
 test fn the_part_current_path_refuses_beyond_the_extended_band_too() -> Bool {
   match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0)) {
     DimmPowerRefused { cause: RefreshBandLimitUnestablished { tcase: _, read_obligation: _ } } => true
@@ -830,8 +743,6 @@ test fn the_part_current_path_refuses_beyond_the_extended_band_too() -> Bool {
   }
 }
 
-// The band edges are the canonical jedec rows: 85 C is still the normal band, 86 C the extended band
-// with the interval-ratio multiplier, 96 C no band.
 test fn the_band_edges_come_from_the_canonical_rows() -> Bool {
   let at85 = match refresh_band_for(case_temperature: DramCaseTemperature { tcase: celsius(count: 85) }) {
     RefreshBandSelected { band: b } => band_multiplier(band: b) == 1
@@ -852,8 +763,6 @@ test fn the_band_edges_come_from_the_canonical_rows() -> Bool {
   at85 && at86 && at95 && at96
 }
 
-// A CITED current profile under the still-uncited band yields an uncited result: the band standing is
-// preserved, not hidden behind the profile's citation.
 test fn a_cited_profile_under_an_uncited_band_is_reported_uncited() -> Bool {
   match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 60, read: 0, write: 0)) {
     DimmPowerFromPartCurrents { power: _, grounds: g } => !uncited_standing(g: g.profile_or_class) && uncited_standing(g: g.normal_band) && g.extended_band == Absent
@@ -861,7 +770,6 @@ test fn a_cited_profile_under_an_uncited_band_is_reported_uncited() -> Bool {
   }
 }
 
-// ── CPU: DESIGN POWER AND USAGE POWER ARE TWO FACTS ────────────────────────────────────────────
 fn cpu_watts(load: CpuLoad, cap: Watt?) -> Int {
   match cpu_power(cpu: altra_max_m12830_catalog, load: load, cap: cap) {
     CpuPowerDerived { watts: w, standing: _ } => watt_count(w: w)
@@ -881,7 +789,6 @@ test fn a_power_cap_bounds_cpu_power_and_partial_utilisation_refuses() -> Bool {
     && cpu_watts(load: CpuPartialUtilisation { utilisation: permille(count: 500) }, cap: Absent) == 0 - 1
 }
 
-// gunbc.design_argument::epistemic_humility: every term's standing reaches node_draw, psu_adequacy and derived_wall_power; none is promoted.
 fn uncited_standing(g: CitedFigureStanding) -> Bool {
   match g {
     TranscribedUncited { read_obligation: _ } => true
@@ -913,7 +820,6 @@ test fn psu_adequacy_and_wall_power_carry_the_standings_to_the_consumer() -> Boo
     })
 }
 
-// An uncited part profile is a bet and cannot lower the conservative class ceiling.
 test fn uncited_part_evidence_cannot_lower_the_class_bound() -> Bool {
   (match dimm_power(module: mod_2rx4_32g, evidence: fixture_uncited_part_with_class_bound_evidence, load: idle_normal_load) {
     DimmPowerFromClassBound { power: p, grounds: _ } => milliwatt_count(w: p) == 8000
@@ -925,7 +831,6 @@ test fn uncited_part_evidence_cannot_lower_the_class_bound() -> Bool {
     })
 }
 
-// Two tightest class rows are ambiguous; the first authored is not silently chosen.
 test fn tied_tightest_class_bounds_refuse_as_ambiguous() -> Bool {
   match dimm_power(module: mod_2rx4_32g, evidence: tied_bounds_evidence, load: idle_normal_load) {
     DimmPowerRefused { cause: AmbiguousClassBound { part_number: _, candidate_count: n } } => n == 2
@@ -933,7 +838,6 @@ test fn tied_tightest_class_bounds_refuse_as_ambiguous() -> Bool {
   }
 }
 
-// A usage fact belongs to the CPU it describes: the M128-30 figure cannot price a Q80-30.
 test fn cpu_usage_power_for_a_foreign_cpu_refuses() -> Bool {
   (match cpu_power(cpu: altra_q8030_catalog, load: CpuRatedUsageWorkload { usage: altra_max_m12830_usage_power }, cap: Absent) {
     CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => true
@@ -952,8 +856,6 @@ test fn class_bound_path_also_refuses_traffic_beyond_peak() -> Bool {
   }
 }
 
-// Evidence is bound to the exact module row: the same part-number text under another manufacturer
-// does not match, so the foreign vendor falls to its (absent) class bound and refuses.
 data foreign_vendor_same_part_module: DramModuleCatalogRow = DramModuleCatalogRow {
   part_number: mod_2rx4_32g.part_number,
   manufacturer: amd,
@@ -978,7 +880,6 @@ test fn evidence_for_one_vendor_does_not_match_another_vendors_same_part_number(
     })
 }
 
-// An activation duty with no established evidence refuses the part-current path instead of guessing.
 test fn an_unestablished_activation_duty_refuses_the_part_current_reading() -> Bool {
   match dimm_power(
     module: mod_2rx4_32g,
@@ -1013,8 +914,6 @@ fn duty_verdict(duty: Int, standing: CitedFigureStanding) -> Int {
   }
 }
 
-// The duty is a fraction of time: 0 and 1000 permille are admitted, 1001 refuses, and an uncited in-range
-// duty still refuses as unestablished.
 test fn the_activation_duty_is_bounded_to_zero_through_one_thousand() -> Bool {
   duty_verdict(duty: 0, standing: fixture_profile_standing) == 1
     && duty_verdict(duty: 1000, standing: fixture_profile_standing) == 1
@@ -1035,9 +934,6 @@ data mod_2rx4_32g_ddr5: DramModuleCatalogRow = DramModuleCatalogRow {
   rank_count: 2,
 }
 
-// Control: same part number and manufacturer, so part evidence for the DDR4 twin also names this module's
-// identity apart from generation. The DDR5 module refuses on generation BEFORE any band is selected,
-// shown by an unread normal band that would otherwise surface as RefreshBandUnread.
 test fn a_ddr5_module_refuses_before_any_ddr4_band_is_selected() -> Bool {
   match dimm_power_over_bands(module: mod_2rx4_32g_ddr5, evidence: fixture_part_only_evidence, load: idle_normal_load, normal_row: NeedsReading { read_obligation: "unread" as NonEmptyStr }, extended_row: ddr4_extended_refresh_band) {
     DimmPowerRefused { cause: UnsupportedDramGeneration { part_number: _ } } => true
@@ -1045,8 +941,6 @@ test fn a_ddr5_module_refuses_before_any_ddr4_band_is_selected() -> Bool {
   }
 }
 
-// Normal band unread, extended band cited: the extended multiplier needs both rows, so a 90 C reading
-// refuses as unread rather than inheriting the extended row's standing (the real extended row is TranscribedUncited; the point is that an unread NORMAL row is not masked by it).
 test fn an_unread_normal_band_is_not_hidden_by_a_cited_extended_band() -> Bool {
   match dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 90, read: 0, write: 0), normal_row: NeedsReading { read_obligation: "normal row unread" as NonEmptyStr }, extended_row: ddr4_extended_refresh_band) {
     DimmPowerRefused { cause: RefreshBandUnread { read_obligation: _ } } => true
@@ -1054,8 +948,6 @@ test fn an_unread_normal_band_is_not_hidden_by_a_cited_extended_band() -> Bool {
   }
 }
 
-// Two distinct uncited obligations survive together: the class bound's own and the normal band's.
-// The extended band is selected too (90 C) and carries its own standing beside them.
 test fn two_distinct_uncited_obligations_survive_together() -> Bool {
   match dimm_power_over_bands(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: load_at(temp: 40, read: 0, write: 0), normal_row: ddr4_normal_refresh_band, extended_row: ddr4_extended_refresh_band) {
     DimmPowerFromClassBound { power: _, grounds: g } =>
@@ -1076,8 +968,6 @@ test fn the_extended_multiplier_carries_the_normal_bands_standing_too() -> Bool 
   }
 }
 
-// Otherwise cited inputs with an OBSERVED activation: the activation ground reaches the result as the
-// observed standing, distinct from the profile's citation.
 test fn an_observed_activation_standing_reaches_the_result() -> Bool {
   match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_with_duty(duty: 300, standing: fs_nvidia_eth_leg_coding_standing())) {
     DimmPowerFromPartCurrents { power: _, grounds: g } =>
@@ -1091,8 +981,6 @@ data fixture_cited_extended_row: RowField<Ddr4RefreshBand> = FromCitedFigure {
   standing: fixture_profile_standing,
 }
 
-// Beyond a CITED extended edge the refusal is a grounded out-of-specification finding and carries the edge's
-// standing; beyond the real (TranscribedUncited) edge it is RefreshBandLimitUnestablished and the obligation survives.
 test fn the_standing_of_the_extended_edge_decides_what_beyond_it_means() -> Bool {
   (match dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0), normal_row: ddr4_normal_refresh_band, extended_row: fixture_cited_extended_row) {
     DimmPowerRefused { cause: TemperatureBeyondExtendedBand { tcase: _, extended_band_authority: _ } } => true
@@ -1104,8 +992,6 @@ test fn the_standing_of_the_extended_edge_decides_what_beyond_it_means() -> Bool
     })
 }
 
-// The extended row is required only above the normal edge: normal established + extended unread selects the
-// normal band at 40 C (extended_band Absent) and refuses as unread at 90 C.
 test fn the_extended_row_is_required_only_above_the_normal_edge() -> Bool {
   (match refresh_band_from_rows(case_temperature: DramCaseTemperature { tcase: celsius(count: 40) }, normal_row: ddr4_normal_refresh_band, extended_row: NeedsReading { read_obligation: "extended unread" as NonEmptyStr }) {
     RefreshBandSelected { band: b } => band_multiplier(band: b) == 1
@@ -1122,8 +1008,6 @@ data fixture_observed_extended_row: RowField<Ddr4RefreshBand> = FromCitedFigure 
   standing: fs_nvidia_eth_leg_coding_standing(),
 }
 
-// An OBSERVED extended edge is a reading, not the JEDEC specification: beyond it the refusal is the distinct
-// observed-only result and never the spec-wall TemperatureBeyondExtendedBand.
 test fn an_observed_extended_edge_never_produces_the_spec_wall() -> Bool {
   match dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0), normal_row: ddr4_normal_refresh_band, extended_row: fixture_observed_extended_row) {
     DimmPowerRefused { cause: RefreshBandLimitObservedOnly { tcase: _, observed: _ } } => true
@@ -1131,8 +1015,6 @@ test fn an_observed_extended_edge_never_produces_the_spec_wall() -> Bool {
   }
 }
 
-// A zero module peak bandwidth, otherwise on the established part-current path (cited profile, cited activation
-// duty, cited band), has no per-mille share to divide into: it refuses as ModulePeakBandwidthZero, never defaults.
 data zero_peak_module: DramModuleCatalogRow = DramModuleCatalogRow {
   part_number: mod_2rx4_32g.part_number,
   manufacturer: mod_2rx4_32g.manufacturer,

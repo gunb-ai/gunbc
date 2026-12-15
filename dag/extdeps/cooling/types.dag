@@ -30,12 +30,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// supported_motherboards is grounded on the board authority reference (extdeps.board_authority), not a bare string: a
-// cooler's supported-board population is the same board identities the fleet already binds, so
-// comparison must not route through label spelling. It was List<NonEmptyStr> carrying
-// "ALTRAD8UD-1L2T", matching neither the board authority arm nor the catalog model_label "ASRock
-// Rack ALTRAD8UD-1L2T" — a String leaf hiding a named part, decomposed at its first consumer,
-// product.cooling_qualification.
 type CpuCoolerCatalogRow {
   model: NonEmptyStr
   manufacturer: Vendor<Hardware>
@@ -46,25 +40,15 @@ type CpuCoolerCatalogRow {
   supported_motherboards: List<BoardAuthorityRef>
 }
 
-// ONE POINT OF A COOLER'S PUBLISHED THERMAL-RESISTANCE CURVE: at this fan speed, the cooler holds a rise of
-// `resistance` per watt carried. Dynatron prints these as "Thermal Resistance (C/W) vs. Fan Speed"; the curve is
-// the cooler's upstream fact, and how it is extended between and beyond its points is a product law
-// (product.cooler_heat_rejection), never a field here.
 type CoolerResistancePoint {
   fan_speed: RevolutionsPerMinute
   resistance: MillikelvinPerWatt
 }
 
-// THE AMBIENT THE CURVE WAS MEASURED AT, when the sheet says. The A26 and A38 sheets label their axis "at 35 C
-// ambient temperature"; the A50 sheet prints the same kind of curve with no ambient, and an unstated ambient is
-// its own arm rather than an assumed 35.
 type CoolerResistanceAmbient
   = CoolerAmbientStated { ambient: Celsius }
   | CoolerAmbientUnstated
 
-// A COOLER'S PUBLISHED RESISTANCE CURVE, with the fan it was measured with. The fan is its own upstream subject
-// (extdeps.fans.types), so the curve names the fan row rather than restating its speeds: the speed the curve's
-// slowest and fastest points sit at is the curve's, and the fan's floor and maximum are the fan row's.
 type CoolerPublishedResistanceCurve {
   cooler: CpuCoolerCatalogRow
   fan: FanCatalogRow

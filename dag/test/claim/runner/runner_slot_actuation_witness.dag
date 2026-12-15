@@ -48,18 +48,12 @@ import gunbc.runner.runner_host_file_converge {
 import gunbc.host.host_converge { gunbc_runner_per_slot_cpu_dropin_path }
 import gunbc.typed_remote_file_write { RemoteFileModeOwnerReadWriteWorldRead, NoValidation }
 
-// Every claim is a function of supplied readings and declared rows; nothing reads the live tree. The
-// SSH legs are not executed hermetically (gunbc.rung_drop runner_host_file_apply_route_hermetic); the
-// decisions they act on, the readings they parse and the words they send are.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data slot_u: NonEmptyStr = "actions-runner@srv3-18.service" as NonEmptyStr
 
-// The absolute-start leg is not under test in the MainPID/worker/grounding cases; supply it unread.
 fn abs_na() -> ProcessAbsoluteStart { StartUnread { cause: "not under test" as NonEmptyStr } }
 
-// Readings are built through the same boundary parse the effect uses, so a fixture word the parse
-// does not admit cannot become a reading; a word it refuses fails the fixture loudly.
 fn reading(load: String, file: String, active: String) -> SlotActuationReading {
   match slot_actuation_reading_typed(unit: slot_u, load_raw: load, file_raw: file, active_raw: active, result_raw: "success", main_pid_raw: "0") {
     SlotReadingTyped { reading: r } => r
@@ -75,16 +69,6 @@ fn steps_of_drain(p: SlotDrainPlan) -> List<List<String>> {
   match p { DrainSteps { steps: ss } => ss DrainWaitForJob { mask: m } => m DrainWaitForStop { mask: m } => m DrainAlreadyMasked => [] DrainUnitNotInstalled => [] DrainRefused { reason: _ } => [] }
 }
 
-// ── ActivateRunnerSlot ──────────────────────────────────────────────────────────────────────────
-
-// POSITIVE CONTROL: the srv3-18..21 shape -- masked and stopped by the 26->25 GiB retirement -- plans
-// unmask, enable, start, in that order, and the active read-back holds.
-//
-// THE WORDS ARE REBUILT FROM THE AUTHORITIES THE SUDOERS LINE IS BUILT FROM -- the absolute systemctl path
-// of gunbc.fleet.fleet_posix_accounts and the verb data of extdeps.systemd.systemctl -- rather than from a
-// builder in the module under test. That is the whole content of this row: the plan sends the command the
-// grant names, byte for byte, and a plan that sent `systemctl` and let sudo's PATH resolution pick the
-// program, or dropped the unmask leg and left the enable to fail, is red here.
 test fn a_masked_desired_slot_plans_unmask_enable_start() -> Bool {
   steps_of_activation(p: slot_activation_plan(r: reading(load: "masked", file: "masked", active: "inactive")))
     == [
@@ -95,7 +79,6 @@ test fn a_masked_desired_slot_plans_unmask_enable_start() -> Bool {
     && slot_activation_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "active"))
 }
 
-// IDEMPOTENT: an enabled, running slot issues no leg.
 test fn an_active_slot_is_a_noop() -> Bool {
   match slot_activation_plan(r: reading(load: "loaded", file: "enabled", active: "active")) {
     ActivationAlreadyActive => true
@@ -104,8 +87,6 @@ test fn an_active_slot_is_a_noop() -> Bool {
   }
 }
 
-// RED: a unit the host does not have is not created by activation, and a read-back that is not
-// enabled-and-running is not success.
 test fn activation_refuses_an_uninstalled_unit_and_a_failed_readback() -> Bool {
   (match slot_activation_plan(r: reading(load: "not-found", file: "", active: "inactive")) {
     ActivationRefused { reason: _ } => true
@@ -116,14 +97,6 @@ test fn activation_refuses_an_uninstalled_unit_and_a_failed_readback() -> Bool {
     && !slot_activation_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "failed"))
 }
 
-// ── DrainAndMaskRunnerSlot ──────────────────────────────────────────────────────────────────────
-
-// THE REFUSAL THAT REPLACED THE MASKING DEFAULT, AT THE LEVEL OF THE PLAN: a slot executing a job, or
-// coming up, gets NO LEG AT ALL. The witness this retargets asserted the opposite -- mask first, never
-// stop -- under the MaskWhileRunning default that roadmap node fleet-no-route-masks-a-running-unit deleted,
-// because a unit masked while it runs loads none of its drop-ins at the next reload
-// (gunbc.recurring_failure_mode::a_running_unit_masked_loses_its_drop_ins_at_the_next_reload). It covers
-// Activating as well as Active, which is every state the deleted default answered with a mask.
 test fn a_slot_running_a_job_gets_no_mask_and_no_stop() -> Bool {
   let running = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {})
   let coming_up = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "activating"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {})
@@ -140,21 +113,12 @@ test fn a_slot_running_a_job_gets_no_mask_and_no_stop() -> Bool {
     })
 }
 
-// POSITIVE CONTROL, and the half that keeps the refusal above from passing by never masking anything: an
-// idle slot is stopped and THEN masked -- the mask's manager reload lands on an inactive unit, which is the
-// whole reason the mask-while-running arm is gone -- and the masked-and-stopped read-back holds.
 test fn an_idle_slot_is_stopped_before_it_is_masked() -> Bool {
   steps_of_drain(p: slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, admission: NeverMaskARunningUnit {}))
     == [systemctl_stop_argv(unit: slot_u), systemctl_mask_argv(unit: slot_u)]
     && slot_drain_read_back_holds(r: reading(load: "masked", file: "masked", active: "inactive"))
 }
 
-// NEVER MASK A RUNNING UNIT (the slot-tree rebuild's admission). `systemctl mask` reloads the manager and a
-// masked unit loads none of its drop-ins, so a unit still running when masked loses its cap drop-ins and
-// its slice mid-job (fleet-converge run 41861708547 on srv4, 2026-11-04). Under NeverMaskARunningUnit a
-// busy or stopping unit gets NO leg, and an idle one is STOPPED BEFORE it is masked, so the mask's reload
-// lands on an inactive unit. RED: drop the admission from slot_drain_plan_running and the busy plan
-// carries the mask, and the idle plan masks first.
 test fn never_mask_a_running_unit_leaves_a_busy_slot_untouched_and_stops_an_idle_one_before_masking() -> Bool {
   let busy = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {})
   let stopping = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: SlotIdle, admission: NeverMaskARunningUnit {})
@@ -166,15 +130,6 @@ test fn never_mask_a_running_unit_leaves_a_busy_slot_untouched_and_stops_an_idle
     && steps_of_drain(p: stopped) == [systemctl_mask_argv(unit: slot_u)]
 }
 
-// THE REFUSAL THAT REPLACES THE MASKING DEFAULT, AND THE REPORT THAT WENT WITH IT. This witness asserted
-// that MaskWhileRunning was the answer every drain made by default -- mask first, on a busy unit too -- and
-// that the idle plan masked before stopping. Roadmap node fleet-no-route-masks-a-running-unit deleted that
-// arm, the default that supplied it (slot_drain_plan) and the entry that granted it
-// (drain_and_mask_runner_slot_over); what is left to prove is the REFUSAL, state by state, under the ONE
-// admission the module constructs, plus that the masked-and-waiting reports are gone with it: no leg for a
-// unit that is running or mid-stop, the idle unit stopped before its mask, and every pending drain reporting
-// itself as LEFT UNMASKED. Distinguishing facts, kept from the witness it retargets: a busy unit stays
-// unmasked so a later pass must take it, and its job's drop-ins survive every reload the drain causes.
 test fn never_mask_a_running_unit_is_the_only_admission_and_no_leg_lands_on_a_running_unit() -> Bool {
   let busy = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {})
   let stopping = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: SlotIdle, admission: NeverMaskARunningUnit {})
@@ -186,16 +141,12 @@ test fn never_mask_a_running_unit_is_the_only_admission_and_no_leg_lands_on_a_ru
     && string_contains(s: slot_actuation_outcome_wire(o: SlotDrainPending { unit: slot_u, cause: DrainPendingStopInProgressLeftUnmasked }), pattern: "unmasked")
 }
 
-// IDEMPOTENT: masked and stopped, or absent, issues no leg; a masked slot whose job ended needs only
-// the read, and a stopped unmasked slot only the mask.
 test fn a_drained_slot_is_a_noop() -> Bool {
   (match slot_drain_plan_under(r: reading(load: "masked", file: "masked", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {}) { DrainAlreadyMasked => true DrainUnitNotInstalled => false DrainSteps { steps: _ } => false DrainWaitForJob { mask: _ } => false DrainWaitForStop { mask: _ } => false DrainRefused { reason: _ } => false })
     && (match slot_drain_plan_under(r: reading(load: "not-found", file: "", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {}) { DrainAlreadyMasked => false DrainUnitNotInstalled => true DrainSteps { steps: _ } => false DrainWaitForJob { mask: _ } => false DrainWaitForStop { mask: _ } => false DrainRefused { reason: _ } => false })
     && steps_of_drain(p: slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {})) == [systemctl_mask_argv(unit: slot_u)]
 }
 
-// RED: an unreadable process listing is never read as idle, and a stopped-but-unmasked or masked-but-
-// running unit is not drained.
 test fn an_unread_worker_refuses_and_partial_states_are_not_drained() -> Bool {
   (match slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotActivityUnobserved { cause: "ps refused" as NonEmptyStr }, admission: NeverMaskARunningUnit {}) { DrainRefused { reason: _ } => true DrainSteps { steps: _ } => false DrainWaitForJob { mask: _ } => false DrainWaitForStop { mask: _ } => false DrainAlreadyMasked => false DrainUnitNotInstalled => false })
     && !slot_drain_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "inactive"))
@@ -204,22 +155,12 @@ test fn an_unread_worker_refuses_and_partial_states_are_not_drained() -> Bool {
     && slot_actuation_settled(o: SlotActuationNoop { unit: slot_u, state: "masked-and-stopped" })
 }
 
-// ── Readings ────────────────────────────────────────────────────────────────────────────────────
-
-// The job is detected per unit: a Runner.Worker owned by a DIFFERENT slot does not make this one busy.
 test fn the_job_process_is_attributed_to_its_own_unit() -> Bool {
   let listing = "actions-runner@srv3-17.service Runner.Worker\nactions-runner@srv3-18.service Runner.Listener\n- systemd\n"
   !ps_unit_runs_command(listing: listing, unit: slot_u as String, comm: runner_job_process_comm)
     && ps_unit_runs_command(listing: concat(listing, "actions-runner@srv3-18.service Runner.Worker\n"), unit: slot_u as String, comm: runner_job_process_comm)
 }
 
-// THE JOIN BY Id, TESTED BOTH WAYS: each unit reads its OWN block (the fixture's two blocks state
-// opposite facts, so a borrowed neighbour field cannot pass), a masked-and-stopped block answers the
-// drain read-back, and a unit with no block at all is unread rather than inferred. The claim once
-// asserted slot_drain_read_back_holds of the ACTIVE block, which states the opposite fact -- it
-// failed from its first execution (no CI path evaluates witnesses) and is repaired to what its name
-// claims. The blocks now carry the Result= and MainPID= words the reading requests, as show output for
-// running and stopped units does.
 test fn a_reading_is_joined_by_id_and_a_missing_block_is_unread() -> Bool {
   let show = "Id=actions-runner@srv3-17.service\nLoadState=loaded\nUnitFileState=enabled\nActiveState=active\nResult=success\nMainPID=4242\n\nId=actions-runner@srv3-18.service\nLoadState=masked\nUnitFileState=masked\nActiveState=inactive\nResult=success\nMainPID=0"
   (match slot_actuation_reading_of(unit: slot_u, show_stdout: show) {
@@ -233,19 +174,14 @@ test fn a_reading_is_joined_by_id_and_a_missing_block_is_unread() -> Bool {
     && (match slot_actuation_reading_of(unit: "actions-runner@srv3-19.service" as NonEmptyStr, show_stdout: show) { Present { value: _ } => false Absent => true })
 }
 
-// Every word either effect sends crosses the fleet SSH edge.
 test fn every_actuation_argv_crosses_the_ssh_edge() -> Bool {
   all(slot_actuation_argvs(unit: slot_u), a => match portable_remote_words(raws: a) { Absent => false Present { value: _ } => true })
 }
-
-// ── Sequencing: no width-21 quota over a 17-runner host ─────────────────────────────────────────
 
 fn cpu_file() -> FleetHostFileDesired {
   FleetHostFileDesired { subject: "runner-cpu-dropin" as NonEmptyStr, path: gunbc_runner_per_slot_cpu_dropin_path as FilePath, scope: fleet_host_file_scope, content: "[Service]\nCPUQuota=500%\n", mode: RemoteFileModeOwnerReadWriteWorldRead, validation: NoValidation }
 }
 
-// RED: one unsettled actuation withholds the CPU drop-in (and a withheld file refuses apply);
-// POSITIVE CONTROL: all settled, it is written.
 test fn the_cpu_dropin_waits_for_the_slot_population() -> Bool {
   let pending = runner_host_cpu_dropin_gate(files: [cpu_file()], withheld: [], actuations: [SlotActivated { unit: slot_u }, SlotDrainPending { unit: "actions-runner@srv3-07.service" as NonEmptyStr, cause: DrainPendingJobRunningLeftUnmasked }], admission: ActuationAdmitted)
   let settled = runner_host_cpu_dropin_gate(files: [cpu_file()], withheld: [], actuations: [SlotActivated { unit: slot_u }, SlotActuationNoop { unit: "actions-runner@srv3-07.service" as NonEmptyStr, state: "masked-and-stopped" }], admission: ActuationAdmitted)
@@ -253,10 +189,6 @@ test fn the_cpu_dropin_waits_for_the_slot_population() -> Bool {
     && length(settled.files) == 1 && length(settled.withheld) == 0
 }
 
-// RED (review 80499): a word outside the systemd vocabulary refuses the reading -- it is never planned
-// through an else branch. An unknown UnitFileState (a newer systemd's `alias`), an unknown ActiveState
-// and an unknown LoadState each refuse; the empty UnitFileState of a not-found unit is carried as
-// absent and the not-found unit is a drained no-op, not an activation.
 fn refuses_word(load: String, file: String, active: String, property: String) -> Bool {
   match slot_actuation_reading_typed(unit: slot_u, load_raw: load, file_raw: file, active_raw: active, result_raw: "success", main_pid_raw: "0") {
     SlotReadingUnknownWord { property: p, raw: _ } => p == property
@@ -276,17 +208,11 @@ test fn an_unknown_systemd_word_refuses_and_is_never_planned() -> Bool {
     })
 }
 
-// A unit file state this effect does not move refuses activation rather than being enabled.
 test fn a_static_or_linked_unit_refuses_activation() -> Bool {
   (match slot_activation_plan(r: reading(load: "loaded", file: "static", active: "inactive")) { ActivationRefused { reason: _ } => true ActivationAlreadyActive => false ActivationSteps { steps: _ } => false })
     && (match slot_activation_plan(r: reading(load: "loaded", file: "linked", active: "inactive")) { ActivationRefused { reason: _ } => true ActivationAlreadyActive => false ActivationSteps { steps: _ } => false })
 }
 
-// RED (review 80610): a deactivating unit is a stop in progress -- it plans a wait-for-stop with NO leg,
-// whatever the activity read would say, and is never reported as a running job. The mask it used to carry
-// here went with the MaskWhileRunning arm (roadmap node fleet-no-route-masks-a-running-unit): a unit whose
-// stop has not landed is a unit that may still have a workload in its cgroup, and masking it would drop
-// that workload's caps at the mask's own reload.
 test fn a_deactivating_slot_waits_for_its_stop_and_is_not_a_running_job() -> Bool {
   (match slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: SlotIdle, admission: NeverMaskARunningUnit {}) {
     DrainWaitForStop { mask: m } => m == [] && !any(m, st => st == systemctl_stop_argv(unit: slot_u))
@@ -304,8 +230,6 @@ test fn a_deactivating_slot_waits_for_its_stop_and_is_not_a_running_job() -> Boo
     })
 }
 
-// Review 80640: a unit the host does not have plans DrainUnitNotInstalled, never the masked no-op, and
-// its receipt says not-installed, not masked-and-stopped.
 test fn a_missing_unit_is_not_installed_not_masked() -> Bool {
   (match slot_drain_plan_under(r: reading(load: "not-found", file: "", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {}) {
     DrainUnitNotInstalled => true
@@ -320,12 +244,6 @@ test fn a_missing_unit_is_not_installed_not_masked() -> Bool {
     && slot_actuation_settled(o: SlotNotInstalled { unit: slot_u })
 }
 
-// A CRASH-LOOPING SLOT IS DRAINABLE, AND ONLY THE MANAGER'S OWN COUNT SAYS SO (srv1-02, 2026-10-30,
-// NRestarts 1714). The listing below attributes nothing; the show is what srv1 prints for an `activating`
-// slot in its restart delay -- a cgroup with zero tasks -- or for a unit with no workload cgroup. Either is
-// idle, so the drain plan masks and stops. The same blind listing beside a nonzero count is something alive
-// that ps did not attribute, and stays refused; an unparseable count refuses too; and a listing that does
-// show a Runner.Worker keeps the job, whatever the count says.
 data blind_listing: String = "- Runner.Worker\n- Runner.Listener\n"
 data crashloop_show: String = "ControlGroup=/system.slice/system-actions\\x2drunner.slice/actions-runner@srv1-02.service\nTasksCurrent=0\n"
 data no_cgroup_show: String = "ControlGroup=\nTasksCurrent=[not set]\n"
@@ -350,8 +268,6 @@ test fn an_empty_crashlooping_slot_reads_idle_and_drains() -> Bool {
     })
 }
 
-// RED: the blind listing with something alive under the unit, or with a count that is not a number,
-// still refuses the drain -- the task count admits only an empty or absent cgroup.
 test fn a_nonzero_or_unread_task_count_keeps_the_blind_listing_refused() -> Bool {
   (match blind_with(show: busy_show) { SlotActivityUnobserved { cause: c } => string_contains(s: c as String, pattern: "TasksCurrent=7")  SlotIdle => false  SlotHasLiveWorker => false })
     && (match blind_with(show: unset_show) { SlotActivityUnobserved { cause: _ } => true  SlotIdle => false  SlotHasLiveWorker => false })
@@ -366,7 +282,6 @@ test fn a_nonzero_or_unread_task_count_keeps_the_blind_listing_refused() -> Bool
     })
 }
 
-// The listing's own answers are not overridden: an attributed Runner.Worker is a job even beside a zero count.
 test fn an_attributed_worker_is_a_job_whatever_the_count() -> Bool {
   match slot_activity_with_task_count(
     listing: slot_activity_of_listing(listing: "actions-runner@srv3-18.service Runner.Worker\n", unit: slot_u),
@@ -378,8 +293,6 @@ test fn an_attributed_worker_is_a_job_whatever_the_count() -> Bool {
   }
 }
 
-// BLOCKER RED (review on ff67e67949): a listing whose unit column does not name the slot -- ps without
-// systemd prints `-` -- must not read idle, so an Active slot running a job is refused, never stopped.
 test fn an_unattributed_listing_refuses_and_does_not_stop() -> Bool {
   let blind = slot_activity_of_listing(listing: "- Runner.Worker\n- Runner.Listener\n", unit: slot_u)
   (match blind { SlotActivityUnobserved { cause: _ } => true SlotIdle => false SlotHasLiveWorker => false })
@@ -394,16 +307,12 @@ test fn an_unattributed_listing_refuses_and_does_not_stop() -> Bool {
     && (match slot_activity_of_listing(listing: "actions-runner@srv3-18.service Runner.Listener\n", unit: slot_u) { SlotIdle => true SlotActivityUnobserved { cause: _ } => false SlotHasLiveWorker => false })
 }
 
-// ObserveRunnerLocalState settles only when every leg was read. POSITIVE CONTROL: unit, worker and a grounded
-// main process read; the pid is a ProcessIdentity, never a bare number.
 test fn a_fully_read_local_observation_is_settled_and_carries_the_grounded_main_process() -> Bool {
   let m = slot_main_process_of(raw: "333", boot: Present { value: "boot-a\n" }, stat: Present { value: "333 (runner) S 1 333 333 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 987654 0 0" }, abs: abs_na())
   let o = SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, main: m }
   slot_local_observation_settled(o: o) && slot_main_process_wire(m: m) == "main=pid 333 boot=boot-a start=987654"
 }
 
-// RED (the review's case): MainPID `0` is NoMainProcess ("supervises nothing"), NOT a pid reading; an unread or
-// unintelligible answer is MainProcessUnread and never settles.
 test fn a_zero_main_pid_is_no_main_process_and_an_unread_one_never_settles() -> Bool {
   let idle = SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, main: slot_main_process_of(raw: "0", boot: none, stat: none, abs: abs_na()) }
   let unread = SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, main: slot_main_process_of(raw: "unread:ssh refused", boot: none, stat: none, abs: abs_na()) }
@@ -414,9 +323,6 @@ test fn a_zero_main_pid_is_no_main_process_and_an_unread_one_never_settles() -> 
     && !slot_local_observation_settled(o: junk)
 }
 
-// RED (review 95508): the activation reading no longer carries MainPID as a raw string. A
-// garbled MainPID is MainProcessUnread -- it can never hold the fresh readback -- while a real
-// pid from a healthy read does, ungrounded but present.
 test fn a_garbled_main_pid_never_holds_the_activation_readback() -> Bool {
   let junk = slot_actuation_reading_typed(unit: slot_u, load_raw: "loaded", file_raw: "enabled", active_raw: "active", result_raw: "success", main_pid_raw: "not-a-number")
   let good = slot_actuation_reading_typed(unit: slot_u, load_raw: "loaded", file_raw: "enabled", active_raw: "active", result_raw: "success", main_pid_raw: "333")
@@ -430,7 +336,6 @@ test fn a_garbled_main_pid_never_holds_the_activation_readback() -> Bool {
     })
 }
 
-// A pid whose boot id or start time was not read is MainProcessUngrounded, never a MainProcess identity.
 test fn a_pid_without_its_grounding_is_ungrounded_not_an_identity() -> Bool {
   match slot_main_process_of(raw: "333", boot: none, stat: Present { value: "333 (runner) S 1 333 333 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 987654 0 0" }, abs: abs_na()) {
     MainProcessUngrounded { pid: _, cause: _ } => true
@@ -438,16 +343,11 @@ test fn a_pid_without_its_grounding_is_ungrounded_not_an_identity() -> Bool {
   }
 }
 
-// An unread worker leg or a refused unit read never settles.
 test fn an_unobserved_worker_or_unit_leg_never_settles_the_local_observation() -> Bool {
   !slot_local_observation_settled(o: SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotActivityUnobserved { cause: "ps refused" as NonEmptyStr }, main: NoMainProcess })
     && !slot_local_observation_settled(o: SlotLocalUnobserved { unit: slot_u, step: "unit-read", reason: "ssh refused" })
 }
 
-// THE RETIREMENT CAUSES ARRIVE TYPED AND ARE RENDERED ONLY IN THIS MODULE'S WIRE. The gate decided
-// "waiting on srv3-06, not registered"; if the outcome carried a string assembled at the decision site, the
-// wire would be a second representation of a decision already made elsewhere, and a caller could report a
-// withhold it had not actually decided. The standing has to survive to here, and the words come out here.
 test fn a_withheld_retirement_renders_the_standing_it_carries() -> Bool {
   let held = SlotRetirementWithheld {
     unit: slot_u,
@@ -462,9 +362,6 @@ test fn a_withheld_retirement_renders_the_standing_it_carries() -> Bool {
     && !slot_actuation_settled(o: held)
 }
 
-// A SILENT GATE IS UNDECIDED, NOT REFUSED -- and it does not settle the host either. Reporting it as a
-// refusal would fold "the gate never spoke" into "the gate classified this unit", which is the difference
-// between a plan that can be fixed by wiring and one that needs an operator.
 test fn a_silent_gate_is_undecided_rather_than_refused_and_never_settles() -> Bool {
   let quiet = SlotRetirementUndecided { unit: slot_u, cause: NoDecisionFor { candidate: slot_u } }
   contains(slot_actuation_outcome_wire(o: quiet), "RETIRE-UNDECIDED")
@@ -472,8 +369,6 @@ test fn a_silent_gate_is_undecided_rather_than_refused_and_never_settles() -> Bo
     && !slot_actuation_settled(o: quiet)
 }
 
-// A HAND-STARTED SLOT IS HELD, REPORTED, AND SETTLED: it was never requested for anything, so it cannot be
-// outstanding, and a notice about it must not veto sizing the host quota to the committed width.
 test fn a_hand_capacity_notice_reports_the_refusal_and_settles() -> Bool {
   let refused = SlotRetirementRefused {
     unit: slot_u,

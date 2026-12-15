@@ -16,22 +16,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WITNESSES OF THE LEX PREFIX DOOR (v2.compiler.tokenize tokenize_prefix_prepared), the walk a reader
-// that needs only the start of a file asks for (v2.compiler.module_header). The oracle is the whole lex
-// of the same text (tokenize_prepared), which is the door under no limit, so each control compares the
-// door at a limit with that whole lex rather than with anything this claim authors.
-//
-// What the door owes, one control each: a prefix is the leading tokens of the whole lex, at every limit
-// and for texts spelled with trivia, annotations, multi-scalar tokens, string literals and a template
-// hole, so a token the limit falls inside is undecided and is not in the prefix, and no token of a prefix
-// differs from the same token of the whole lex; `complete` holds exactly when the prefix is the whole
-// lex, and a limit past the text always completes; a lexical error inside the walked part is the whole
-// lex's own first error, with its cause; an error beyond the walked part is not seen, which is why an
-// incomplete prefix says nothing about the rest; and the door never refuses a text at a limit that the
-// whole lex accepts, which a cut of the text lexed as if it were the file does (the contrast controls).
-
-// Every limit the controls sweep is below this and every text swept is shorter, so the last limits of a
-// sweep are past the end of the text.
 fn sweep_last() -> Nat { 60 }
 
 fn swept_texts() -> List<String> {
@@ -51,8 +35,6 @@ fn swept_texts() -> List<String> {
   ]
 }
 
-// The last two texts hold a string literal whose opening quote is the scalar 17 and whose closing quote is
-// the scalar 25, so every limit from 18 through 25 cuts it.
 fn string_text() -> String { "data s: String = \"abc def\"\n" }
 
 fn template_text() -> String { "data s: String = \"a \{x\} b\"\n" }
@@ -61,7 +43,6 @@ fn string_cut_first() -> Nat { 18 }
 
 fn string_cut_last() -> Nat { 25 }
 
-// A text with a character the dag lexer matches no rule for, after a clean header.
 fn text_with_a_bad_character() -> String { "module a.b\n`bad\n" }
 
 fn probe_file() -> Symbol { ^lex_prefix_probe }
@@ -91,8 +72,6 @@ fn prefix_complete(text: String, window: Nat) -> Bool {
   }
 }
 
-// The class and extent of each token, which is what a token IS to every reader; the file and lexeme
-// are functions of the extent.
 fn leads(prefix: List<Token>, whole: List<Token>) -> Bool {
   match prefix {
     Empty => true
@@ -112,8 +91,6 @@ fn leads_at_every_window(text: String, window: Nat) -> Bool {
   }
 }
 
-// `complete` is exactly "the prefix is the whole lex": it implies the token counts agree, and a count
-// that agrees with the whole lex's for a text that the window cut implies complete.
 fn complete_means_whole_at_every_window(text: String, window: Nat) -> Bool {
   if window > sweep_last() {
     true
@@ -135,8 +112,6 @@ test fn complete_holds_exactly_when_the_prefix_is_the_whole_lex() -> Bool {
     && for_all(xs: swept_texts(), predicate: fn(text) { length(xs: prefix_tokens(text: text, window: sweep_last())) == length(xs: whole_tokens(text: text)) })
 }
 
-// NON-VACUITY of the two controls above: the smallest window stops short of every text swept, with the
-// prefix strictly shorter than the whole lex, so the sweeps compare prefixes that really are cut.
 test fn the_smallest_window_stops_short_of_every_text() -> Bool {
   for_all(
     xs: swept_texts(),
@@ -153,10 +128,6 @@ fn first_token_end(tokens: List<Token>) -> Int {
   }
 }
 
-// A TOKEN THE LIMIT FALLS INSIDE IS UNDECIDED, NOT EMITTED, AND A LARGER WINDOW DECIDES IT. `module` is
-// six scalars: with six of window the identifier run reaches the edge and the text might extend it, so
-// the prefix holds no token; with seven the next scalar is shown, the token ends at six, and it is the
-// whole lex's token.
 test fn a_token_the_limit_falls_inside_is_undecided_and_not_emitted() -> Bool {
   length(xs: prefix_tokens(text: "module a.b\n", window: 1)) == 0
     && length(xs: prefix_tokens(text: "module a.b\n", window: 6)) == 0
@@ -166,7 +137,6 @@ test fn a_token_the_limit_falls_inside_is_undecided_and_not_emitted() -> Bool {
     && !prefix_complete(text: "module a.b\n", window: 7)
 }
 
-// A walk of a window that holds no scalar at all has read nothing and stops at once.
 test fn a_window_that_holds_nothing_reads_no_token() -> Bool {
   length(xs: prefix_tokens(text: "module a.b\n", window: 0)) == 0 && !prefix_complete(text: "module a.b\n", window: 0)
 }
@@ -185,10 +155,6 @@ fn refusal_reason_of_prefix(text: String, window: Nat) -> Symbol {
   }
 }
 
-// A LEXICAL ERROR INSIDE THE WALKED PART IS THE WHOLE LEX'S FIRST ERROR, with its own cause; one beyond
-// it is not seen. The text's bad character stands after a clean header, so the smallest window walks a
-// clean part and a window past the character walks it. The control is non-vacuous: the whole lex of
-// the text really is refused, for the cause asserted.
 test fn a_lexical_error_inside_the_window_is_the_whole_lexs_error_and_one_beyond_it_is_unseen() -> Bool {
   refusal_reason_of_whole(text: text_with_a_bad_character()) == ^tokenize_lex_e1_unrecognized_char
     && refusal_reason_of_prefix(text: text_with_a_bad_character(), window: sweep_last()) == ^tokenize_lex_e1_unrecognized_char
@@ -197,9 +163,6 @@ test fn a_lexical_error_inside_the_window_is_the_whole_lexs_error_and_one_beyond
     && !prefix_complete(text: text_with_a_bad_character(), window: 1)
 }
 
-// THE DOOR NEVER REFUSES WHAT THE WHOLE LEX DOES NOT, at any limit: a window refuses only with the whole
-// lex's own first error, and the texts the whole lex accepts are accepted at every window. The texts
-// include a string literal and a template hole, whose delimiters the limit falls inside.
 fn is_none_or_the_whole_lexs(reason: Symbol, text: String) -> Bool {
   reason == ^lex_prefix_no_refusal || reason == refusal_reason_of_whole(text: text)
 }
@@ -219,11 +182,6 @@ test fn no_window_refuses_a_text_the_whole_lex_accepts_or_refuses_for_another_ca
     && refuses_only_as_the_whole_lex_does(text: text_with_a_bad_character(), window: 0)
 }
 
-// THE CONTRAST THE DOOR EXISTS FOR. The same cut of the text, lexed as if it were the file
-// (tokenize_prepared over the first `window` scalars), refuses at every limit that falls inside a string
-// literal: the delimited rule finds no close and the opening quote matches no rule, which is the cause
-// of every one of the 14 modules a 4096-scalar cut refused. The door over the same limits is accepted
-// and says it is incomplete, with the tokens it holds the whole lex's.
 fn cut_of(text: String, window: Nat) -> String {
   substring(text: text, start: 0, end: window)
 }
@@ -277,8 +235,6 @@ test fn a_cut_inside_a_template_hole_is_refused_where_the_door_is_open() -> Bool
     && windows_are_open_across(text: template_text(), window: string_cut_first())
 }
 
-// NON-VACUITY of the contrast: the cuts just outside the literal are not refused, so the refusals above
-// are the literal's and not the text's.
 test fn the_cuts_outside_the_literal_are_lexed_whole_by_the_naive_reading() -> Bool {
   refusal_reason_of_whole(text: cut_of(text: string_text(), window: 17)) == ^lex_prefix_no_refusal
     && refusal_reason_of_whole(text: cut_of(text: string_text(), window: 26)) == ^lex_prefix_no_refusal

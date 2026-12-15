@@ -41,8 +41,6 @@ import std.content_hash { content_hash_atom }
 
 fn node() -> RoadmapNodeId { "demo-node" as RoadmapNodeId }
 
-// Fixture principals: a verified human (the ruling's google-oidc/accounts/<sub> spelling), the
-// fabric workflow principal, and a legacy email wrapper — the three shapes an event field holds.
 fn human() -> PrincipalRef {
   PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-1" as NonEmptyStr }
 }
@@ -63,8 +61,6 @@ fn self_claim(parent: RoadmapEventId?, author: EventPrincipal, at: String) -> Ro
   ev(kind: Claimed { assignee: author, return_to: author , grain: Pathless }, parent: parent, author: author, at: at)
 }
 
-// DISCRIMINATING: the id is a function of the event's content. The same event twice is one id; a
-// different note is a different id.
 test fn the_event_id_is_content_addressed() -> Bool {
   let a = ev(kind: Progress { note: "read the diff" as NonEmptyStr }, parent: none, author: human_principal(), at: "t1")
   let b = ev(kind: Progress { note: "read the diff" as NonEmptyStr }, parent: none, author: human_principal(), at: "t1")
@@ -72,9 +68,6 @@ test fn the_event_id_is_content_addressed() -> Bool {
   (a.id as String) == (b.id as String) && (a.id as String) != (c.id as String) && string_length(s: a.id as String) > 8
 }
 
-// THE V3 WIRE, round-tripped: authors and assignees carry the principal: label; the id moves with
-// the assignee (reassignment is a different event, never a silent edit); a wire whose id does not
-// match its content refuses.
 test fn the_v3_wire_form_round_trips_the_principals_and_a_mismatched_id_refuses() -> Bool {
   let claimed = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-05T20:00:00Z")
   let receipt = ev(kind: ReceiptReferenced { obligation: "verification" as NonEmptyStr, address: "verification/86dd.json" as NonEmptyStr, verdict: "passed" as NonEmptyStr }, parent: Present { value: claimed.id }, author: human_principal(), at: "t2")
@@ -91,8 +84,6 @@ test fn the_v3_wire_form_round_trips_the_principals_and_a_mismatched_id_refuses(
   ok && refused && different_assignee_different_id
 }
 
-// A V3 EVENT WHOSE PRINCIPAL FIELD IS MALFORMED refuses — a corrupt event is unreadable, never
-// mis-attributed (the codec's fail-closed arm).
 test fn a_v3_event_with_a_malformed_principal_refuses() -> Bool {
   let bad_author = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"n\",\"author\":\"not-a-principal\",\"parent\":\"\",\"kind\":\"released\",\"recorded_at\":\"\"}}") {
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "not a well-formed principal")
@@ -105,13 +96,6 @@ test fn a_v3_event_with_a_malformed_principal_refuses() -> Bool {
   bad_author && bad_assignee
 }
 
-// THE MIGRATION DECISION, pinned by execution: the codec is versioned, so the principal slice
-// BUMPED the schema to v3 and reads v1/v2 BY READ COMPATIBILITY — no log is rewritten. A v2
-// Claimed (email spellings) still decodes, its assignee wrapped as LegacyEmailPrincipal with
-// authentication_unestablished — READABLE, never authorizing — its id verifies against its OWN v2
-// canonical bytes, and re-encoding under v3 yields a DIFFERENT id (the bytes moved, the stored
-// event did not). The legacy email is NEVER auto-matched: it stays an email, no minting of a
-// current principal.
 test fn a_v2_claimed_event_decodes_as_a_legacy_email_principal_never_auto_matched() -> Bool {
   let e = RoadmapEvent { node: node(), author: legacy("session-a"), parent: none, kind: Claimed { assignee: legacy("teammate@gunb.ai"), return_to: legacy("lead@gunb.ai") , grain: Pathless }, recorded_at: "t1" }
   let id = roadmap_event_id_for(e: e, schema: roadmap_event_schema_v2)
@@ -147,8 +131,6 @@ test fn a_v2_claimed_event_decodes_as_a_legacy_email_principal_never_auto_matche
   }
 }
 
-// A V1 CLAIMED EVENT still reads as a self-claim over the legacy wrapper — both names = the
-// author email, the only assignment v1 could state — with the id pinned to its own v1 bytes.
 test fn a_v1_claimed_event_still_reads_as_a_legacy_self_claim() -> Bool {
   let e = RoadmapEvent { node: node(), author: legacy("session-a"), parent: none, kind: Claimed { assignee: legacy("session-a"), return_to: legacy("session-a") , grain: Pathless }, recorded_at: "t1" }
   let id = roadmap_event_id_for(e: e, schema: roadmap_event_schema_v1)
@@ -180,8 +162,6 @@ test fn a_v1_claimed_event_still_reads_as_a_legacy_self_claim() -> Bool {
   }
 }
 
-// DISCRIMINATING: a v3 Claimed with a missing member, or a schema outside all three generations,
-// refuses naming the expected set.
 test fn a_v3_claimed_missing_its_members_or_an_unknown_schema_refuses() -> Bool {
   let missing_return_to = match roadmap_event_decode(text: "{\"id\":\"x\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"n\",\"author\":\"principal:google-oidc/accounts/s1\",\"parent\":\"\",\"kind\":\"claimed\",\"recorded_at\":\"\",\"assignee\":\"principal:google-oidc/accounts/s2\"}}") {
     RoadmapEventUndecodable { reason } => string_contains(s: reason, pattern: "unknown or missing")
@@ -198,8 +178,6 @@ test fn a_v3_claimed_missing_its_members_or_an_unknown_schema_refuses() -> Bool 
   missing_return_to && wrong_schema && unknown_kind
 }
 
-// DISCRIMINATING: a linear chain folds in causal order regardless of list order; receipts do not
-// change the holder's state; release returns to open.
 test fn a_linear_history_folds_in_causal_order() -> Bool {
   let e1 = self_claim(parent: none, author: human_principal(), at: "t1")
   let e2 = ev(kind: Progress { note: "half done" as NonEmptyStr }, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
@@ -215,7 +193,6 @@ test fn a_linear_history_folds_in_causal_order() -> Bool {
     && roadmap_node_standing_key(s: roadmap_node_standing(envs: [])) == "open"
 }
 
-// DISCRIMINATING: two writers on the same parent are a fork, named as such, never resolved by clock.
 test fn a_fork_and_a_missing_parent_are_their_own_standings() -> Bool {
   let e1 = self_claim(parent: none, author: human_principal(), at: "t1")
   let a = ev(kind: Progress { note: "a" as NonEmptyStr }, parent: Present { value: e1.id }, author: human_principal(), at: "t9")
@@ -227,8 +204,6 @@ test fn a_fork_and_a_missing_parent_are_their_own_standings() -> Bool {
     && roadmap_node_standing_key(s: incomplete) == "history_incomplete"
 }
 
-// THE STANDING'S CLAIM STEP NAMES THE HOLDER, NOT THE RECORDER: a reassignment is a newer Claimed,
-// the newest wins — `by` is the latest assignee principal, the recording author stays on the event.
 test fn reassignment_is_newest_claimed_wins() -> Bool {
   let e1 = ev(kind: Claimed { assignee: human_principal(), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let e2 = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
@@ -238,8 +213,6 @@ test fn reassignment_is_newest_claimed_wins() -> Bool {
     && roadmap_node_standing_key(s: roadmap_node_standing(envs: [e1])) == "claimed"
 }
 
-// THE ASSIGNMENT PROJECTION carries the return_to explicitly (default recorded by the caller as the
-// requester — never derived here), reports no holder on open/forked histories, and clears on release.
 test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> Bool {
   let e1 = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let e2 = ev(kind: Released, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
@@ -257,10 +230,6 @@ test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> B
     && (match open_none { IssueAssignmentProjection { holder, return_to: _ } => match holder { Present { value: _ } => false  Absent => true }  _ => false })
 }
 
-// THE RECENTS DERIVATION (the autocomplete's feed): every Claimed assignee across the ledger,
-// most-recent-first, each principal exactly once by label (a legacy email and an authenticated
-// principal never collide, never auto-match), only Claimed events feed it, and an unprobed-clock
-// event (empty recorded_at) sorts oldest — absence is not a timestamp.
 test fn the_recents_derivation_dedupes_newest_first_only_claimed() -> Bool {
   let a_old = ev(kind: Claimed { assignee: legacy("a@gunb.ai"), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-01T00:00:00Z")
   let b = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: Present { value: a_old.id }, author: human_principal(), at: "2026-09-03T00:00:00Z")
@@ -276,8 +245,6 @@ test fn the_recents_derivation_dedupes_newest_first_only_claimed() -> Bool {
     && count(roadmap_recent_claimed_assignees(envs: [note])) == 0
 }
 
-// COMMENTS ARE DURABLE EVENTS: the created/edited/deleted wire forms round-trip through the v3
-// codec; a created event whose body member goes missing refuses.
 test fn the_comment_wire_forms_round_trip() -> Bool {
   let created = ev(kind: CommentCreated { comment: "k1" as NonEmptyStr, body: "first words" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: none }, parent: none, author: human_principal(), at: "t1")
   let edited = ev(kind: CommentEdited { comment: "k1" as NonEmptyStr, body: "better words" as NonEmptyStr }, parent: Present { value: created.id }, author: human_principal(), at: "t2")
@@ -305,10 +272,6 @@ test fn the_comment_wire_forms_round_trip() -> Bool {
   ok_created && ok_edited && ok_deleted && missing_body
 }
 
-// THE COMMENT FOLD: creations take ordinals in CAUSAL order (not arrival order), an edit rewrites
-// the body and stamps edited_at on the matching comment only, a delete tombstones with the
-// ORDINAL RETAINED (the deep link /issue/<id>#comment-N stays addressed), and the standing is
-// untouched by any comment event.
 test fn the_comment_fold_numbers_in_causal_order_and_tombstones_keep_the_ordinal() -> Bool {
   let c1 = ev(kind: CommentCreated { comment: "k1" as NonEmptyStr, body: "one" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: none }, parent: none, author: human_principal(), at: "t1")
   let c2 = ev(kind: CommentCreated { comment: "k2" as NonEmptyStr, body: "two" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: Present { value: "k1" as NonEmptyStr } }, parent: Present { value: c1.id }, author: human_principal(), at: "t2")
@@ -332,16 +295,10 @@ test fn the_comment_fold_numbers_in_causal_order_and_tombstones_keep_the_ordinal
     && issue_comment_anchor(ordinal: 2) == "comment-2"
 }
 
-// A helper the fold witness uses for its unreachable arms — the comments list is fixture-built
-// and always carries two entries, but the language has no partial list accessor.
 fn return_dummy() -> IssueComment {
   IssueComment { ordinal: 0, comment: "dummy" as NonEmptyStr, author: LegacyEmailPrincipal { email: "dummy" as NonEmptyStr, authentication_unestablished: true }, body: "", visibility: "public" as NonEmptyStr, parent_comment: none, created_at: "", edited_at: "", deleted: false }
 }
 
-// RETRIES NEVER DUPLICATE, both shapes: a comment id already present marks the retry (the route
-// appends nothing and answers with the existing deep link), and a keyless composer re-posting the
-// same author, body, and head is the same retry. A different body, head, or author is a NEW
-// comment, never a suppressed duplicate.
 test fn the_retry_predicates_mark_retries_and_only_retries() -> Bool {
   let c1 = ev(kind: CommentCreated { comment: "k1" as NonEmptyStr, body: "one" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: none }, parent: none, author: human_principal(), at: "t1")
   let c2_same = ev(kind: CommentCreated { comment: "k2" as NonEmptyStr, body: "one" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: none }, parent: Present { value: c1.id }, author: human_principal(), at: "t2")
@@ -354,8 +311,6 @@ test fn the_retry_predicates_mark_retries_and_only_retries() -> Bool {
     && !roadmap_comment_created_key_present(envs: [], comment: "k1" as NonEmptyStr)
 }
 
-// AN EDIT OR DELETE WHOSE COMMENT ID MATCHES NOTHING rewrites no one's words — the fold applies
-// it to no comment, and the stream renders exactly what was created.
 test fn an_edit_or_delete_with_an_unknown_comment_id_is_an_honest_no_op() -> Bool {
   let c1 = ev(kind: CommentCreated { comment: "k1" as NonEmptyStr, body: "one" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: none }, parent: none, author: human_principal(), at: "t1")
   let stray_edit = ev(kind: CommentEdited { comment: "nope" as NonEmptyStr, body: "hijack" as NonEmptyStr }, parent: Present { value: c1.id }, author: human_principal(), at: "t2")
@@ -365,10 +320,6 @@ test fn an_edit_or_delete_with_an_unknown_comment_id_is_an_honest_no_op() -> Boo
     && (match comments.first() { Present { value: c } => (c.body as String) == "one" && !c.deleted && (c.edited_at as String) == ""  Absent => false })
 }
 
-// THE RETURN-TO-MERGE HANDOFF (owner mandate 2026-09-25): a published attempt result is a durable
-// event (ResultReturned with a ResultPublished outcome, codec round-trip pinned); the fold moves the
-// holder to the return_to OF THE CLAIM THE EVENT NAMES and the standing reads READY FOR REVIEW — merge stays the
-// human completion action (publication never closes the issue).
 test fn the_publication_handoff_reassigns_to_the_return_to_of_the_results_claim() -> Bool {
   let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
@@ -394,9 +345,6 @@ test fn the_publication_handoff_reassigns_to_the_return_to_of_the_results_claim(
   key_ok && holder_ok && text_ok && projection_ok && wire_round_trip && unjoined_moves_nothing
 }
 
-// ONLY A PUBLISHED RESULT MOVES THE HOLDER. A failed verification and a hand-back are
-// answers on the history: the standing and the holder stay exactly what they were before the
-// result, so a result that is not a candidate never reads as ready for review.
 test fn an_unpublished_result_changes_no_holder_and_no_standing() -> Bool {
   let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
@@ -411,10 +359,6 @@ test fn an_unpublished_result_changes_no_holder_and_no_standing() -> Bool {
   })
 }
 
-// EVERY OUTCOME ROUND-TRIPS THE WIRE WITH ITS ID, and a result missing a member its outcome names is
-// UNDECODABLE rather than a result with a blank: the red is the published wire with its head member
-// removed (the id recomputed over the altered bytes would not matter -- the kind decode refuses
-// first), and an outcome word this reader does not know.
 test fn every_result_outcome_round_trips_and_a_result_missing_its_member_refuses() -> Bool {
   let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let outcomes = [
@@ -438,9 +382,6 @@ test fn every_result_outcome_round_trips_and_a_result_missing_its_member_refuses
   round_trips && refuses
 }
 
-// A RESULT WITHOUT ITS CLAIM IS NOT A RESULT: the wire that names the attempt, the principal and a
-// complete outcome but no claim member is undecodable, so no event can be read that answers an
-// attempt without saying which request it answers.
 test fn a_result_wire_without_its_claim_refuses() -> Bool {
   let claimless = "{\"id\":\"0000000000000000\",\"event\":{\"schema\":\"roadmap-event/v3\",\"node\":\"demo-node\",\"author\":\"principal:gunbc/workflows/fabric\",\"parent\":\"\",\"kind\":\"result_returned\",\"recorded_at\":\"t1\",\"attempt\":\"feedfacefeedface\",\"outcome\":\"published\",\"pr\":\"p\",\"head\":\"h\"}}"
   match roadmap_event_decode(text: claimless) {
@@ -473,9 +414,6 @@ fn evlog_not_admitted_at(a: RoadmapResultAdmission, step: String) -> Bool {
   }
 }
 
-// THE GENERIC APPEND ADMITS NO RESULT AT ALL. A ResultReturned offered to the admission every append
-// asks is refused whatever it says -- a first result, a well-formed one, one naming a real claim --
-// because the generic append has no binding to check it against; every other kind is admitted.
 test fn the_generic_append_admits_no_result_event() -> Bool {
   let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
@@ -486,9 +424,6 @@ test fn the_generic_append_admits_no_result_event() -> Bool {
     && roadmap_event_admitted_after(envs: [], event: claim.event)
 }
 
-// THE BOUND ADMISSION'S POSITIVE CONTROL AND ITS IDEMPOTENCE: a first result for the exact identity
-// is admitted on the issue's head; the identical result already on the log is reported as on the
-// log and names its event.
 test fn a_bound_result_is_admitted_once_on_the_head_and_recognised_when_already_there() -> Bool {
   let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
@@ -507,12 +442,6 @@ test fn a_bound_result_is_admitted_once_on_the_head_and_recognised_when_already_
   admitted && already && count(roadmap_results_for_attempt(envs: [claim, note, failed], attempt: "feedfacefeedface")) == 1
 }
 
-// THE BOUND ADMISSION'S REDS, EACH NAMED BY ITS RULE. A different outcome for an answered attempt is
-// a second result. The same attempt answered under ANOTHER claim of the same issue is a second
-// result. A result for the attempt already on ANOTHER issue refuses this one -- at the append, not
-// as an ambiguity found later. A claim that is absent from the issue's history, or an event that is
-// not a claim, or a claim that belongs to another issue, is no claim to answer. A forked history
-// has no head to follow.
 test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another_issue() -> Bool {
   let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let c1 = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
@@ -549,15 +478,6 @@ test fn unassigned_progress_does_not_create_an_assignment() -> Bool {
   let state = roadmap_issue_state(envs: [progress])
   state.assignment.holder == none && roadmap_node_standing_key(s: state.standing) == "in_progress"
 }
-
-// ─── THE ACCEPTANCE AND THE RETIREMENT, AS EVENTS ────────────────────────────────────────────────
-// These are the DISCRIMINATING claims for the two event kinds that replaced the two carriers the
-// operator ruling deleted (gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08):
-// the fabric partition `roadmap-operator-acceptance` and the hand-committed JSONL seed. The claims
-// that used to witness those carriers went with them. What is claimed here is the whole of what the
-// log must now guarantee on its own: an acceptance folds its node to accepted and terminal; a
-// revocation that names no live acceptance REFUSES; and a retired node leaves the plan the way an
-// accepted one does, with the read that the plan consumes refusing rather than guessing.
 
 fn receipt_fixture() -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
@@ -599,7 +519,6 @@ fn acceptance_event(parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope
   ev(
     kind: AcceptanceRecordedEvent {
       receipt: receipt_fixture(),
-      // the pull request the acceptance was earned by, spelled as the ONE typed fact it is
       evidence: EarnedByPullRequest {
         pr_url: "https://github.com/gunb-ai/gunbc/pull/16126" as NonEmptyStr,
         merged_at: "2026-11-09T00:00:00Z" as NonEmptyStr,
@@ -609,8 +528,6 @@ fn acceptance_event(parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope
     parent: parent, author: human_principal(), at: at)
 }
 
-// A RECEIPT DATED `day`, for the claims that ask what the READER does with a day that is not a day. Same fixture
-// as receipt_fixture, one field open: the discriminator is the day and nothing else.
 fn receipt_dated(day: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: node(),
@@ -629,8 +546,6 @@ fn receipt_dated(day: String) -> RoadmapAcceptanceReceipt {
   }
 }
 
-// An acceptance sealed and addressed like any other — the id is computed from the content, so a false day gives a
-// perfectly well-addressed event. Addressing is not belief: what is being asked here is whether the READER folds it.
 fn acceptance_event_dated(day: String) -> RoadmapEventEnvelope {
   ev(
     kind: AcceptanceRecordedEvent {
@@ -658,14 +573,6 @@ fn reader_folds_a_day(day: String) -> Bool {
   }
 }
 
-// THE READER REFUSES AN ACCEPTANCE DATED WITH NO DAY, and that is where the escape hatch actually closed. The door
-// in gunbc.roadmap.roadmap_issue_command is one of two places a false day could be let through; the other is the
-// log itself, because an acceptance is folded from the event's OWN bytes, whatever wrote them. Decoding here
-// answers Undecodable, which the log read turns into a refusal of the whole read — it does NOT skip the event.
-// Skipping is the tempting shape and the fail-open one: a log that quietly dropped the unreadable acceptance would
-// return a confident, plausible answer (the node was never accepted) manufactured from a record nobody could read,
-// which is what gunbc.design_argument::fail_closed refuses ("a failure arm refuses, never widens"). The control
-// claim is the same event on a real day, folded, so the refusals below cannot be an artefact of the fixture.
 test fn the_reader_refuses_an_acceptance_whose_day_is_not_a_calendar_day() -> Bool {
   reader_refuses_a_day(day: "2025-13-99")
     && reader_refuses_a_day(day: "2026-02-30")
@@ -705,18 +612,9 @@ fn retired_event(at: String) -> RoadmapEventEnvelope {
     parent: none, author: human_principal(), at: at)
 }
 
-// DISCRIMINATING: the acceptance folds to accepted, carries ITS OWN receipt into the standing, and is
-// terminal — so nothing that comes after it on the chain can move the node again. A revocation of a
-// DIFFERENT receipt is not a revocation of this one.
 test fn an_acceptance_event_folds_the_node_to_accepted_and_terminal() -> Bool {
   let envs = [acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")]
   match roadmap_node_standing(envs: envs) {
-    // MATCHING the hand is the assertion (review 93664 on gunb-ai/gunbc#16189): this arm is reached for the
-    // acceptance hand and for nothing else, so it does not also ask a helper whether this is the acceptance
-    // hand. That the hand is terminal is the next claim's subject, where a later event is what must not move
-    // it; that it is not the retired hand is claimed by
-    // a_retired_node_leaves_the_plan_the_way_an_accepted_one_does, which asks the retired question of a
-    // retired lane and of an accepted one.
     NodeAccepted { by: _, receipt } =>
       (receipt.node as String) == (node() as String)
         && !roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt_for("another-node" as RoadmapNodeId))
@@ -725,9 +623,6 @@ test fn an_acceptance_event_folds_the_node_to_accepted_and_terminal() -> Bool {
   }
 }
 
-// DISCRIMINATING: a terminal standing absorbs what follows. A work event after the acceptance changes
-// nothing — the node was ended by the operator's word, and an agent cannot un-end it by reporting
-// progress. The acceptance's own id is the parent, so this is a real chain, not a fork.
 test fn a_terminal_standing_absorbs_later_work_events() -> Bool {
   let accepted = acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")
   let later = ev(
@@ -740,10 +635,6 @@ test fn a_terminal_standing_absorbs_later_work_events() -> Bool {
   }
 }
 
-// DISCRIMINATING: a revocation is admitted ONLY when it names the receipt the node's live acceptance
-// recorded. On an open node it refuses; on a node whose acceptance it does not name it refuses; and
-// when it IS admitted with the reopen disposition, the node is back on the frontier — the standing is
-// open again, which is what the frontier asks.
 test fn a_revocation_names_a_live_receipt_or_refuses() -> Bool {
   let accepted = acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")
   let live = receipt_fixture()
@@ -760,17 +651,6 @@ test fn a_revocation_names_a_live_receipt_or_refuses() -> Bool {
        }
 }
 
-// DISCRIMINATING: the disposition is the operator's own word and nothing else decides it. A revocation
-// whose disposition says the node STAYS off the plan leaves the standing terminal; the same receipt
-// revoked with the reopen disposition returns it to the frontier.
-// ── THE REVOCATION'S DISPOSITION, DECIDED BOTH WAYS ────────────────────────────────────────────────
-// The two fixtures the revocation claims share. Each lane is built from a head event down, so a lane's
-// `parent:` chain is inside the lane — the fold checks it over the whole list before it folds anything
-// (roadmap_issue_state: any missing parent event => NodeHistoryIncomplete, and != 1 head => NodeForked), and
-// a claim that hands it an event whose parent it was never given is silently asking a different question.
-// The first draft of these claims did exactly that, and srv1 ran it red; the claim named
-// a_progress_whose_parent_event_is_not_in_the_lane_is_history_incomplete_not_absorption below is the record of
-// what the fold does then, so the shape is now required by execution rather than remembered by a comment.
 fn accepted_event_fixture() -> RoadmapEventEnvelope {
   acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")
 }
@@ -790,11 +670,6 @@ fn progress_after(env: RoadmapEventEnvelope) -> RoadmapEventEnvelope {
     parent: Present { value: env.id }, author: human_principal(), at: "2026-11-11T00:00:00Z")
 }
 
-// POSITIVE CONTROL, CLOSED HAND. remains-superseded is the word that means "the receipt is gone and the node
-// stays off the plan": the standing stays the terminal accepted one, and it is the ACCEPTANCE hand and not the
-// retirement hand (roadmap_standing_is_terminal and roadmap_standing_is_retired are the two matches over the
-// sum, and NodeAccepted / NodeRetired are their only true arms — review 93664). Later work is absorbed after a
-// terminal standing by the fold's guard (`_ => acc`).
 test fn a_revocation_that_leaves_the_node_superseded_keeps_it_closed() -> Bool {
   let accepted = accepted_event_fixture()
   let stays = superseding_revocation_fixture()
@@ -807,9 +682,6 @@ test fn a_revocation_that_leaves_the_node_superseded_keeps_it_closed() -> Bool {
     && !roadmap_standing_is_retired(standing: stays_standing)
 }
 
-// POSITIVE CONTROL, REOPENED HAND. reopens-active-frontier must return the node to the OPEN standing — said
-// positively, because a bare `!terminal` would also pass for claimed, blocked, handed-back, forked or
-// history-incomplete, none of which is the frontier.
 test fn a_revocation_that_reopens_the_active_frontier_returns_the_node_to_open() -> Bool {
   let accepted = accepted_event_fixture()
   let reopened = reopening_revocation_fixture()
@@ -820,12 +692,6 @@ test fn a_revocation_that_reopens_the_active_frontier_returns_the_node_to_open()
     && !roadmap_standing_is_retired(standing: reopened_standing)
 }
 
-// THE ASYMMETRY IS THE FINDING. One and the same Progress event — same note, same author — meets two fates
-// that differ only by the word the operator wrote in the revocation: absorbed after the closed standing
-// (identical to the lane without it), recorded after the reopened one (the node is open work, and Progress on
-// an open node is the ordinary work signal: NodeInProgress { by: e.author, last_note: note }). A claim that
-// asserted the same behaviour for both arms would prove nothing about the disposition, which is what the first
-// draft of this claim did.
 test fn the_same_progress_is_absorbed_after_a_closed_standing_and_recorded_after_a_reopened_one() -> Bool {
   let accepted = accepted_event_fixture()
   let stays = superseding_revocation_fixture()
@@ -840,9 +706,6 @@ test fn the_same_progress_is_absorbed_after_a_closed_standing_and_recorded_after
          == NodeInProgress { by: human_principal(), last_note: "work continues" as NonEmptyStr }
 }
 
-// Being recorded is not being accepted. The reopened arm shows the work and still needs an acceptance event to
-// close the node — otherwise a revocation would be half a re-acceptance, and the frontier would fill with
-// nodes that only look closed because someone typed a progress note at them.
 test fn work_recorded_after_a_reopen_is_not_an_acceptance() -> Bool {
   let accepted = accepted_event_fixture()
   let reopened = reopening_revocation_fixture()
@@ -851,11 +714,6 @@ test fn work_recorded_after_a_reopen_is_not_an_acceptance() -> Bool {
     && !roadmap_standing_is_retired(standing: roadmap_node_standing(envs: lane))
 }
 
-// WHY THE LANES CARRY THEIR OWN PARENTS. Hand the fold a Progress whose parent event it was never given — the
-// exact shape the first draft of these claims used for its closed arm — and the standing is not the absorbed
-// one and not the recorded one: the whole lane collapses to history-incomplete naming that parent, and every
-// verdict above would have been an accident of ordering. This is the claim that makes the lane shape a
-// requirement instead of a habit.
 test fn a_progress_whose_parent_event_is_not_in_the_lane_is_history_incomplete_not_absorption() -> Bool {
   let accepted = accepted_event_fixture()
   let stays = superseding_revocation_fixture()
@@ -865,12 +723,6 @@ test fn a_progress_whose_parent_event_is_not_in_the_lane_is_history_incomplete_n
     && roadmap_history_unordered_reason(envs: orphan_lane) != none
 }
 
-// THE SEED'S OWN HISTORY, END TO END (review finding 2): acceptance, then the revocation that took it
-// back leaving the node superseded, then the operator's retirement — the recorded order of
-// entry-graph-union-construction in the deleted seed jsonl. Each step leaves the plan, and the
-// acceptance never puts the node beyond the operator's reach: retirement is admitted over a CLOSED
-// node, because gunbc.design_ruling.operator_may_arbitrarily_retire_any_work_item says any work item
-// in any state. An ordinary record after the retirement is absorbed, not obeyed.
 test fn the_recorded_history_of_one_node_folds_to_a_retirement_through_its_acceptance() -> Bool {
   let accepted = acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")
   let stays = ev(kind: revocation_kind(receipt: receipt_fixture(), disposition: AcceptanceNodeRemainsSuperseded),
@@ -892,10 +744,6 @@ test fn the_recorded_history_of_one_node_folds_to_a_retirement_through_its_accep
        }
 }
 
-// DISCRIMINATING: a retired node is READ the way an accepted one is — a terminal standing, and the
-// retired-id read the plan consumes names it. The read FAILS CLOSED: a lane it cannot order is a
-// refusal, not a silently-shrunk plan, because a node dropped from the retired set would reappear as
-// work someone could launch.
 test fn a_retired_node_leaves_the_plan_the_way_an_accepted_one_does() -> Bool {
   let retired = retired_event(at: "2026-11-09T00:00:00Z")
   let accepted = acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")
@@ -910,13 +758,8 @@ test fn a_retired_node_leaves_the_plan_the_way_an_accepted_one_does() -> Bool {
   }
 }
 
-// DISCRIMINATING: an unordered lane REFUSES the retired read whole, and the acceptance rows refuse a
-// lane that forks or names a parent the log does not hold. Both reads are the plan's inputs; neither
-// may answer "nothing is retired here" to a history it could not order.
 test fn an_unorderable_lane_refuses_the_plan_inputs_rather_than_shrinking_them() -> Bool {
   let head = acceptance_event(parent: none, at: "2026-11-09T00:00:00Z")
-  // An event naming a parent the log does not hold: the parent's own envelope is built and then left
-  // OUT of the lane, so the chain is genuinely incomplete rather than merely unsorted.
   let held_back = retired_event(at: "2026-11-09T00:30:00Z")
   let orphan = ev(
     kind: Retired { reason: "a retirement whose parent the log does not hold" as NonEmptyStr },
@@ -934,11 +777,6 @@ test fn an_unorderable_lane_refuses_the_plan_inputs_rather_than_shrinking_them()
        }
 }
 
-// THE MIGRATION ROSTER, CLAIMED. The authority rows this cutover converted out of the deleted SupersededLine
-// arm carry NO retirement of their own: gunbc.roadmap.roadmap_status item_is_done answers false for a PlainLine
-// where main answered true for a superseded one. So every roster node is live work until the LOG retires it --
-// which is the risk this list exists to make checkable, and the reason the four claims below take one decision
-// each instead of sharing a conjunction: a false one has to name its own hole.
 fn roster_retired_event(id: String, reason: NonEmptyStr, at: String) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
     node: id as RoadmapNodeId,
@@ -963,23 +801,15 @@ fn roster_retired_event_for(id: String) -> RoadmapEventEnvelope {
   }
 }
 
-// A roster id that names no declared node is a roster bug: the cutover would append a retirement no plan row
-// answers, and the runbook's verify would pass while the deleted item stayed on the plan under its real slug.
 test fn witness_every_migration_retirement_id_is_a_declared_node() -> Bool {
   !any(roadmap_migration_retirement_ids(), id =>
     !any(declared_roadmap_nodes(), n => (n.node as String) == id))
 }
 
-// Each retirement names the authority that retired the work. None is answered rather than a default, so an
-// entry without an authority goes red instead of shipping an event that cites nobody.
 test fn witness_every_migration_retirement_names_the_authority_that_retired_it() -> Bool {
   !any(roadmap_migration_retirement_ids(), id => roster_authority_missing(id: id))
 }
 
-// WITH NO EVENTS NOTHING IS RETIRED, which is the whole point of the roster: the row cannot retire itself. If a
-// retirement-bearing arm is ever restored to RoadmapItem, or the fold starts believing a plan row, this claim
-// goes false -- and if a roster entry's event is never appended, its node stays exactly where this claim puts
-// it: active, and worked on again.
 test fn witness_no_migration_retirement_is_retired_by_its_row_alone() -> Bool {
   match roadmap_retired_node_ids_of(envs: []) {
     RetiredNodeIdsLoaded { ids: loaded } =>
@@ -989,9 +819,6 @@ test fn witness_no_migration_retirement_is_retired_by_its_row_alone() -> Bool {
   }
 }
 
-// AND WITH THE ROSTER'S OWN EVENTS EVERY ONE OF THEM IS RETIRED, each event carrying the citation from
-// roadmap_migration_retirement_authority. Read with the claim above it, the log is the only thing that moves
-// these nodes out of the plan (gunbc.design_argument::planning_has_one_home).
 test fn witness_a_roster_retirement_event_retires_its_node() -> Bool {
   let envs = map(roadmap_migration_retirement_ids(), id => roster_retired_event_for(id: id))
   match roadmap_retired_node_ids_of(envs: envs) {
@@ -1002,29 +829,6 @@ test fn witness_a_roster_retirement_event_retires_its_node() -> Bool {
   }
 }
 
-// ONE SAMPLE PER STANDING — the witness's OWN hand-written enumeration, kept deliberately separate
-// from the fixture list the export is built over
-// (#gunbc.roadmap.roadmap_authority_fixture::roadmap_authority_fixture_standing_samples). The export is
-// derived, not written: it is `roadmap_node_standing_key` mapped over that fixture list. So the check
-// available here is to require the derived list to equal the fold over an INDEPENDENT enumeration --
-// this one. Each way the two can disagree fails on its own:
-//   - the fixture list omits a standing: this list still names its word, the lengths disagree, red;
-//   - a reordered export: list equality is positional, and order is part of the contract because the
-//     ctrl bridge serves readiness in the authority's declaration order -- a reader comparing sorted
-//     copies would pass while the two orders disagreed;
-//   - a standing sampled twice: the fold-over-this-list comparison catches a length change on its own,
-//     and `deduped` below catches the case where BOTH copies repeat it, which equality alone would wave
-//     through.
-//
-// WHAT THIS DOES NOT CATCH, said plainly rather than claimed as coverage. Both lists are hand-written.
-// Growing the type forces the fold's no-wildcard match to grow -- so the WORD gets written -- but
-// nothing here, and nothing in the compiler, forces the new variant into EITHER list; a variant absent
-// from both leaves every comparison above equal and the export one word short. The rung this pair
-// establishes is "the export is the fold over the samples written, and the two written copies agree" --
-// not "one entry per constructor". The reader's failure mode for the residual is a refusal, not a
-// mis-staffing: the ctrl bridge refuses an unknown standing key instead of treating the node as
-// absent. The rung above it -- the language handing a witness the constructors of a closed sum, so the
-// list is checked rather than asserted -- is gunb-ai/gunbc#16925.
 fn canonical_standing_samples() -> List<RoadmapNodeStanding> {
   [
     NodeOpen,
@@ -1040,12 +844,8 @@ fn canonical_standing_samples() -> List<RoadmapNodeStanding> {
   ]
 }
 
-// The typed empty the dedup fold below starts from: `init: []` alone leaves the accumulator's element
-// type unjudged, and the compiler refuses `==` on it ('' has no declaration identity) rather than
-// admitting the comparison unseen.
 data no_standing_keys: List<String> = []
 
-// THE EXPORT IS THE FOLD, checked against an independent enumeration of it.
 test fn roadmap_standing_key_export_matches_the_fold() -> Bool {
   let from_witness = map(canonical_standing_samples(), s => roadmap_node_standing_key(s: s))
   let deduped = fold(roadmap_node_standing_keys, init: no_standing_keys, f: (acc, k) => if any(acc, x => x == k) { acc } else { concat(acc, [k]) })
@@ -1053,12 +853,6 @@ test fn roadmap_standing_key_export_matches_the_fold() -> Bool {
     && deduped == roadmap_node_standing_keys
 }
 
-// THE RUNG ABOVE THE EXPORT IS CARRIED, AND UNREACHED. `roadmap_node_standing_keys_next_rung` is the
-// typed carrier for what the pair above cannot enforce (a hand-written sample list can be left short;
-// #gunb-ai/gunbc#16925 is the language capability that would make it checked). A carrier nobody reads
-// is a comment with a type on it, so this asks the tree the question the comment would have asked:
-// nothing has claimed the rung. A carrier flipped to BoundDissolution -- someone declaring the
-// capability arrived when it has not -- turns this red.
 test fn roadmap_standing_key_rung_is_carried_and_unreached() -> Bool {
   !dissolution_is_bound(condition: roadmap_node_standing_keys_next_rung)
 }

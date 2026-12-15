@@ -8,25 +8,6 @@ import gunbc.fleet.fleet_host_assembly {
   srv1_assembly_as_measured, srv2_assembly_as_measured, srv3_assembly_as_measured, srv4_assembly_as_measured,
 }
 
-// WHAT A FLEET HOST DRAWS, AND HOW WE KNOW IT.
-//
-// This is the power half of the marginal cost of running work on owned hardware: the money half is
-// extdeps.energy.con_edison, and neither is useful without the other. It is a gunbc fact rather
-// than an extdeps one because it is an OBSERVATION THIS REPOSITORY MADE about hosts it operates --
-// gunbc.design_argument::single_authority's external-decomposition rule puts observations in the observing layer, never
-// authored back into the upstream module as a property of the hardware. The Ampere part's rated
-// TDP belongs to extdeps.cpu.ampere; what our srv1 actually pulled at a moment does not.
-
-// PROVENANCE IS PART OF THE FIGURE, NOT METADATA BESIDE IT.
-//
-// Only srv1 is reachable from this session: srv2 refuses the operator key, and the fleet key
-// authenticates as ghrunner on srv3/srv4 but that account is nologin, so no reading can be taken
-// there. The operator's direction was to carry srv1's figure across the fleet on the grounds that
-// the builds are alike, which is a reasonable engineering call and is followed here -- but a
-// measurement and an inference from similarity are different epistemic objects, and flattening
-// them would let three unmeasured hosts report as measured. A consumer that must not price work on
-// an inferred figure can then still refuse, and the roster shows exactly which hosts to measure
-// when access exists.
 type PowerProvenance
   = MeasuredOnHost {
       sample_count: Int
@@ -42,23 +23,9 @@ type HostPowerProfile {
   host: NonEmptyStr
   draw: Watt
   provenance: PowerProvenance
-  // THE CONFIGURATION THIS FIGURE APPLIES TO: the physical units installed in the host when the figure was
-  // taken, named by the single-authority unit identities the assembly module enumerates (it declares them in
-  // srv1_assembly_as_measured and its siblings) rather than minting new names. gunbc.fleet.fleet_work_energy_cost
-  // joins it against the host's CURRENT installed components (gunbc.fleet.fleet_host_assembly
-  // host_installed_components) and REFUSES a reading that no longer matches, so a host rebuilt around
-  // different units is never priced on a figure of some other build. A configured power ceiling is never a
-  // substitute for a measured draw.
   applies_to: List<PhysicalAssetIdentity>
 }
 
-// THE OPERATING POINT IS PART OF THE OBSERVATION AND IS NOT A DUTY-CYCLE AVERAGE.
-//
-// srv1 read 100/93/95/94/89 W across five samples two seconds apart while its one-minute load
-// average was 42.77 on 128 cores -- roughly a third of the machine busy. That is a MODERATELY
-// LOADED operating point, not idle and not saturated, so the mean below bounds neither end. A true
-// marginal figure is the DIFFERENCE between loaded and idle draw, which needs an idle reading this
-// session could not take without quiescing a host that is serving production CI.
 data srv1_observed_draw_note: NonEmptyStr = "Five samples at two-second intervals on srv1, 2026-09-05, from /sys/class/hwmon/hwmon1 power1_input + power2_input (sensor apm_xgene): 100, 93, 95, 94, 89 W, mean 94 W, taken while the one-minute load average was 42.77 across 128 cores. This is a single loaded operating point, NOT an idle-to-peak envelope and NOT a duty-cycle average."
 
 data srv1_power: HostPowerProfile = HostPowerProfile {
@@ -97,24 +64,13 @@ data srv4_power: HostPowerProfile = HostPowerProfile {
 
 data fleet_host_power_roster: List<HostPowerProfile> = [srv1_power, srv2_power, srv3_power, srv4_power]
 
-// A READING THAT COULD NOT PRICE ANYTHING, and the reason it could not. On 2026-11-24 the operator read each
-// Strata host's CPU package power on either side of the power caps going in: srv4 101 W and then 39-42 W, srv3
-// 65 W and then 29-31 W. The load on the host moved between the two readings, so the step belongs to the caps and
-// the quieter machine together and to neither cleanly -- which is precisely why neither figure replaces the
-// profile's inferred draw above. The rows exist so the numbers survive AND so the reason they were not used
-// survives with them: a later session that finds 39 W on srv4 should find this row saying why 39 W is not srv4's
-// figure, not rediscover the confound from scratch. A figure joins the roster only when it is read UNDER a named
-// cap state with the load held; that read supersedes both the inferred figure and the row here.
 type ConfoundedHostPowerReading {
   host: NonEmptyStr
-  // What the reading was taken from, in the operator's own words: the CPU package power.
   sensor: NonEmptyStr
   earlier_watts: Watt
   later_low_watts: Watt
   later_high_watts: Watt
   observed_on: NonEmptyStr
-  // What moved besides the thing being measured. This is the field that makes the reading unusable for pricing,
-  // so it is a field and not a comment.
   confound: NonEmptyStr
 }
 
@@ -142,9 +98,6 @@ data confounded_host_power_readings: List<ConfoundedHostPowerReading> = [
   srv4_confounded_cpu_power_reading_2026_11_24, srv3_confounded_cpu_power_reading_2026_11_24,
 ]
 
-// Is this host's roster figure still the inference, while a confounded reading of that host exists? The witness
-// asks it of both rows at once: the reading and the provenance are one standing, and a session that upgrades the
-// figure on the strength of these numbers trips it.
 fn host_figure_is_still_inferred(host: NonEmptyStr) -> Bool {
   match host_power_profile(host: host) {
     Absent => false

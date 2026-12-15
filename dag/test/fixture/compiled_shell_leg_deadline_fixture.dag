@@ -1,29 +1,5 @@
 module test.fixture.compiled_shell_leg_deadline_fixture
 
-// WITNESS FIXTURE for gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline
-// (the class formerly carried as the now-reached stall gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall).
-//
-// The class (formerly a guarantee_stall row) demanded that a COMPILED operation whose transport declares `wall_deadline` as
-// Present is run over a command that sleeps longer than that ceiling and answers the overrun
-// channel at the ceiling with the command gone, while the same operation declaring no ceiling keeps
-// the behaviour it had before the field existed. The population members named by the class
-// (extdeps.ssh.session / extdeps.ssh.password_session ExecPortableWords*) shell out to the `ssh`
-// binary, so wet-running them needs a remote host and would make the witness spawn processes it
-// does not own. This fixture is the same emitted shell lowering (emit_shell_call, the
-// `deadline_taken` branch) over a LOCAL command: `argv: ["sleep", client_args]`. It carries NO
-// mock_response, so unlike the hermetic shell ops it really spawns `sleep`; the wet witness compiles
-// this module to Rust, builds the emitted crate, and drives the operation, so it exercises the
-// COMPILED kill path (process_group(0) + single deadline timer + libc::killpg), not the interpreter.
-//
-// Why no `wall_deadline_seconds: Optional<Second>` output channel: the compiled shell-leg kill is
-// keyed on the `overran` channel alone (deadline_taken in emit_shell_call), so the ceiling-echo
-// channel is not needed to exercise the lowering. `Optional<Second>` in an operation RETURN is
-// rendered from resolved_type(op_node), which has already expanded the zero-param alias `Second` to
-// its right-hand side and lost the authored source span the renderer's zero-param alias peel reads;
-// it emits `Optional<Second<Time, One, Nat>>` (E0107 + E0425). That rendering defect is owned by
-// gunbc.plans.derived_types_keep_their_name (its own leaf); this fixture stays inside the kill-path
-// boundary the class actually demands. The ceiling echo on the wire is separately covered by the
-// interpreter's SshSessionExecOutcome decode tests.
 import std.types { Bool, Int, List, String, Unit }
 import std.measure { Second, second }
 import std.optional { Optional, Absent, Present }
@@ -42,10 +18,6 @@ service compiled.shell.leg.deadline.fixture {
     }
     transport shell {
       argv: ["sleep", client_args]
-      // THE TRANSPORT DECLARES THE CEILING, exactly as the ssh session ops do (review 96999). The
-      // compiled lowering arms the per-leg group kill because THIS block says so. A call that passes
-      // wall_deadline = Absent has no ceiling: no process group, no timer, no kill, overran stays
-      // false, and the command runs to completion -- the behaviour it had before the field existed.
       wall_deadline: wall_deadline
     }
     exit {
@@ -54,13 +26,6 @@ service compiled.shell.leg.deadline.fixture {
     }
   }
 
-  // P1-1 (review msg_255d73c6): supervision must stay in force until BOTH the child is reaped AND the
-  // pipes drain -- not merely until the direct leader exits. `sh -c 'sleep 3 &'` backgrounds `sleep`
-  // (same process group, inheriting the stdout/stderr pipes) and the leader `sh` exits at ~0ms. Pre-fix,
-  // the wait loop broke on try_wait()==Some then joined the readers unbounded, so this returned at ~3s
-  // with overran=false. With the deadline held across the whole child+drain phase, the ceiling (1s)
-  // trips, killpg reaches the same-group `sleep`, the pipes EOF, and the leg returns at the ceiling with
-  // overran=true. NO mock_response: it really spawns `sh`.
   operation ExecBackgroundedPipe {
     requires opaque
     input { wall_deadline: Optional<Second> }
@@ -81,13 +46,6 @@ service compiled.shell.leg.deadline.fixture {
     }
   }
 
-  // P1-2 (review msg_255d73c6): on an overrun the stdin writer may fail with EPIPE (the child is killed
-  // mid-write). Pre-fix, `__dl_stdin_thread.join()??` propagated that BrokenPipe BEFORE the overrun
-  // record returned, so the leg answered Err(BrokenPipe) instead of the declared overrun record. Here the
-  // writer's io result is settled by the already-known overrun outcome (dropped on overrun), so a genuine
-  // non-overrun write failure still propagates but a killed-child EPIPE does not. 1 MiB to `sleep 3`
-  // (which never reads stdin) fills the pipe so the writer blocks until the ceiling kills the group --
-  // exactly ExecPortableWordsWithStdin's shape, over a LOCAL command. NO mock_response: it spawns `sleep`.
   operation ExecBlockedStdin {
     requires opaque
     input { stdin_payload: String, wall_deadline: Optional<Second> }
@@ -109,17 +67,6 @@ service compiled.shell.leg.deadline.fixture {
     }
   }
 
-  // P1 (review msg_2a3066d3): stdin completion must be INSIDE the supervised condition, not joined
-  // unbounded after the loop. `sh -c 'exec 3<&0; sleep 3 <&3 >/dev/null 2>&1 &'` dups the leg's stdin to
-  // fd 3 and backgrounds a `sleep` that keeps the stdin pipe's read end open (fd 0 via <&3, and fd 3) and
-  // drains nothing; the leader `sh` exits at ~0ms and the stdout/stderr pipes EOF at ~0ms (sleep redirects
-  // to /dev/null). Pre-fix the wait loop broke on status && out_done && err_done (all true at ~3ms), then
-  // did an UNBOUNDED __dl_stdin_thread.join() on the non-overrun path: the 1 MiB stdin writer stayed
-  // blocked behind the backgrounded holder, so the leg returned at ~3s with overran=false and surfaced the
-  // writer's EPIPE. With the writer's own done-flag part of the supervised break condition, the ceiling
-  // stays in force until the writer settles: the 1s ceiling trips, killpg reaches the backgrounded sleep,
-  // the stdin pipe closes, and the leg answers overran=true at the ceiling (the writer's expected EPIPE is
-  // dropped on overrun, not propagated). NO mock_response: it really spawns `sh`.
   operation ExecHeldStdin {
     requires opaque
     input { stdin_payload: String, wall_deadline: Optional<Second> }
@@ -142,80 +89,30 @@ service compiled.shell.leg.deadline.fixture {
   }
 }
 
-// WET, AND IT HAS TO BE: whether the compiled lowering keeps its promise is a fact about the child
-// that was spawned and killed, not about the module. These `test fn`s are the durable claim; the
-// COMPILED path -- the whole point of the class -- is witnessed by building the emitted crate
-// and driving the operation, not by the interpreter (which already enforced the ceiling and so would
-// not discriminate the fix). There is no mock_response, so this module is excluded from hermetic
-// discovery; it is not enrolled in any CI lane (gunbc CI executes no claims). Local recipe:
-//   gunbc compile --source-root dag --entry \
-//     dag/test/fixture/compiled_shell_leg_deadline_fixture.dag --target rust --output-dir <out>,
-//   build the emitted crate and run its operation once with wall_deadline Present(second 1) over
-//   `sleep 5` and once with wall_deadline Absent over `sleep 0`; it spawns only `sleep`, its own
-//   child. See the PR comment for the executed GREEN verdicts.
-
-// DISCRIMINATING RED: the transport declares the ceiling Present(second 1) and the
-// command sleeps past it. The compiled lowering arms the per-leg process group, runs ONE timer to the
-// ceiling, SIGKILLs the whole group (libc::killpg) and answers the overrun channel true with exit_code
-// -1 and success false, returning at the ceiling (~1s) rather than after the command's own 5s. Remove
-// the compiled deadline branch (the gate in shell_channel_realized_by_target) and this is RED: sleep 5
-// runs to completion, overran stays false, and the declared ceiling is not kept.
 test fn ceiling_overrun_kills_the_leg_and_reports_the_ceiling() -> Bool {
   let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
     client_args: ["5"], wall_deadline: Present { value: second(count: 1) })
   r.overran && r.exit_code == -1 && !r.success
 }
 
-// POSITIVE CONTROL -- the class's other half ("the same operation declaring no ceiling keeps the
-// behaviour it had before the field existed"): with wall_deadline Absent there is no process group, no
-// timer, no kill; `sleep 0` runs and exits 0, overran false, success true. Green before and after the
-// fix, so the red above is caused by the ceiling path and not by the operation's shape, a hang, or a
-// crash.
 test fn no_ceiling_keeps_the_pre_field_behaviour() -> Bool {
   let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
     client_args: ["0"], wall_deadline: Absent)
   !r.overran && r.success && r.exit_code == 0
 }
 
-// DISCRIMINATING RED (P1-1, review msg_255d73c6): the leader `sh` exits at ~0ms but a same-group
-// backgrounded `sleep 3` still holds the stdout/stderr pipes. Pre-fix the compiled lowering reaped the
-// leader then joined the readers with no deadline, returning at ~3s with overran=false -- the class's
-// "a compiled shell leg runs past its declared wall_deadline," reached through a descendant the group kill
-// must also reach. With the deadline held across the whole child+drain phase, the 1s ceiling trips, killpg
-// kills the group (sleep included), the pipes drain, and the leg answers overran=true at the ceiling.
-// This is witnessed by execution on the built emitted crate (the interpreter would not discriminate).
 test fn backgrounded_pipe_holder_is_killed_at_the_ceiling() -> Bool {
   let r = compiled.shell.leg.deadline.fixture.ExecBackgroundedPipe(
     wall_deadline: Present { value: second(count: 1) })
   r.overran && r.exit_code == -1 && !r.success
 }
 
-// DISCRIMINATING RED (P1-2, review msg_255d73c6): a leg that declares stdin and overran, run over
-// `sleep 3` (which never reads stdin) with a 1 MiB payload, blocks the stdin writer until the ceiling
-// kills the group; the writer then fails with EPIPE. Pre-fix the compiled lowering propagated that
-// BrokenPipe before the overrun record returned (Err(BrokenPipe) instead of the declared overrun record).
-// The writer is now settled by the already-known overrun outcome, so the leg answers overran=true,
-// exit_code -1, success false. Witnessed by execution on the built emitted crate.
 test fn blocked_stdin_overrun_reports_overran_not_epipe() -> Bool {
   let r = compiled.shell.leg.deadline.fixture.ExecBlockedStdin(
     stdin_payload: "x", wall_deadline: Present { value: second(count: 1) })
   r.overran && r.exit_code == -1 && !r.success
 }
 
-// DISCRIMINATING RED (P1, review msg_2a3066d3): the stdin writer's completion must be INSIDE the
-// supervised condition. `sh -c 'exec 3<&0; sleep 3 <&3 >/dev/null 2>&1 &'` exits the leader at ~0ms and
-// EOFs the stdout/stderr pipes at ~0ms, while a backgrounded `sleep` keeps the stdin pipe's READ end open
-// and drains nothing; a > 64 KiB payload (over the pipe buffer) keeps the writer blocked after the leader
-// is reaped. Pre-fix the compiled lowering broke out on status && out_done && err_done then joined the
-// writer unbounded -- it returned at ~3s with overran=false and surfaced the writer's EPIPE. With the
-// writer's own done-flag in the supervised break condition, the ceiling stays in force until the writer
-// settles: the group kill reaches the backgrounded sleep, the stdin pipe closes, and the leg answers
-// overran=true at the ceiling. This mirrors the interpreter, which settles the stdin writer on the same
-// bounded contract as the drain worker (v1_interpreter.rs settle_shell_stdin_writer) and already returns a
-// typed overrun for a stdin leg whose holder outlives the leader (its own wet test
-// dispatch_shell_stdin_leg_with_escaped_pipe_holder_still_returns_the_typed_overrun). The COMPILED path --
-// the thing under test -- is witnessed by execution on the built emitted crate, not by the interpreter
-// (which already enforces the ceiling here and so would not discriminate the fix).
 test fn held_stdin_holder_is_killed_at_the_ceiling() -> Bool {
   let r = compiled.shell.leg.deadline.fixture.ExecHeldStdin(
     stdin_payload: repeat_string("x", 100000), wall_deadline: Present { value: second(count: 1) })

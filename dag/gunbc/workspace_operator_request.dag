@@ -20,12 +20,6 @@ import gunbc.workspace_allocation_admission { workspace_owner_enrollment, Worksp
 import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
 import gunbc.workspace_allocation_store { workspace_record_request_at, WorkspaceStoreWritten, WorkspaceStoreConflict, WorkspaceStoreWriteRefused, WorkspaceAllocation, workspace_allocation_json, workspace_read_owner, WorkspaceStoreReadOk, WorkspaceStoreUnreadable, workspace_request_release_at, workspace_allocation_store }
 
-// OPERATOR-ONLY FIRST REVISION. The owner is the single enrolled operator principal, not a
-// caller-supplied identity: this producer exists so a first request can be recorded while the
-// HTTP create route stays unmounted, and it is not a multi-user admission path. Its authority is
-// the operator's own repository dispatch; the key reference is the operator's enrollment in the
-// admitted installed policy and the request passes the same compose policy the HTTP route applies
-// after authentication, so the two producers cannot disagree on a request.
 fn workspace_operator_request(observed_at: Timestamp, key: String, profile_wire: String,
   expires_at: Timestamp) -> WorkspaceRequestAdmission {
   match workspace_allocation_id_of(raw: key) {
@@ -59,7 +53,6 @@ fn workspace_operator_request_env(name: NonEmptyStr) -> String {
   match shell.Env.Get(name: name).value { Absent => "" Present { value: v } => trim(s: v) }
 }
 
-// Typed entry: key, profile and lease end are the only operator inputs.
 fn workspace_operator_request_wet() -> ProcessExit {
   if !workspace_operator_on_candidate_host() { exit_failure(reason: "WorkspaceOperatorRequestRefused: executor is not a workspace host") }
   else { match clock_now_probed_at() {
@@ -72,8 +65,6 @@ fn workspace_operator_request_wet() -> ProcessExit {
   } }
 }
 
-// These entries only publish intent to the protected owner ledger. The existing reconciler owns
-// reservation, VM effects and cleanup; a successful intent write never claims a usable VM.
 data workspace_operator_receipt_path: String = "target/workspace-operation.json"
 
 fn workspace_operator_on_candidate_host() -> Bool {
