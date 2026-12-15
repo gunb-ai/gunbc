@@ -28,7 +28,6 @@ import extdeps.languages.json.parse {
   JsonMemberDuplicated,
   JsonMemberNotAnObject,
 }
-import gunbc.roadmap.roadmap_nesting { roadmap_roots }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, MemberOf, AdmittedRoot, Closes }
 import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_scope, TicketLine, DerivableLine, AuthoredLine, PlainLine }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, closing_contract_task_for }
@@ -422,13 +421,13 @@ type AlignmentResolution
     }
   | AlignmentUnresolved { cause: AlignmentRefusal }
 
-fn alignment_link_line(prefix: String, link: AlignmentChainLink) -> String {
+fn alignment_link_line(prefix: String, link: AlignmentChainLink, is_root: Bool) -> String {
   join([
     prefix, link.node_id, ": ", link.purpose,
     "\n  approach: ", link.current_approach,
     "\n  boundary: ", link.boundary,
     "\n  contribution to parent: ",
-    if any(roadmap_roots(), r => r == link.node_id) {
+    if is_root {
       "none -- this level is the admitted root project"
     } else {
       link.contribution_to_parent
@@ -448,6 +447,7 @@ fn alignment_project_lines(projects: List<AlignmentChainLink>) -> String {
         alignment_link_line(
           prefix: join(["L", to_string(value: acc.index), " project intent: "], ""),
           link: link,
+          is_root: acc.index == 1,
         ),
         "\n",
       ], ""),
@@ -467,6 +467,7 @@ fn alignment_chain_render(chain: AlignmentResolvedChain) -> String {
     alignment_link_line(
       prefix: join(["L", to_string(value: count(chain.projects) + 1), " task contract: "], ""),
       link: chain.task,
+      is_root: count(chain.projects) == 0,
     ),
     "\n",
   ], "")

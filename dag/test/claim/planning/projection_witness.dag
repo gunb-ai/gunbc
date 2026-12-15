@@ -1,0 +1,87 @@
+module test.claim.planning.projection_witness
+
+import std.types { Bool, String, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.planning.plan { plan }
+import gunbc.planning.piece { Piece, pid, owed_tests, native_tests, approval, creates }
+import gunbc.planning.plan_identity { closed_piece_ids, piece_identities }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_nodes, plan_roadmap_edges, dispatch_of, execution_of, validations_of, node_of, identity_index, parent_index }
+import gunbc.roadmap.roadmap_status { piece_ticket }
+import gunbc.roadmap.roadmap_model { Dispatchable, NotDispatchable, node_criteria_digest, roadmap_criteria_digest }
+import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, NotAgentWork, OperatorExclusiveMode }
+import gunbc.roadmap.roadmap_readiness { readiness_contract_gaps, readiness_dispatch_gaps }
+import gunbc.instruments.claim_operand { ClaimOperandUnnameable, claim_identity_operand, validation_identity_operand, ClaimOperand }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+test fn the_declared_piece_ids_and_the_history_are_disjoint_and_all_minted() -> Bool {
+  let rows = plan_roadmap_nodes()
+  let live = fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.id as String))
+  let keys = fold(piece_identities, init: empty_set(), f: (acc, p) => set_insert(acc, p.identity))
+  count(rows) == count(plan.pieces) + count(closed_piece_ids)
+    && count(rows) == count(piece_identities)
+    && all(closed_piece_ids, id => !set_contains(live, id))
+    && all(rows, n => set_contains(keys, n.identity as String))
+}
+
+test fn unaccepted_tests_gate_the_piece_and_all_dependencies_survive() -> Bool {
+  let edges = plan_roadmap_edges()
+  count(edges) == fold(plan.pieces, init: 0, f: (n, p) => n + count(p.needs))
+    && any(edges, e => (e.child as String) == "ci-parse-publication-guard" && (e.parent as String) == "ci-parse-publication-proof")
+    && all(plan.pieces, p => all(p.needs, n => any(edges, e => (e.child as String) == (p.id as String) && (e.parent as String) == (n as String))))
+}
+
+test fn every_agent_piece_names_one_validation_per_check_on_a_runnable_route() -> Bool {
+  all(plan.pieces, p => match dispatch_of(p: p) {
+    NotDispatchable => match execution_of(p: p) { NotAgentWork { mode: OperatorExclusiveMode } => true  _ => false }
+    Dispatchable { repo: _, acceptance: _ } =>
+      count(p.checks) > 0 && count(validations_of(p: p)) == count(p.checks) &&
+        all(validations_of(p: p), op => match op {
+          GunbcClaimValidation { entry, function } =>
+            match validation_identity_operand(entry: entry as String, function: function as String) {
+              ClaimOperand { label } => label != ""
+              _ => false
+            }
+          _ => false
+        })
+  })
+}
+
+test fn operator_approval_never_launches_an_agent() -> Bool {
+  let p = Piece { id: pid(s: "probe"), name: "Probe", produces: [], needs: [],
+    checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal")] }
+  match dispatch_of(p: p) { NotDispatchable => true  _ => false }
+    && match execution_of(p: p) { NotAgentWork { mode: OperatorExclusiveMode } => true  _ => false }
+}
+
+test fn a_missing_check_is_not_ready() -> Bool {
+  let p = Piece { id: pid(s: "probe"), name: "Probe", produces: [], needs: [], checks: [] }
+  let n = node_of(p: p, identities: identity_index(), parents: parent_index(given: plan))
+  count(readiness_dispatch_gaps(node: n)) > 0 && count(readiness_contract_gaps(node: n)) > 0
+}
+
+test fn a_closed_receipt_keeps_its_criteria_and_cannot_dispatch() -> Bool {
+  let rows = filter(plan_roadmap_nodes(), n => (n.node as String) == "2-scm-git-upstream-model")
+  count(rows) == 1 && all(rows, n =>
+    match node_criteria_digest(rn: n) {
+      Absent => false
+      Present { value: hash } => (hash.digest as String) == "b3747b95baf099cc" && count(readiness_dispatch_gaps(node: n)) > 0
+    })
+}
+
+test fn a_module_check_does_not_widen_a_single_claim_or_allow_a_subtree() -> Bool {
+  let seed = "dag/test/claim/fixture.dag"
+  match validation_identity_operand(entry: seed, function: "all") {
+    ClaimOperand { label } => label == "//test/claim/fixture:all"
+    _ => false
+  } && match claim_identity_operand(entry: seed, function: "all") {
+    ClaimOperandUnnameable { entry: _, function: _, reason: _ } => true
+    _ => false
+  } && match validation_identity_operand(entry: "src/v2/test/claim/example.dag", function: "native_probe") {
+    ClaimOperand { label } => label == "//v2/test/claim/example:native_probe"
+    _ => false
+  } && match validation_identity_operand(entry: "dag/test/claim/.../fixture.dag", function: "all") {
+    ClaimOperandUnnameable { entry: _, function: _, reason: _ } => true
+    _ => false
+  }
+}

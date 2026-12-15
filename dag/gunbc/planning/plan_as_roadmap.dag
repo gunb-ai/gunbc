@@ -62,30 +62,35 @@ fn carriers_of(p: Piece) -> List<Pointer> {
   }))
 }
 
-fn identity_index() -> Map<String, String> {
-  let empty: Map<String, String> = empty_map()
-  fold(piece_identities, init: empty, f: (acc, row) => map_insert(m: acc, key: row.id, value: row.identity))
-}
-
-fn needer_index(pieces: List<Piece>, groups_only: Bool, into: Map<String, String>) -> Map<String, String> {
-  fold(pieces, init: into, f: (acc, p) => if groups_only && count(p.checks) > 0 { acc } else {
-    fold(p.needs, init: acc, f: (inner, n) => map_insert(m: inner, key: n as String, value: p.id as String))
-  })
+fn identity_index() -> Map<String, PieceIdentity> {
+  let empty: Map<String, PieceIdentity> = empty_map()
+  fold(piece_identities, init: empty, f: (acc, row) => map_insert(m: acc, key: row.id, value: row))
 }
 
 fn parent_index(given: Plan) -> Map<String, String> {
   let empty: Map<String, String> = empty_map()
-  needer_index(pieces: given.pieces, groups_only: true, into: needer_index(pieces: given.pieces, groups_only: false, into: empty))
+  fold(given.pieces, init: empty, f: (acc, p) =>
+    fold(p.needs, init: acc, f: (inner, n) => match map_get(inner, n as String) {
+      Present { value: _ } => inner
+      Absent => map_insert(m: inner, key: n as String, value: p.id as String)
+    }))
 }
 
-fn identity_of(id: String, identities: Map<String, String>) -> RoadmapNodeIdentity {
+fn identity_of(id: String, identities: Map<String, PieceIdentity>) -> RoadmapNodeIdentity {
   match map_get(identities, id) {
-    Present { value: identity } => identity as RoadmapNodeIdentity
+    Present { value: row } => row.identity as RoadmapNodeIdentity
     Absent => join(["unminted:", id], "") as RoadmapNodeIdentity
   }
 }
 
-fn node_of(p: Piece, identities: Map<String, String>, parents: Map<String, String>) -> RoadmapNode {
+fn owner_of(id: String, identities: Map<String, PieceIdentity>) -> String {
+  match map_get(identities, id) {
+    Present { value: row } => row.owner
+    Absent => ""
+  }
+}
+
+fn node_of(p: Piece, identities: Map<String, PieceIdentity>, parents: Map<String, String>) -> RoadmapNode {
   RoadmapNode {
     identity: identity_of(id: p.id as String, identities: identities),
     node: (p.id as String) as RoadmapNodeId,
@@ -93,7 +98,7 @@ fn node_of(p: Piece, identities: Map<String, String>, parents: Map<String, Strin
     carriers: carriers_of(p: p),
     dispatch: dispatch_of(p: p),
     execution: execution_of(p: p),
-    owner: "plan",
+    owner: owner_of(id: p.id as String, identities: identities),
     parent: match map_get(parents, p.id as String) {
       Present { value: parent } => Present { value: MemberOf { project: parent, contribution: p.name as NonEmptyStr } }
       Absent => Present { value: AdmittedRoot }
@@ -101,7 +106,7 @@ fn node_of(p: Piece, identities: Map<String, String>, parents: Map<String, Strin
   }
 }
 
-fn closed_node_of(id: String, identities: Map<String, String>) -> RoadmapNode {
+fn closed_node_of(id: String, identities: Map<String, PieceIdentity>) -> RoadmapNode {
   RoadmapNode {
     identity: identity_of(id: id, identities: identities),
     node: id as RoadmapNodeId,
@@ -109,12 +114,12 @@ fn closed_node_of(id: String, identities: Map<String, String>) -> RoadmapNode {
     carriers: [],
     dispatch: NotDispatchable,
     execution: ExecutionContractUnspecified,
-    owner: "plan",
+    owner: owner_of(id: id, identities: identities),
     parent: Present { value: AdmittedRoot },
   }
 }
 
-fn plan_roadmap_nodes() -> List<RoadmapNode> {
+fn build_plan_nodes() -> List<RoadmapNode> {
   let identities = identity_index()
   let parents = parent_index(given: plan)
   concat(
@@ -123,8 +128,14 @@ fn plan_roadmap_nodes() -> List<RoadmapNode> {
   )
 }
 
-fn plan_roadmap_edges() -> List<RoadmapEdge> {
+fn build_plan_edges() -> List<RoadmapEdge> {
   fold(plan.pieces, init: [], f: (acc, p) => {
     concat(acc, map(p.needs, n => RoadmapEdge { child: (p.id as String) as RoadmapNodeId, parent: (n as String) as RoadmapNodeId }))
   })
 }
+
+data projected_nodes: List<RoadmapNode> = build_plan_nodes()
+data projected_edges: List<RoadmapEdge> = build_plan_edges()
+
+fn plan_roadmap_nodes() -> List<RoadmapNode> { projected_nodes }
+fn plan_roadmap_edges() -> List<RoadmapEdge> { projected_edges }

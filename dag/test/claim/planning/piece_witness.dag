@@ -3,11 +3,10 @@ module test.claim.planning.piece_witness
 import gunbc.planning.ledger { goal_ledger }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, Int, Bool, List, NonEmptyStr }
-import gunbc.planning.piece {
+import gunbc.planning.piece { plan_index, reached_from,
   Plan, Piece, Check, Tests, SeedClaims, approval, plan_roots, TestsOwed, Creates, pid, plan_refusals, plan_is_admitted, pieces_needed_by, pieces_left, pieces_ready,
   NameTooLong, NoChecks, NeedsUnknownPiece, DuplicatePiece, OwedTestsHaveNoProducer, NeedsCycle,
 }
-import gunbc.planning.native_seven { native_seven_plan }
 import gunbc.planning.plan { plan }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -20,9 +19,7 @@ fn small(id: String, name: String, needs: List<String>) -> Piece {
 
 fn refusal_count(plan: Plan) -> Int { count(plan_refusals(plan: plan)) }
 
-test fn the_native_seven_plan_is_admitted() -> Bool { plan_is_admitted(plan: native_seven_plan) }
-
-test fn native_seven_needs_all_seven_pieces() -> Bool { count(pieces_needed_by(plan: native_seven_plan, piece: pid(s: "native-seven"))) == 7 }
+test fn native_seven_needs_all_seven_pieces() -> Bool { count(pieces_needed_by(plan: plan, piece: pid(s: "native-seven"))) == 7 }
 
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
   let plan = Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] }
@@ -77,8 +74,8 @@ test fn a_repeated_id_refuses() -> Bool {
   refusal_count(plan: Plan { pieces: [small(id: "a", name: "A", needs: []), small(id: "a", name: "A again", needs: [])] }) == 2
 }
 
-test fn a_piece_with_needs_and_no_checks_is_admitted() -> Bool {
-  plan_is_admitted(plan: Plan { pieces: [Piece { id: pid(s: "g"), name: "G", produces: [], needs: [pid(s: "a")], checks: [] }, small(id: "a", name: "A", needs: [])] })
+test fn a_piece_with_needs_still_requires_a_check() -> Bool {
+  !plan_is_admitted(plan: Plan { pieces: [Piece { id: pid(s: "g"), name: "G", produces: [], needs: [pid(s: "a")], checks: [] }, small(id: "a", name: "A", needs: [])] })
 }
 
 test fn the_whole_plan_is_admitted() -> Bool { plan_is_admitted(plan: plan) }
@@ -108,4 +105,10 @@ test fn a_shared_dependency_is_counted_once_and_a_hold_prevents_dispatch() -> Bo
   count(rows) == 1 && all(rows, row =>
     row.total == 4 && row.accepted == 1 && row.owed == 3 && count(row.ready) == 1 &&
       all(row.ready, p => (p.id as String) == "two"))
+}
+
+test fn the_native_seven_plan_is_admitted() -> Bool {
+  let reached = reached_from(index: plan_index(given: plan), piece: pid(s: "native-seven"))
+  let subset = filter(plan.pieces, p => set_contains(reached, p.id))
+  count(subset) == 7 && plan_is_admitted(plan: Plan { pieces: subset })
 }

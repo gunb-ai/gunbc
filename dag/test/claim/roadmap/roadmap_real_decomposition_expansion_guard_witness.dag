@@ -4,66 +4,35 @@ import std.types { Bool }
 import std.algebra { contains }
 import gunbc.roadmap.roadmap_authority { nid }
 import gunbc.roadmap.roadmap_decomposition {
-  roadmap_decompositions, expand_decomposition, expand_node,
+  roadmap_decompositions, expand_decomposition, expand_node, decomposition, waits, join,
   Expanded, ExpansionRejected, UnresolvedWait, Into, From, EndpointEmitsNoOccurrence,
   PieceKind, CompositeKind, JoinKind, piece_kind_eq,
 }
 
 test fn every_real_decomposition_expands() -> Bool {
-  all(roadmap_decompositions, d =>
+  count(roadmap_decompositions) > 0 && all(roadmap_decompositions, d =>
     match expand_decomposition(d: d, findings_count: 1) {
-      Expanded { occurrences: _, edges: _, omitted_composites: _, unresolved_waits: _ } => true
+      Expanded { occurrences, edges, omitted_composites, unresolved_waits } => count(occurrences) == 1 && count(edges) == count(d.waits_on) && count(omitted_composites) == 0 && count(unresolved_waits) == 0
       ExpansionRejected { cause: _ } => false
     })
 }
 
-fn unresolved_of(node: String) -> List<UnresolvedWait> {
-  match expand_node(item: nid(s: node), findings_count: 1) {
-    Expanded { occurrences: _, edges: _, omitted_composites: _, unresolved_waits } => unresolved_waits
-    ExpansionRejected { cause: _ } => []
-  }
-}
-
-fn side_is_into(u: UnresolvedWait) -> Bool {
-  match u.side { Into => true  From => false }
-}
-
-fn reports_wait(node: String, want_into: Bool, stage: Int, parent: String, kind: PieceKind) -> Bool {
-  count(filter(unresolved_of(node: node), u =>
-      side_is_into(u) == want_into
-        && u.stage == stage
-        && u.row.item == nid(s: parent)
-        && match u.reason { EndpointEmitsNoOccurrence { kinds } => contains(xs: kinds, item: kind, eq: piece_kind_eq) })) > 0
-}
-
-test fn v1_emitter_quarantine_milestone_wait_is_reported_unresolved() -> Bool {
-  match expand_node(item: nid(s: "v1-emitter-quarantine"), findings_count: 1) {
-    Expanded { occurrences: _, edges: _, omitted_composites: _, unresolved_waits } =>
-      count(unresolved_waits) == 1
-        && reports_wait(node: "v1-emitter-quarantine", want_into: true, stage: 0, parent: "native-production-admission", kind: CompositeKind)
+test fn a_join_is_not_an_executable_target_for_a_wait() -> Bool {
+  let d = decomposition(node: "ci-parse-publication-guard", stages: [[join(label: "join")]],
+    waits_on: [waits(item: "ci-parse-publication-proof", from_stage: 0, into_stage: 0)])
+  match expand_decomposition(d: d, findings_count: 1) {
+    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits } =>
+      count(occurrences) == 0 && count(edges) == 0 && count(unresolved_waits) == 1 &&
+        all(unresolved_waits, u => match u.side { Into => u.stage == 0  From => false })
     ExpansionRejected { cause: _ } => false
   }
 }
 
-test fn native_production_admission_concrete_waits_resolve() -> Bool {
-  any(roadmap_decompositions, d =>
-    d.node == nid(s: "native-production-admission")
-      && any(d.waits_on, w => w.item == nid(s: "names-bind-to-the-unique-declaration") && w.from_stage == 3 && w.into_stage == 0)
-      && any(d.waits_on, w => w.item == nid(s: "import-grammar-and-lines-deleted") && w.from_stage == 2 && w.into_stage == 0)
-      && !any(d.waits_on, w => w.item == nid(s: "namespace-unique-on-chain") || w.item == nid(s: "namespace-legacy-choice-retirement") || w.item == nid(s: "v1-interpreter-delete")))
-    && match expand_node(item: nid(s: "native-production-admission"), findings_count: 1) {
-      Expanded { occurrences: _, edges: _, omitted_composites: _, unresolved_waits } => count(unresolved_waits) == 0
-      ExpansionRejected { cause: _ } => false
-    }
-}
-
-test fn factory_join_waits_are_reported_unresolved() -> Bool {
-  match expand_node(item: nid(s: "factory"), findings_count: 1) {
-    Expanded { occurrences: _, edges: _, omitted_composites: _, unresolved_waits } =>
-      count(unresolved_waits) == 3
-        && reports_wait(node: "factory", want_into: true, stage: 0, parent: "factory-dogfood-route", kind: JoinKind)
-        && reports_wait(node: "factory", want_into: true, stage: 0, parent: "work-exec-6-one-ledger-per-host", kind: JoinKind)
-        && reports_wait(node: "factory", want_into: true, stage: 0, parent: "serve-held-open-response", kind: JoinKind)
+test fn the_audit_guard_waits_on_the_proof() -> Bool {
+  match expand_node(item: nid(s: "ci-parse-publication-guard"), findings_count: 1) {
+    Expanded { occurrences: _, edges, omitted_composites: _, unresolved_waits } =>
+      count(unresolved_waits) == 0 && count(edges) == 1 && all(edges, e =>
+        e.from.item == nid(s: "ci-parse-publication-proof") && e.to.item == nid(s: "ci-parse-publication-guard"))
     ExpansionRejected { cause: _ } => false
   }
 }

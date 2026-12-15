@@ -33,7 +33,7 @@ import gunbc.roadmap.roadmap_page {
   issue_standing_text,
   roadmap_page_launch, roadmap_page_launch_with_stylesheet, roadmap_daily_workspace_page_launch, roadmap_daily_workspace_page_launch_with_stylesheet, launch_host_unobserved_static_render,
   roadmap_page_for_authority,
-  roadmap_page_for_doc,
+  roadmap_page_for_doc, goals_ledger_markup,
   roadmap_page,
   roadmap_daily_workspace_page,
   nodes_ul,
@@ -79,13 +79,9 @@ import extdeps.google.issue_tracker {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data dispatch_asset_status_contract_note: String = "The dispatch client consumes the belt's LABEL authority, so the discriminating assertion is total coverage of belt_dispatch_all_status_labels() in the emitted band chain — a boolean-ok wire contract cannot satisfy it, and a new belt label that the client cannot band reds here. The former blob-wide `!j.ok` negative did not scope to the dispatch handler: the separately-modeled POST /cleanup/ route legitimately answers a boolean, so scanning the whole asset for `j.ok` reported a contract violation that the dispatch path never committed."
-
 fn authority_page_html() -> HtmlEmitResult {
   try_serialize_html_source(node: roadmap_page_for_doc(doc: gunbc.roadmap.roadmap_authority.roadmap_authority(), accepted: [], withheld: [], receipt_mismatched: []))
 }
-
-data header_pin_a1_note: String = "Superseded 2026-10-04 by owner request: use the gunb logo linked to the workspace, preserving page-name and labeled controls. Historical ruling: The header assertions moved TWICE at A1 (presentation recon, operator feedback 2026-08-01). First the content: the unselected site mark (candidate A, whose aria-label said gunb.ai on a gunbc tool surface) is replaced by the text wordmark, the h1 carries the PAGE name alone so it never restates the wordmark, and both toggles are server-rendered with visible content and an accessible name — the theme toggle with its parse-time-true initial state ('theme · auto': no data-theme exists until the client program runs, so prefers-color-scheme governs, which IS auto), the sound toggle with its name only (its state has no parse-time truth; see gunbc.roadmap.roadmap_page.sound_toggle_placement_note). Second the SHAPE of the assertion: the former whole-header byte pin asserted the accidental composition — element order and adjacency that nobody decided — so it redded on any reorder while proving nothing semantic. Each assertion below is now ONE claim (wordmark exists; page-name h1 exists; each control is labeled before JavaScript). Header composition is deliberately NOT pinned: the A1 list layout is a provisional renderer, per the PR's own scope statement."
 
 fn authority_subtree_page_html() -> HtmlEmitResult {
   try_serialize_html_source(node: fx_authority_subtree_roadmap_page(ids: fx_multi_parent_ids()))
@@ -124,29 +120,19 @@ test fn witness_authority_differs_from_empty() -> Bool {
   }
 }
 
-test fn witness_authority_shows_finish_line_progress() -> Bool {
-  match authority_page_html() {
+test fn witness_authority_shows_goal_progress() -> Bool {
+  match try_serialize_html_source(node: goals_ledger_markup(accepted: [], withheld: [])) {
     EmitRejected { reason: _ } => false
-    EmitOk { html: authority } =>
-      match empty_doc_html() {
-        EmitRejected { reason: _ } => false
-        EmitOk { html: empty } =>
-          string_contains(s: authority, pattern: "class=\"finish-line-progress\"")
-            && string_contains(s: authority, pattern: "v1 exit: four finish lines")
-            && string_contains(s: authority, pattern: " of 4 complete")
-            && string_contains(s: authority, pattern: "Compiler fixed point")
-            && string_contains(s: authority, pattern: "Interpreter deleted")
-            && string_contains(s: authority, pattern: "Products v1-free")
-            && string_contains(s: authority, pattern: "Zero hand-maintained Rust")
-            && string_contains(s: authority, pattern: "v1-products-v1-free")
-            && !string_contains(s: authority, pattern: " declared · ")
-            && !string_contains(s: authority, pattern: "class=\"three-gate-progress\"")
-            && !string_contains(s: empty, pattern: "class=\"finish-line-progress\"")
-      }
+    EmitOk { html } =>
+      string_contains(s: html, pattern: "class=\"goals-ledger\"")
+        && string_contains(s: html, pattern: "class=\"goal\"")
+        && string_contains(s: html, pattern: " accepted · ")
+        && string_contains(s: html, pattern: " unblocked · ")
+        && string_contains(s: html, pattern: " awaiting tests · ")
+        && string_contains(s: html, pattern: " awaiting approval")
+        && !string_contains(s: html, pattern: "class=\"finish-line-progress\"")
   }
 }
-
-data finish_line_variant_fixture_note: String = "The accepted variant is proven by FIXTURE, not by live-population absence (A1; the former !contains('finish-line-accepted') negative both redded on the stylesheet — which now legitimately carries the .finish-line-accepted rule — and was the live-state transcription class the operator ruled against: it would have reported 'a finish line was accepted', which is news, not a defect). Both reachable variants render from constructed inputs: the same spec accepted and not accepted, so the state class, the chip word, and their divergence are pinned independent of today's roadmap population."
 
 test fn witness_finish_line_variants_render_from_fixture() -> Bool {
   let s = first(v1_exit_finish_lines()).value
@@ -164,8 +150,6 @@ test fn witness_finish_line_variants_render_from_fixture() -> Bool {
       }
   }
 }
-
-data daily_leads_operational_note: String = "The A1 placement wall (presentation recon, operator-signed 2026-08-01): the daily workspace's declared archetype is Operational (gunbc.design.archetype dashboard_archetype), so / may not open with the four strategic finish-line claims — the full narrative block lives on /roadmap only. The 'of 4' magnitude was structural, not a live-population transcription. SUPERSEDED 2026-09-28 by the owner ruling retiring the v1-exit framing from the workspace header: the one-line strip now carries only the readiness count ('N ready now'), and the program view's name reads 'workspace'. SUPERSEDED 2026-10-04: the owner removed the workspace readiness/instance strip and observation banner; the page starts with filter controls."
 
 fn live_project_daily_html() -> HtmlEmitResult {
   try_serialize_html_source(node: fx_authority_subtree_daily_page(ids: fx_live_project_ids()))
@@ -209,8 +193,6 @@ test fn witness_depth_cap_fails_honest() -> Bool {
   }
 }
 
-data dispatch_doc_standing_note: String = "RLM-1: the dispatch fixtures render against a fabricated CLEAR host standing (actuating instance, transition clear, revision converged, no live sessions, ManualReady), so what the button shows is the launch admission's verdict over the NODE alone. The unobserved static standing would refuse every row at the instance gate and hide the node-level distinctions these witnesses exist to pin."
-
 fn dispatch_doc_standing() -> LaunchHostStanding {
   launch_fixture_standing_clear(mode: ManualReady)
 }
@@ -220,8 +202,6 @@ fn dispatch_doc_html_for(rn: RoadmapNode) -> HtmlEmitResult {
   let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
   try_serialize_html_source(node: roadmap_page_launch(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: []))
 }
-
-data supplied_stylesheet_note: String = "A stylesheet no assertion reads is an input, not a subject. The supplied text is a recognizable sentinel rather than empty so that a claim accidentally asserting on head chrome reds loudly instead of matching the empty string."
 
 fn supplied_stylesheet() -> SiteStyles { site_styles(rules: []) }
 
@@ -257,8 +237,6 @@ fn dispatch_doc_page(rn: RoadmapNode) -> Fragment {
   roadmap_page_launch(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
-data server_zero_furniture_note: String = "The attention rule's server half (A2): a rendered row carries NO workflow furniture — no pre-rendered stage chips, no lamp strip, no hidden progress container, no 'waiting' text. Activity DOM exists only when the client paints it from the decided /workflow.json view of a live attempt. The former version of this witness pinned the seven server-rendered pending chips as a POSITIVE; the same patterns are now the discriminating negatives, so reintroducing preloaded furniture reds here."
-
 test fn witness_ready_node_doc_emits_button_and_external_script() -> Bool {
   match dispatch_doc_html_for(rn: ready_dispatch_node()) {
     EmitRejected { reason: _ } => false
@@ -279,8 +257,6 @@ test fn witness_ready_node_doc_emits_button_and_external_script() -> Bool {
         && !string_contains(s: h, pattern: "j.status")
   }
 }
-
-data client_reads_decided_activity_note: String = "A2 flip of the belt-B contract pins: the client consumes the DECIDED activity object (attempt.activity — arm, attention, summary, evidence) and the segment roster; the former positives provider_activity / workflow_status / remaining_obligations are now the discriminating NEGATIVES, because a client that re-derives a summary or a remaining count from the raw fields is a second projection authority. The segments receiver is pinned in its grouped spelling — (attempt.segments || []).forEach — the exact shape whose ungrouped form was the 2026-08-01 silent no-op."
 
 test fn witness_dispatch_asset_reads_belt_b_status_contract() -> Bool {
   let js = dispatch_client_js_source()
@@ -359,8 +335,6 @@ test fn witness_undispatchable_open_node_refused_dispatch_binding_missing() -> B
         && string_contains(s: h, pattern: "disabled=\"\"")
   }
 }
-
-data supporting_facts_disclosure_note: String = "The A1 row-reduction wall (presentation recon, operator-signed 2026-08-01): the head row carries the row's PRIMARY facts only — status, title, state badges, the dependency line — plus the actuator; owner, the repository, any derived sizing cell, and carrier links are SUPPORTING facts and render inside the disclosure's item-facts block. The pin below expects a repo fact and NO sizing fact: sizing is derived now (gunbc.roadmap.roadmap_sizing) and the deriver is a stub that refuses, so the badge the fused NodeSizing used to render is absent rather than empty — a sizing span reappearing here means the deriver started answering, which is gunbc.rung_drop.roadmap_sizing_authored_to_derived retiring. Both pins are exact-shape over a constructed fixture: a supporting fact reappearing in node-mid reds the first, the facts block dropping (rather than demoting) the fact reds the second. A row with facts but no body still discloses under the 'facts' summary label, so demotion never becomes deletion."
 
 test fn witness_supporting_facts_live_in_disclosure_not_head() -> Bool {
   match dispatch_doc_html_supplied(rn: ready_dispatch_node()) {
@@ -502,8 +476,6 @@ test fn witness_ticket_brief_budget_holds_and_reds() -> Bool {
     && all(ticket_brief_planted(), v => v.node == "brief-overrun-fixture" && v.words == 101)
 }
 
-data combinator_witness_repoint_note: String = "Repointed at A1: the former subject '.node-superseded > .title' was an UNREACHABLE selector — direct-child, while .title actually nests two levels down (.node-head > .node-mid > .title), so the strikethrough could never paint; the rule now uses the descendant combinator and the escape-guard witness repoints to a selector that still legitimately carries '>' (the section-fold summary). The claim under test is unchanged: a raw '>' inside emitted style text must not be entity-escaped."
-
 fn fx_rules_page_html() -> HtmlEmitResult {
   let sec = RoadmapSection { title: "Belt", elements: [ section_group(label: "", nodes: [ready_dispatch_node()], edges: []) ] }
   let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
@@ -589,8 +561,6 @@ test fn witness_overlong_lead_reds() -> Bool {
     && all(v, x => x.node == "overlong-lead" && x.lead_chars > roadmap_lead_budget_chars())
     && lead_budget_violations(nodes: [ready_dispatch_node()]).length() == 0
 }
-
-data parity_witness_note: String = "The server/client semantic parity obligation (operator blocker 7, 2026-08-01), discharged over the SAME constructed facts across every executable link: (1) the SERVER realization — render_work_row over the falsifier specimen view — is serialized and its semantic regions asserted exactly (arm and attention data, the decided summary sentence, each obligation label · state — detail line, each evidence label: value row, and on the refused arm the label on the surface with the located reason inside a CLOSED disclosure, per the 2026-09-20 status-surface ruling); (2) the WIRE — activity_view_json_value over the same view — carries the identical summary string, so the client receives byte-what the server rendered; (3) the CLIENT realization is pinned verbatim-paint: it reads av.summary / av.arm / av.attention and composes obligation and evidence lines from the SAME seam constants (activity_state_sep / activity_detail_sep / activity_evidence_kv_sep / activity_disclosure_label are data the emitted program embeds), so its composed strings equal the server's by one-authority construction. The DOM-mutation link the interpreter cannot execute is covered by the playwright specimen receipt (falsifier fixture intercepted, real emitted client, three widths). RED directions: a server renderer that drops a region reds (1); a seam change that moves the summary reds (1) and (2) together or not at all; a client that re-derives its own composition loses the shared-constant literals and reds (3)."
 
 fn parity_specimen_segments() -> List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment> {
   [
@@ -807,8 +777,6 @@ test fn witness_parity_client_paints_verbatim_with_shared_constants() -> Bool {
     && string_contains(s: js, pattern: "av.bar_count")
 }
 
-data parity_refused_note: String = "The refused arm's parity, post the 2026-09-20 status-surface ruling: the server realization carries the refusal's LABEL as its summary (state word plus the short reason) and keeps the located reason inside a CLOSED activity disclosure — evidence behind disclosure, not an open error dump — and the client no longer auto-opens on the refused arm (the data-auto-opened guard is deleted in both realizations). A refusal whose label or reason failed to reach the surface is the title-only world the anomaly witnesses forbid; a refusal that renders open again is the overwhelming-dump regression this ruling closed."
-
 test fn witness_parity_refused_arm_labels_and_discloses() -> Bool {
   let refused = gunbc.roadmap.roadmap_presentation.activity_view_from_parts(
     segments: [
@@ -871,8 +839,6 @@ test fn witness_stale_attempt_row_renders_dimmed() -> Bool {
     }
     && string_contains(s: fx_css_rule_blocks(), pattern: ".node-attempt-stale .taskbar-inspect")
 }
-
-data a2_hierarchy_closeout_witnesses_note: String = "The A2 hierarchy-closeout receipts (operator gap ruling 2026-08-02; S0 amendments, operator recalibration 2026-08-02), each pinning a decided fact rather than accidental composition: the selection grammar ships in the emitted client asset (selection and activation distinct — interactive elements never move selection through the click channel; Escape clears; exactly the selected row's primary action earns action-focal, the class renamed from action-live because live means sessions/observation elsewhere in this product); selection has KEYBOARD PARITY (rows carry tabindex, keyboard focus is gated on :focus-visible so pointer clicks on inner controls cannot move selection through the focus channel, Enter/Space on the focused row toggles, and every path funnels through the one gunbcSelectRow); the three observation channels join ONE impact region (each channel's located row appends into the shared disclosure and the painter no longer prepends free-standing banners to main); and the stylesheet carries the quiet-rest pair, the action-focal band restore on the family's DERIVED rest-band vars, the li.node:focus-visible outline, and the header's shared composition frame. The axis pins on the dispatch button itself (ready renders action-primary/available; review and out-of-order render action-secondary/override; done and superseded render no button at all) live with the existing per-fixture witnesses above. The action-live spellings below are DISCRIMINATING NEGATIVES: the retired name reappearing means the rename regressed or a second prominence authority stood up."
 
 test fn witness_selection_grammar_ships_in_client_asset() -> Bool {
   let js = fx_client_group_js(stmts: row_selection_bind_statements())

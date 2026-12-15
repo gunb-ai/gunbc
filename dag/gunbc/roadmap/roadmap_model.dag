@@ -189,7 +189,10 @@ fn roadmap_criteria_digest(t: TicketFields) -> Fnv1a64Structural {
 fn node_criteria_digest(rn: RoadmapNode) -> Fnv1a64Structural? {
   match line_ticket(item: rn.line) {
     Present { value } => Present { value: roadmap_criteria_digest(t: value) }
-    Absent => Absent
+    Absent => match rn.line {
+      PlainLine { content } => if content == (rn.node as String) { closed_criteria_digest(id: rn.node as String, identity: rn.identity as String) } else { none }
+      _ => none
+    }
   }
 }
 

@@ -1,12 +1,13 @@
 module test.claim.roadmap.roadmap_work_item_projection_witness
 
+import test.claim.roadmap.roadmap_silent_claim_witness { deadline_fixtures }
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Optional }
 import std.algebra { string_contains }
 import std.decl_ref { decl_ref }
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_decomposition { Declared }
+import gunbc.roadmap.roadmap_decomposition { Declared, WorkDecomposition, leaf, decomposition }
 import gunbc.roadmap.roadmap_schedule_calendar { DatedLeaf }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath }
 import gunbc.roadmap.roadmap_authority { nid }
@@ -19,14 +20,14 @@ import gunbc.roadmap.roadmap_event_log {
   roadmap_event_envelope, roadmap_event_id, roadmap_leaf_in_flight_from_envs, LeafInFlightRead, InFlightLeaves, InFlightRefused,
 }
 import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_intention_binding { IntentionBinding }
+import gunbc.planning.positions { PlanPosition }
 import gunbc.roadmap.roadmap_work_item_projection {
   ProjectionLeaf, ProjectionInFlight, ProjectionEvent, ProjectionInputs, ProjectionRow, ProjectionRefusal,
   ProjectionRowResult, ProjectionRowBuilt, ProjectionRowRefused, RowScheduleRefused, InFlightUnordered,
   projection_build_row, projection_in_flight_entries, projection_leaf_from_dated, projection_leaves_for_item,
   ProjectionClaimStanding, ProjectionItemClaims,
   roadmap_work_item_projection_document_json, projection_row_json,
-  roadmap_projection_row_read, roadmap_projection_document_for_read, projection_refusal_step,
+  roadmap_projection_row_read, roadmap_projection_document_for_read, roadmap_projection_document_for_read_in, projection_refusal_step,
 }
 import gunbc.roadmap.roadmap_served_observation {
   ProjectionJson, ServedObservationKindDecoded, served_observation_kind_url_path,
@@ -84,12 +85,8 @@ fn claimed(node: String) -> RoadmapEventKind {
   }
 }
 
-fn bound_node(node: String) -> IntentionBinding {
-  IntentionBinding {
-    node: nid(s: node),
-    intention: decl_ref(module_path: "gunbc.plans.planning_consolidation", decl_name: "planning_consolidation_plan"),
-    layer: 2,
-  }
+fn bound_node(node: String) -> PlanPosition {
+  PlanPosition { node: nid(s: node), goal: "planning_consolidation", depth: 2 }
 }
 
 fn open_standings() -> RoadmapStandings { StandingsObserved { rows: [] } }
@@ -443,14 +440,20 @@ test fn document_for_read_refuses_whole_document_on_an_unorderable_item() -> Boo
   }
 }
 
+fn dated_fixture() -> List<WorkDecomposition> {
+  [decomposition(node: "roadmap-prerequisite-index-has-one-producer",
+    waits_on: [], stages: [[leaf(label: "fixture", days: 1)]])]
+}
+
 fn hb_claimed() -> String {
   match checked_int_to_nat(n: 1) {
     Absent => ""
     Present { value: findings } => {
-      let c = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+      let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
       let c_env = roadmap_event_envelope(e: c)
-      serialize_json(v: roadmap_projection_document_for_read(
-        nodes: [nid(s: "roadmap-claim-names-leaf")],
+      serialize_json(v: roadmap_projection_document_for_read_in(
+      pieces: dated_fixture(),
+        nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer")],
         read_on_date: Iso8601CivilDate { year: 2026, month: 11, day: 20 },
         workers: BeltCapacity { max_concurrent: 4 },
         findings_count: findings,
@@ -465,12 +468,13 @@ fn hb_released() -> String {
   match checked_int_to_nat(n: 1) {
     Absent => ""
     Present { value: findings } => {
-      let c = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+      let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
       let c_env = roadmap_event_envelope(e: c)
       let r = release_event(linked_to: c, at: "2026-11-20T10:00:00Z")
       let r_env = roadmap_event_envelope(e: r)
-      serialize_json(v: roadmap_projection_document_for_read(
-        nodes: [nid(s: "roadmap-claim-names-leaf")],
+      serialize_json(v: roadmap_projection_document_for_read_in(
+      pieces: dated_fixture(),
+        nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer")],
         read_on_date: Iso8601CivilDate { year: 2026, month: 11, day: 20 },
         workers: BeltCapacity { max_concurrent: 4 },
         findings_count: findings,
@@ -481,20 +485,20 @@ fn hb_released() -> String {
   }
 }
 
-fn hb_claimed_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"assignee\": \"principal:google-oidc/accounts/alice\", \"return_to\": \"principal:google-oidc/accounts/bob\"}], \"latest_event\": \"claimed\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}]}], \"claims\": [{\"item\": \"roadmap-claim-names-leaf\", \"claims\": [{\"claim\": \"" }
+fn hb_claimed_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-prerequisite-index-has-one-producer\", \"intention\": \"roadmap-prerequisite-index-has-one-producer\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-prerequisite-index-has-one-producer#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [{\"path\": \"roadmap-prerequisite-index-has-one-producer#0#0#0\", \"assignee\": \"principal:google-oidc/accounts/alice\", \"return_to\": \"principal:google-oidc/accounts/bob\"}], \"latest_event\": \"claimed\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}]}], \"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"" }
 
 fn hb_claimed_json_tail() -> String { "\", \"standing\": \"open_within_declared_deadline\", \"declared_working_days\": 1, \"elapsed_working_days\": 0, \"replan_criterion\": \"does_not_meet_replan_criterion\", \"cause\": null, \"cause_item\": null, \"cause_leaf\": null, \"cause_rows\": null, \"cause_ids\": []}]}]}" }
 
-fn hb_claimed_json() -> String { concat(hb_claimed_json_head(), concat(roadmap_event_id(e: claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")), hb_claimed_json_tail())) }
+fn hb_claimed_json() -> String { concat(hb_claimed_json_head(), concat(roadmap_event_id(e: claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")), hb_claimed_json_tail())) }
 
-fn hb_released_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [], \"latest_event\": \"released\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}, {\"kind\": \"released\", \"recorded_at\": \"2026-11-20T10:00:00Z\"}]}], \"claims\": [{\"item\": \"roadmap-claim-names-leaf\", \"claims\": [{\"claim\": \"" }
+fn hb_released_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-prerequisite-index-has-one-producer\", \"intention\": \"roadmap-prerequisite-index-has-one-producer\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-prerequisite-index-has-one-producer#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [], \"latest_event\": \"released\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}, {\"kind\": \"released\", \"recorded_at\": \"2026-11-20T10:00:00Z\"}]}], \"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"" }
 
 fn hb_released_json_mid() -> String { "\", \"standing\": \"not_open\", \"declared_working_days\": null, \"elapsed_working_days\": null, \"replan_criterion\": \"does_not_meet_replan_criterion\", \"cause\": \"closed_by_release\", \"cause_item\": null, \"cause_leaf\": null, \"cause_rows\": null, \"cause_ids\": [\"" }
 
 fn hb_released_json_tail() -> String { "\"]}]}]}" }
 
 fn hb_released_json() -> String {
-  let c = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+  let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
   let r = release_event(linked_to: c, at: "2026-11-20T10:00:00Z")
   concat(hb_released_json_head(), concat(roadmap_event_id(e: c),
     concat(hb_released_json_mid(), concat(roadmap_event_id(e: r), hb_released_json_tail()))))
@@ -518,7 +522,8 @@ fn served_doc_with(
 ) -> String {
   match checked_int_to_nat(n: 1) {
     Absent => ""
-    Present { value: findings } => serialize_json(v: roadmap_projection_document_for_read(
+    Present { value: findings } => serialize_json(v: roadmap_projection_document_for_read_in(
+      pieces: dated_fixture(),
       nodes: nodes,
       read_on_date: read_on,
       workers: BeltCapacity { max_concurrent: 4 },
@@ -551,11 +556,11 @@ fn ev_full(node: RoadmapNodeId, kind: RoadmapEventKind, parent: RoadmapEventId, 
 }
 
 test fn the_overdue_claim_is_served_with_its_own_days_and_the_criterion() -> Bool {
-  let c = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
-  let d = served_doc(nodes: [nid(s: "roadmap-claim-names-leaf")], read_on: pday(2026, 11, 24), envs: [roadmap_event_envelope(e: c)])
+  let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
+  let d = served_doc(nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer")], read_on: pday(2026, 11, 24), envs: [roadmap_event_envelope(e: c)])
   string_contains(s: d, pattern: "\"rows\"")
     && !string_contains(s: d, pattern: "\"refused\"")
-    && string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-claim-names-leaf\", \"claims\": [{\"claim\": \"")
+    && string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"")
     && string_contains(s: d, pattern: roadmap_event_id(e: c))
     && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
     && string_contains(s: d, pattern: "\"declared_working_days\": 1")
@@ -566,9 +571,9 @@ test fn the_overdue_claim_is_served_with_its_own_days_and_the_criterion() -> Boo
 }
 
 test fn the_overdue_claim_is_served_when_every_timeline_row_refuses() -> Bool {
-  let c = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+  let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
   let d = served_doc_with(
-    nodes: [nid(s: "roadmap-claim-names-leaf")],
+    nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer")],
     read_on: pday(2026, 11, 24),
     standings: unobserved_standings(),
     envs: [roadmap_event_envelope(e: c)],
@@ -576,27 +581,27 @@ test fn the_overdue_claim_is_served_when_every_timeline_row_refuses() -> Bool {
   string_contains(s: d, pattern: "\"refused\"")
     && string_contains(s: d, pattern: "\"step\": \"standing\"")
     && !string_contains(s: d, pattern: "\"rows\"")
-    && string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-claim-names-leaf\", \"claims\": [{\"claim\": \"")
+    && string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"")
     && string_contains(s: d, pattern: roadmap_event_id(e: c))
     && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
     && string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
 }
 
 test fn an_overdue_claim_is_served_through_another_items_forked_history() -> Bool {
-  let a = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+  let a = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
   let b = nid(s: "roadmap-silent-claim-fork-item")
   let b_claim = claim_env_full(node: b, grain: AtPath { path: LeafPath { item: b, stage: 0, piece: 0, member: 0 } }, at: "2026-12-07T09:00:00Z")
   let b_release = ev_full(node: b, kind: Released, parent: b_claim.id, at: "2026-12-10T09:00:00Z")
   let b_progress = ev_full(node: b, kind: Progress { note: "a second branch of the same claim" as NonEmptyStr }, parent: b_claim.id, at: "2026-12-10T09:30:00Z")
   let d = served_doc(
-    nodes: [nid(s: "roadmap-claim-names-leaf"), b],
+    nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer"), b],
     read_on: pday(2026, 12, 14),
     envs: [roadmap_event_envelope(e: a), b_claim, b_release, b_progress],
   )
   string_contains(s: d, pattern: "\"refused\"")
     && string_contains(s: d, pattern: "\"step\": \"in_flight\"")
     && !string_contains(s: d, pattern: "\"rows\"")
-    && string_contains(s: d, pattern: "\"item\": \"roadmap-claim-names-leaf\"")
+    && string_contains(s: d, pattern: "\"item\": \"roadmap-prerequisite-index-has-one-producer\"")
     && string_contains(s: d, pattern: roadmap_event_id(e: a))
     && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
     && string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
@@ -612,7 +617,13 @@ test fn the_served_wire_names_which_plan_declared_no_deadline() -> Bool {
   let unpriced = nid(s: "namespace-reference-derived-closure")
   let c_unplanned = claim_env_full(node: unplanned, grain: AtPath { path: LeafPath { item: unplanned, stage: 0, piece: 0, member: 0 } }, at: "2026-12-07T09:00:00Z")
   let c_unpriced = claim_env_full(node: unpriced, grain: Pathless, at: "2026-12-07T09:00:00Z")
-  let d = served_doc(nodes: [unplanned, unpriced], read_on: pday(2026, 12, 21), envs: [c_unplanned, c_unpriced])
+  let d = match checked_int_to_nat(n: 1) {
+    Absent => ""
+    Present { value: findings } => serialize_json(v: roadmap_projection_document_for_read_in(
+      pieces: deadline_fixtures(), nodes: [unplanned, unpriced], read_on_date: pday(2026, 12, 21),
+      workers: BeltCapacity { max_concurrent: 4 }, findings_count: findings,
+      standings: open_standings(), envs: [c_unplanned, c_unpriced]))
+  }
   string_contains(s: d, pattern: "\"cause\": \"no_item_plan_declared\"")
     && string_contains(s: d, pattern: "\"cause_item\": \"no-such-silent-claim-node\"")
     && string_contains(s: d, pattern: "\"cause_rows\": 0")
@@ -654,4 +665,22 @@ test fn the_served_wire_names_which_closer_closed_a_claim() -> Bool {
     && string_contains(s: d, pattern: "\"cause\": \"closed_by_release\"")
     && string_contains(s: d, pattern: released.id)
     && !string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+}
+
+test fn a_live_piece_without_a_day_estimate_never_creates_a_deadline() -> Bool {
+  let item = "roadmap-prerequisite-index-has-one-producer"
+  let claim = claim_event(item, "2026-11-20T09:00:00Z")
+  match checked_int_to_nat(n: 1) {
+    Absent => false
+    Present { value: findings } => {
+      let doc = serialize_json(v: roadmap_projection_document_for_read(
+        nodes: [nid(s: item)], read_on_date: pday(2026, 11, 24),
+        workers: BeltCapacity { max_concurrent: 4 }, findings_count: findings,
+        standings: open_standings(), envs: [roadmap_event_envelope(e: claim)]))
+      string_contains(s: doc, pattern: "\"day_priors\": []")
+        && string_contains(s: doc, pattern: "\"standing\": \"declared_deadline_undeclared\"")
+        && string_contains(s: doc, pattern: "\"declared_working_days\": null")
+        && !string_contains(s: doc, pattern: "silent_past_declared_deadline")
+    }
+  }
 }

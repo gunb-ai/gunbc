@@ -8,7 +8,7 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid }
 
 import gunbc.roadmap.roadmap_decomposition {
-  decomposition_for, stages_leaf_days, stages_leaf_count, Priced, Unpriced, Counted, Uncounted,
+  decomposition_for, stages_leaf_days, stages_leaf_count, Priced, DayEstimateAbsent, Unpriced, Counted, Uncounted,
 }
 import gunbc.roadmap.roadmap_schedule_calendar { working_days_between, days_between, date_text }
 import std.decl_ref { DeclarationRef, declaration_ref_display_key }
@@ -1549,6 +1549,7 @@ fn planned_estimate(node: RoadmapNodeId) -> PlanRead {
     match rows.first() {
       Absent => UnpricedPlan { cause: NoDecompositionDeclared }
       Present { value: declared } => match stages_leaf_days(stages: declared.stages) {
+        DayEstimateAbsent => UnpricedPlan { cause: PlanPricesNoNumber }
         Unpriced { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
         Priced { days: days } => match stages_leaf_count(stages: declared.stages) {
           Uncounted { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }

@@ -124,12 +124,21 @@ pub const INTEGRATION_CONCERN: DerivedRowRoster = DerivedRowRoster {
     roster_declaration: "integration_concern_roster",
 };
 
-pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 5] = [
+pub const PLAN_PIECE: DerivedRowRoster = DerivedRowRoster {
+    row_module: "gunbc.planning.piece",
+    row_dir_rel: "gunbc/planning/piece",
+    row_type: "Piece",
+    roster_module: "gunbc.planning.piece.roster",
+    roster_declaration: "piece_roster",
+};
+
+pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 6] = [
     &RECURRING_FAILURE_MODE,
     &RUNG_DROP,
     &GUARANTEE_STALL,
     &LAYOUT_NAMESPACE_ROW,
     &INTEGRATION_CONCERN,
+    &PLAN_PIECE,
 ];
 
 /// The failure-mode ledger's parts, read by `rostered_row_join`'s file-to-roster join, which is

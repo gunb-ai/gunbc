@@ -20,12 +20,12 @@ import gunbc.roadmap.roadmap_event_log {
   claim_deadline_undeclared_cause_word, meets_replan_criterion, replan_criterion_key,
 }
 import gunbc.roadmap.roadmap_silent_claim {
-  silent_claim_standings_of_item, silent_claim_escalation_of_standing, claim_declared_working_days, claim_elapsed_working_days,
+  silent_claim_standings_of_item_in, silent_claim_escalation_of_standing, claim_declared_working_days, claim_elapsed_working_days,
 }
-import gunbc.roadmap.roadmap_intention_binding { IntentionBinding, roadmap_intention_bindings }
+import gunbc.planning.positions { PlanPosition, plan_positions }
 import gunbc.roadmap.roadmap_schedule_calendar { DatedLeaf, date_leaf, date_text }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_decomposition { WorkDecomposition, decomposition_for, expand_decomposition }
+import gunbc.roadmap.roadmap_decomposition { WorkDecomposition, decompositions_in, roadmap_decompositions, stages_leaf_days, DayEstimateAbsent, Priced, Unpriced, expand_decomposition }
 import gunbc.roadmap.roadmap_schedule { ScheduleRefusal }
 import gunbc.roadmap.roadmap_schedule_from_now { ItemLog, FromNowScheduled, FromNowRefused, FromNowCause, schedule_from_now }
 import std.nat { Nat }
@@ -44,7 +44,8 @@ type ProjectionLeaf {
   on_critical_path: Bool
 }
 
-fn projection_item_claims(
+fn projection_item_claims_in(
+  pieces: List<WorkDecomposition>,
   envs: List<RoadmapEventEnvelope>,
   item: RoadmapNodeId,
   read_on: Iso8601CivilDate,
@@ -52,7 +53,7 @@ fn projection_item_claims(
   ProjectionItemClaims {
     item: item as String,
     entries: map(
-      silent_claim_standings_of_item(envs: envs, item: item, read_on: read_on),
+      silent_claim_standings_of_item_in(pieces: pieces, envs: envs, item: item, read_on: read_on),
       s => ProjectionClaimStanding {
         claim: claim_standing_id(standing: s) as String,
         standing_key: claim_standing_key(standing: s),
@@ -313,7 +314,7 @@ type ProjectionRowResult
 
 fn projection_build_row(
   node: String,
-  bindings: List<IntentionBinding>,
+  bindings: List<PlanPosition>,
   standings: RoadmapStandings,
   leaves: List<ProjectionLeaf>,
   in_flight: List<ProjectionInFlight>,
@@ -327,8 +328,8 @@ fn projection_build_row(
         Absent => ProjectionRowRefused { refusal: StandingUnobserved { node: node } }
         Present { value: s } => ProjectionRowBuilt { row: ProjectionRow {
           node: node,
-          intention: declaration_ref_display_key(ref: b.intention),
-          layer: b.layer,
+          intention: b.goal,
+          layer: b.depth,
           item_state: roadmap_node_standing_key(s: s),
           leaves: leaves,
           in_flight: in_flight,
@@ -510,6 +511,18 @@ fn roadmap_projection_row_read(
   standings: RoadmapStandings,
   envs: List<RoadmapEventEnvelope>,
 ) -> ProjectionRowResult {
+  roadmap_projection_row_read_in(pieces: roadmap_decompositions, node: node, read_date: read_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs)
+}
+
+fn roadmap_projection_row_read_in(
+  pieces: List<WorkDecomposition>,
+  node: RoadmapNodeId,
+  read_date: Iso8601CivilDate,
+  workers: BeltCapacity,
+  findings_count: Nat,
+  standings: RoadmapStandings,
+  envs: List<RoadmapEventEnvelope>,
+) -> ProjectionRowResult {
   let node_id = node as String
   let item_envs = filter(envs, e => (e.event.node as String) == node_id)
   match roadmap_leaf_in_flight_from_envs(node: node, envs: item_envs) {
@@ -519,9 +532,13 @@ fn roadmap_projection_row_read(
       match roadmap_event_causal_chain(envs: item_envs) {
         Absent => ProjectionRowRefused { refusal: InFlightUnordered { node: node_id, cause: "not a single causal chain" } }
         Present { value: ordered } =>
-          match decomposition_for(node: node).first() {
+          match filter(decompositions_in(pieces: pieces, node: node), d => match stages_leaf_days(stages: d.stages) {
+            DayEstimateAbsent => false
+            Priced { days: _ } => true
+            Unpriced { families: _ } => true
+          }).first() {
             Absent => projection_build_row(
-              node: node_id, bindings: roadmap_intention_bindings, standings: standings,
+              node: node_id, bindings: plan_positions, standings: standings,
               leaves: [] as List<ProjectionLeaf>, in_flight: in_flight,
               envs: ordered, day_priors: [] as List<Int>)
             Present { value: d } => match schedule_from_now(
@@ -533,7 +550,7 @@ fn roadmap_projection_row_read(
             ) {
               FromNowRefused { cause } => ProjectionRowRefused { refusal: projection_from_now_refusal(node: node_id, cause: cause) }
               FromNowScheduled { answer: a } => projection_build_row(
-                node: node_id, bindings: roadmap_intention_bindings, standings: standings,
+                node: node_id, bindings: plan_positions, standings: standings,
                 leaves: projection_leaves_for_item(
                   dated: map(a.schedule.leaves, l => date_leaf(read_date: read_date, leaf: l)),
                   critical_path: a.schedule.critical_path,
@@ -557,9 +574,21 @@ fn roadmap_projection_document_for_read(
   standings: RoadmapStandings,
   envs: List<RoadmapEventEnvelope>,
 ) -> JsonValue {
+  roadmap_projection_document_for_read_in(pieces: roadmap_decompositions, nodes: nodes, read_on_date: read_on_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs)
+}
+
+fn roadmap_projection_document_for_read_in(
+  pieces: List<WorkDecomposition>,
+  nodes: List<RoadmapNodeId>,
+  read_on_date: Iso8601CivilDate,
+  workers: BeltCapacity,
+  findings_count: Nat,
+  standings: RoadmapStandings,
+  envs: List<RoadmapEventEnvelope>,
+) -> JsonValue {
   let read_on = date_text(date: read_on_date)
-  let results = map(nodes, n => roadmap_projection_row_read(
-    node: n, read_date: read_on_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs))
+  let results = map(nodes, n => roadmap_projection_row_read_in(
+    pieces: pieces, node: n, read_date: read_on_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs))
   let rows = flat_map(results, r => match r {
     ProjectionRowBuilt { row: row, day_priors: _ } => [row]
     ProjectionRowRefused { refusal: _ } => [] as List<ProjectionRow>
@@ -572,7 +601,7 @@ fn roadmap_projection_document_for_read(
     ProjectionRowBuilt { row: _, day_priors: p } => p
     ProjectionRowRefused { refusal: _ } => [] as List<Int>
   })
-  let claims = map(nodes, n => projection_item_claims(envs: envs, item: n, read_on: read_on_date))
+  let claims = map(nodes, n => projection_item_claims_in(pieces: pieces, envs: envs, item: n, read_on: read_on_date))
   roadmap_work_item_projection_document_json(
     rows: rows,
     refused: refusals,

@@ -11,7 +11,7 @@ import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, declared_roadma
 import gunbc.roadmap.roadmap_schedule_calendar { working_days_between }
 import gunbc.roadmap.roadmap_decomposition {
   decomposition_for, decompositions_in, roadmap_decompositions, WorkDecomposition, WorkStage, stages_owners, stages_leaf_days, stages_leaf_count,
-  merge_pricing, merge_count, LeafPricing, LeafCount, UnprobedFamily, Priced, Unpriced, Counted, Uncounted,
+  merge_pricing, merge_count, LeafPricing, LeafCount, UnprobedFamily, Priced, DayEstimateAbsent, Unpriced, Counted, Uncounted,
 }
 import gunbc.roadmap.roadmap_effort_estimate {
   EstimateSize, EstimateForm, RoadmapEstimateRow, EstimateEntry, EstimateRevocation, estimate_table,
@@ -264,6 +264,7 @@ fn decomposition_prices_in(pieces: List<WorkDecomposition>, node: RoadmapNodeId)
   if has_decomposition_in(pieces: pieces, node: node) {
     match decomposition_work_days_in(pieces: pieces, node: node) {
       Priced { days: _ } => true
+      DayEstimateAbsent => false
       Unpriced { families: _ } => false
     }
   } else {
@@ -314,6 +315,7 @@ fn pieces_side(pieces: List<WorkDecomposition>, node: RoadmapNode) -> Optional<D
         basis: "the days its own decomposition declares for its pieces",
         from_pieces: true,
       })
+      DayEstimateAbsent => optional_absent()
       Unpriced { families: _ } => optional_absent()
     }
   } else {
@@ -492,6 +494,7 @@ fn restated_piece_days_in(nodes: List<RoadmapNode>, entries: List<EstimateEntry>
       match estimate_form_days(t: estimate_table, v: row.value) {
         Absent => [] as List<EstimateRefusal>
         Present { value: days } => match decomposition_work_days_in(pieces: pieces, node: n.node) {
+          DayEstimateAbsent => [] as List<EstimateRefusal>
           Unpriced { families: _ } => [] as List<EstimateRefusal>
           Priced { days: pieces_days } => match decomposition_leaf_count_in(pieces: pieces, node: n.node) {
             Uncounted { families: _ } => [] as List<EstimateRefusal>
@@ -548,6 +551,7 @@ fn node_source_in(nodes: List<RoadmapNode>, entries: List<EstimateEntry>, pieces
           contributed: [] as List<RoadmapNodeId>,
           from_pieces: true,
         }
+        DayEstimateAbsent => Unsized { why: NothingEstimated }
         Unpriced { families: families } => Unsized { why: findings_unprobed_cause(families: families) }
       }
     } else {

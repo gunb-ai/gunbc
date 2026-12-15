@@ -1,0 +1,15 @@
+module gunbc.planning.piece.a_change_pays_only_for_what_it_invalidates
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.schedulers_on_the_engine { schedulers_on_the_engine }
+import gunbc.planning.piece.reuse_decided_by_measurement { reuse_decided_by_measurement }
+import gunbc.planning.piece.heal_noop_before_regenerator_build { heal_noop_before_regenerator_build }
+import gunbc.planning.piece.demand_m5 { demand_m5 }
+
+data a_change_pays_only_for_what_it_invalidates: Piece = Piece {
+  id: pid(s: "a-change-pays-only-for-what-it-invalidates"),
+  name: "A change recomputes only what it invalidates; results equal a cold build",
+  produces: [creates(module_path: "v2.test.claim.demand_engine.change_invalidation")],
+  needs: [schedulers_on_the_engine.id, reuse_decided_by_measurement.id, heal_noop_before_regenerator_build.id, demand_m5.id],
+  checks: [owed_tests(module_path: "v2.test.claim.demand_engine.change_invalidation")],
+}
