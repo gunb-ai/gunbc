@@ -15,8 +15,7 @@ use self::TypeDeclarationProvenance::*;
 use self::TypeRealizationDecision::*;
 use self::TypeReferenceIdentity::*;
 pub use crate::std_algebra::{
-    concat_roster_signature, length_roster_signature, list_flat_map, list_head,
-    map_roster_signature,
+    collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map, list_head,
 };
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 pub use crate::std_host_text::{chars, text_of_chars};

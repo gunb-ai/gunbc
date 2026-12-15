@@ -4324,6 +4324,24 @@ fn ci_layer_roots_authority_content() -> &'static str {
         .as_str()
 }
 
+/// The data readers share a parse and diagnostic format. Each reader decides
+/// how to handle a refusal and which declarations count as its rows.
+fn parse_data_module(
+    reader: &str,
+    path: &str,
+    content: &str,
+) -> Result<crate::module_path_index::parsed_dag_file::ParsedDagFile, String> {
+    use crate::module_path_index::parsed_dag_file::{parse_dag_content_checked, DagParseRefusal};
+
+    parse_dag_content_checked(content, path).map_err(|cause| match cause {
+        DagParseRefusal::ParseDiagnostic { message, .. } => {
+            format!("{reader}: parse error in {path}: {message}")
+        }
+        DagParseRefusal::ModuleHeadAbsent { .. } => format!("{reader}: {path} parsed to no module"),
+        DagParseRefusal::ContentAbsent { .. } => format!("{reader}: no source for {path}"),
+    })
+}
+
 /// Project a `List<String>` data literal out of a `.dag` module's SOURCE TEXT via the real
 /// front-end (`tokenize` + `parse`) — no second scanner. Pure (text in, list out) so a synthetic
 /// authority with non-default values can drive it; a reader returning a hardcoded copy fails
@@ -4338,28 +4356,9 @@ pub(crate) fn string_list_data_from_module_source(
 ) -> Vec<String> {
     use crate::v1_std_core::{ExprData, LiteralValue};
 
-    let filename = module_rel_path.to_string();
-    let tokens = crate::v1_compiler_tokenize::tokenize(
-        content.to_string(),
-        filename.clone(),
-        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-    );
-    let source_index =
-        crate::v1_std_core::build_newline_index(filename.clone(), content.to_string());
-    let mut source_indices = HashMap::new();
-    source_indices.insert(filename.clone(), source_index);
-    let result = crate::v1_compiler_parse::parse(tokens, std::rc::Rc::new(source_indices));
-    if let Some(err) = result.error.as_ref() {
-        panic!(
-            "lens table reader: parse error in {module_rel_path}: {}",
-            crate::v1_std_core::diagnostic_to_message(err.diagnostic.clone())
-        );
-    }
-    let module = result
-        .module
-        .as_ref()
-        .unwrap_or_else(|| panic!("lens table reader: {module_rel_path} parsed to no module"));
-    for item in module.children.iter() {
+    let parsed = parse_data_module("lens table reader", module_rel_path, content)
+        .unwrap_or_else(|message| panic!("{message}"));
+    for item in parsed.items.iter() {
         if item.name != data_name
             || item.module_item_kind
                 != crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
@@ -11479,8 +11478,6 @@ fn parse_module_heads_for_pool_census(
             parsed.lines.clone(),
         ));
     }
-    // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
-    let nl_index = pool_acquire::newline_index_for(&source.path, &source.content);
     let current_table = index.intern_table.borrow().clone();
     // The HEADS reading of the grammar, not the full one. Every declaration head is
     // parsed by the same productions; brace-delimited fn bodies and data initializer
@@ -11518,7 +11515,7 @@ fn parse_module_heads_for_pool_census(
     match &result.module {
         Some(module) => Ok((
             v1_compiler_compile::census_heads_module_node(module.clone()),
-            nl_index,
+            local.lines.clone(),
         )),
         None => Err(format!(
             "symbol_index qualified-projection census refused: no module in {}",
@@ -12936,6 +12933,14 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
                     ),
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
                 );
+                // The frontend returns the index for this file even on a parse error.
+                // Looking up a foreign span still misses because the key is the source path.
+                let source_indices = Rc::new(
+                    fill.newline_indices
+                        .iter()
+                        .map(|index| (index.file.clone(), index.clone()))
+                        .collect::<im::HashMap<_, _>>(),
+                );
                 if fill.diagnostics.is_empty() {
                     count.fetch_add(1, Ordering::Relaxed);
                     // ONE RECORD PER MODULE, FROM THE PARSE THAT JUST RAN. Only a
@@ -12947,15 +12952,6 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
                         .unwrap_or(&path)
                         .to_string_lossy()
                         .into_owned();
-                    let source_indices: std::rc::Rc<
-                        im::HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>,
-                    > = std::rc::Rc::new(
-                        fill.newline_indices
-                            .iter()
-                            .fold(im::HashMap::new(), |acc, i| {
-                                acc.update(i.file.clone(), i.clone())
-                            }),
-                    );
                     let mut built = Vec::new();
                     for module in fill.modules.iter() {
                         built.push(declaration_index::record_from_module(
@@ -12967,84 +12963,23 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
                     }
                     records.lock().expect("record lock").extend(built);
                 } else {
-                    // THE SPAN IS CARRIED, NOT DROPPED. Every `CompilerDiagnostic` answers
-                    // `diagnostic_to_span`, and an annotation refusal carries the origin of the
-                    // exact `//` line that could not attach -- but this printer used to render
-                    // only the file and the message, so 52 refusals in one file arrived as 52
-                    // byte-identical sentences with no way to tell which annotation was at
-                    // fault. A typed, LOCATED diagnostic rendered as untyped prose is the
-                    // opposite of what gunbc.design_argument::fail_closed requires of a refusal.
-                    //
-                    // The index is built from the same `content` the parse consumed, and the
-                    // authority reads CHAR offsets -- which is what spans carry, since
-                    // `build_newline_index` indexes `chars()` and the tokenizer's positions are char
-                    // positions. A synthetic span (`no_span()`, file `<synthetic>`) or a span whose
-                    // file is not the text this index was built from comes back from the authority as
-                    // a TYPED unlocated line, not as a position -- previously this site guessed, and
-                    // its only unlocated shape was the bare path.
-                    let index =
-                        crate::v1_std_core::build_newline_index(path_str.clone(), content.clone());
-                    // THE STREAM IS BUILT ONCE, BESIDE THE INDEX -- not once per diagnostic. The
-                    // stream depends only on `content` and `path_str`, neither of which moves inside
-                    // the loop below, so deriving it per iteration is a proven cost-shape defect
-                    // (gunbc.design_argument::how_to_work: a proven cost-shape defect is always fixed regardless of realized n
-                    // -- "n is small here" is not time-stable), and the real case this site exists
-                    // for is 52 refusals in one file: 52 full tokenizations of the same text.
-                    // `tokenize` returns `Rc<Vec<Rc<Token>>>`, so the N renderings below share ONE
-                    // stream by pointer -- `.clone()` is a refcount bump, not a re-lex.
-                    //
-                    // WHY NOT CARRY THE PARSE'S OWN STREAM, which would be better still (the parse
-                    // did lex this file): its result type -- `compile.dag`
-                    // `ParsedRevisionDeclarations` -- carries `modules`, `newline_indices`,
-                    // `diagnostics` and `occurrence_transport`, and NOT the token stream, so carrying
-                    // it means adding a field to a seed result type that `namespace_baseline::base_records`
-                    // also consumes. That is a model change with its own consumers, not a printer
-                    // change, and it is named here as the follow-up rather than done half-way or
-                    // skipped in silence. This hoist removes the per-iteration cost, which is the
-                    // defect; carrying would remove the second tokenization outright.
+                    // ParsedRevisionDeclarations carries indices but no tokens.
+                    // Lex once for all diagnostics so the renderer can distinguish
+                    // a trivia-only file from a genuine position at offset zero.
                     let tokens = crate::v1_compiler_tokenize::tokenize(
-                        content.clone(),
-                        path_str.clone(),
+                        content,
+                        path_str,
                         crate::extdeps_languages_dag_syntax::dag_parse_environment(),
                     );
                     let mut lock = errors.lock().expect("parse error lock");
                     for d in fill.diagnostics.iter() {
                         let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
-                        // THE LOCATION IS THE AUTHORITY'S. This site used to decide the shape of a
-                        // location itself -- `format!("{path_str}:{}:{}", lc.line, lc.col)` -- and to
-                        // special-case the one span shape it knew about (a synthetic span rendering
-                        // as the bare path). That is a third renderer in host Rust: it could only
-                        // ever answer "located" or "the path", never "this refusal has no position,
-                        // and here is why". It now CALLS the function emitted from the span
-                        // authority in `src/v1/00_core.dag`, which owns `file:line:col` AND the
-                        // typed unlocated arms, so the CLI, the compile lane, the module index and
-                        // this sweep all answer in the same units.
-                        //
-                        // The index is keyed by the span's OWN file, and only when the span names the
-                        // file being swept: a diagnostic may point somewhere else, and locating it
-                        // against text it was not derived from would be a fabricated position. When
-                        // the index is not in this map, the authority answers with its typed
-                        // `NoSourceIndex` cause -- which keeps the file name -- instead of a guess.
-                        // The map is the SEED'S map type (`im::HashMap`), which is what the generated
-                        // signature takes -- see cli_run/pool_acquire.rs for the same hand-off.
-                        let mut source_indices: HashMap<String, Rc<NewlineIndex>> = HashMap::new();
-                        if span.file == path_str {
-                            source_indices.insert(span.file.clone(), index.clone());
-                        }
-                        // THE STREAM ENTRY, NOT THE SPAN ENTRY. A file of pure trivia -- comments
-                        // only, whitespace, or empty -- has an index and a real offset for its EOF
-                        // marker, so the span entry locates it `path:1:1`: arithmetic nobody disputes
-                        // and a position the file does not have, which is the fabricated position this
-                        // PR exists to remove. The caller here holds the file's text, so it can hold
-                        // the stream too: `render_span_location_in_stream` asks the tokeniser's own
-                        // predicate whether any lexeme exists, and a file with none comes back
-                        // `<path>: (no position: file has no lexemes)` -- typed, keeping the name.
                         lock.push(format!(
                             "{}: {}",
                             crate::v1_compiler_tokenize::render_span_location_in_stream(
-                                span.clone(),
+                                span,
                                 tokens.clone(),
-                                Rc::new(source_indices),
+                                source_indices.clone(),
                             ),
                             crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()),
                         ));

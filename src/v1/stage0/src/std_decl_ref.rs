@@ -5,7 +5,7 @@ use self::CitationIndexCoverage::*;
 use self::DeclField::*;
 use crate::std_algebra::Ordering::Equal;
 pub use crate::std_algebra::{
-    concat_roster_signature, int_compare_canonical, string_compare_canonical, Ordering,
+    collection_concat_shape, int_compare_canonical, string_compare_canonical, Ordering,
 };
 pub use crate::std_content_hash::{
     content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural,

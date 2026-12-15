@@ -12,7 +12,7 @@ use crate::std_algebra::CostShape::{
 };
 use crate::std_algebra::Ordering::{Equal, Greater, Less};
 pub use crate::std_algebra::{
-    concat_roster_signature, list_head, list_reverse, CostShape, Ordering,
+    collection_concat_shape, list_head, list_reverse, CostShape, Ordering,
 };
 pub use crate::std_checked_arithmetic::{
     checked_int_add, checked_int_multiply, checked_int_optional,

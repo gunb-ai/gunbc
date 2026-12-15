@@ -8,7 +8,7 @@ use self::Signedness::*;
 use self::UInt8Result::*;
 use crate::std_algebra::Ordering::{Equal, Greater, Less};
 pub use crate::std_algebra::{
-    concat_roster_signature, GroupCompletion, OrderedRing, Ordering, TotalOrder,
+    collection_concat_shape, GroupCompletion, OrderedRing, Ordering, TotalOrder,
 };
 use crate::std_error_primitives::DivError::DivideByZero;
 use crate::std_error_primitives::Result::{Err, Ok};

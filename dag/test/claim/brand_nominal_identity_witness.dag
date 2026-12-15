@@ -3,14 +3,21 @@ module test.claim.brand_nominal_identity_witness
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
+import std.algebra { list_flat_map, list_append, for_all }
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  single_module_fixture,
+  selector_all_blocking,
+  selector_classes,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
+  row_count,
+  row_selector_counts_eq,
+  rows_all, measure_occurrences }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -123,36 +130,76 @@ data brand_arms: List<BrandArm> = [
 // an accepted source, which is the top-as-answer conflation gunbc.design_argument::fail_closed forbids. Every
 // assertion below compares against a non-negative expectation, so an unrunnable probe reds.
 
-fn arm_blocking_count(a: BrandArm) -> Int {
-  match compile_dag_diagnostic_census(a.source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
+// PORTED MEASURES (runner row route). The seed route read the whole-compile census per arm and
+// folded CensusNotRunnable to -1 so an unrunnable probe reds. The runner route renders each
+// fixture through the hermetic multi-module realization: a row is an OBSERVABLE, and every
+// expectation below is a row, so an unrunnable fixture surfaces as a refused/absent row rather
+// than a sentinel count. The two seed conjuncts map one-for-one:
+//   targeted >= 1                      -> row_count(classes([expect_class], blocking), at_least, 1, measure: measure_occurrences())
+//   targeted == blocking               -> row_selector_counts_eq(classes([...], blocking), eq, all_blocking)
+//   accepted: blocking == 0            -> row_count(all_blocking, eq, 0, measure: measure_occurrences())
+// VACUITY GUARD: by-name lookups select zero rows for an unknown name, and rows_all([]) holds
+// vacuously -- the seed fold's -1 sentinel is gone. b_all_six_arms_are_enrolled therefore pins the
+// six arm NAMES themselves (each required literal occurs exactly once), so a renamed or dropped
+// arm reds there rather than silencing a by-name claim.
+
+fn arm_fixture(a: BrandArm) -> RunnerFixtureManifest {
+  single_module_fixture(source: inline_fixture_module(content: a.source))
+}
+
+// FAIL-CLOSED BY-NAME LOOKUP (review P1, keen-otter-775). The seed fold seeded the lookup with -1
+// so a name matching no arm RED against every non-negative expectation; a plain empty list would
+// let rows_all hold vacuously and a renamed or misspelled arm name would pass on the sibling
+// conjunct alone. The port restores the sentinel inside each affected claim: an unmatched name
+// yields a row demanding one blocking diagnostic of a class NO fixture can emit, which reds.
+data no_arm_probe_source: String = "module bni_probe_unmatched_lookup\nfn bni_identity(x: String) -> String { x }\n"
+
+fn unmatched_lookup_rows() -> List<CompileFixtureRow> {
+  [row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: no_arm_probe_source)),
+    selector: selector_classes(classes: ["ClaimInvariantArmNameNotFound"], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )]
+}
+
+fn refusing_rows(wanted: String) -> List<CompileFixtureRow> {
+  let matched = brand_arms |> filter(a => a.name == wanted)
+  if (matched |> count) == 0 { unmatched_lookup_rows() } else {
+    matched
+      |> map(a =>
+        row_count(
+          fixture: arm_fixture(a),
+          selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
+          cmp: cmp_at_least(),
+          k: 1,
+          measure: measure_occurrences(),
+        ),
+      )
   }
 }
 
-// COUNT THE INTENDED DIAGNOSTIC, NOT ANY REFUSAL. gunbc.compile_diagnostic_census states that the
-// row set is the WHOLE COMPILE's and that only a count scoped to a class -- or a differential --
-// is exact. A bare `blocking >= 1` therefore accepts ANY blocking diagnostic as evidence of this
-// wall, so the arm would stay green if the nominal check regressed while some unrelated refusal
-// appeared in its place. That is a check whose subject is wider than the claim it is cited for
-// (codex review 60451).
-fn arm_class_blocking_count(a: BrandArm) -> Int {
-  match compile_dag_diagnostic_census(a.source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: a.expect_class))
-    CensusNotRunnable { cause: _ } => 0 - 1
+fn targeted_equals_blocking(a: BrandArm) -> CompileFixtureRow {
+  row_selector_counts_eq(
+    fixture: arm_fixture(a),
+    selector_a: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
+    cmp: cmp_eq(),
+    selector_b: selector_all_blocking()
+  )
+}
+
+fn accepting_rows(wanted: String) -> List<CompileFixtureRow> {
+  let matched = brand_arms |> filter(a => a.name == wanted)
+  if (matched |> count) == 0 { unmatched_lookup_rows() } else {
+    matched
+      |> map(a =>
+        row_count(fixture: arm_fixture(a), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()))
   }
 }
 
-// THE SECOND CONJUNCT IS WHAT MAKES THE SCOPE EXACT RATHER THAN MERELY NARROWER. Requiring the
-// targeted count to EQUAL the total blocking count means an unrelated blocking diagnostic in the
-// same fixture reds the arm instead of silently satisfying it, so the arm cannot be carried by a
-// refusal it did not intend. Together the two conjuncts say: this fixture refuses, it refuses with
-// the class this wall emits, and it refuses with NOTHING ELSE.
-fn arm_agrees(a: BrandArm) -> Bool {
-  let blocking = arm_blocking_count(a: a)
-  let targeted = arm_class_blocking_count(a: a)
-  if a.expect_blocking { targeted >= 1 && targeted == blocking } else { blocking == 0 }
+fn arm_rows(a: BrandArm) -> List<CompileFixtureRow> {
+  if a.expect_blocking { list_append(left: refusing_rows(wanted: a.name), right: [targeted_equals_blocking(a)]) } else { accepting_rows(wanted: a.name) }
 }
 
 fn arm_names() -> List<String> {
@@ -172,7 +219,10 @@ test fn b_all_six_arms_are_enrolled() -> Bool {
   let total = brand_arms |> count
   let refusing = brand_arms |> filter(a => a.expect_blocking) |> count
   let accepting = brand_arms |> filter(a => !a.expect_blocking) |> count
+  let names = arm_names()
+  let required = ["collision", "mismatch", "construct", "dual", "strip", "undeclared_site"]
   total == 6 && refusing == 3 && accepting == 3 && refusing + accepting == total
+    && for_all(xs: required, predicate: fn(n) { count_occurrences(xs: names, wanted: n) == 1 })
 }
 
 test fn b_arm_names_are_pairwise_distinct() -> Bool {
@@ -184,8 +234,8 @@ test fn b_arm_names_are_pairwise_distinct() -> Bool {
 // half reds somewhere else in the report; joined, the only way to pass is to draw the line exactly
 // where the six fixtures put it.
 
-test fn b_every_arm_behaves_as_declared() -> Bool {
-  brand_arms |> all(a => arm_agrees(a: a))
+test fn b_every_arm_behaves_as_declared() -> CompileFixtureRow {
+  rows_all(list_flat_map(xs: brand_arms, f: a => arm_rows(a)))
 }
 
 // LOOK AN ARM UP BY NAME WITHOUT AN OPTIONAL CARRIER. The fold seeds the could-not-measure value,
@@ -195,39 +245,27 @@ test fn b_every_arm_behaves_as_declared() -> Bool {
 // BY-NAME LOOKUPS COUNT THE INTENDED CLASS for the same reason arm_agrees does; the accepting
 // side keeps a TOTAL count below, because "accepted" must mean no blocking diagnostic of ANY class
 // rather than merely none of the class this wall emits.
-fn arm_total_blocking_by_name(wanted: String) -> Int {
-  brand_arms
-    |> filter(a => a.name == wanted)
-    |> map(a => arm_blocking_count(a: a))
-    |> fold(init: 0, f: (acc, n) => acc + n)
-}
 
-fn arm_blocking_by_name(wanted: String) -> Int {
-  brand_arms
-    |> filter(a => a.name == wanted)
-    |> map(a => arm_class_blocking_count(a: a))
-    |> fold(init: 0 - 1, f: (acc, v) => v)
-}
 
 // THE DISCRIMINATING CONTRAST, STATED AS A DIFFERENCE RATHER THAN AS TWO ABSOLUTES. Before the
 // change, collision and dual produced the SAME observation -- zero blocking -- and so did mismatch
 // and construct. These assert the pairs have come apart, which is the single fact the repair adds
 // and the one a permanently-green decoration could not carry.
 
-test fn b_collision_and_dual_are_distinguished() -> Bool {
-  arm_blocking_by_name(wanted: "collision") >= 1 && arm_total_blocking_by_name(wanted: "dual") == 0
+test fn b_collision_and_dual_are_distinguished() -> CompileFixtureRow {
+  rows_all(list_append(left: refusing_rows(wanted: "collision"), right: accepting_rows(wanted: "dual")))
 }
 
-test fn b_mismatch_and_construct_are_distinguished() -> Bool {
-  arm_blocking_by_name(wanted: "mismatch") >= 1 && arm_total_blocking_by_name(wanted: "construct") == 0
+test fn b_mismatch_and_construct_are_distinguished() -> CompileFixtureRow {
+  rows_all(list_append(left: refusing_rows(wanted: "mismatch"), right: accepting_rows(wanted: "construct")))
 }
 
 // THE REGRESSION CONTROL. mismatch and strip differ ONLY by the intervening `as String`, so this
 // asserts the check reads the immediate operand rather than peeling to the original value. It is
 // the assertion the first version of this wall would have failed, and it does not retire.
 
-test fn b_strip_is_accepted_where_bare_mismatch_refuses() -> Bool {
-  arm_blocking_by_name(wanted: "mismatch") >= 1 && arm_total_blocking_by_name(wanted: "strip") == 0
+test fn b_strip_is_accepted_where_bare_mismatch_refuses() -> CompileFixtureRow {
+  rows_all(list_append(left: refusing_rows(wanted: "mismatch"), right: accepting_rows(wanted: "strip")))
 }
 
 // THE UNDETERMINABLE-SITE RED. This is the arm the first wall got WRONG rather than missing: the
@@ -237,6 +275,6 @@ test fn b_strip_is_accepted_where_bare_mismatch_refuses() -> Bool {
 // reachable by fixture and the guard is a wall rather than a decoration. Paired with `mismatch`
 // it asserts that the two forms of one violation now agree.
 
-test fn b_undeclared_site_refuses_like_a_declared_mismatch() -> Bool {
-  arm_blocking_by_name(wanted: "undeclared_site") >= 1 && arm_blocking_by_name(wanted: "mismatch") >= 1
+test fn b_undeclared_site_refuses_like_a_declared_mismatch() -> CompileFixtureRow {
+  rows_all(list_append(left: refusing_rows(wanted: "undeclared_site"), right: refusing_rows(wanted: "mismatch")))
 }
