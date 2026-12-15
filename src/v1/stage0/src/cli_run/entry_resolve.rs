@@ -3296,10 +3296,18 @@ pub(super) fn parsed_file_references_in_tree(
     // syntax the collector must learn, and a reconciliation miss names an accounting defect in
     // the collector itself (review 55667).
     if !classify.refusals.is_empty() {
-        return Err("binder-refusal".to_string());
+        return Err(classify.refusals.join("; "));
     }
     if !classify.reconciles() {
-        return Err("occurrence-accounting-mismatch".to_string());
+        let detail: Vec<String> = classify
+            .tally
+            .iter()
+            .map(|(cls, count)| format!("{cls:?}={count}"))
+            .collect();
+        return Err(format!(
+            "{self_module}: occurrence-accounting mismatch (collector tally: {})",
+            detail.join(", ")
+        ));
     }
     let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();

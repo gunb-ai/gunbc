@@ -8,8 +8,7 @@
 //! `run_demand_acquire_seed_growth_justification`.
 
 use super::entry_resolve::{
-    new_multi_entry_index_acquired, parsed_import_paths, EntryResolveRefusal,
-    ReferenceSelectionTier, ResolveFailure,
+    new_multi_entry_index_acquired, EntryResolveRefusal, ReferenceSelectionTier, ResolveFailure,
 };
 use super::format_error_node;
 use super::provider_acquire::{BatchFrontend, ParsedSource, ParsedSources};
@@ -1080,9 +1079,10 @@ fn layout_modules_beneath(
 pub(crate) fn admission_on_walker_failure(
     cause: &str,
     self_module: &str,
-) -> Result<(), ResolveFailure> {
-    let _ = (cause, self_module);
-    Ok(())
+) -> Result<Vec<String>, ResolveFailure> {
+    Err(ResolveFailure::Diagnostics(format!(
+        "{self_module}: the reference walker refused to classify this file: {cause}; imports-only admission is forbidden because a file's qualified references are dependency edges (namespace-reference-derived-closure)"
+    )))
 }
 
 fn demanded_module_names(
@@ -1091,7 +1091,10 @@ fn demanded_module_names(
     known: &HashSet<String>,
     read: LayoutRead,
 ) -> Result<(BTreeSet<String>, Vec<String>), ResolveFailure> {
-    let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+    // The parse itself must refuse before any demand decision: a file whose tree cannot be
+    // produced has no admissible edge set at all. The tree value is no longer read here --
+    // the imports-only fallback was its only consumer at base (deleted by this change).
+    parsed.tree().map_err(ResolveFailure::Diagnostics)?;
     let mut names = BTreeSet::new();
     // Bare references may bind at any proper ancestor of the declared module.
     // An absent intermediate module does not cut off its own ancestors.
@@ -1106,12 +1109,7 @@ fn demanded_module_names(
             }));
             refs.imports.clone()
         }
-        Err(cause) => {
-            // The reference walker could not classify a binder. The decision seam below owns
-            // what happens next; today it answers Ok and the imports-only narrowing applies.
-            admission_on_walker_failure(&cause, self_module)?;
-            parsed_import_paths(&tree)
-        }
+        Err(cause) => admission_on_walker_failure(&cause, self_module)?,
     };
     names.extend(imports.iter().cloned());
     Ok((names, imports))
