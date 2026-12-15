@@ -232,6 +232,11 @@ import std.selected_witness_bundle {
   family_has_discriminating_red,
   selected_witness_plan_interpreter_frontier_count,
 }
+import std.witness_admission { OfflineLocalRecipe }
+import v2.workflow.witness_admission {
+  witness_consumer_cadence_for_row,
+  witness_row_excluded_from_discovery,
+}
 import std.types {
   String,
   List,
@@ -3561,4 +3566,26 @@ test fn native_selected_witness_bundle_compiler_identity_keys_holds() -> Bool {
     left: native_witness_bundle_from_plan(plan: primary).identity.structural_fingerprint,
     right: native_witness_bundle_from_plan(plan: changed).identity.structural_fingerprint
   )
+}
+
+// P3 (review #18051): the discovery exclusion of THIS module, executed. The src/v2 consumer claim
+// (v2.test.claim.witness_admission witness_field_access_wet_falsifier_consumer_holds) states the same
+// derivation on the registry side; this claim runs the LIVE producer end-to-end INSIDE the claim route:
+// witness_row_excluded_from_discovery must derive true for one of this module's own identities from the
+// file-grain OfflineLocalRecipe row on gunbc.ci.ci_layer_roots.witness_exclusion_frontier, and the
+// cadence fold must then answer OfflineLocalRecipe — derived from the roster, never supplied.
+test fn module_discovery_exclusion_is_derived_from_the_frontier_holds() -> Bool {
+  let entry = "dag/test/claim/native_cache_measurement_preconditions_witness.dag"
+  let function = "emit_on_demand_field_access_grain_keys_differ_holds"
+  let derived = witness_row_excluded_from_discovery(entry: entry, function: function)
+  let cadence = witness_consumer_cadence_for_row(
+    entry: entry,
+    function: function,
+    excluded_from_discovery: derived
+  )
+  derived
+    && match cadence {
+      OfflineLocalRecipe => true
+      _ => false
+    }
 }
