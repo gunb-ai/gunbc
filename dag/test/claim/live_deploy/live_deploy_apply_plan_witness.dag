@@ -11,6 +11,7 @@ import gunbc.auth.tracker_web_oauth_client { tracker_web_test_console_readback_o
 import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
 import gunbc.host.host_effect { HostEffectIntent, HostOs, SshShell, EmitArtifactThenThinRun, BootstrapFragment, ThinInvocation, LiveDeployRetract, host_effect_identity_evidence }
 import gunbc.fleet.fleet_intent { srv1_host }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 import gunbc.host.host_effect_realize { realize_live_deploy_apply_on_host, deploy_apply_ports_on_host, deploy_apply_run_legs, DeployApplyPorts, ApplyRunOk, ApplyRunFailed }
 import gunbc.owned_directory { directory_acl_grant_set_words }
 import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
@@ -73,6 +74,14 @@ import gunbc.serving.gpu_power_state_policy { GpuCapAdmission, GpuCapDevicePendi
 import gunbc.fleet.fleet_asset_identity { gpu_board_02 }
 import std.measure { watt }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan, deploy_witness_release_target, deploy_witness_release_revision }
+
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance, dedicated_worker_probe_id }
+
+import gunbc.live_deploy.member_identity { full_install_plan }
+
+import gunbc.live_deploy.apply_legs { deploy_apply_git_worker_subtree_group, git_worker_subtree_demand_claimed }
+
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_git_worker_directory_children, dashboard_git_worker_subtree_path, dashboard_instance_worker_git_directories, HostDashboardInstance, srv1_lab_dashboard_instance }
 
 fn lab_spec() -> DeploymentSpec {
   selected_deployment_spec(row: srv1_lab_desired_deployment())
@@ -636,6 +645,41 @@ test fn the_production_adapter_reaches_c2_and_the_typed_transport_refusal() -> B
   stops_at_the_leg_with_the_transport_refusal(legs: first_retract_leg(legs: full_legs(spec: deployment_spec_srv1())))
 }
 
+fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
+
+fn dedicated_dir_spec(base: DeploymentSpec) -> DeploymentSpec {
+  DeploymentSpec {
+    role_singletons: base.role_singletons,
+    target: base.target,
+    steps: base.steps,
+    service: base.service,
+    approval_broker: base.approval_broker,
+    names: base.names,
+    instance_id: base.instance_id,
+    directories: concat(base.directories, dashboard_instance_worker_git_directories(instance: dedicated_probe_row())),
+  }
+}
+
+fn dedicated_group_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
+  legs_of(p: deploy_apply_git_worker_subtree_group(
+    spec: dedicated_dir_spec(base: spec),
+    plan: full_install_plan(
+      roster: concat(
+        deployment_member_roster(spec: dedicated_dir_spec(base: spec)),
+        concat(
+          map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
+            path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
+            child: child,
+          }),
+          [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }],
+        ),
+      ),
+      target: deploy_witness_release_target(spec: spec),
+    ),
+    instance: dedicated_probe_row(),
+  ))
+}
+
 fn subtree_legs_for(spec: DeploymentSpec) -> List<DeployApplyLeg> {
   legs_of(p: deploy_apply_git_worker_subtree_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
 }
@@ -654,10 +698,10 @@ fn count_ensure_legs(legs: List<DeployApplyLeg>) -> Int {
 test fn the_git_worker_subtree_premise_leg_follows_the_convergence_readback_immediately() -> Bool {
   let legs = full_legs(spec: lab_spec())
   let readback = step_index(legs: legs, step: "convergence-readback")
-  let premise = step_index(legs: legs, step: "git-worker-subtree-premise")
-  let group = subtree_legs_for(spec: lab_spec())
+  let group = dedicated_group_legs(spec: lab_spec())
   readback >= 0
-    && premise == readback + 1
+    && step_index(legs: legs, step: "git-worker-subtree-premise") == 0 - 1
+    && count(subtree_legs_for(spec: lab_spec())) == 0
     && step_index(legs: group, step: "git-worker-subtree-premise") == 0
     && step_index(legs: group, step: "ensure-owned-directory") > step_index(legs: group, step: "git-worker-subtree-premise")
     && step_index(legs: group, step: "git-worker-subtree-regroup-.git/objects") > step_index(legs: group, step: "ensure-owned-directory")
@@ -666,14 +710,15 @@ test fn the_git_worker_subtree_premise_leg_follows_the_convergence_readback_imme
 }
 
 test fn the_git_worker_subtree_ensures_the_children_as_owned_directory_legs() -> Bool {
-  let legs = subtree_legs_for(spec: lab_spec())
+  let legs = dedicated_group_legs(spec: lab_spec())
   let n_ensure = count_ensure_legs(legs: legs)
   let premise_is_diagnosed = any(legs, leg => match leg { ApplyLegDiagnosedCommand { step: st, command: _, diagnosis: _ } => st == "git-worker-subtree-premise"  _ => false })
   let regroup_names_shared_group = any(legs, leg => match leg {
-    ApplyLegCommand { step: st, command: c } => string_contains(s: join(concat([st], c.arguments), " "), pattern: "gunbc-attempt")
+    ApplyLegCommand { step: st, command: c } => string_contains(s: join(concat([st], c.arguments), " "), pattern: fleet_posix_worker_shared_group_name as String)
     _ => false
   })
-  premise_is_diagnosed
+  count(subtree_legs_for(spec: lab_spec())) == 0
+    && premise_is_diagnosed
     && n_ensure == 3
     && has_step(legs: legs, step: "git-worker-subtree-regroup-.git/objects")
     && has_step(legs: legs, step: "git-worker-subtree-regroup-.git/refs")
@@ -685,7 +730,7 @@ test fn the_git_worker_subtree_ensures_the_children_as_owned_directory_legs() ->
 }
 
 test fn a_spec_without_the_tree_step_keeps_the_git_demands_standing_and_emits_no_subtree_legs() -> Bool {
-  let spec = lab_spec()
+  let spec = dedicated_dir_spec(base: lab_spec())
   let spec_no_tree = DeploymentSpec {
     role_singletons: spec.role_singletons,
     target: spec.target,
@@ -699,9 +744,13 @@ test fn a_spec_without_the_tree_step_keeps_the_git_demands_standing_and_emits_no
     instance_id: spec.instance_id,
     directories: spec.directories,
   }
-  count(subtree_legs_for(spec: lab_spec())) > 0
+  let git_demands = dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
+  count(git_demands) == 3
+    && all(git_demands, t => git_worker_subtree_demand_claimed(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), t: t))
+    && all(git_demands, t => !git_worker_subtree_demand_claimed(spec: spec_no_tree, plan: deploy_witness_full_install_plan(spec: spec_no_tree), t: t))
+    && count(subtree_legs_for(spec: spec)) == 0
     && count(subtree_legs_for(spec: spec_no_tree)) == 0
-    && count_ensure_legs(legs: standing_dir_legs_for(spec: spec_no_tree)) == count_ensure_legs(legs: standing_dir_legs_for(spec: lab_spec())) + 3
+    && count_ensure_legs(legs: standing_dir_legs_for(spec: spec_no_tree)) == count_ensure_legs(legs: standing_dir_legs_for(spec: spec)) + 3
 }
 
 test fn an_unknown_instance_refuses_the_subtree_group_by_name() -> Bool {
@@ -716,19 +765,36 @@ test fn an_unknown_instance_refuses_the_subtree_group_by_name() -> Bool {
     instance_id: "no-such-dashboard-instance-for-the-refusal-claim" as NonEmptyStr,
     directories: spec.directories,
   }
+  let spec_unknown_probe = DeploymentSpec {
+    role_singletons: spec.role_singletons,
+    target: spec.target,
+    steps: spec.steps,
+    service: spec.service,
+    approval_broker: spec.approval_broker,
+    names: spec.names,
+    instance_id: dedicated_worker_probe_id,
+    directories: spec.directories,
+  }
   match deploy_apply_git_worker_subtree_plan(spec: spec_unknown, plan: deploy_witness_full_install_plan(spec: spec_unknown)) {
     ApplyPlanRefused { step: s, reason: r } => s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "no repository root")
     ApplyPlanReady { legs: _ } => false
   }
+    && match deploy_apply_git_worker_subtree_plan(spec: spec_unknown_probe, plan: deploy_witness_full_install_plan(spec: spec_unknown_probe)) {
+      ApplyPlanRefused { step: s, reason: r } => s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "no repository root")
+      ApplyPlanReady { legs: _ } => false
+    }
 }
 
 test fn the_dedicated_worker_arm_is_the_only_source_of_subtree_legs() -> Bool {
   count(subtree_legs_for(spec: deployment_spec_srv1())) == 0
-    && count(subtree_legs_for(spec: lab_spec())) > 0
+    && count(subtree_legs_for(spec: lab_spec())) == 0
+    && count(dedicated_group_legs(spec: lab_spec())) > 0
+    && count(dashboard_instance_worker_git_directories(instance: srv1_lab_dashboard_instance())) == 0
+    && count(dashboard_instance_worker_git_directories(instance: dedicated_probe_row())) == count(dashboard_git_worker_directory_children)
 }
 
 test fn the_realized_fold_stops_at_the_premise_leg_by_its_step_name() -> Bool {
-  let legs = subtree_legs_for(spec: lab_spec())
+  let legs = dedicated_group_legs(spec: lab_spec())
   match deploy_apply_run_legs(legs: legs, ports: refusing_production_ports()) {
     ApplyRunFailed { step: s, reason: r, legs_run: n } =>
       n == 0 && s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "EmitArtifactThenThinRun")

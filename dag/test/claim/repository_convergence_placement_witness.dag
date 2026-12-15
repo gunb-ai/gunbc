@@ -43,12 +43,22 @@ import extdeps.git.partial_clone {
   object_source_serve_refusal_text,
 }
 import gunbc.live_deploy.desired { deployment_spec_srv1 }
+import gunbc.roadmap.roadmap_deployment_stage {
+  fleet_admitted_revision_source,
+}
 import gunbc.roadmap.roadmap_dashboard_instance {
+  dashboard_instance_acceptance_source,
   dashboard_instance_converged_ref,
-  fleet_admitted_revision_source, srv1_lab_admitted_revision_source,
-  srv1_dashboard_lab_id, dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown,
-  public_builtin_dashboard_instances, HostDashboardInstance,
-  DashboardSeededByConvergence, DashboardExistingRepo, DashboardGitBundle,
+  srv1_lab_admitted_revision_source,
+  srv1_dashboard_lab_id,
+  dashboard_instance_for_id,
+  DashboardInstanceForId,
+  DashboardInstanceIdUnknown,
+  public_builtin_dashboard_instances,
+  HostDashboardInstance,
+  DashboardSeededByConvergence,
+  DashboardExistingRepo,
+  DashboardGitBundle,
 }
 import gunbc.live_deploy.spec {
   deployment_slice_unit_name,
@@ -795,7 +805,7 @@ test fn every_declared_instance_resolves_to_its_own_admitted_ref() -> Bool {
   let instances: List<HostDashboardInstance> = public_builtin_dashboard_instances()
   is_empty(filter(instances, i =>
     match placement_convergence_base_ref(instance_id: i.instance_id as String) {
-      Present { value: r } => r != (i.admitted_revision.ref_name as String)
+      Present { value: r } => r != (dashboard_instance_acceptance_source(instance: i).ref_name as String)
       Absent => true
     }
   ))
@@ -818,7 +828,7 @@ test fn the_lab_row_serves_and_forks_from_the_ref_convergence_advances() -> Bool
         DashboardGitBundle { controller_repo: _, staged_bundle: _, anchor_ref: _, history_remote: _ } => false
       })
         && (instance.dispatch_base_ref as String) == (srv1_lab_admitted_revision_source.ref_name as String)
-        && (instance.admitted_revision.ref_name as String) == (srv1_lab_admitted_revision_source.ref_name as String)
+        && (dashboard_instance_acceptance_source(instance: instance).ref_name as String) == (srv1_lab_admitted_revision_source.ref_name as String)
     DashboardInstanceIdUnknown { instance_id: _ } => false
   }
 }

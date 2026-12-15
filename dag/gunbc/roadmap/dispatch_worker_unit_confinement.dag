@@ -25,10 +25,11 @@ import gunbc.roadmap.dispatch_worker_handed_set {
   dispatch_worker_set_credential_settings,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
+  dashboard_instance_worker_identity,
   HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root, dashboard_instance_dispatch_worktree_root,
-  WorkerIsServiceUser, WorkerDedicatedAccount,
+
 }
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Test }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Test, WorkerIsServiceUser, WorkerDedicatedAccount }
 
 type DispatchCliProvider
   = ClaudeCodeProvider
@@ -72,7 +73,7 @@ fn dispatch_model_driven_privilege_confinement_properties(launch_route: UnitLaun
 }
 
 fn dispatch_worker_privilege_confinement_properties(instance: HostDashboardInstance, launch_route: UnitLaunchManagerRoute) -> List<SystemdRunProperty> {
-  if instance.stage == Test && instance.worker == WorkerIsServiceUser {
+  if instance.stage == Test && dashboard_instance_worker_identity(instance: instance) == WorkerIsServiceUser {
     let base = [NamedUnitSetting { property: NoNewPrivilegesProperty, value: "yes" as NonEmptyStr }]
     match launch_route {
       UnitRunOnSystemManager => concat(base, [EmptyCapabilityBoundingSet])
@@ -86,14 +87,14 @@ fn dispatch_worker_privilege_confinement_properties(instance: HostDashboardInsta
 data dispatch_dedicated_worker_umask: NonEmptyStr = "0002"
 
 fn dispatch_worker_umask_properties(instance: HostDashboardInstance) -> List<SystemdRunProperty> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [NamedUnitSetting { property: UMaskProperty, value: dispatch_dedicated_worker_umask }]
   }
 }
 
 fn dispatch_worker_git_trust_environment(instance: HostDashboardInstance, attempt_worktree: String) -> List<GitEnvironmentSetting> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => git_safe_directory_environment(grant: SafeDirectoryGrant { path: attempt_worktree as NonEmptyStr })
   }
@@ -198,7 +199,7 @@ fn dispatch_worker_unit_stream_properties(
 }
 
 fn dispatch_worker_filesystem_sandbox_properties(instance: HostDashboardInstance, set: List<HandedEntry>) -> List<SystemdRunProperty> {
-  if instance.stage == Test && instance.worker == WorkerIsServiceUser {
+  if instance.stage == Test && dashboard_instance_worker_identity(instance: instance) == WorkerIsServiceUser {
     []
   } else {
     [
@@ -273,7 +274,7 @@ fn dispatch_worker_credential(instance: HostDashboardInstance, file: OperatorCre
 }
 
 fn dispatch_worker_credentials(instance: HostDashboardInstance) -> List<DispatchWorkerCredential> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [dispatch_worker_credential(instance: instance, file: operator_route_credential_file), dispatch_worker_credential(instance: instance, file: operator_route_certificate_file)]
   }

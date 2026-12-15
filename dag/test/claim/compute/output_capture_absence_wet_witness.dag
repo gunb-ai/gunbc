@@ -1,6 +1,7 @@
 module test.claim.compute.output_capture_absence_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev, InheritStageWorker, InheritStageAcceptanceSource
+}
 import std.types { Bool, Int, NonEmptyStr, String }
 import std.algebra { string_contains, trim }
 import std.optional { Present, Absent }
@@ -42,7 +43,6 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   DashboardObserveOnly,
   DashboardToolchain,
   DispatchStateInstanceOwned,
-  WorkerIsServiceUser,
   admitted_single_session_binding,
   codex_roadmap_account_evidence,
   dashboard_execution_environment_for_toolchain,
@@ -52,12 +52,11 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   belt_reviewer_memory_max_default,
   compute_build_memory_ceiling_default,
   belt_max_concurrent_default,
-  fleet_admitted_revision_source,
   fleet_compute_hermetic_dashboard_id,
   fleet_compute_hermetic_deployment,
   fleet_compute_hermetic_directory_owner,
   fleet_compute_hermetic_toolchain,
- DeclaredStore,
+  DeclaredStore,
 }
 import std.materialization_store_grant {
   MaterializationStoreRoot,
@@ -118,7 +117,7 @@ fn witness_instance(temp_root: String) -> HostDashboardInstance {
     actuation: DashboardObserveOnly,
     actuator_host: "wet-capture-witness" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     toolchain: toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -127,7 +126,7 @@ fn witness_instance(temp_root: String) -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: Present { value: roadmap_belt_production_spawn_mode },
     directory_owner: fleet_compute_hermetic_directory_owner,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore {
       root: Present {
         value: WitnessScratchRoot {
