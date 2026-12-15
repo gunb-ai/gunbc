@@ -3,7 +3,7 @@ module gunbc.cli_invoke
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 import std.types { String }
-import extdeps.rust.cargo { cargo_default_release_dir_rel }
+import extdeps.rust.cargo { cargo_default_release_dir_rel, cargo_release_dir_in }
 
 // NARROWED 2026-08-26 with the plan/walk residue cut. What stood here named four
 // claim_executor shell builders; three of them (claim_executor_run_plan_shell and the
@@ -27,6 +27,13 @@ fn source_root_transport_argv(roots: List<String>) -> List<String> {
 // extdeps.rust.cargo -- this module adds no name for it, only the bin name cargo does not own.
 fn release_bin_rel_path(bin_name: String) -> String {
   concat(concat(cargo_default_release_dir_rel, "/"), bin_name)
+}
+
+// The release bin path under a target directory the caller names and the build that writes the
+// binary is bound to (heal's rebuild and its re-check share ONE such input, so the re-check can
+// never measure a binary some other build left in the default directory).
+fn release_bin_rel_path_in(target_dir: String, bin_name: String) -> String {
+  concat(concat(cargo_release_dir_in(target_dir: target_dir), "/"), bin_name)
 }
 
 fn release_bin_shell_path(bin_name: String) -> String {

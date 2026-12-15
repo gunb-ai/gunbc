@@ -13,6 +13,7 @@ import gunbc.cli_invoke {
   invocation_words_bare,
   source_root_invocation_words,
   gunbc_run_invocation_words_with_functions,
+  release_bin_rel_path_in,
   NamedArgument, NamedArgumentRequest,
   NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator, admit_named_argument,
   gunbc_bin_name,
@@ -75,6 +76,14 @@ fn gunbc_program() -> ProgramIdentity {
   uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr)
 }
 
+// The program a build that NAMED its target directory produced. heal's rebuild and its re-check
+// share one declared target dir (gunbc.heal_check heal_target_relative_dir), so the re-check can
+// only ever measure the binary that build wrote, never one some other build left in the default
+// directory. The path is derived through cargo's layout and cli_invoke's bin name, not re-spelled.
+fn gunbc_program_in_target_dir(target_dir: String) -> ProgramIdentity {
+  uncataloged_program(invocation: release_bin_rel_path_in(target_dir: target_dir, bin_name: gunbc_bin_name) as NonEmptyStr)
+}
+
 fn gunbc_stage0_command(operation: String, operands: List<String>) -> ArgvCommand {
   argv_command(program: gunbc_program(), arguments: append(["stage0", operation], items: operands))
 }
@@ -96,9 +105,10 @@ fn gunbc_test_command(label: String) -> ArgvCommand {
 // functions to run, never a claim run. The shape is gunbc.cli_invoke's; this only binds it to the
 // release binary, as gunbc_test_command does for `test`.
 // Admitted named arguments ride along; a run with none is gunbc_run_command.
-fn gunbc_run_command_with_arguments(entry: String, functions: List<String>, arguments: List<NamedArgument>) -> ArgvCommand {
+// The `gunbc run` form bound to a caller-named target directory (see gunbc_program_in_target_dir).
+fn gunbc_run_command_with_arguments_in(target_dir: String, entry: String, functions: List<String>, arguments: List<NamedArgument>) -> ArgvCommand {
   argv_command(
-    program: gunbc_program(),
+    program: gunbc_program_in_target_dir(target_dir: target_dir),
     arguments: invocation_words_bare(words: gunbc_run_invocation_words_with_functions(
       source_roots: ["dag", "src/v2"],
       entry: entry,

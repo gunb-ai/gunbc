@@ -214,3 +214,11 @@ fn cargo_default_release_dir(build_root: String) -> String {
 // The relative face of the release layout, for sites bound to a working directory they do not name
 // (a CI job's cwd, a bash word whose root is a shell var).
 data cargo_default_release_dir_rel: String = join([cargo_default_target_relative_segment, "/", cargo_default_release_profile], "")
+
+// THE SAME LAYOUT FACES ANY TARGET DIRECTORY THE CALLER OWNS. A build that names its target
+// directory (the seed pin's head build, heal's rebuild) must spawn what THAT build wrote, so the
+// release directory is derived from the caller's declared target dir through this one join, never
+// re-spelled as "<dir>/release" at a call site.
+fn cargo_release_dir_in(target_dir: String) -> String {
+  join([target_dir, "/", cargo_default_release_profile], "")
+}

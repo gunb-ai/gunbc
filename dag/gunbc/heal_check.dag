@@ -11,11 +11,11 @@ import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
 import extdeps.posix.test_utility { test_symbolic_link_command, test_exists_command, test_regular_file_command, test_directory_command }
 import extdeps.languages.json.emit { JsonValue, JsonString, JsonArray }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound, json_document_gap_text }
-import gunbc.cli_invoke { NamedArgument, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator, admit_named_argument }
+import gunbc.cli_invoke { NamedArgument, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator, admit_named_argument, release_bin_rel_path_in, gunbc_bin_name }
 import gunbc.source_layout { layout_module_storage_path }
 import extdeps.exec.command { ArgvCommand, LocalExec }
 import gunbc.command_runner { run_shell_command_observe_outcome }
-import gunbc.gunbc_cli_command { gunbc_stage0_command, gunbc_stage0_wet_command, gunbc_run_command_with_arguments }
+import gunbc.gunbc_cli_command { gunbc_stage0_command, gunbc_stage0_wet_command, gunbc_run_command_with_arguments_in }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_into_command }
 import extdeps.rust.cargo { cargo_default_target_relative_segment }
 import v2.compiler.self_host.stage0_crate_layout {
@@ -649,8 +649,21 @@ fn heal_repair_step(findings: List<HealFinding>, generation: Int) -> HealRepairS
 // INTO THE TARGET DIRECTORY THE RE-CHECK RUNS FROM. The fresh process is the release gunbc at its relative
 // path (gunbc.gunbc_cli_command gunbc_program), so the build names that directory rather than inheriting a
 // CARGO_TARGET_DIR that would write the new compiler elsewhere and leave the re-check on the old one.
+// THE ONE DECLARED INPUT of the rebuild/re-check pair: the target directory the rebuilt compiler
+// is written to AND the directory the re-check's fresh process is read from. Deriving both from
+// this single value is what keeps the re-check from measuring a stale binary some other build
+// left behind (quiet-bear-113's constraint on the CARGO_TARGET_DIR fix); a hand-set ambient
+// CARGO_TARGET_DIR cannot move one side away from the other.
+fn heal_target_relative_dir() -> String {
+  cargo_default_target_relative_segment
+}
+
+fn heal_head_binary_rel_path() -> String {
+  release_bin_rel_path_in(target_dir: heal_target_relative_dir(), bin_name: gunbc_bin_name)
+}
+
 fn heal_rebuild_compiler() -> HealRun {
-  heal_run(command: cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: cargo_default_target_relative_segment))
+  heal_run(command: cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: heal_target_relative_dir()))
 }
 
 // The fresh process: the rebuilt release gunbc running heal_repair_from at the next generation.
@@ -659,7 +672,7 @@ fn heal_recheck_command(generation: Int) -> Optional<ArgvCommand> {
     Absent => none
     Present { value: entry } =>
       match admit_named_argument(name: "generation", value: to_string(generation)) {
-        NamedArgumentAdmitted { argument: a } => Present { value: gunbc_run_command_with_arguments(entry: entry, functions: ["heal_repair_from"], arguments: [a]) }
+        NamedArgumentAdmitted { argument: a } => Present { value: gunbc_run_command_with_arguments_in(target_dir: heal_target_relative_dir(), entry: entry, functions: ["heal_repair_from"], arguments: [a]) }
         NamedArgumentNameEmpty => none
         NamedArgumentNameHoldsSeparator { name: _ } => none
       }
@@ -694,7 +707,22 @@ fn heal_repair_act(action: HealRepairAction, emitted_src: String) -> String {
   }
 }
 
+// REFUSE BEFORE DOING THE WORK, not eleven minutes into it. The fresh process at the end of a
+// generation is the release gunbc under the declared target dir; a caller that cannot find that
+// binary today discovers it only when the re-check refuses to spawn, after a full check, the
+// repairs and a rebuild. Test for the program first and refuse with the fix named.
+fn heal_compiler_present() -> Bool {
+  match heal_test(command: test_exists_command(path: heal_head_binary_rel_path())) {
+    HealTestTrue => true
+    HealTestFalse => false
+    HealTestUnknown { cause: _ } => false
+  }
+}
+
 fn heal_repair_from(generation: Int) -> ProcessExit {
+  if !heal_compiler_present() {
+    exit_failure(reason: concat("heal-repair: refused before any work: no compiler to run at ", concat(heal_head_binary_rel_path(), "; build it first (sh scripts/seed-bootstrap.sh . target)")))
+  } else {
   let outcome = heal_check_outcome()
   let report = heal_outcome_report(outcome: outcome)
   match outcome {
@@ -714,6 +742,7 @@ fn heal_repair_from(generation: Int) -> ProcessExit {
           }
         }
       }
+  }
   }
 }
 
