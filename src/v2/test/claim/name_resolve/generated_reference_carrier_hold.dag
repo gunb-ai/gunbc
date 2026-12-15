@@ -1,18 +1,6 @@
 module v2.test.claim.name_resolve.generated_reference_carrier_hold
 
-// GENERATED REFERENCES CARRY THE DECLARATION CARRIER (node declaration-identity-switchover, leaf
-// 'generated references carry it'). The compiler-synthesized references of the data-initializer
-// projection -- a row's reference to its own declaration, a projection's parent/arm identities --
-// carry the SAME marked declaration reference the resolver writes on a reference node, minted by
-// the one producer (v2.std.qualified_name.canonical_introduction_reference), and every lookup and
-// identity comparison reads that carrier, never the dotted rendering (manager rulings
-// msg_928d6c59 Q1/Q2). These cells hold the discriminator stern approved: two DISTINCT declaration
-// paths that serialize to the SAME text ("probe.a" + member "b.c" vs "probe.a.b" + member "c")
-// read apart -- a string key fuses them; a carried path keys them.
 
-// THE FIXTURE: hand-built rows whose nodes carry their declaration as the resolver's own carrier
-// shape. Nothing here re-resolves by name: paths are built from SEGMENTS through the existing
-// authority, and the identity children are minted by the one producer.
 
 fn gc_path(segments: List<String>) -> v2.std.qualified_name.QualifiedName {
   v2.std.qualified_name.qualified_name_from_string_segments(segments: segments)
@@ -67,10 +55,6 @@ fn gc_rows_populate() -> List<v2.std.decl_index.DeclFact> {
   ]
 }
 
-// CELL GC1 (THE DISCRIMINATOR): two distinct declaration paths whose renderings are the same text
-// ("probe.a.b.c") read APART. A key that is the spelling fuses them into one ambiguous -- here:
-// unreadable -- position; a key that is the carried reference answers each uniquely, and a path
-// nobody wrote stays absent.
 fn gc_distinct_paths_sharing_a_rendering_read_apart_v() -> Bool {
   let rows = gc_rows_populate()
   let p1 = gc_path(["probe", "a", "b", "c"])
@@ -98,8 +82,6 @@ fn gc_distinct_paths_sharing_a_rendering_read_apart_v() -> Bool {
   }
 }
 
-// CELL GC2: the identity child IS the resolver's carrier -- read by the resolver's own reader,
-// keyed on the marker, never on the spine shape or a spelling.
 fn gc_identity_child_is_the_resolvers_carrier_v() -> Bool {
   let p1 = gc_path(["probe", "a", "b", "c"])
   let ident = gc_declaration_identity_node(path: p1)
@@ -107,7 +89,6 @@ fn gc_identity_child_is_the_resolvers_carrier_v() -> Bool {
     Present { value: held } =>
       held == p1
         && match v2.std.data_initializer_identity.projection_named_child_optional(node: ident, label: "qualified_name") {
-          // the child itself is the marked reference: the reader keys on the marker, not the shape
           Present { value: child } =>
             match v2.std.qualified_name.declaration_reference_path_optional(node: child) {
               Present { value: direct } => direct == p1
@@ -119,9 +100,6 @@ fn gc_identity_child_is_the_resolvers_carrier_v() -> Bool {
   }
 }
 
-// CELL GC5 (PRODUCER CARRIAGE): the identity node the PRODUCER mints -- v2.compiler.
-// data_initializer_projection.dip_declaration_identity -- carries the reference itself: the
-// resolver's reader answers its path. A producer that writes a text atom instead refuses here.
 fn gc_producer_mints_the_carrier_v() -> Bool {
   let p1 = gc_path(["probe", "a", "b", "c"])
   let produced = v2.compiler.data_initializer_projection.dip_declaration_identity(path: p1)
@@ -135,19 +113,10 @@ fn gc_producer_mints_the_carrier_v() -> Bool {
   }
 }
 
-// CELL GC3 (NO FALLBACK, PINNED): an identity keyed on a SPELLING -- the old host shape, whose
-// qualified_name child was a text atom -- is REFUSED the carrier reads: the row's path is absent
-// and lookups never find it. There is no dotted-string authority beside the carrier (manager
-// ruling msg_1d4c42ab: a fallback would be a two-authority chain that answers by name whenever the
-// carrier is absent). The stage0 host bridge mints the SAME carrier through the SAME producer
-// (data_initializer_identity.rs mint_introduction_reference), so host-marshalled copies are NOT this
-// shape; an atom-keyed copy is refused, located at the read.
 fn gc_atom_keyed_identity_is_refused_v() -> Bool {
   let seam_row = gc_atom_keyed_seam_row()
-  // The path read refuses...
   match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: seam_row) {
     Absent =>
-      // ...and no path finds the row: an atom-keyed identity is never admitted to the carrier lookup.
       match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
         facts: [seam_row],
         path: gc_path(["host", "seam", "row"])
@@ -159,8 +128,6 @@ fn gc_atom_keyed_identity_is_refused_v() -> Bool {
   }
 }
 
-// CELL GC4 (FOREIGN HOMONYM CONTROL): a same-LEAF spelling in an unrelated module keeps its own row
-// and is never reached through the other's path -- identity, not spelling, decides whose row it is.
 fn gc_foreign_homonym_keeps_its_own_row_v() -> Bool {
   let rows = gc_rows_populate()
   let alien = gc_path(["alien", "List"])
@@ -183,12 +150,6 @@ fn gc_foreign_homonym_keeps_its_own_row_v() -> Bool {
   }
 }
 
-// CELL GC6 (R3 TWIN, TEXT-COLLISION OVER THE POOL-IDENTITY LOOKUP, manager msg_c5f0e860 a): the
-// same two same-rendering rows ("probe.a.b.c" from ["probe","a","b","c"] and from
-// ["probe","a","b.c"]) read APART through decl_fact_lookup_by_pool_declaration_identity: an identity
-// carrying one path answers THAT row uniquely; an identity no row carries answers Missing; and the
-// answers' carriers are the two distinct paths -- proof the key is the carrier, since a text key
-// would answer the mirror-image way (fusing the renderings, missing neither).
 fn gc_pool_identity_follows_the_carrier_v() -> Bool {
   let rows = gc_rows_populate()
   let p1 = gc_path(["probe", "a", "b", "c"])
@@ -219,11 +180,6 @@ fn gc_pool_identity_follows_the_carrier_v() -> Bool {
   }
 }
 
-// CELL GC7 (R3 NO-FALLBACK PINNED, plus carrier-fusion and absent-carrier arms): two rows carrying
-// the SAME carrier path answer Ambiguous with count 2 (the lookup keys on identity alone -- a text
-// key would answer count 1 here, fusing the renderings); a row whose identity child is a text atom
-// is refused -- the factory answers absent and the lookup never finds it, never falls back to its
-// rendering text (manager ruling msg_1d4c42ab).
 fn gc_pool_identity_no_fallback_v() -> Bool {
   let p1 = gc_path(["probe", "a", "b", "c"])
   let rows = gc_rows_populate()
@@ -260,7 +216,6 @@ fn gc_pool_identity_no_fallback_v() -> Bool {
     && !seam_matches
 }
 
-// The GC3 seam row, factored so GC7 re-uses the identical atom-keyed shape.
 fn gc_atom_keyed_seam_row() -> v2.std.decl_index.DeclFact {
   v2.std.decl_index.DeclFact {
     qualified_name: "host.seam.row",
@@ -298,9 +253,6 @@ fn gc_atom_keyed_seam_row() -> v2.std.decl_index.DeclFact {
   }
 }
 
-// RUN-ROUTE LEGS: the claim route adjudicates the test fns above; these ProcessExit legs exist so the
-// same verdicts are executable cell-by-cell on the run route (red-control discriminator per manager,
-// msg_06eddd86): did-not-hold on the string-keyed tree, hold on the carrier tree, per cell.
 
 fn gc_distinct_paths_sharing_a_rendering_read_apart_leg() -> std.process.ProcessExit {
   if gc_distinct_paths_sharing_a_rendering_read_apart_v() {
@@ -358,8 +310,6 @@ fn gc_pool_identity_no_fallback_leg() -> std.process.ProcessExit {
   }
 }
 
-// CLAIMS: the eight cells, adjudicated by the claim route; each delegates to the same _v() checker
-// the run-route legs execute.
 
 test fn gc_distinct_paths_sharing_a_rendering_read_apart() -> Bool { gc_distinct_paths_sharing_a_rendering_read_apart_v() }
 test fn gc_identity_child_is_the_resolvers_carrier() -> Bool { gc_identity_child_is_the_resolvers_carrier_v() }
