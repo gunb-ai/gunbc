@@ -60,11 +60,13 @@ data reader_nullary_fn: String = "module ncfx_nullary\n\nimport ncfx_home { null
 // shadows the imported data name with a non-callable local, and asks what the compiler says.
 data reader_stored_surplus: String = "module ncfx_surplus\n\nimport ncfx_home { data_fn }\n\nfn stored_surplus() -> Bool {\n  data_fn(1, 2)\n}\n"
 
-data reader_stored_named: String = "module ncfx_named\n\nimport ncfx_home { data_fn }\n\nfn stored_named() -> Bool {\n  data_fn(i = 1)\n}\n"
+data reader_stored_named: String = "module ncfx_named\n\nimport ncfx_home { data_fn }\n\nfn stored_named() -> Bool {\n  data_fn(i: 1)\n}\n"
 
 data reader_stored_incompat: String = "module ncfx_incompat\n\nimport ncfx_home { data_fn }\n\nfn stored_incompat() -> Bool {\n  data_fn(\"s\")\n}\n"
 
 data reader_shadow_local: String = "module ncfx_shadow\n\nimport ncfx_home { data_fn }\n\nfn shadowed_call() -> Bool {\n  let data_fn = \"nc\"\n  data_fn(1)\n}\n"
+
+data reader_local_closure: String = "module ncfx_localclosure\n\nimport std.types { Int, Bool }\n\nfn local_closure() -> Bool {\n  let f = fn(x: Int) -> Bool { x > 0 }\n  f(1)\n}\n"
 
 fn run_reader(reader_path: String, reader: String) -> RunnerFixtureManifest {
   manifest_fixture(modules: [
@@ -171,3 +173,11 @@ test data a_non_callable_local_shadow_is_refused_at_its_occurrence: CompileFixtu
     fixture: run_reader(reader_path: "ncfx_shadow.dag", reader: reader_shadow_local),
     selector: selector_all_blocking(),
     cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+
+// CONTROL C5: the complement of C4 -- a genuine LOCAL closure applies; the gate must not refuse
+// what the lexical route owns (the census gate is only reached when no local binding was selected).
+test data a_local_closure_applied_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_localclosure.dag", reader: reader_local_closure),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
