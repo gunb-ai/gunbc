@@ -11,21 +11,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A type position and an unconstrained value use exercise the census without supplying
-// an expected coproduct that would elect the constructor before scope is consulted.
-//
-// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly;
-// this port hands the same bytes to the tested runner realization through a hermetic
-// manifest (family B), so the render happens under test rather than in the instrument.
-// `compiled` (Completed arm with module_count == 3) becomes `row_completed_emission`,
-// which asserts the compile-completed bracket (zero diagnostics, nonempty emitted files,
-// positive module count, digests) — the same positive facts the seed arm required.
-// The refusal arm's class check becomes a census count over the class `UnresolvedType`
-// (blocking): the seed required at least one blocking UnresolvedType row, and the
-// subject_name equality on that row is no longer renderable through the hermetic
-// realization, so the count is the ported predicate; the two completed-emission claims
-// above are the negative control (the same fixture family completes when the arm is
-// imported), so a compiler that stopped refusing this fixture cannot hold this claim.
 fn scope_fixture(consumer: String, other: String) -> RunnerFixtureManifest {
   manifest_fixture(
     modules: [
@@ -60,10 +45,6 @@ test fn unrelated_function_preserves_ancestor_arm() -> CompileFixtureRow {
 }
 
 test fn off_chain_unimported_arm_refuses() -> CompileFixtureRow {
-  // The original seed premise demanded BOTH an UnresolvedType row (either severity) AND a
-  // blocking row at subject exactly `variable:X` (any class), as two separate obligations.
-  // Restored per keen-otter-775 (#17895 a) on the Filtered selector from #17892 — two
-  // row_count rows kept SEPARATE inside rows_all, never merged into one selector.
   let fx: RunnerFixtureManifest = scope_fixture(
     consumer: "module fx.m",
     other: "fn unrelated() -> Int { 8 }\n"

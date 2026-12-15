@@ -7,46 +7,10 @@ import extdeps.crypto.hash { Digest, sha256_digest }
 import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
 import extdeps.virtualization.firecracker { firecracker_ci_smoke_kernel_url, firecracker_ci_smoke_rootfs_url, firecracker_ci_smoke_kernel_url_x86_64, firecracker_ci_smoke_rootfs_url_x86_64, FirecrackerArch, FirecrackerAarch64, FirecrackerX86_64 }
 
-// THE BASE ARTIFACTS ARE CITED BY URL AND NOT BY DIGEST, AND THAT IS UPSTREAM'S GAP RATHER THAN
-// OURS. extdeps.virtualization.firecracker records it in full: the vendor publishes a kernel and an
-// Ubuntu rootfs for its own CI with no digests beside them, so a consumer needing integrity must
-// pin one it MEASURED.
-//
-// Measuring one is what this module does, and the measurement is a RECEIPT IN THIS LAYER rather
-// than a fact appended to the upstream module -- gunbc.design_argument::single_authority's external-upstream rule, exactly
-// as it reads: observations produced by this repository belong to the observing product, never to
-// the observed upstream. Writing an observed digest into extdeps.virtualization.firecracker would
-// have made this fleet's first fetch look like something the vendor published.
-//
-// THESE TWO ROWS ARE NOW PINNED, AND WHAT THEY ARE PINNED **TO** IS ONE FETCH. The digests below
-// were measured on srv2 by fleet-converge run 33985760921 on 2026-09-05, and FirstObservedOnFetch is
-// the honest arm: trust-on-first-use. They ground every LATER fetch against that first one and
-// nothing more. They are NOT a vendor publication and must never be cited as one -- upstream still
-// publishes no digest beside either artifact, which is exactly why this fleet had to measure them.
-// If the vendor ever publishes its own, that is a different provenance arm and a different claim.
-//
-// THE PROVENANCE IS THE HOST-KEY VOCABULARY BECAUSE IT IS THE SAME PROBLEM. gunbc.fleet_host_key_
-// enrollment already settled that a fingerprint row is only as trustworthy as the fact behind it,
-// and split trust-on-first-use from an independently anchored join. An artifact digest is that
-// distinction over bytes instead of keys: a digest taken from the first successful fetch grounds
-// EVERY LATER FETCH against the first one and nothing more, and saying so is what keeps a
-// first-contact observation from being read as a vendor's publication.
 type GuestArtifactDigestProvenance
   = PublishedByUpstream { authority: NonEmptyStr }
   | FirstObservedOnFetch { observed_from: NonEmptyStr, observed_on: NonEmptyStr }
 
-// A DIGEST THIS FLEET HAS NOT TAKEN YET IS ABSENT, NOT EMPTY, and the two arms are why the observe
-// entry point below exists at all. An unpinned artifact is fetched and MEASURED and the measurement
-// is printed for a human to commit as a row; it is never silently accepted as whatever arrived.
-// Filling the pinned arm with a plausible-looking hex string would be the fabricated output
-// gunbc.design_argument::fail_closed forbids, wearing a security control's clothes.
-// A BUILT ARTIFACT IS NOT "NOT PINNED YET", IT IS NOT PINNABLE, and collapsing the two made the
-// receipt instruct a reader to do what this module forbids: the standing printed "author this as
-// ArtifactDigestPinned with FirstObservedOnFetch provenance" beside the image THIS BUILD had just
-// produced. Following that advice would pin a digest that legitimately changes whenever the tree
-// does, and demand byte-reproducible mke2fs output to stay green. The distinction is the artifact's
-// to carry, because only the artifact knows whether a pin could ever be authored for it, so
-// ArtifactDigestNotPinnable is a third arm rather than a flag on the second.
 type GuestArtifactIntegrity
   = ArtifactDigestPinned { digest: Digest, provenance: GuestArtifactDigestProvenance }
   | ArtifactDigestUnpinned { cause: String }
@@ -70,13 +34,6 @@ data runner_guest_kernel_artifact: GuestBaseArtifact = GuestBaseArtifact {
   },
 }
 
-// THE GUEST TOOLCHAIN LAYER'S RUST (gunbc.compute.toolchain_guest_image), shared by the revision-job image and the
-// compute toolchain guest: the standalone dist for the channel rust-toolchain.toml
-// names (1.93.0) on the guest's architecture (aarch64, the pinned base rootfs's), installed into the
-// image tree by its own install.sh (extdeps.rust.standalone_installer). Pinned by the digest upstream
-// publishes beside the archive, so a fetch that disagrees refuses the build. When rust-toolchain.toml
-// moves, this row moves with it in the same change; the job's host-side toolchain check
-// (gunbc.runner.runner_revision_job_stage) refuses any tree whose channel the image does not carry.
 data guest_toolchain_rust_dist_artifact: GuestBaseArtifact = GuestBaseArtifact {
   url: "https://static.rust-lang.org/dist/rust-1.93.0-aarch64-unknown-linux-gnu.tar.xz" as NonEmptyStr,
   filename: "rust-1.93.0-aarch64-unknown-linux-gnu.tar.xz" as NonEmptyStr,
@@ -86,9 +43,6 @@ data guest_toolchain_rust_dist_artifact: GuestBaseArtifact = GuestBaseArtifact {
   },
 }
 
-// THE SAME DIST FOR x86_64, the second row of the table below. Pinned by the digest upstream publishes beside the
-// archive (its .sha256, which agrees with the xz_hash of static.rust-lang.org/dist/channel-rust-1.93.0.toml); its
-// consumer is the restricted compile bundle's x86_64 build (gunbc.compute.restricted_compile_bundle_recipe).
 data rust_dist_artifact_x86_64: GuestBaseArtifact = GuestBaseArtifact {
   url: "https://static.rust-lang.org/dist/rust-1.93.0-x86_64-unknown-linux-gnu.tar.xz" as NonEmptyStr,
   filename: "rust-1.93.0-x86_64-unknown-linux-gnu.tar.xz" as NonEmptyStr,
@@ -98,9 +52,6 @@ data rust_dist_artifact_x86_64: GuestBaseArtifact = GuestBaseArtifact {
   },
 }
 
-// THE PINNED RUST DIST FOR EACH TARGET TRIPLE: one row per triple, each row the pinned artifact above it, so the
-// aarch64 pin the guest toolchain already holds is the aarch64 row here rather than a second spelling of it. Both
-// rows are channel 1.93.0, the channel rust-toolchain.toml names; when it moves, every row moves in the same change.
 type RustDistForTriple {
   triple: TargetTriple
   artifact: GuestBaseArtifact
@@ -111,7 +62,6 @@ data rust_dist_artifacts_by_triple: List<RustDistForTriple> = [
   RustDistForTriple { triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, artifact: rust_dist_artifact_x86_64 },
 ]
 
-// The pinned dist for a triple, or absent: a triple with no row has no pin, and its consumer refuses.
 fn rust_dist_artifact_for(triple: TargetTriple) -> GuestBaseArtifact? {
   match rust_dist_artifacts_by_triple |> filter(r => r.triple == triple) |> first {
     Present { value: r } => Present { value: r.artifact }
@@ -133,11 +83,6 @@ data runner_guest_base_rootfs_artifact: GuestBaseArtifact = GuestBaseArtifact {
 
 
 
-// THE x86_64 PAIR, PINNED THE SAME WAY AND ONLY AS FAR. The vendor publishes the same two CI artifacts under
-// its x86_64 prefix, again with no digest beside them, so these digests are this fleet's FIRST OBSERVATION
-// of those bytes and nothing more: an inference that later fetches match the first one, never a vendor
-// citation (DESIGN 4d). They were measured on srv2 on 2026-11-29 by a plain fetch of each URL. The same
-// fetch re-measured the aarch64 pair above, and both matched their 2026-09-05 pins.
 data vm_guest_kernel_artifact_x86_64: GuestBaseArtifact = GuestBaseArtifact {
   url: firecracker_ci_smoke_kernel_url_x86_64 as NonEmptyStr,
   filename: "vmlinux-6.1.128" as NonEmptyStr,
@@ -162,8 +107,6 @@ data vm_guest_rootfs_artifact_x86_64: GuestBaseArtifact = GuestBaseArtifact {
   },
 }
 
-// THE GUEST KERNEL AND ROOTFS FOR A HOST ARCHITECTURE. The host-setup converge installs these and the VM
-// primitive boots them; both read them from here, so neither selects its own pair.
 fn vm_guest_kernel_for(arch: FirecrackerArch) -> GuestBaseArtifact {
   match arch {
     FirecrackerAarch64 => runner_guest_kernel_artifact
@@ -187,10 +130,6 @@ fn runner_guest_base_artifact_path(root: String, artifact: GuestBaseArtifact) ->
 }
 
 
-// THE COMPARISON IS AGAINST THE PIN WHEN THERE IS ONE AND IS A REPORT WHEN THERE IS NOT, and the
-// two are different arms rather than one lenient check. An unpinned artifact reports what arrived
-// so a row can be authored from it; a pinned artifact whose bytes disagree is a REFUSAL, because a
-// mismatch after a pin exists is the exact event a pin is for.
 type GuestArtifactVerdict
   = ArtifactMatchesPin
   | ArtifactUnpinnedFirstContact { digest_hex: String }
@@ -233,9 +172,6 @@ fn guest_artifact_verdict_text(artifact: GuestBaseArtifact, verdict: GuestArtifa
   }
 }
 
-// A CONTRADICTED PIN IS THE ONLY ARM THAT REFUSES. Unpinned first contact is the state this fleet
-// is IN today and refusing on it would refuse every build; not-measured is a fault in the measuring
-// tool and is reported as one. Neither is bytes disagreeing with a recorded expectation, which is.
 fn guest_artifact_verdict_admits_build(verdict: GuestArtifactVerdict) -> Bool {
   match verdict {
     ArtifactMatchesPin => true

@@ -19,27 +19,6 @@ import extdeps.languages.json.parse {
 }
 import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
 
-// THE R2 BUCKET LIFECYCLE RESOURCE OF THE client/v4 API, one module per API resource as
-// extdeps.cloudflare.r2_buckets is (and for its reason: a `service cloudflare.*` binds the name
-// `cloudflare` in every importer). Modeled as the upstream reference pages state it, read 2026-10-02:
-//
-//   PUT /accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle  body { rules: [rule] }
-//   GET /accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle  result { rules: [rule] }
-//   rule = { id: string, enabled: boolean, conditions: { prefix: string },
-//            deleteObjectsTransition?: { condition?: { maxAge: number, type: "Age" }
-//                                                   | { date: string, type: "Date" } },
-//            abortMultipartUploadsTransition?: ..., storageClassTransitions?: [...] }
-//   maxAge: "Condition for lifecycle transitions to apply after an object reaches an age in seconds."
-//
-// THE PUT REPLACES THE BUCKET'S WHOLE RULE SET: the body is the complete list, so a caller converges
-// the set, never one rule. Two Age transitions are modeled, deleteObjectsTransition and
-// abortMultipartUploadsTransition (the second is how Cloudflare's default rule on a new bucket is
-// written), scoped to a prefix or to the whole bucket. A rule carrying both or neither, a Date
-// condition or storageClassTransitions is read back as a rule this model does not describe, and a
-// converge comparing against it refuses rather than overwriting it unread.
-// The cf-r2-jurisdiction header is not carried, so both operations address the default
-// jurisdiction, as extdeps.cloudflare.r2_buckets states for its own.
-
 data r2_lifecycle_put_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -68,18 +47,10 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [r2_lifecycle_put_authority]
 }
 
-// A RULE'S ACTION, ONE OF THE TWO AGE TRANSITIONS THIS MODEL DESCRIBES: deleteObjectsTransition and
-// abortMultipartUploadsTransition, each with an { type: "Age", maxAge } condition. A rule carrying both,
-// neither, a Date condition or storageClassTransitions is not modeled and reads as unmodeled.
 type R2LifecycleTransition
   = R2DeleteObjectsAfterAge { max_age_seconds: Int }
   | R2AbortMultipartUploadsAfterAge { max_age_seconds: Int }
 
-// A RULE'S SCOPE, BY MEANING RATHER THAN BY SPELLING. The UPDATE reference declares
-// `conditions.prefix: string` and says an empty prefix scopes the rule to every object; the live GET
-// answered Cloudflare's own default with `conditions: {}`. Both spellings are R2BucketWide, so a rule
-// read back in either form compares equal to the one this model writes, which is the documented
-// `prefix: ""`. A non-empty prefix is R2Prefix.
 type R2LifecycleScope
   = R2BucketWide
   | R2Prefix { prefix: NonEmptyStr }
@@ -91,11 +62,6 @@ type R2LifecycleRule {
   transition: R2LifecycleTransition
 }
 
-// GetRaw READS ITS BODY AS TEXT, WHOLE, and r2_lifecycle_read_body parses it. Without response_format:
-// Text the transport JSON-decodes the answer and projects a top-level `body` field the client/v4
-// envelope { result, success, errors, messages } never has, so every read refused "null at body"
-// (fleet-converge r2_bucket_ensure run 37294324885, 2026-10-05) -- the class
-// extdeps.cloudflare.account_api_tokens names beside ListPermissionGroupsRaw.
 service cloudflare.R2BucketLifecycle {
   config {
     endpoint: cloudflare_client_v4_base
@@ -152,7 +118,6 @@ service cloudflare.R2BucketLifecycle {
   }
 }
 
-// THE WIRE FORM OF THE RULE SET A PUT CARRIES, derived from the modeled rules and nothing else.
 fn r2_lifecycle_rule_json(rule: R2LifecycleRule) -> JsonValue {
   json_object(members: [
     json_kv(key: "id", value: json_string(s: rule.id as String)),
@@ -188,8 +153,6 @@ fn r2_lifecycle_rules_wire(rules: List<R2LifecycleRule>) -> String {
   serialize_json(v: json_array(elements: map(rules, r => r2_lifecycle_rule_json(rule: r))))
 }
 
-// THE CANONICAL TEXT OF A RULE SET, so a desired set and a read-back set compare as one string:
-// one line per rule, sorted by id, every modeled field.
 fn r2_lifecycle_rule_line(rule: R2LifecycleRule) -> String {
   join([
     rule.id as String,
@@ -204,12 +167,6 @@ fn r2_lifecycle_rules_canonical(rules: List<R2LifecycleRule>) -> String {
   join(map(sort_by(rules, fn(r) { r.id as String }), r => r2_lifecycle_rule_line(rule: r)), "\n")
 }
 
-// ── READING THE RULE SET BACK ───────────────────────────────────────────────────────────────────
-//
-// THREE ANSWERS AND NO FOURTH. The bucket's rules, every one of them modeled; a rule set this model
-// cannot describe (a transition other than delete-by-age, a Date condition, a missing field), named
-// so the converge refuses instead of replacing rules it never read; or no reading at all. A rule
-// set that is merely EMPTY is a reading -- the bucket has no rules -- and not a refusal.
 type R2LifecycleRead
   = R2LifecycleRulesRead { rules: List<R2LifecycleRule> }
   | R2LifecycleRulesUnmodeled { cause: NonEmptyStr }
@@ -303,8 +260,6 @@ fn lifecycle_age_transition(rule: JsonValue, key: String) -> Int? {
   }
 }
 
-// EXACTLY ONE MODELED TRANSITION, read only when the other is absent: a rule carrying both, or
-// neither, or one this model cannot read, is not modeled.
 fn lifecycle_transition(rule: JsonValue) -> R2LifecycleTransition? {
   let has_delete = !lifecycle_member_absent(v: rule, key: "deleteObjectsTransition")
   let has_abort = !lifecycle_member_absent(v: rule, key: "abortMultipartUploadsTransition")
@@ -323,9 +278,6 @@ fn lifecycle_transition(rule: JsonValue) -> R2LifecycleTransition? {
   }
 }
 
-// READING THE SCOPE: an absent prefix and an empty one are both R2BucketWide; a non-empty string is
-// R2Prefix; any other value (a non-string, a duplicated member) is unreadable, and the rule is not
-// modeled.
 type LifecycleScopeRead
   = LifecycleScopeRead { scope: R2LifecycleScope }
   | LifecycleScopeUnreadable
@@ -386,7 +338,6 @@ fn lifecycle_rules_of(elements: List<JsonValue>, acc: List<R2LifecycleRule>) -> 
   }
 }
 
-// PURE OVER THE BODY, so every arm is witnessable from a fixture document.
 fn r2_lifecycle_read_body(body: String) -> R2LifecycleRead {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: gap } => R2LifecycleReadRefused { cause: concat("the lifecycle answer is not one JSON document: ", json_document_gap_text(gap: gap)) as NonEmptyStr }

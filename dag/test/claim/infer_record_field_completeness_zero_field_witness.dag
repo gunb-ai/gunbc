@@ -16,55 +16,6 @@ import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, singl
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// RUNNER-ROUTE PORT (L1-pre floor preservation, node diagnostic-census-fixtures-are-compiled-by-the-test-runner,
-// sharp-cat-865). This module was retargeted off the seed fold (the ambient builtin
-// compile_dag_diagnostic_census and the gunbc.compile_census_probe helpers) onto the runner row route:
-// row_count / rows_all over single_module_fixture(inline_fixture_module(...)) of the SAME string sources,
-// one claim = one row, mirroring the original conjunct order. The mirror, per original helper:
-//  - blocking_count_is(source, wanted, k) was census_verdict(blocking_class_census(source, wanted),
-//    n == k): the seed probe folded r.count over blocking rows of that class -> row_count(Classes[wanted]
-//    at Blocking, CountEq k) with measure_occurrences() (the occurrence axis, the fold's sums).
-//  - row_premise(probe, source) read the corpus probe row (GuaranteeProbeId -> active_probe_row ->
-//    expectation; all three rows rostered here carry ExpectBlockingRefusal) and folded the census of
-//    the SAME source: the FIRST blocking row in compile order carries the registered class, other
-//    classes are allowed AFTER the primary, and no blocking row is not-a-refusal. Mirrored EXACTLY by
-//    the runner's own first-row arm probe_leg_first_blocking_matches_expectation ->
-//    row_primary_blocking_class (PrimaryBlockingClass predicate), with the expected class consumed
-//    from the registered expectation at claim time -- changing the canonical row's class changes the
-//    verdict. Count legs keep their exact form and the conjunct order is unchanged.
-//  - census_verdict_all([...]) AND census_exit(verdict) -> the same claim, one rows_all([...]) row.
-// Before/after verdict tables by claim identity and the subject-side red control are in the PR.
-
-// WHY THESE FIVE WITNESSES LIVE HERE AND NOT BESIDE THEIR SIBLINGS. They are the executing
-// evidence `gunbc.recurring_failure_mode` `zero_field_construction_escapes_the_field_set_check`
-// cites for a rung-3 climb on the ORDINARY COMPILER FLOOR, and a floor run's green is evidence
-// only for what that run PLANNED. Their previous home,
-// `test.claim.guarantee_floor_class_probe_witness`, matches no row of
-// `v2.workflow.required_floor` `required_gate_prefixes` and no row of
-// `required_gate_authored_modules` after the 2026-09-19 nominal-roster ruling, so the required
-// floor discovers it and dispositions every identity in it `DeclinedOutsideRequiredGate` --
-// never planned, so its pass was nobody's. This module name begins with `test.claim.infer_`,
-// which IS such a row, so admission here is BY CONSTRUCTION rather than by a roster edit: the
-// gate roster is closed to growth without operator sign-off and this change does not touch it.
-//
-// THE PREFIX IS NOT A CONVENIENCE. The wall these five discriminate is `v1.compiler.infer` --
-// `infer_record_lit_structural` judging a literal's key set against its declaration through
-// `declared_field_is_required`, `payload_arm_tag_reference_waiver_results` holding the one
-// sanctioned `discriminant` seam, and the two bare-name routes beside them -- so the inference
-// family is where their subject already lives.
-//
-// ReadsLiveTree IS DECLARED TRUTHFULLY AND IS NOT A DECLINE. The fixture compiles its synthetic
-// source against the live checkout's module index (the corpus imports inside the sources below, like
-// v2.std.compilers.target_model, must resolve). `DeclinedLiveTree` was deleted at the root of
-// `v2.workflow.required_floor`, and the sibling admitted probes
-// `test.claim.infer_record_lit_variant_field_witness` and
-// `test.claim.match_exhaustiveness_coproduct_witness` execute on the floor today; under this module's
-// runner-route port the SAME live index backs single_module_fixture(inline_fixture_module(...)).
-//
-// WHAT STAYED BEHIND: the record-completeness partial-omission red, its green control, and the
-// four other floor classes that module carries. They are a different subject with a different
-// citation, and moving them would be a scope this change did not read for.
-
 fn blocking_count_is(source: String, wanted: String, expected: Int) -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
@@ -75,13 +26,6 @@ fn blocking_count_is(source: String, wanted: String, expected: Int) -> CompileFi
   )
 }
 
-// THE MIRRORED PROBE-ROW LEG (see the port note): the premise is the runner's own first-blocking-row
-// arm, row_primary_blocking_class (observed_all.iter().find(|r| r.blocking) == expected_class), and the
-// expected class is CONSUMED from the canonical probe row's registered expectation -- the same
-// GuaranteeProbeId -> active_probe_row -> expectation resolution the original row_premise used -- so
-// changing the canonical row's class changes the verdict. Expectations that are not a blocking refusal,
-// and unregistered probe rows, fold to a sentinel class no diagnostic can match: the premise leg then
-// refuses, which is what the original did for those rows (paired to a >= 1 count leg).
 fn registered_blocking_class(probe: GuaranteeProbeId) -> NonEmptyStr {
   match active_probe_row(probe: probe) {
     Present { value: row } => probe_expectation_fold(
@@ -104,19 +48,11 @@ fn probe_leg_first_blocking_matches_expectation(probe: GuaranteeProbeId, source:
   )
 }
 
-// ZERO FIELDS SUPPLIED. The sibling red omits ONE of two fields; these omit ALL of them, which
-// is a different question with a different answer per declaration kind (measured, not assumed).
-// The sources are STRINGS and never appear as corpus literals: an inline expecting-red cannot
-// flip when its wall lands, it makes the file unparseable and takes the lane down with it.
 data record_completeness_zero_field_product_source: String = "module probe_floor_record_zero_product\ntype Pair { a: Int, b: Int }\nfn f() -> Pair { Pair { } }\n"
 data record_completeness_zero_field_variant_source: String = "module probe_floor_record_zero_variant\ntype Shape = Circle { radius: Int } | Square\nfn f() -> Shape { Circle { } }\n"
 data record_completeness_bare_name_variant_source: String = "module probe_floor_record_bare_variant\ntype Shape = Circle { radius: Int } | Square\nfn f() -> Shape { Circle }\n"
 data record_completeness_bare_name_product_source: String = "module probe_floor_record_bare_product\ntype Pair { a: Int, b: Int }\nfn f() -> Pair { Pair }\n"
 
-// THE ROSTER OF WHAT THIS MODULE EXECUTES. Each id below is passed to a census route by a probe
-// claim leg in this file, and this fn is a derived source of the dag-native arm in
-// #test.claim.guarantee_probe_corpus_witness::dark_suite_dispositions_cover_migrated_v1_probes — so a
-// v1-compile probe leg added here without rostering its id reds that leg's completeness conjunct.
 fn record_completeness_executed_v1_compile_probe_ids() -> List<String> {
   [
     floor_record_completeness_bare_name_control_probe as String,
@@ -125,10 +61,6 @@ fn record_completeness_executed_v1_compile_probe_ids() -> List<String> {
   ]
 }
 
-// A PRODUCT WITH AN EMPTY BRACE PAIR REFUSES, ONE MissingField PER DECLARED FIELD. This is the
-// adequacy control for the zero-field family: it establishes that the completeness check DOES
-// handle zero supplied fields, so a silence on either path below would be a gap on that path
-// rather than an absent wall.
 test fn floor_record_completeness_zero_field_product_refuses_every_field() -> CompileFixtureRow {
   rows_all(rows: [
     probe_leg_first_blocking_matches_expectation(probe: floor_record_completeness_zero_field_product_control_probe, source: record_completeness_zero_field_product_source),
@@ -136,11 +68,6 @@ test fn floor_record_completeness_zero_field_product_refuses_every_field() -> Co
   ])
 }
 
-// THE SAME OMISSION ON A COPRODUCT VARIANT REFUSES THE SAME WAY. `Circle { }` where Circle declares
-// `radius` was accepted with zero diagnostics until 2026-09-11 (the exemption that admitted it is
-// narrowed to the discriminant seam, then to the enumerated waiver, gunbc.rung_drop payload_arm_tag_reference_hollow_value);
-// it now refuses with exactly one MissingField, the declared field. This row was the discriminating
-// RED for that wall and stays enrolled as its regression control (gunbc.design_argument::guarantee_ladder (dissolution on climb)).
 test fn floor_record_completeness_zero_field_variant_refuses_every_field() -> CompileFixtureRow {
   rows_all(rows: [
     probe_leg_first_blocking_matches_expectation(probe: floor_record_completeness_zero_field_variant_control_probe, source: record_completeness_zero_field_variant_source),
@@ -148,11 +75,6 @@ test fn floor_record_completeness_zero_field_variant_refuses_every_field() -> Co
   ])
 }
 
-// A BARE NAME PRESENTS NO FIELD SET, and is judged against the declaration's field list all the
-// same, in BOTH declaration kinds: the variant owes its one field, the product owes both. The two
-// kinds reach the wall by two routes (a VariantValueBinding reference and a plain global binding),
-// so each is asserted at full strength -- one silent route would otherwise hide behind the other
-// (the same coverage lesson cursor review 63461 taught this row while it was still a hole).
 test fn floor_record_completeness_bare_name_refuses_every_field() -> CompileFixtureRow {
   rows_all(rows: [
     probe_leg_first_blocking_matches_expectation(probe: floor_record_completeness_bare_name_control_probe, source: record_completeness_bare_name_variant_source),
@@ -162,13 +84,6 @@ test fn floor_record_completeness_bare_name_refuses_every_field() -> CompileFixt
   ])
 }
 
-// THE WAIVER IS KEYED ON THE ARM'S OWNING DECLARATION, NEVER ON THE CALLING MODULE. `discriminant(v: X {})`
-// compiles clean only for an arm whose owning declaration is listed in v1.compiler.infer
-// payload_arm_tag_reference_waiver_pairs (gunbc.rung_drop payload_arm_tag_reference_hollow_value).
-// Executed, not asserted: a listed arm named from a module that is not its owner stays clean (both
-// listed owners, below); an arm whose owner is not listed refuses wherever it is named; and the same
-// literal one expression away from the argument position refuses. All are measured so the waiver
-// can neither widen back into the corpus-wide hole it used to be nor vanish for the arms it covers.
 data tag_reference_at_discriminant_seam_source: String = "module probe_floor_tag_ref_seam\nimport v2.std.compilers.target_model { PrefixToken }\nfn f() -> String { discriminant(v: PrefixToken {}) }\n"
 data tag_reference_unlisted_owner_source: String = "module probe_floor_tag_ref_unlisted\ntype Shape = Fielded { token: Int } | Bare\nfn f() -> String { discriminant(v: Fielded {}) }\n"
 data tag_reference_listed_arms_other_module_source: String = "module probe_floor_tag_ref_other_module\nimport v2.std.compilers.target_model { InfixToken, AlgebraPrimitive }\nfn f() -> Bool { discriminant(v: AlgebraPrimitive {}) == discriminant(v: InfixToken {}) }\n"

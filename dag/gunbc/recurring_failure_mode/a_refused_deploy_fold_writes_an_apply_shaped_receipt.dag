@@ -6,15 +6,6 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, Recurri
 import gunbc.rung_climb { ClimbableButUnbuilt }
 import gunbc.guarantee_rung { MechanicallyPreventable }
 
-// THE WRONG-SHAPE-DOCUMENT CLASS: a deploy fold that REFUSES still writes a receipt, and writes it
-// in the APPLY shape. The receipt directory then holds an apply-shaped live_deploy_receipt.json
-// whose own schema asserts the step succeeded, produced by a run that exited 1. The downstream
-// exactly-one-receipt assertion pairs document shape with step conclusion and refuses the mismatch
-// by name -- the pairing is the mechanical BACKSTOP that keeps the wrong-shape document from
-// shipping; without even that the refused transaction would have left a success-shaped artifact in
-// the upload, fail-open by document. The ceiling -- the fold constructing the refusal-shaped
-// document itself -- is named in the rung reading below and is not yet built.
-
 data a_refused_deploy_fold_writes_an_apply_shaped_receipt: RecurringFailureMode = RecurringFailureMode {
   identity: "a_refused_deploy_fold_writes_an_apply_shaped_receipt" as NonEmptyStr,
 

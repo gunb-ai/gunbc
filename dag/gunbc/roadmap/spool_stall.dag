@@ -14,26 +14,6 @@ import extdeps.filesystem.filesystem_io {
   filesystem_delete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized,
 }
 
-// THE TWO RELEASES DIFFER, AND BOTH ARE HONEST. The exit spool's release (belt_exit_stall_release_at) refuses
-// while anything is still unmovable: the requester side must see the line clear before the trigger re-arms.
-// The attempt-unit release (gunbc.roadmap.roadmap_belt_tick_cli attempt_unit_stall_release_cli) clears the record
-// and re-arms without a pre-check, because the root drain's next pass is the verification: an entry that is
-// still unmovable re-stalls at once, writing a fresh record, loudly.
-// THE SPOOL LINE STOP'S RECORD, ONE HOME FOR EVERY LEVEL-TRIGGERED SPOOL (gunbc.design_argument::fail_closed, the factory
-// model; section 3, one authority). A spool drained by a `.path` unit whose condition is a level
-// (DirectoryNotEmpty) is started again at once by any entry its drain leaves in place, so each such drain
-// ends a pass that retired nothing and left an entry it could not move by writing this record into the
-// spool's `stalled/` directory (create-only). The drain's service is then skipped by
-// `ConditionDirectoryNotEmpty=!<stalled>` until the spool's release verb clears the record. The verdict of
-// WHEN a pass stalls and the release that re-attempts the recorded entries are each spool's own (the exit
-// spool: gunbc.roadmap.roadmap_belt_actuate belt_exit_stall_verdict; the attempt-unit spool:
-// gunbc.roadmap.attempt_system_unit_launch attempt_unit_stall_verdict); the record's shape, its one JSON
-// encoding, its create-only write, its fail-closed read and its delete are this module's, parameterized by
-// the spool's paths (gunbc.host.host_layout owns the paths).
-// WHAT THE DRAIN WAS DOING WHEN THE ENTRY COULD NOT LEAVE, typed once for every spool (never a second entry type per
-// spool). A stage move names where the entry sits (`from`) and where it was bound (`to`); the attempt-unit spool's two
-// failures are not stage moves and name no location. Text exists only on disk and in printing: spool_stall_step_text
-// writes it, spool_stall_step_of_text is the one decode at read and refuses a spelling it does not know.
 type SpoolStallStep
   = SpoolStallMove { from: SpoolRole, to: SpoolRole }
   | SpoolStallListRequests
@@ -55,7 +35,6 @@ fn spool_stall_step_text(step: SpoolStallStep) -> String {
 
 data spool_stall_stages: List<SpoolRole> = [RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused]
 
-// The exact spellings written by every earlier head ("inbox -> queued", "list-requests", "claim") decode; anything else is None.
 fn spool_stall_step_of_text(text: String) -> SpoolStallStep? {
   if text == "list-requests" {
     Present { value: SpoolStallListRequests }
@@ -68,10 +47,6 @@ fn spool_stall_step_of_text(text: String) -> SpoolStallStep? {
 
 data spool_stall_schema: String = "gunbc.spool_stall.v1"
 
-// DECLARED VERSION TRANSITION (gunbc.design_argument::single_authority): the exit spool's record was first written under this
-// identifier, before the record layer became spool-generic. The same fields mean the same thing under both, so
-// the reader accepts it and no stall written by an earlier head is stranded as Unreadable; every writer emits
-// spool_stall_schema. Retire this row when no host holds a record written before the generic layer landed.
 data spool_stall_schema_exit_spool_v1: String = "gunbc.belt_exit_stall.v1"
 
 fn spool_stall_entry_json(u: SpoolStallEntry) -> JsonValue {
@@ -90,7 +65,6 @@ type SpoolStallRecord
   = SpoolStallRecorded
   | SpoolStallUnrecorded { reason: String }
 
-// create-only: a record already on disk is the line already stopped, and is kept as the evidence.
 fn spool_stall_record_at(stalled_dir: String, record_path: String, unmovable: List<SpoolStallEntry>) -> SpoolStallRecord {
   let made = shell.Mkdir.Parents(path: stalled_dir as FilePath)
   if !made.success {
@@ -130,8 +104,6 @@ fn spool_stall_entry_of_json(doc: JsonValue) -> SpoolStallEntry? {
   }
 }
 
-// Fail closed: a record whose schema is another, or any of whose entries does not decode, is Unreadable --
-// never a shorter list of the entries that did.
 fn spool_stall_of_json(doc: JsonValue) -> SpoolStallRead {
   match json_required_string_member(doc: doc, key: "schema") {
     JsonStringMemberRefused { reason } => SpoolStallUnreadable { reason: reason }
@@ -169,8 +141,6 @@ type SpoolStallCleared
   = SpoolStallCleared
   | SpoolStallClearRefused { reason: String }
 
-// Deletes the record; an absent record is cleared. The caller decides when: the attempt-unit release clears it
-// without a pre-check (see the module header).
 fn spool_stall_clear_at(record_path: String) -> SpoolStallCleared {
   let removed = Filesystem.Delete(path: record_path)
   match filesystem_delete(path: record_path, success: removed.success, error: removed.error, error_kind: removed.error_kind) {

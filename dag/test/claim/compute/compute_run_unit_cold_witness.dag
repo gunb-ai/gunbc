@@ -48,7 +48,6 @@ test fn the_hermetic_instance_is_not_srv1_live() -> Bool {
     && ((h.instance_root as String) != (live.instance_root as String))
 }
 
-// The hermetic instance reads its source from the job workspace and writes only under its frame.
 test fn the_hermetic_compute_root_is_the_frame_not_the_workspace_or_opt_gunbc() -> Bool {
   let h = witness_hermetic_instance()
   let root = compute_root(instance: h) as String
@@ -147,10 +146,6 @@ fn store_root_undeclared(root: MaterializationStoreRoot?) -> Bool {
   }
 }
 
-// Literal persistent roots pick their declared scope, srv1 the host volume, the hermetic instance its
-// frame; the isolated preview/lab instances declare NO store (nothing in this closure requests one for
-// them -- they declare InheritStageStore and the Dev default is none -- so compute refuses there with
-// MaterializationStoreUndeclared rather than inventing a root.
 test fn each_instance_declares_the_store_its_lifetime_admits() -> Bool {
   store_root_is(root: dashboard_instance_store_root(instance: macbook_local_dashboard_instance()), persistent: true)
     && store_root_is(root: dashboard_instance_store_root(instance: srv2_deploy_dashboard_instance()), persistent: true)
@@ -164,10 +159,6 @@ test fn each_instance_declares_the_store_its_lifetime_admits() -> Bool {
           WitnessScratchRoot { root: _ } => false
         }
     }
-    // THE SRV1 LAB NOW DECLARES A STORE (deployment-stage-ladder L1): a DeclaredStore ROW OVERRIDE,
-    // PersistentInstanceWorkspace { scope: Srv1Lab }, its local-validation store with the planned
-    // cutover lab-workers-validate-on-the-remote-compile-route. The Test STAGE default stays
-    // DurableHostVolume -- the row, not the stage, names this workspace.
     && store_root_is(root: dashboard_instance_store_root(instance: srv1_lab_dashboard_instance()), persistent: true)
     && store_root_undeclared(root: dashboard_instance_store_root(instance: srv2_preview_dashboard_instance()))
     && store_root_undeclared(root: dashboard_instance_store_root(instance: srv2_lab_dashboard_instance()))

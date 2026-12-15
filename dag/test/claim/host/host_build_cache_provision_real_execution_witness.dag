@@ -32,8 +32,6 @@ fn fake_sccache_chmod_command(path: String) -> ArgvCommand {
   chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "+x" as NonEmptyStr, path: path)
 }
 
-// Substrate-free: constructs the typed chmod operation and reads its program and argv, executing nothing,
-// so a wrong mode or target fails here as a claim verdict rather than as an evaluator refusal.
 test fn fake_sccache_chmod_is_the_typed_chmod_argv() -> Bool {
   let cmd = fake_sccache_chmod_command(path: "/t/sccache")
   (cmd.program.invocation as String) == "/bin/chmod" && cmd.arguments == ["+x", "/t/sccache"]
@@ -50,25 +48,6 @@ fn write_fake_sccache(dir_path: String, exit_code: String) -> Bool {
   wrote.success && chmod.exit_code == 0
 }
 
-// THE WITNESS THAT WAS STAGED FOR THIS MOMENT. This lane's own staged note
-// (path_authority_observation_staged_note, below) records that the withdrawn live observations were to
-// RETURN "when the observation is a typed op ... not hand-shell". This is that return: the read-back is now
-// the cited typed stats op (extdeps.cache.sccache.sccache_stats_query_command) executed as argv over
-// LocalShell, so the claim still runs a REAL process against a REAL failing sccache on disk -- which is the
-// whole reason a wet lane exists -- and no longer asks a shell to synthesise a receipt for it.
-//
-// What the old claim pinned and what this one pins are the same two things, and the second is now the
-// stronger of the pair:
-//   1. the host command really fails (real exit code from a real file on disk, not a modeled outcome); and
-//   2. the reconcile refuses -- NotConverged, never Converged -- AND the typed classifier refuses it too.
-// The old claim could only assert (2) at the reconcile layer, because the classifier read the script's own
-// printf'd `read_back=FAILED` marker; with the receipt protocol gone there is no marker to look for, and
-// what is asserted instead is the OUTCOME the marker stood for: a non-zero read-back is DaemonUnresponsive,
-// never DaemonStatsOk. Asserting the marker's text would have pinned a string that no longer exists.
-//
-// The fake lives at an explicit OFF-PATH path passed as the stats op's `binary` parameter, so the claim
-// exercises the read-back on the binary THIS lane provisioned and cannot accidentally answer from a real
-// sccache on the runner's PATH.
 test fn provision_read_back_failure_not_converged_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let fake_sccache_path = concat(dir.path as String, "/sccache")
@@ -95,10 +74,6 @@ test fn provision_read_back_failure_not_converged_by_real_execution() -> Bool {
   }
 }
 
-// THE TYPED CLASSIFIER REFUSES THE SAME CAPTURE THE REAL HOST PRODUCED. Split out so the wet claim reads as
-// three things it proves -- the process ran, the reconcile refused, the classifier refused -- rather than one
-// long conjunction. The host's own bytes must survive into the reason: a refusal that drops them leaves the
-// operator with no way to tell a refused connection from a missing binary.
 fn build_cache_read_back_refuses_the_failing_host(capture: ShellExecObserved) -> Bool {
   match build_cache_read_back_observation(
     read_back: Ran {
@@ -116,37 +91,12 @@ fn build_cache_read_back_refuses_the_failing_host(capture: ShellExecObserved) ->
       detail: d as String,
       exit_code: capture.exit_code,
     )
-    // The three arms this observation can also produce, each false for a reason worth naming rather than
-    // a wildcard that would let a misclassification pass as a refusal: this host DID answer, with a non-zero
-    // exit, so neither absence, a shadowed binary, nor an unsupervised unit is what the read-back said.
     DaemonAbsent => false
     DaemonPathShadowed { resolved: _, expected: _ } => false
     DaemonUnsupervised { unit: _, unit_state: _ } => false
   }
 }
 
-// WHAT THE REFUSAL MUST SAY ABOUT A HOST THAT ANSWERED NON-ZERO -- two things, both of which can fail:
-//
-//  1. that an ensure ran and what it exited with, INCLUDING the code itself. A refusal that said only
-//     "not confirmed" would leave an operator unable to tell a refused connection from a missing binary,
-//     which is the difference between restarting a unit and installing one.
-//  2. the recorded exit code, carried through from the host rather than paraphrased.
-//
-// A THIRD CONJUNCT USED TO LIVE HERE -- asserting the absence of the short-circuit sentence "without
-// printing its read_back=ok receipt", to keep that refusal text distinguishable from this one. It is
-// DELETED, not because the distinction stopped mattering but because the check stopped being able to fail:
-// its only producer was `data build_cache_observe_short_circuit_detail`, which this PR deletes together
-// with the classifier arm that handed it to DaemonUnresponsive, so the forbidden state is expressible
-// nowhere it runs (DESIGN: a check whose forbidden state is expressible nowhere is a decoration, green by
-// construction and later cited as coverage). The distinction it was standing in for is now structural, and
-// proven by claims that CAN fail: the sentence has no producer left (verified by grep at this head -- the
-// only producer of the operator-visible "the build-cache ensure exited " prefix is build_cache_exit_detail,
-// whose two callers both require a recorded BuildCacheHostRunObserved, reachable only under
-// Present ensure AND Present read-back), and
-// test.claim.host.host_build_cache_daemon_ensure_contract_witness's
-// binary_present_with_daemon_absent_runs_the_ensure_legs_and_converges carries the same ObserveStatsOk
-// value through the skip decision AND the post-ensure classification, so restoring the deleted arm reddens
-// that claim instead of quietly re-adding a second refusal text.
 fn build_cache_detail_names_the_failed_read_back(detail: String, exit_code: Int) -> Bool {
   string_contains(s: detail, pattern: "the build-cache ensure exited ")
     && string_contains(s: detail, pattern: to_string(exit_code))

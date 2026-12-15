@@ -55,27 +55,10 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// CENSUS PART 2'S CASCADE CONTROLS, STRUCTURED BY THE DESIGN gunbc.design_argument::single_authority WITNESS RULE. The two route
-// claims run the real census-infer route over supplied source bytes: native_test_context_from_ingest, the
-// census roster, the closure index, native_census_module_inference per module (resolve, then the real
-// infer_and_discharge) and native_census_cause_groups_add_infer_module. Every other control supplies
-// values to the decision it judges (native_census_subject_closure, native_census_root_subject_membership,
-// native_census_infer_member, census_occurrence_from_locus) and runs no front end.
-//
-// A REFUSED PROVIDER'S IMPORTER IS FILED AT RESOLVE, NEVER AT INFER (v2.compiler.source_root_eval, the
-// census part 2 header). Provider b refuses RESOLVE in the declaration a mentions, so the closure publishes
-// none of it, and resolve refuses a declarer_refused with b's chain ahead of the fatal; the census files a
-// once, a member of b's root. TWO MENTIONS, ONE PER WAY a can name b's refused declaration: the record
-// itself, and a VARIANT of a refused coproduct, whose declaring path sits under the coproduct's row
-// (v2.std.symbol_index symbol_index_enclosing_declaration_paths). The variant route used to resolve and
-// refuse at INFER (declaration_body_unavailable, filed as a's own root); it is the discriminating control
-// for that repair.
-
 data infer_b_unresolvable_source: String = "module v2.census_infer_b\n\ntype InferLeg {\n  target: NoSuchTypeAnywhere\n}\n"
 
 data infer_a_source: String = "module v2.census_infer_a\n\nimport v2.census_infer_b { InferLeg }\n\nfn census_infer_a_read(l: InferLeg) -> Int {\n  l.target\n}\n"
 
-// b's coproduct refuses through its OTHER variant; a names only the variant that would resolve alone.
 data infer_b_variant_source: String = "module v2.census_infer_b\n\ntype InferSum = InferLeg { target: Int } | InferBroken { other: NoSuchTypeAnywhere }\n"
 
 data infer_a_variant_source: String = "module v2.census_infer_a\n\nimport v2.census_infer_b { InferLeg }\n\nfn census_infer_a_read() -> Int {\n  InferLeg { target: 1 }.target\n}\n"
@@ -96,8 +79,6 @@ fn infer_ingest(a_source: String, b_source: String) -> SourceRootIngest {
   ]
 }
 
-// WHAT THE CENSUS REPORTED, reduced to what the claims read. `walls` counts every member that is NOT a
-// cascade member, so a census that filed a's infer refusal as a root of its own is counted there.
 type InferCensus
   = InferCensusContextRefused
   | InferCensusReported {
@@ -150,10 +131,6 @@ fn infer_census(ingest: SourceRootIngest) -> InferCensus {
   }
 }
 
-// THE ONE REAL-ROUTE PRODUCER, carrying both mentions so the variant shape rides the warm row the record
-// shape already has (the cascade_root_fan_out precedent). Its first reader is a single-claim fill-debt
-// member of v2.workflow.floor_pure_producer_share floor_single_claim_fill_debt: assemble, resolve and infer
-// of a two-module fixture is more than one claim's budget.
 type InferCensuses {
   record: InferCensus
   variant: InferCensus
@@ -174,7 +151,6 @@ fn infer_stage_is(stage: NativeCensusCauseStage, infer: Bool) -> Bool {
   }
 }
 
-// THE ONE ROOT IS b, AT THE GIVEN STAGE, WITH AN EXACT CLOSURE FAN-OUT.
 fn infer_single_root_is_b(roots: List<NativeCensusCauseMember>, infer: Bool, fan_out: Int) -> Bool {
   match roots {
     Empty => false
@@ -193,8 +169,6 @@ fn infer_single_root_is_b(roots: List<NativeCensusCauseMember>, infer: Bool, fan
   }
 }
 
-// ONE WALL, b, A RESOLVE-STAGE ROOT WITH CLOSURE FAN-OUT 1 ({a}); a EXACTLY ONE MEMBER, AT RESOLVE WHERE IT
-// REFUSED, A CASCADE MEMBER OF b.
 fn infer_provider_cascade_is_one_root(census: InferCensus) -> Bool {
   match census {
     InferCensusContextRefused => false
@@ -214,28 +188,17 @@ fn infer_provider_cascade_is_one_root(census: InferCensus) -> Bool {
   }
 }
 
-// THE RECORD MENTION OVER THE REAL ROUTE. RED if a's refusal is filed as its own root (walls 2), if a's
-// row is stamped Infer (a stage it never reached: the stage conflation design gunbc.design_argument::single_authority forbids), if b
-// carries no fan-out, or if a's refusal is not filed at all (a has no member).
 test fn census_infer_provider_cascade_is_one_root_with_fan_out_one_holds() -> Bool {
   infer_provider_cascade_is_one_root(census: infer_cascade_census().record)
 }
 
-// THE VARIANT MENTION OVER THE REAL ROUTE: the same filing. RED before resolve read a variant through its
-// coproduct's row: a resolved, refused INFER (declaration_body_unavailable) and was filed as its own root
-// (walls 2, a's member at Infer).
 test fn census_infer_variant_of_a_refused_coproduct_is_a_resolve_member_holds() -> Bool {
   infer_provider_cascade_is_one_root(census: infer_cascade_census().variant)
 }
 
 
-// ── supplied-value claims: the subject closure, at its interface ──
-
 data sv_paths: Map<String, Symbol> = map_insert(map_insert(empty_map(), "v2.sv_b", ^sv_b_cu), "v2.sv_c", ^sv_c_cu)
 
-// THE SUBJECT CLOSURE OVER A SUPPLIED IMPORT GRAPH: subject s imports a, a imports b; u imports nothing
-// and nothing imports u. b is inside, u outside. RED if every root were marked inside, or if the walk
-// followed importers instead of imports (b would be outside).
 fn sv_member(module: String) -> NativeCensusCauseMember {
   NativeCensusCauseMember {
     stage: NativeCensusCauseInfer,
@@ -283,22 +246,6 @@ test fn census_infer_roots_are_marked_against_the_subject_closure_holds() -> Boo
     && sv_membership_is_outside(m: native_census_root_subject_membership(subject: subject, root: sv_member(module: "v2.sv_u")))
 }
 
-// ── the occurrence column of a cause-group row (T2.5-B) ──
-//
-// A cause-group row that carries NO node identity cannot be located: the ranking report could name a
-// refusal's reason and path but not the authored occurrence it refuses at. Three controls below
-// close that. THE ROUTE CLAIM (census_infer_member_carries_the_authored_occurrence_b_side_holds)
-// runs the real census-infer route and demands the occurrence be PRESENT on the b-side resolve root
-// the route files (dropping the fatal read at its populate site -- the root member at add_module --
-// reds it). THE SUPPLIED-VALUE CLAIM (census_infer_member_populate_reads_the_fatal_occurrence_holds)
-// runs native_census_infer_member over a chain of its own, so the infer populate site (the Infer-stage
-// member at add_infer_module) is red-proved there: it fails if that site drops the fatal read or
-// keys the chain's head instead of its fatal. THE KEYING CLAIM
-// (census_occurrence_keying_rule_is_the_authored_one_holds) supplies the four identity arms directly, because which occurrence a node
-// ANSWERS FOR is a decision, not a production: the projected and pending arms must follow the cause,
-// and the older own-id projection (node_occurrence_id_optional) answers 900 where the authored answer
-// is 7 -- supplied values make that disagreement a fact the claim checks rather than a reading.
-
 fn occurrence_is_present(occurrence: Optional<OccurrenceId>) -> Bool {
   match occurrence {
     Present { value: _ } => true
@@ -313,13 +260,6 @@ fn occurrence_is_id(occurrence: Optional<OccurrenceId>, id: Int) -> Bool {
   }
 }
 
-// THE POPULATE SITE ITSELF, SUPPLIED. The route claims above file no Infer-stage member: a refused
-// provider's importer is filed at resolve (the header says why), so the Infer-stage column is checked at
-// the producer, per this file's rule that every non-route control supplies values to the decision it
-// judges. The chain's LAST diagnostic is a node refusal at a minted node, so
-// the fatal the populate site reads must carry that occurrence; its HEAD is a declaration locus, which
-// the site must NOT key (a head-keyed member would be Absent). RED if the populate site drops the
-// fatal read, keys the head instead of the fatal, or files the column absent.
 fn sv_node_fatal_node(id: Int) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: ^sv_head } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: id } } }
 }
@@ -374,12 +314,6 @@ test fn census_infer_member_carries_the_authored_occurrence_b_side_holds() -> Bo
   }
 }
 
-// THE KEYING IS THE AUTHORED OCCURRENCE, NOT THE NODE'S OWN LATEST ID. Minted answers with its id;
-// Projected and Pending answer with the cause's occurrence (the parse-minted one the SpanIndex keys
-// on), NOT the later-stage id the older own-id projection would have answered; Synthetic and every
-// non-node Locus answer Absent. RED if the projected arm answered its own id (the own-id projection
-// returning 900 here), if the pending arm answered Absent (the own-id projection does), or if a
-// synthetic node answered with anything.
 test fn census_occurrence_keying_rule_is_the_authored_one_holds() -> Bool {
   let scope = structural_content_hash(digest: "0000000000000007")
   let authored = ScopedOccurrenceRef { scope: scope, occurrence: OccurrenceId { value: 7 } }

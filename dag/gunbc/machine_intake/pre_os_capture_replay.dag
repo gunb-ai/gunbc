@@ -34,9 +34,6 @@ fn pre_os_host_archive_assessment(payload: String, host_mac: Eui48Address) -> Pr
   }
 }
 
-// Historical assessment retains the snapshot scope without inventing a collector
-// session or firmware attempt for a file that has neither. The claimed topology
-// in the operator's subject line is not a host-observed population inventory.
 type PreOsQuietArchiveAssessment {
   sel: ObservationAttempt<NonEmptyStr, NonEmptyStr>
   milestones: PreOsMilestones
@@ -62,9 +59,6 @@ fn replay_pre_os_quiet_archive() -> ObservationAttempt<PreOsQuietArchiveAssessme
   }
 }
 
-// Historical files have inventory and statements, but no event-driven liveness,
-// SEL-watermark or independent flush receipts. Expose those facts independently;
-// do not invent a PreOsObserver from a script footer or its wall-clock duration.
 type PreOsArchiveSpec {
   path: NonEmptyStr
   sha256: NonEmptyStr
@@ -145,7 +139,6 @@ fn replay_pre_os_host_archive() -> ObservationAttempt<PreOsHostArchiveAssessment
   }
 }
 
-// Capture identity shared by replay and the selection counterexample controls.
 data pre_os_selection_capture_path: NonEmptyStr = "artifacts/bmc/mtcollins1-topology-control-rerun-attached-before-stimulus-2026-09-12.txt"
 data pre_os_selection_capture_sha256: NonEmptyStr = "c0ca51569050d46c225881eee7de46bad436953e8564a2509f016ceed5475eb7"
 
@@ -160,10 +153,6 @@ fn replay_pre_os_selection_archive() -> ObservationAttempt<PreOsFirmwareSelectio
   }
 }
 
-// Archive replay has no acquisition receipts to assess. The frontier is the
-// independently observed live-client, source-cursor and persistence receipts
-// supplied to pre_os_machine_timeline by machine-scoped collection. A script
-// footer or elapsed wrapper lifetime cannot discharge that obligation.
 data pre_os_archive_collection: ObservationAttempt<SolCollectorObservation, NonEmptyStr> = ObservationRefused {
   cause: "historical archives supply no independent live-client, SEL watermark or flush receipts",
 }

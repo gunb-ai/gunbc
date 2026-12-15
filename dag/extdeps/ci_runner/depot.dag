@@ -53,12 +53,6 @@ data depot_provider_identity: DeclarationRef = decl_ref(
   decl_name: "depot_catalog_authority",
 )
 
-// Live-fetched 2026-08-18 from the runner-types page. Linux families only.
-// Every size on both architectures is four GB per vCPU, which is what makes
-// this provider a useful control beside GitHub: a uniform provider and a
-// non-uniform one under the same shape.
-//
-// The page states no basis for "GB" and states no per-vCPU core entitlement.
 fn depot_shape(
   label: NonEmptyStr,
   architecture: Architecture,
@@ -92,18 +86,6 @@ data depot_runner_catalog: RunnerCatalogAvailability = RunnerShapesCited {
   ],
 }
 
-// THE LABEL ROSTER, AND THE SNAPSHOT THAT SAYS WHEN WE LOOKED AND AT WHAT.
-//
-// Re-fetched 2026-09-10 from the runner-types page cited above and compared row by row against
-// the twelve sizes below: the Intel and Arm Ubuntu 24.04 tables still publish 2/8, 4/16, 8/32,
-// 16/64, 32/128 and 64/256, unchanged from the 2026-08-18 read. The date moves because the
-// comparison was made, not because the rows did.
-//
-// THE SCOPE IS DECLARED BECAUSE THE PAGE IS WIDER THAN THIS MODULE. The same page publishes
-// Ubuntu 22.04 Linux, Windows Server 2022/2025 and macOS families, and a depot-ubuntu-latest
-// alias, none of which are modelled here. A consumer that meets depot-windows-2022 therefore
-// gets a MISS, and the scope sentence is what tells it the miss is this repository's coverage
-// gap rather than a label Depot does not publish. Nothing infers that from the label text.
 data depot_catalog_snapshot: CatalogSnapshot = CatalogSnapshot {
   fetched_at: "2026-09-10T00:00:00Z",
   declared_scope: "Ubuntu 24.04 Linux runner families only, both architectures, from depot.dev/docs/github-actions/runner-types. The Ubuntu 22.04, Windows Server 2022, Windows Server 2025 and macOS families on the same page, and the depot-ubuntu-latest alias, are NOT modelled here: a label from any of them is absent from this catalog because this repository has not read it, not because Depot does not publish it.",
@@ -117,9 +99,6 @@ data depot_label_catalog: RunnerLabelCatalog = label_catalog_of_shapes(
   availability: depot_runner_catalog,
 )
 
-// Live-fetched 2026-09-13 from the same runner-types page: Arm runners use Graviton4
-// EC2 instances; the Ubuntu 24.04 arm 2 vCPU row is $0.006/min. That is a resale of
-// AWS ARM, in Depot's own words. Offer standing is unread in the census (pricing page only).
 data depot_arm_silicon: ArmSiliconStanding = ArmSiliconCitedWords {
   quoted_family: "Graviton4 EC2",
   cited_surface: "depot.dev/docs/github-actions/runner-types: Arm runners use Graviton4 EC2 instances (read 2026-09-13).",

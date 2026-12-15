@@ -8,18 +8,6 @@ import extdeps.exec.command { argv_words }
 import gunbc.runner.runner_browser_toolchain { runner_browser_toolchain_here_wet, runner_browser_toolchain_node_command, BrowserToolchainReady, BrowserToolchainNotReady, BrowserToolchainUnresolved }
 import gunbc.roadmap.roadmap_allocation_client { allocation_live_source }
 
-// THE EMITTED CLIENT, EXECUTED. Each control writes gunbc.roadmap.roadmap_allocation_client
-// allocation_live_source -- the exact program the allocation page serves -- to a temporary
-// directory and runs it under the runner's pinned node (gunbc.runner.runner_browser_toolchain) inside the
-// harness below. The harness supplies ONLY the browser surface the client touches: a scripted fetch,
-// a Map-backed localStorage and a minimal DOM. It reimplements none of the client's decisions; every
-// verdict is read from what the real program did -- the requests it sent, the intent it persisted,
-// the text and control state it left. Each scenario is one way a create can go wrong for the
-// pending-intent contract (review 5406897918): an unreadable 200, a 200 naming another or no
-// allocation, a lost Large create followed by a reload, a matching answer that must settle exactly
-// once, a fetch that never reached the server, a typed unavailable that must disable the create control
-// and send nothing further, and a listed allocation that must settle a pending
-// intent without a second create. A host with no ready toolchain refuses rather than passes.
 data allocation_client_harness: String = "const vm = require('vm');
 const fs = require('fs');
 const source = fs.readFileSync(process.argv[process.argv.length - 2], 'utf8');

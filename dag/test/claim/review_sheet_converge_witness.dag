@@ -254,10 +254,6 @@ fn w_erasure(listing_id: NonEmptyStr) -> DerivedPayloadErasure {
   DerivedPayloadErasure { listing_id: listing_id }
 }
 
-// The lowering is total and typed; these claims are about the ensure decision and read only the
-// lowered ranges of a plan they already hold, so a refusal here surfaces as an empty list and the
-// claim's own `first` match goes red. The refusal arms are the subject of
-// test.claim.review_sheet_batch_actuator_witness, not of this file.
 fn lowered_ranges(bound: TabBoundWritePlan) -> List<ValueRangeWrite> {
   match lower_write_plan(bound: bound) {
     WritePlanLowered { ranges: rs } => rs
@@ -409,8 +405,6 @@ fn lp(s: String) -> String {
   length_prefixed_encode(s: s)
 }
 
-// Each field is length-prefixed, so it is self-delimiting; a list is the concatenation of its
-// length-prefixed elements, length-prefixed again so the list is one field. Nesting stays injective.
 fn lp_list(xs: List<String>) -> String {
   lp(s: join(map(xs, x => lp(s: x)), ""))
 }
@@ -427,11 +421,6 @@ fn append_wire(a: AppendListingRow) -> String {
   lp_list(xs: [a.listing_id as String, to_string(a.sheet_row), lp_list(xs: map(a.runs, r => run_wire(r: r)))])
 }
 
-// A CANONICAL ENCODING, NOT A DELIMITER JOIN. An earlier form of this was described as injective
-// and was not: it joined arbitrary cell strings with "," "~" ";" "|" unescaped, so ["a,b","c"] and
-// ["a","b,c"] serialized identically and a wrapper could alter a plan while preserving this value.
-// It now uses std.materialization_provider length_prefixed_encode -- the keying home's canonical
-// field encoding -- with the variant tag first so Noop, Apply and Refuse cannot collide.
 fn decision_wire_2b(d: UpsertDecision<TabBoundWritePlan>) -> String {
   match d {
     Noop => lp_list(xs: ["noop"])
@@ -1817,11 +1806,6 @@ fn w_observed_disabled() -> ServiceEnablementObservation {
   ServiceObservedDisabled { project: w_fixture_project(), service_id: sheets_serviceusage_api_id }
 }
 
-// The home is selected now, so the admission no longer stops at the estate. It stops one step
-// later and for a different reason: nobody has observed serviceusage on gunbai-sheets, because
-// the operator creates that project by hand. The proposition worth keeping across that move is
-// the one in the name -- the committed project and writer are not the secrets-project defaults --
-// so it is asserted against the SELECTED arm rather than deleted with the unresolved one.
 test fn committed_project_and_writer_are_selected_not_secrets_defaults() -> Bool {
   match fleet_review_sheet_operator_admission() {
     ReviewSheetOperatorRefused { reason: r } =>
@@ -1855,9 +1839,6 @@ test fn committed_project_and_writer_are_selected_not_secrets_defaults() -> Bool
   }
 }
 
-// Still the point of this witness: the admission reads the estate's home and keeps no second
-// standing of its own. With the home selected, "follows the estate" means it carries the estate's
-// project into its refusal rather than answering about some project of its own.
 test fn fleet_admission_is_the_estate_calling_home_not_a_second_standing() -> Bool {
   match sheets_calling_home() {
     SheetsCallingHomeUnresolved {
@@ -1959,9 +1940,6 @@ test fn enablement_converge_never_disables() -> Bool {
   }
 }
 
-// The wall this witness is: no path reaches Admitted before the project is real. Selecting a home
-// moved the blocking reason from the estate to the unobserved enablement; it must not have moved
-// the admission any closer to admitting.
 test fn fleet_admission_does_not_admit_while_enablement_is_unobserved() -> Bool {
   match fleet_review_sheet_operator_admission() {
     ReviewSheetOperatorRefused { reason: r } =>
@@ -2537,13 +2515,6 @@ test fn admitted_admission_opens_live_access() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED FOR THE RESIDENCY BUG, and it is here because nothing in this file could
-// have gone red for it. The validator used to build its expectation as a My Drive FILE share while
-// the entry supplied a shared-drive MEMBER step for the live residency, so an identified
-// spreadsheet in a shared drive refused forever -- and every witness above passes a My Drive
-// fixture, so every one of them agreed with the broken validator. This claim supplies the
-// mismatch on purpose: a discharged FILE share under a SHARED DRIVE residency is not the access
-// step that residency requires, and admitting it would be admitting the wrong human action.
 test fn a_file_share_does_not_admit_a_shared_drive_residency() -> Bool {
   let id = "sheet-abc" as NonEmptyStr
   match admit_review_sheet_operator(
@@ -2566,8 +2537,6 @@ test fn a_file_share_does_not_admit_a_shared_drive_residency() -> Bool {
   }
 }
 
-// AND THE POSITIVE CONTROL, so the row above cannot be satisfied by a validator that refuses
-// everything: the shared-drive residency admits when the MEMBER step is the discharged one.
 test fn a_discharged_drive_membership_admits_a_shared_drive_residency() -> Bool {
   let id = "sheet-abc" as NonEmptyStr
   match admit_review_sheet_operator(
@@ -2614,26 +2583,6 @@ fn w_discharged_drive_member() -> HumanIntervention {
   }
 }
 
-// -------------------------------------------------------------------------------------
-// EVIDENCE RE-ENROLLED AFTER A REWRITE DROPPED IT. When
-// committed_project_and_writer_are_unresolved_not_secrets_defaults was rewritten for the estate's
-// move to a SELECTED home, four independent conjuncts went with it that had nothing to do with that
-// move. Their subjects did not change, so gunbc.design_argument::guarantee_ladder (dissolution on climb) applies exactly: a climb deletes the
-// production machinery it obsoletes, and the evidence stays enrolled. Nothing climbed -- the
-// assertions were collateral, and the dangling imports left behind were the tell.
-//
-// They return as four tests rather than one conjunction, which is the split the witness-standing
-// rule wants anyway: a conjunction forces every case through one budget and reports "one of four
-// failed" when the point of each is a different subject.
-//
-// A fifth conjunct is NOT restored here on purpose. The WIF intervention's NoDischargeSiteModeled
-// standing is already covered by fleet_secrets_wif_binding_is_still_undischarged, with a control,
-// so re-adding it would be a second copy of one fact rather than recovered coverage.
-// -------------------------------------------------------------------------------------
-
-// THE SHARING READING IS A TRANSCRIBED OBSERVATION AND ITS PROVENANCE IS THE EVIDENCE. A policy
-// reading with no read date and no named source is an assertion about a Workspace console someone
-// looked at once; these three fields are what make it checkable by a second reader.
 test fn workspace_sharing_reading_carries_its_provenance() -> Bool {
   match buyer_review_workspace_domain_sharing() {
     DomainSharingAllowsServiceAccountShare =>
@@ -2651,8 +2600,6 @@ test fn workspace_sharing_reading_carries_its_provenance() -> Bool {
   }
 }
 
-// THE TENANCY IS WORKSPACE, NOT A PLAIN ACCOUNT, and the difference decides which admission path
-// runs: a plain account never consults a domain sharing policy at all.
 test fn fleet_account_tenancy_is_a_workspace_domain() -> Bool {
   match buyer_review_account_tenancy {
     ReviewSheetWorkspaceDomain => true
@@ -2661,9 +2608,6 @@ test fn fleet_account_tenancy_is_a_workspace_domain() -> Bool {
   }
 }
 
-// THE BUYER SPREADSHEET IS STILL AWAITING CREATION, which is what keeps the identified-spreadsheet
-// arm of the admission unreached. A test that assumed an identified sheet would be asserting a
-// state the fleet has never been in.
 test fn buyer_review_spreadsheet_is_still_awaiting_creation() -> Bool {
   match buyer_review_spreadsheet {
     SpreadsheetAwaitingCreation => true
@@ -2671,14 +2615,6 @@ test fn buyer_review_spreadsheet_is_still_awaiting_creation() -> Bool {
   }
 }
 
-// LIVE ACCESS IS STILL CLOSED, AND THE REASON MOVED. The dropped conjunct asserted this through
-// ReviewSheetEstateUnresolved with subject sheets_calling_home -- true when the home was unresolved
-// and FALSE now, which is why it could not be restored as written. The home is selected, so the
-// fleet standing stops one step later, at a serviceusage state nobody has observed. What the wall
-// establishes is unchanged and is what this asserts: the zero-argument entry, which reads the FLEET
-// standing rather than a supplied admission, does not open live access. The sibling at
-// live_access_opens_for_an_admitted_fleet drives the same fold from an ADMITTED admission, so
-// between them the open and closed directions are both executed.
 test fn fleet_live_access_is_not_open() -> Bool {
   match review_sheet_live_access(
     credential: SecretRef {

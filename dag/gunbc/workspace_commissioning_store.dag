@@ -31,8 +31,6 @@ import gunbc.durable_cas_file_store {
 
 data workspace_commissioning_store_root: NonEmptyStr = workspace_commissioning_store_location as NonEmptyStr
 
-// The root is separately installed by reviewed convergence, never created by a read or publication.
-// Records use the existing generation-CAS realization. No allocation hold generation is consumed.
 type WorkspaceCommissioningStoreSnapshot sole_constructor {
   root: NonEmptyStr
   key: NonEmptyStr
@@ -90,11 +88,6 @@ fn workspace_commissioning_record_field(doc: JsonValue, field: String) -> String
   match json_field_value(r: json_field_string(obj: doc, key: field)) { Present { value: v } => v Absent => "" }
 }
 
-// THE PROVENANCE IS RECOVERED FROM THE RECORD AND ADMITTED ONLY BY EXACT RE-RENDER. A consumer that
-// holds no reviewed directive (preparation, which runs after commissioning) reads the subject the
-// record names; the canonical record text is the authority, so an unknown, missing or duplicated
-// field, a different slot, or any non-canonical spelling refuses rather than being parsed leniently.
-// The recovered provenance is then observed through workspace_commissioning_store_observe like any other.
 fn workspace_commissioning_record_provenance(value: NonEmptyStr, slot: RunnerSlotIdentity) -> WorkspaceCommissioningProvenance? {
   match parse_json_document(s: value as String) {
     JsonDocumentUnreadable { gap: _ } => none
@@ -122,8 +115,6 @@ fn workspace_commissioning_record_provenance(value: NonEmptyStr, slot: RunnerSlo
   }
 }
 
-// Only our exact canonical prepared/committed records for the expected subject are admitted.
-// Unknown schema, changed provenance, malformed bytes and an unreadable head all refuse.
 fn workspace_commissioning_store_observe(root: NonEmptyStr, provenance: WorkspaceCommissioningProvenance) -> WorkspaceCommissioningStoreObservation {
   let key = runner_slot_instance_name(slot: provenance.slot)
   match read_store_ownership(path: root as String) {
@@ -159,8 +150,6 @@ type WorkspaceCommissioningPhasePublication sole_constructor {
   record: WorkspaceCommissioningRecord
 }
 
-// Readiness admission is rerun at publication, rather than trusting a proposed committed record.
-// This entry is called only while the installed slot controller owns its exclusive invocation.
 fn workspace_commissioning_store_publish(snapshot: WorkspaceCommissioningStoreSnapshot, admitted: WorkspaceCommissionedSlot) -> WorkspaceCommissioningStorePublication
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_controller", decl_name: "workspace_commissioning_controller_step")]
 {
@@ -176,8 +165,6 @@ fn workspace_commissioning_store_publish(snapshot: WorkspaceCommissioningStoreSn
   }
 }
 
-// The snapshot binds key, root, predecessor and provenance. The phase permit is minted only
-// after fresh readiness admission. CAS refuses a changed predecessor; no hold generation moves.
 fn workspace_commissioning_publish_phase(publication: WorkspaceCommissioningPhasePublication) -> WorkspaceCommissioningStorePublication {
   let snapshot = publication.snapshot
   match read_store_ownership(path: snapshot.root as String) {
@@ -195,7 +182,6 @@ fn workspace_commissioning_publish_phase(publication: WorkspaceCommissioningPhas
   }
 }
 
-// Supply consumes this sealed readback, not the initial admission or a prepared transaction.
 type WorkspaceCommittedCommissioning sole_constructor {
   admitted: WorkspaceCommissionedSlot
   provenance: WorkspaceCommissioningProvenance
@@ -222,8 +208,6 @@ fn workspace_commissioning_store_admit_supply(snapshot: WorkspaceCommissioningSt
 
 }
 
-// The mutation guard is released before fleet publication. Do not expose generation-zero
-// readiness during that gap: the protected executor must have settled the SAME plan first.
 fn workspace_commissioning_executor_complete(provenance: WorkspaceCommissioningProvenance) -> Bool {
   match workspace_executor_journal_observe(slot_key: runner_slot_instance_name(slot: provenance.slot)) {
     WorkspaceExecutorJournalObserved { snapshot } => match snapshot.record {
@@ -259,8 +243,6 @@ fn workspace_commissioning_current_supply(snapshot: WorkspaceCommissioningStoreS
   }
 }
 
-// Restart recovery reads the original prepared authority instead of pretending existing readiness
-// is absent. The controller still owes fresh sanitation/runtime/purpose checks before reconciliation.
 fn workspace_commissioning_store_restore_admission(snapshot: WorkspaceCommissioningStoreSnapshot) -> WorkspaceCommissioningAdmission {
   match workspace_commissioning_store_observe(root: snapshot.root, provenance: snapshot.provenance) {
     WorkspaceCommissioningStoreRefused { reason } => WorkspaceCommissioningRefused { reason: reason }
@@ -287,9 +269,6 @@ fn workspace_commissioning_store_restore_admission(snapshot: WorkspaceCommission
   }
 }
 
-// Preparation's reader: the slot's own committed record names its provenance, which is then
-// re-observed and admitted by exactly the path a directive-holding caller uses. An absent,
-// prepared-only, malformed or foreign record never becomes supply.
 fn workspace_commissioning_committed_for_slot(slot: RunnerSlotIdentity) -> WorkspaceCommissioningSupplyReadback {
   match observe_cas_slot_state(root: workspace_commissioning_store_root, key: runner_slot_instance_name(slot: slot) as NonEmptyStr) {
     CasObservedReadable { readable: CasReadableAbsent } => WorkspaceCommissioningSupplyRefused { reason: "slot has no commissioning record" }

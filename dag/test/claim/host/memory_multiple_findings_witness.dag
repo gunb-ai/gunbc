@@ -32,8 +32,6 @@ import gunbc.host.host_memory_qualification { HostMemoryStanding, ClassSupported
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Controlled transcript stimuli; these fixtures never read or drive hardware.
-// The production replay independently verifies both committed capture hashes.
 fn multiple_test_cycle(configuration: MemoryConfiguration) -> String {
   concat("NOTICE:  DRAM FW version 210525\nDRAM populated DIMMs:\n",
     join(map(configuration.population, dimm => concat("  SK", to_string(dimm.position.socket), " MC", to_string(dimm.position.controller), " S0: ",
@@ -55,8 +53,6 @@ fn multiple_test_with_mixtures(evidence: MemoryEvaluationEvidence, mixtures: Lis
     qualifications: evidence.qualifications, training_failures: evidence.training_failures }
 }
 
-// Hypothetical independent SPD values exercise the production pair evaluator.
-// They do not claim any Samsung unit or catalog SKU actually supplied the byte.
 fn multiple_test_package(configuration: MemoryConfiguration, byte: UInt8, optional_zero: Bool) -> MemoryConfiguration {
   MemoryConfiguration { platform: configuration.platform, population: map(configuration.population, dimm =>
     if declaration_ref_eq(a: dimm.part, b: mtcollins_samsung_observed_part) {
@@ -83,9 +79,6 @@ fn multiple_test_satisfies(a: MemoryConfigurationAssessment, obligation: MemoryO
   any(a.results, r => r.obligation == obligation && match r.assessment { GoalSatisfied { evidence: _ } => true, _ => false })
 }
 
-// A reported byte must match the same transcript token that admits the finding.
-// The second capture has Samsung at the mismatch coordinate, independently of
-// the first capture's Hynix package observation.
 test fn w_actual_byte_must_match_cited_capture() -> Bool {
   match mt_collins_channel_population_roles {
     PopulationRolesRefused { refusals: _ } => false
@@ -247,8 +240,6 @@ test fn w_one_cycle_or_banner_only_cannot_claim_two_complete_stimuli() -> Bool {
   }
 }
 
-// Uniform within each socket clears the documented capacity requirement even
-// when socket capacities differ. It does not establish catalog identity or boot.
 test fn w_socket_capacity_is_independent_of_package_binding_and_boot() -> Bool {
   match mt_collins_channel_population_roles {
     PopulationRolesRefused { refusals: _ } => false
@@ -370,7 +361,6 @@ test fn w_unknown_catalog_binding_preserves_an_existing_supplier_refusal() -> Bo
   }
 }
 
-// A printed-token standing is deliberately tempting but cannot establish a catalog-bound axis.
 test fn w_printed_token_standings_cannot_qualify_unbound_modules() -> Bool {
   match mt_collins_channel_population_roles {
     PopulationRolesRefused { refusals: _ } => false

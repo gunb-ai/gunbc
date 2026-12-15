@@ -41,69 +41,10 @@ type AccessTokenResolution
   | AccessTokenUpsertRequired { plan: AccessEnsurePlan }
   | AccessTokenEnsureRefused { reason: NonEmptyStr }
 
-// Human gcloud authentication is the current REALIZER of an access ENSURE upsert, never a fleet
-// phase or unconditional preflight. A selected operation first has to require a Secret Manager
-// read/write; that effect requires an access token; only then does GcloudPrintToken OBSERVE the
-// access capability. A successful print classifies Converged/Noop and continues without exposing
-// the token. A missing or expired session classifies
-// Absent/Apply(GoogleCloudInteractiveAuthenticationRequired) only when stderr carries an observed
-// authentication deficit; missing binary, network, or other infrastructure failures classify Refuse
-// with the stderr detail preserved. Re-driving after the upsert resumes the same operation.
-// OperatorSuppliedToken remains an explicit compatibility handler. WorkloadIdentityToken is the
-// third realizer of the same ensure -- added, not planned -- and it changed no BMC convergence,
-// which is the property this paragraph predicted and the arm below now executes.
-
-// THE WORKLOAD ARM EXISTS SO A TYPED EFFECT CAN RUN IN CI AT ALL. Until it landed this coproduct
-// had exactly two arms, both operator-shaped: GcloudPrintToken needs an interactive human session
-// and OperatorSuppliedToken needs a human to have put a token somewhere. So every typed
-// gcp.SecretManager.* effect in the tree was unreachable from a workflow run, and CI reached Secret
-// Manager the only way left to it -- hand-written shell preludes that curl the REST API with the
-// WIF step's token. That is one fact with two realizations (gunbc.design_argument::single_authority): the modeled effect and the
-// prelude answer the same question, and only the prelude ever runs.
-//
-// This arm is the missing realization, not a new capability. GitHub OIDC -> Workload Identity
-// Federation already gives the run a GCP identity and the workflow already exports the access token
-// it mints; what was absent was any way for ensure_access_token to SAY so. With the arm present the
-// typed effects run under the run's own identity, and the preludes have somewhere to dissolve into.
-//
-// THE TOKEN ARRIVES BY VALUE HERE, AND THAT IS A DEPARTURE WORTH STATING. The OperatorSuppliedToken
-// realizer below takes its token by PATH because an environment variable holding a secret leaks into any
-// diagnostic that dumps the environment. That rule is not relaxed: the hazard it was written against
-// is argv and receipts, and gunbc.credential_argv_exposure measures the concrete incident -- a
-// `curl -H "Authorization: Bearer $WIF_ACCESS_TOKEN"` whose shell expansion put the token in a
-// runner-readable argv word. This arm reads the variable in-process and passes a Secret; it never
-// interpolates it into a command line. The variable is set by the WIF auth step and its lifetime is
-// the job, so the value is already in the job environment whatever this module does -- reading it
-// here removes an argv exposure rather than creating an environment one.
 data workload_identity_token_env: NonEmptyStr = "WIF_ACCESS_TOKEN" as NonEmptyStr
 
-// HOW LONG THE TOKEN THE AUTH STEPS EXPORT IS USABLE, which is NOT the sentence above. "Its lifetime
-// is the job" describes when the VALUE stops being read -- the variable lives in the job environment
-// until the job ends. It says nothing about when the BEARER TOKEN stops being accepted: Google's
-// documented default access-token expiry is one hour, and our own minting call requests no
-// `token_lifetime` at all (gunbc.fleet.fleet_workflow_steps ci_wif_auth_step_with_condition sends
-// none), so one hour is exactly what the job holds. The two lifetimes differing is the whole of the
-// #16160 ACCESS_TOKEN_EXPIRED class: a run that mints at job start and presents the token after a long
-// wait gets 401s for a credential that was valid when it was taken. HENCE THE RULE THIS ROW EXISTS TO
-// MAKE CHECKABLE: a token minted BEFORE a wait may be presented AFTER it only while the wait plus
-// everything spent before and after the mint still fits inside this lifetime; otherwise mint after the
-// wait, as gunbc.auth.gcp_iam_converge_run's actuation auth step and
-// gunbc.fleet.srv1_root_mutation_approval_run's admitted-only mint both do.
-// THE NUMBER IS NOT HELD HERE. It is upstream's fact, so it has upstream's home --
-// extdeps.cloud.gcp.iam default_token_lifetime.default_lifetime -- and this row only NAMES what our
-// workflow-minted, condition-bound federation tokens actually hold, which is that default because
-// nothing in the fleet requests a token_lifetime. Repeating 3600 here would be a second place to decide
-// an upstream fact (gunbc.design_argument single_authority, external_upstreams), and the two would drift.
-// Where a longer token is genuinely needed the minting path can ask for one -- extdeps.cloud.gcp.oauth
-// mint_access_token carries max_desired_expiry_seconds -- but that is a deliberate widening of a
-// short-lived cloud credential, weighed against the blast radius of a leaked one, never a side effect of
-// a longer poll.
 data workload_identity_access_token_lifetime: Second = default_token_lifetime.default_lifetime
 
-// PURE, so the arms are witnessable without an environment. An absent variable and an empty one are
-// two different operator situations -- the workflow did not run the auth step, versus the auth step
-// ran and produced nothing -- and collapsing them to one message would send the reader to the wrong
-// half of the workflow.
 fn workload_identity_token_resolution(present: Bool, raw: String) -> AccessTokenResolution {
   if present == false {
     AccessTokenEnsureRefused {
@@ -208,25 +149,6 @@ fn ensure_access_token(source: AccessTokenSource) -> AccessTokenResolution
 
 data ensure_access_token_eager_bootstrap_fork_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: gunbc.assimilate.bmc_bootstrap_provision bmc_bootstrap_provision_srv3 still eagerly calls shell.GCloud.AuthPrintAccessToken() at node auth (pre-existing, out of #7423 scope) — a second gunbc.design_argument::single_authority authority beside ensure_access_token for the same access-token concept. DISSOLVES WHEN bootstrap provision acquires tokens only through ensure_access_token(source: GcloudPrintToken) (or a typed wra")
 
-// THE TOKEN ARRIVES BY PATH, NEVER BY VALUE, for the reason gunbc.spark.grant_privileged_operation
-// spark_grant_credential_path_env states: an environment
-// variable holding a SECRET leaks into any diagnostic that dumps the environment, and this
-// repository's receipts do dump argv. A token is a bearer credential for the whole project, so it
-// gets the administrator password's treatment: the environment carries a PATH, the file carries
-// the bytes, and the value never reaches argv or a receipt.
-//
-// THIS IS THE REALIZER OF THE OperatorSuppliedToken ARM, AND IT NOW LIVES BESIDE THE ARM. It was
-// authored in gunbc.auth.gcp_secret_access, whose own annotation said it "realizes the
-// OperatorSuppliedToken arm, which gunbc.auth.access_token_source already carries" -- a realizer
-// one module away from the coproduct it inhabits, which is why every entry that wanted an operator
-// token imported it from the GRANT ENSURE's module to build a source the ensure never sees. The
-// consequence was mechanical: eight entry points each re-authored read_supplied_access_token() ->
-// OperatorSuppliedToken, so no run could resolve any OTHER arm, and the workload arm below was
-// unreachable from every one of them. With the realizer here, select_access_token_source is
-// authorable at all.
-//
-// It lets a token arrive where gcloud does not exist -- a container, a CI runner -- rather than
-// only on a workstation.
 data secret_access_token_path_env: NonEmptyStr = "GUNBC_GCP_ACCESS_TOKEN_FILE" as NonEmptyStr
 
 type SuppliedTokenResolution
@@ -277,27 +199,6 @@ fn read_supplied_access_token() -> SuppliedTokenResolution {
   }
 }
 
-// ── WHICH ARM A RUN HAS, DECIDED ONCE ────────────────────────────────────────────────────────
-// THE SELECTION IS THE FACT THAT WAS MISSING, NOT THE ARMS. ensure_access_token has carried three
-// realizers for some time, and no entry point in the tree could reach more than one of them,
-// because every entry chose its arm by CONSTRUCTION: read_supplied_access_token() then
-// OperatorSuppliedToken, spelled at eight call sites. An arm chosen at the call site is not a
-// selection, it is a binding, so a workflow run and a workstation run of the same entry were two
-// different programs and only one of them existed.
-//
-// This fold is the selection. It reads the environment the run is actually in and names the arm
-// that environment supports, and every entry that wants "whatever credential this run has" calls
-// it instead of re-deriving one. GcloudPrintToken is deliberately NOT reachable from here: it is
-// an INTERACTIVE authentication, correct only for an operator ceremony that binds itself by name, and
-// an automatic fold that could
-// fall back to it would make an unattended run block on a human prompt it cannot answer.
-//
-// THE WORKLOAD ARM WINS ON PRESENCE, NOT ON SUCCESS, and that is what keeps this fail-closed (gunbc.design_argument::fail_closed).
-// WIF_ACCESS_TOKEN is exported by the Workload Identity Federation auth step and by nothing else,
-// so its presence IS the statement "this is a federated workflow run". If it is present and empty
-// the run refuses through the workload arm rather than reaching for an operator file: a workflow
-// run must never resolve an operator credential, and a fallback here would be the absorbing
-// fallback -- a broken federation silently answered by whatever else happened to be on the runner.
 type AccessTokenSourceSelection
   = AccessTokenSourceSelected { source: AccessTokenSource }
   | AccessTokenSourceUnavailable { cause: NonEmptyStr }
@@ -311,10 +212,6 @@ fn no_access_token_source_cause() -> NonEmptyStr {
   ], "") as NonEmptyStr
 }
 
-// THE DECISION IS PURE AND THE READS ARE NOT, SPLIT FOR THE REASON STATED ABOVE
-// workload_identity_token_resolution: an arm nothing can exercise without arranging an environment
-// is an arm nobody can trust. This function is the whole selection; the func below it is two
-// environment reads and a delegation.
 fn selected_access_token_source(
   workload_present: Bool,
   supplied: SuppliedTokenResolution?,
@@ -349,17 +246,6 @@ fn select_access_token_source() -> AccessTokenSourceSelection {
   }
 }
 
-// SELECT THEN REALIZE, COMPOSED ONCE. Every caller that wants "whatever credential this run has,
-// realized" wants exactly this composition, and the first two to want it wrote it out separately --
-// the same select -> ensure -> three arms, differing only in which two-arm wrapper each declared
-// around the result. That is this module's own thesis one level up: a resolution COMPOSED at the
-// call site, twice, forks the same way an arm chosen at the call site does, and a fourth realizer
-// added to the ladder would reach both callers only while the copies agreed.
-//
-// The result is AccessTokenResolution rather than a new coproduct, because it already carries
-// exactly the arms a caller has to distinguish, and an unavailable SOURCE is a refused ENSURE from
-// where a caller stands: nothing downstream acts differently on "no variable was set" than on "the
-// variable was set and empty", and both must refuse rather than proceed.
 fn resolve_access_token() -> AccessTokenResolution {
   match select_access_token_source() {
     AccessTokenSourceUnavailable { cause: cause } => AccessTokenEnsureRefused { reason: cause }

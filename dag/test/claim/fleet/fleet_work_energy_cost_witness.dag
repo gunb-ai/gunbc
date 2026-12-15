@@ -29,10 +29,6 @@ import extdeps.eia.electric_power_monthly {
   pennsylvania_residential_2026_09, pennsylvania_residential_2025_09, Residential, PreliminaryEstimate, FinalValue,
 }
 
-// THE CON EDISON EL1 BILL (the operator's former provider; no longer the site rate) IS THE SUM OF THE
-// VOLUMETRIC LINE ITEMS AND NOTHING ELSE. Asserting the three
-// components separately and their sum means a transcription error in any one row reds here rather
-// than silently shifting every price. 20.277 + 0.801 + 16.549 cents = 37.627 cents = 376270 micros.
 test fn witness_marginal_rate_sums_only_the_volumetric_components() -> Bool {
   money_per_kilowatt_hour_micros(q: el1_delivery_rate) == 202770
     && money_per_kilowatt_hour_micros(q: el1_system_benefit_rate) == 8010
@@ -40,10 +36,6 @@ test fn witness_marginal_rate_sums_only_the_volumetric_components() -> Bool {
     && money_per_kilowatt_hour_micros(q: el1_marginal_volumetric_rate()) == 376270
 }
 
-// THE SITE RATE IS THE EIA PENNSYLVANIA RESIDENTIAL AVERAGE, read through the row and not restated: 22.20 cents per
-// kWh for September 2026 (Table 5.6.A, release 2026-11-24), a preliminary estimate, beside the same table's final
-// 20.43 for September 2025. A transcription error in either row, a rate pointed back at the Con Edison bill, or the
-// 2025 column read as the current one reds here.
 test fn witness_site_rate_is_the_eia_pennsylvania_residential_average() -> Bool {
   money_per_kilowatt_hour_micros(q: site_electricity_rate) == 222000
     && money_per_kilowatt_hour_micros(q: pennsylvania_residential_2026_09.price) == 222000
@@ -53,22 +45,11 @@ test fn witness_site_rate_is_the_eia_pennsylvania_residential_average() -> Bool 
     && (match pennsylvania_residential_2025_09.value_standing { FinalValue => true  PreliminaryEstimate => false })
 }
 
-// THE DISCRIMINATING RED FOR THE SUNK-COST RULE. The basic service charge is 22.10 USD per month
-// and is paid whether or not any job runs. If it ever leaked into the marginal rate the sum above
-// would move, but more importantly the component roster must keep classifying it as non-marginal:
-// exactly three components may answer true, and the fixed and proportional ones may not.
 test fn witness_fixed_and_proportional_components_are_not_marginal() -> Bool {
   count(filter(el1_components, c => tariff_component_is_marginal(c: c))) == 3
     && count(el1_components) == 7
 }
 
-// AN UNCHANGED ASSEMBLY PRICES AT THE SITE RATE. srv2 carries srv1's build-similarity
-// figure and its installed configuration is unchanged since it was taken, so the applicability join accepts
-// it and the arithmetic is the 94 W one at the site rate (EIA Pennsylvania residential, September 2026, 22.20
-// cents): 94 W x 600 s x 222000 / 3.6e6 = 3478 micro-USD exactly.
-// This is the positive half of the discriminating control -- the join must price an applicable reading, not
-// refuse everything. The literal is derived from the modeled rows by arithmetic this test restates
-// independently, not copied from a run of the code under test.
 test fn witness_unchanged_assembly_prices_as_today() -> Bool {
   match work_energy_cost(host: "srv2", duration: second(count: 600)) {
     EnergyCostDerived { cost } =>
@@ -77,9 +58,6 @@ test fn witness_unchanged_assembly_prices_as_today() -> Bool {
   }
 }
 
-// Zero duration costs nothing, and the truncation direction is visible on an applicable reading: a
-// one-second job on srv2's 94 W is 94 x 222000 / 3600000 = 5.80 micros, truncating to 5 -- an UNDERSTATEMENT,
-// as the carrier says. Asserting the truncated value pins the direction rather than leaving it to prose.
 test fn witness_short_work_truncates_downward() -> Bool {
   match work_energy_cost(host: "srv2", duration: second(count: 1)) {
     EnergyCostDerived { cost } => cost_micros(c: cost) == 5
@@ -87,9 +65,6 @@ test fn witness_short_work_truncates_downward() -> Bool {
   }
 }
 
-// AN UNMODELED HOST REFUSES rather than falling back to a fleet average. A default would answer
-// every question including the ones about hosts nobody declared, which is the absorbing fallback
-// gunbc.design_argument::fail_closed forbids: it destroys the signal that the roster is missing a host.
 test fn witness_unknown_host_refuses_rather_than_averaging() -> Bool {
   match work_energy_cost(host: "srv99", duration: second(count: 600)) {
     EnergyCostRefused { cause: _ } => true
@@ -97,11 +72,6 @@ test fn witness_unknown_host_refuses_rather_than_averaging() -> Bool {
   }
 }
 
-// PROVENANCE SURVIVES INTO THE COST, and the applicability join does not disturb it. srv2 is inferred by
-// build similarity and its assembly is unchanged, so it still DERIVES -- it is not refused merely for being
-// inferred -- but its cost must report as NOT resting on a measured draw, distinct from a measured host.
-// (The fleet's only measured host, srv1, currently refuses on its changed assembly; its measured provenance
-// is still preserved on the reading and asserted by the roster and history witnesses below.)
 test fn witness_inferred_applicable_host_derives_but_is_flagged_unmeasured() -> Bool {
   match work_energy_cost(host: "srv2", duration: second(count: 600)) {
     EnergyCostDerived { cost } => !cost_rests_on_measured_power(c: cost)
@@ -109,9 +79,6 @@ test fn witness_inferred_applicable_host_derives_but_is_flagged_unmeasured() -> 
   }
 }
 
-// The roster's own honesty: exactly one host is measured today and three are inferred. This reds
-// when access to srv2/srv3/srv4 lands and their rows become measurements -- which is the correct
-// time to revisit it, and is what per_host_measurement_trigger names.
 test fn witness_roster_reports_one_measured_and_three_inferred() -> Bool {
   measured_host_count() == 1
     && inferred_host_count() == 3
@@ -119,14 +86,6 @@ test fn witness_roster_reports_one_measured_and_three_inferred() -> Bool {
     && power_is_measured(p: srv1_power)
 }
 
-// THE INTEGRATION, AND THE CONTROL THAT PROVES IT IS WIRED. srv1's assembly changed materially (two RTX PRO
-// 6000 boards added, and psu_srv1 replaced by psu_srv1_b), so the 2026-09-05 94 W figure no longer applies to
-// the machine it prices. work_energy_cost must REFUSE it with the typed cause that names the measurement we
-// need -- not price it silently, and not substitute any configured power ceiling for the missing measurement.
-// Removing the applicability join in work_energy_cost makes this RED: srv1 would derive again, which is exactly
-// the bypass this migration removes.
-// The refusal carries what a fresh measurement must cover: srv1 as installed now, both PRO 6000 boards and
-// the PG-1600G, never the replaced supply.
 test fn witness_changed_assembly_refuses_the_stale_measured_reading() -> Bool {
   match work_energy_cost(host: "srv1", duration: second(count: 600)) {
     EnergyCostRefused { cause: cause } => match cause {
@@ -146,10 +105,6 @@ test fn witness_changed_assembly_refuses_the_stale_measured_reading() -> Bool {
   }
 }
 
-// THE STALE FIGURE STAYS AS HISTORY. srv1's 94 W measurement is not deleted by refusing to price it: the
-// reading is still declared, still measured (a MeasuredOnHost of 2026-09-05), still queryable, and its
-// applicability is the PRE-CHANGE configuration -- no accelerator and the original psu_srv1, not the new
-// psu_srv1_b. Refusing to price is not the same as forgetting.
 test fn witness_stale_measured_reading_is_kept_as_history() -> Bool {
   power_is_measured(p: srv1_power)
     && watt_count(w: srv1_power.draw) == 94
@@ -158,12 +113,6 @@ test fn witness_stale_measured_reading_is_kept_as_history() -> Bool {
     && !list_member(xs: srv1_power.applies_to, x: psu_srv1_b, eq: physical_asset_identity_eq)
 }
 
-// THE CURRENT-ASSEMBLY JOIN READS THE AUTHORITIES, INCLUDING THE INSTALLED ACCELERATOR BOARDS. srv1 now
-// carries gpu_board_01 and gpu_board_04 (from gunbc.fleet.fleet_physical_inventory
-// installed_gpu_board_containments) and psu_srv1_b (from gunbc.fleet.fleet_host_assembly's own edges), and no
-// longer psu_srv1. srv2 has no accelerator. This reds if host_installed_components stops joining the physical
-// inventory's installed-GPU containment edges -- the very integration that makes a stale non-accelerated
-// figure refuse srv1.
 test fn witness_current_assembly_reflects_installed_gpu_and_psu() -> Bool {
   let srv1_now = host_installed_components(host: operator_host_srv1)
   let srv2_now = host_installed_components(host: operator_host_srv2)
@@ -174,14 +123,6 @@ test fn witness_current_assembly_reflects_installed_gpu_and_psu() -> Bool {
     && !list_member(xs: srv2_now, x: gpu_board_05, eq: physical_asset_identity_eq)
 }
 
-// THE POSITIVE HALF, AND THE INFERRED-HOST GUARD. srv3 came from srv1's build too but only adds a liquid
-// cooler -- no power-relevant change -- so its figure still applies and it keeps pricing; this reds if the
-// cooler edge is dropped from host_installed_components, since the current set would no longer cover what the
-// reading declares. srv4 is the counter-case: it is inferred from the SAME accelerator-free srv1 figure but its
-// build now carries two RTX 2000 Ada boards (gpu_board_05, gpu_board_06), so no measurement describes srv4 as it stands and it must REFUSE
-// with a cause naming srv1 as the basis and a non-empty measurement to take -- rather than price on a figure
-// that never covered its accelerators. Its applies_to naming the GPUs would silently pass the join here; this
-// witness is what keeps that fabrication red.
 test fn witness_cooled_inferred_host_prices_but_accelerated_inferred_host_refuses() -> Bool {
   let srv3_ok = match work_energy_cost(host: "srv3", duration: second(count: 600)) {
     EnergyCostDerived { cost: _ } => true
@@ -204,14 +145,6 @@ test fn witness_cooled_inferred_host_prices_but_accelerated_inferred_host_refuse
   srv3_ok && srv4_refuses
 }
 
-// THE 2026-11-24 STEP DOWN DID NOT BUY A MEASURED FIGURE. The operator read each Strata host's CPU package power
-// either side of the power caps going in -- srv4 101 W and then 39-42 W, srv3 65 W and then 29-31 W -- and the
-// load on the host moved between the two readings, so the step belongs to the caps and the quieter machine
-// together. Both halves are asserted at once, because they are one standing: every confounded reading names a host
-// whose roster figure is STILL the carried srv1 inference (provenance half -- promote srv3 or srv4 to
-// MeasuredOnHost on the strength of these numbers and this goes red), and each row's band is in the order the
-// operator reported it, later band below the earlier reading (transcription half -- flip 39 W and 42 W, or copy a
-// low figure into the profile, and it goes red too).
 test fn witness_confounded_cap_readings_leave_their_hosts_inferred() -> Bool {
   confounded_host_power_readings.length() == 2
     && confounded_host_power_readings.all(r =>
@@ -230,16 +163,6 @@ test fn witness_confounded_cap_readings_leave_their_hosts_inferred() -> Bool {
         })
 }
 
-// THE CAP STATE TRAVELS WITH THE PRICE. srv3 keeps pricing -- the roster's only figure for it is srv1's, and
-// refusing would leave its work unquotable rather than honest -- but the cost it produces now carries BOTH gaps
-// that separate that figure from the machine it runs on: the CPU ceiling applied on 2026-11-24 whose standing no
-// read has settled (with the unit, the applied figure, the part's rated clock, and the one read that would make
-// the figure attributable), and the cap-day wattage pair that moved together with the load (with the basis host
-// and what confounded it). srv2, which has no ceiling and no confounded pair, is the control: it answers
-// Attributable, so this is a claim about these hosts' state and not a label the fold stamps on everyone. If a
-// standing is ever promoted to read-holding, or one half of the confounded pair is promoted into the priced
-// figure, this reds -- which is the point: the cost can no longer say a figure describes a host whose clock
-// nobody has read.
 test fn witness_capped_hosts_price_while_their_power_state_stays_unattributed() -> Bool {
   let srv3_attribution = match work_energy_cost(host: "srv3", duration: second(count: 600)) {
     EnergyCostDerived { cost: c } => Present { value: c.power_state_attribution }
@@ -257,10 +180,6 @@ test fn witness_capped_hosts_price_while_their_power_state_stays_unattributed() 
         (h as String) == "srv3"
           && gaps.length() == 1
           && !gaps.any(g => match g {
-            // CLOSED 2026-11-24/25: the operator's final-state pass read srv3's ceiling holding -- enabled,
-            // active, scaling_max_freq 2000000 on all 128 policies -- so gunbc.fleet.cpu_freq_cap_boot_state
-            // moved the row to CeilingStands and this gap must stop being built. A re-opened standing would
-            // rebuild it and red HERE, which is the point of keeping the assertion rather than deleting it.
             CpuCeilingNotReadHolding {
               host: _, unit_path: _, applied_on: _, applied_ceiling: _, parts_rated_clock: _,
               sits_below_the_parts_rated_clock: _, what_would_make_it_attributable: _,

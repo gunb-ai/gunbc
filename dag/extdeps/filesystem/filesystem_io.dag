@@ -28,14 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// v1 realization: Unix OpenOptions create_new + mode 0600 at creation (O_EXCL); non-Unix hosts
-// refuse rather than degrading to unmodeled write.
-
-// The operation below carries the transport observation as independent channels: the read
-// either supplied content or supplied an error, but the wire itself does not make those states
-// exclusive. Consumers that need the modeled result fold those channels through this coproduct.
-// Keeping the fold here makes the interface authority own the meaning while the file transport
-// remains only a realization of its scalar channels.
 type FilesystemReadOutcome
   = FilesystemReadSucceeded { content: String }
   | FilesystemReadRefused { error: String }
@@ -66,9 +58,6 @@ fn filesystem_stage_stdin(path: FilePath, limit: Int, deadline_epoch_s: Int) -> 
   else { StdinStageFailed { error: stage.error } }
 }
 
-// THE SAME FOLD FOR A WHOLE-FILE WRITE (`Write`, `WriteOwnerOnly`): the bytes landed at the path,
-// or the host refused with its own words. `WriteOwnerOnly` declares no `error_kind`, so nothing here
-// classifies the refusal; a consumer that needs the kind uses the create-new fold, which has it.
 type FilesystemWriteOutcome
   = FilesystemWritten { path: String }
   | FilesystemWriteRefused { path: String, error: String }
@@ -85,18 +74,6 @@ fn filesystem_write_outcome(
   }
 }
 
-// THE HOST'S OWN FAILURE CLASSIFICATION, AS A CHANNEL RATHER THAN AS TEXT. The file transport
-// answers `error_kind` beside `error`: the realization projects the host error's kind
-// (std::io::ErrorKind on the Rust realizations) into one of the closed names below, and
-// answers the empty string when the operation succeeded. It is the next-rung trigger the
-// WriteCreateNew annotation names -- "a modeled already-exists channel on the file transport" --
-// and it discharges it without the heuristic that annotation refused: nothing here reads the error
-// TEXT. The host distinguished NotFound from PermissionDenied when the syscall failed; the channel
-// carries that distinction instead of discarding it at the transport.
-//
-// THE ADMISSION REFUSES AN UNRECOGNIZED NAME rather than mapping it to Other. A realization that
-// answers a name outside this roster has a different vocabulary from this interface, and folding
-// that into the catch-all would hide the divergence (the absorbing fallback, gunbc.design_argument::fail_closed).
 type FilesystemFailureKind
   = FilesystemNotFound
   | FilesystemAlreadyExists
@@ -138,14 +115,6 @@ fn filesystem_failure_kind_name(kind: FilesystemFailureKind) -> String {
   }
 }
 
-// A READ WHOSE FAILURE IS TYPED BY THE HOST. `FilesystemExactPathAbsent` is the one arm that
-// concludes absence, and it concludes it only for THE EXACT PATH READ and only because the host
-// answered NotFound for that path -- which is true both when the final component is missing and when
-// an ANCESTOR directory is. A consumer that needs "the directory exists and this entry does not"
-// must establish the directory separately (a successful read of a known member of it does); this arm
-// does not claim it. Every other failure is `FilesystemExactPathUnreadable` carrying the host's
-// kind: present-but-unreadable, permission, I/O -- the worlds the Bool `success` channel conflated
-// with absence, and the reason the listing rule above exists for consumers that have only that Bool.
 type FilesystemExactRead
   = FilesystemExactPathRead { path: String, content: String }
   | FilesystemExactPathAbsent { path: String }
@@ -178,20 +147,12 @@ fn filesystem_exact_read(
   }
 }
 
-// A CREATE-NEW WHOSE REFUSAL IS TYPED BY THE HOST. `FilesystemCreateTargetOccupied` is the arm a
-// put-if-absent protocol needs: the target existed at the instant of publication, so another writer
-// (or an earlier run) holds the name, and the caller's next move is to read what is there -- never
-// to overwrite it. Every other refusal is the host's and carries its kind.
 type FilesystemCreateNew
   = FilesystemCreated { path: String }
   | FilesystemCreateTargetOccupied { path: String }
   | FilesystemCreateRefused { path: String, kind: FilesystemFailureKind, error: String }
   | FilesystemCreateKindUnrecognized { path: String, observed: String, error: String }
 
-// A DELETE IS OBSERVED THE SAME WAY A CREATE IS: the host's error KIND, admitted through the one
-// classifier, never its message. An absent target is its own arm because a caller confirming that a
-// name is gone (a store retiring an evicted object) must tell "already gone" from "the host refused";
-// the second leaves bytes on disk and the first does not.
 type FilesystemDelete
   = FilesystemDeleted { path: String }
   | FilesystemDeleteTargetAbsent { path: String }
@@ -248,13 +209,6 @@ fn filesystem_create_new(
   }
 }
 
-// A CREATE-ONLY LINK OF AN EXISTING FILE UNDER A NEW NAME. The name appears with the source's bytes
-// complete or not at all, because it is one link(2) -- the same primitive WriteCreateNew publishes
-// with -- and an existing target refuses (create-only), so a second linker of one name is told it
-// lost and must read what is there. A source on a DIFFERENT filesystem refuses as cross-device: a
-// link across filesystems is not a copy, and nothing here falls back to one, so a caller staging a
-// file for a store must stage it on the store root's filesystem. The source is left in place; the
-// caller owns its staging name.
 type FilesystemLinkCreateNew
   = FilesystemLinked { path: String }
   | FilesystemLinkTargetOccupied { path: String }
@@ -292,20 +246,6 @@ data filesystem_read_outcome_adoption_standing: String ="RUNG: mitigatable. file
 
 data filesystem_absence_establishment_adoption_standing: String = "RUNG: structurally guaranteed for the consumers that route through filesystem_file_observation, on the source-to-.dag acceptance path only, and MITIGATABLE NOWHERE ELSE -- the raw Filesystem.Read and Filesystem.List operations stay callable, so a module that has not adopted the carrier can still write the conflation. This row states the unconverted population at identity grain rather than as a count, because a count is not a plan and a one-sided ratchet over a number measured on the current tree is the oracle gunbc.design_argument::fail_closed rejects. SUBJECT: a site that concludes ABSENCE, NOT-PRESENT or a dropped element from a FAILED read or a FAILED boolean path test, rather than from a listing that succeeded. It is not every Filesystem.Read consumer -- most read a file they already know exists, and those are the separate filesystem_read_outcome adoption population above. ENUMERATED SITES, each one read rather than pattern-matched: the roster is EMPTY as of this row's restoration. The identities the row carried on origin/main 6305a5174c have each left it, and this row names each with the reason it left. Converted onto the carrier, each preserving could-not-look as its own typed refusal rather than an absence so it can no longer masquerade as an established absence: gunbc.host.host_effect_nbd_proxy_serve host_effect_nbd_proxy_serve_read_session_token, gunbc.instruments.merge_admission_walk read_tested_subject and read_floor_receipt, and gunbc.codex_supervised_turn read_codex_supervised_turn_prior_generation. Deleted with their modules rather than converted: v2.workflow.product_receipt_stage run_product_receipt_stage (deleted with the whole-repository ingest-gate family, source layout cutover C3) and gunbc.instruments.opaque_realization_census declaration_body_standing (deleted with the census retirement of 2026-11-10) -- a site that was deleted left the roster by deletion, not by adoption, and naming either as converted would be the roster naming a site it is not. THE ROW STAYS NONE THE LESS, and an empty roster is not a deleted row: the raw operations remain callable outside this module, so the class shape can be re-spelled at a new site at any time, and what the row guards is the CLASS, not its former members. A site of this shape found anywhere is a defect to repair by adoption, not a row to add. The mistake this restoration repairs was deleting the row because its enumeration emptied rather than because the trigger below expired, which is exactly the failure the NEXT-RUNG TRIGGER paragraph exists to prevent. WHAT IS DELIBERATELY NOT ON THE LIST: gunbc.fabric.fabric_cell_acquire, which already establishes absence from the parent enumeration through its own four-state observation and would gain nothing but a second spelling. MONOTONE DIRECTION: the roster above may only shrink. A row leaves it when the site routes through filesystem_file_observation or filesystem_entry_presence, or when the site is deleted; a NEW site of this shape is a defect to repair rather than a row to add. NEXT-RUNG TRIGGER, and it names the capability rather than an artifact: the raw List and Read result projections cease to be reachable outside this module's folds, so a consumer cannot spell the conflation at all -- at which point the enumeration above has no subject and this row is deleted. That is the same trigger filesystem_read_outcome_adoption_standing carries, one question further in: it asks that every read projection be folded, this asks that every ABSENCE be established."
 
-// ABSENCE IS ESTABLISHED BY A SUCCESSFUL LISTING, NEVER BY A FAILED READ. `Read` answers
-// success=false both for a path that does not exist and for one that exists and cannot be read, and
-// those two worlds have opposite correct actions -- proceed, versus stop and preserve. Any consumer
-// that concludes "not there" from a read failure has conflated them, and it fails toward good news.
-//
-// `List` returns entry names joined by newlines, so a plain substring test answers yes for a name
-// that is merely a prefix or suffix of a real entry -- `abc.json` is found inside `abc.json.tmp`.
-// Wrapping both sides in newlines makes the test line-exact without needing a split the interpreter
-// does not offer, so every conclusion drawn from it is a membership fact rather than a coincidence
-// of spelling.
-//
-// This predicate lives beside the operation whose output encoding defines it. Two consumers had
-// spelled it independently over one wire format, which is the second representation gunbc.design_argument::single_authority
-// forbids: the encoding is `List`'s fact, so the membership question over it is too.
 fn filesystem_listing_names_entry(listing: String, name: String) -> Bool {
   string_contains(
     s: join(["\n", listing, "\n"], ""),
@@ -313,64 +253,6 @@ fn filesystem_listing_names_entry(listing: String, name: String) -> Bool {
   )
 }
 
-// A NAME IS NOT A PATH COMPONENT UNTIL SOMETHING SAYS SO. `filesystem_listing_names_entry` above
-// answers a membership question over a NEWLINE-DELIMITED wire format, and every consumer that has an
-// entry name also builds a path from it by joining a directory to it. Those are two uses of one
-// value, and an ordinary `String` guarantees neither: `""`, `.`, `..`, `subdir/repo.json` and
-// `../victim` do not denote one direct child of the listed directory, so the listing is asked about
-// one subject while the path names another. The newline case is the sharpest and belongs to THIS
-// module rather than to any caller, because the delimiter is `List`'s own encoding: a name
-// containing a newline can make the membership test answer yes for an entry that is not there.
-//
-// So the component is admitted once and carried. `FilesystemEntryName` is `sole_constructor`, which
-// is what makes the admission unavoidable rather than advisory -- a caller cannot mint one by
-// writing a literal, and the refusal arm names which rule rejected the spelling instead of returning
-// a bare false.
-//
-// SCOPE, STATED RATHER THAN IMPLIED. This carrier is ADOPTED AT ITS FIRST CONSUMER and is not yet
-// the type of `filesystem_entry_presence`'s `name` parameter, which is still `String` and still
-// reachable by every existing caller. Widening it is a replacement migration over that whole
-// population and belongs with `filesystem_absence_establishment_adoption_standing` above, not
-// smuggled into the change that introduces the carrier. What is true today: a consumer that admits
-// the name and then uses the SAME admitted value for both the membership test and the path
-// construction cannot put those two out of step. A consumer that does not adopt it is exactly as
-// exposed as before. RUNG: mitigatable, and structurally guaranteed only for adopting consumers.
-// NEXT-RUNG TRIGGER: `filesystem_entry_presence` and the path-joining sites take
-// `FilesystemEntryName` rather than `String`, at which point a raw name cannot reach either.
-//
-// THAT TRIGGER IS STILL OPEN AND THE CHANGE BELOW DID NOT CLOSE IT, which is stated here because
-// the adjacent DIRECTORY half just landed and the two are easy to read as one. What landed is the
-// directory subject: it is admitted once and carried as `FilePath`. The name half is untouched, so
-// `name: "a/b.json"` still introduces a level the listing was never asked about.
-//
-// RESIDUE AT IDENTITY GRAIN, named rather than counted -- five identities:
-//   1. `filesystem_entry_presence`'s `name` parameter
-//   2. `FilesystemEstablishedAbsence.name`
-//   3. `filesystem_established_absence_path`'s composition of an unadmitted component
-//   4. `filesystem_file_observation`'s `name` parameter
-//   5. `filesystem_file_observation`'s `path` parameter
-//
-// (4) AND (5) ARE TWO INDEPENDENT INGRESSES ON ONE SIGNATURE, which is why migrating (1) alone
-// would not close anything: `filesystem_file_observation` stays directly callable with an arbitrary
-// name and keeps forwarding it into `filesystem_entry_presence`. And its `path` is supplied
-// independently of the listing and returned unexamined on the read-succeeded arm --
-// `FilesystemReadSucceeded { content: c } => FilesystemFileRead { path: path, content: c }` --
-// so a caller may hand in a listing for `work/repo.json` together with a successful read of
-// `/some/other/file` and receive one `FilesystemFileRead` carrying the unrelated path and its bytes.
-// That is the same subject-substitution class the absence half closed by DERIVING its path from the
-// carrier, and it predates this change.
-//
-// SCOPE OF THAT ROSTER, stated so it is not read as an unqualified module-wide census: it covers the
-// TWO PRODUCTION FOLDS through which consumers observe, and nothing else. The low-level helper
-// `filesystem_listing_names_entry` is deliberately NOT on it -- it is the membership predicate the
-// folds call, its migration is not required to close the ingress, and listing it would inflate the
-// population with an identity this trigger does not speak for.
-//
-// None of the five is blocked on anything external -- `admit_filesystem_entry_name` above already
-// refuses the spelling, and the path half is derivable from the listing exactly as the absence path
-// is. It is a replacement migration over `filesystem_entry_presence`'s and
-// `filesystem_file_observation`'s whole caller population, which is why it is its own change rather
-// than smuggled into this one.
 type FilesystemEntryName sole_constructor {
   name: String
 }
@@ -383,11 +265,6 @@ fn filesystem_entry_name_text(component: FilesystemEntryName) -> String {
   component.name
 }
 
-// THE RULES ARE SEPARATE ARMS BECAUSE THE REMEDIES DIFFER. An empty name is a caller that forgot to
-// supply one; `.` and `..` are directory references that resolve somewhere other than a child;
-// a separator means the caller passed a PATH where a component was asked for, which is the case that
-// escapes the listed directory entirely; and a newline or carriage return is the one that corrupts
-// the membership test itself.
 fn admit_filesystem_entry_name(name: String) -> FilesystemEntryNameAdmission {
   if name == "" {
     FilesystemEntryNameRefused {
@@ -456,78 +333,6 @@ fn admit_filesystem_entry_name(name: String) -> FilesystemEntryNameAdmission {
   }
 }
 
-// THE RULE ABOVE WAS PROSE FOR AS LONG AS IT EXISTED, AND PROSE REPRODUCED THE DEFECT IT FORBIDS.
-// It was ruled on review 46148, written into `gunbc.roadmap.roadmap_belt_actuate` as a `data ... : String`
-// note, and then violated in `gunbc.deploy_transition` -- authored by the same hand, in the same
-// sitting, while editing the module that carries the note -- where a marker that was present and
-// unreadable rendered as absent, which rendered as PERMITTED at the belt seam. gunbc.design_argument::source_annotations is exact
-// about why: a note is commentary no `Accepted` program can read, so it propagates only by someone
-// happening to scroll past it. The next module to observe a file reproduces it again for the same
-// reason. A note is not a mechanism.
-//
-// SO ABSENCE GETS A CARRIER WITH ONE MINT. `FilesystemEstablishedAbsence` is `sole_constructor`, so
-// no other module can write one; the only function that mints it takes a `FilesystemDirectoryListing`,
-// which is itself `sole_constructor` and is minted only from a listing whose `success` channel was
-// true. A module that tries to decide absence from a read alone therefore does not typecheck -- it
-// has no value to return and no way to build one. Absence stops being the residue of a failure and
-// becomes a positive observation, and every way of NOT establishing it -- the listing refused, the
-// entry listed but unreadable -- lands in one indeterminate arm the consumer must handle.
-//
-// RUNG HONESTY (gunbc.design_argument::guarantee_ladder). On the source-to-.dag acceptance path this is *structurally
-// guaranteed*: a record literal for either type outside this module is refused, so the invalid state
-// has no constructor here. It is NOT structural on the emitted-Rust path, where gunbc.design_argument::guarantee_ladder records
-// that a `sole_constructor` type's emitted mirror is a public struct with public fields and is
-// forgeable. Next-rung trigger: the emitted mirror carrying the construction confinement, which is
-// that section's open item and not this module's to close. And it is a wall over the consumers that
-// ROUTE THROUGH IT, not over the corpus: the raw operations remain callable, so adoption is the
-// separate obligation recorded in `filesystem_absence_establishment_adoption_standing`.
-// THE WALL ABOVE IS MEASURED RATHER THAN ASSERTED, and it is recorded here because no enrolled
-// witness can hold it: the claim is about what the COMPILER REFUSES, its subject is source text
-// rather than a value, and a hermetic witness that asserted it would be a permanently-green arm
-// over a state it cannot express -- the decoration gunbc.design_argument::guarantee_ladder calls worse than absent. MEASURED BY
-// EXECUTION: a fixture module importing FilesystemEstablishedAbsence and writing the record literal
-// `FilesystemEstablishedAbsence { directory: "/nowhere", name: "marker.json" }` in a function body,
-// resolved by `claim_batch --source-root dag --source-root src/v2 --source-root <fixture root>
-// --entry <fixture>`, is REFUSED at the literal's own position with `sole_constructor type
-// 'FilesystemEstablishedAbsence' cannot be constructed outside its defining module`. THE POSITIVE
-// CONTROL IS ENROLLED AND IS NOT A SECOND FIXTURE:
-// test.claim.filesystem_absence_establishment_witness
-// an_established_absence_names_its_directory_and_its_entry obtains an absence FROM THE MINT,
-// cross-module, and reads its fields -- so the refusal above is the construction being confined and
-// not the type being unusable. WHAT THIS DOES NOT ESTABLISH: the mechanism's general coverage,
-// which is gunbc.guarantee_probe_corpus sole_constructor_cross_module_class and its probes --
-// DESIGN records that family as discovered and declined by the floor, so this measurement is one
-// execution of a wall whose corpus-wide arms nothing currently re-runs. It is the fixture-boundary
-// red gunbc.design_argument::guarantee_ladder asks for, taken once, not a standing gate.
-
-// AND THE DIRECTORY IS A SUBJECT, NOT A DECORATION, WHICH THE `String` FIELDS DID NOT SAY.
-// Measured on this tree before the repair, by executing the fold rather than by reading it:
-// `filesystem_listing_observation(directory: "", success: true, ...)` minted a listing, an entry
-// that was not named minted an absence, and `filesystem_established_absence_path` rendered it as
-// `/repo.json` -- an ABSOLUTE path at the host root, for an absence established about no directory
-// at all. The control that this is not simply a broken projection is the same call with
-// `directory: "workdir"`, which renders `workdir/repo.json`. So a caller that supplies no directory
-// receives a token authorizing a write to `/`, and nothing in either signature refused it.
-//
-// THE ADMISSION IS AT THE ONE RAW INGRESS AND THE ADMITTED VALUE TRAVELS. Guarding only inside
-// `filesystem_listing_observation` while the carriers kept `directory: String` would establish that
-// THIS function happened to check, which is a control-flow fact; a later constructor, decoder or
-// fixture could mint the same carrier without it and no signature would change. Carrying `FilePath`
-// makes it a fact about the VALUE, so every arm derived from one listing holds the same admitted
-// path and no arm recasts or re-admits it.
-//
-// THE CARRIER IS `std.types.FilePath` AND NOT A NEW `FilesystemDirectoryPath`. The whole law this
-// part is missing is nonemptiness, which `FilePath = String where string_non_empty` already owns and which
-// every neighbouring dependency already spells that way for `workdir` and `root`. A second type
-// whose only additional rule was nonemptiness would be gunbc.design_argument::single_authority nicknaming, and its name would
-// additionally fuse the lexical path fact with the directory-KIND fact that the surrounding
-// `FilesystemDirectoryListed` arm already carries.
-//
-// WHAT IS DELIBERATELY NOT REFUSED, ruled on review of the five measured specimens: `/`, `..` and
-// `.` are admitted. `/` is the process root and `..` is a real directory; refusing them here would
-// inject a CONTAINMENT POLICY into a generic filesystem observation, and no containment root is
-// represented by any type in this module. A consumer that requires containment admits a contained
-// directory before calling this layer. The filesystem fact and the caller policy are two questions.
 type FilesystemDirectoryPathAdmission
   = FilesystemDirectoryPathAdmitted { path: FilePath }
   | FilesystemDirectoryPathRefused { directory: String, cause: String }
@@ -551,12 +356,6 @@ type FilesystemDirectoryListing sole_constructor {
   entries: String
 }
 
-// THE ENTRY NAMES OF AN ADMITTED LISTING, decoded once beside the encoding they come from: `List`
-// joins names with newlines, so this is the split -- blank lines dropped, every other line one
-// name as the host spelled it. A consumer that split `entries` itself would be the second
-// decoder of one wire format (review 69704 of gunbc#12000 found one; extdeps.realization
-// artifact_store_fs carries an older one under
-// filesystem_absence_establishment_adoption_standing).
 fn filesystem_listing_entry_names(listing: FilesystemDirectoryListing) -> List<String> {
   listing.entries.split(delimiter: "\n").filter(n => n != "")
 }
@@ -566,53 +365,15 @@ type FilesystemEstablishedAbsence sole_constructor {
   name: String
 }
 
-// THE MALFORMED SUBJECT IS ITS OWN ARM AND IS NOT LAUNDERED THROUGH THE HOST-ERROR ONE. A refused
-// subject and a failed listing have different remedies -- fix the caller versus look at the host --
-// and reusing `FilesystemDirectoryListingRefused` would have required FABRICATING an `error` string
-// the host never produced, which is exactly the fabricated-plausible-output section 5 forbids.
 type FilesystemListingObservation
   = FilesystemDirectoryListed(FilesystemDirectoryListing)
   | FilesystemDirectoryListingRefused { directory: FilePath, error: String }
   | FilesystemDirectorySubjectRefused { directory: String, cause: String }
 
-// ADMISSION PRECEDES CONSULTING `success`, WHICH IS THE ORDERING THAT CARRIES THE GUARANTEE. If
-// `success` were read first, an empty directory with `success: false` would land in the host-error
-// arm and the empty subject would still be carried onward as a listing-shaped fact. Deciding the
-// subject first means BOTH `success` values for an inadmissible directory reach the same subject
-// refusal, and only an admitted directory reaches either transport-observation arm.
-// WHY A SECOND DECODER OVER THE SAME ANSWER, AND WHAT MAKES IT NOT A SECOND ROUTE.
-// filesystem_listing_observation answers WHAT A DIRECTORY HOLDS; its refusal arms carry an error
-// STRING, because for a consumer that only has to stop, why it could not read is enough. This fold
-// answers the question a store-level census asks instead: IS THE SUBJECT NOT THERE, or COULD IT NOT
-// BE READ. ENOENT is a fact about the subject -- a store that was never created -- and every other
-// kind is a fact about the reader. Conflating them lets an absent store be reported as an empty one,
-// or an unreadable one as an absent one, which is the census equivalent of recovering a hold because
-// its holder could not be found rather than because it was observed dead.
-// It is NOT a second effect and NOT a second authority: there is ONE Filesystem.List per listing, and
-// both folds are pure decoders over that one channel value, so they cannot disagree about what the
-// host answered.
-// DIVERGENCE, STATED, WITH ITS TRIGGER (bold-heron-131 ruling 2026-11-04, relayed by bright-moth-475).
-// The alternative was widening FilesystemListingObservation with a fourth arm. Measured, that forces
-// 28 existing match blocks in 18 files to state a judgement none of them is about -- 28 of the 29
-// name all three arms explicitly -- so widening would fabricate 28 policy judgements and churn 119
-// call sites. This fold is therefore kept beside the existing one. MEASURED CALLER COUNT, since the
-// trigger below is stated against how far this decoder reaches: TWO, both in gunbc.durable_cas_file_store
-// -- cas_slot_keys (the census of a store's slots) and listed_slot_store (the admission of a store's own
-// directory), each consulting it only in its failed-listing arm of the one List. Any third consumer
-// would raise that number and is the signal to re-run the widening measurement rather than trust this
-// sentence. TRIGGER FOR DISSOLUTION: when a consumer needs the
-// absent/readable split AND the contents in one step, or when widening the observation would no
-// longer force a judgement any consumer is not already making, delete this fold and move the absence
-// arm into FilesystemListingObservation.
-// The error_kind is not invented here: operation List declares error_kind, and the host emits
-// io_error_kind_name (src/v1/stage0/src/v1_interpreter.rs), which maps NotFound to "not_found".
 type FilesystemListingAbsence
   = FilesystemDirectoryListingAbsent { directory: FilePath }
   | FilesystemDirectoryListingUnreadable { directory: String, error: String, error_kind: String }
 
-// Decides a FAILED listing: is the subject provably not there, or could it not be read? Only the
-// admitted not_found kind makes a subject claim, and only about a directory this module admits as a
-// path; any other kind, recognized or not, answers unreadable and reports the kind it observed.
 fn filesystem_listing_absence(
   directory: String,
   error: String,
@@ -648,24 +409,6 @@ fn filesystem_listing_observation(
   }
 }
 
-// A REFUSED LISTING IS NOT AN EMPTY ONE, WHICH IS THE HALF A `Bool` CANNOT HOLD. The refusal arm
-// carries the directory and the host error rather than a name-not-found, so a consumer that widens
-// on it has to write the widening down -- it cannot inherit it from a false.
-//
-// AND A REFUSED SUBJECT IS NOT AN UNMAKEABLE OBSERVATION EITHER, WHICH IS THE ARM THE FIRST CUT OF
-// THIS CHANGE GOT WRONG. That cut carried the subject refusal only as far as the listing carrier and
-// then folded it into the indeterminate arm with an explanatory `cause`. That preserves the
-// explanation for a HUMAN and discards the state for every PROGRAM: a consumer could separate "the
-// caller supplied no valid directory subject" from "the host refused to list an admitted directory"
-// only by parsing prose. Ruled on review of this module: the same argument that justifies that
-// collapse would equally have justified folding the subject refusal into
-// `FilesystemDirectoryListingRefused` one layer up, which this module refuses -- a distinction
-// cannot be mandatory at one layer and expendable at the next when no intervening consumer has made
-// a policy decision. The remedies differ and that is what makes them different arms: a refused
-// subject is repaired by fixing the CALLER'S ARGUMENT, an indeterminate one by investigating the
-// host, its permissions or its transport. Some consumers will end up taking the same stop action for
-// both, and that is fine -- but the collapse then happens VISIBLY at the policy-owning consumer
-// rather than invisibly inside a generic filesystem fold.
 type FilesystemEntryPresence
   = FilesystemEntryAbsent(FilesystemEstablishedAbsence)
   | FilesystemEntryListed { directory: FilePath, name: String }
@@ -697,65 +440,16 @@ fn filesystem_entry_presence(
   }
 }
 
-// THE EFFECTFUL FORM: list the directory now and fold the reading. Every consumer that asks whether
-// one named entry exists binds this rather than re-sequencing List and the fold itself.
 fn listed_entry_presence(directory: String, name: String) -> FilesystemEntryPresence {
   let listed = Filesystem.List(path: directory)
   filesystem_entry_presence(listing: filesystem_listing_observation(directory: directory, success: listed.success, entries: listed.entries, error: listed.error), name: name)
 }
-
-// THE PRESENCE OF ONE NAMED ENTRY inside a directory is a LOOKUP, not a listing, and the lookup must
-// keep the host's reason for failing. Two boundaries, both POSIX's, both measured here rather than
-// argued: a directory's READ permission governs enumerating the names it holds, and its SEARCH
-// permission governs resolving a name THROUGH it -- so a parent published drwx--x--- answers "is
-// `gunbc-srv2-deploy` in there?" and refuses "what is in there?". The deployment's own observer runs as
-// a principal granted `--x` and not `r-x`, and the live fold refused exactly there: "the directory
-// /home/briansrls/.local/share could not be listed, so the absence of gunbc-srv2-deploy is not
-// established -- unobserved is not absent", with every ancestor traversable. This repository publishes
-// that directory as unlistable itself (gunbc.roadmap.roadmap_dashboard_instance: ".local/share is
-// drwx--x---", opening it "would expose every instance"), so a route that decides the one-entry question
-// with an enumeration cannot answer it, and says so as an absence it cannot establish. Listing stays
-// where ENUMERATION is what is asked -- `listed_entry_presence` and `filesystem_listing_absence` above
-// are untouched and the census folds still bind them.
-//
-// A `test -e` / `test -L` probe cannot answer it either, and the first version of this route used one.
-// `test` collapses EVERY stat and lstat failure into exit 1 -- no such file, an I/O error, an ACL or LSM
-// denial on the entry itself -- so `test -L`=1, `test -e`=1 and a search-permitted parent certify ABSENT
-// for an entry that exists and merely could not be stat'ed. That is the conflation
-// extdeps.posix.test_utility already refuses for a containment decision ("the worst possible"), and here
-// the two answers have opposite consequences: Absent releases a cell, Unobservable stops a deployment
-// (gunbc.design_argument::fail_closed: a wrong answer must be "a loud, typed, located error, never a
-// warning or a plausible fabrication"). So absence is admitted only from an observation that carries the
-// host's own reason, for exactly the two statuses below, and nothing else.
-//
-// THE OBSERVATION is `ls -l -n -d -- <path>` under `LC_ALL=C`: `-d` makes it describe the ENTRY rather
-// than its contents, so it needs only the parent's search bit; `-n` keeps name-service lookups out of
-// it; and its failure text is the errno, which is the whole point. ENOENT ("No such file or directory")
-// under a searchable parent, and ENOTDIR ("Not a directory") from a component above it, are the two that
-// say the name cannot be there. Every other failure -- EACCES from an ACL, an LSM, or a parent refusing
-// search, EIO, ENOMEM -- is unobservable WITH THE HOST'S WORDS as the cause. The words themselves come
-// from extdeps.tools.ls, whose own comment commits to this exact shape ("one entry's metadata with no
-// format word", because the `%` a `stat -c` needs is refused by the fleet SSH edge's portable-word
-// re-parse: gunbc.fleet.fleet_known_hosts_anchor portable_remote_word_char_allowed). The ROUTE --
-// transport, elevation, the `LC_ALL=C` binding -- is the caller's (gunbc.live_deploy.member_observe
-// builds one leg per arm and rides its own transport). The DECODING of what the utility printed is the
-// utility module's: extdeps.tools.ls owns that command, its stdout line parser (ls_long_entry_of_line)
-// and its diagnostic law (ls_entry_missing_diagnostic). What is decided HERE, and only here, is what
-// each of those readings licenses for the presence of one named entry -- which is a filesystem fact, not
-// a fact about ls.
 
 type FilesystemEntryLookup
   = FilesystemEntryPresentByLookup { path: String }
   | FilesystemEntryAbsentByLookup { path: String, cause: String }
   | FilesystemEntryUnobservable { path: String, cause: String }
 
-// THE ONE PRESENCE READER: the utility's status and both streams, as one answer about one name. The
-// bytes are decoded by extdeps.tools.ls (single authority over its own output, and the fork where a
-// consumer split this same stdout itself is gone); this fold decides the filesystem consequence of each
-// reading -- the testimony (Missing) is the ONLY arm that may say Absent, and the two arms where the
-// host declined or the observation was not an answer both land Unobservable, because unreadable stops a
-// deployment while absence releases a cell (gunbc.design_argument::fail_closed). An invented absence has
-// exactly one possible source in this design, and it is a missing arm here.
 fn filesystem_entry_lookup_reading_of_exit(path: String, exit_code: Int, stdout: String, stderr: String) -> FilesystemEntryLookup {
   match ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr) {
     LsEntryQueryPresent { path: p, entry: _ } => FilesystemEntryPresentByLookup { path: p }
@@ -765,53 +459,6 @@ fn filesystem_entry_lookup_reading_of_exit(path: String, exit_code: Int, stdout:
   }
 }
 
-// THE WHOLE OBSERVATION IS ONE FOLD SO THAT NO CALLER HAS TO SEQUENCE IT CORRECTLY. Presence is
-// decided by the listing; the read is consulted only for an entry the listing named, so a read that
-// then fails is unambiguously a fault -- the entry was just observed to exist -- and it lands
-// indeterminate rather than absent.
-//
-// AND THE FOURTH ARM IS THE ONE A THREE-STATE FOLD GOT WRONG. The listing and the read are two
-// observations at two instants, so they can DISAGREE: the directory did not name the entry, and the
-// read of that same entry then succeeded. The first cut returned the established absence and never
-// looked at the read, which discards a positive observation -- bytes were held while the answer said
-// nothing is there -- and that is fail-open at the seam this module exists to close. Found in review
-// 57099 on gunbc#9564, and MEASURED rather than argued: with the absent arm restored to its
-// three-state form -- return the established absence, never consult the read -- the witness
-// a_successful_read_of_an_unlisted_entry_is_not_an_absence goes RED and the other seven stay green,
-// so the arm below is load-bearing for exactly one case and the evidence discriminates it.
-//
-// WHAT WAS NOT DONE, and the reason is the whole point of the module: the review's remedy was to
-// PRIORITIZE THE SUCCESSFUL READ. That would let the read decide the listing's question, which is
-// this file's own conflation turned around -- a read answers "these bytes existed at instant T2" and
-// never "this directory holds this entry", and Read's success channel is exactly the one that cannot
-// separate absent from unreadable. Picking either winner fabricates one consistent world out of two
-// observations that describe different instants, which is the plausible output gunbc.design_argument::fail_closed forbids.
-// A disagreement is a THIRD FACT with its own remedy -- re-observe the pair atomically, or hold the
-// directory still -- so it gets its own arm rather than being resolved by precedence. It is not
-// folded into the indeterminate arm either: "I could not look" and "I looked twice and got two
-// answers" have different remedies, and collapsing them is the state-space conflation this
-// repository keeps finding.
-//
-// AND THE SUBJECT REFUSAL TRAVELS THIS FAR FOR THE SAME REASON IT LEFT THE LISTING CARRIER. It is
-// not folded into the indeterminate arm here either. Its remedy is the caller's argument, and the
-// arm carries the directory and the name so a consumer can say WHICH argument.
-//
-// WHAT THIS ARM DOES NOT CLAIM, and an earlier draft of this very annotation claimed it falsely.
-// It does NOT say the host operations did not run. This fold and `filesystem_listing_observation`
-// are PURE over outcomes the caller already obtained: `gunbc.scm.init.initialize_repository_at`
-// executes `Filesystem.List` and `Filesystem.Read` unconditionally and then hands their channels
-// here, so on that path the host was already asked. Refusing an inadmissible subject at a pure fold
-// cannot un-run a call that has already happened. The guarantee that IS true, and is the whole one
-// this arm carries: the supplied outcomes establish no admitted listing, no established absence and
-// no file observation for that subject, so nothing downstream is authorized by them -- in
-// particular no create, because the create arm is reachable only from an established absence.
-// Preventing the host calls themselves would require admission ahead of `Filesystem.List` and
-// `Filesystem.Read`, at every caller or at their operation boundary; that is a separate migration
-// and this module does not claim it.
-//
-// THE ARMS ARE THE ACTIONS: proceed as if nothing is there, consume the bytes, stop because the
-// observation could not be made, stop because the subject moved while it was being made, or stop
-// because there was no subject to observe.
 type FilesystemFileObservation
   = FilesystemFileAbsent(FilesystemEstablishedAbsence)
   | FilesystemFileRead { path: String, content: String }
@@ -858,20 +505,6 @@ fn filesystem_file_observation(
   }
 }
 
-// AN ABSENT ANCESTOR ESTABLISHES THE ABSENCE OF EVERYTHING BELOW IT. filesystem_file_observation
-// establishes absence only from a listing of the file's own parent, so a parent directory that does
-// not exist yet makes that listing fail and the fold lands indeterminate -- although the chain
-// stops at a place a successful listing of an EARLIER ancestor already proved empty of the next
-// component. This fold takes that ancestor reading (the parent directory's entry presence, itself
-// derived from its own parent's listing, recursively, by the wet composition in
-// gunbc.filesystem_file_observe) and promotes an indeterminate observation to the established
-// absence only when the ancestor is established absent. An ancestor that could not be listed stays
-// indeterminate (never absent), an ancestor that is listed leaves the observation as it was (the
-// parent exists, so its own listing failing is a fault, not a missing chain), and a read that
-// succeeded despite an absent ancestor is a disagreement between two instants, never resolved by
-// precedence. The token returned names the ANCESTOR's directory and name, which is the subject the
-// proving listing actually observed; filesystem_established_absence_path therefore yields the
-// ancestor, never the deeper path, so the token authorizes nothing deeper than what was proved.
 fn filesystem_file_observation_below_ancestor(
   observation: FilesystemFileObservation,
   ancestor: FilesystemEntryPresence,
@@ -905,34 +538,10 @@ fn filesystem_file_observation_below_ancestor(
   }
 }
 
-// THE ABSENCE ITSELF IS RENDERABLE WITHOUT BEING FORGEABLE. A consumer needs to say what it did not
-// find; reading the two fields off an established absence is exactly that, and it is the reason the
-// carrier holds them rather than being a token.
 fn filesystem_established_absence_detail(absence: FilesystemEstablishedAbsence) -> String {
   join(["no ", absence.name, " is listed in ", absence.directory as String], "")
 }
 
-// AND THE SUBJECT IT ESTABLISHED IS THE ONLY PATH IT CAN AUTHORIZE. A consumer that takes an
-// established absence AND a separately supplied target has not been authorized by the token at all:
-// the absence is about `directory + name`, the actuation is about whatever String arrived beside it,
-// and nothing joins them. That is a real defect and it was found in review on gunbc#10026 --
-// `ScmInitMayCreate(_)` discarded the token and wrote to an independent `path`, so an absence
-// established for one subject could coexist with a write to another. Deriving the path HERE, from
-// the carrier's own fields, is what makes consuming the token mean something: there is no second
-// target to disagree with.
-//
-// AND THE JOIN IS SEPARATOR-AWARE BECAUSE UNCONDITIONAL INSERTION MANUFACTURED A DIFFERENT PATH.
-// The prior body always inserted `/`, so an authored `/` rendered `//repo.json` and an authored
-// `w/` rendered `w//repo.json`. POSIX gives a pathname beginning with exactly two slashes
-// implementation-defined interpretation, so the first of those is not cosmetic noise: this module
-// created a two-slash prefix the caller never wrote. The repair inserts the separator only when the
-// prefix does not already end in one.
-//
-// THIS IS NOT SEPARATOR NORMALIZATION, WHICH IS A DIFFERENT AND REJECTED CHANGE. It does not
-// rewrite the directory, resolve `..`, collapse interior slashes, or choose a canonical spelling --
-// an authored `//` still renders `//repo.json`, because preserving the subject the caller supplied
-// is the whole point of admitting it. The obligation discharged here is only that this projection
-// stop INTRODUCING a separator that was already present.
 fn filesystem_established_absence_path(absence: FilesystemEstablishedAbsence) -> FilePath {
   let directory = absence.directory as String
   if ends_with(s: directory, suffix: "/") {
@@ -943,47 +552,7 @@ fn filesystem_established_absence_path(absence: FilesystemEstablishedAbsence) ->
 }
 
 
-// WriteCreateNew: CREATE-ONLY IS A DIFFERENT FACT FROM OWNER-ONLY, and this annotation sits here
-// rather than above the operation because only module-item grain is modeled (gunbc.design_argument::source_annotations) --
-// an operation lives inside this service's body, so the rationale for one attaches to the
-// declaration that contains it.
-//
-// WriteOwnerOnly's realization happens to use create_new(true), because a mode set at creation is
-// meaningless on a path that already exists. That is a property of ITS realization, not a contract
-// anyone may depend on: owner-only MODE and create-only EXISTENCE are independent facts, and reusing
-// one to obtain the other is a realization detail standing where a modeled fact belongs (gunbc.design_argument::single_authority).
-// A caller that wanted create-only and took it from WriteOwnerOnly would also silently get 0600, and
-// would break the day owner-only stopped needing O_EXCL.
-//
-// WHAT IT CLOSES, AND WHY A CHECK COULD NOT. Observing that a path is absent and then writing to it
-// is two operations with a gap: an actor creating the file in the gap makes the write truncate
-// exactly the bytes the observation was taken to protect. No amount of re-observing removes the gap,
-// because the check and the write are still not one act. O_CREAT|O_EXCL makes the EXISTENCE TEST AND
-// THE CREATION the same syscall, so the race has no window rather than a narrow one. Construction
-// over validation (gunbc.design_argument::fail_closed) at a boundary where validation cannot win.
-//
-// THE REFUSAL IS CLASSIFIED BY THE HOST, NEVER BY ITS TEXT. `error` carries the host's message
-// verbatim; `error_kind` carries the kind the host's error already had (see FilesystemFailureKind),
-// so "already existed" and "permission denied" are separate arms of filesystem_create_new without
-// anything matching on the message. Deciding it from the TEXT would have been a heuristic standing in
-// for an observation -- the smuggled-confidence shape gunbc.design_argument::fail_closed names -- which is why this annotation
-// used to leave the refusal unclassified and named the channel as its next-rung trigger. The channel
-// is declared on the operations that have a consumer for it (Read and WriteCreateNew, both
-// consumed by extdeps.realization.materialization_store_local, and List, consumed by
-// gunbc.source_root_read); an operation gains it when a
-// consumer needs it, since the transport answers it for every verb.
-//
-// WriteCreateNewWithMode: WriteCreateNew with the PUBLISHED MODE DECLARED rather than left to the process umask. The
-// canonical realization (extdeps.filesystem.rust_realization) sets these bits on the staged inode
-// before the hard_link publishes it, so the name never appears at any other mode. `mode` is the
-// permission-bit value of a modeled extdeps.access.posix FileMode (file_mode_bits), never a
-// literal; a value outside 0..=0o7777 refuses before anything is created.
 service Filesystem {
-  // Allocation checks reservations in this pool under the effective account's current
-  // TMPDIR. Recovery waits for the allocating process and every child still holding
-  // the file as stdin. A subsequent allocation reclaims matching directory identities.
-  // The account-private pool remains after release. Other mounts and legacy temporary
-  // directories have no reservation here. The backing filesystem must support locks.
   operation AcquireProcessStage {
     requires none
     input { pool: NonEmptyStr }
@@ -998,8 +567,6 @@ service Filesystem {
     transport file { path: "{directory}", verb: "release_stage" }
   }
 
-  // Only a successful reading exposes the attempt-owned stage to the consuming child.
-  // Read at most limit bytes and one lookahead byte. Refuse an occupied path before reading.
   operation StageStdin {
     requires none
     input { path: FilePath, limit: Int, deadline_epoch_s: Int }
@@ -1024,9 +591,6 @@ service Filesystem {
     transport file { path: "{path}" }
   }
 
-  // WriteBytes: Write with Bytes content, for binary files. It shares Write's realization on the
-  // Rust target. The seed interpreter has no byte write and refuses the verb, so a program using it
-  // runs as emitted Rust.
   operation WriteBytes {
     requires none
     input { path: String, content: Bytes }

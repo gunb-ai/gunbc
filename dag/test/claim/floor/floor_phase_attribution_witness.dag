@@ -8,8 +8,6 @@ import gunbc.floor.floor_demand {
   HeldSetPeakAt, SeamParse, SeamPrepareClosureResolve, StallUnread, SwapUnread,
 }
 
-// A reading with every held-set term zero except anon, so the held set IS anon and each claim's
-// expected bytes can be read off its own inputs.
 fn reading(beat: Int, opens: Bool, seam: String, anon: Int) -> FloorBeatReading {
   FloorBeatReading {
     beat: beat, opens_phase: opens, seam_before: seam, seam_after: seam,
@@ -31,10 +29,6 @@ fn held_bytes_are(p: FloorPhaseHeldSet, entry: Int, peak: Int) -> Bool {
   e && k
 }
 
-// A SEAM BEAT OPENS A PHASE AND A WATCHDOG BEAT STAYS IN IT: the parse phase inherits 10, peaks at
-// 30 on its watchdog tick, and the next seam beat (20) opens the next phase with its own entry --
-// so a phase's peak is its own beats' maximum and what it left is the next phase's entry. The
-// reclaimable `file`/`slab_reclaimable` terms are set and must not reach the held set.
 test fn a_seam_beat_opens_a_phase_and_its_watchdog_beats_set_its_peak() -> Bool {
   match floor_phase_attribution(readings: [
     reading(beat: 0, opens: true, seam: "parse", anon: 10),
@@ -61,8 +55,6 @@ test fn a_seam_beat_opens_a_phase_and_its_watchdog_beats_set_its_peak() -> Bool 
   }
 }
 
-// A TOKEN NO ROW NAMES REFUSES, naming the beat and the token, rather than being dropped -- a
-// dropped beat would lower the peak of the phase it belonged to.
 test fn an_unknown_seam_token_refuses_the_attribution() -> Bool {
   match floor_phase_attribution(readings: [
     reading(beat: 0, opens: true, seam: "parse", anon: 10),
@@ -73,9 +65,6 @@ test fn an_unknown_seam_token_refuses_the_attribution() -> Bool {
   }
 }
 
-// AN UNREAD STALL OR SWAP IS CARRIED AS UNREAD, NOT AS A ZERO: the transcription passes `na` as a
-// false read flag, and the phase's peak beat must still carry StallUnread / SwapUnread, because a
-// zero is the reading that would uncensor a peak (receipt_peak_reading_standing).
 test fn an_unread_stall_and_swap_reach_the_phase_as_unread() -> Bool {
   match floor_phase_attribution(readings: [reading(beat: 0, opens: true, seam: "parse", anon: 10)]) {
     FloorPhasesAttributed { phases: ps } =>
@@ -93,8 +82,6 @@ test fn an_unread_stall_and_swap_reach_the_phase_as_unread() -> Bool {
   }
 }
 
-// A NEGATIVE COUNTER REFUSES, naming its beat: nat_magnitude would otherwise lift -5 to a plausible
-// 5-byte anon and the phase would report memory nobody measured.
 test fn a_negative_counter_refuses_rather_than_lifting_to_its_magnitude() -> Bool {
   match floor_phase_attribution(readings: [
     reading(beat: 0, opens: true, seam: "parse", anon: 10),

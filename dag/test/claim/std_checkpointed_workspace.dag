@@ -1,16 +1,3 @@
-// Node attempt-workspace-keyed-and-fenced (S5, wave 1), leaf L1 keyed-and-fenced. Carrier:
-// dag/std/checkpointed_workspace.dag. The writer epoch is gone: every writer this module uses is
-// MINTED through std.attempt_workspace_identity (whose fence IS std.durable_fence's Fence), so this
-// module's witnesses exercise the shipped construction sites and no comparison is written here --
-// the stale, not-current, not-successor and foreign arms each carry the shared law's FenceVerdict.
-// The new leaf reds: a writer is admitted only through the attempt, key and generation derivations
-// (each refusal named apart at its own derivation), one identity never bears another's name, the
-// head is keyed by the writer alone so two invocations of identical source keep separate histories,
-// the generation a writer may hold is the shared compare-and-set law's, and the OLD Int-epoch body
-// encoding is refused rather than read back as an owner. Supplied values at this module's own
-// interface (gunbc.design_argument::witness_one_interface): the kill-and-recover receipt over a
-// durable store is leaf L2, the finalization operation leaf L3, the containment inputs leaf L4.
-
 module test.claim.std_checkpointed_workspace
 
 import std.types { String, NonEmptyStr, Int, Bool, List }
@@ -60,12 +47,6 @@ import std.durable_fence {
   FenceVerdict, FenceCurrent, FenceForeignScope, FenceForeignResource, FenceGenerationStale, fence_admits_current
 }
 
-// Supplied values at the interface this module owns (gunbc.design_argument::witness_one_interface witness rule): the head advance, the
-// stored bytes and the instants are what the store and the clock return, constructed here. The real
-// store path is demo stage 1's restore entry (frontier, see the module header).
-
-// The chunk address is a literal of the refined hex type, so a malformed fixture is refused where it
-// is written rather than replaced by some other digest.
 fn chunk_digest() -> Sha256Digest { Sha256Digest { hex: "89427e487454c1b5b3cafc50013e056c2d496587b9922f4e8600a3b3c7e3be4f" as Sha256DigestHex } }
 
 fn secs(n: Int) -> Nanosecond { nanosecond(count: n * 1000000000) }
@@ -85,12 +66,6 @@ fn one_entry() -> List<WorkspaceEntry> {
 fn obj(e: WorkspaceHeadEntry) -> FabricObject { workspace_head_entry_object(entry: e) }
 fn ref_of(e: WorkspaceHeadEntry) -> FabricObjectRef { fabric_object_ref_of(object: obj(e: e)) }
 
-// THE WRITER IS MINTED OR THERE IS NO WITNESS. The five writers this module needs: three
-// generations of the "ops" attempt's worker (the third is two generations ahead, which no admission
-// may reach by naming a bigger number), and the generation-one workers of two other attempts writing
-// IDENTICAL source ("alpha", "beta") whose histories must never meet. An empty or hostile spelling
-// refuses at its own derivation, so a fixture that cannot be built fails the claims rather than
-// silently substituting something else.
 type WitnessWriters {
   ops1: WorkspaceWriter
   ops2: WorkspaceWriter
@@ -140,15 +115,11 @@ fn witness_writers() -> WitnessWriters? {
   }
 }
 
-// The generation-1 revision of the "ops" attempt's workspace, and the fence entry that revokes it:
-// both carry the MINTED writer, so neither can name a workspace apart from its owner (the deleted
-// WorkspaceWriterEpoch let a caller pair any workspace string with any Int).
 fn rev_on(w: WorkspaceWriter) -> WorkspaceHeadEntry { WorkspaceRevision { writer: w, parent: none, entries: one_entry() } }
 fn fence_on(w: WorkspaceWriter, base: WorkspaceHeadEntry) -> WorkspaceHeadEntry {
   WorkspaceFence { writer: w, parent: Present { value: ref_of(e: base) } }
 }
 
-// A stored entry is only ever built through the constructor, from the bytes the entry encodes to.
 fn st(e: WorkspaceHeadEntry) -> WorkspaceStoredEntry? {
   match workspace_stored_entry_of(asked: ref_of(e: e), content: obj(e: e), decoded: e) {
     WorkspaceStoredEntryAdmitted { stored: s } => Present { value: s }
@@ -164,7 +135,6 @@ fn plan_of(d: WorkspaceAdvanceDecision) -> WorkspaceAdvancePlan? {
   match d { WorkspaceAdvancePlanned { plan: p } => Present { value: p }  _ => none }
 }
 
-// The generation-1 revision planned on its own entry, as the classifier's caller plans it.
 fn p1(w: WorkspaceWriter) -> WorkspaceAdvancePlan? {
   match st(e: rev_on(w: w)) {
     Absent => none
@@ -182,7 +152,6 @@ fn failed_at_12() -> WorkspaceDurabilityState {
   workspace_state_after_commit(prior: dirty0(), result: WorkspaceCommitFailed { fault: FabricStoreUnreachable { detail: "r2 unreachable" } }, first_write_after_snapshot: none, at: at(n: 12))
 }
 
-// A plan's parent link and its expectation are one fact: both are the entry it was built on.
 fn plan_links_its_expectation(d: WorkspaceAdvanceDecision, on: FabricObjectRef) -> Bool {
   match d {
     WorkspaceAdvancePlanned { plan: p } =>
@@ -192,10 +161,6 @@ fn plan_links_its_expectation(d: WorkspaceAdvanceDecision, on: FabricObjectRef) 
   }
 }
 
-// THE PARENT AND THE EXPECTATION ARE DERIVED TOGETHER, AND THE FIRST ENTRY DERIVES BOTH FROM ABSENCE.
-// Required red (warm-badger-442): a fence over R1 with an absent or foreign parent. The plan has no
-// parameter for a parent, so the only fence over R1 it can produce links R1 -- asserted for both the
-// revision and the fence change.
 test fn a_plan_derives_its_parent_and_expectation_from_one_built_on_entry() -> Bool {
   match witness_writers() {
     Absent => false
@@ -219,7 +184,6 @@ test fn a_plan_derives_its_parent_and_expectation_from_one_built_on_entry() -> B
   }
 }
 
-// Required red: a stored entry pairing R1's ref with a different entry has no constructor.
 test fn a_stored_entry_must_be_the_entry_its_bytes_encode() -> Bool {
   match witness_writers() {
     Absent => false
@@ -243,7 +207,6 @@ test fn a_stored_entry_must_be_the_entry_its_bytes_encode() -> Bool {
   }
 }
 
-// Required red: workspace A's writer cannot plan on B's entry, and each plan names its own head.
 test fn a_plan_cannot_cross_workspaces() -> Bool {
   match witness_writers() {
     Absent => false
@@ -269,9 +232,6 @@ test fn a_plan_cannot_cross_workspaces() -> Bool {
   }
 }
 
-// A WRITER MAY NOT BUILD UNDER ANOTHER GENERATION, A FENCE MUST BE THE SUCCESSOR OF WHAT IT FENCES,
-// AND A REVISION MAY NOT PROMOTE ITS WRITER -- and every refusal names the SHARED law's verdict, with
-// the two directions distinguishable in it (presented below current, presented above it).
 test fn a_stale_writer_cannot_plan_on_a_fence_and_a_fence_must_be_the_successor() -> Bool {
   match witness_writers() {
     Absent => false
@@ -286,19 +246,10 @@ test fn a_stale_writer_cannot_plan_on_a_fence_and_a_fence_must_be_the_successor(
             _ => false
           })
             && plan_links_its_expectation(d: workspace_advance_plan(writer: fx.ops2, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: f }), on: ref_of(e: head2))
-            // THE REFUSAL IS THE SHARED LAW'S ANSWER, NOT A NUMBER THIS MODULE PICKED. Publishing a
-            // fence over the very generation the writer already stands behind asks for the entry that
-            // REVOKEs it, and the successor law refuses: the verdict the refusal carries is the shared
-            // law's own FenceCurrent -- "you are the one standing behind the counter" -- which is exactly
-            // why being current is not enough to publish a fence. A writer cannot promote itself by
-            // naming a bigger number either: generation 3 is refused as not-the-successor below.
             && (match workspace_advance_plan(writer: fx.ops2, change: WorkspacePublishFence, built_on: Present { value: f }) {
               WorkspaceFenceNotSuccessor { verdict: v } => match v { FenceCurrent => true  _ => false }
               _ => false
             })
-            // THE REVOCATION ITSELF IS ADMITTED, AND ONLY ONE GENERATION ON: the control-plane step is
-            // to publish a fence over the entry at the successor generation, which plans; a writer two
-            // generations ahead is refused as not-the-successor, so naming a bigger number buys nothing.
             && (match workspace_advance_plan(writer: fx.ops3, change: WorkspacePublishFence, built_on: Present { value: f }) {
               WorkspaceAdvancePlanned { plan: p3 } => (workspace_plan_head(plan: p3) as String) == (workspace_head_name(writer: fx.ops3) as String)
               _ => false
@@ -322,11 +273,6 @@ test fn a_stale_writer_cannot_plan_on_a_fence_and_a_fence_must_be_the_successor(
   }
 }
 
-// THE CLASSIFIER CONSUMES THE PLAN. Required reds: a success naming another object cannot commit; a
-// moved result under another expectation cannot classify. On the plan's own moved result a generation
-// the writer no longer stands behind is supersession (the shared stale verdict), the generation it does
-// stand behind is a race, and an entry that is missing, under another ref, or ANOTHER WORKSPACE'S is
-// undecoded and never a retryable race.
 test fn a_commit_result_is_classified_against_the_plan_that_produced_it() -> Bool {
   match witness_writers() {
     Absent => false
@@ -372,9 +318,6 @@ test fn a_commit_result_is_classified_against_the_plan_that_produced_it() -> Boo
   }
 }
 
-// ONLY A COMMIT CLEARS COVERAGE. Required red: a failed commit cannot clear it (nor can a race or a
-// mismatch); the classifier's committed result advances the age to the first write after the snapshot,
-// or clears it, and returns a failed path to maintaining coverage.
 test fn only_the_classified_commit_moves_coverage() -> Bool {
   match witness_writers() {
     Absent => false
@@ -425,8 +368,6 @@ test fn the_age_is_zero_while_clean_and_starts_at_the_first_pending_write() -> B
     && age_is(a: oldest_uncommitted_write_age(coverage: dirty, now: at(n: 110)), n: 10)
 }
 
-// NO AGE ACROSS CLOCKS OR BACKWARDS IN TIME: the standing refuses to decide rather than reading the
-// workspace as writable, and a loss with no computable age is unclassifiable, never "within window".
 test fn an_age_needs_one_clock_and_forward_time() -> Bool {
   match witness_policy() {
     WorkspacePolicyRefused { refusal: _ } => false
@@ -448,9 +389,6 @@ test fn an_age_needs_one_clock_and_forward_time() -> Bool {
     }
   }
 }
-// THE STANDING RECOMMENDS AN OUTAGE AT THE DEADLINE; ONLY workspace_declare_outage DECLARES ONE. The
-// outage it recommends is about ONE attempt's workspace -- DeclaredStorageOutage now carries the key the
-// standing was asked for, so one workspace's declared outage cannot be pasted onto another's standing.
 test fn an_idle_workspace_stays_writable_and_a_stuck_one_is_recommended_an_outage() -> Bool {
   match witness_policy() {
     WorkspacePolicyRefused { refusal: _ } => false
@@ -472,15 +410,6 @@ test fn an_idle_workspace_stays_writable_and_a_stuck_one_is_recommended_an_outag
     }
   }
 }
-// THE LOSS CONTROLS, at target 10 s / deadline 45 s / window 60 s with writes pending from 0 s. The
-// classifier reads the observed path first and never infers a declaration:
-//   healthy path, loss at 20 s                         -> ordinary
-//   commit failed at 12 s, loss at 20 s                -> compound, after failure and before outage
-//   commit failed at 12 s, still undeclared, loss at 50 -> the same (the age past the deadline does not
-//                                                         make it declared)
-//   declared outage, loss                              -> compound, during the declared outage
-//   healthy path but undeclared at 70 s                -> a breach of the ordinary guarantee, its own arm
-//   clean workspace, any path                          -> nothing pending lost
 test fn a_loss_is_compound_exactly_when_the_observed_path_could_not_keep_coverage() -> Bool {
   match witness_policy() {
     WorkspacePolicyRefused { refusal: _ } => false
@@ -535,25 +464,6 @@ test fn a_policy_must_order_target_deadline_and_window() -> Bool {
   ok && bad_target && bad_window
 }
 
-// THE DELETED INT-EPOCH ENCODING IS NEVER READ BACK AS AN OWNER. Before this node the canonical body
-// carried the writer as ";W<len>:<workspace>;epoch=<n>" -- a workspace string and a bare Int, which is
-// exactly what the shared fence law refuses to be: a generation with no counter family and no resource.
-// The bodies below are the OLD ones, spelled with the SAME entry line and the SAME length prefixes the
-// live encoder writes, so the only thing that differs from a body this module accepts is the writer
-// field: each is absence on the read, never a writer whose workspace string was "ops" and whose epoch
-// was 2. The positive control is the round trip through the mints: what this module writes, it reads
-// back -- and the value it reads back is a writer that the attempt, key and generation derivations
-// admitted, not a field literal.
-//
-// ONE LEG PER LABEL, so a red's failure is ATTRIBUTED and not merely observed. This used to be one
-// label conjoining six assertions: a red that stopped the derivations refusing could then make the
-// label fail through the hostile-part leg while the old-format legs were never separately shown to
-// flip. Four labels now, each judging one class of body; the old-format label flips under a red that
-// touches the old-format guard alone (see the PR's second red branch), and the hostile-part label
-// under the guard that admits a scanned text.
-
-// THE POSITIVE CONTROL OF THE WHOLE GROUP: a revision this module wrote decodes back to the writer its
-// derivations admitted, at the same generation, with the same entry, and re-encodes to its own bytes.
 test fn a_committed_revision_decodes_back_to_the_writer_its_derivations_admitted() -> Bool {
   match witness_writers() {
     Absent => false
@@ -574,10 +484,6 @@ test fn a_committed_revision_decodes_back_to_the_writer_its_derivations_admitted
   }
 }
 
-// THE DELETED ENCODING, AND NOTHING ELSE, IS WHAT THIS LABEL REFUSES. Both old bodies -- a revision
-// and a fence -- carry the SAME entry line and length prefixes a live body carries and differ only in
-// the writer field (`W<len>:<workspace>;epoch=<n>`, the S5-deleted spelling). Each is absence. A red
-// that lets the reader accept the old `W` tag again flips THIS label and no other.
 test fn the_deleted_int_epoch_body_decodes_to_no_owner() -> Bool {
   let line = workspace_entry_line(entry: WorkspaceEntry { path: "src/main.rs", chunk: FabricBlobAddress { key: chunk_digest() }, size: byte_size(count: 12) })
   let old_revision_body = join(["workspace.revision;W", to_string(length("ops")), ":", "ops", ";epoch=", to_string(2), ";", line], "")
@@ -593,8 +499,6 @@ test fn the_deleted_int_epoch_body_decodes_to_no_owner() -> Bool {
   old_revision && old_fence
 }
 
-// A body that DOES carry the new key tag but declares a length its text does not fill, or a generation
-// with no digits, is the same absence: the reader never invents a shorter key or a generation of one.
 test fn a_key_field_overrunning_its_length_or_a_digitless_generation_decodes_to_no_owner() -> Bool {
   let key_length_overruns = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K9:opsS6:worker;g1;" as NonEmptyStr }) {
     Absent => true
@@ -607,11 +511,6 @@ test fn a_key_field_overrunning_its_length_or_a_digitless_generation_decodes_to_
   key_length_overruns && generation_without_digits
 }
 
-// A body whose writer spells a HOSTILE part -- a subject carrying a path separator and a slot that is
-// the parent directory -- is framed correctly (the declared length matches its text and the generation
-// is a digit), so the only thing that can refuse it is the derivation that would have minted the
-// identity. THE RED COMMIT hands the scanned text straight to the identity and THIS arm reads an owner
-// back.
 test fn a_body_whose_writer_spells_a_hostile_part_decodes_to_no_owner() -> Bool {
   match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K13:A3:a/bS4:../x;g1;" as NonEmptyStr }) {
     Absent => true
@@ -619,11 +518,6 @@ test fn a_body_whose_writer_spells_a_hostile_part_decodes_to_no_owner() -> Bool 
   }
 }
 
-// THE HEAD IS KEYED BY ITS WRITER ALONE. Two generations of one attempt's worker share one head (the
-// fence generation revokes a writer, it does not shard the workspace); a different slot or a different
-// attempt is a different head; and the name carries the canonical KEY spelling, not the workspace string
-// the deleted encoding used. This is what makes two invocations of identical source two histories: they
-// are addressed apart before a single byte is written.
 test fn the_head_is_keyed_by_the_writer_and_two_attempts_never_share_one() -> Bool {
   match witness_writers() {
     Absent => false

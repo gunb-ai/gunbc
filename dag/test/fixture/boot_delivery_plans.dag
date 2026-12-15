@@ -74,12 +74,6 @@ import gunbc.boot_artifact_delivery {
   UefiHttpBootParams,
 }
 
-// Shared boot-delivery fixtures: the intake subject, artifact and network target, the established
-// network-boot evidence, and the two admitted plans a consumer of the route authority is fed. The plans
-// are SUPPLIED values at the consumer's interface; gunbc.boot_artifact_delivery_witness owns the claims
-// that the real solver emits exactly these shapes (a network-addressed target plans PxeChainBoot over
-// BootFromNetworkPxe; a bound Redfish profile plans RedfishVirtualMediaPull over BootFromRemovableMedia).
-
 data unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "BRD-000777" }
 
 data assembly: AssemblyManifest = AssemblyManifest {
@@ -225,8 +219,6 @@ data pxe_plan: BootDeliveryPlan = BootDeliveryPlan {
 
 data pxe_establishment: NetworkBootDeliveryEstablishment = network_boot_establishment_for(t: network_target, digest: intake_artifact.digest)
 
-// The controller-addressed target a media plan is solved for: a network-addressed target has no controller, so
-// the solver cannot reach a BMC delivery for it.
 data controller_target: BootDeliveryTarget = ControllerAddressedTarget {
   subject: intake_subject,
   endpoint: BmcControllerEndpoint { host: "192.168.1.60" },
@@ -267,11 +259,6 @@ data refused_solution: BootDeliverySolution = BootDeliveryRefused {
   },
 }
 
-// A solution whose plan selected `control`, for consumers parameterised over the control target. The PXE
-// plan's evidence observes `client_arch` (removable media ignores it). A network-addressed control with no
-// observed architecture answers the refused solution: no value is substituted for the unobserved client. Delivery and eligibility are
-// the PXE plan's or the removable-media plan's; only boot_control varies for the HTTP-boot arm, which no
-// real-solver witness plans here.
 fn solution_selecting_control(control: BootControlTarget, client_arch: DhcpProcessorArchitecture?) -> BootDeliverySolution {
   match control {
     BootFromRemovableMedia => removable_media_solution
@@ -344,8 +331,6 @@ fn configfs_plan_without_qualification() -> BootDeliveryPlan {
   }
 }
 
-// A hand-built solution whose boot_control contradicts its delivery (PXE delivery, removable-media control):
-// the shape admission refuses and a consumer that skipped admission would arm.
 data incoherent_pxe_solution: BootDeliverySolution = BootDeliveryPlanned {
   plan: BootDeliveryPlan {
     target: pxe_plan.target,
@@ -357,8 +342,6 @@ data incoherent_pxe_solution: BootDeliverySolution = BootDeliveryPlanned {
   }
 }
 
-// The removable-media plan for an artifact built for `architecture`: the seed's plan/target architecture join
-// is exercised by pairing this with a target of the same (positive) or another (RED) architecture.
 fn removable_media_solution_for(architecture: Architecture) -> BootDeliverySolution {
   BootDeliveryPlanned {
     plan: BootDeliveryPlan {

@@ -14,7 +14,7 @@ pub use crate::v1_compiler_annotation_bind::{
     bind_annotations, keyed_annotation_regions, keyed_annotation_rows, KeyedAnnotationRegion,
 };
 pub use crate::v1_compiler_parse::{parse_with_table, ParseWithTableResult};
-pub use crate::v1_compiler_tokenize::tokenize_artifact;
+pub use crate::v1_compiler_tokenize::{module_tokens, tokenize_artifact};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::NewlineIndex;
@@ -68,7 +68,7 @@ pub fn gap_parse(source: String) -> Rc<GapParse> {
             dag_parse_environment(),
         );
         let parsed = crate::v1_compiler_parse::parse_with_table(
-            artifact.tokens.clone(),
+            crate::v1_compiler_tokenize::module_tokens(artifact.clone()),
             v1_rt::rc_map_insert(
                 v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
                 gap_fixture_file(),
@@ -375,16 +375,20 @@ pub fn indent_from(
 
 pub fn comment_edit(source: String, capture: Rc<UnboundAnnotationCapture>) -> Rc<CharEdit> {
     match capture.placement.clone() {
-        AnnotationPlacement::LeadingAfterLineIndent => Rc::new(CharEdit {
-            start: line_start(source.clone(), capture.origin.start.clone()),
-            end: v1_rt::int_add(line_end(source.clone(), capture.origin.end.clone()), 1),
-            text: "".to_string(),
-        }),
-        AnnotationPlacement::TrailingAfterSemanticToken => Rc::new(CharEdit {
-            start: trailing_space_start(source.clone(), capture.origin.start.clone()),
-            end: capture.origin.end.clone(),
-            text: "".to_string(),
-        }),
+        crate::std_source_annotation::AnnotationPlacement::LeadingAfterLineIndent => {
+            Rc::new(CharEdit {
+                start: line_start(source.clone(), capture.origin.start.clone()),
+                end: v1_rt::int_add(line_end(source.clone(), capture.origin.end.clone()), 1),
+                text: "".to_string(),
+            })
+        }
+        crate::std_source_annotation::AnnotationPlacement::TrailingAfterSemanticToken => {
+            Rc::new(CharEdit {
+                start: trailing_space_start(source.clone(), capture.origin.start.clone()),
+                end: capture.origin.end.clone(),
+                text: "".to_string(),
+            })
+        }
     }
 }
 
@@ -597,8 +601,8 @@ pub fn render_row(
 
 pub fn row_is_trailing(row: Rc<SourceAnnotationDebt>) -> bool {
     match row.placement.clone() {
-        AnnotationPlacement::TrailingAfterSemanticToken => true,
-        AnnotationPlacement::LeadingAfterLineIndent => false,
+        crate::std_source_annotation::AnnotationPlacement::TrailingAfterSemanticToken => true,
+        crate::std_source_annotation::AnnotationPlacement::LeadingAfterLineIndent => false,
     }
 }
 

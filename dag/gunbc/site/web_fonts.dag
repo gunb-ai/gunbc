@@ -9,29 +9,6 @@ import extdeps.languages.css.font_face {
   FontFaceRule, FontFaceSource, FontStyleNormal, FontDisplaySwap, FontFormatWoff2, font_face_rules_wire,
 }
 
-// Ruling R2 (element spec 2026-10-04, revised 5c): Roboto 400/500/700 and Google Sans 400/500,
-// served from our origin, no request to Google. Option B of the font-delivery decision
-// (2026-10-05): no byte-body capability is added to the seed's `gunbc serve`, so the faces reach
-// the browser as data: URLs inside ONE content-addressed text/css stylesheet.
-//
-// THE FACES ARE THIS REPOSITORY'S DERIVED ARTIFACTS, not upstream facts, so they live here with
-// their consumer and cite their upstream source row (extdeps.fonts.google_fonts). Each face was
-// derived from its pinned variable source with fontTools at the recorded version, under
-// SOURCE_DATE_EPOCH set to the pinned commit's time so the bytes are reproducible (two independent
-// runs produced identical digests), by these two commands per face:
-//   fonttools varLib.instancer <source_path> <tag>=<value> for each axis pin --static -o face.ttf
-//   pyftsubset face.ttf --unicodes=<unicode ranges, comma-joined> <subset flags> --output-file=face.woff2
-// The unicode ranges are Basic Latin, Latin-1, and the punctuation and symbols the frontend's
-// strings use (dashes, quotes, bullet, ellipsis, angle quotes, arrow, check mark).
-//
-// WHY THE BYTES LIVE HERE AS BASE64 DATA AND NOT IN A COMMITTED FILE READ AT SERVE TIME: a face row
-// then carries its own bytes beside its digest and size, so there is ONE authority for a face and no
-// second artifact whose content could drift from its row; the stylesheet and its content-addressed
-// path are pure functions of these rows, so every page head can derive the link without a file
-// read, and the route has no read-refusal arm to model. The base64 is RFC 4648 standard alphabet
-// with padding, and test.claim.web_fonts_witness decodes it through std.encoding and checks
-// the recorded size and SHA-256.
-
 type FontAxisPin {
   tag: String
   value: Int
@@ -127,9 +104,6 @@ fn web_font_stylesheet_over(faces: List<WebFontFace>) -> String {
   font_face_rules_wire(rules: map(faces, f => web_font_face_rule(face: f)))
 }
 
-// Content-addressed: the path carries the structural content hash of the stylesheet the route
-// serves, so a change to any face row that reaches the wire changes the URL, and the immutable
-// cache header on the route is true of every URL it is ever served under.
 fn web_font_stylesheet_path_over(faces: List<WebFontFace>) -> String {
   let digest = content_hash_atom(value: web_font_stylesheet_over(faces: faces) as NonEmptyStr).digest as String
   join(["/assets/fonts-", digest, ".css"], "")
@@ -143,5 +117,4 @@ fn web_font_stylesheet_path() -> String {
   web_font_stylesheet_path_over(faces: web_font_faces)
 }
 
-// One year, the conventional ceiling for an immutable, content-addressed asset (RFC 8246).
 data web_font_stylesheet_max_age_seconds: Int = 31536000

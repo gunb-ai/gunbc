@@ -16,24 +16,6 @@ import gunbc.oracle_oci.api {
   oci_list, oci_signed_exchange, oci_iaas_host,
 }
 
-// THE NETWORK AN ALWAYS FREE INSTANCE NEEDS, INSIDE THE gunbc-always-free COMPARTMENT: one VCN, an
-// internet gateway, a route table sending 0.0.0.0/0 to that gateway, and one regional public subnet
-// using that route table. The subnet takes the VCN's default security list, which Oracle creates with
-// the VCN and which admits SSH (TCP 22) and all egress. VCNs, gateways, route tables and subnets are
-// not billed resources.
-//
-// Every resource is found by its display name inside the compartment and created only when none is
-// live. Each Create is followed by a read-back, and a resource that is not yet AVAILABLE ends the run
-// with "run again", rather than the next resource being built on something still provisioning. So a
-// first run from nothing takes a few runs to reach the subnet, and every run after that is all Noop.
-//
-// The route table is CREATED WITH its rule, rather than the VCN's default route table being edited,
-// because editing needs a PUT and the signed transport carries GET and POST only. A route table or a
-// subnet found by name whose wiring differs (a subnet on another route table, a route table not sending
-// 0.0.0.0/0 to this gateway) refuses as a conflict, because this converge does not edit what it finds.
-
-// The lifecycle states Oracle's SDK models declare for these four resources. UPDATING occurs on a VCN
-// and a subnet only, and is harmless to admit for the other two.
 type OciNetworkState
   = NetworkProvisioning
   | NetworkAvailable
@@ -71,7 +53,6 @@ type OciNamedResource {
 
 data oci_named_resource_required_fields: List<String> = ["id", "displayName", "lifecycleState"]
 
-// Only for a row ADMITTED on oci_named_resource_required_fields.
 fn oci_named_resource_of(v: JsonValue) -> OciNamedResource {
   OciNamedResource {
     id: oci_admitted_text(row: v, key: "id"),
@@ -81,14 +62,10 @@ fn oci_named_resource_of(v: JsonValue) -> OciNamedResource {
   }
 }
 
-// One step of the chain: a resource ready to be referenced by the next, or a stop that ends the run.
-// held says whether the stop is the expected "run again" of a converge in progress (false either way,
-// because the run did not reach the goal) and line is what the receipt prints.
 type OciStep
   = OciStepReady { id: NonEmptyStr, line: String, raw: JsonValue }
   | OciStepStopped { line: String }
 
-// PURE: what one list read decides for one named resource. Absent asks for a create.
 type OciNamedDecision
   = NamedReady { resource: OciNamedResource }
   | NamedCreate
@@ -126,12 +103,6 @@ fn oci_named_decision_over(kind: String, display_name: String, resources: List<O
   }
 }
 
-// A resource is admitted only if its wiring is what this converge would have created, whether it was
-// found or read back after a create: a create answered 200 is not evidence of the wiring it was asked
-// for (side-chat review on gunbc#13351). wired
-// returns the empty string when it agrees, and the disagreement otherwise.
-// PURE: the one admission both paths take, a found resource and one read back after a create. A
-// disagreement stops the chain at this resource, and nothing is edited.
 fn oci_admit_wired(kind: String, display_name: String, resource: OciNamedResource, disagreement: String, how: String) -> OciStep {
   if disagreement == "" {
     OciStepReady { id: resource.id as NonEmptyStr, line: join(["oci ", kind, " ", display_name, " ", resource.id, " ", how], ""), raw: resource.raw }
@@ -168,8 +139,6 @@ fn oci_ensure_named(
   }
 }
 
-// A REQUIRED BOOLEAN FIELD, read as Oracle answers it. Missing, null or another type is a
-// disagreement, never a default.
 type OciFlag
   = OciFlagValue { value: Bool }
   | OciFlagRefused { cause: String }
@@ -207,15 +176,6 @@ fn oci_first_disagreement(defects: List<String>) -> String {
   fold(defects, init: "", f: (acc, d) => if acc != "" { acc } else { d })
 }
 
-// THE NETWORK IS ADMITTED ON WHAT IT CLAIMS TO PROVIDE (side-chat review on gunbc#13351), on the
-// first read and on the read-back after a create alike: the VCN carries the planned address range, the
-// gateway is enabled, the route table sends 0.0.0.0/0 to that gateway, and the subnet is this VCN's,
-// on that route table, with the planned range, and allows public IPs, which the launch asks for.
-//
-// The access rules are admitted too, after the subnet: the security lists the subnet names must
-// together carry SSH (TCP 22) ingress from 0.0.0.0/0 and all egress to 0.0.0.0/0. Oracle creates the
-// VCN's default list with those rules, but an adopted network's list may have been edited since, so
-// they are read rather than assumed from creation defaults (oci_subnet_access).
 fn oci_vcn_wiring(r: OciNamedResource) -> String {
   match json_member_presence(obj: r.raw, key: "cidrBlocks") {
     JsonMemberValue { value } => match value {
@@ -239,12 +199,7 @@ fn oci_igw_wiring(r: OciNamedResource, vcn: NonEmptyStr) -> String {
   ])
 }
 
-// ── THE FOUR RESOURCES ────────────────────────────────────────────────────────────────────────
-
 data oci_free_vcn_name: String = "gunbc-always-free"
-// The address plan, as extdeps.network.ipv4 prefixes rather than CIDR strings, so a malformed octet or
-// prefix length is unwritable and the subnet's containment in the VCN is checkable (review 76379). The
-// CIDR text is rendered at the JSON boundary.
 data oci_free_vcn_cidr: Ipv4Prefix = ipv4_prefix(o1: 10, o2: 0, o3: 0, o4: 0, length: 16)
 data oci_free_igw_name: String = "gunbc-always-free-igw"
 data oci_free_route_table_name: String = "gunbc-always-free-public"
@@ -301,8 +256,6 @@ fn oci_subnet_create_body(compartment: NonEmptyStr, vcn: NonEmptyStr, route_tabl
   ]))
 }
 
-// PURE: does a found route table send 0.0.0.0/0 to this gateway? Its routeRules are read from the
-// list answer as returned.
 fn oci_route_table_wiring(r: OciNamedResource, igw: NonEmptyStr) -> String {
   match json_member_presence(obj: r.raw, key: "routeRules") {
     JsonMemberValue { value } =>
@@ -345,8 +298,6 @@ fn oci_subnet_route_wiring(r: OciNamedResource, route_table: NonEmptyStr) -> Str
   }
 }
 
-// THE NETWORK CHAIN. Each resource needs the one before it, so a stop at any layer ends the run there
-// and names the layer.
 type OciNetworkStanding
   = NetworkReady { subnet: NonEmptyStr, lines: List<String> }
   | NetworkNotReady { lines: List<String> }
@@ -377,17 +328,10 @@ fn oci_free_network(compartment: NonEmptyStr) -> OciNetworkStanding uses net: Ne
   }
 }
 
-// ── ACCESS RULES ──────────────────────────────────────────────────────────────────────────────
-
 fn oci_rule_text(rule: JsonValue, key: String) -> String {
   oci_field_text(f: oci_required_text(row: rule, key: key))
 }
 
-// A TCP rule with no tcpOptions admits every port. Otherwise both ranges matter, because Oracle models
-// source and destination ports separately and an SSH client connects FROM an ephemeral port: the
-// destination range must cover 22, and a source range, if present, must cover every port 1..65535.
-// A source-restricted rule is refused rather than evaluated further (side-chat review on gunbc#13351).
-// An omitted range is unrestricted; an unreadable one is a refusal.
 fn oci_tcp_rule_admits_ssh(rule: JsonValue) -> Bool {
   match json_member_presence(obj: rule, key: "tcpOptions") {
     JsonMemberMissing => true
@@ -465,8 +409,6 @@ fn oci_string_elements(v: JsonValue) -> List<String> {
   }
 }
 
-// PURE: whether the subnet's named security lists, read from the VCN's lists, admit the access the
-// launched instances rely on. Every named list must be found, so an unread list is never assumed.
 fn oci_access_disagreement(subnet_row: JsonValue, lists: List<JsonValue>) -> String {
   match json_member_presence(obj: subnet_row, key: "securityListIds") {
     JsonMemberValue { value } => {

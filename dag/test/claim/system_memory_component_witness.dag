@@ -14,17 +14,10 @@ import extdeps.systems.types {
 import extdeps.systems.nvidia { nvidia_dgx_spark_1tb_catalog, nvidia_dgx_spark_4tb_catalog }
 import extdeps.systems.nvidia_gh200 { nvidia_gh200_480gb_catalog }
 
-// THE IDENTITY UNDER TEST is extdeps.systems.types system_memory_component_same, over components
-// that only the row projections can construct. The aliasing reds edit a CATALOG ROW, which is a
-// public record. That is the one route by which same-system, same-arm components with different
-// facts could reach a tier join. Each edit must project a component that is not the original's.
-
 fn gh200_components(row: CoherentSuperchipCatalogRow) -> List<SystemMemoryComponent> {
   coherent_superchip_memory_components(row: row)
 }
 
-// The component reached a given way, or Absent. Claims require Present, so a missing component can
-// never satisfy a "does not alias" red by default.
 fn reached(xs: List<SystemMemoryComponent>, link: Bool) -> SystemMemoryComponent? {
   first(filter(xs, c => match c.addressability {
     GpuAddressesAcrossCoherentLink { per_direction: _ } => link
@@ -76,8 +69,6 @@ fn edited_row(gpu: GpuDeviceCatalogRow, link_rate_bytes_per_second: Nat) -> Cohe
   }
 }
 
-// Positive control: the same row projected twice names the same components, and its two memories
-// are distinct.
 test fn w_a_row_projects_one_identity_per_memory() -> Bool {
   let a = gh200_components(row: nvidia_gh200_480gb_catalog)
   let b = gh200_components(row: nvidia_gh200_480gb_catalog)
@@ -87,8 +78,6 @@ test fn w_a_row_projects_one_identity_per_memory() -> Bool {
     && both_present_and(a: reached(xs: a, link: false), b: reached(xs: a, link: true), same_expected: false)
 }
 
-// RED: same system, same arm, different memory. A GPU-local component whose capacity differs is
-// not the original's.
 test fn w_same_system_and_arm_with_different_memory_does_not_alias() -> Bool {
   both_present_and(
     a: reached(xs: gh200_components(row: nvidia_gh200_480gb_catalog), link: false),
@@ -96,7 +85,6 @@ test fn w_same_system_and_arm_with_different_memory_does_not_alias() -> Bool {
     same_expected: false)
 }
 
-// RED: same system, same coherent-link arm, different link rate. The link components do not alias.
 test fn w_same_system_and_link_arm_with_a_different_rate_does_not_alias() -> Bool {
   both_present_and(
     a: reached(xs: gh200_components(row: nvidia_gh200_480gb_catalog), link: true),
@@ -104,7 +92,6 @@ test fn w_same_system_and_link_arm_with_a_different_rate_does_not_alias() -> Boo
     same_expected: false)
 }
 
-// The two DGX Spark SKUs differ only in storage, so their one memory is one identity.
 test fn w_spark_skus_share_their_one_memory_identity() -> Bool {
   both_present_and(
     a: reached(xs: integrated_system_memory_components(row: nvidia_dgx_spark_1tb_catalog), link: false),

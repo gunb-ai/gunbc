@@ -16,9 +16,6 @@ import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, J
 import gunbc.workspace_reservation_record { WorkspaceReservationPlan, workspace_reservation_plan_json, workspace_reservation_plan_from_json, workspace_reservation_plan_request, workspace_reservation_plan_reservation }
 import gunbc.workspace_allocation { WorkspaceRequest, WorkspaceReservation, workspace_request_json, workspace_request_from_json, workspace_reservation_json, workspace_reservation_from_json }
 
-// One CAS head per owner serializes admission against release and preserves every idempotency key.
-// A digest only locates the owner; every decoded request is checked against the full principal.
-// Cleanup uncertainty remains outstanding. Neither lease expiry nor a stopped VMM frees quota.
 type WorkspacePhase = WorkspaceRecorded | WorkspaceAcquiring | WorkspaceReserved | WorkspaceRunning | WorkspaceTerminationRequested | WorkspaceCleanupUncertain | WorkspaceReleased
 
 type WorkspaceDesired = WorkspaceWanted | WorkspaceRetired
@@ -46,17 +43,8 @@ type WorkspaceStoreRead = WorkspaceStoreReadOk { snapshot: WorkspaceOwnerSnapsho
 type WorkspaceStoreWrite = WorkspaceStoreWritten { allocation: WorkspaceAllocation } | WorkspaceStoreConflict | WorkspaceStoreWriteRefused { reason: String }
 type WorkspaceCreateDecision = WorkspaceCreateNew { allocation: WorkspaceAllocation } | WorkspaceCreateReplay { allocation: WorkspaceAllocation } | WorkspaceCreateRefused { reason: String }
 
-// THE ONE DECLARATION OF THE OWNER SLOT FAMILY: the member every owner key is spelled under in the fabric
-// DB. The key (workspace_owner_key) derives from it,
-// so the slot name has no second spelling. Byte-identical to the name the unsealed store wrote.
 data workspace_allocation_slots: FabricStorageSlotMember = FabricStorageSlotMember { member: "workspace-owner" as NonEmptyStr }
 
-// THE ALLOCATION STORE, A SEALED VALUE. WorkspaceAllocationStore is sole_constructor and workspace_allocation_store
-// is its one mint: it takes the fabric storage binding and never a path, and the member is derived from
-// workspace_allocation_slots. The binding is a field, not a variant arm (the seal does not reach those).
-// The binding itself is not sealed here (its LocalFiles arm is the declared residual
-// gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module). The mint is total:
-// the Served arm has no directory to list, so there is nothing to observe and no Unready arm.
 type WorkspaceAllocationStore sole_constructor { binding: FabricStorageBinding }
 
 fn workspace_allocation_store(binding: FabricStorageBinding) -> WorkspaceAllocationStore {
@@ -258,8 +246,6 @@ fn workspace_create_decision_at(snapshot: WorkspaceOwnerSnapshot, request: Works
   }
 }
 
-// Mutation consumes an observed generation. A concurrent release or observation wins or refuses;
-// callers reread and reapply their semantic transition rather than replaying a stale snapshot.
 fn workspace_write_allocation(store: WorkspaceAllocationStore, snapshot: WorkspaceOwnerSnapshot, allocation: WorkspaceAllocation) -> WorkspaceStoreWrite
   admit_callers: [
     decl_ref(module_path: "gunbc.workspace_allocation_store", decl_name: "workspace_record_request_observed"),
@@ -364,8 +350,6 @@ fn workspace_record_request_observed(store: WorkspaceAllocationStore, request: W
   }
 }
 
-// Release addresses the owner's original request and its exact reservation incarnation. Desired
-// retirement clears the advertised endpoint in the same CAS before any host action can follow.
 fn workspace_retired(allocation: WorkspaceAllocation, reason: String) -> WorkspaceAllocation {
   workspace_retired_at(allocation: allocation, reason: reason, observed_at: "")
 }
@@ -406,8 +390,6 @@ fn workspace_request_release_at(store: WorkspaceAllocationStore, owner: Principa
   }
 }
 
-// Called by the convergence apply receipt consumer, including recovery of a hold whose first
-// publication was lost. The original owner request must already exist and must match exactly.
 fn workspace_record_reservation(store: WorkspaceAllocationStore, reservation: WorkspaceReservation, observed_at: Timestamp) -> WorkspaceStoreWrite {
   match workspace_read_owner(store: store, owner: reservation.request.owner) {
     WorkspaceStoreUnreadable { reason: reason } => WorkspaceStoreWriteRefused { reason: reason }
@@ -436,8 +418,6 @@ fn workspace_record_reservation(store: WorkspaceAllocationStore, reservation: Wo
   }
 }
 
-// Selection becomes durable before acquisition. Once published the plan cannot be changed or
-// removed; recovery addresses that same cell, even if release raced the first apply.
 fn workspace_record_plan(store: WorkspaceAllocationStore, plan: WorkspaceReservationPlan) -> WorkspaceStoreWrite {
   let request = workspace_reservation_plan_request(plan: plan)
   match workspace_read_owner(store: store, owner: request.owner) {
@@ -465,8 +445,6 @@ fn workspace_record_plan(store: WorkspaceAllocationStore, plan: WorkspaceReserva
   }
 }
 
-// This CAS races safely with begin_acquisition: only one can consume the observed owner version.
-// No local free-slot read substitutes for the absence of a durable acquisition obligation.
 fn workspace_settle_unstarted_retirement(store: WorkspaceAllocationStore, owner: PrincipalRef, idempotency_key: NonEmptyStr, observed_at: Timestamp) -> WorkspaceStoreWrite {
   match workspace_read_owner(store: store, owner: owner) {
     WorkspaceStoreUnreadable { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
@@ -486,9 +464,6 @@ fn workspace_settle_unstarted_retirement(store: WorkspaceAllocationStore, owner:
   }
 }
 
-// No acquisition can precede a committed plan, and a retired request cannot acquire a plan.
-// This CAS therefore settles a cancellation before placement without claiming any host cleanup.
-// A racing plan publication makes the CAS lose; the next pass observes that plan and recovers it.
 fn workspace_settle_unplanned_retirement(store: WorkspaceAllocationStore, owner: PrincipalRef, idempotency_key: NonEmptyStr, observed_at: Timestamp) -> WorkspaceStoreWrite {
   match workspace_read_owner(store: store, owner: owner) {
     WorkspaceStoreUnreadable { reason: reason } => WorkspaceStoreWriteRefused { reason: reason }
@@ -514,8 +489,6 @@ fn workspace_settle_unplanned_retirement(store: WorkspaceAllocationStore, owner:
   }
 }
 
-// A waiting preparation is owner-visible without manufacturing a VM readiness observation.
-// Once another actor prepares, retires or acquires the request, this transition must lose.
 fn workspace_record_preparation_wait(store: WorkspaceAllocationStore, request: WorkspaceRequest,
   reason: String) -> WorkspaceStoreWrite {
   match workspace_read_owner(store: store, owner: request.owner) {

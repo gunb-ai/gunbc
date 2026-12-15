@@ -19,11 +19,6 @@ import std.host_text { chars }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ROADMAP NODE parse-comment-gap-attachment-v2: the v2 parser attaches comments by the SAME gap rule
-// as v1 (std.source_annotation attach_annotations), over a roster of its grammar productions. Each
-// control lexes and parses real .dag source through the production lexer and grammar, and resolves
-// the row's scope and neighbours to the SOURCE TEXT of their recorded extents.
-
 data gap_source: String = "// banner above the header\nmodule zqx.vgap\n\nfn zqx_f(a: Int, b: Int) -> Int \{\n  let x = zqx_g(\n    a,\n    // between the arguments\n    b\n  )\n  // between the statements\n  x\n\}\n\nfn zqx_g(p: Int, q: Int) -> Int \{\n  p\n\}\n// after the last item\n"
 
 fn authored(source: String) -> Optional<AuthoredParseArtifact> {
@@ -98,7 +93,6 @@ fn row_after(row: SourceAnnotationDebt) -> Optional<AnnotationScope> {
   row.gap.after
 }
 
-// [scope, before, after] of the row carrying `text`, as source text.
 fn gap_texts(source: String, text: String) -> List<String> {
   match authored(source: source) {
     Absent => ["<no parse>"]
@@ -118,13 +112,10 @@ fn nth_text(xs: List<String>, i: Int) -> String {
   }
 }
 
-// BETWEEN TWO ARGUMENTS the scope is the call and the neighbours are the two argument productions.
 test fn an_argument_comment_lands_between_the_arguments_holds() -> Bool {
   gap_texts(source: gap_source, text: "between the arguments") == ["zqx_g(\n    a,\n    // between the arguments\n    b\n  )", "a", "b"]
 }
 
-// BETWEEN TWO STATEMENTS of zqx_f: the neighbours are the two statements, never zqx_g, the next
-// declaration a proximity rule would hand the comment to.
 test fn a_body_comment_lands_between_its_statements_holds() -> Bool {
   let g = gap_texts(source: gap_source, text: "between the statements")
   nth_text(xs: g, i: 1) == "let x = zqx_g(\n    a,\n    // between the arguments\n    b\n  )" && nth_text(xs: g, i: 2) == "x"
@@ -137,8 +128,6 @@ test fn file_scope_holds_the_banner_and_the_epilogue_holds() -> Bool {
     && nth_text(xs: epilogue, i: 0) == "<file>" && nth_text(xs: epilogue, i: 2) == "<none>"
 }
 
-// THE ADJACENCY BITS THE v2 WALK NOW OBSERVES group consecutive lines into one block and split on a
-// blank line, through the same fold.
 data block_source: String = "module zqx.vblk\n\n// one\n// two\n\n// three\ndata zqx_d: Int = 1\n"
 
 test fn the_walk_observes_block_adjacency_holds() -> Bool {
@@ -149,12 +138,9 @@ test fn the_walk_observes_block_adjacency_holds() -> Bool {
 }
 
 
-// A NESTED INFIX OPERAND IS A REGION. In `1 + 2 * 3` the product `2 * 3` is an infix application no
-// production wraps; a comment in front of it has the whole product after it, not its first operand.
 data infix_source: String = "module zqx.vinf\n\ndata zqx_e: Int = 1 +\n  // before the product\n  2 * 3\n"
 
 test fn a_nested_infix_operand_is_a_neighbour_holds() -> Bool {
   let g = gap_texts(source: infix_source, text: "before the product")
   nth_text(xs: g, i: 1) == "1" && nth_text(xs: g, i: 2) == "2 * 3"
 }
-

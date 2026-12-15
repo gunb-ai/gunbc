@@ -1,29 +1,5 @@
 module gunbc.integration_concern.the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name
 
-// One row of the integration-concern register. The roster derives the row from this file
-// (module gunbc.integration_concern.roster); there is no list to append to.
-
-// THE FORK. Two authorities answer one question -- "does this source parse" -- and disagree on a
-// concrete source text. The seed route's module parse, `v1.compiler.parse::parse_module`, ACCEPTS a
-// program that binds the reserved keyword `as` as a binder name: a Cons pattern written
-// `Cons { head: a, tail: as } => ... { as } ... (xs: as)`, where `as` afterwards denotes the bound tail,
-// parses and runs. The emitted native front end refuses the same bytes outright: the check-references
-// route reports the whole module source as unparseable (RunStepTargetModuleUnreadable, "source did not
-// parse"), because `as` is lexed as the ascription keyword and is never an identifier. Which side is
-// right is not open: a reserved keyword is not an identifier -- the ascription production `expr as Type`
-// must lex `as` uniformly, so accepting it as a binder makes the grammar ambiguous at exactly the token
-// -- and the native refusal is the correct answer. The DEFECT THIS ROW RECORDS IS THE SEED'S ACCEPTANCE,
-// and the cost was real, not hypothetical: the acceptance let a zero-precedent spelling (main carries no
-// keyword-as-binder anywhere) enter a PR, survive the seed's own green runs, and cost two CI cycles plus
-// a confounded A/B before the refusal was attributed (see the sighting).
-
-// WHAT THE SEED'S ACCEPTANCE MEANS IN PRINCIPLE. Any grammar rule that reads `as` context-dependently in
-// the seed -- identifier where a field name is expected, keyword elsewhere -- is a divergence the seed
-// hides until the native front end, or a later shared consumer, disagrees. This row records the ONE
-// observed member of that class (the binder position, the `as` keyword) and claims nothing about other
-// keywords or other positions: no corpus scan was run for a sibling (e.g. `match`, `if`, `import` as a
-// binder), and this item does not assert the seed is lax beyond the observed case.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, SuspectedFork, the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name_authorities }

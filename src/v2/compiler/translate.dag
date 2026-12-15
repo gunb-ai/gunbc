@@ -267,42 +267,6 @@ fn token_sequence_serialize_measure(tokens: List<Node>, target: TargetModel) -> 
 
 type GroundingGatePassed {}
 
-// Refuse only recorded GroundingNotDerived on the Holds arm, with the gate's own fatal
-// ^translate_rejected_grounding_not_derived located at the node (review 46789 routed it through
-// canonical_grounding_from_inferred_facts and inherited the advisory's spelling; see the
-// diagnostic's note below). DerivedGrounding on Holds accepts without re-running canonical
-// admission. infer_facts_lookup_miss (Violates) is the compatibility class for trees with no infer
-// judgment at a node: emit_orchestration's synthetic InferredTree (`orch_emit_facts_lookup`) and
-// test-only shape-frontier carriers carry an empty facts map by construction, so lookup miss means
-// no infer judgment exists — not an underived one recorded and erased (review 47246). Production
-// paths (`cross_language_compile`, canonical infer→emit) pass infer's facts map facts-flow-forward.
-// Eval refuses lookup miss because eval never runs on synthetic trees; translate is also consumed
-// by emit, so absence is a named compatibility frontier until v2-inferred-tree-completeness splits
-// the carrier. translate() opens with translate_grounding_derived_gate_subtree so mixed
-// derived-root/underived-child trees cannot bypass fold attach or bodied-arrow shortcuts.
-// translate_grounding_derived_gate_at_producer is the producer-entry call site for that same gate.
-// translate_derived_parent_underived_child_gate refuses a recorded underived child under a derived
-// parent during fold; translate_grounding_derived_gate_subtree covers bodied-arrow and
-// import-carrier shortcuts that preserve producer IR without fold_node (review 46681).
-// TranslateFoldAcc retains the source parent/child nodes because fold init rebuilds with empty
-// children and facts.lookup keys on structural node equality. The four translate_grounding_*_gate*
-// fns return Outcome<GroundingGatePassed>: a zero-information accept carrier (same wire-schema gate
-// pattern as target_model.dag CtorTemplateUnit), not Outcome<Bool> — Bool would admit a meaningful
-// false the gate never produces. Empty is a FreeMonoid variant, not a unit type, so Outcome<Empty>
-// is an unresolved compile error. Callers bind with bind_outcome(fn(_) => ...) and never read the
-// payload; the signal is Accepted vs Rejected disposition only.
-
-// THE GATE'S REFUSAL HAS ITS OWN NAME, AND UNTIL 2026-09-21 IT DID NOT. Review 46789 routed this
-// arm through canonical_grounding_from_inferred_facts "so the typed ^infer_grounding_not_derived
-// diagnostic propagates" -- and it did, as the FATAL, spelled identically to the ADVISORY infer
-// carries on its Accepted path for the same node. One symbol, two contracts (gunbc.design_argument::single_authority, a
-// meaning fork): a rejection chain read as `infer_grounding_not_derived x35` where thirty-four
-// links were infer's frontier rows riding along and the last was THIS gate refusing to emit, and
-// no reader could tell which. Measured on the built native CLI at gunbc#11965's specimen
-// (7d3a2578). eval's gate already draws the line -- `eval_rejected_grounding_not_derived` is its
-// fatal, distinct from the advisory -- so this is the same precedent applied to translate. The
-// refusal is located at the node whose grounding emission needed; the frontier row for that same
-// node sits in front of it in the chain, and now the two say different things.
 fn translate_grounding_not_derived_diagnostic(node: Node) -> Diagnostic {
   Diagnostic {
     reason: ^translate_rejected_grounding_not_derived,
@@ -325,8 +289,6 @@ fn translate_grounding_derived_gate(tree: InferredTree, node: Node) -> Outcome<G
       match facts.grounding {
         GroundingNotDerived { node: n, site: _ } =>
           outcome_rejected(d: translate_grounding_not_derived_diagnostic(node: n))
-        // A node that PRODUCES NO VALUE has no type to emit; emission demands one, so it refuses here
-        // with its own reason -- not the not-derived reason, which would report a decided answer as a gap.
         GroundingNoValue { node: n } =>
           outcome_rejected(d: translate_grounding_no_value_diagnostic(node: n))
         DerivedGrounding { grounding: _ } =>
@@ -354,16 +316,9 @@ fn translate_derived_parent_underived_child_gate(
   }
 }
 
-// AN ARROW'S CONTRACT EDGES ARE METADATA, NOT TRANSLATED VALUES (v2.std.node
-// arrow_named_edge_is_contract; docs/plans/arrow-contract-edges.md). Their targets -- effect claims,
-// execution mode, resource requirements -- are never inferred (v2.compiler.infer skips them), so they
-// carry no grounding to require; gating them would refuse every operation once a missing-facts lookup
-// stops being the compatibility accept. The walk therefore skips a contract edge under an Arrow, and
-// only there: the same label elsewhere is not a contract edge and is gated like any child.
 fn translate_edge_is_arrow_contract(parent: Node, edge: Edge) -> Bool {
   match parent.kind {
     TypeNode { connective: Arrow } => arrow_named_edge_is_metadata(e: edge)
-    // total over Connective and Behavior: every variant is named here, so adding a variant must be handled at this site.
     TypeNode { connective: Atom { identity: _ } } => false
     TypeNode { connective: Conj } => false
     TypeNode { connective: Disj } => false
@@ -646,17 +601,6 @@ fn coerce_grounded_node(
       )
   }
 }
-// AN ARROW THAT CARRIES A BODY IS A DECLARATION, NOT A TYPE EXPRESSION. The type-expression
-// arrow projection reads only the positional parameter and result children, so projecting a
-// bodied arrow through it renders the signature and discards the body: a function with no
-// substance, printed as though it were the program (gunbc.recurring_failure_mode
-// closure_emit_renders_an_arrow_without_its_body). The projection refuses here, located at the
-// arrow, rather than dropping the body; a bodied arrow is rendered only by the bodied-arrow route,
-// which reads the same grammar rows backward.
-// A PARAMETER REFERENCE IS A VALUE, NEVER A TYPE EXPRESSION. v2.compiler.resolve resolves type
-// positions in the type-role frame, which carries no value binder, so no resolved type expression
-// holds one; were one to arrive, reading it by connective would fold its spine as a record of its
-// own segments. It refuses at the reference instead.
 fn translate_parameter_reference_in_type_expression_diagnostic(node: Node) -> Diagnostic {
   Diagnostic {
     reason: ^translate_parameter_reference_in_type_expression,
@@ -665,8 +609,6 @@ fn translate_parameter_reference_in_type_expression_diagnostic(node: Node) -> Di
   }
 }
 
-// A LEXICAL REFERENCE IS LIKEWISE A VALUE: a `let`, arm or lambda binder is never in the type-role
-// frame, and reading its marked Conj by connective would emit it as an empty record.
 fn translate_lexical_reference_in_type_expression_diagnostic(node: Node) -> Diagnostic {
   Diagnostic {
     reason: ^translate_lexical_reference_in_type_expression,
@@ -682,10 +624,6 @@ fn translate_arrow_body_not_a_type_expression_diagnostic(node: Node) -> Diagnost
     correction: Unavailable { reason: ExternalContractUnknown }
   }
 }
-// ONLY THE TWO REJECTIONS THAT MEAN "NO BODY" ADMIT THE SIGNATURE PROJECTION: a missing body edge,
-// and a node that is not an arrow. Every other outcome -- a found body, an ambiguous one, or a
-// rejection reason `find_arrow_body_child` grows later -- counts as carrying a body and refuses,
-// so a new reason cannot silently widen into dropping a body.
 fn translate_arrow_carries_body(node: Node) -> Bool {
   match find_arrow_body_child(root: node) {
     Accepted { value: _, diagnostics: _ } => true
@@ -1035,11 +973,6 @@ type TypeExprTranslateAcc
   | TypeExprTranslateDone { node: Node }
   | TypeExprTranslateBinder { type_expr: Optional<Node> }
 
-// A GENERIC TYPE DECLARATION'S MEMBER IS REFUSED HERE for the reason a generic Arrow is refused at
-// target_serialize_bodied_arrow_from_model: its target is the v2.std.type_binder wrapper, and the
-// record form below would render the wrapper's two edges as fields while dropping the parameter list. Until the target
-// grammar carries a type-parameter row translate_type_expression_project refuses
-// translate_reason_generic_type_decl_not_rendered, located at the member.
 fn translate_generic_type_decl_not_rendered_diagnostic(member: Node) -> Diagnostic {
   Diagnostic {
     reason: ^translate_reason_generic_type_decl_not_rendered,
@@ -1048,9 +981,6 @@ fn translate_generic_type_decl_not_rendered_diagnostic(member: Node) -> Diagnost
   }
 }
 
-// PRE-ORDER, because the projection below is a catamorphism: it translates the binder Conj as a
-// child before any anchor is finalized, so a check at finalize never runs. The first node in the
-// subtree carrying binders is the refusal's locus.
 fn translate_type_param_carrier_optional(node: Node) -> Optional<Node> {
   fold(node_subtree_nodes(root: node), init: Absent, f: fn(acc, m) {
     match acc {
@@ -1060,11 +990,6 @@ fn translate_type_param_carrier_optional(node: Node) -> Optional<Node> {
   })
 }
 
-// THE SHARED PER-NODE TRANSLATION BOUNDARY: root and nested positions both finalize here, so an
-// Optional (the one recognizer, v2.std.optional_layers type_node_occupancy_child ->
-// declaration_denotation_is_optional) takes the target's optional head and optional instantiation
-// form wherever it sits -- a field, a generic argument, a parameter -- never only at the root. The
-// payload is already projected by the fold, so T?? keeps its depth.
 fn translate_algebra_finalize_at_node(
   acc: TypeExprTranslateAcc,
   anchor: Node,
@@ -1247,12 +1172,6 @@ fn translate_type_expression_arrow_project_signature(
   )
 }
 
-// AN ARROW'S INPUTS ARE ITS DOMAIN BINDERS IN DECLARED ORDER; ITS OUTPUT IS POSITIONAL CHILD 1. The
-// domain is a Conj of Named binders (positional child 0) whose stored sequence is not the signature's
-// order, so the order is read through v2.std.arrow_signature arrow_declared_parameter_order -- the one
-// reader -- and each label is joined to its binder's type. An Arrow with no order edge, a malformed
-// one, a domain that is not a Conj of the ordered labels, or no codomain REFUSES: in particular the
-// retired positional-types shape [T1..Tn, U] has no order edge and never projects.
 fn translate_arrow_signature_split(arrow: Node) -> Outcome<TypeExprArrowSplit> {
   match arrow_declared_parameter_order(arrow: arrow) {
     ArrowParameterOrderAbsent => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: arrow))
@@ -1270,8 +1189,6 @@ fn translate_arrow_signature_split(arrow: Node) -> Outcome<TypeExprArrowSplit> {
   }
 }
 
-// Each declared label selects its domain binder's type, in declared order; a label the domain does not
-// bind refuses (find_named_child), never skipped.
 fn translate_arrow_signature_split_from(labels: List<Symbol>, domain: Node, codomain: Node) -> Outcome<TypeExprArrowSplit> {
   bind_outcome(
     o: fold(labels, init: outcome_accepted(Empty), f: fn(acc, label) {
@@ -1285,19 +1202,6 @@ fn translate_arrow_signature_split_from(labels: List<Symbol>, domain: Node, codo
   )
 }
 
-// THE FOLD READS A RESOLVED CORPUS-DECLARATION REFERENCE BEFORE IT READS THE CONNECTIVE. Resolution
-// carries a reference to a declaration as its declaring path (v2.compiler.resolve
-// resolved_reference_node), a qualified-name spine that shares the Conj connective with a record;
-// folded by connective it would become TypeExprTranslateSlots and be emitted as a two-field record
-// of its own segments. So the spine is decided first and emitted through the target's declaration
-// reference form (v2.std.compilers.target_model target_type_expr_declaration_reference_emitted):
-// the derived module-scoped spelling where the target has one, a located refusal where it has none
-// -- never the leaf, which is the collapse resolution refused to make. The spine is DONE at init,
-// so its segment children are never folded as slots.
-// A BINDER NODE TRANSLATES AS ITS TYPE (XL-2 PR2b-3). Its BinderTypeEdge child's translation, finalized
-// against that type, is the binder's translation; its BinderDefaultEdge child is a value, not part of
-// the type, so its fold result is discarded here whatever it was. A binder node with no type, or a
-// second type, refuses.
 fn translate_binder_node_step(
   target: TargetModel,
   done: TypeExprTranslateAcc,
@@ -1326,9 +1230,6 @@ fn translate_binder_node_step(
   }
 }
 
-// The type a record member's ownership is decided over: a binder's type, or a Positional member's
-// target. A Named member of a record type that is not a binder refuses here, located at its target,
-// so a hand-built name-to-type edge is never rendered as if it were a well-formed field.
 fn translate_binder_member_type(e: Edge) -> Outcome<Node> {
   match member_edge_type_node(e: e) {
     Present { value: t } => outcome_accepted(t)
@@ -1708,11 +1609,6 @@ fn translate_apply_use_site_ownership_to_projected_boundary(
     }
   )
 }
-
-// Instantiation-kind wire (Option<T>, Rc<T>, Witness<T>, List<T>) recurses ownership-wrap per
-// positional type argument, zipped against the same-shape source_for_binding argument list, rather
-// than bypassing the gate — the fix for the wrap_decision_predicate caller-side bypass named in
-// v1_deletion_plan.dag ^wrap_decision_predicate (RE-OPENED 2026-07-24).
 
 fn translate_apply_use_site_ownership_to_instantiation_boundary(
   projected: Node,
@@ -2264,13 +2160,6 @@ fn translate_grammar_relation_row_match(target: TargetModel, emitted: Node) -> O
     f: fn(rules) { grammar_relation_row_for_emitted(rules: rules, emitted: emitted) }
   )
 }
-// A MODULE IS NOT A TYPE EXPRESSION. A module body reaching this projection used to render as a
-// record of its members' types (gunbc.recurring_failure_mode
-// closure_emit_renders_an_arrow_without_its_body): the type projection accepts any node no grammar
-// relation row matches, so it widened where it should have refused. A module is rendered only by
-// `v2.compiler.emit_produced` `emit_produced_module`, which the partition emit routes a module to
-// when every member is a bodied declaration; a module that reaches this projection is one that fold
-// cannot render whole, and it refuses here, located at its body, rather than printing a record.
 fn translate_module_not_a_type_expression_diagnostic(node: Node) -> Diagnostic {
   Diagnostic {
     reason: ^translate_module_not_a_type_expression,
@@ -2764,4 +2653,3 @@ fn translate_diagnostic_reason_head(
 ) -> Optional<TranslateDiagnosticReason> {
   translate_diagnostic_reason_from_symbol(sym: diagnostics_fatal_reason(d: diagnostics))
 }
-

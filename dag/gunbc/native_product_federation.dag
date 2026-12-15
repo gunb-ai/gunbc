@@ -16,21 +16,6 @@ import gunbc.auth.oidc_claim_pins { OidcClaimPin, oidc_equals, claim_pins_attrib
 import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
 import gunbc.cloudflare.r2_origin { fabric_cache_blobs_read_secret_id, fabric_cache_blobs_read_secret_version, fabric_cache_blobs_write_secret_id, fabric_cache_blobs_write_secret_version }
 
-// ── THE NATIVE PRODUCT STORE'S TWO CREDENTIALS ARE TWO PRINCIPALS (gunbc.native_product_shared_store) ──
-// The shared store's trust wall is credential asymmetry, not a directory: a pull request's job can
-// hold the READ token and nothing that can write, and only the merge queue's run can reach the WRITE
-// token. A secret accessor cell is granted per SERVICE ACCOUNT and IAM conditions cannot read
-// principal attributes, so "merge_group only" is a property of WHICH PROVIDER may mint a token for
-// WHICH account -- hence two accounts, and for the write side a dedicated pool whose one provider
-// pins the event (the heal_publisher / managed_host_boot_federation precedent, gunbc#10887).
-//
-// READ SIDE. The account is reachable from the repository's existing github-oidc provider, so a
-// same-repository pull request job can federate to it and read exactly one pinned secret version.
-// It deliberately is NOT fleet-cloud-convergence: that account holds the R2 write-token accessor, so
-// it is bound only to the dedicated pool of gunbc.auth.fleet_convergence_federation (claim-pinned to
-// fleet-converge.yml at reviewed main and workflow_dispatch), which no pull request or queue job is a member of. This
-// account is the PR-reachable one, and holds one pinned read-only secret version.
-// Fork pull requests receive no id-token and so no credential: they build cold.
 data native_product_read_service_account: ServiceAccountEmail = "native-product-read@gunbai-secrets.iam.gserviceaccount.com"
 
 data native_product_read_cell_title: String = "native-product-read"
@@ -61,12 +46,6 @@ fn native_product_read_federation() -> DedicatedFederation {
   }
 }
 
-// WRITE SIDE. The pool's one provider admits this repository by numeric identity and only the
-// `merge_group` event: the queue's composed revision, the sha that lands. The honest residue is the
-// workflow file: the queue's workflow_ref carries the queue branch name, so it cannot be pinned by
-// equality, and the trust is the reviewed composition the queue builds -- the same reviewed-main
-// trust the fleet-converge pins carry. A pull request run presents event_name pull_request and is
-// refused by the provider itself.
 data native_product_write_wif_pool_id: NonEmptyStr = "github-native-product-write"
 
 data native_product_write_wif_provider_id: NonEmptyStr = "github-native-product-write-oidc"

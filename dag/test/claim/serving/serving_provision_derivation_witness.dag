@@ -34,7 +34,6 @@ data w_roots: ServingStoreRoots = ServingStoreRoots {
   serve_log: "/root/serve/serve.log" as NonEmptyStr,
 }
 
-// The digest the S3c witness (test.claim.serving.serving_startup_witness) supplies as a literal.
 data w_pinned_digest: Sha256Digest = Sha256Digest { hex: "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82" }
 
 fn qwen_with_start(start: ServingStartRoute) -> ServingRecipe {
@@ -71,7 +70,6 @@ fn qwen_with_model(model: ServingModelArtifact) -> ServingRecipe {
   }
 }
 
-// THE INHABITANCE CLAIM: the qwen ninfer recipe derives exactly the pins the S3c witness supplies by hand.
 test fn the_qwen_ninfer_recipe_derives_the_pinned_s3c_inputs() -> Bool {
   match serving_provision_derive(recipe: serving_recipe_qwen3_8_27b_nvfp4_ninfer) {
     ServingProvisionDerived { inputs: i } =>
@@ -86,8 +84,6 @@ test fn the_qwen_ninfer_recipe_derives_the_pinned_s3c_inputs() -> Bool {
   }
 }
 
-// THE ROUTE, not only the answer: the derived inputs drive the real S3c program to the same receipt text as the
-// hand-supplied pins do. Were the derivation to hand back anything else, the two texts would differ.
 test fn the_derived_inputs_drive_the_s3c_program_to_the_hand_pinned_receipt() -> Bool {
   match serving_provision_derive(recipe: serving_recipe_qwen3_8_27b_nvfp4_ninfer) {
     ServingProvisionDerived { inputs: i } => {
@@ -107,7 +103,6 @@ test fn the_derived_inputs_drive_the_s3c_program_to_the_hand_pinned_receipt() ->
   }
 }
 
-// ONE AUTHORITY: the served model id is the recipe's, not a copy held by the launch.
 test fn the_launch_model_id_follows_the_recipe() -> Bool {
   let other = qwen_with_model(model: ServingModelArtifact { source: serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.source, served_model_id: Present { value: "other-id" as NonEmptyStr } })
   (match serving_provision_derive(recipe: other) {
@@ -120,16 +115,9 @@ test fn the_launch_model_id_follows_the_recipe() -> Bool {
     })
 }
 
-// 2026-10-25: ServingProvisionRefusedEngineVllm is DISSOLVED — the vllm launch is modeled
-// (gunbc.serving.srv1_serving_launch), so the flash recipe now DERIVES. What still must hold: the
-// derived inputs read their one authority each (the release's own image pin, the recipe's Hub pin, the
-// modeled launch at the recipe's port), and nothing fell back to the ninfer arm.
 test fn a_vllm_recipe_derives_from_the_modeled_launch_and_never_falls_back() -> Bool {
   match serving_provision_derive(recipe: serving_recipe_flash_next_lab_vllm) {
     ServingProvisionDerivedVllm { inputs: i } =>
-      // The provision installs the DEPLOYMENT's image (the delete-repaired derivation), and the recipe
-      // build's own pin survives only as that derivation's base. A provision naming the build's pin is
-      // the 2026-10-29 regression (srv1 relaunched on the unpatched base) and fails here.
       (i.image.digest_sha256 as String) == (srv1_serving_image().digest_sha256 as String)
         && (i.image.digest_sha256 as String) != (local_inference_lab_vllm_image.digest_sha256 as String)
         && (i.image.base.digest_sha256 as String) == (i.build.image.digest_sha256 as String)
@@ -138,19 +126,12 @@ test fn a_vllm_recipe_derives_from_the_modeled_launch_and_never_falls_back() -> 
         && (match i.launch.engine.max_model_len { Present { value: n } => n == serving_fleet_context_cap _ => false })
         && (match i.launch.engine.kv_cache_dtype { Absent => true, _ => false })
         && (match i.launch.engine.served_model_name { Absent => true, _ => false })
-        // The provision names the bytes it starts from file by file: the derived per-file roster is
-        // the revision's complete 37, and it folds against the manifest it accompanies.
         && length(xs: i.weights_digests) == 37
         && qwen3_8_flash_next_pins_cohere()
     _ => false
   }
 }
 
-// THE LAUNCH BINDS TO THE RECIPE BY IDENTITY, NOT BY ENGINE (review 86738). A SECOND vLLM recipe — a
-// different checkpoint, a different host — must not be handed srv1's deployment: its wrapper models one
-// host, one key file, one TLS pair and one LMCache sizing, so borrowing it would produce a provision
-// contradicting that recipe's own weights, with no refusal. This is the fabricated-plausible-output
-// path gunbc.design_argument::fail_closed rules out; it refuses with a typed cause instead.
 test fn a_second_vllm_recipe_does_not_borrow_srv1_s_launch() -> Bool {
   let flash = serving_recipe_flash_next_lab_vllm
   let other_host = ServingRecipe {
@@ -166,8 +147,6 @@ test fn a_second_vllm_recipe_does_not_borrow_srv1_s_launch() -> Bool {
   }
 }
 
-// The refusal side keeps its teeth: a vllm recipe on an OBSERVED object-store start refuses with its
-// cause instead of borrowing the Hub route, and an unpinned-weights recipe cannot start at all.
 test fn a_vllm_recipe_on_an_unread_or_observed_start_refuses_with_its_cause() -> Bool {
   let flash = serving_recipe_flash_next_lab_vllm
   let observed = ServingRecipe {
@@ -195,13 +174,6 @@ test fn a_vllm_recipe_on_an_unread_or_observed_start_refuses_with_its_cause() ->
     })
 }
 
-// THE ARMS #15222 OWED THE NINFER LEG (2026-10-27 main break, gunbc.design_argument::root_generalization: enumerate the siblings of
-// the match you extend). Adding ServingStartSource::StartSourceHubPinned and
-// ServingWeightsSource::WeightsPinnedAtHub left serving_provision_from_ninfer matching neither, which
-// made the whole closure non-exhaustive at resolve. These rows drive both new arms so the refusals are
-// green by execution, not by parse. A ninfer recipe must refuse a Hub-pinned START (the leg fetches a
-// placed artifact; a pinned revision is not one) and a Hub-pinned WEIGHTS source (a checkpoint with no
-// object-store placement is no NinferArtifactSource) — each with its own typed cause, never a wildcard.
 test fn a_hub_pinned_start_or_source_refuses_the_ninfer_leg_typed() -> Bool {
   (match serving_provision_derive(recipe: qwen_with_start(start: StartFromHubPinned {
     hub_fallback: false,

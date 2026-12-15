@@ -11,14 +11,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
 import extdeps.exec.command { ArgvCommand, argv_command }
 
-// ls(1) AS POSIX SPECIFIES IT (The Open Group Base Specifications Issue 8, ls, STDOUT): with -l each
-// entry is printed as "%s %u %s %s %u %s %s\n", <file mode>, <number of links>, <owner name>,
-// <group name>, <size>, <date and time>, <pathname>; -n is -l with the owner and group printed as
-// their numeric user and group IDs; -d lists a directory operand itself rather than its contents.
-// <file mode> is the entry type character followed by the three owner, group and other triples,
-// each `r`/`-`, `w`/`-`, and an execute position that also carries the set-user-ID, set-group-ID and
-// sticky bits (`s`/`S`, `t`/`T`), optionally followed by an implementation's alternate-access
-// character.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -40,23 +32,14 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 fn ls_program() -> ProgramIdentity = uncataloged_program(invocation: "ls")
 
-// ONE ENTRY'S METADATA WITH NO FORMAT WORD. stat -c needs a `%` conversion the fleet SSH edge refuses
-// (gunbc.fleet.fleet_known_hosts_anchor portable_remote_word_char_allowed); the long listing carries
-// the type, the mode and the numeric owner and group in a layout the standard fixes.
 fn ls_long_numeric_entries_command(paths: List<String>) -> ArgvCommand {
   argv_command(program: ls_program(), arguments: concat(["-l", "-n", "-d", "--"], paths))
 }
 
-// A DIRECTORY'S ENTRIES, every one: -a includes the names beginning with a period, which is where the
-// listener keeps its registration. A name absent from a listing that succeeded is absent from the
-// directory; the listing's first line is its block total, which carries no mode and is not an entry.
 fn ls_long_numeric_listing_command(directory: String) -> ArgvCommand {
   argv_command(program: ls_program(), arguments: ["-l", "-n", "-a", "--", directory])
 }
 
-// What one long-format entry says about a path's access. An alternate access method (an ACL on
-// Linux, printed as `+` after the mode) can grant what the mode bits do not show, so an entry
-// carrying one is not a reading of the path's access and refuses rather than reading as its bits.
 type LsLongEntry
   = LsLongEntryRead { name: String, directory: Bool, entry_type: NonEmptyStr, ownership: FileOwnership, mode: FileMode }
   | LsLongEntryRefused { name: String, reason: String }
@@ -115,9 +98,6 @@ fn ls_long_entry_field(fields: List<String>, index: Int) -> String {
   }
 }
 
-// One line of a long listing. The mode is the first field, the owner and group ids the third and
-// fourth, the pathname the last; fields are separated by one or more blanks, so a pathname carrying a
-// blank is not read by this parser and the consumer's paths carry none.
 fn ls_long_entry_of_line(line: String) -> LsLongEntry {
   let fields = filter(split(s: trim(s: line), delimiter: " "), f => f != "")
   let name = ls_long_entry_field(fields: fields, index: count(fields) - 1)
@@ -153,44 +133,17 @@ fn ls_long_entry_of_line(line: String) -> LsLongEntry {
   }
 }
 
-// THE READING OF ONE ENTRY QUERY: `ls -l -n -d -- <path>`, which describes the ENTRY rather than its
-// target -- so only the parent's SEARCH permission is needed, and a directory published drwx--x--- still
-// answers "is this name in there" while refusing "what is in there". This is THIS module's command
-// (ls_long_numeric_entries_command), so its words and its output belong here together: the presence fold
-// in extdeps.filesystem.filesystem_io says what each reading licenses and never decodes these bytes
-// itself. There was a fork here once, in the other direction -- a consumer of this command split its own
-// stdout on single spaces and matched the name as a field, where this module's parser trims and drops
-// empty fields and refuses an unparseable mode; gunbc.design_argument::single_authority calls a second
-// place that decides one tool's output a fork, and the two already disagreed.
-//
-// FOUR OUTCOMES, and the last two are different facts for the consumer: MISSING is the host TESTIFYING
-// the name is not there, REFUSED is the host saying it will not or cannot answer and carrying its reason
-// (EACCES from an ACL, an LSM or a parent that will not search; EIO; ESTALE), and UNREADABLE is the
-// observation not being an answer at all -- nothing printed, more than one line, a line this parser will
-// not accept, a status outside the one that testifies.
 type LsEntryQueryReading
   = LsEntryQueryPresent { path: String, entry: LsLongEntry }
   | LsEntryQueryMissing { path: String, diagnostic: String }
   | LsEntryQueryRefused { path: String, diagnostic: String }
   | LsEntryQueryUnreadable { path: String, cause: String }
 
-// THE ONLY DIAGNOSTICS THAT TESTIFY A NAME IS NOT THERE: the WHOLE line, compared exactly, for the path
-// that was asked about. Two shapes, both emitted on exit 2 -- ENOENT under a searchable parent, and
-// ENOTDIR from a component above it. Nothing here is "contains" and nothing is "ends with": a second
-// diagnostic line, or a message about some other path, is not this host's testimony about this name. An
-// earlier cut of this reader asked for a substring PLUS a suffix, which let a two-line stderr --
-// "ls: cannot access '/srv/instance': Permission denied" then "ls: cannot access '/tmp/other': No such
-// file or directory" -- certify /srv/instance as absent while the host was refusing to answer for it.
-// A path whose name contains an apostrophe is double-quoted by ls and so lands unreadable, which is the
-// safe side of this law: unreadable stops a deployment, absence releases a cell.
 fn ls_entry_missing_diagnostic(line: String, path: String) -> Bool {
   line == join(["ls: cannot access '", path, "': No such file or directory"], "")
     || line == join(["ls: cannot access '", path, "': Not a directory"], "")
 }
 
-// A long listing of a symbolic link prints `name -> target` after the fields, so the line DESCRIBES the
-// field before the arrow; every other line describes its last field. That is ls's own format, so it is
-// read here rather than by whichever consumer noticed the arrow.
 fn ls_entry_query_entry_of_line(line: String) -> LsLongEntry {
   let trimmed = trim(s: line)
   match get(xs: split(s: trimmed, delimiter: " -> "), index: 0) {
@@ -199,8 +152,6 @@ fn ls_entry_query_entry_of_line(line: String) -> LsLongEntry {
   }
 }
 
-// ONE CALL, ALL THREE INPUTS: the status and both streams decide the reading, because the answer depends
-// on all three, and a reader that drops the words is where an invented absence would come from.
 fn ls_entry_query_reading_of_output(path: String, exit_code: Int, stdout: String, stderr: String) -> LsEntryQueryReading {
   let out_lines = filter(split(s: stdout, delimiter: "\n"), line => trim(s: line) != "")
   let err_lines = filter(split(s: stderr, delimiter: "\n"), line => trim(s: line) != "")

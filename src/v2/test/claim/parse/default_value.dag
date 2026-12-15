@@ -10,21 +10,11 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A DEFAULT VALUE IS ONE PRODUCTION (v2.extdeps.languages.dag dag_grammar_default_value_expr) and ONE
-// CARRIER wherever it is written: the binder it belongs to (v2.std.node_query binder_node_parts; XL-2
-// PR2c-ii). A fn parameter's default and a record field's default each lower onto their binder, so the
-// module normalizes and the lowered tree holds a binder node carrying the default. These claims were
-// the reds of gunbc.recurring_failure_mode default_value_has_no_carrier (both positions refused as
-// body_lowering_reason_default_value_unmodeled); on the climb they flipped into these positive controls
-// and stay enrolled (gunbc.design_argument::guarantee_ladder (dissolution on climb)). A record field's wire key, a realization fact with no carrier until
-// the realization binding, keeps body_lowering_reason_interface_member_unmodeled.
 data param_default_source: String = "module probe.default\n\nfn fetch(version: String = \"latest\") -> String {\n  version\n}\n"
 data field_default_source: String = "module probe.default\n\ntype Config {\n  headless: Bool = false\n}\n"
 data io_default_source: String = "module probe.default\n\nservice S {\n  operation Op {\n    input { n: Int = 1 }\n  }\n}\n"
 data field_key_source: String = "module probe.default\n\ntype Account {\n  unique_id: String from \"uniqueId\"\n}\n"
 
-// Each outcome is computed ONCE as a nullary value, enrolled WARM in
-// v2.workflow.floor_pure_producer_share, and each claim reads it.
 fn param_default_parsed() -> Bool {
   match conservation_subject_of_text(path: "probe_param_default.dag", text: param_default_source).parsed {
     Accepted { value: _, diagnostics: _ } => true
@@ -32,9 +22,6 @@ fn param_default_parsed() -> Bool {
   }
 }
 
-// A binder with a default answers true; anything else -- a binder without one included, whose TYPE may
-// hold defaulted binders (a service operation's ^operation_input binder is typed by the io payload whose
-// fields carry the defaults) -- is searched through its children.
 fn tree_holds_a_defaulted_binder(n: Node) -> Bool {
   node_is_a_defaulted_binder(n: n) || fold(n.children, init: false, f: fn(found, e) { found || tree_holds_a_defaulted_binder(n: e.target) })
 }

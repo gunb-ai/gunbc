@@ -40,19 +40,6 @@ import product.electrical.identification {
 import product.electrical.reading_receipt { DirectionRuling, ReadingReceiptRelation, UnresolvedConflict, relate_with_rulings }
 import product.p4261.e1_receipt_markings { ReceiptClassified, ReceiptMarking, ReceiptUnclassified }
 
-// THE MODEL'S READINGS OF E1 MARKINGS, JOINED TO WHAT THE RECEIPTS SAY WAS READ AT THE SAME BOX.
-//
-// UNIT: one box-group of a reading's glyph spans (consecutive glyph spans that share one frame and box are
-// one group, because a receipt row states the whole text at that box). The join key is the span's own sighting -- frame digest and region, all four edges, the same exactness
-// as product.electrical.photograph same_boxed_frame -- against ReceiptMarking by that digest and that region.
-// Every receipt row at that box is related (a box can carry more than one row when two receipts, or one
-// location text, state it); a span with no row at its box is an Unjoinable, and it is KEPT, never dropped, so
-// a missing join can never read as Agrees.
-//
-// WHAT IS NOT JOINED. A span with no box in the store (no sighting, or a frame whose bytes are not stored) is
-// NoBoxedSighting. The relation is only as strong as the receipt's box: a receipt row is "this was read at
-// this box", so Agrees says two readers read the same glyphs at the same box and nothing about which of them
-// is right.
 type JoinGap
   = NoBoxedSighting
   | NoFrameReceipt
@@ -99,12 +86,6 @@ fn digest_eq(a: Sha256Digest, b: Sha256Digest) -> Bool {
   content_hash_eq_cryptographic(left: a, right: b)
 }
 
-// GLYPH CONTENT TO GLYPH CONTENT. Both sides are MarkingContent (the model's reading, and the receipt text
-// projected by the receipt-markings generator from the receipts' annotation syntax alone), and only their
-// glyph spans are compared: an annotation (a logo, a body feature, a note) is not glyph content and never
-// reaches the relation. The glyph text is the glyph spans joined in order; a separator is a line break
-// (" / ") when any separator since the previous glyph span, on an annotation or on the span itself, holds a
-// slash, and nothing otherwise (an annotation mid-line does not split the line).
 type GlyphGroup {
   sighting: PhotographCitation?
   text: String
@@ -137,8 +118,6 @@ fn line_sep(started: Bool, slash: Bool) -> String {
   if started && slash { " / " } else { "" }
 }
 
-// Fold the spans: groups of consecutive glyph spans sharing one boxed sighting (a span with no boxed
-// sighting is its own group). `done` holds closed groups, `cur` the open one.
 fn group_fold(spans: List<MarkingSpan>, done: List<GlyphGroup>, cur: GlyphGroup?, slash: Bool, whole: Bool) -> List<GlyphGroup> {
   match spans {
     Empty => match cur {
@@ -168,7 +147,6 @@ fn glyph_groups(c: MarkingContent) -> List<GlyphGroup> {
   group_fold(spans: content_spans(c: c), done: [], cur: Absent, slash: false, whole: false)
 }
 
-// The glyph text of a whole content (every glyph span in one group), or Absent when it records none.
 fn receipt_glyph_text(c: MarkingContent) -> NonEmptyStr? {
   match c {
     LookedNothingReadable { circumstances: _, followed_by: _ } => Absent
@@ -180,8 +158,6 @@ fn receipt_glyph_text(c: MarkingContent) -> NonEmptyStr? {
   }
 }
 
-// One group for the whole content: the same fold with the box test forced true, so the line-break rule
-// is decided in group_fold alone.
 fn glyph_groups_one(c: MarkingContent) -> String? {
   match group_fold(spans: content_spans(c: c), done: [], cur: Absent, slash: false, whole: true) {
     Empty => Absent
@@ -196,12 +172,6 @@ fn cannot_align(model: NonEmptyStr, r: ReceiptMarking, why: NonEmptyStr) -> Span
   }
 }
 
-// THE RECEIPT'S LAYOUT. A receipt text with no line separator at all does not state where its lines break
-// (the receipts record a glyph run, not a layout), so a model reading that breaks lines cannot disagree with
-// it about layout: when the two glyph sequences are equal once separators are ignored, the pair cannot align
-// and says why, never a glyph conflict. A space is neither a line break nor "the same line", so it is
-// ignored on both sides alike; a receipt that DOES record a separator and puts it elsewhere stays a
-// definite disagreement, and so does any glyph difference.
 fn flat_glyphs(lines: List<ReducedLine>) -> List<Char> {
   match lines {
     Empty => []
@@ -308,7 +278,6 @@ fn join_component(
   }
 }
 
-// THE FOLD: every glyph span of every installed component's marking reading, joined.
 fn join_components(
   cs: List<InstalledComponent>,
   rows: List<ReceiptMarking>,

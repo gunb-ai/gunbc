@@ -1,21 +1,5 @@
 module test.claim.roadmap.roadmap_verify_one_consumer_witness
 
-// THE HAND-IN SAYS WHAT RAN, AND A REFUSAL SAYS WHY -- AS FIELDS, READ BY THE READERS.
-//
-// A verification hand-in used to carry its executions as a LIST. An empty list answered two different
-// questions at once -- "nothing ran" and "I could not tell what ran" -- and a reader could not tell
-// which it had been handed; a receipt refused by its infrastructure used to be able to carry the word
-// `refused` with no cause, and the reader that must fork on the cause (retry to a bound, or leave it
-// with the operator) had to walk back to the run that wrote it, or guess. These witnesses are read at
-// the consumers the node names: the hand-in reader (`belt_hand_in_executed_population`), the belt's
-// verify decision and refusal reader (`belt_verification_decision`, `belt_verification_refused_cause`),
-// the file-evidence reader (`verification_file_evidence_for`), the shared-computation reader
-// (`shared_computation_reading_of_population`), and the operator's renderer (`verification_evidence_segment`).
-//
-// The discriminating pair throughout is NOTHING RAN versus COULD NOT BE READ. They agree on everything
-// an empty list ever said -- no executions to show -- and differ on the only thing a reader acts on:
-// one is an absence the hand-in established, the other is a fault to chase.
-
 import std.types { Bool, String, NonEmptyStr, CommitSha }
 import std.optional { Present, Absent }
 import std.content_hash {
@@ -230,8 +214,6 @@ import test.claim.roadmap.roadmap_verification_receipt_witness {
   exact_head_receipt,
 }
 
-// ── the real verify-one gate, at the address the belt reads it ───────────────────
-
 fn present_file(text: String) -> VerificationReceiptFileSource {
   VerificationReceiptPresent { text: text }
 }
@@ -350,33 +332,20 @@ fn gate_run(document: String) -> Bool {
   }
 }
 
-// THE REAL GATE, AT THE ADDRESS THE BELT READS. A population-less v2 receipt that names THIS subject
-// settles nothing about what ran, and the only thing that can move the address is the belt re-establishing
-// it -- so a gate that refuses it leaves the receipt stranded and the re-establishment never runs. A shape
-// the belt cannot attribute to this subject (another head's receipt, an attempt-level receipt, a v1 receipt
-// with no change-window identity) is the opposite case: re-establishing THAT overwrites a witness that is
-// not ours to replace.
 test fn the_real_gate_re_establishes_a_matching_population_less_receipt() -> Bool {
   gate_run(document: populationless_document_at(head: head_a))
 }
 
 test fn the_real_gate_refuses_an_attempt_level_receipt() -> Bool {
-  // An attempt-level receipt names an attempt, not this head: it cannot be recognised as this subject's,
-  // so the belt refuses it and leaves the bytes alone -- the same answer the exact-head decision function
-  // (`belt_verification_decision`) has always given.
   gate_refuses(document: attempt_level_document(), expecting: "attempt-level")
 }
 
 test fn the_real_gate_refuses_a_population_less_receipt_of_another_subject() -> Bool {
-  // The population-less shape is re-established only for the subject it answers. One head over, it is a
-  // foreign receipt, and a gate that re-established it would overwrite that subject's only witness.
   gate_refuses(document: populationless_document_at(head: head_b), expecting: "another subject")
 }
 
 
 test fn the_real_gate_refuses_a_v1_exact_head_receipt() -> Bool {
-  // A v1 exact-head receipt carries no change-window identity, so it cannot be matched to a v2 subject at
-  // all. Refused, not re-established.
   match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
     evidence: VerificationFileDecoded {
       evidence: VerificationEvidenceV1LegacyExactHead {
@@ -398,9 +367,6 @@ test fn the_real_gate_refuses_a_v1_exact_head_receipt() -> Bool {
   }
 }
 
-// THE CONTROLS THAT MUST NOT MOVE. An empty address runs; bytes no hand can read are refused without
-// being overwritten; a recorded verdict answers already-recorded, and only a recorded refusal earns a
-// re-run, and only from the operator's resume.
 test fn the_real_gate_still_refuses_bytes_it_cannot_read() -> Bool {
   (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
     evidence: verification_file_evidence_for(
@@ -474,7 +440,6 @@ test fn the_recorded_route_reruns_a_recorded_refusal_only_for_the_operator() -> 
       RecordedAnswers { result: _ } => false
     })
 }
-// ------------------------------------------------------------------ THE CAUSE'S FIELDS ARE AN OBJECT
 
 fn cause_decodes(kind: String, fields_text: String) -> Bool {
   match parse_json_document(s: fields_text) {
@@ -487,10 +452,6 @@ fn cause_decodes(kind: String, fields_text: String) -> Bool {
   }
 }
 
-// EVERY ARM'S FIELDS MUST BE AN OBJECT, FIELDLESS ONES INCLUDED. `null`, a string and an array each
-// carry no fields, and a cause whose fields were lost is not a cause that had none: the difference is
-// whether the reader can tell a fieldless cause from a truncated one. CONTROL on the right of each: the
-// same kind with the object it really carries -- an empty one for a fieldless cause -- parses.
 test fn a_refusal_cause_whose_fields_are_not_an_object_does_not_parse() -> Bool {
   !cause_decodes(kind: "contract-unspecified", fields_text: "null")
     && !cause_decodes(kind: "contract-unspecified", fields_text: "\"fields\"")
@@ -502,9 +463,6 @@ test fn a_refusal_cause_whose_fields_are_not_an_object_does_not_parse() -> Bool 
     && cause_decodes(kind: "pin-receipt-unreadable", fields_text: "{\"detail\": \"the pin file is empty\"}")
 }
 
-// THE IMPORTS FIELD IS THE LIST OR THE CAUSE REFUSES. Three imports come back as three imports -- a
-// reader never has to guess whether an empty list means "no unpinned imports" or "the field was lost".
-// Missing, string-shaped, holding a non-string, or duplicated each refuse the whole cause.
 test fn the_unpinned_imports_field_is_the_list_it_was_or_the_cause_refuses() -> Bool {
   let cause = ValidationOracleUnpinnedDependency {
     entry: "dag/test/claim/x_test.dag",
@@ -560,10 +518,6 @@ fn unpinned_cause_decodes(document: String) -> Bool {
   }
 }
 
-// A MOVED ORACLE CARRIES WHATEVER FAMILY ITS HASHES ARE. The wire is `serialize_content_hash`'s, which
-// writes a sha256 with its prefix and a structural fingerprint as bare hex; a reader that only knew the
-// sixteen-hex family would turn the cryptographic side into nothing -- or, worse, into a guess. This
-// specimen is genuinely cross-family: one side sha256, the other the structural family.
 test fn a_moved_cause_carries_both_hash_families_over_the_wire() -> Bool {
   match sha256_hex_digest(hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") {
     Absent => false
@@ -583,8 +537,6 @@ test fn a_moved_cause_carries_both_hash_families_over_the_wire() -> Bool {
                 serialize_json(v: validation_refusal_cause_fields(cause: read_back)) == wire
             }
         })
-        // CONTROL on the malformed side: a hash that is not a hash refuses the cause rather than
-        // becoming a hash of no family.
         && !hash_cause_decodes(serialize_json(v: json_object(members: [
           json_kv(key: "expected", value: json_string(s: "not-a-hash")),
           json_kv(key: "observed", value: json_string(s: "0123456789abcdef")),
@@ -604,18 +556,6 @@ fn hash_cause_decodes(document: String) -> Bool {
   }
 }
 
-// ── THE CLAIM RUN'S POPULATION, DECIDED THROUGH THE PROVIDER'S OWN HANDOFF ─────────────
-//
-// The envelope is not the output. A claim validation runs as compute work; the provider writes the
-// run's stdout with its own writer (gunbc.compute.compute_work_records compute_work_log_write) and
-// files the OUTCOME as a small JSON envelope -- an ending, an identity, and a `log_path` reference.
-// The population decision must obtain THAT referenced output before deciding what attested: scanning
-// the envelope for result lines reads a real success as a silence (and once did, in this file's
-// favour), while scanning any old text for `PASS` lines reads a stranger's bytes as a run. These
-// controls drive the same boundary the belt's `belt_run_claim_through_compute` uses -- envelope in,
-// referenced output out, population decided -- with a real success, a missing log, no log at all,
-// and the ACTUAL post-execution refusal writer: the release that could not discharge a settled seat.
-
 fn consumer_claim(name: String) -> ValidationOperation {
   GunbcClaimValidation {
     entry: "dag/test/claim/roadmap/roadmap_verify_one_consumer_witness.dag" as FilePath,
@@ -627,11 +567,6 @@ fn consumer_covered() -> List<ValidationOperation> {
   [consumer_claim(name: "alpha_holds"), consumer_claim(name: "beta_holds")]
 }
 
-// THE RUNNER'S REAL GRAMMAR. The batch runs through `gunbc test`; its fold prints one line per
-// admitted claim -- the FULL label, the verdict word HELD / DID-NOT-HOLD / UNOBSERVED, the closed
-// `outcome=<kind>` -- and the belt's readers consume exactly those lines through the route's own
-// authority. The fixture claims live at THIS file's entry, so the admitted labels are the full
-// identities below; the retired `PASS fn` grammar is written nowhere a reader reads.
 fn consumer_alpha_line() -> String {
   "//test/claim/roadmap/roadmap_verify_one_consumer_witness:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
 }
@@ -641,7 +576,6 @@ fn consumer_beta_line() -> String {
 fn consumer_beta_unobserved_line() -> String {
   "//test/claim/roadmap/roadmap_verify_one_consumer_witness:beta_holds UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0"
 }
-// The SAME function name under ANOTHER module's label: the route's answer for a stranger's claim.
 fn foreign_beta_line() -> String {
   "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
 }
@@ -674,11 +608,6 @@ fn success_envelope(log_path: String) -> String {
   ]))
 }
 
-// THE REAL SUCCESS, ENVELOPE AND LOG SEPARATE AS THE PROVIDER WRITES THEM. The log is filed by the
-// provider's writer at the path the envelope references; the population decision reads what the log
-// attests -- two claims, two executions. On the boundary this leaf replaces, the envelope was the
-// only text ever scanned, this same run read as unreadable, and the nothing-ran arm stood one missing
-// roster entry away.
 test fn a_real_success_reads_as_ran_from_the_log_its_envelope_references() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_run.XXXXXX").path
   let log = join([dir as String, "/run.log"], "")
@@ -697,9 +626,6 @@ test fn a_real_success_reads_as_ran_from_the_log_its_envelope_references() -> Bo
   result && gone.success
 }
 
-// A MISSING LOG IS A MISSING OUTPUT, NOT A POPULATION OF ZERO. The envelope says succeeded and points
-// at a file that is not there; nothing becomes `ran`, nothing becomes an established nothing-ran --
-// the gap is named and chased, not swallowed.
 test fn a_success_whose_referenced_log_is_gone_stays_unreadable() -> Bool {
   let document = success_envelope(log_path: "/tmp/gunbc_wb850_definitely_absent/run.log")
   (match belt_claim_run_output(document: document) {
@@ -715,8 +641,6 @@ test fn a_success_whose_referenced_log_is_gone_stays_unreadable() -> Bool {
     )
 }
 
-// AN ENVELOPE THAT NAMES NO OUTPUT AT ALL SAYS SO -- and says nothing about the population. This is
-// the shape a refusal before the turn legitimately has; it is NOT a run whose log came back empty.
 test fn an_envelope_without_a_referenced_log_names_no_output() -> Bool {
   let document = serialize_json(v: json_object(members: [
     json_kv(key: "ending", value: json_string(s: "succeeded")),
@@ -731,11 +655,6 @@ test fn an_envelope_without_a_referenced_log_names_no_output() -> Bool {
     && !executed_population_establishes_ran(population: claim_population_of_envelope(document: document))
 }
 
-// THE ACTUAL POST-EXECUTION REFUSAL WRITER, DRIVEN END TO END. The operation SUCCEEDED; the seat's
-// release could not be discharged (`ComputeReleaseRefused`), so the provider files its settled record
-// -- a `capacity-ledger-unavailable` refusal -- and that record IS what the belt then reads. The
-// writer knows the work ended succeeded and left its log; the population reader must read the log it
-// names: the claims that ran are the ones the log attests, and the capacity word gets no vote.
 fn settled_instance(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "wb850-population-wet" as NonEmptyStr),
@@ -750,8 +669,6 @@ fn settled_instance(root: String) -> HostDashboardInstance {
   )
 }
 
-// THE ACTUAL WRITER OF THE SETTLED RECORD: the provider mints the layout it is holding when its
-// release fails; this witness supplies one of the same shape, records and all.
 fn settled_record(instance: HostDashboardInstance, ended_log: String) -> ProvideResult {
   settled_record_ending(
     instance: instance,
@@ -761,9 +678,6 @@ fn settled_record(instance: HostDashboardInstance, ended_log: String) -> Provide
   )
 }
 
-// THE SAME WRITER, ANY ENDING. Lease expiry is three endings, not one: before-launch submitted no
-// unit, before-start skipped the command, while-running evicted a command that was holding the seat.
-// This is the ACTUAL writer the release path calls -- only the outcome it is handed changes.
 fn settled_record_ending(
   instance: HostDashboardInstance,
   ended_log: String,
@@ -811,20 +725,14 @@ test fn the_release_that_could_not_discharge_a_settled_seat_reads_what_actually_
     path: log,
     content: join([consumer_alpha_line(), consumer_beta_line(), ""], "\n"),
   ).success
-    // The settled record is a fresh outcome with its host record, as the release path files it.
     && (match record { ProvideFresh { host_record: HostRecordWritten } => true  _ => false })
-    // The provider's own word: the attempt ran, and it ended succeeded.
     && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: document)) {
       Present { value: ended_as } => ended_as == "succeeded"
       Absent => false
     })
-    // And the population, read from the log the settled record names: the two claims RAN. Never the
-    // nothing-ran the capacity word used to establish on its own.
     && executed_population_establishes_ran(population: claim_population_of_envelope(document: document))
     && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
     && (count(executed_ran_executions(population: claim_population_of_envelope(document: document))) == 2)
-    // The same settled record with its log gone: the provider still reports a run, so the population
-    // is UNREADABLE -- not ran (the output spoke nothing), not nothing-ran (the run is reported).
     && (match settled_record(instance: instance, ended_log: join([dir as String, "/never-written.log"], "")) {
       ProvideFresh { document: after_run_document, host_record: HostRecordWritten } =>
         executed_population_was_unreadable(population: claim_population_of_envelope(document: after_run_document))
@@ -840,9 +748,6 @@ test fn the_release_that_could_not_discharge_a_settled_seat_reads_what_actually_
   result && gone.success
 }
 
-// THE CONTROL THAT KEEPS THE NOTHING-RAN SIDE REAL, beside the release-failure controls: a refusal
-// whose dependency ended before this operation was ever submitted establishes an NOTHING RAN -- the
-// definitive before-launch case, unreadable's opposite and the reason the two arms exist.
 test fn a_prerequisite_refusal_still_establishes_a_nothing_ran() -> Bool {
   let document = work_outcome_wire_unresolved(
     o: WorkRefusedByInfrastructure {
@@ -855,16 +760,6 @@ test fn a_prerequisite_refusal_still_establishes_a_nothing_ran() -> Bool {
     && !executed_population_was_unreadable(population: claim_population_of_envelope(document: document))
     && string_contains(s: executed_population_text(population: claim_population_of_envelope(document: document)), pattern: "dependency-not-succeeded")
 }
-
-// ── THE POPULATION IS ESTABLISHED ONLY BY LINES THE ROUTE PRINTED FOR THIS IDENTITY ──
-//
-// The success control above proves the readers can see the runner's located lines; these controls prove
-// they see NOTHING ELSE. Three shapes that look like a completed run from a distance -- a log carrying
-// only one of the two claims, the same function name printed under ANOTHER module's label, and an
-// UNOBSERVED located line for the second claim (the route saying the claim never resolved) -- each
-// leaves the population UNREADABLE: never a ran over the claims that spoke (the silent one might have
-// run), never a nothing-ran (the line the log really carries says otherwise). This is the boundary the
-// belt decides at: envelope in, referenced log read, population out.
 
 fn written_log_establishes_no_population(lines: List<String>) -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_neg.XXXXXX").path
@@ -884,30 +779,10 @@ fn written_log_establishes_no_population(lines: List<String>) -> Bool {
 }
 
 test fn a_log_the_route_never_printed_for_this_identity_establishes_no_population() -> Bool {
-  // Only ONE of the two claims' full label is in the log: the other's line is absent, and absence is
-  // not an execution -- nor is the one line a licence to call the pair complete.
   written_log_establishes_no_population(lines: [consumer_alpha_line()])
-    // The SAME function name under ANOTHER module's label is a stranger's line. Matched on the full
-    // admitted identity (the label authority's answer for THIS entry and function), it belongs to no
-    // claim of this identity and cannot complete the population.
     && written_log_establishes_no_population(lines: [consumer_alpha_line(), foreign_beta_line()])
-    // An UNOBSERVED located line -- same label, real grammar, and the route saying the claim never
-    // resolved -- is not a known execution: a printed label must not manufacture the ran.
     && written_log_establishes_no_population(lines: [consumer_alpha_line(), consumer_beta_unobserved_line()])
 }
-
-// ── LEASE EXPIRY IS THREE ENDINGS, AND TWO OF THEM NEVER GOT A UNIT ─────────────
-//
-// The settled-release control above drives the ACTUAL post-execution refusal writer over an attempt
-// that ended succeeded. The same writer takes the lease-expiry ending -- and expiry is staged: the
-// seat's term can run out BEFORE the unit was submitted, at the unit's start check BEFORE the command,
-// or WHILE the command held the seat. The two early stages submitted no run; followed by a release
-// that could not be discharged, they must file a capacity refusal that says NOTHING about invocation
-// (no phase, no run report), so the population stays unestablished -- unreadable, never a nothing-ran
-// that would launder a never-submitted unit into an answered absence, and never a ran. Only
-// while-running (and the plain succeeded/failed endings) reports the turn it took. The log IS written
-// complete here: whatever the record says, these two documents name no log, and the population may
-// not borrow the file to answer what the provider refused to answer.
 
 fn decoded_phase(document: String) -> WorkInvocationPhase {
   match parse_json_document(s: document) {
@@ -965,7 +840,6 @@ test fn the_release_after_an_attempt_that_never_got_its_turn_reports_no_run() ->
   let running_doc = provide_result_document(r: running)
   let failed_doc = provide_result_document(r: failed)
   let result = wrote
-    // THE EARLY STAGES SAY NOTHING ABOUT INVOCATION: no phase member, no run report.
     && (match decoded_phase(document: launch_doc) { PhaseNotStated => true  _ => false })
     && (match decoded_phase(document: start_doc) { PhaseNotStated => true  _ => false })
     && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: launch_doc)) {
@@ -976,13 +850,10 @@ test fn the_release_after_an_attempt_that_never_got_its_turn_reports_no_run() ->
       Absent => true
       Present { value: _ } => false
     })
-    // And the population they leave is UNESTABLISHED -- neither answered nor denied.
     && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: launch_doc))
     && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: start_doc))
     && !executed_population_establishes_ran(population: claim_population_of_envelope(document: launch_doc))
     && !executed_population_establishes_ran(population: claim_population_of_envelope(document: start_doc))
-    // THE ENDINGS THAT ONLY A SEATED UNIT CAN REACH report the turn they took: the while-running
-    // eviction and the plain failure, through the same writer and the same decoder.
     && (match decoded_phase(document: running_doc) {
       PhaseAttemptRan { ended_as } => ended_as == "lease_expired"
       _ => false
@@ -996,8 +867,6 @@ test fn the_release_after_an_attempt_that_never_got_its_turn_reports_no_run() ->
       Present { value: ended_as } => ended_as == "failed"
       Absent => false
     })
-    // The failed ending names the log it left: read through this boundary, the attested lines are a
-    // ran -- the writer's positives stand beside the negatives above.
     && executed_population_establishes_ran(population: claim_population_of_envelope(document: failed_doc))
   let gone = shell.Remove.RecursiveForce(path: dir)
   result && gone.success

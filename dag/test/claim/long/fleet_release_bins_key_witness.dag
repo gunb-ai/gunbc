@@ -33,16 +33,6 @@ import v2.extdeps.languages.bash_build {
   bash_build_if_else, bash_build_stmt_list_from_nodes, bash_build_pipe,
 }
 
-// RETAINED EXECUTING CONTROLS for gunbc.fleet.fleet_release_bins_key (review 5332304117). Each claim runs
-// the SAME runner statements the fleet-converge workflow runs -- emitted by v2.workflow.bash_emit and
-// handed to bash through release_bins_transport -- after a hermetic fixture: a temporary git checkout,
-// fake rustc/cargo/cc/ld/ldd on PATH, and fake pack members. Nothing downloaded is executed and
-// nothing outside the fixture's temporary directory is written; an EXIT trap removes that directory
-// on every path, including the refusals. Each refusal claim is paired with a
-// positive over the same fixture, and asserts the refusal BY NAME, so a claim cannot go green through
-// a different refusal than the one it exists to exercise. They execute on the required floor's
-// local-repo wet lane (v2.workflow.local_repo_wet_terminal local_repo_wet_schedule): bash, tar, git,
-// jq and sha256sum over the fixture directory, no network, no cargo, no remote host.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn fx(t: String) -> Node { lit(t: t) }
@@ -60,17 +50,6 @@ fn fake_tool(name: String, lines: List<String>) -> List<Node> {
   ]
 }
 
-// The fixture: every variable the runners read, refused-override names cleared so the host running
-// the claim cannot leak them in, and a committed tree with fake members in target/release.
-// The runner's own credential-shaped variables (release_bins_credential_pattern) are cleared too, and
-// the temp root is pinned under /tmp rather than wherever TMPDIR points: both are premises about the
-// runner (gunbc.recurring_failure_mode wet_witness_keyed_to_the_runner_not_its_subject), and left in
-// place a runner exporting a registry token, or a TMPDIR under a home holding .cargo/config.toml,
-// turned every positive claim into CredentialInBuildEnvironment or AncestorCargoConfigPresent. The
-// RED claims that export a credential or plant an ancestor config do so after this, so they still
-// discriminate.
-// The checkout and environment every claim needs; fixture() adds the fake toolchain the key runner
-// probes, which the pack and lookup claims never reach.
 fn fixture_env() -> List<Node> {
   seq(parts: [
     [
@@ -111,11 +90,6 @@ fn fixture() -> List<Node> {
   ])
 }
 
-// Fake pack members, only for the claims whose subject is a pack.
-// THE MEMBERS THE PACK CARRIES are the product's executables -- its cargo roster AND its emitted release
-// bins (gunbc.fleet.fleet_release_bins_key release_bins_executables) -- so the fixture builds, and a repack
-// relists, exactly what the pack runner digests. A fixture built from the roster alone leaves every emitted
-// bin unbuilt, and every pack-producing claim then dies in sha256sum before reaching its subject.
 fn packed_members() -> List<String> { release_bins_executables(product: fleet_release_bins_product()) }
 
 fn fixture_members() -> List<Node> {
@@ -131,11 +105,6 @@ fn fixture_members() -> List<Node> {
   ]
 }
 
-// THE KEY IS SUPPLIED, NOT RE-DERIVED, for claims whose subject is downstream of it (gunbc.design_argument::single_authority,
-// a witness discriminates at one interface): a preimage naming this checkout's source closure is
-// written where the key runner would write it, and the key is its digest, so the pack, restore,
-// consumer and lookup runners see exactly the inputs the key runner hands them. The key runner's own
-// behaviour is the subject of the key claims below, which execute it for real.
 fn supplied_key() -> List<Node> {
   seq(parts: [
     [assign_sub(name: "ROOT", body: cmdl(ls: ["git", "rev-parse", "--show-toplevel"]))],
@@ -153,7 +122,6 @@ fn supplied_key() -> List<Node> {
   ])
 }
 
-// Produce: key, then pack the fixture members, then keep the entry as the store.
 fn produced_store() -> List<Node> {
   seq(parts: [
     fixture_env(),
@@ -164,7 +132,6 @@ fn produced_store() -> List<Node> {
   ])
 }
 
-// Repack the stored archive after `edit` (statements run with the members extracted in $T/re).
 fn repack(edit: List<Node>, names: List<String>) -> List<Node> {
   seq(parts: [
     [
@@ -176,9 +143,6 @@ fn repack(edit: List<Node>, names: List<String>) -> List<Node> {
   ])
 }
 
-// A CLAIM JOINS ALREADY-EMITTED PARTS. Every part below is emitted once as module data -- the fixture,
-// the runners, each mutation -- so the fold's cost is shared across claims and a claim's own work is
-// joining texts and running them (the required floor judges new witnesses on that marginal work).
 fn run_script(script: TransportScript?) -> ShellRun {
   match script {
     Present { value: script } => {
@@ -203,7 +167,6 @@ fn succeeded_with(script: TransportScript?, marker: String) -> Bool {
 
 fn e(statements: List<Node>) -> Outcome<String> { release_bins_emitted(statements: statements) }
 
-// ── THE SHARED PARTS, each emitted once ────────────────────────────────────────────────────────
 data part_produced_store: Outcome<String> = e(statements: produced_store())
 data part_fixture: Outcome<String> = e(statements: fixture())
 data part_fixture_env: Outcome<String> = e(statements: fixture_env())
@@ -214,10 +177,6 @@ data part_restore_prep: Outcome<String> = e(statements: [
   cmdl(ls: ["export", "LOOKUP_STANDING=present", "LOOKUP_ENTRY=fixture", "CACHE_HIT=true"]),
 ])
 data part_outcome: Outcome<String> = e(statements: release_bins_outcome_statements(product: fleet_release_bins_product()))
-// THE DOWNLOAD LANDS WHERE THE DOWNLOAD STEP PUTS IT, under the runner temp root, and never in the
-// checkout (gunbc.fleet.fleet_release_bins_key release_bins_download_dir). The positive control therefore
-// also shows that the consumer reads from there: a consumer reading the checkout root finds nothing and
-// refuses ConsumerFileMissing.
 data part_consume_prep: Outcome<String> = e(statements: [
   cmd(ws: [fx(t: "rm"), fx(t: "-rf"), fx(t: "target")]),
   cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), words(ws: [var(n: "RUNNER_TEMP"), fx(t: join(["/", release_bins_download_dir], ""))])]),
@@ -229,8 +188,6 @@ data part_decode: Outcome<String> = e(statements: concat(
   concat([cmdl(ls: ["export", "STANDING=absent", "ENTRY=none"])], lookup_decode_statements(r: release_bins_main_lookup_ref())),
   [cmd(ws: [fx(t: "echo"), words(ws: [fx(t: "decoded standing="), var(n: "STANDING")])])],
 ))
-// THE ENVIRONMENT CLAIMS' SUBJECT IS THE ENVIRONMENT READ: the preimage carries its digest verbatim
-// (environment=sha256:<digest>), so two environments key apart exactly when their digests differ.
 data part_environment: Outcome<String> = e(statements: concat(
   [assign_sub(name: "ROOT", body: cmdl(ls: ["git", "rev-parse", "--show-toplevel"]))],
   release_bins_environment_statements(),
@@ -273,8 +230,6 @@ fn exports(assignments: List<String>) -> Outcome<String> {
 
 data part_no_mutation: Outcome<String> = e(statements: [cmdl(ls: [":", "no-op"])])
 
-// Each claim's complete script is its own datum, so the join is shared fill and a claim's own work
-// is running the script and reading its output.
 data script_registry_token: TransportScript? = release_bins_transport(parts: [part_fixture, env_registry_token, part_key])
 data script_named_registry_token: TransportScript? = release_bins_transport(parts: [part_fixture, env_named_registry_token, part_key])
 data script_partial_print_rustc: TransportScript? = release_bins_transport(parts: [part_fixture, env_partial_print_rustc, part_key])
@@ -302,7 +257,6 @@ data script_multiline_rustflags_keys_apart_from_its_first_line: TransportScript?
 data script_RED_compiler_override_refuses: TransportScript? = release_bins_transport(parts: [part_fixture, env_rustc_override, part_key])
 data script_RED_ancestor_cargo_config_refuses: TransportScript? = release_bins_transport(parts: [part_fixture, env_ancestor_config, part_key])
 
-// ── P1-1: a malformed manifest line cannot hide an altered member ──────────────────────────────
 data malformed_gunbc_line_edit: String = "s/^[0-9a-f]{64}  gunbc$/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  gunbc/"
 
 data mutation_malformed_line_and_altered_gunbc: Outcome<String> = e(statements: concat(
@@ -335,9 +289,6 @@ test fn release_bins_RED_restore_altered_member_with_valid_manifest_refuses() ->
   refused_as(script: script_RED_restore_altered_member_with_valid_manifest_refuses, refusal: "MemberDigestMismatch")
 }
 
-// ── P1-2: the pack is exactly the roster of self-contained executable regular files ─────────────
-// The link's target is a copy of the member's own bytes, so its digest already matches the manifest:
-// only the member's TYPE is wrong, which is exactly what the claim exists to discriminate.
 data mutation_symlinked_gunbc_with_matching_digest: Outcome<String> = e(statements: repack(
   edit: [
     cmd(ws: [fx(t: "cp"), in_t(path: "/re/gunbc"), in_t(path: "/outside")]),
@@ -378,13 +329,6 @@ test fn release_bins_RED_consumer_duplicate_member_refuses() -> Bool {
   refused_as(script: script_RED_consumer_duplicate_member_refuses, refusal: "PackListingNotRoster")
 }
 
-// ── THE LAB CONSUMER over a pack the PRODUCER made ─────────────────────────────────────────────────────────
-// The serving host admits the producing run's artifact as `gh run download` lands it: the three entry files, flat,
-// in a per-revision pack dir. The pack below is made by the real producer statements over the fixture members
-// (part_produced_store); only the preimage's kind line is rewritten to the fleet product's kind, because the
-// supplied key writes kind=fixture and the lab admits the fleet pack. The source tree the lab admits against is
-// the fixture checkout ($T/ws), whose tree the preimage names. Each red mutates one fact and must refuse by its
-// OWN name, so no red can go green through another's refusal.
 data part_lab_prep_files: Outcome<String> = e(statements: [
   cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/pack")]),
   cmd(ws: [fx(t: "cp"), in_t(path: join(["/store/", release_bins_preimage_name], "")), in_t(path: join(["/store/", release_bins_manifest_name], "")), in_t(path: join(["/store/", ci_release_bins_archive_name], "")), in_t(path: "/pack/")]),
@@ -393,27 +337,17 @@ data part_lab_kind: Outcome<String> = e(statements: [
   cmd(ws: [fx(t: "sed"), fx(t: "-i"), fx(t: join(["s/^kind=fixture$/kind=", release_bins_key_kind, "/"], "")), in_t(path: join(["/pack/", release_bins_preimage_name], ""))]),
 ])
 data part_lab_consumer: Outcome<String> = e(statements: release_bins_lab_consumer_statements(product: fleet_release_bins_product(), pack_dir: in_t(path: "/pack"), source_dir: in_t(path: "/ws")))
-// After admission every promoted member still matches the manifest, read from the promotion directory.
 data part_lab_promoted_check: Outcome<String> = e(statements: [
   cmd(ws: [fx(t: "cd"), in_t(path: "/pack/target/release")]),
   cmd(ws: [fx(t: "sha256sum"), fx(t: "--strict"), fx(t: "--quiet"), fx(t: "-c"), in_t(path: join(["/pack/", release_bins_manifest_name], ""))]),
   cmdl(ls: ["echo", "lab promoted members match their manifest"]),
 ])
-// The checkout moves on after the pack was made: the tree the lab holds is not the tree the pack was keyed on.
 data part_lab_source_moved_on: Outcome<String> = e(statements: [
   write_file(path: in_t(path: "/ws/src.txt"), lines: ["fixture source, moved on"]),
   cmd(ws: [fx(t: "git"), fx(t: "-C"), in_t(path: "/ws"), fx(t: "add"), fx(t: "src.txt")]),
   cmd(ws: [fx(t: "git"), fx(t: "-C"), in_t(path: "/ws"), fx(t: "-c"), fx(t: "user.email=fixture@example.invalid"), fx(t: "-c"), fx(t: "user.name=fixture"), fx(t: "commit"), fx(t: "-qm"), fx(t: "moved on")]),
 ])
 data part_lab_manifest_removed: Outcome<String> = e(statements: [cmd(ws: [fx(t: "rm"), in_t(path: join(["/pack/", release_bins_manifest_name], ""))])])
-// THE MISSING-MEMBER RED DROPS A MEMBER DERIVED FROM THE ROSTER ITSELF, never a spelled name. The old
-// filter dropped the literal "claim_batch", which is not a pack member, so the repacked archive still
-// equalled the roster, the listing-vs-roster cmp passed, and PackListingNotRoster never fired -- the red
-// could not discriminate (a vacuous RED). packed_members() IS the product roster (gunbc.fleet.fleet_release_bins_key
-// release_bins_executables = concat(roster, emitted)), so dropping its first element always removes a real
-// member. The sibling guard release_bins_lab_missing_member_drops_a_real_roster_member asserts the derived
-// name IS a roster member (its removal strictly shrinks the roster), so an empty or stale choice fails
-// loudly there instead of passing as the silent no-op that "claim_batch" was.
 fn missing_member_dropped_name() -> String? { packed_members().first() }
 
 data mutation_missing_member: Outcome<String> = e(statements: repack(
@@ -451,11 +385,6 @@ test fn release_bins_RED_lab_missing_member_refuses() -> Bool {
   refused_as(script: script_RED_lab_missing_member_refuses, refusal: "PackListingNotRoster")
 }
 
-// THE GUARD THAT KEEPS THE MISSING-MEMBER RED HONEST: the name the mutation drops must be a REAL roster
-// member. It derives the dropped name from packed_members().first() (never spelled), so it cannot go
-// stale the way the literal "claim_batch" did. If the roster were empty, or the derived name were not in
-// the roster, removing it would not strictly shrink the roster and this claim goes red loudly -- the line
-// stop the vacuous red never produced.
 test fn release_bins_lab_missing_member_drops_a_real_roster_member() -> Bool {
   match missing_member_dropped_name() {
     Present { value: dropped } => filter(xs: packed_members(), predicate: m => m != dropped).length() < packed_members().length()
@@ -471,7 +400,6 @@ test fn release_bins_RED_lab_missing_manifest_refuses() -> Bool {
   refused_as(script: script_RED_lab_missing_manifest_refuses, refusal: "ConsumerFileMissing")
 }
 
-// ── P2-3: only one complete, admitted-shape cache-API answer decides standing ───────────────────
 data body_valid_empty: Outcome<String> = answer_body(body: "{\"total_count\":0,\"actions_caches\":[]}")
 data body_count_without_rows: Outcome<String> = answer_body(body: "{\"total_count\": 1}")
 data body_truncated: Outcome<String> = answer_body(body: "{\"total_count\": 1,")
@@ -508,13 +436,6 @@ test fn release_bins_RED_lookup_two_documents_refuses() -> Bool {
   refused_as(script: script_RED_lookup_two_documents_refuses, refusal: "LookupAnswerUnusable")
 }
 
-// ── A TAG DISPATCH'S OWN ENTRY IS PRESENT; ANOTHER TAG'S IS NOT ─────────────────────────────────
-// The cache API lists a tag dispatch's entry under refs/heads/<GITHUB_REF> (fleet-converge runs
-// 36653382960 and 36653490246 refused StoreTransportDisagreeAbsentHit over exactly such an entry).
-// The dispatch lookup reads RELEASE_BINS_DISPATCH_SCOPE_REF, which the step derives from github.ref;
-// here it is supplied as a tag's API spelling, and the real decoder runs over a real answer shape.
-// The RED is the same answer under a DIFFERENT tag's scope: still absence, so respelling the
-// dispatch's own ref admits no other scope.
 data dispatch_tag_scope_ref: String = "refs/heads/refs/tags/deploy/door-fixture"
 
 fn dispatch_answer(entry_ref: String) -> Outcome<String> {
@@ -543,7 +464,6 @@ test fn release_bins_RED_other_tag_entry_is_absence() -> Bool {
   succeeded_with(script: script_RED_other_tag_entry_is_absence, marker: "decoded standing=absent")
 }
 
-// ── P2-4 and review 5332937814: the effective build environment is keyed losslessly or refused ──
 data env_none: Outcome<String> = part_no_mutation
 data env_opt_level_0: Outcome<String> = exports(assignments: ["CARGO_PROFILE_RELEASE_OPT_LEVEL=0"])
 data env_opt_level_3: Outcome<String> = exports(assignments: ["CARGO_PROFILE_RELEASE_OPT_LEVEL=3"])
@@ -594,22 +514,12 @@ test fn release_bins_RED_named_registry_token_refuses_and_is_never_printed() -> 
   credential_refused_unprinted(script: script_named_registry_token)
 }
 
-// ── Producer status: a producer that prints part of its output and then fails stops the key ────
 test fn release_bins_RED_partial_print_then_failing_producer_publishes_no_key() -> Bool {
   let r = run_script(script: script_partial_print_rustc)
   r.ran && !r.success && !string_contains(s: r.stdout, pattern: "release-bins request key")
 }
 
 
-// ── THE CACHE BUDGET GUARDIAN (review 95940 fixture) ─────────────────────────────────────────
-// The retention decision block runs over a FIXTURED caches-list answer -- the same inject-the-answer
-// shape the lookup decode claims use (decode_answer / answer_body) -- so no claim touches the network.
-// Deletion is exercised against GITHUB_API_URL pointed at 127.0.0.1:1 (connection refused locally),
-// which is how the claims observe the typed `delete-failed` line. Each fixture answer holds: 17
-// release-bins-family entries (ids 1010..1026, created_at ascending, so id 1010 is the oldest family
-// member and the single entry a KEEP of 16 owes), the CURRENT run's key as the second-oldest member
-// (id 999 -- if the plan ever stops excluding it, `999` appears in stdout and the claims go red), and
-// a foreign-family member (cargo-ci prefix, id 500, oldest of all -- it must never be due).
 data retention_current_key: String = "release-bins-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 data retention_over_cap_body: String = "{\"total_count\":19,\"actions_caches\":[{\"id\":500,\"key\":\"cargo-ci-x86_64-mainsha\",\"created_at\":\"2019-01-01T00:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":999,\"key\":\"release-bins-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"created_at\":\"2020-01-01T00:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1010,\"key\":\"release-bins-10aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T10:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1011,\"key\":\"release-bins-11aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T11:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1012,\"key\":\"release-bins-12aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T12:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1013,\"key\":\"release-bins-13aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T13:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1014,\"key\":\"release-bins-14aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T14:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1015,\"key\":\"release-bins-15aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T15:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1016,\"key\":\"release-bins-16aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T16:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1017,\"key\":\"release-bins-17aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T17:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1018,\"key\":\"release-bins-18aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T18:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1019,\"key\":\"release-bins-19aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T19:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1020,\"key\":\"release-bins-20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T20:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1021,\"key\":\"release-bins-21aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T21:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1022,\"key\":\"release-bins-22aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T22:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1023,\"key\":\"release-bins-23aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T23:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1024,\"key\":\"release-bins-24aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T23:10:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1025,\"key\":\"release-bins-25aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T23:20:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1026,\"key\":\"release-bins-26aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T23:30:00Z\",\"ref\":\"refs/heads/main\"}]}"
@@ -654,46 +564,24 @@ test fn release_bins_retention_missing_answer_is_no_answer() -> Bool {
   succeeded_with(script: script_retention_missing_answer, marker: "release-bins retention: no-answer")
 }
 
-// F1 (side chat 2026-11-17): admission is UNFILTERED -- a page program that dropped
-// $ENV.RELEASE_BINS_KEY before the union would hide a duplicated id carrying the current key
-// from the uniqueness and completeness gates (the reproduced case planned 232 deletions through
-// exactly that hole). The plan excludes the current key only when selecting delete candidates,
-// after the keep-window slice, and caps the per-run deletions.
 test fn release_bins_retention_admission_is_unfiltered_and_the_plan_excludes_by_key() -> Bool {
   !string_contains(s: release_bins_retention_page1_program(), pattern: "and .key != $ENV.RELEASE_BINS_KEY")
     && !string_contains(s: release_bins_retention_page_program(n: 2), pattern: "and .key != $ENV.RELEASE_BINS_KEY")
     && string_contains(s: release_bins_retention_union_program(), pattern: "map(select(.key != $ENV.RELEASE_BINS_KEY))")
-    // THE WINDOW IS OVER THE CONSUMABLE POPULATION (review 96127): the keep-window slice runs
-    // over the ref==refs/heads/main population -- the only entries the lookup can consume --
-    // BEFORE the current-key exclusion. If the slice ever moves back in front of the ref filter,
-    // a PR-ref crowd can evict main's entries and this assertion goes red with them.
     && string_contains(s: release_bins_retention_union_program(), pattern: "map(select(.ref == \"refs/heads/main\"))")
-    // recency is REAL time, not string order (2026-11-100 would sort before 2026-11-2 lexically)
     && string_contains(s: release_bins_retention_union_program(), pattern: "sub(\"\\\\.[0-9]+Z$\"; \"Z\") | strptime(\"%Y-%m-%dT%H:%M:%SZ\") | mktime")
     && string_contains(s: release_bins_retention_union_program(), pattern: "sort_by([._retention_epoch, ._retention_frac, .id])")
     && string_contains(s: release_bins_retention_union_program(), pattern: ".ref | type) == \"string\"")
 }
 
-// F2 (side chat 2026-11-17): every retention network call is bounded -- a `timeout` prefix and
-// curl --max-time on each curl, and the plan carries the per-run delete-cap slice -- so the
-// chore cannot overrun the step it lives in, and the chore runs inside a best-effort subshell.
 test fn release_bins_retention_network_calls_are_bounded() -> Bool {
   let text = release_bins_script_text(outcome: release_bins_emitted(statements: release_bins_retention_statements()))
   string_contains(s: text, pattern: "--max-time")
-    // every failure word is a job annotation, not a bare echo (review 96127: countable degradations)
     && string_contains(s: text, pattern: "::warning title=release-bins retention::")
     && string_contains(s: text, pattern: "'timeout'")
     && string_contains(s: text, pattern: "map(select(.key != $ENV.RELEASE_BINS_KEY)) | .[0: ")
 }
 
-// F1 REVISED (review 96095, superseding the 2026-11-16 side-chat shape): the step's script must
-// BOTH end the outcome=build arm in `exit 0` AND lead with the retention chore. The old claim
-// here asserted the opposite -- no exit 0 anywhere, so the build arm "fell through" to a chore
-// appended at the tail -- and that shape was wrong twice over: falling through runs on into the
-// REUSE path's stored-pack verification, which refuses the just-emptied $STAGE with a fabricated
-// StoredEntryIncomplete on every cache-miss run, and a tail chore never runs on the build path
-// anyway because the arm exits. Discriminators: no exit 0 anywhere is red (the fabricated-refusal
-// shape), and retention not leading is red (the tail-chore shape).
 data script_outcome_with_retention_text: String = release_bins_outcome_with_retention_script()
 
 data script_retention_head_text: String = release_bins_script_text(outcome: release_bins_emitted(statements: release_bins_retention_statements()))
@@ -705,14 +593,6 @@ test fn release_bins_retention_outcome_script_leads_with_the_chore_and_the_build
     && starts_with(s: script_outcome_with_retention_text, prefix: script_retention_head_text)
 }
 
-// F3 (side chat): a failed lookup is TYPED as lookup-failed, and deletions can
-// only be planned from THIS invocation's own successful answer. The fixture
-// pre-seeds a stale answer that would plan deletions (the over-cap body), then
-// the fetch's curl fails: after the fix the answer is invalidated before the
-// fetch and removed again on failure, so nothing is planned or deleted and
-// both lookup-failed and no-answer appear. Pre-fix this was red: the failure
-// was swallowed ('|| true'), the stale answer drove the plan, and the step
-// printed deleting=... lines from data it never fetched.
 data part_retention_stale_answer: Outcome<String> = retention_answer_part(body: retention_over_cap_body)
 
 fn fake_curl_failing() -> Outcome<String> {
@@ -739,10 +619,6 @@ test fn release_bins_retention_fetch_failure_is_typed_and_cannot_delete_on_stale
     && !string_contains(s: r.stdout, pattern: "due=1010")
 }
 
-// The successful end of the same path: the chore fetches its OWN answer
-// (fake curl honours -o), plans and deletes through the real statements --
-// so the typed success lines are produced by the code the workflow runs,
-// not only by a pre-seeded file.
 fn fake_curl_answering(body: String) -> Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
@@ -772,17 +648,6 @@ test fn release_bins_retention_full_chore_deletes_from_its_own_answer() -> Bool 
 }
 
 
-// ---------------------------------------------------------------------------
-// F4 (side chat, 2026-11-16, msg_495d8e8e): pagination. One page of 100 with a
-// strict total_count == length admission silently disabled the guardian the
-// moment the release-bins family exceeded 100 entries. These claims pin the
-// replacement: page 1's total gates pages 2..5, each page is admitted on its
-// own and appends only its own ids, a total past the bound types `over-cap`
-// and deletes nothing, and the five whole-step paths run the EMITTED step.
-// Bodies are generated, not hand-counted: one family entry per id, created_at
-// ascending with the id, listing order created_at-descending as the API sends.
-// ---------------------------------------------------------------------------
-
 fn retention_int_range(from: Int, to: Int) -> List<Int> {
   if from > to {
     []
@@ -792,9 +657,6 @@ fn retention_int_range(from: Int, to: Int) -> List<Int> {
 }
 
 
-// i div 28 for fixture calendar fields (month/day split); divisors are constants, so the Err
-// arm is totalization only -- 0 can never order a fixture page out of monotonicity unnoticed,
-// and a wrong calendar field makes strptime refuse the whole plan (fail-closed).
 fn retention_div28(i: Int) -> Int {
   match int_div_result(i, 28) {
     Ok { value: q } => q
@@ -802,16 +664,6 @@ fn retention_div28(i: Int) -> Int {
   }
 }
 
-// FRACTIONAL-SECOND SHAPES (F3, bright-ibex-807): GitHub's cache API documents created_at like
-// "2019-01-24T22:45:36.000Z"; jq 1.7 strptime rejects that string outright, so without the
-// fractional strip EVERY valid listing would plan-fail and retention would silently never
-// delete. These two executed cases are the discriminators a whole-second fixture cannot be:
-// seventeen main-ref entries whose timestamps all carry .000Z, and seventeen whose shapes are
-// mixed -- both must plan, name the oldest eligible entry (id 1), and keep the newest 16.
-// The refusal side of the parse (F3's "an unparseable timestamp must still refuse, not silently
-// sort"): seventeen main-ref entries where the newest carries a timestamp in neither documented
-// shape. The plan must abort with plan-failed and issue zero deletions -- retention degrades
-// visibly (annotation) rather than ordering deletions on a guess.
 fn retention_garbage_entry_text(i: Int) -> String {
   join([
     "{\"id\": ", int_to_decimal_string(i),
@@ -850,7 +702,6 @@ fn retention_family_entry_text_frac(i: Int) -> String {
 
 fn retention_family_entry_text_shape(i: Int) -> String {
   match int_div_result(i, 2) {
-    // even ids carry the fraction, odd ids do not: one ordering across two shapes
     Ok { value: q } => if int_eq(int_mul(q, 2), i) { retention_family_entry_text_frac(i: i) } else { retention_family_entry_text(i: i) }
     Err { value: _ } => retention_family_entry_text(i: i)
   }
@@ -920,11 +771,6 @@ test fn release_bins_retention_orders_mixed_timestamp_shapes() -> Bool {
     && !string_contains(s: r.stdout, pattern: "plan-failed")
 }
 
-// THE WITHIN-SECOND CONTROL (F4): seventeen eligible main-ref entries; the OLDEST two share a
-// second -- id 2 at 12:00:00.900Z and id 1 at 12:00:00.100Z -- and the listing presents the
-// pair newest-first (id 2 before id 1). Dropping the fraction ties them and jq's stable sort
-// would keep the input order, naming id 2 (the newer) for deletion. The full key
-// [epoch, numeric fraction, id] must name id 1. Pre-F4 this prints due=2 and deletes id 2.
 fn retention_tie_entry_text(id: Int) -> String {
   let frac = if int_eq(id, 1) { "100" } else { "900" }
   join([
@@ -991,10 +837,6 @@ fn fake_curl_static(body: String) -> Outcome<String> {
   ))
 }
 
-// One fake curl for the whole paged listing: it serves page 2 and page 3 by
-// their &page= parameter and page 1 (any other URL) as the base body. A DELETE
-// carries no -o, so it writes nothing and succeeds -- the deletion itself is
-// asserted through the typed lines, not through fake state.
 fn fake_curl_pages(body1: String, body2: String, body3: String) -> Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
@@ -1008,18 +850,12 @@ fn fake_curl_pages(body1: String, body2: String, body3: String) -> Outcome<Strin
   ))
 }
 
-// A family of exactly 250 entries (ids 1..250, created_at increasing with the
-// id), listed created_at-descending: page 1 = ids 151..250, page 2 = 51..150,
-// page 3 = the 50-entry remainder. Every page is exactly as full as its own
-// total_count demands (the page admission refuses a short page).
 data retention_pages_body1: String = retention_page_body(start: 151, end: 250, total: 250)
 data retention_pages_body2: String = retention_page_body(start: 51, end: 150, total: 250)
 data retention_pages_body3: String = retention_page_body(start: 1, end: 50, total: 250)
 data retention_over_bound_body: String = retention_page_body(start: 3000, end: 3099, total: 501)
 data retention_at_cap_family_body: String = retention_page_body(start: 7000, end: 7015, total: 16)
 
-// Past the bound: the typed over-cap line, no plan, no deletions, and NOT the
-// misleading no-answer line (the answer was seen; the guardian chose to stop).
 data script_retention_over_bound: TransportScript? = release_bins_transport(
   parts: [
     part_fixture_env,
@@ -1041,11 +877,6 @@ test fn release_bins_retention_over_bound_types_total_and_deletes_nothing() -> B
     && !string_contains(s: r.stdout, pattern: "plan-failed")
 }
 
-// The paged delete over a real 250-entry family: the union plan sorts all 250
-// by created_at once and keeps the 16 newest (ids 235..250); due is exactly
-// ids 1..234 -- 250 - 16 = 234 of them, counted from the emitted due= line and
-// the deleting= line agreeing. Pre-pagination this claim's ancestor could not
-// exist: the answer refused admission at 250 total.
 data script_retention_paged_delete: TransportScript? = release_bins_transport(
   parts: [
     part_fixture_env,
@@ -1067,18 +898,6 @@ test fn release_bins_retention_paged_delete_reaches_past_one_page() -> Bool {
     && !string_contains(s: r.stdout, pattern: "page-failed")
 }
 
-// THE CENSUS REFUSAL (review 96120; gunbc.design_argument::fail_closed). The one number that
-// bounds what retention deletes must never be fabricated: the former sentinel (Err => 1000000)
-// turned a zero-divisor census into a giant keep and the chore then reported nothing-due as if it
-// had worked. These two inputs discriminate: the real census MUST admit, and a broken one MUST
-// refuse loudly. Red either way: if someone restores a fabricated default, the broken-census test
-// goes red; if the gate wrongly refuses, the admit test goes red.
-// REVIEW 96127 F1, EXECUTED: the keep window must be computed over the CONSUMABLE population
-// only. 50 entries: 30 refs/heads/main (2026 dates) and 20 refs/pull/4321/head that are the
-// NEWEST (2027 dates). The consumer ref's window keeps main's 16 newest: due = 30-16 = 14,
-// deleting=14. A window computed over the whole union would keep the 16 newest -- all PR-ref,
-// consumable by nobody -- and declare 34 due, of which all 30 main entries are candidates:
-// the cap turns that into deleting=16. 14 vs 16: the wrong grouping cannot print 14.
 fn retention_prref_entry_text(i: Int) -> String {
   join([
     "{\"id\": ", int_to_decimal_string(i),
@@ -1140,9 +959,6 @@ test fn release_bins_retention_census_refuses_a_zero_keep() -> Bool {
   }
 }
 
-// A required page failing, whole step (F4d, review 96005): page 2 never
-// arrives, so the plan must NOT run on a partial listing, nothing may be
-// deleted, and the single refusal line 'pages-incomplete' must be typed.
 fn fake_curl_pages_fail_page2(body1: String, body3: String) -> Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
@@ -1166,13 +982,6 @@ data script_retention_page2_fail: TransportScript? = release_bins_transport(
   ]
 )
 
-// THE DUPLICATE-ID REPRODUCTION (side chat, #16596 review 2): three pages all
-// declaring total 250, with id 250 REPEATED across pages 1 and 2 and the
-// per-page counts exactly as full as 250 demands, so every page-admission
-// check passes. A repeated id implies something else was SKIPPED: the listing
-// is incomplete, the typed lines are duplicate-ids and pages-incomplete, and
-// nothing is deleted -- not even the 233 ids a naive keep-16 over the raw
-// union would name.
 fn fake_curl_pages_dup(body1: String, body2: String, body3: String) -> Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
@@ -1214,10 +1023,6 @@ test fn release_bins_retention_duplicate_ids_refuse_all_deletions() -> Bool {
     && !string_contains(s: r.stdout, pattern: "done")
 }
 
-// THE ATTEMPT-ISOLATION MATRIX CASE (side chat, #16596 review 2): scratch left
-// by an earlier attempt (ids, dedup, pages-incomplete flag) must not drive a
-// later invocation whose own GET fails: the answer, the plan and the
-// deletions all come from THIS invocation or not at all.
 data script_retention_attempt_isolation: TransportScript? = release_bins_transport(
   parts: [
     part_fixture_env,
@@ -1251,15 +1056,10 @@ test fn release_bins_retention_page2_failure_refuses_to_delete() -> Bool {
     && !string_contains(s: r.stdout, pattern: "plan-failed")
 }
 
-// THE FIVE WHOLE-STEP PATHS (manager, msg_495d8e8e): every claim below runs
-// release_bins_outcome_with_retention_statements -- the emitted step, outcome
-// and chore together -- against the fixture store and a fake curl.
-
 fn full_step_parts(prepare: List<Outcome<String>>, chore: Outcome<String>) -> List<Outcome<String>> {
   concat(prepare, [part_retention_exports, chore, e(statements: release_bins_outcome_with_retention_statements(product: fleet_release_bins_product()))])
 }
 
-// cache hit: the verified store promotes, and the chore finds an empty family.
 data script_full_step_hit: TransportScript? = release_bins_transport(
   parts: full_step_parts(
     prepare: [part_produced_store, part_no_mutation, part_restore_prep],
@@ -1276,7 +1076,6 @@ test fn release_bins_full_step_hit_reports_restore_and_nothing_due() -> Bool {
     && !string_contains(s: r.stdout, pattern: "ReleaseBinsBuildReceipt")
 }
 
-// zero due: family at exactly the keep count deletes nothing and says so.
 data script_full_step_zero_due: TransportScript? = release_bins_transport(
   parts: full_step_parts(
     prepare: [part_produced_store, part_no_mutation, part_restore_prep],
@@ -1293,9 +1092,6 @@ test fn release_bins_full_step_zero_due_keeps_the_keep_window() -> Bool {
     && !string_contains(s: r.stdout, pattern: "deleting=")
 }
 
-// failed GET with a valid stale answer already present: the step invalidates
-// the answer before fetching, so the stale listing can neither plan nor delete;
-// the failure is typed and the run still reports its outcome honestly.
 data script_full_step_get_fail: TransportScript? = release_bins_transport(
   parts: full_step_parts(
     prepare: [part_produced_store, part_no_mutation, part_restore_prep],
@@ -1316,7 +1112,6 @@ test fn release_bins_full_step_get_fail_types_and_ignores_the_stale_answer() -> 
     && !string_contains(s: r.stdout, pattern: "deleting=")
 }
 
-// over-page, whole step: over-cap stops the chore; the outcome is untouched.
 data script_full_step_over_page: TransportScript? = release_bins_transport(
   parts: full_step_parts(
     prepare: [part_produced_store, part_no_mutation, part_restore_prep],
@@ -1334,9 +1129,6 @@ test fn release_bins_full_step_over_page_types_over_cap_and_promotes_anyway() ->
     && !string_contains(s: r.stdout, pattern: "no-answer")
 }
 
-// cache miss: the established-absence branch builds (fake cargo runs) and the
-// chore still executes afterwards -- the behavioural half of F1, the static
-// half being ..._falls_through_build_to_the_chore above.
 data script_full_step_miss: TransportScript? = release_bins_transport(
   parts: [
     part_fixture,

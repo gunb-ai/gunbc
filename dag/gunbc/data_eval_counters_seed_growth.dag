@@ -4,39 +4,6 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.seed_growth { SeedGrowthJustification }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// FORWARD-FREEZE RECEIPT for the diagnostic counters added to v1_interpreter.rs by floor-cost-w3
-// investigation (PR #10556). Authored because gunbc.seed_growth_admission
-// seed_growth_forward_freeze_policy_note makes unenumerated hand growth in src/v1 a stop-line,
-// and this change adds three hand items to v1_compiler.v1_interpreter.
-//
-// WHAT THE CHANGE IS, AND WHAT IT IS NOT. It is a set of DIAGNOSTIC COUNTERS, not new compiler
-// infrastructure: DATA_EVAL_LOOKUPS and DATA_EVAL_EVALS count accesses to an existing mechanism
-// (the per-claim data_cache introduced by the type_index item-type fix in #10544), and
-// data_eval_counters reports them. Every cache lookup and every cache miss was already being
-// paid; this change only makes the count observable when GUNBC_INTERP_PROFILE is set. No arm, no
-// decision, and no evaluation order is added or changed. Cost when profiling is off: one
-// thread-local read and an Option match per data-declaration access — not compiled out, same
-// pattern as the cast counters already in that block.
-//
-// WHY THEY WERE ADDED. The required floor's self_host_compile_phase_frontier_witness module
-// (dag/test/claim/self_host_compile_phase_frontier_witness.dag) dropped from 2,140ms to
-// 269ms after #10544, but three claims still showed ~73ms each on ~95k eval_steps and a
-// 4.96ms probe-scan granularity failed to explain the residual ~55ms gap to floor. These
-// counters settle whether the data_cache is a significant remaining multiplier (NEGATIVE RESULT —
-// see the comment in the thread_local block), and they are left in place so the next
-// floor-cost reduction can ask the same question without another fork.
-//
-// NEGATIVE RESULT DOCUMENTED IN THE CODE. The thread_local block in v1_interpreter.rs records
-// (2026-09-05) that the residual cost was the type_index, not the data_cache. These counters
-// remain because the same module's three ~73ms claims at ~95k steps and a second module
-// (witness_exclusion_reconciliation, one claim at ~153ms on ~179k steps) remain unassigned
-// and irreducible, and the next floor investigator will need the same measurement.
-//
-// HAND-ITEM DELTA: +3 items, of which 1 is a citable declaration and 2 are thread_local statics
-// counted by the census but not individually citable (same pattern as census_memo_seed_growth
-// and its three non-citable statics). The citable item is listed below; the two statics are
-// named here rather than omitted, because a receipt that counts only what the roster can cite
-// would under-report its own growth.
 data data_eval_counters_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
   hand_authored_declarations: [
     DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "data_eval_counters", field: WholeDeclaration }

@@ -12,13 +12,6 @@ import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_support
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA V100 Tensor Core GPU datasheet 1165301-r5, read 2026-10-28. Volta, 5,120 CUDA cores. V100 PCIe:
-// "32 GB /16 GB HBM2", 900 GB/sec, PCIe Gen3, 250 W. V100 SXM2: the same memory, 900 GB/sec, NVLink, 300 W.
-// V100S PCIe: 32 GB HBM2, 1134 GB/sec, PCIe Gen3, 250 W. All passive. No link width is stated, so PCIe
-// links are Absent. Each memory configuration is its own SKU, so its own device row and board; the
-// driver's names (Tesla V100-PCIE-32GB 1db6, -PCIE-16GB 1db4, -SXM2-32GB 1db5, -SXM2-16GB 1db1,
-// V100S-PCIE-32GB 1df6) name them. Compute capability 7.0 is the Legacy CUDA GPUs page's ("NVIDIA V100").
-
 data v100_datasheet_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -251,6 +244,4 @@ data nvidia_tesla_v100s_pcie_32gb_board_facts: GpuBoardCatalogFacts = GpuBoardCa
 
 data nvidia_tesla_v100s_pcie_32gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_v100s_pcie_32gb_board_facts)
 
-// Every board this module declares, in declaration order: the roster test.claim.gpu_board_catalog_witness
-// requires to be admitted, and this module's model-scope subject.
 data nvidia_v100_board_catalogs: List<GpuBoardAdmission> = [nvidia_tesla_v100_pcie_32gb_board_catalog, nvidia_tesla_v100_pcie_16gb_board_catalog, nvidia_tesla_v100_sxm2_32gb_board_catalog, nvidia_tesla_v100_sxm2_16gb_board_catalog, nvidia_tesla_v100s_pcie_32gb_board_catalog]

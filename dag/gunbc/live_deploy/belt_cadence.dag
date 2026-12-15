@@ -11,39 +11,11 @@ import gunbc.roadmap.roadmap_belt_obligation {
   MeteringObligation, DogfoodStartRecordObligation,
 }
 
-// belt_tick_cadence is NOT a timer that walks the frontier. The belt timer was removed (dogfood
-// intervention #4). This row is the bound on residual retrigger of the publication path unit
-// (TriggerLimitIntervalSec / StartLimitIntervalSec) and the gap between helper re-asks after a
-// leftover pending request. It is not OnUnitInactiveSec of a tick, and it does not spawn sessions.
-
 data belt_tick_cadence: Second = second(count: 60)
 
-// THE EXIT PATH UNIT'S TRIGGER LIMIT IS PINNED, NOT INHERITED. A stalled exit spool is stopped by the drain's own
-// verdict (gunbc.roadmap.roadmap_belt_actuate belt_exit_stall_verdict) and the service's
-// `ConditionDirectoryNotEmpty=!stalled`; what the path unit then does while the condition skips every start is
-// hit systemd's trigger limit and fail loudly (a failed .path in `systemctl --failed`, zero processes launched).
-// 200 starts in 2s is systemd 255's default, verified on srv1 2026-10-21; pinning it keeps the loud stop from
-// depending on a distribution default.
 data belt_exit_trigger_limit_interval: Second = second(count: 2)
 data belt_exit_trigger_limit_burst: Int = 200
 
-// THE PER-TICK WATCHDOG, and the 2026-09-21 measurement that put it here. A Type=oneshot unit with
-// no start bound runs as long as the tick runs, and OnUnitInactiveSec only schedules the next tick
-// from INACTIVITY -- so one tick that wedged in the SCM seed (measured that night: 2.25 hours at
-// 100% CPU inside one capture, the timer showing no next elapse and no receipt distinguishing
-// "nothing to do" from "stuck") halted the whole pipeline invisibly; the operator could not tell
-// the frozen cadence from an idle belt. TimeoutStartSec is the bounded-reconciliation backstop in
-// the workflow-execution ruling's sense: past the bound systemd kills the tick, the unit goes
-// inactive(failed) LOUDLY, and the timer resumes on the next cadence -- one lost pass, never a
-// lost night. The bound must clear the worst HONEST tick, which is first-capture-heavy: a fresh
-// project envelope seeds the whole ~7,050-path intake base through the git bridge once (measured
-// 2026-09-21 at roughly seven minutes of bridge time per project), and verification then runs the
-// node's validations; it must stay far below the hours a wedge needs to be noticed by a human.
-// The bound names the instrument that re-derives it, never a transcribed number (gunbc.design_argument::how_to_work):
-// a green tick's receipt at receipts/belt-last-tick.json carries its observed_at, and the belt's
-// own stage timings re-derive the worst honest pass. 2700s (45 minutes) is the policy row: roughly six times
-// the 2026-09-21 measured seed-bridge cost, far below the hours a wedge needs to be noticed by a
-// human, and any honest growth beyond it must move this row with a reason, not the wedge.
 data belt_tick_run_bound: Second = second(count: 2700)
 
 data capture_obligation_run_bound: Second = second(count: 2700)
@@ -52,18 +24,12 @@ data audit_obligation_run_bound: Second = second(count: 2700)
 data publish_obligation_run_bound: Second = second(count: 2700)
 data launch_obligation_run_bound: Second = second(count: 2700)
 
-// THE VERIFICATION BOUND IS DERIVED FROM THE ENTRIES IT VERIFIES (the per-node figure is a receipt line; only the unit's outer bound kills a run) (gunbc.design_argument::earliest_unjustified_boundary: the 2700s row it replaces was
-// one number for a cost that scales with the entry count). One claim_batch per entry pays one full entry
-// compile, so the obligation costs the sum of its entries' compile times. Each entry's figure is a
-// RECORDED OBSERVATION; an entry with no sample runs under a typed provisional bet (VerifyRunProvisional, below); with no sample at all it refuses typed (gunbc.design_argument::epistemic_humility, gunbc.design_argument::fail_closed).
 type EntryCompileSample {
   entry: String
   seconds: Second
   standing: CitedFigureStanding
 }
 
-// Reproduce: `gunbc compile --source-root dag --source-root src/v2 --entry <entry> --output-dir <dir>`;
-// the figure is the `process_invocation_total` phase of its timing lines.
 data verify_entry_compile_samples: List<EntryCompileSample> = [
   EntryCompileSample {
     entry: "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag",
@@ -77,23 +43,10 @@ data verify_entry_compile_samples: List<EntryCompileSample> = [
   },
 ]
 
-// POLICY BUDGETS, each with its reason (gunbc.design_argument::fail_closed explicit policy budget). The headroom is a falsifiable
-// operator figure: a verify unit killed at its bound for a within-ceiling node means it is wrong.
 data verify_entries_ceiling: Nat = 2
-// Reason (operator decision 2026-11-05, escalation default at timeout): srv1's compute pool holds two seats and one entry compiles in ~4143 s on one core, so the derived outer limit at 2 is 13,329 s; a node past two entries is not one attempt's verification
-// and is refused before any run starts, so the outer bound is never the way a predictable overrun ends.
 data verify_run_headroom_percent: Nat = 50
-// Reason: compile time on a shared host varies with neighbours; 50% over the recorded figure.
 data verify_run_slack: Second = second(count: 900)
-// Reason: the drain bound (event_backlog_drain_bound) is the corpus-load allowance the same unit pays once.
 
-// A PROVISIONAL BOUND IS A TYPED BET (gunbc.design_argument::epistemic_humility), NOT A DEFAULT: an entry with no recorded sample runs under the
-// slowest recorded sample as its figure, plus the same declared headroom and slack, and the arm names every
-// entry it bets on and the sample it borrowed. It is a loud, bounded interim (gunbc.design_argument::fail_closed): a node with unsampled
-// entries still verifies, the bet is carried to the attempt's receipt line, and it is countable there.
-// DISSOLUTION TRIGGER: the measured compile time of an unsampled entry's first run is recorded as its sample
-// (verify_entry_compile_samples is a hand-authored data row today, so the write-back is not modeled; owed
-// follow-up, tracked at gunbc.recurring_failure_mode a_provisional_verify_bound_is_a_bet_until_its_sample_is_recorded). With no recorded sample at all there is nothing to borrow, so the entry refuses typed.
 type VerifyRunBound
   = VerifyRunBounded { bound: Second, entries: Int }
   | VerifyRunProvisional { bound: Second, entries: Int, unsampled: List<String>, borrowed_entry: String, borrowed_seconds: Second }
@@ -115,9 +68,6 @@ fn verify_slowest_sample(samples: List<EntryCompileSample>) -> EntryCompileSampl
   }
 }
 
-// The entries are the node's distinct validation entries; the bound is their summed figures (recorded, or the
-// borrowed slowest for an unsampled one) plus headroom and slack. samples, ceiling, headroom and slack are
-// supplied so each arm is exercisable.
 fn verify_run_bound_for(entries: List<String>, samples: List<EntryCompileSample>, ceiling: Nat, headroom_percent: Nat, slack: Second) -> VerifyRunBound {
   if length(entries) > nat_to_int(n: ceiling) {
     VerifyRunOverCeiling { entries: length(entries), ceiling: nat_to_int(n: ceiling) }
@@ -147,9 +97,6 @@ fn verify_run_bound_for(entries: List<String>, samples: List<EntryCompileSample>
   }
 }
 
-// The receipt line for a provisional bet; empty when no entry is unsampled (the standing of the sample rows themselves is said by the derived line). Countable by prefix.
-// The standing of the figures a bound rests on is read, not dropped: a row that is not cited or receipted is a bet
-// (gunbc.design_argument::epistemic_humility) and the receipt line says how many of the rows are.
 fn verify_uncited_sample_count(samples: List<EntryCompileSample>) -> Int {
   length(filter(samples, s => match s.standing {
     TranscribedUncited { read_obligation: _ } => true
@@ -198,10 +145,6 @@ fn instance_obligation_run_bound(kind: BeltInstanceObligationKind) -> Second {
   }
 }
 
-// The attempt unit's outer safety net: the ceiling's worth of the slowest recorded entry, derived from the
-// same rows, so changing a sample or the ceiling moves it (no second copy). With no samples the slowest figure is
-// 0 and the net is the slack alone; that is not a live state, because with no samples every node with an entry
-// refuses typed (VerifyRunUnsampled) before any run starts, so nothing runs under the small net.
 fn verify_outer_run_bound_for(samples: List<EntryCompileSample>, ceiling: Nat, headroom_percent: Nat, slack: Second) -> Second {
   let slowest = match verify_slowest_sample(samples: samples) {
     Present { value: v } => second_count(s: v.seconds)
@@ -224,51 +167,9 @@ fn belt_attempt_obligation_unit_run_bound() -> Second {
 
 data belt_credential_recovery_backstop: Second = second(count: 900)
 
-// THE PERIODIC STANDINGS REFRESH (node://adhoc-5752c35f-e54), per the operator ruling
-// #gunbc.design_ruling::refreshes_regularly_every_10_minutes_2026_11_16. The served-observation fold (the pass that
-// syncs the roadmap event carrier and republishes /standings.json, /sessions.json and the
-// per-attempt surfaces) is otherwise produced ONLY by a belt tick, and a tick starts ONLY on a
-// worker exit or an operator action. On an IDLE host — no worker finishes, no operator acts — no
-// tick runs, so the fold never re-runs, and /standings.json freezes at the last tick's bytes while
-// still answering HTTP 200: ctrl reads silently-stale standings as current and refuses to admit new
-// plan nodes. This is the SAME class of gap the credential-recovery backstop above closes (a law
-// with no event to trigger it needs a wall-clock backstop), and it copies that mechanism exactly:
-// a systemd timer that starts a oneshot running ONLY `belt_observe_once_cli` — the observation fold,
-// no spawn/launch/teardown — every belt_standings_refresh_backstop seconds. It does NOT revive the
-// belt timer (dogfood #4): the retired timer re-walked the whole frontier; this fires one read-only
-// fold, the obligation whose freshness must not depend on other sessions being alive.
-// The value is the operator's ("every 10 minutes or something for now is fine"); AccuracySec gives
-// the scheduler slack, so a few minutes of jitter is expected and needs no exactness.
 data belt_standings_refresh_backstop: Second = second(count: 600)
 
-// THE PAIR-DELIVERY cadence (node://lab-converges-release-pair): how often the pair-delivery timer re-arms the
-// wet delivery (fetch -> observed build-key verify -> fold -> place + restart). Same 600 s as the standings
-// refresh by intent (keep the served pair near origin/main on a ~10 min beat), but a SEPARATE row so the two
-// schedules are not one authority and one can be tuned without moving the other.
 data belt_pair_delivery_backstop: Second = second(count: 600)
 
-// The freshness law's STALE-BY-AGE horizon for /standings.json, in seconds. The existing 409
-// (`ObservationStale`) compares observed_at against the newest EVENT, so a stopped timer whose carrier
-// also cannot advance its log reads as CURRENT and is served 200 — the exact silent-stale hole this
-// closes. A second, orthogonal gate compares the stored observed_at against the wall clock at read
-// time: if the last refresh is older than this horizon, the route answers 409 (stale) itself, so
-// ctrl's parseStandingsResponse refuses admission rather than trusting bytes whose refresher died.
-// Fail CLOSED: an unreadable clock, an unparseable observed_at, OR a future-dated observed_at is
-// refused, never served as current.
-// DERIVED from the real refresh cycle, NOT a copied multiple of the cadence (the earlier "3 x 600 s
-// = 1800 s" was SHORTER than a healthy cycle and so 409'd the route between two SUCCESSFUL folds —
-// a spurious refusal, which is exactly as wrong as a silent-stale). A successful republish can be as
-// far apart as: the timer's own wait `OnUnitInactiveSec` = one belt_standings_refresh_backstop (the
-// next fold starts only after the previous one leaves inactive), PLUS the fold's bounded runtime —
-// the SAME `belt_tick_run_bound` the emitted unit carries as TimeoutStartSec (a cold fold measures
-// 13-16 min here; 2700 s is its ceiling) — PLUS one further belt_standings_refresh_backstop of
-// scheduler slack (AccuracySec jitter plus one tolerated late fire). So the horizon is
-//   2 * belt_standings_refresh_backstop + belt_tick_run_bound.
-// Both terms are DERIVED, never restated: the horizon is pinned to the very constant that bounds a
-// healthy fold (belt_tick_run_bound, the unit's TimeoutStartSec) so the timeout and the horizon can
-// never silently decouple — raise the fold budget and the tolerated staleness rises with it
-// (gunbc.design_argument::single_authority, gunbc.design_argument::minimize_redundancy). Typed as
-// Second, not a bare Int: a duration carried as a raw scalar is the unit-modeling fork the std.measure
-// carrier exists to prevent.
 data belt_standings_refresh_staleness_horizon: Second =
   second(count: second_count(s: belt_standings_refresh_backstop) * 2 + second_count(s: belt_tick_run_bound))

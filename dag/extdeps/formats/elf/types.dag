@@ -65,11 +65,6 @@ type ElfDecodeReason
   | UnsupportedElfMachine { raw: Int }
   | UnsupportedElfSegmentType { raw: Int }
 
-// THE SOLE DECODE-OUTCOME AUTHORITY for this module, stated because a parallel one was
-// once carried alongside it: `elf.segments.PhdrDecodeOutcome` answered the same question
-// for program headers and has been deleted. Program-header decode reports through this
-// type and `ElfDecodeReason`, and a second outcome coproduct for one decode is the gunbc.design_argument::single_authority
-// violation that fork was.
 type ElfDecodeOutcome<T>
   = ElfDecoded { value: T }
   | ElfRejected { reason: ElfDecodeReason }
@@ -203,4 +198,3 @@ fn decode_elf64_ehdr(bytes: List<Int>) -> ElfDecodeOutcome<Elf64Ehdr> {
 fn elf64_ehdr_entry_point(hdr: Elf64Ehdr) -> EntryPoint {
   EntryPoint { virtual_address: hdr.entry }
 }
-

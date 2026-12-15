@@ -17,16 +17,8 @@ import extdeps.printing.fdm { FilamentTechnicalDataSheetRow }
 import extdeps.cooling.dynatron { dynatron_w1_mass_active }
 import extdeps.fans.arctic { arctic_p8_mass }
 
-// Legacy uniform-unit sensitivity screen. It is not the complete node mass ledger and
-// must not be used to qualify a populated stack. component_mass folds the complete
-// component inventory; placed_mass_model handles explicit load positions.
-// Positive primitive volume here is only a solid-envelope estimate (not sliced mass).
-// Euler buckling assumes an ideal homogeneous square column. No compressive allowable,
-// printed-joint stiffness, anisotropy or long-term creep rating is supplied.
-// Standard gravity is 9.80665 m/s^2.
 data standard_gravity: MicrometrePerSecondSquared = micrometre_per_second_squared(count: 9806650)
 
-// pi to four places, used only for cylinder volumes in the mass estimate.
 data pi_ten_thousandths: Nat = 31416
 data no_mass: Nat = 0
 
@@ -39,9 +31,6 @@ type MassRow { part_id: String, mass: Gram, basis: MassBasis }
 
 type DeclaredMass { part_id: String, mass: Gram, basis: NonEmptyStr }
 
-// Volume of a part's positive solids in cubic millimetres; cuts are ignored so the figure is an
-// positive-volume estimate. It is not a conservative stability input: extra mass can add restoring moment.
-// Use measured/sliced masses and intervals for actual load cases.
 fn primitive_volume_mm3(p: Primitive) -> Nat {
   match p {
     Block { size: s, center: _ } => micrometer_count(m: s.size_x) * micrometer_count(m: s.size_y) / 1000000 * micrometer_count(m: s.size_z) / 1000
@@ -53,8 +42,6 @@ fn primitive_volume_mm3(p: Primitive) -> Nat {
   }
 }
 
-// The outline's enclosed area in square millimetres (the shoelace sum over its closed polyline). The absolute
-// value is taken before the conversion, so the conversion cannot refuse.
 type ShoelaceFold { first: ProfileVertex?, previous: ProfileVertex?, twice_area: Int }
 
 fn outline_area_mm2(o: List<ProfileVertex>) -> Nat {
@@ -68,7 +55,6 @@ fn outline_area_mm2(o: List<ProfileVertex>) -> Nat {
 }
 fn part_volume_mm3(p: AssemblyPart) -> Nat { fold(p.adds, init: 0, f: (acc, q) => acc + primitive_volume_mm3(p: q)) }
 
-// grams = mm3 * kg/m3 / 1e6
 fn printed_mass(p: AssemblyPart, sheet: FilamentTechnicalDataSheetRow) -> Gram {
   gram(count: part_volume_mm3(p: p) * kilogram_per_cubic_metre_count(d: sheet.density) / 1000000)
 }
@@ -77,7 +63,6 @@ fn declared_for(declared: List<DeclaredMass>, id: String) -> DeclaredMass? {
   fold(declared, init: none, f: (acc, d) => if d.part_id == id { Present { value: d } } else { acc })
 }
 
-// The vendor rows the cassette's purchased parts have. Ids are the cassette model's own.
 fn vendor_mass(id: String) -> Gram? {
   if id == "CPU" { Present { value: dynatron_w1_mass_active } }
   else { if id == "F1" || id == "F2" || id == "F3" { Present { value: arctic_p8_mass } } else { none } }
@@ -87,9 +72,6 @@ type MassRosterReading
   = MassRosterComplete { rows: List<MassRow>, declared_count: Nat }
   | MassRosterIncomplete { unweighed: List<String> }
 
-// Space reservations that stand for real mass: the board and DIMM slabs are Clearance parts in
-// the cassette model because their geometry is a reservation, but they weigh what they weigh.
-// Named here so the roster demands a figure for them rather than skipping them with the volumes.
 data mass_bearing_reservations: List<String> = ["BOARD", "RAM1", "RAM2"]
 
 fn mass_roster(sheet: FilamentTechnicalDataSheetRow, declared: List<DeclaredMass>) -> MassRosterReading {
@@ -110,7 +92,6 @@ fn mass_roster(sheet: FilamentTechnicalDataSheetRow, declared: List<DeclaredMass
 
 fn roster_mass(rows: List<MassRow>) -> Gram { gram(count: fold(rows, init: 0, f: (acc, r) => acc + gram_count(g: r.mass))) }
 
-// Pillars are not in the r06 cassette model yet; their mass is derived from the proposal section.
 fn pillar_set_mass(sheet: FilamentTechnicalDataSheetRow) -> Gram {
   let side_mm = micrometer_count(m: pillar_side) / 1000
   gram(count: 4 * side_mm * side_mm * (pillar_height() / 1000) * kilogram_per_cubic_metre_count(d: sheet.density) / 1000000)
@@ -120,11 +101,8 @@ fn unit_mass(rows: List<MassRow>, sheet: FilamentTechnicalDataSheetRow) -> Gram 
   gram(count: gram_count(g: roster_mass(rows: rows)) + gram_count(g: pillar_set_mass(sheet: sheet)))
 }
 
-// Weight in millinewtons: g * um/s^2 = nN, / 1e6 = mN.
 fn weight_mn(m: Gram) -> Millinewton { millinewton(count: gram_count(g: m) * micrometre_per_second_squared_count(a: standard_gravity) / 1000000) }
 
-// Declared sensitivity inputs. Bending strength is deliberately not used as a
-// compressive allowable. Top push and base acceleration use different lever arms.
 type StackPolicy {
   effective_length_factor_percent: Nat
   service_push: Newton
@@ -153,15 +131,12 @@ type StackAdmission
   | StackLimited { first_limit: StackLimit, verdict: StackVerdict }
   | StackRefusedUnweighed { unweighed: List<String> }
 
-// Mass resting on level i's pillars: every node above it, plus the station if it is above.
 fn mass_above_level(unit: Gram, station: PowerCassette, node_count: Nat, level: Nat) -> Gram {
   let nodes_above = nodes_above(node_count: node_count, node_index_from_bottom: level)
   let station_above = match station.placement { TopOfColumn => gram_count(g: station.mass) BottomOfColumn => no_mass BesideColumn => no_mass }
   gram(count: nodes_above * gram_count(g: unit) + station_above)
 }
 
-// Euler critical load for one pillar, in millinewtons: pi^2 E I / (K L)^2 with E in MPa (N/mm^2),
-// I = a^4/12 in mm^4, L in mm, so the quotient is newtons.
 fn pillar_critical_load(sheet: FilamentTechnicalDataSheetRow, policy: StackPolicy) -> Millinewton {
   let a = micrometer_count(m: pillar_side) / 1000
   let i_mm4 = a * a * a * a / 12
@@ -170,9 +145,6 @@ fn pillar_critical_load(sheet: FilamentTechnicalDataSheetRow, policy: StackPolic
   millinewton(count: pi_squared_ten_thousandths * megapascal_count(p: sheet.bending_modulus) * i_mm4 / (kl * kl) / 10)
 }
 
-// Approximate uniform-unit CG. Bottom power cassette shifts every node upward one pitch.
-// Top-applied push uses the TOP HEIGHT, not this CG height. The centre
-// of mass of N equal units at pitch p is at N p / 2 above the floor; a station adds its own term.
 fn centre_of_mass_height_mm(unit: Gram, station: PowerCassette, node_count: Nat) -> Millimeter {
   let p = stack_pitch() / 1000
   let offset = match station.placement {BottomOfColumn=>p TopOfColumn=>0 BesideColumn=>0}
@@ -195,13 +167,11 @@ fn tip_force(unit: Gram, station: PowerCassette, node_count: Nat) -> Newton {
   if h == 0 { newton(count: no_mass) } else { newton(count: millinewton_count(f: weight_mn(m: column_mass(unit: unit, station: station, node_count: node_count))) * half_base / h / 1000) }
 }
 
-// Lateral acceleration that tips the column: g * half-base / centre-of-mass height.
 fn tip_acceleration(unit: Gram, station: PowerCassette, node_count: Nat) -> MicrometrePerSecondSquared {
   let h = millimeter_count(m: centre_of_mass_height_mm(unit: unit, station: station, node_count: node_count))
   if h == 0 { micrometre_per_second_squared(count: no_mass) } else { micrometre_per_second_squared(count: micrometre_per_second_squared_count(a: standard_gravity) * (footprint_half_width() / 1000) / h) }
 }
 
-// Bending strength is not a compressive allowable. Bearing stress is reported, not admitted.
 fn first_limit(unit: Gram, station: PowerCassette, sheet: FilamentTechnicalDataSheetRow, policy: StackPolicy, node_count: Nat) -> StackLimit? {
   let per_pillar = millinewton(count: millinewton_count(f: weight_mn(m: mass_above_level(unit: unit, station: station, node_count: node_count, level: 0))) / 4)
   let critical = pillar_critical_load(sheet: sheet, policy: policy)
@@ -243,7 +213,6 @@ fn stack_screening(sheet: FilamentTechnicalDataSheetRow, declared: List<Declared
   }
 }
 
-// Largest uniform approximation passing these screens; NOT a safe stack height.
 fn max_screened_height(sheet: FilamentTechnicalDataSheetRow, declared: List<DeclaredMass>, station: PowerCassette, policy: StackPolicy, ceiling: Nat) -> Nat {
   height_search(sheet: sheet, declared: declared, station: station, policy: policy, n: 1, ceiling: ceiling, best: 0)
 }

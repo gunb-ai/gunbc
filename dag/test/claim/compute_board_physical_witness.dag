@@ -64,9 +64,6 @@ fn registry_with_scales() -> SpatialFrameRegistry {
 
 fn bp(x: Int, y: Int) -> Point2 { point2(frame: board(), x: x, y: y) }
 
-// A 100 by 80 millimetre board, drawn in micrometres. The numbers are large precisely because the
-// unit is fine, which is the point: this is the coordinate grain at which a 500 um pitch is a
-// distance rather than a rounding error.
 fn outline_in(frame: CoordinateFrameIdentity) -> AxisAlignedRectangle2? {
   match axis_aligned_rectangle2(
     min: point2(frame: frame, x: 0, y: 0),
@@ -77,8 +74,6 @@ fn outline_in(frame: CoordinateFrameIdentity) -> AxisAlignedRectangle2? {
   }
 }
 
-// THE FOOTPRINT IS THE CITED PACKAGE'S, NOT A NUMBER RETYPED HERE. If the datasheet row moved,
-// this placement would move with it.
 fn tq144_body_envelope() -> PackageBodyEnvelope {
   body_envelope_of_ice40_package(p: ice40_tq144_package)
 }
@@ -131,9 +126,6 @@ fn refuses_naming(placements: List<ComponentPlacement>, wanted: String) -> Bool 
   }
 }
 
-// THE POSITIVE CONTROL, and it comes first because every refusal below is satisfied by an
-// admission that refuses everything. Two TQ144 parts, 20 mm square each, placed well apart on a
-// 100 by 80 mm board: both inside, not touching, distinct identities.
 test fn w_a_coherent_placement_is_admitted() -> Bool {
   admits(placements: [
     placement(id: "u1", x: 5000, y: 5000),
@@ -141,9 +133,6 @@ test fn w_a_coherent_placement_is_admitted() -> Bool {
   ])
 }
 
-// A PART HANGING OFF THE EDGE. The origin is inside the outline, which is what makes this the
-// interesting case: a check that tested only the origin would pass it, and the part would be
-// half in air. The extent is what has to be contained.
 test fn w_a_part_that_does_not_fit_inside_the_outline_refuses() -> Bool {
   refuses_naming(
     placements: [placement(id: "u1", x: 90000, y: 5000)],
@@ -151,8 +140,6 @@ test fn w_a_part_that_does_not_fit_inside_the_outline_refuses() -> Bool {
   )
 }
 
-// TWO PARTS IN THE SAME PLACE. Twenty-millimetre bodies five millimetres apart share interior
-// area, which is a collision no fabricator can build.
 test fn w_two_parts_sharing_area_refuse() -> Bool {
   refuses_naming(
     placements: [
@@ -163,13 +150,6 @@ test fn w_two_parts_sharing_area_refuse() -> Bool {
   )
 }
 
-// TOUCHING IS NOT OVERLAPPING — a fact about the GEOMETRY, and an earlier revision of this test
-// said it was a fact about BOARDS. Its comment read "two parts butted exactly edge to edge are a
-// legal, dense layout", which is physically false for this very part: a TQ144's leads and lands
-// span 22 mm against a 20 mm body, so two bodies touching have already collided at their leads.
-// The assertion is kept because the boundary convention is real and worth pinning; the claim
-// attached to it is deleted. What this admits is a body-envelope verdict, and the name of the arm
-// it checks now says so.
 test fn w_touching_bodies_do_not_register_as_overlapping() -> Bool {
   admits(placements: [
     placement(id: "u1", x: 5000, y: 5000),
@@ -187,10 +167,6 @@ test fn w_a_repeated_placement_identity_refuses() -> Bool {
   )
 }
 
-// ONE COLLISION IS ONE CAUSE, and one repeated identity is one cause, not one per participating
-// row. Counting is what makes that visible; naming the cause passes either way.
-// One repeated identity plus one overlap between the two coincident bodies: two distinct
-// defects, each counted once, rather than four rows for two facts.
 test fn w_one_defect_is_reported_once() -> Bool {
   match article_with(placements: [
     placement(id: "u1", x: 5000, y: 5000),
@@ -218,10 +194,6 @@ test fn w_a_placement_in_another_frame_refuses() -> Bool {
   )
 }
 
-// THE SLICE'S OWN PRECONDITION, ASSERTED RATHER THAN ASSUMED. A board carrying a half-millimetre
-// package pitch cannot be drawn in whole millimetres, so a millimetre-registered board frame is
-// refused here instead of being accepted and silently rounded. This is the article's
-// RequiresExactSubMillimeterCoordinateQuantum cause discharged by a check.
 test fn w_a_millimetre_board_frame_refuses() -> Bool {
   match outline_in(frame: mm_frame()) {
     Absent => false
@@ -239,9 +211,6 @@ test fn w_a_millimetre_board_frame_refuses() -> Bool {
   }
 }
 
-// An unregistered frame has no unit at all, which is a different state from having the wrong one
-// and has a different remedy: one is a board drawn at the wrong grain, the other is a board whose
-// grain nobody declared.
 test fn w_an_unregistered_board_frame_refuses_distinctly() -> Bool {
   match outline_in(frame: board()) {
     Absent => false
@@ -259,11 +228,6 @@ test fn w_an_unregistered_board_frame_refuses_distinctly() -> Bool {
   }
 }
 
-// THE ENVELOPE TRACKS THE CITED PACKAGE BODY, and the test is named for the body because that is
-// all it establishes. It was previously called w_the_footprint_is_the_cited_package_body, which
-// stated the category error as though it were the finding: a footprint is a land pattern, and a
-// body is not one. TQ144 is a 20 mm body, which is 20000 um, and that is what the placement
-// reserves — 2 mm short of the 22 mm its leads actually occupy.
 test fn w_the_envelope_is_the_cited_package_body() -> Bool {
   micrometer_count(m: tq144_body_envelope().body_width) == 20000
     && micrometer_count(m: tq144_body_envelope().body_height) == 20000

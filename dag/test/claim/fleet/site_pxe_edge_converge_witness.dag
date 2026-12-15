@@ -293,8 +293,6 @@ import gunbc.fleet.site_pxe_edge_live_boot_pair { SitePxeEdgeLiveBootFile, SiteP
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The fixtures pin the committed artifact itself, so a claim about one cause is not also a claim about the
-// artifact-identity cause; digest_b is other bytes.
 data hex_a: String = "18b1cbd27420fb4961e7a58d266e98a66cba49b3047e6abfc2c697733aaa7e05"
 
 data digest_a: ContentHash = Sha256Hash(Sha256Digest { hex: hex_a })
@@ -305,17 +303,10 @@ data edge_server: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1
 
 data segment: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 0)
 
-// THE LAN BINDING THE PURE GATE AND INPUT TESTS ARE EXERCISED AGAINST, supplied as the reader's own output over
-// two readings of the shape `ip -o -4 route show default` and `ip -o -4 addr show` print (the device name is a
-// fixture's; the address is the 192.168.0.0/24 segment the fleet LAN moved to on 2026-12-03). It is built by the
-// production reader rather than written as a LanBindingObserved literal, so a reader regression reds every test
-// that leans on it.
 data observed_lan_route_stdout: String = "default via 192.168.0.1 dev eno1 proto dhcp src 192.168.0.27 metric 100 \n"
 data observed_lan_addr_stdout: String = "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n2: eno1    inet 192.168.0.27/24 metric 100 brd 192.168.0.255 scope global dynamic eno1\\       valid_lft 85211sec preferred_lft 85211sec\n5: tailscale0    inet 100.121.208.89/32 scope global tailscale0\\       valid_lft forever preferred_lft forever\n"
 data observed_lan: SitePxeEdgeLanBinding = site_pxe_edge_lan_binding_of(route_stdout: observed_lan_route_stdout, addr_stdout: observed_lan_addr_stdout)
 
-// SUPPLIED VALUE, not an observation: the raw stdout the grep prints for the pinned image, handed to the production
-// parser. No claim here reads the committed blob; the parser is what these tests discriminate.
 fn landed_embedded() -> SitePxeEdgeEmbeddedRevision {
   site_pxe_edge_embedded_revision(success: true, output: "(gc51ca)\n(gc51ca)\n(gc51ca)\n")
 }
@@ -370,7 +361,6 @@ fn path_of(pin: SitePxeEdgeChainloaderPin) -> NonEmptyStr {
   target_of(pin: pin).installed_filename
 }
 
-// THE ARM CHAIN'S CAUSES for one supplied digest reading and one supplied revision reading of its member.
 fn ipxe_causes(pin: SitePxeEdgeChainloaderPin, digest: SitePxeEdgeChainloaderObservation) -> List<SitePxeEdgeChainCause> {
   causes_of(standing: site_pxe_edge_chain_standing(
     pin: site_pxe_edge_arm64_ipxe_chain_pin(pin: pin),
@@ -412,9 +402,6 @@ test fn matching_digest_with_binary_and_privilege_opens_the_gate() -> Bool {
     && gate(servable: servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_a }), dnsmasq_binary: SitePxeEdgeProbeHeld, privilege: SitePxeEdgeProbeHeld) == []
 }
 
-// TODAY'S STATE, on the real row: the chainloader is built and pinned (re-derive with `sha256sum
-// artifacts/ipxe/snponly-arm64.efi`). Supplying the file as observed at the pinned digest, exactly one chain
-// cause remains, Secure Boot unobserved, and with no other chain servable the edge-wide gate closes on that.
 test fn the_landed_pin_is_pinned_and_closes_the_gate_only_on_secure_boot() -> Bool {
   let causes = ipxe_causes(pin: site_pxe_edge_chainloader_pin, digest: ChainloaderDigestObserved { digest: landed_digest() })
   length(causes) == 1
@@ -426,8 +413,6 @@ test fn the_landed_pin_is_pinned_and_closes_the_gate_only_on_secure_boot() -> Bo
     && gate(servable: servable_ipxe(pin: site_pxe_edge_chainloader_pin, digest: ChainloaderDigestObserved { digest: landed_digest() }), dnsmasq_binary: SitePxeEdgeProbeHeld, privilege: SitePxeEdgeProbeHeld) == [NoChainServable]
 }
 
-// WHAT REMAINS CLOSED TODAY, ENUMERATED: with the file not yet on srv4, the ARM chain has two causes given a
-// supplied revision reading, and the edge-wide gate three (no chain servable, dnsmasq and privilege unprobed).
 test fn the_landed_pin_leaves_exactly_the_four_unanswered_causes() -> Bool {
   let chain_texts = map(ipxe_causes(pin: site_pxe_edge_chainloader_pin, digest: ChainloaderDigestUnobservable { reason: "file not placed on srv4" }), c => site_pxe_edge_chain_cause_text(cause: c))
   let gate_texts = map(gate(servable: [], dnsmasq_binary: SitePxeEdgeProbeUnobservable { reason: "not probed" }, privilege: SitePxeEdgeProbeUnobservable { reason: "not probed" }), c => site_pxe_edge_gate_cause_text(cause: c))
@@ -442,8 +427,6 @@ test fn the_real_route_before_placement_has_five_causes() -> Bool {
     && length(gate(servable: [], dnsmasq_binary: SitePxeEdgeProbeUnobservable { reason: "not probed" }, privilege: SitePxeEdgeProbeUnobservable { reason: "not probed" })) == 3
 }
 
-// Acceptance is the absence of a Secure Boot cause: only an observed boot is accepted; unobserved, refused and an
-// observed rejection each withhold the chain with their own cause.
 test fn secure_boot_acceptance_is_derived_and_each_standing_has_its_own_cause() -> Bool {
   let at = ChainloaderDigestObserved { digest: digest_a }
   length(ipxe_causes(pin: with_secure_boot(secure_boot: booted()), digest: at)) == 0
@@ -452,8 +435,6 @@ test fn secure_boot_acceptance_is_derived_and_each_standing_has_its_own_cause() 
     && ipxe_causes(pin: with_secure_boot(secure_boot: SecureBootObserved { verdict: SecureBootVerdictRejected, evidence: "e" }), digest: at) == [IpxeSecureBootRejected { evidence: "e" }]
 }
 
-// HASH-MISMATCH RED: a placed member whose bytes differ from its pin withholds its chain with the member named,
-// and an edge with no other servable chain renders no config at all -- nothing is served.
 test fn mismatched_digest_closes_the_gate() -> Bool {
   ipxe_causes(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_b }) == [MemberDigestMismatch { served_path: "snponly.efi", observed: digest_b, pinned: digest_a }]
     && length(servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_b })) == 0
@@ -549,8 +530,6 @@ test fn an_unparseable_roster_closes_the_gate() -> Bool {
   ) == [KnownClientMacUnparseable { error: MacWrongOctetCount { observed_count: 5 } }]
 }
 
-// THE REFUSAL'S ADVICE IS FOLLOWABLE: pin exactly the `expected` the filename refusal reports and that cause is
-// gone. Paired with a_pinned_file_that_is_not_the_ipxe_arm64_build_closes_the_gate.
 test fn pinning_the_reported_expected_filename_clears_the_cause() -> Bool {
   match ipxe_causes(pin: pinned_as(filename: "grubnetaa64.efi", digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_a }).first() {
     Present { value: IpxeInstalledFilenameMismatch { pinned: _, expected: e } } =>
@@ -606,8 +585,6 @@ fn withheld(cause: SitePxeEdgeChainCause) -> SitePxeEdgeChainStanding {
   SitePxeEdgeChainWithheld { architecture: Aarch64, audience: EveryKnownClient, causes: FreeSemigroup { head: cause, tail: [] } }
 }
 
-// OBSERVE REPORTS FINDINGS BUT REFUSES WHAT IT COULD NOT SEE: an unpinned chain is a finding and observe
-// succeeds; an undigestible member or refused privilege is a failure to observe.
 test fn observe_succeeds_on_findings_and_refuses_what_it_could_not_see() -> Bool {
   site_pxe_edge_run_succeeded(run: observe_run(chains: [withheld(cause: ChainUnpinned { obligation: "pin it" })], causes: [NoChainServable]))
     && !site_pxe_edge_run_succeeded(run: observe_run(chains: [withheld(cause: MemberUnobservable { served_path: "snponly.efi", reason: "sha256sum exit=1" })], causes: [NoChainServable]))
@@ -615,10 +592,6 @@ test fn observe_succeeds_on_findings_and_refuses_what_it_could_not_see() -> Bool
     && site_pxe_edge_run_succeeded(run: observe_run(chains: [], causes: [AdministratorPrivilegeRefused { reason: "non-interactive sudo exit=1" }]))
 }
 
-// THE RENDERED SEGMENT AND SERVER ADDRESS ARE THE OBSERVED BINDING'S. The reader takes the default route's device
-// (eno1, not the loopback or the tailnet interface also listed), that device's single address, and the network
-// under its prefix; the desired inputs built from it render that network in the dhcp-range line and that address
-// as the pxe-service server. Red: an input built from an address the host does not hold could not render these.
 test fn the_rendered_dhcp_range_and_server_are_the_observed_binding() -> Bool {
   (match observed_lan {
     LanBindingObserved { device: d, interface_address: a } =>
@@ -658,13 +631,6 @@ fn lan_route_uninterpretable(b: SitePxeEdgeLanBinding) -> Bool {
   }
 }
 
-// A DEFAULT ROUTE THE SELECTOR CANNOT INTERPRET REFUSES THE BINDING; IT IS NEVER DROPPED. Red controls, each a
-// form the kernel may prefer that the reader used to skip silently: a gateway-less device route at a LOWER metric
-// beside a recognized one (the reader used to select eno1 while the kernel sends via eno2), and a multipath
-// default whose nexthops name two devices (the reader used to collapse it to its first device), in both the
-// tab-joined `ip -o` spelling and a space-joined one. Each refuses with the typed cause, which the gate carries as
-// DefaultRouteUninterpretable. Positive control: the observed binding and the lower-metric-preferred pair (both
-// fully interpretable) still bind.
 test fn an_uninterpretable_default_route_refuses_rather_than_being_dropped() -> Bool {
   let unsupported_preferred = site_pxe_edge_lan_binding_of(route_stdout: "default dev eno2 metric 50\ndefault via 192.168.0.1 dev eno1 metric 100\n", addr_stdout: observed_lan_addr_stdout)
   let multipath_tabbed = site_pxe_edge_lan_binding_of(route_stdout: "default proto static metric 100 \\\tnexthop via 192.168.0.1 dev eno1 weight 1 \\\tnexthop via 10.0.0.1 dev eno2 weight 1\n", addr_stdout: observed_lan_addr_stdout)
@@ -692,13 +658,6 @@ test fn an_uninterpretable_default_route_refuses_rather_than_being_dropped() -> 
     && (match preferred { LanBindingObserved { device: d, interface_address: _ } => (d as String) == "eno1"  _ => false })
 }
 
-// THE SEGMENT'S ANSWER RIDES THE RUN RESULT WITH NO INSTALL REQUEST AND IS JUDGED BY THE VERDICT AND PRINTED BY
-// THE RECEIPT. An observe run over the install list the CI entry passes (site_pxe_edge_ci_install_requests, empty)
-// carries the standing derived by the production fold (site_pxe_edge_seed_origin_standing over the observed binding
-// and a supplied reading), and goes through the production verdict (site_pxe_edge_overall_succeeded) and receipt
-// (site_pxe_edge_run_text). Red controls: an unread lookup is NOT a success (terminal=REFUSED, UNOBSERVED line);
-// an answer naming another address is reported as a FINDING (observe still succeeds -- it saw everything -- and the
-// receipt says so). Positive control: the segment naming the edge succeeds and prints resolves-to-edge.
 fn zero_install_observe_run(standing: SitePxeEdgeSeedOriginStanding) -> SitePxeEdgeRun {
   let base = observe_run(chains: [], causes: [])
   SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: standing, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: SitePxeEdgeProbeHeld, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
@@ -725,9 +684,6 @@ test fn the_seed_origin_reading_is_reported_and_judged_with_no_install_request()
     && contains(zero_install_receipt(standing: edge), "\nterminal=succeeded\n")
 }
 
-// THE READER REFUSES WHAT IT CANNOT NAME ONE ADDRESS FROM, each with its own cause, and the gate carries it: no
-// default route; two default routes at one metric on different devices; a device holding two addresses. A lower
-// metric on another device is NOT ambiguous -- the kernel prefers it, and so does the reader.
 test fn a_binding_that_is_not_exactly_one_address_refuses_and_closes_the_gate() -> Bool {
   let no_route = site_pxe_edge_lan_binding_of(route_stdout: "", addr_stdout: observed_lan_addr_stdout)
   let tie = site_pxe_edge_lan_binding_of(route_stdout: "default via 192.168.0.1 dev eno1 metric 100\ndefault via 10.0.0.1 dev eno2 metric 100\n", addr_stdout: observed_lan_addr_stdout)
@@ -752,8 +708,6 @@ test fn a_binding_that_is_not_exactly_one_address_refuses_and_closes_the_gate() 
     })
 }
 
-// A BINDING THE RUN COULD NOT READ CLOSES THE GATE AS UNOBSERVED, so an observe dispatch reports it as a failure to
-// look rather than a finding.
 test fn an_unreadable_binding_closes_the_gate_as_unobserved() -> Bool {
   site_pxe_edge_gate_causes(
     lan: LanBindingUnobservable { reason: "ssh leg refused" },
@@ -766,7 +720,6 @@ test fn an_unreadable_binding_closes_the_gate_as_unobserved() -> Bool {
     && !site_pxe_edge_run_succeeded(run: observe_run(chains: [], causes: [LanBindingUnreadable { reason: "ssh leg refused" }]))
 }
 
-// A COLLISION REPORTED AGAINST THE ROSTER CLOSES THE GATE, with the path named.
 test fn a_served_path_collision_closes_the_gate() -> Bool {
   site_pxe_edge_gate_causes(
     lan: observed_lan,
@@ -778,22 +731,17 @@ test fn a_served_path_collision_closes_the_gate() -> Bool {
   ) == [ServedPathCollision { served_path: "grub/grub.cfg" }]
 }
 
-// PROVENANCE: an x86 build installed under the expected basename with a digest that agrees is still refused on the
-// arm64 row -- the receipt's architecture is checked against the ROW's, not only the filename and digest.
 test fn a_non_arm64_build_with_the_expected_name_and_digest_is_refused() -> Bool {
   ipxe_causes(pin: SitePxeEdgeChainloaderPinned { build: build(filename: "snponly.efi", target: ipxe_arm64_efi_snponly, architecture: X86_64, digest: digest_a) }, digest: ChainloaderDigestObserved { digest: digest_a })
     == [IpxeBuildArchitectureMismatch { build: X86_64, chain: Aarch64 }]
 }
 
-// PROVENANCE: a receipt naming a different iPXE build target is refused even when its installed name and digest agree.
 test fn a_different_ipxe_build_target_is_refused() -> Bool {
   let x86_target = IpxeBuildTarget { platform: "bin-x86_64-efi", image: "snponly.efi" }
   ipxe_causes(pin: SitePxeEdgeChainloaderPinned { build: build(filename: "snponly.efi", target: x86_target, architecture: Aarch64, digest: digest_a) }, digest: ChainloaderDigestObserved { digest: digest_a })
     == [IpxeBuildTargetMismatch { pinned: x86_target, expected: ipxe_arm64_efi_snponly }]
 }
 
-// POST-ACTIVATION BYTES: the gate's digest agreed, but the member digested after restart differs, so the apply is
-// refused with the member named; the same run with the digest holding succeeds.
 test fn a_post_activation_digest_that_differs_refuses_the_apply() -> Bool {
   let chains = arm_chain(pin: pinned(digest: digest_a))
   let differs = site_pxe_edge_post_activation(chains: chains, observations: [SitePxeEdgeMemberObservation { served_path: "snponly.efi", digest: ChainloaderDigestObserved { digest: digest_b } }])
@@ -804,8 +752,6 @@ test fn a_post_activation_digest_that_differs_refuses_the_apply() -> Bool {
     && !site_pxe_edge_run_succeeded(run: apply_run(post: PostActivationUnobservable { reason: "sha256sum exit=1" }))
 }
 
-// OBSERVE SEMANTICS: a probe that ran and found no (dnsmasq absent, unit inactive) is a finding and observe
-// succeeds; a probe that could not run (dnsmasq or the unit read unobservable) refuses observe.
 test fn observe_keeps_observed_negatives_and_refuses_unobservable_probes() -> Bool {
   site_pxe_edge_run_succeeded(run: observe_run(chains: [], causes: [DnsmasqBinaryAbsent { reason: "test -x dnsmasq exit=1" }]))
     && !site_pxe_edge_run_succeeded(run: observe_run(chains: [], causes: [DnsmasqBinaryUnobservable { reason: "ssh leg refused" }]))
@@ -814,14 +760,11 @@ test fn observe_keeps_observed_negatives_and_refuses_unobservable_probes() -> Bo
     && !site_pxe_edge_run_succeeded(run: observe_run_with_unit(chains: [], causes: [], unit_active: SitePxeEdgeProbeUnobservable { reason: "ssh leg refused" }))
 }
 
-// A sudo -n THAT RAN AND ANSWERED NO IS A FINDING, NOT A FAILURE TO OBSERVE.
 test fn an_executed_privilege_refusal_is_a_finding_observe_still_succeeds() -> Bool {
   site_pxe_edge_run_succeeded(run: observe_run(chains: [], causes: [AdministratorPrivilegeRefused { reason: "non-interactive sudo exit=1 sudo: a password is required" }]))
     && !site_pxe_edge_run_succeeded(run: observe_run(chains: [], causes: [AdministratorPrivilegeUnobservable { reason: "remote words refused" }]))
 }
 
-// GATE-OPEN IMPLIES THE CONFIG IS DERIVABLE: the same servable chains that leave the gate empty leave the inputs
-// Present, and no servable chain or a failed roster parse leaves both closed.
 test fn an_open_gate_implies_the_desired_config_inputs_exist() -> Bool {
   let servable = servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_a })
   let open_inputs = site_pxe_edge_desired_inputs(servable: servable, known: [first_onboarding_known_client_mac], bindings: [], lan: observed_lan)
@@ -833,8 +776,6 @@ test fn an_open_gate_implies_the_desired_config_inputs_exist() -> Bool {
     && (match unparsed_inputs { Present { value: _ } => false  Absent => true })
 }
 
-// The revision is parsed from raw grep output by the one production fn; an unreadable or absent group is
-// Unobservable (a failure to read), and only a readable revision can mismatch.
 test fn embedded_revision_is_parsed_from_grep_output_and_unreadable_output_is_unobservable() -> Bool {
   (match landed_embedded() {
     EmbeddedRevisionRead { abbreviated: a } => (a as String) == "c51ca"
@@ -860,8 +801,6 @@ test fn embedded_revision_is_parsed_from_grep_output_and_unreadable_output_is_un
   })
 }
 
-// The full SHA is provenance no gate reads: the same five embedded characters with a different 35-character
-// suffix change no cause, while a different embedded revision does.
 test fn the_full_commit_is_not_decision_bearing() -> Bool {
   let other = site_pxe_edge_chainloader_build_receipt(
     embedded_revision: "c51ca",
@@ -875,8 +814,6 @@ test fn the_full_commit_is_not_decision_bearing() -> Bool {
   ipxe_causes(pin: SitePxeEdgeChainloaderPinned { build: other }, digest: ChainloaderDigestObserved { digest: digest_a }) == []
 }
 
-// RED: a receipt naming any artifact but the committed one the real-execution witness checks is refused, even
-// when the srv4 bytes agree with its own digest; the landed pin names exactly that artifact.
 test fn a_pin_naming_another_artifact_is_refused() -> Bool {
   let other = SitePxeEdgeChainloaderPinned { build: site_pxe_edge_chainloader_build_receipt(
     embedded_revision: "c51ca",
@@ -892,10 +829,6 @@ test fn a_pin_naming_another_artifact_is_refused() -> Bool {
     && content_hash_equal(left: target_of(pin: site_pxe_edge_chainloader_pin).digest, right: site_pxe_edge_committed_ipxe_arm64.digest)
 }
 
-// THE ARM LOADER CHAIN IS UNCHANGED (control, merry-fox-82 condition 2): the roster derived from the LANDED iPXE pin
-// serves exactly one chain, for Aarch64, of exactly one member -- snponly.efi at the landed digest, unauthenticated
-// -- so the TFTP root still holds only that chainloader for this row. The digest is compared to the committed
-// artifacts/ipxe/snponly-arm64.efi's sha256, not to the pin.
 test fn the_landed_arm64_chain_is_the_single_ipxe_chainloader() -> Bool {
   match roster_of_chains(chains: arm_chain(pin: site_pxe_edge_chainloader_pin)) {
     Absent => false
@@ -909,8 +842,6 @@ test fn the_landed_arm64_chain_is_the_single_ipxe_chainloader() -> Bool {
         && content_hash_equal(left: r.served_chains.head.members.head.digest, right: Sha256Hash(Sha256Digest { hex: "18b1cbd27420fb4961e7a58d266e98a66cba49b3047e6abfc2c697733aaa7e05" }))
   }
 }
-
-// ── The amd64 row ────────────────────────────────────────────────────────────────────────────────
 
 data fixture_grub_cfg: String = "set timeout=1\nmenuentry \"gunbc autoinstall\" {\n  linux /vmlinuz ip=dhcp autoinstall ---\n  initrd /initrd\n}\n"
 
@@ -932,7 +863,6 @@ fn amd64_chain() -> SitePxeEdgePinnedChain? {
   }
 }
 
-// Every placed blob member of a chain observed at its pin (the bytes on srv4 are what the observer extracted).
 fn observed_at_pins(chain: SitePxeEdgePinnedChain) -> List<SitePxeEdgeMemberObservation> {
   map(site_pxe_edge_pinned_members(chain: chain), m => SitePxeEdgeMemberObservation { served_path: m.member.served_path, digest: ChainloaderDigestObserved { digest: site_pxe_edge_member_digest(m: m) } })
 }
@@ -941,13 +871,6 @@ fn with_one_differing(chain: SitePxeEdgePinnedChain, path: String) -> List<SiteP
   map(observed_at_pins(chain: chain), o => if (o.served_path as String) == path { SitePxeEdgeMemberObservation { served_path: o.served_path, digest: ChainloaderDigestObserved { digest: digest_b } } } else { o })
 }
 
-// THE PRODUCTION amd64 ROW IS PINNED ON THE ENTRY CONFIGURATION: every blob member is pinned from the verified
-// ISO, and grub/grub.cfg boots and installs nothing itself -- a host only installs through its own
-// grub/install/<mac>.cfg, rendered from an admitted install binding.
-// THE ENTRY CONFIGURATION REACHES THE FILE THE EDGE RENDERS. GRUB's prefix is /grub and net_default_mac is the
-// booting NIC in render_mac_address's spelling, so substituting both into grub/grub.cfg must yield exactly the
-// path site_pxe_edge_grub_mac_path names for that client, guarded by `-s` and followed by `exit`. A per-MAC file
-// name the entry configuration never builds (the grub.cfg-01-<mac> the signed GRUB never searched) turns this red.
 test fn the_entry_configuration_loads_the_path_the_edge_renders() -> Bool {
   match parse_mac_address(text: "9c:6b:00:e7:ca:63") {
     MacParseFailed { error: _ } => false
@@ -976,7 +899,6 @@ test fn the_landed_amd64_row_is_pinned_on_the_fallback_configuration() -> Bool {
     })
 }
 
-// A ROW WHOSE MEDIA BUILDS FOR ANOTHER ARCHITECTURE IS UNPINNED: the amd64 media under an Aarch64 row.
 test fn an_arm64_row_over_amd64_media_is_unpinned() -> Bool {
   match site_pxe_edge_ubuntu_chain_pin(row_architecture: Aarch64, audience: InstallBoundClients, chain: noble_numbat_2404_3_amd64_uefi_network_boot_chain, pins: ubuntu_noble_amd64_network_boot_member_pins(), rendered_configuration: Present { value: fixture_grub_cfg }, citation: "fixture") {
     SitePxeEdgeChainUnpinned { architecture: a, audience: _, obligation: o } => a == Aarch64 && contains(o as String, "another architecture")
@@ -984,8 +906,6 @@ test fn an_arm64_row_over_amd64_media_is_unpinned() -> Bool {
   }
 }
 
-// X86 SERVABLE AS DATA: with a rendering bound, the amd64 chain whose four placed blobs read back at their pins is
-// servable, and a roster of both chains renders both pxe-service lines plus grub.cfg as a desired file.
 test fn an_amd64_chain_read_back_at_its_pins_is_served() -> Bool {
   match amd64_chain() {
     Absent => false
@@ -1007,8 +927,6 @@ test fn an_amd64_chain_read_back_at_its_pins_is_served() -> Bool {
   }
 }
 
-// HASH-MISMATCH RED ON THE x86 CHAIN: one member (the kernel) read back with other bytes withholds the amd64 chain
-// with that member named, the arm64 chain is unaffected, and the rendered config then offers x86 nothing.
 test fn an_amd64_member_with_other_bytes_withholds_only_its_chain() -> Bool {
   match amd64_chain() {
     Absent => false
@@ -1038,8 +956,6 @@ test fn an_amd64_member_with_other_bytes_withholds_only_its_chain() -> Bool {
   }
 }
 
-// ── The install surface ──────────────────────────────────────────────────────────────────────────
-
 data x86_mac: Eui48Address = mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 247, octet6: 254)
 
 data other_x86_mac: Eui48Address = mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 247, octet6: 255)
@@ -1048,8 +964,6 @@ data stranger_mac: Eui48Address = mac_address(octet1: 2, octet2: 0, octet3: 0, o
 
 data resolved: BootNetworkProbe = BootNetworkProbeSucceeded { observation: decl_ref(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", decl_name: "resolved"), observed_at: 1788000000000 }
 
-// A KEY-ONLY SEED, admitted through the one mint (gunbc.provisioning.public_nocloud_seed); there is no other way to
-// build the binding's seed, so every claim below runs on an admitted one.
 fn fixture_user_data() -> YamlValue {
   yaml_mapping(entries: [kv(key: "autoinstall", value: yaml_mapping(entries: [
     kv(key: "version", value: yaml_int(n: 1)),
@@ -1096,7 +1010,6 @@ fn grub_of(b: SitePxeEdgeInstallBinding) -> String {
   }
 }
 
-// The install files a run renders for one binding: a serve exists only over a servable image.
 fn install_files_of(b: SitePxeEdgeInstallBinding, image: SitePxeEdgeImageStanding) -> List<SitePxeEdgeFile> {
   match x86_install() {
     Absent => site_pxe_edge_install_files(serves: [], bind: edge_server)
@@ -1133,7 +1046,6 @@ fn refusals_of(st: SitePxeEdgeInstallStanding) -> List<SitePxeEdgeInstallRefusal
   }
 }
 
-// THE INSTALLER IMAGE IS PINNED TO CANONICAL'S DIGEST: the media row's SHA256SUMS line, served under iso/.
 test fn the_installer_image_is_the_media_rows_digest() -> Bool {
   match image() {
     Absent => false
@@ -1143,9 +1055,6 @@ test fn the_installer_image_is_the_media_rows_digest() -> Bool {
   }
 }
 
-// X86 INSTALL ADMITTED: a known x86 client, the image read back at its digest and srv4's name observed resolving --
-// its own grub/install/<mac>.cfg names the image and ITS seed on srv4 by name (no address literal), and its NoCloud
-// documents land under its MAC; the HTTP unit comes with it.
 test fn an_admitted_binding_renders_its_own_grub_configuration_and_seed() -> Bool {
   match x86_roster(macs: [x86_mac]) {
     Absent => false
@@ -1174,8 +1083,6 @@ test fn an_admitted_binding_renders_its_own_grub_configuration_and_seed() -> Boo
   }
 }
 
-// EVERY WRITE CREATES ITS OWN PARENT: a binding's seed documents sit in a per-client directory nothing else
-// creates (srv4 refused both on its first apply), so each file's write starts with that directory.
 test fn each_install_file_write_creates_its_own_parent_directory() -> Bool {
   with_binding(mac: x86_mac, claim: b => {
     let files = install_files_of(b: b, image: servable_image())
@@ -1185,8 +1092,6 @@ test fn each_install_file_write_creates_its_own_parent_directory() -> Bool {
   })
 }
 
-// THE UNIT'S ACTIVE STATE IS READ FROM THE `--value` ANSWER: srv4 answered `active` for a running edge (run
-// 40816615074), which the probe must hold; a failed unit is a finding and a blank answer is no observation.
 test fn the_unit_active_probe_reads_the_bare_state_word() -> Bool {
   (match site_pxe_edge_unit_active_standing(capture: systemctl_show_property_value_from_stdout(success: true, stdout: "active\n")) {
     SitePxeEdgeProbeHeld => true
@@ -1208,8 +1113,6 @@ test fn the_unit_active_probe_reads_the_bare_state_word() -> Bool {
     })
 }
 
-// TWO HOSTS, TWO ROUTES: each host's grub configuration names its own seed's URL. This is routing only -- seeds are
-// public, and any host on the segment can fetch either URL.
 test fn each_hosts_configuration_routes_to_its_own_seed() -> Bool {
   match image() {
     Absent => false
@@ -1222,7 +1125,6 @@ test fn each_hosts_configuration_routes_to_its_own_seed() -> Bool {
   }
 }
 
-// RED: a MAC the roster does not name gets no binding, whatever else holds.
 test fn a_binding_for_a_mac_off_the_roster_is_withheld() -> Bool {
   match x86_roster(macs: [x86_mac]) {
     Absent => false
@@ -1230,8 +1132,6 @@ test fn a_binding_for_a_mac_off_the_roster_is_withheld() -> Bool {
   }
 }
 
-// HASH-MISMATCH RED ON THE IMAGE: a served ISO whose bytes differ from Canonical's digest withholds every binding,
-// and no install file (nor the HTTP unit) is rendered.
 test fn an_installer_image_with_other_bytes_withholds_every_binding() -> Bool {
   match x86_roster(macs: [x86_mac]) {
     Absent => false
@@ -1249,7 +1149,6 @@ test fn an_installer_image_with_other_bytes_withholds_every_binding() -> Bool {
   }
 }
 
-// RED: until srv4's name was observed resolving from the segment, no binding renders (no address is substituted).
 test fn an_unresolved_seed_origin_name_withholds_the_binding() -> Bool {
   match x86_roster(macs: [x86_mac]) {
     Absent => false
@@ -1259,21 +1158,6 @@ test fn an_unresolved_seed_origin_name_withholds_the_binding() -> Bool {
   }
 }
 
-// THE STANDING CONVERGE SERVES NO INSTALL FILE. It used to serve srv15's: there was a standing request list, a
-// standing request is a standing binding, and a binding here wipes a disk — the edge re-renders whatever it
-// serves, so an installed host would have its installer file put back by the next converge and erased again by a
-// later PXE boot. The list is gone (2026-11-11, ruling msg_40c346af on this lane) and the mode's own entry passes
-// the empty list, which makes the standing converge the WITHDRAWAL rather than a server. This claim is that
-// protection: over the list the standing mode passes, nothing binds, nothing is withheld, and no gate cause is
-// raised — and neither of the fleet's two real NICs appears in the served set.
-//
-// RED: any standing install request returning turns this red -- over THE ARGUMENT SITE the entry
-// actually passes (site_pxe_edge_ci_install_requests, the same call wet makes), not a data row wet
-// bypasses: making the entry's argument non-empty goes red on length AND on equality with the
-// committed withdrawal row. That is precisely the repeat-wipe path. It is
-// NOT softened into "the fold is well behaved": the same fold over a NON-empty request list binds, and that half
-// is witnessed in test.claim.host.network_install_witness (the request 2c derives for bobo binds its measured NIC
-// exactly once), so this claim cannot be satisfied by a fold that binds nothing at all.
 test fn the_standing_converge_binds_no_install_file_at_all() -> Bool {
   let entry_requests = site_pxe_edge_ci_install_requests()
   let admissions = map(entry_requests,
@@ -1303,9 +1187,6 @@ fn production_request_binds_once(client: MacParseResult, bindings: List<SitePxeE
   }
 }
 
-// THE SEGMENT'S ANSWER IS READ, NOT RECORDED, AND JUDGED AGAINST THE ADDRESS THE EDGE HOLDS NOW. A reply naming the
-// observed address passes; the same reply judged against a binding at the pre-renumber address (192.168.1.196, the
-// answer the deleted recorded row carried) fails -- so neither side of the comparison is an authored row.
 fn segment_reply(addresses: List<Ipv4Address>) -> SitePxeEdgeSeedOriginReading {
   SeedOriginAnswered { server: ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 1), addresses: addresses }
 }
@@ -1343,8 +1224,6 @@ test fn the_seed_origin_probe_follows_the_observed_binding() -> Bool {
     && probe_failed(p: site_pxe_edge_seed_origin_resolution(lan: at_recorded, reading: reply, decided_at: 1796601600000))
 }
 
-// RED: an answer that names another address, names the edge beside another, or names nothing fails the probe rather
-// than passing a name that may reach another host.
 test fn a_resolver_answer_other_than_the_edge_fails_the_probe() -> Bool {
   let stale = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 196)
   let other = ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 99)
@@ -1353,16 +1232,11 @@ test fn a_resolver_answer_other_than_the_edge_fails_the_probe() -> Bool {
     && probe_failed(p: site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: segment_reply(addresses: []), decided_at: 1796601600000))
 }
 
-// AN UNREAD ANSWER IS UNOBSERVED, NOT A PASS: a lookup that did not complete, or a binding that was not observed,
-// leaves the probe Unobserved, which the install refusals read as SeedOriginNameUnresolved -- the install waits on a
-// read.
 test fn an_unread_segment_answer_leaves_the_probe_unobserved() -> Bool {
   probe_unobserved(p: site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: SeedOriginUnread { reason: "dig exit=9" }, decided_at: 1796601600000))
     && probe_unobserved(p: site_pxe_edge_seed_origin_resolution(lan: LanBindingUnobservable { reason: "ip route show default exit=1" }, reading: segment_reply(addresses: [edge_lan_address]), decided_at: 1796601600000))
 }
 
-// THE TWO READINGS PARSE WHAT THE TOOLS PRINT (resolvectl dns LINK and dig +short ... A, both read on srv2 2026-12-07):
-// the link's server is the one IPv4 token after the label, and a CNAME line in a dig reply is not an address.
 test fn the_link_resolver_and_the_dig_reply_parse_their_tool_output() -> Bool {
   let servers = resolvectl_link_dns_ipv4_servers(stdout: "Link 2 (enP3p5s0): 192.168.0.1\n")
   let addresses = dig_short_reply_ipv4_addresses(stdout: "srv4.ht.home.\n192.168.0.27\n")
@@ -1370,8 +1244,6 @@ test fn the_link_resolver_and_the_dig_reply_parse_their_tool_output() -> Bool {
     && addresses == [edge_lan_address]
     && length(resolvectl_link_dns_ipv4_servers(stdout: "Link 2 (enP3p5s0):\n")) == 0
 }
-
-// ── Install requests: admission is the only route to a binding ──────────────────────────────────
 
 fn password_user_data() -> YamlValue {
   yaml_mapping(entries: [kv(key: "autoinstall", value: yaml_mapping(entries: [
@@ -1383,19 +1255,10 @@ fn password_user_data() -> YamlValue {
   ]))])
 }
 
-// A REQUEST AS THIS EDGE RECEIVES ONE: a client MAC parse, the host's disk READING, the window that reading had
-// to be taken inside of, and the instant the install is authorized at. The readings are fixtures with the same
-// shape as the fleet's rows in gunbc.fleet.machine_target_disk_observations, at instants the claims control, so
-// the staleness rule is a claim about the window and not about the calendar.
-//
-// A REQUEST CARRIES NO USER-DATA DOCUMENT ANY MORE (PXE 2a). The document is what admission RENDERS from the
-// admitted disk: a request whose disk cannot be admitted has no document to serve and its host is withheld by
-// name, and no author can hand a request a document that names a disk nobody read.
 fn request_with_disk(client: MacParseResult, disk: TargetDiskReading, admission_window: Milliseconds) -> SitePxeEdgeInstallRequest {
   SitePxeEdgeInstallRequest { client: client, target_disk: disk, disk_admission_window: admission_window, architecture: Aarch64 }
 }
 
-// THE WITNESS'S READING OF A DISK: what lsblk printed for srv15's NVMe, at the instant a claim needs.
 fn disk_report(host: HostIdentity, serial: String, model: String, read_at: EpochMs) -> TargetDiskReading {
   DiskReported {
     host: host,
@@ -1408,25 +1271,16 @@ fn disk_report(host: HostIdentity, serial: String, model: String, read_at: Epoch
   }
 }
 
-// THE INSTANT THESE CLAIMS DECIDE AT. A witness is not a run and has no clock, so it says which instant it is
-// reasoning at rather than reading one off the model: the request record carries no instant (how fresh the disk
-// reading must be is the request's policy; WHEN it is checked is the deciding boundary's input), and every
-// admission below passes this — or, for the staleness pair, an instant computed from the reading. This value is
-// this file's own; a model that carried one would be a stopped clock (review 93312 on gunbc#16275).
 data witness_decision_at: EpochMs = 1794268800000
 
-// srv15's disk, as captured: artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt, "### disks".
 data witness_srv15_disk_serial: String = "25466Q801557"
 
 data witness_srv15_disk_model: String = "WD Green SN350 1TB 2G0C"
 
 data witness_srv15_disk_read_at: EpochMs = 1793232000000
 
-// A READING PAST THE FLEET'S WINDOW: 31 days before the decision, where the window is 30.
 data witness_stale_read_at: EpochMs = 1791590400000
 
-// THE TWO REQUESTS THE FLEET ACTUALLY MAKES, built from the fleet's own rows rather than re-typed here — a claim
-// that re-typed the rows would still pass after the rows changed, which is the failure this file exists to catch.
 fn srv15_request() -> SitePxeEdgeInstallRequest {
   SitePxeEdgeInstallRequest {
     client: srv15_install_client,
@@ -1445,10 +1299,6 @@ fn srv14_request() -> SitePxeEdgeInstallRequest {
   }
 }
 
-// READING A RENDERED SEED THE WAY SUBIQUITY WILL: by key, not by substring. A substring assertion passes when
-// the value appears ANYWHERE in the file — the serial could be sitting in a comment and the claim would still be
-// green — so these walk the mapping the reference's own path names and return "" when a level is missing, which
-// is what makes a dropped `match:` block red rather than merely different.
 fn child(document: YamlValue, key: String) -> YamlValue {
   match document {
     YamlMapping { entries: entries } =>
@@ -1496,8 +1346,6 @@ fn has_key_at(document: YamlValue, path: List<String>) -> Bool {
   }
 }
 
-// RED: an admitted request that binds no client, or binds one whose MAC is not the seed directory's, or leaves
-// no menu entry for a host the operator can see on the console.
 test fn an_admitted_request_binds_its_client_and_architecture() -> Bool {
   match site_pxe_edge_request_admission(request: srv15_request(), decided_at: witness_decision_at) {
     RequestBound { binding: binding } =>
@@ -1507,7 +1355,6 @@ test fn an_admitted_request_binds_its_client_and_architecture() -> Bool {
   }
 }
 
-// RED: a request whose client MAC does not parse names no host to withhold, so it closes the edge's gate.
 test fn an_unparseable_request_client_closes_the_gate() -> Bool {
   let request = request_with_disk(client: MacParseFailed { error: MacWrongOctetCount { observed_count: 5 } }, disk: disk_report(host: operator_host_srv15, serial: witness_srv15_disk_serial, model: witness_srv15_disk_model, read_at: witness_srv15_disk_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
   let admissions = [site_pxe_edge_request_admission(request: request, decided_at: witness_decision_at)]
@@ -1516,12 +1363,6 @@ test fn an_unparseable_request_client_closes_the_gate() -> Bool {
     && site_pxe_edge_request_gate_causes(admissions: admissions) == [InstallRequestClientUnparseable { error: MacWrongOctetCount { observed_count: 5 } }]
 }
 
-// THE PIN, RENDERED. The seed this edge would serve srv15 carries the storage block as a direct layout whose
-// match names THIS disk by serial — the reference's `serial` key, matched against ID_SERIAL — and by model too,
-// because a wrong part carrying a serial somebody else wrote down is what the second key is for. It carries no
-// class-shaped key: `ssd: true` or `size: largest` authorize "whichever disk of this class the installer likes",
-// which is the gap the operator's 2026-11-10 review blocked. RED: drop the match block, swap the serial for the
-// reference's own `CT*` example, or let a class key through, and this is red.
 test fn the_pinned_seed_renders_the_match_block_for_the_hosts_own_disk() -> Bool {
   match site_pxe_edge_seed_rendering(request: srv15_request(), decided_at: witness_decision_at) {
     SeedTargetDiskWithheld { host: _, cause: _ } => false
@@ -1536,9 +1377,6 @@ test fn the_pinned_seed_renders_the_match_block_for_the_hosts_own_disk() -> Bool
   }
 }
 
-// THE SERVED FILE CARRIES THE PIN TOO. The seed written under this edge's root for srv15's MAC has passed the
-// closed schema, so this is where the pin is proved to reach the client: the bytes on the seed root name the
-// disk. RED: render the document before the disk is admitted, and the serial is gone from the file.
 test fn the_seed_served_to_a_bound_client_names_the_disk_serial() -> Bool {
   match site_pxe_edge_request_admission(request: srv15_request(), decided_at: witness_decision_at) {
     RequestBound { binding: binding } =>
@@ -1548,12 +1386,6 @@ test fn the_seed_served_to_a_bound_client_names_the_disk_serial() -> Bool {
   }
 }
 
-// AN UNPINNED LAYOUT RENDERS NO MATCH AT ALL — which is why this edge cannot authorize one. The policy that lets
-// the installer choose still renders `name: direct`: it is a legal document for a test fixture and an illegal
-// authorization for a destructive network install. The claim states both halves, because the second is the one
-// that cannot be checked by reading the render: this edge's payload path CANNOT produce that document, since the
-// only way to author its seed is to hand it an admitted carrier. RED: make InstallerChoosesDisk invent a match
-// block and the first half goes red; make the carrier hand back InstallerChoosesDisk and the claim above goes red.
 test fn an_unpinned_layout_renders_no_match_block() -> Bool {
   let unpinned = autoinstall_user_data_document(payload: UbuntuAutoinstallPayload {
     autoinstall_version: 1,
@@ -1571,8 +1403,6 @@ test fn an_unpinned_layout_renders_no_match_block() -> Bool {
 }
 
 
-// WHICH HOST A WITHHELD STANDING NAMES. The MAC a request carried is what the operator looks for on the console,
-// so a withholding has to name it; the parse result is where that MAC lives.
 fn withheld_names_host(client: MacParseResult, standing: SitePxeEdgeInstallStanding) -> Bool {
   match client {
     MacParsed { address: mac } => match standing {
@@ -1583,15 +1413,6 @@ fn withheld_names_host(client: MacParseResult, standing: SitePxeEdgeInstallStand
   }
 }
 
-// A DISK WHOSE READING CANNOT NAME ONE DISK WITHHOLDS THE INSTALL, BY NAME, WITH THE CAUSE. The reading is
-// srv14's real row: its 2026-10-16 capture ran `lsblk --output=NAME,SIZE,MODEL,TRAN,TYPE` and printed
-// `nvme0n1 476.9G SAMSUNG MZVPV512HDGL-000H1` — a model, no serial. Upstream matches a `match` key as a test
-// every candidate disk must pass, and a model is a CLASS test: it narrows the field to every disk of that model
-// and leaves the installer picking which one to erase. So this row is refused by the rule that requires the
-// match to name ONE disk, not by a special case for a host whose capture was configured differently. The request
-// is the one this edge would receive if srv14 asked again (its install is withdrawn from the fleet's list for a
-// different reason, that the host is installed and re-serving it would wipe it), and the MAC is named because
-// "host X is not installing" is only actionable if the reader can find host X's PXE client.
 test fn a_reading_that_names_no_single_disk_is_withheld_with_a_typed_cause() -> Bool {
   match site_pxe_edge_request_admission(request: srv14_request(), decided_at: witness_decision_at) {
     RequestWithheld { standing: standing } =>
@@ -1610,11 +1431,6 @@ test fn a_reading_that_names_no_single_disk_is_withheld_with_a_typed_cause() -> 
   }
 }
 
-// THE SAME GATE, THE OTHER CAUSE: a machine nobody has read at all. This is not srv14's state (its disk WAS
-// read, and the claim above says what the reading could not do), so the reading is handed in rather than read
-// from the table — which is also how PXE 2c will feed it. The point of the pair is that the two refusals are
-// different facts: "go read it" versus "what you read is not enough", and a model that collapsed them would
-// send the operator to the wrong command.
 test fn a_disk_nobody_read_is_withheld_with_a_typed_cause() -> Bool {
   let never_read = request_with_disk(
     client: srv14_install_client,
@@ -1641,10 +1457,6 @@ test fn a_disk_nobody_read_is_withheld_with_a_typed_cause() -> Bool {
   }
 }
 
-// THE EDGE KEEPS SERVING EVERYONE ELSE. One withheld disk is one withheld host: the gate stays open, srv15's
-// entry is still generated, srv14's is not. Refusing a destructive install on a disk nobody read must not be an
-// outage for the rest of the fleet — and the reverse failure, an install authorized because the fleet's one
-// unread disk was quietly skipped, is what the typed cause exists to make visible.
 test fn a_withheld_disk_withholds_only_its_own_host() -> Bool {
   let admissions = map(append(network_install_requests_for(host: operator_host_srv15), [srv14_request()]), r => site_pxe_edge_request_admission(request: r, decided_at: witness_decision_at))
   let bindings = site_pxe_edge_request_bindings(admissions: admissions)
@@ -1656,9 +1468,6 @@ test fn a_withheld_disk_withholds_only_its_own_host() -> Bool {
     && any(site_pxe_edge_request_withheld(admissions: admissions), s => withheld_names_host(client: srv14_install_client, standing: s))
 }
 
-// A STALE DISK REFUSES THE INSTALL, and the mirror half is what makes the claim discriminating: the same
-// identity, read inside the window, binds. A model that ignored read times would pass the first half and fail
-// the second; a model that refused everything would pass neither.
 test fn a_stale_disk_reading_refuses_the_install_and_a_fresh_one_binds() -> Bool {
   let stale = request_with_disk(client: srv15_install_client, disk: disk_report(host: operator_host_srv15, serial: witness_srv15_disk_serial, model: witness_srv15_disk_model, read_at: witness_stale_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
   let fresh = request_with_disk(client: srv15_install_client, disk: disk_report(host: operator_host_srv15, serial: witness_srv15_disk_serial, model: witness_srv15_disk_model, read_at: witness_srv15_disk_read_at), admission_window: site_pxe_edge_disk_identity_admission_window)
@@ -1683,16 +1492,6 @@ test fn a_stale_disk_reading_refuses_the_install_and_a_fresh_one_binds() -> Bool
     }
 }
 
-// THE GATE HAS A CLOCK, AND IT IS NOT THE MODEL'S (review 93312 on gunbc#16275). The claim is about the
-// fleet's OWN production row, decided at instants the claim computes from the reading rather than at anything
-// the model carries: at the last millisecond the window allows, srv15 is admitted and the bound carrier still
-// its seed is still served and still pinned to the serial; one millisecond later the same row, the same disk,
-// the same window, is
-// WITHHELD with TargetDiskReadingStale naming the host, the reading, the deciding instant and the deadline it
-// missed. The mirror halves are what make it discriminating: a model that read no instant would have no
-// `decided_at` to pass and would not compile; a model that refused everything would fail the first half; a
-// model that carried the instant as data (which is what this replaced — a frozen 2026-11-10 literal that let a
-// 2026-10-29 reading stay admissible forever) could not be asked these two questions at all.
 test fn the_fleet_row_goes_stale_at_the_instant_it_is_decided_and_not_one_it_carries() -> Bool {
   let deadline = witness_srv15_disk_read_at + site_pxe_edge_disk_identity_admission_window
   match site_pxe_edge_request_admission(request: srv15_request(), decided_at: deadline) {
@@ -1720,7 +1519,6 @@ test fn the_fleet_row_goes_stale_at_the_instant_it_is_decided_and_not_one_it_car
     }
 }
 
-// THE HTTP UNIT BINDS THE ONBOARDING ADDRESS, never every interface.
 test fn the_http_unit_binds_only_srv4s_onboarding_address() -> Bool {
   let u = site_pxe_edge_http_unit_file(bind: edge_server)
   contains(u.content, "ExecStart=/usr/bin/python3 -m http.server --bind 192.168.1.196 --directory /srv/gunbc-site-pxe-edge/http 8080")
@@ -1728,8 +1526,6 @@ test fn the_http_unit_binds_only_srv4s_onboarding_address() -> Bool {
     && !contains(u.content, "0.0.0.0")
 }
 
-// THE LISTENING SOCKET READBACK: the bound address is admitted; a wildcard, another address or no listener are
-// three typed refusals.
 test fn the_listening_socket_must_be_the_onboarding_address() -> Bool {
   site_pxe_edge_http_listen_standing(output: "LISTEN 0      5      192.168.1.196:8080      0.0.0.0:*\n", bind: edge_server) == HttpListenBoundTo { address: "192.168.1.196:8080" }
     && site_pxe_edge_http_listen_standing(output: "LISTEN 0      5            0.0.0.0:8080      0.0.0.0:*\n", bind: edge_server) == HttpListenWildcard { local: "0.0.0.0:8080" }
@@ -1739,8 +1535,6 @@ test fn the_listening_socket_must_be_the_onboarding_address() -> Bool {
     && site_pxe_edge_http_listen_standing(output: "LISTEN 0      4096   0.0.0.0:22      0.0.0.0:*\n", bind: edge_server) == HttpListenAbsent
 }
 
-// THE LISTENER READBACK WAITS OUT A BIND, AND ONLY A BIND: srv4's run 40835829838 read ABSENT right after the restart
-// while the port answered. ABSENT is sampled again until the budget's last sample; every other finding stops the poll.
 test fn the_listener_poll_retries_only_absent_and_stops_at_its_budget() -> Bool {
   !site_pxe_edge_http_listen_poll_settled(standing: HttpListenAbsent, remaining: 5)
     && site_pxe_edge_http_listen_poll_settled(standing: HttpListenAbsent, remaining: 1)
@@ -1751,7 +1545,6 @@ test fn the_listener_poll_retries_only_absent_and_stops_at_its_budget() -> Bool 
     && site_pxe_edge_http_listen_samples > 1
 }
 
-// AN APPLY WHOSE HTTP LISTENER IS A WILDCARD IS NOT CONVERGED.
 test fn an_apply_with_a_wildcard_http_listener_is_refused() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let wildcard = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenWildcard { local: "0.0.0.0:8080" } }, live_evidence: base.live_evidence }
@@ -1759,16 +1552,12 @@ test fn an_apply_with_a_wildcard_http_listener_is_refused() -> Bool {
   !site_pxe_edge_run_succeeded(run: wildcard) && site_pxe_edge_run_succeeded(run: bound)
 }
 
-// RED (review 86471): A LISTENER PROBE THAT COULD NOT RUN IS NOT "NOTHING LISTENING". It is its own arm, carrying the
-// reason, and an apply whose probe was unobservable is not converged either.
 test fn an_unobservable_listener_probe_is_its_own_arm_and_not_converged() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let blind = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenUnobservable { reason: "ss -ltnH exit=127 ss: not found" } }, live_evidence: base.live_evidence }
   !site_pxe_edge_run_succeeded(run: blind) && HttpListenUnobservable { reason: "x" } != HttpListenAbsent
 }
 
-// THE RECEIPT SAYS WHY THE HTTP LEG DECIDED THE VERDICT: srv4's run 40825621987 ended REFUSED with every printed
-// line holding, because the one failing term was never rendered. Each listener arm prints its own finding.
 test fn the_receipt_renders_the_http_leg_that_decided_the_verdict() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let other = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenOtherAddress { local: "127.0.0.1:8080" } }, live_evidence: base.live_evidence }
@@ -1779,8 +1568,6 @@ test fn the_receipt_renders_the_http_leg_that_decided_the_verdict() -> Bool {
     && contains(site_pxe_edge_run_text(run: base, overall_succeeded: site_pxe_edge_run_succeeded(run: base)), site_pxe_edge_live_receipt_summary(readings: base.live_evidence))
 }
 
-// F4 (side chat on #16460): ONE VERDICT drives the receipt's terminal line and the exit. A run that succeeded while the observe-mode request log was
-// UNREAD is overall refused and the receipt says REFUSED; an unread log never reds an apply run, which does not read it.
 test fn an_unread_request_log_refuses_the_observe_receipt_and_never_the_apply_run() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let unread: SitePxeEdgeClientRequestReading? = Present { value: ClientRequestsUnread { reason: "journalctl exit=1" } }
@@ -1792,8 +1579,6 @@ test fn an_unread_request_log_refuses_the_observe_receipt_and_never_the_apply_ru
     && contains(site_pxe_edge_run_text(run: base, overall_succeeded: site_pxe_edge_overall_succeeded(run: base, requests: no_read)), "terminal=succeeded\n")
 }
 
-// ONE ds= TOKEN (review 86171): the seeded-media string builder now composes the shared token through GRUB's quoting
-// rule, and yields the same bytes as its former literal; the carrier's local arm has no network argument.
 test fn the_net_seed_token_is_built_once_and_quoted_by_grub() -> Bool {
   grub_cmdline_render(args: ubuntu_seeded_install_media_grub_kernel_cmdline_net(seed_url: "http://192.0.2.1:8080/seed/x/")) == "autoinstall ip=dhcp \"ds=nocloud-net;s=http://192.0.2.1:8080/seed/x/\""
     && (match nocloud_net_ds_kernel_arg(delivery: NoCloudLocal) { Absent => true Present { value: _ } => false })
@@ -1803,7 +1588,6 @@ test fn the_net_seed_token_is_built_once_and_quoted_by_grub() -> Bool {
     })
 }
 
-// AN APPLY WHOSE PLACEMENT REFUSED IS NOT CONVERGED, whatever else held.
 test fn an_apply_whose_placement_refused_is_not_converged() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let refused = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: PlacementRefused { step: "verify vmlinuz", reason: "the placed bytes differ from the pin; removed" }, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
@@ -1811,9 +1595,6 @@ test fn an_apply_whose_placement_refused_is_not_converged() -> Bool {
   !site_pxe_edge_run_succeeded(run: refused) && site_pxe_edge_run_succeeded(run: placed)
 }
 
-// WHICH CHAIN PLACEMENT MAY WRITE INTO (gunbc.fleet.site_pxe_edge_converge site_pxe_edge_withheld_only_on_members):
-// a chain withheld only because its members are unplaced or differ from their pins. A chain withheld for any other
-// cause, a servable chain, or a chain of another architecture is never placed into.
 test fn placement_runs_only_for_a_chain_withheld_on_its_own_members() -> Bool {
   let unplaced = SitePxeEdgeChainWithheld { architecture: X86_64, audience: EveryKnownClient, causes: FreeSemigroup { head: MemberUnobservable { served_path: "vmlinuz", reason: "No such file" }, tail: [MemberDigestMismatch { served_path: "initrd", observed: digest_a, pinned: digest_b }] } }
   site_pxe_edge_withheld_only_on_members(architecture: X86_64, audience: EveryKnownClient, standings: [unplaced])
@@ -1830,8 +1611,6 @@ test fn placement_does_not_cross_architectures() -> Bool {
     && site_pxe_edge_withheld_only_on_members(architecture: X86_64, audience: EveryKnownClient, standings: []) == false
 }
 
-// THE IMAGE IS THE CHAIN'S OWN MEDIA (review 86920): placement and the install surface read which ISO holds the
-// members off the members' sources, never a point release named at the dispatch site.
 test fn the_amd64_chain_names_its_own_iso() -> Bool {
   match amd64_chain() {
     Present { value: c } => match site_pxe_edge_chain_media(chain: c) {
@@ -1842,7 +1621,6 @@ test fn the_amd64_chain_names_its_own_iso() -> Bool {
   }
 }
 
-// RED: one member re-sourced from another ISO leaves the chain with no single image, named by both media.
 test fn a_chain_mixing_two_isos_has_no_image() -> Bool {
   match amd64_chain() {
     Present { value: c } => {
@@ -1865,7 +1643,6 @@ test fn a_chain_mixing_two_isos_has_no_image() -> Bool {
   }
 }
 
-// RED: the iPXE chain has no media member, so it has no image to place.
 test fn the_ipxe_chain_has_no_install_media() -> Bool {
   match arm_chain(pin: pinned(digest: digest_a)).first() {
     Present { value: c } => site_pxe_edge_chain_media(chain: c) == ChainMediaRefused { cause: ChainMediaNone }
@@ -1873,10 +1650,6 @@ test fn the_ipxe_chain_has_no_install_media() -> Bool {
   }
 }
 
-// ── The arm64 install chain (merry-fox-82's conditions, msg_4496c5c6) ──────────────────────────────
-// The PRODUCTION rows: the third pin is the arm64 Ubuntu chain, offered only to install-bound clients. Its image
-// is the arm64 ISO under Canonical's SHA256SUMS line, and its kernel and initrd are members taken from that same
-// ISO (casper/vmlinuz and casper/initrd, served under arm64/), never fetched separately.
 fn production_pinned(index: Int) -> SitePxeEdgePinnedChain? {
   match skip(xs: site_pxe_edge_chain_pins, n: index).first() {
     Present { value: SitePxeEdgeChainPinned { chain: c } } => Present { value: c }
@@ -1901,8 +1674,6 @@ test fn the_arm64_install_chain_is_pinned_from_the_verified_arm64_iso() -> Bool 
   }
 }
 
-// CONTROL: the default rows are unchanged by the arm64 install row. The first pin is still the iPXE chain for every
-// known arm64 client, and the amd64 chain still serves every known x86 client.
 test fn the_default_rows_keep_their_audience() -> Bool {
   (match skip(xs: site_pxe_edge_chain_pins, n: 0).first() {
     Present { value: SitePxeEdgeChainPinned { chain: c } } => c.architecture == Aarch64 && c.audience == EveryKnownClient && length(c.members.tail) == 0
@@ -1914,8 +1685,6 @@ test fn the_default_rows_keep_their_audience() -> Bool {
   })
 }
 
-// EACH ARCHITECTURE INSTALLS THROUGH ITS OWN CHAIN: the resolution reads the binding's architecture, and the iPXE
-// chain, which carries no media, is never an install chain.
 test fn the_install_chain_resolves_per_architecture() -> Bool {
   match production_pinned(index: 1) {
     Absent => false
@@ -1931,8 +1700,6 @@ test fn the_install_chain_resolves_per_architecture() -> Bool {
   }
 }
 
-// AN ARM64 BINDING BOOTS THE ARM64 KERNEL: its grub/install/<mac>.cfg names arm64/vmlinuz and arm64/initrd and the arm64
-// ISO, not the amd64 members at the TFTP root.
 test fn an_arm64_binding_renders_the_arm64_members() -> Bool {
   match production_pinned(index: 2) {
     Absent => false
@@ -1951,9 +1718,6 @@ test fn an_arm64_binding_renders_the_arm64_members() -> Bool {
   }
 }
 
-// The edge's own known-client rows, not a supplied list. Inputs are Present only when every row parses
-// (site_pxe_edge_parsed_macs), and the rendered daemon config tags each named host NIC as known, by identity
-// rather than by count. Dropping srv14's or srv15's row (or mistyping it) turns this red.
 test fn the_production_known_clients_are_tagged_known_in_the_rendered_config() -> Bool {
   let servable = servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_a })
   match site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: [], lan: observed_lan) {
@@ -1969,11 +1733,6 @@ test fn the_production_known_clients_are_tagged_known_in_the_rendered_config() -
   }
 }
 
-// A WITHDRAWN INSTALL IS REMOVED FROM DISK, NOT ONLY FROM THE MODEL. Over a listing of the served tree, the stale set is
-// exactly the owned install files no admitted binding renders: a withdrawn host's grub/install/<mac>.cfg and seed
-// documents, and every legacy grub.cfg-01-<mac> the signed GRUB never read. The admitted binding's own files and the
-// chain members (grub/grub.cfg, the loaders) are never stale. Treating an owned path as unowned, or a desired file as
-// stale, turns this red.
 test fn a_withdrawn_install_and_the_legacy_per_mac_files_are_stale() -> Bool {
   with_binding(mac: x86_mac, claim: b => {
     let desired = install_files_of(b: b, image: servable_image())
@@ -1994,9 +1753,6 @@ test fn a_withdrawn_install_and_the_legacy_per_mac_files_are_stale() -> Bool {
   })
 }
 
-// APPLY IS NOT DONE WHILE A STALE INSTALL FILE SURVIVES. An apply run whose stale files were removed succeeds; one
-// that left them (or whose removal was refused, or whose listing could not be read) refuses, and an observe run that
-// could not read the listing refuses rather than reporting nothing stale.
 test fn a_surviving_stale_install_file_refuses_the_apply() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let stale = ["/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:9c.cfg"]
@@ -2015,13 +1771,6 @@ test fn a_surviving_stale_install_file_refuses_the_apply() -> Bool {
     && !site_pxe_edge_run_succeeded(run: observe_blind)
 }
 
-// THE STAGING SUBTREE IS OWNED BECAUSE NOTHING HERE RENDERS A FILE IN IT, not because of what the directory is
-// called. The first two paths are the residue this fleet actually found on srv4 on 2026-11-19T20:55Z (the
-// hand-staged H11SSL stanza, and its directory); the third is the SAME KIND of residue under a name nobody chose
-// for it, which is the case a rule keyed to withdrawn-* would miss. The chain paths are the edge's own files: an
-// entry grub.cfg, a shipped loader, a served ISO -- none of them may become residue because they sit under the
-// same root. The last four lines are the family roots: a family is owned from INSIDE, so the directory that names
-// a family is where the fold writes and is never itself a removal candidate.
 test fn a_hand_staged_entry_under_the_edge_staging_subtree_is_stale() -> Bool {
   with_binding(mac: x86_mac, claim: b => {
     let desired = install_files_of(b: b, image: servable_image())
@@ -2037,21 +1786,11 @@ test fn a_hand_staged_entry_under_the_edge_staging_subtree_is_stale() -> Bool {
   })
 }
 
-// THE DIRECTORY A WITHDRAWAL EMPTIES GOES WITH THE FILES, and the family roots stay. This is the pair the residue
-// row describes: srv4 carries http/seed/ac-1f-6b-e6-75-eb and http/seed/9c-6b-00-e7-ca-63 as EMPTY directories
-// today, because run 44249605412 removed their user-data and meta-data and left the names behind. A seed directory
-// the run still renders into -- the bound client's own -- is not a candidate; neither is seed/, install/ or
-// staging/, which are the families' roots. Deepest path first: a chain of emptied directories must come out
-// bottom-up, because rmdir refuses a directory that still holds an entry.
 test fn a_directory_emptied_by_the_withdrawal_is_pruned_and_the_family_roots_stay() -> Bool {
   with_binding(mac: x86_mac, claim: b => {
     let desired = install_files_of(b: b, image: servable_image())
     let kept = map(desired, f => f.path as String)
     let staged = "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg"
-    // The directory THIS RUN RENDERS CONTENT INTO, derived from the module's own roots rather than copied as a
-    // literal: it is listed by the probe, it is inside an owned family, and nothing stale sits under it -- so the
-    // only thing that keeps it off the prune list is site_pxe_edge_protected_install_dirs, which walks the
-    // ancestors of kept and rendered files. Remove that walk and this name starts disappearing from the edge.
     let rendered_seed_dir = join([site_pxe_edge_http_root as String, "/", site_pxe_edge_seed_path(mac: x86_mac)], "")
     let emptied_seed_pair = ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data", "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data"]
     let listed = kept + [staged] + emptied_seed_pair
@@ -2070,19 +1809,14 @@ test fn a_directory_emptied_by_the_withdrawal_is_pruned_and_the_family_roots_sta
       rendered_seed_dir,
     ]
     let pruned = site_pxe_edge_empty_owned_install_dirs(listed_dirs: dirs, listed_files: listed, stale_files: stale, desired: desired)
-    // Exactly the two emptied names, deepest first, and no root among them.
     length(pruned) == 2
       && pruned == ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c", "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new"]
-      // A chain empties bottom-up, and a directory holding a file this run keeps is never a candidate.
       && site_pxe_edge_empty_owned_install_dirs(listed_dirs: ["/srv/gunbc-site-pxe-edge/staging/a", "/srv/gunbc-site-pxe-edge/staging/a/b"], listed_files: [], stale_files: [], desired: desired) == ["/srv/gunbc-site-pxe-edge/staging/a/b", "/srv/gunbc-site-pxe-edge/staging/a"]
       && !any(pruned, d => d == "/srv/gunbc-site-pxe-edge/http/seed" || d == "/srv/gunbc-site-pxe-edge/staging" || d == "/srv/gunbc-site-pxe-edge")
-      // A directory the fold renders into is never a prune candidate, listed or not.
       && !any(pruned, d => d == rendered_seed_dir)
   })
 }
 
-// AN EMPTIED DIRECTORY WHOSE rmdir IS REFUSED FAILS THE RUN, the same way a refused file removal does: the
-// standing reports the path that refused and why, and a run that left install residue behind is not a success.
 test fn a_refused_directory_removal_refuses_the_apply() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let stale = ["/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/user-data", "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/meta-data", "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg"]
@@ -2092,15 +1826,6 @@ test fn a_refused_directory_removal_refuses_the_apply() -> Bool {
     && !site_pxe_edge_run_succeeded(run: dir_refused)
 }
 
-// THE RUN REPORTS THE PLACEMENT STEP BEFORE THE STALE LISTING. This pins the order of the REPORT, which is what an
-// attribution like the one in gunbc.machine_intake
-// ::supermicro_h11ssl_unit3_edge_residue_2026_11_19 reads off a converge log to say WHICH leg took a path away --
-// here the run prints placement= before stale-install-files=. It is NOT a proof of execution order: this module has
-// no step-order carrier to assert on, and building one is machinery this change does not carry. The execution-order
-// dependency of the staging rule -- the placement leg un-stages the fetched image before the stale listing is read,
-// so a path still under staging/ at listing time is hand-staged residue or the corpse of a fetch this run already
-// refused -- is stated in the rule's comment and in the PR body, and its cost if the order ever flips is a
-// re-download that is verified by digest again, never a bad served copy.
 test fn the_run_report_puts_the_placement_step_before_the_stale_listing() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let text = site_pxe_edge_run_text(run: base, overall_succeeded: site_pxe_edge_run_succeeded(run: base))
@@ -2110,9 +1835,6 @@ test fn the_run_report_puts_the_placement_step_before_the_stale_listing() -> Boo
     && !any(after_stale, part => contains(part, "placement="))
 }
 
-// ── The diskless live-boot binding ───────────────────────────────────────────────────────────────
-// The live image the fixtures serve: pinned by digest_a at iso/census-live.iso, its casper kernel and initrd extracted from IT.
-// The image's own grub.cfg arguments ride verbatim; the edge adds only the network address and the image URL.
 fn live_image() -> SitePxeEdgeLiveImage {
   SitePxeEdgeLiveImage { served_path: "iso/census-live.iso" as NonEmptyStr, digest: digest_a }
 }
@@ -2121,17 +1843,14 @@ fn live_boot_file(digest: ContentHash) -> SitePxeEdgeLiveBootFile {
   SitePxeEdgeLiveBootFile { digest: digest }
 }
 
-// The receipt: the pair extracted from live_image()'s ISO (digest_a); the two members are distinct bytes.
 fn live_extraction() -> SitePxeEdgeLiveExtraction {
   SitePxeEdgeLiveExtraction { iso_digest: digest_a, kernel: live_boot_file(digest: digest_a), initrd: live_boot_file(digest: digest_b) }
 }
 
-// The TFTP-root readback of a receipt: each served file measured at exactly the extracted digest.
 fn live_served_of(extraction: SitePxeEdgeLiveExtraction) -> SitePxeEdgeLiveServed {
   SitePxeEdgeLiveServed { kernel: ServedBootFileMeasured { path: cas_nes(digest: extraction.kernel.digest, name: "vmlinuz"), digest: extraction.kernel.digest }, initrd: ServedBootFileMeasured { path: cas_nes(digest: extraction.initrd.digest, name: "initrd"), digest: extraction.initrd.digest } }
 }
 
-// THE IMAGE'S OWN BUILD INPUT is the single authority for the kernel arguments and the seed: the REAL census image's input, never a string a caller types.
 fn census_build() -> UbuntuSeededInstallMediaBuildInput? {
   match mtcollins1_census_image {
     CensusImageRefused { reason: _ } => Absent
@@ -2143,14 +1862,10 @@ fn build_with_cmdline(i: UbuntuSeededInstallMediaBuildInput, cmdline: List<Kerne
   UbuntuSeededInstallMediaBuildInput { stock_artifact: i.stock_artifact, nocloud_dir_on_iso: i.nocloud_dir_on_iso, user_data_body: i.user_data_body, seed_files: i.seed_files, seed_artifacts: i.seed_artifacts, grub_kernel_cmdline: cmdline, volume_id: i.volume_id, pinned_dates: i.pinned_dates, image_stem: i.image_stem, builder_revision: i.builder_revision }
 }
 
-// The census image is arm64, so a client of that image is an aarch64 client.
 fn live_request_over(client: MacParseResult, build: UbuntuSeededInstallMediaBuildInput, seed: UbuntuAutoinstallLiveCommands) -> SitePxeEdgeLiveRequest {
   SitePxeEdgeLiveRequest { role: LiveRoleCensus, client: client, architecture: Aarch64, image: live_image(), evidence_reading: LiveEvidenceUnread { reason: "hermetic: no host read the pair" }, build: build, build_reading: BuildRelationUnread { reason: "hermetic: no host read the derivation record" }, seed: seed }
 }
 
-// An awaiting standing for the withheld/MAC/gate functions under test. It is built freely ON PURPOSE: those functions read the standing's shape, and no
-// hermetic test can reach it through admission, because the only route to it passes the sealed build relation (site_pxe_edge_live_build_relation_on),
-// whose positive path and producer route are exercised by real execution in test.claim.fleet.site_pxe_edge_live_build_relation_local_wet.
 fn live_admission(client: MacParseResult) -> SitePxeEdgeLiveAdmission? {
   match client {
     MacParseFailed { error: e } => Present { value: LiveClientUnparseable { error: e } }
@@ -2158,8 +1873,6 @@ fn live_admission(client: MacParseResult) -> SitePxeEdgeLiveAdmission? {
   }
 }
 
-// TYPED REFUSAL RED (review 94248): a refused live admission is withheld from the install arm carrying the typed admission itself, not prose,
-// so a consumer reads which of the seed, build and architecture standings refused.
 test fn a_refused_live_admission_is_withheld_carrying_the_typed_admission() -> Bool {
   let w = site_pxe_edge_live_withheld(admissions: [LiveSeedRefused { mac: x86_mac, reason: "r" }])
   length(w) == 1
@@ -2170,7 +1883,6 @@ test fn a_refused_live_admission_is_withheld_carrying_the_typed_admission() -> B
     })
 }
 
-// P1d RED: a live seed that is not the one the image is built with is refused typed, so an arbitrary image's seed cannot pass; the image's own admits.
 test fn a_live_seed_that_is_not_the_images_own_is_refused() -> Bool {
   match census_build() {
     Absent => false
@@ -2184,7 +1896,6 @@ test fn a_live_seed_that_is_not_the_images_own_is_refused() -> Bool {
   }
 }
 
-// RED: an unparseable live client MAC closes the gate rather than being guessed; a parsed one off the roster is awaiting and withheld by its MAC, never bound.
 test fn a_live_client_off_the_roster_or_unparseable_is_refused() -> Bool {
   match live_admission(client: MacParsed { address: stranger_mac }) {
     Absent => false
@@ -2202,12 +1913,10 @@ test fn a_live_client_off_the_roster_or_unparseable_is_refused() -> Bool {
 
 fn hex_b_hex() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
 
-// The production live requests are empty until the data-NIC MAC is confirmed by a DHCP request the edge observes; no client is routed by a guess.
 test fn the_production_live_requests_route_no_client_yet() -> Bool {
   length(site_pxe_edge_live_sources) == 0
 }
 
-// ONE MAC, ONE CONFIGURATION, across the combined roster (P2): a MAC named by both kinds, or twice by one kind, is withheld by a typed cause (file write order may not pick the winner).
 test fn a_mac_named_by_two_bindings_is_withheld_by_a_typed_conflict() -> Bool {
   refusals_of(st: site_pxe_edge_mac_conflict_standing(standing: InstallAdmitted { mac: x86_mac }, mac: x86_mac, same_kind: [x86_mac], other_kind: [x86_mac])) == [InstallMacHasBothKinds { mac: x86_mac }]
     && refusals_of(st: site_pxe_edge_mac_conflict_standing(standing: InstallAdmitted { mac: x86_mac }, mac: x86_mac, same_kind: [x86_mac, x86_mac], other_kind: [])) == [InstallMacBoundMoreThanOnce { mac: x86_mac }]
@@ -2215,8 +1924,6 @@ test fn a_mac_named_by_two_bindings_is_withheld_by_a_typed_conflict() -> Bool {
     && admitted(st: site_pxe_edge_mac_conflict_standing(standing: InstallAdmitted { mac: x86_mac }, mac: x86_mac, same_kind: [x86_mac], other_kind: [stranger_mac]))
 }
 
-// BLOCKER 1 RED: a disk-writing early command with a MATCHING build document is refused. The build's user-data is rendered from the
-// evil seed itself, so the build-document identity holds; only the identity with the census capture program's authority refuses it.
 test fn a_disk_writing_early_command_with_a_matching_build_document_is_refused() -> Bool {
   match census_build() {
     Absent => false
@@ -2236,9 +1943,6 @@ test fn a_disk_writing_early_command_with_a_matching_build_document_is_refused()
   }
 }
 
-// BLOCKER 2 RED: the derivation record must be READ BACK from the publisher. A reading that was not taken (the only value a hermetic test can supply: the
-// sealed relation has no free constructor) refuses the build, naming that it was not read back. The relation's own mismatches (another digest, another
-// build key) and its positive path are executed against real files in the wet witness.
 test fn a_build_relation_that_was_not_read_back_is_refused() -> Bool {
   match census_build() {
     Absent => false
@@ -2252,8 +1956,6 @@ test fn a_build_relation_that_was_not_read_back_is_refused() -> Bool {
   }
 }
 
-// BLOCKER 3 RED: the architecture is the build's (the census image is arm64); a client claimed as x86_64 is refused, and the
-// bound binding carries the build's own architecture.
 test fn a_client_architecture_that_is_not_the_builds_is_refused() -> Bool {
   match census_build() {
     Absent => false
@@ -2266,8 +1968,6 @@ test fn a_client_architecture_that_is_not_the_builds_is_refused() -> Bool {
   }
 }
 
-// RED (review 94191): one install binding beside one awaiting live request leaves the gate OPEN, and the live client is withheld by its MAC with a typed
-// refusal. Only an unparseable client closes the gate, in either arm. Reverting the live gate causes to one-per-refusal makes this go red.
 test fn a_withheld_live_client_does_not_close_the_gate_for_the_installs() -> Bool {
   match live_admission(client: MacParsed { address: x86_mac }) {
     Absent => false
@@ -2283,9 +1983,6 @@ test fn a_withheld_live_client_does_not_close_the_gate_for_the_installs() -> Boo
   }
 }
 
-// RED (side chat, dc115469): an admitted INSTALL and an awaiting LIVE request on ONE MAC are two boot intentions. The conflict is read over every parsed
-// request of both kinds, so the live request's empty binding list cannot hide it: the live standing is withheld with the typed conflict, the install's
-// MAC is named by the live side, and another MAC is untouched.
 test fn an_install_and_an_awaiting_live_request_on_one_mac_conflict() -> Bool {
   match live_admission(client: MacParsed { address: x86_mac }) {
     Absent => false
@@ -2303,9 +2000,6 @@ test fn an_install_and_an_awaiting_live_request_on_one_mac_conflict() -> Bool {
   }
 }
 
-// RED: the boot pair the edge serves must be the one extracted from THIS image. The comparison is exercised over plain values (the sealed evidence
-// supplies its own fields to it): the control agrees on every path and digest; each of another image, other evidence paths, a swapped kernel or
-// initrd, a kernel measured at another TFTP path and an unread file is a typed refusal with its own reason. The minted route is in the wet witness.
 test fn a_served_boot_pair_that_is_not_the_images_extraction_is_refused() -> Bool {
   let img = live_image()
   let iso = "/srv/e/http/iso/census-live.iso" as NonEmptyStr
@@ -2329,12 +2023,7 @@ test fn a_served_boot_pair_that_is_not_the_images_extraction_is_refused() -> Boo
     && (match unread { Present { value: r } => string_contains(s: r, pattern: "was not read back") _ => false })
 }
 
-// RED: a hermetic request carries only unread evidence and no established build relation, so admission refuses at the build, never binds a client. The
-// evidence arm and LiveBound are reached only by real execution (test.claim.fleet.site_pxe_edge_live_bound_local_wet covers the Unread arm; the Read
-// arm needs an ISO and xorriso and is owed to the live readback).
 test fn an_unestablished_build_relation_is_refused_before_the_evidence_arm() -> Bool {
-  // Reaching the evidence arm needs an established build relation, whose only mint reads real files: the arm is exercised in the wet witness
-  // (test.claim.fleet.site_pxe_edge_live_bound_local_wet). Hermetically, the unread evidence is carried by every request and the build refuses first.
   match census_build() {
     Absent => false
     Present { value: i } =>
@@ -2345,8 +2034,6 @@ test fn an_unestablished_build_relation_is_refused_before_the_evidence_arm() -> 
   }
 }
 
-// THE LIVE GRUB CONFIG carries the sealed evidence's kernel and initrd, the image URL by name and the build's own cmdline verbatim (the render is over
-// plain values because the sealed evidence has no free constructor).
 test fn the_live_grub_cfg_names_the_kernel_initrd_image_url_and_the_builds_cmdline() -> Bool {
   let cfg = site_pxe_edge_live_grub_cfg_of(
     binding: SitePxeEdgeLiveBinding { client: x86_mac, architecture: Aarch64, image_served_path: "images/live.iso" as NonEmptyStr, kernel_cmdline: [KernelKeyValue { key: "console", value: "ttyS0" }] },
@@ -2356,9 +2043,6 @@ test fn the_live_grub_cfg_names_the_kernel_initrd_image_url_and_the_builds_cmdli
   string_contains(s: cfg, pattern: "/casper/vmlinuz") && string_contains(s: cfg, pattern: "/casper/initrd") && string_contains(s: cfg, pattern: "ip=dhcp") && string_contains(s: cfg, pattern: "images/live.iso") && string_contains(s: cfg, pattern: "console=ttyS0") && string_contains(s: cfg, pattern: "url=")
 }
 
-// ONE CONFIGURATION PER MAC (side chat on #16422, F1/F2): the decision the live files, the HTTP-activation count and the reported standing all derive
-// from. A bound MAC that an install request also names, or that two live requests name, is withheld by name and renders nothing; an unrelated bound
-// MAC is the positive control and is admitted. (A LiveBound value is sealed, so the decision is exercised over the MACs it reads.)
 test fn a_live_bound_mac_is_admitted_only_when_it_is_the_one_configuration_for_it() -> Bool {
   let alone = match site_pxe_edge_live_bound_standing(mac: other_x86_mac, live_macs: [x86_mac, other_x86_mac], request_macs: []) {
     InstallAdmitted { mac: _ } => true
@@ -2375,14 +2059,10 @@ test fn a_live_bound_mac_is_admitted_only_when_it_is_the_one_configuration_for_i
   alone && both_kinds && twice
 }
 
-// THE UNEXECUTED READ ARM IS A TYPED ROW (review 94518): it names the declaration that gates serving, so a rename surfaces here.
 test fn the_unexecuted_read_arm_names_the_declaration_that_gates_serving() -> Bool {
   site_pxe_edge_live_read_arm_frontier.withheld_at == decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_live_serves")
 }
 
-// THE SERVED PATHS ARE THE FILES DNSMASQ SERVES (side chat on #16393, condition b): the live readback and the extraction receipt's paths are
-// taken under site_pxe_edge_tftp_root, the same value the rendered dnsmasq config carries as tftp-root. RED: a root that is not the rendered one
-// yields an absolute path outside it, and the rendered config does not name that root, so a divergent root is distinguishable.
 test fn the_live_served_paths_are_under_the_root_the_dnsmasq_config_renders() -> Bool {
   match roster_of_chains(chains: arm_chain(pin: pinned(digest: digest_a))) {
     Absent => false
@@ -2401,7 +2081,6 @@ test fn the_live_served_paths_are_under_the_root_the_dnsmasq_config_renders() ->
   }
 }
 
-// The run's route to a live admission takes the client first: an unparseable MAC names no host, so it is that typed standing and no producer is asked.
 test fn a_live_source_with_an_unparseable_client_is_refused_before_any_producer_runs() -> Bool {
   match census_build() {
     Absent => false
@@ -2413,8 +2092,6 @@ test fn a_live_source_with_an_unparseable_client_is_refused_before_any_producer_
   }
 }
 
-// RED (side chat on #16400): an image path that leaves its root is refused before any producer dispatches. The host is
-// a real LocalCommandHost, and the reason is the pre-dispatch one, which no dispatched command can produce.
 test fn a_live_source_path_outside_its_root_is_refused_before_extraction_dispatches() -> Bool {
   match census_build() {
     Absent => false
@@ -2430,8 +2107,6 @@ test fn a_live_source_path_outside_its_root_is_refused_before_extraction_dispatc
   }
 }
 
-// P-B3e (side chat on b145e987, F1-F3): the boot pair is CONTENT-ADDRESSED. Each member's served path is live/<its own sha256>/<name>, so a path names the
-// bytes it serves; the placement writes only under that path, after checking each directory level without following links.
 test fn a_boot_member_is_placed_at_the_path_its_own_digest_names() -> Bool {
   let k = cas_str(digest: digest_a, name: "vmlinuz")
   let sha1 = Sha1Hash(Sha1Digest { hex: "1111111111111111111111111111111111111111" })
@@ -2444,8 +2119,6 @@ test fn a_boot_member_is_placed_at_the_path_its_own_digest_names() -> Bool {
     && !site_pxe_edge_live_cas_path_is(path: "live/unsupported-digest-family/vmlinuz" as NonEmptyStr, digest: sha1, name: "vmlinuz")
 }
 
-// Review 94602: a member whose digest is not a sha256 has no content-addressed path, so placement REFUSES before any dispatch (a Local host would have
-// run a command) instead of installing at a shared made-up directory.
 test fn a_non_sha256_member_digest_is_refused_before_any_write() -> Bool {
   let sha1 = Sha1Hash(Sha1Digest { hex: "1111111111111111111111111111111111111111" })
   let ex = SitePxeEdgeLiveExtraction { iso_digest: digest_a, kernel: live_boot_file(digest: sha1), initrd: live_boot_file(digest: digest_b) }
@@ -2463,8 +2136,6 @@ fn not_dispatched(why: String) -> HostLeg {
   LegNotDispatched { reason: why }
 }
 
-// Fox fix 1: absent is ONLY find's own "No such file or directory"; a refused or failed observation is never absence (the old `stat -c %F` was refused by the fleet
-// SSH boundary and read as absent, which let the create-only mkdir run). A symlink or a foreign-owned directory prints for the existence probe only: not as required.
 test fn only_a_find_no_such_file_is_absence_and_every_other_failure_refuses() -> Bool {
   let p = "/srv/tftp/live"
   let required = match site_pxe_edge_live_path_standing(path: p, as_required: ans(code: 0, out: "/srv/tftp/live\n", err: ""), anything: ans(code: 0, out: "/srv/tftp/live\n", err: "")) { PathAsRequired => true  _ => false }
@@ -2478,14 +2149,6 @@ test fn only_a_find_no_such_file_is_absence_and_every_other_failure_refuses() ->
   required && absent && linked && boundary && denied && undispatched && other_path && prefix_collision
 }
 
-// FOX ROUND 3 (at 649e7857): PRESENCE IS NOT A REFUTED REQUIREMENT. The property probe (`-user root -not -perm
-// /022`) is the ONLY thing that can say "not as required". When its reply was LOST -- or it was never handed to the
-// host -- while the existence probe COMPLETED and printed the path, the path is present and its requirements are
-// UNREAD: the lost-reply cause must survive into the standing AND into the placement's final reason, which must
-// name the unread requirement rather than a mismatch that was never checked. RED at 649e7857: the unanswered
-// property leg was dropped on the floor and the pair read PathPresentButNotAsRequired -- reporting a completed
-// property check that never ran, with the cause and the deadline discarded. CONTROL: the same pair with a COMPLETED
-// property read that printed nothing IS a refuted requirement, and keeps the mismatch wording.
 test fn a_lost_property_read_over_an_established_presence_never_refutes_the_requirement() -> Bool {
   let p = "/srv/tftp/live"
   let overran = site_pxe_edge_live_path_standing(path: p, as_required: LegUnanswered { cause: "find -user root overran its 30s deadline" }, anything: ans(code: 0, out: "/srv/tftp/live\n", err: ""))
@@ -2507,14 +2170,6 @@ test fn a_lost_property_read_over_an_established_presence_never_refutes_the_requ
     && completed_still_refutes
 }
 
-// FOX ROUND 4 (at 5b5829eb, Blocker 1): A TYPECHECK CANNOT SEE MATCH-ARM ORDER. At that head the placement's
-// standing match gained a catch-all `other => LivePlacementRefused` arm ABOVE `PathAbsent => publish`, so a
-// CONFIRMED-ABSENT destination was refused ("the path was absent: the publish decides it") and a first publication
-// -- which is the whole point of the digest-addressed path -- became unreachable, while every frontend typecheck stayed
-// green. The decision is now the extracted `site_pxe_edge_live_member_dispatch`, which the placement itself calls
-// and which enumerates every arm; the control drives THAT, so it observes the production dispatch rather than a
-// copy of it. Absence MUST dispatch the publish; a required path must dispatch the digest check; each of the three
-// refusals must refuse with its own wording, and no arm may fall through to another.
 test fn a_confirmed_absent_destination_dispatches_the_publish_and_no_arm_shadows_it() -> Bool {
   let publishes = match site_pxe_edge_live_member_dispatch(standing: PathAbsent) { DispatchPublish => true  _ => false }
   let verifies = match site_pxe_edge_live_member_dispatch(standing: PathAsRequired) { DispatchVerifyPublishedDigest => true  _ => false }
@@ -2528,12 +2183,6 @@ test fn a_confirmed_absent_destination_dispatches_the_publish_and_no_arm_shadows
   publishes && verifies && mismatch_refuses && unread_refuses && failed_refuses && absent_never_refuses
 }
 
-// FOX ROUND 4 (at 5b5829eb, Blocker 2): AN ANSWERED PROPERTY-PROBE ERROR IS NOT A REFUTED REQUIREMENT EITHER. The
-// round-3 fix reserved the mismatch for a property check that was not LOST, but still routed an ERRORED property
-// probe (exit 1, "Permission denied") through the existence probe, so a confirmed presence read as
-// PathPresentButNotAsRequired -- the same fabrication by a different door. Only a property find that SUCCEEDED with
-// empty filtered output may refute the requirement. CONTROL: exactly that asymmetric pair, and the exact-path
-// absence case that must stay absence.
 test fn an_answered_property_probe_error_over_an_established_presence_is_not_a_refuted_requirement() -> Bool {
   let p = "/srv/tftp/live"
   let errored = site_pxe_edge_live_path_standing(path: p, as_required: ans(code: 1, out: "", err: "find: '/srv/tftp/live': Permission denied"), anything: ans(code: 0, out: "/srv/tftp/live\n", err: ""))
@@ -2546,14 +2195,12 @@ test fn an_answered_property_probe_error_over_an_established_presence_is_not_a_r
     _ => false
   }
   let errored_is_not_the_mismatch = match errored { PathPresentButNotAsRequired => false  _ => true }
-  // The exact-path absence case is UNCHANGED: find's own "No such file or directory" stays absence.
   let still_absent = match site_pxe_edge_live_path_standing(
     path: p,
     as_required: ans(code: 1, out: "", err: "find: '/srv/tftp/live': No such file or directory"),
     anything: ans(code: 1, out: "", err: "find: '/srv/tftp/live': No such file or directory"),
   ) { PathAbsent => true  _ => false }
   let still_absent_publishes = match site_pxe_edge_live_member_dispatch(standing: PathAbsent) { DispatchPublish => true  _ => false }
-  // A property probe that COMPLETED and printed nothing still refutes the requirement.
   let completed_refutes = match site_pxe_edge_live_path_standing(path: p, as_required: ans(code: 0, out: "", err: ""), anything: ans(code: 0, out: "/srv/tftp/live\n", err: "")) {
     PathPresentButNotAsRequired => true
     _ => false
@@ -2561,14 +2208,6 @@ test fn an_answered_property_probe_error_over_an_established_presence_is_not_a_r
   errored_keeps_the_error && errored_is_not_the_mismatch && still_absent && still_absent_publishes && completed_refutes
 }
 
-// FOX ROUND 5 (at 153ae43d, the one remaining blocker): EXIT 0 IS NOT A MEASUREMENT. A property find that exited 0
-// but printed something that is NEITHER the path NOR nothing -- "notice\n/srv/tftp/live\n", another path, a warning
-// line -- printed no verdict about THIS path's properties, yet at 153ae43d the `ar_code == 0` branch handed the pair
-// to the existence fold and a confirmed presence came back as PathPresentButNotAsRequired: a refuted requirement
-// nobody measured. A successful property read now splits THREE ways -- exactly the path (satisfied), empty (the only
-// thing that may refute, and only over a confirmed presence), and malformed (PathPresenceUnverified, naming the
-// reply). CONTROL: that exact pair, driven through the production dispatch, asserting the refusal reason an operator
-// reads; plus the two neighbours that must NOT move.
 test fn a_property_probe_that_exited_zero_with_an_unexpected_reply_never_refutes_the_requirement() -> Bool {
   let p = "/srv/tftp/live"
   let malformed = site_pxe_edge_live_path_standing(
@@ -2578,8 +2217,6 @@ test fn a_property_probe_that_exited_zero_with_an_unexpected_reply_never_refutes
   )
   let malformed_is_unverified = match malformed { PathPresenceUnverified { reason: _ } => true  _ => false }
   let malformed_is_not_the_mismatch = match malformed { PathPresentButNotAsRequired => false  _ => true }
-  // THE PRODUCTION DISPATCH, not a copy: a malformed property reply must REFUSE, and its reason must name the
-  // malformed reply, keep the "could not be verified" wording, and never claim the mismatch.
   let refused = match site_pxe_edge_live_member_dispatch(standing: malformed) {
     DispatchRefused { reason: r } =>
       string_contains(s: r, pattern: "unexpected reply")
@@ -2589,7 +2226,6 @@ test fn a_property_probe_that_exited_zero_with_an_unexpected_reply_never_refutes
         && !string_contains(s: r, pattern: "is not a root-owned regular file")
     _ => false
   }
-  // A different-path reply is the same case, and must name what came back.
   let other_reply = match site_pxe_edge_live_member_dispatch(standing: site_pxe_edge_live_path_standing(
     path: p,
     as_required: ans(code: 0, out: "/srv/tftp/other\n", err: ""),
@@ -2598,8 +2234,6 @@ test fn a_property_probe_that_exited_zero_with_an_unexpected_reply_never_refutes
     DispatchRefused { reason: r } => string_contains(s: r, pattern: "unexpected reply") && string_contains(s: r, pattern: "/srv/tftp/other")
     _ => false
   }
-  // NEIGHBOURS THAT MUST NOT MOVE. (a) An empty successful read over a CONFIRMED presence still refutes. (b) The same
-  // empty read does NOT refute when the existence leg reports the path absent -- it says nothing about absence.
   let empty_still_refutes = match site_pxe_edge_live_path_standing(path: p, as_required: ans(code: 0, out: "", err: ""), anything: ans(code: 0, out: "/srv/tftp/live\n", err: "")) {
     PathPresentButNotAsRequired => true
     _ => false
@@ -2609,7 +2243,6 @@ test fn a_property_probe_that_exited_zero_with_an_unexpected_reply_never_refutes
     as_required: ans(code: 0, out: "", err: ""),
     anything: ans(code: 1, out: "", err: "find: '/srv/tftp/live': No such file or directory"),
   ) { PathAbsent => true  _ => false }
-  // (c) The exact-path reply is still the only satisfied reading.
   let exact_still_satisfies = match site_pxe_edge_live_path_standing(path: p, as_required: ans(code: 0, out: "/srv/tftp/live\n", err: ""), anything: ans(code: 0, out: "/srv/tftp/live\n", err: "")) {
     PathAsRequired => true
     _ => false
@@ -2618,15 +2251,9 @@ test fn a_property_probe_that_exited_zero_with_an_unexpected_reply_never_refutes
     && empty_still_refutes && empty_never_refutes_absence && exact_still_satisfies
 }
 
-// FOX ROUND 7 (at 40207278): THE VERDICTS ARE THE RAW BYTES. A whitespace-only reply is not the zero-byte negative,
-// and a space-padded path is not the path. Both must be read as a property read that gave NO verdict -- refused, with
-// the reply rendered escaped so the whitespace that damned it is visible -- never as a refuted requirement or a
-// satisfied one. Driven through the production dispatch, the same path the operator's placement takes.
 test fn a_whitespace_only_property_reply_is_not_the_empty_negative_and_a_padded_path_is_not_the_path() -> Bool {
   let p = "/srv/tftp/live"
   let present = ans(code: 0, out: "/srv/tftp/live\n", err: "")
-  // (1) " \t\n" over a CONFIRMED presence: the trimmed classifier called this the empty negative and refuted the
-  // requirement. It must instead be an unverified property read, and its reason must show the whitespace.
   let whitespace = site_pxe_edge_live_path_standing(path: p, as_required: ans(code: 0, out: " \t\n", err: ""), anything: present)
   let whitespace_is_unverified = match whitespace { PathPresenceUnverified { reason: _ } => true  _ => false }
   let whitespace_is_not_the_mismatch = match whitespace { PathPresentButNotAsRequired => false  _ => true }
@@ -2639,7 +2266,6 @@ test fn a_whitespace_only_property_reply_is_not_the_empty_negative_and_a_padded_
         && !string_contains(s: r, pattern: "is not a root-owned regular file")
     _ => false
   }
-  // (2) A padded path is not the path: the trimmed classifier read it as satisfied.
   let padded = site_pxe_edge_live_path_standing(path: p, as_required: ans(code: 0, out: " /srv/tftp/live\n", err: ""), anything: present)
   let padded_is_not_satisfied = match padded { PathAsRequired => false  _ => true }
   let padded_refused = match site_pxe_edge_live_member_dispatch(standing: padded) {
@@ -2647,8 +2273,6 @@ test fn a_whitespace_only_property_reply_is_not_the_empty_negative_and_a_padded_
       string_contains(s: r, pattern: "unexpected reply") && string_contains(s: r, pattern: "\\s/srv/tftp/live")
     _ => false
   }
-  // (3) THE TWO RAW SHAPES THAT ARE VERDICTS, both still accepted: the path with no trailing newline, and the path
-  // with exactly one. (4) The neighbour: a genuine zero-byte read over a confirmed presence still refutes.
   let bare_path_satisfies = match site_pxe_edge_live_path_standing(path: p, as_required: ans(code: 0, out: "/srv/tftp/live", err: ""), anything: present) {
     PathAsRequired => true
     _ => false
@@ -2666,11 +2290,6 @@ test fn a_whitespace_only_property_reply_is_not_the_empty_negative_and_a_padded_
     && bare_path_satisfies && one_newline_satisfies && true_empty_still_refutes
 }
 
-// Fox fix 4, hermetic: kernel placed, initrd refused (the refusal is the placement's result) => evidence UNREAD => the client's admission is the extraction refusal =>
-// no SitePxeEdgeLiveServe => no per-MAC cfg and no HTTP unit. The sealed LiveBound evidence is never fabricated: nothing here constructs it. The privileged
-// wet partial-failure arm is owed to the live srv4 readback.
-// Fox F2 (the trusted chain): the TFTP root and every ancestor are checked, from "/" down, over a real host. A scratch root under /tmp is owned by the session user, so
-// the chain refuses it before any write, naming the ancestor.
 test fn a_tftp_root_under_a_user_owned_ancestor_is_refused_before_any_write() -> Bool {
   match site_pxe_edge_live_trusted_chain_on(host: LocalCommandHost, tftp_root: "/tmp/gunbc-chain-witness-nonexistent/tftp" as NonEmptyStr) {
     LivePlacementRefused { step: _, reason: r } => string_contains(s: r, pattern: "ancestor")
@@ -2704,8 +2323,6 @@ fn cas_str(digest: ContentHash, name: String) -> String {
   match site_pxe_edge_live_cas_path(digest: digest, name: name) { Present { value: v } => v as String  Absent => "ABSENT" }
 }
 
-// Placement is an effect: only Apply copies; observe-only and the explicit do-not-place mode dispatch nothing (the host here is Local and would
-// have run a command, so a NotAttempted answer is the absence of any dispatch).
 test fn only_an_apply_run_places_the_extracted_pair() -> Bool {
   let observe_never_places = match site_pxe_edge_live_placement_of(mode: SitePxeEdgeObserveOnly) { LiveDoNotPlace => true  LivePlaceFromStaging => false }
   let apply_places = match site_pxe_edge_live_placement_of(mode: SitePxeEdgeApply) { LivePlaceFromStaging => true  LiveDoNotPlace => false }
@@ -2713,13 +2330,11 @@ test fn only_an_apply_run_places_the_extracted_pair() -> Bool {
   observe_never_places && apply_places && not_attempted
 }
 
-// The empty production sources are a typed gap, not an omission: the frontier row names the declaration it gates, and no source routes a client.
 test fn mtcollins1_live_source_is_a_typed_gap_until_the_edge_observes_its_mac() -> Bool {
   site_pxe_edge_live_client_mac_frontier.withheld_at == decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_live_sources")
     && length(site_pxe_edge_live_sources) == 0
 }
 
-// review 94576: placement is gated on the image being the pinned one. An extraction that measured another image is not pinned; the pinned one is.
 test fn an_extraction_of_another_image_is_not_the_pinned_image() -> Bool {
   let e = live_extraction()
   site_pxe_edge_live_image_is_pinned(extraction: e, pinned: digest_a) && !site_pxe_edge_live_image_is_pinned(extraction: e, pinned: digest_b)

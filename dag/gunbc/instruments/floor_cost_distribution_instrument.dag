@@ -73,43 +73,11 @@ import gunbc.floor_cost_distribution {
   same_head_eval_step_violations
 }
 
-// THE ENTRY POINT FOR docs/plans/floor-cost-distribution-near-the-ceiling.md.
-//
-// Recipe, and it needs no floor run -- the inputs are artifacts the required floor already
-// uploads on every run:
-//
-//   gh run download <run-id> -n required-floor-claim-cost -D <dir>/<run-id>
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/floor_cost_distribution_instrument.dag \
-//     --function floor_cost_distribution_report
-//
-// WHY THIS IS A SEPARATE MODULE FROM `gunbc.floor_cost_distribution`: reading bytes off disk is a
-// realization and the analysis is an interface (gunbc.design_argument::single_authority). The split is what lets the
-// witness exercise every derivation on a hand-built fixture with no artifacts present, so the
-// evidence does not depend on which runs happen to be downloaded.
-//
-// AN ABSENT OR UNREADABLE FILE REFUSES AND IS NAMED. It does not contribute an empty population:
-// an empty artifact silently emptied a ten-way identity intersection during the original analysis,
-// and a run that reads as zero rows is indistinguishable from a run where nothing crossed. That is
-// the absorbing fallback gunbc.design_argument::fail_closed forbids, so the arm below is typed and counted.
-
-// THE CEILING CARRIES ITS UNIT. `v2.workflow.required_floor` `required_floor_claim_work_envelope_ms`
-// is the authority for the value; this row is the analysis-side reading of it, and it is a
-// Millisecond rather than a bare Int so it cannot be compared against a figure read from another
-// clock -- the exact confusion `std.measure` exists to make unwritable.
 data floor_cost_ceiling: Millisecond = millisecond(count: 500)
 
-// The default clean-run/contended pair the memo's inflation figures rest on, and the default
-// download root. Both are arguments to the functions below; these rows only name the defaults so
-// the recipe above is runnable as written.
 data floor_cost_artifact_root: String = "/tmp/floor-cost"
 data floor_cost_artifact_file: String = "required_floor_claim_cost.tsv"
 
-// `RunRefused` IS NOT `RunEmpty`, AND CONFLATING THEM WAS THE DEFECT. An artifact whose header is
-// an old vintage, or which carries a malformed row, is not a run that measured nothing -- it is a
-// run whose measurements could not be read. Reporting it as empty makes an unreadable artifact
-// indistinguishable from a clean one with no rows, which is the silent narrow the parse now
-// refuses to perform.
 type RunLoad
   = RunLoaded { run: RunCost }
   | RunUnreadable { run: NonEmptyStr, path: String }
@@ -120,12 +88,6 @@ fn run_cost_path(root: String, run: NonEmptyStr) -> String {
   concat(concat(root, concat("/", run as String)), concat("/", floor_cost_artifact_file))
 }
 
-// THE READ IS PARAMETERISED BY PATH AND LABEL, AND `load_run_cost` IS ONE CALLER OF IT. A second
-// caller arrived with the attempt-pair sample below, whose members are addressed at a FINER GRAIN
-// than a run: two attempts of one run share a run id, so a path built from the run id alone cannot
-// name either of them. Copying this body to vary the path would have made the refusal vocabulary --
-// unreadable, empty, refused-with-cause -- a second time, and the two copies would drift on the
-// next cause added.
 fn load_cost_at(path: String, label: NonEmptyStr) -> RunLoad {
   let read = Filesystem.Read(path: path)
   if !read.success {
@@ -167,8 +129,6 @@ fn refused_load_lines(loads: List<RunLoad>) -> List<String> {
   })
 }
 
-// THE CAUSE IS RENDERED, NOT COUNTED. A reader told only that an artifact was refused cannot act;
-// one handed the offending header or line can go and look at it.
 fn artifact_refusal_phrase(cause: ArtifactRefusalCause) -> String {
   match cause {
     NoHeaderLine => "no header line"
@@ -187,10 +147,6 @@ fn band_line(b: CostBand) -> String {
   )
 }
 
-// THE WORST FIGURE RENDERS ITS OWN CENSORING, and the `>=` is not decoration: on the censored arm
-// the number is a LOWER BOUND, so printing it bare would put a bound in the field a reader scans
-// for a cost -- the class this instrument's own input was the specimen of. The censored row count
-// travels with it so a reader can see how much of the population the bound stands for.
 fn worst_phrase(w: WorstCost) -> String {
   match w {
     WorstObserved { cpu_ms: c } => concat(to_string(millisecond_count(m: c)), "ms")
@@ -221,38 +177,6 @@ fn percentile_line(values: List<Int>, percent: Int) -> String {
   )
 }
 
-// The whole analysis over one loaded set of runs. `baseline` and `contended` name the pair the
-// inflation percentiles are paired over; `repaired` is the counterfactual exclusion set; `order`
-// is the ladder's removal order.
-// THREE DISCLOSURES TRAVEL WITH THE FIGURES THEY QUALIFY, and each exists because the figure
-// beside it is incomplete in a way a reader cannot see:
-//
-// `rows excluded from the bands as right-censored` -- the band histogram's bands sum to the
-// OBSERVED rows only. Censored rows have no cost to place, so the difference between the band
-// total and the population is stated rather than left silent.
-//
-// `rows undecidable for crossing` -- what the refusal verdict COULD NOT DECIDE. A censored row
-// whose bound does not clear the ceiling is neither a crosser nor a non-crosser. Empty is the
-// expected reading while the CPU safety ceiling sits above the cost line; a non-empty list means
-// that ordering has broken and every crossing figure on this report is qualified by it.
-//
-// `pairs available` and `pairs refused as right-censored` -- the denominator and the exclusion
-// beside the percentiles. A ratio needs two costs, so a pair with a censored member yields none,
-// and those are systematically the EXPENSIVE pairs -- which is what makes an unstated exclusion
-// here biased low rather than merely incomplete.
-// THE SAMPLE IS ADMITTED OR IT IS REFUSED, AND THE FIGURES CANNOT SEE THE DIFFERENCE BECAUSE THEY
-// NEVER RECEIVE IT. `floor_cost_distribution_check` was already fail-closed and that refutation
-// stands -- but the entry point the module header and the plan tell a reader to RUN is the REPORT,
-// and it rendered refusal lines and then computed bands, crossings, worst cost, the ladder and the
-// percentiles over whatever loaded. Baseline loaded, contended loaded, a third required run
-// refused: the report emitted one refusal line AND a full set of figures, a partial sample wearing
-// the ten-run measurement's name.
-//
-// THAT IS THE SAME ABSORBING FALLBACK AT A SECOND DOOR, and it is why proving the property of the
-// ACTUATOR was correct and insufficient -- gunbc.design_argument::guarantee_ladder reads a rung as the MINIMUM across a
-// subject's in-scope paths, and this sibling entry point is one of them. The repair is not another
-// check: `floor_cost_distribution_figures` takes `List<RunCost>`, so a refused load has NO
-// REPRESENTATION in its input and the partial-sample report is unwritable rather than guarded.
 type RunSampleAdmission
   = RunSampleAdmitted { runs: List<RunCost> }
   | RunSampleRefused { failures: List<String> }
@@ -377,36 +301,6 @@ fn floor_cost_distribution_report_for(
   )
 }
 
-// THE ZERO-ARGUMENT ENTRY POINT, so the recipe at the top of this module is runnable as written and
-// the memo can cite a producer rather than carry figures.
-//
-// THE RUN IDS ARE DATA HERE BECAUSE THE FINDING IS ABOUT THESE RUNS. A measurement over "whatever
-// happened to be downloaded" is not re-derivable -- a second reader would get different numbers and
-// have no way to tell a real change from a different sample. Naming them is the citation.
-// EVERY RUN NAMED BELOW PREDATES THE DISJOINT COST COLUMNS AND THEREFORE REFUSES TODAY. Stated
-// here rather than left to be discovered, because a refusing instrument that does not say why
-// reads as broken.
-//
-// These artifacts carry the old shared `cpu_ms` header, in which a completed cost and a
-// right-censored bound occupy one column. Each run loads as `RunRefused` -- NOT `RunEmpty`, which
-// this comment claimed until the causes were typed -- carrying the positively recognised cause
-// `UnsupportedSharedCpuMsVintage`, and `floor_cost_distribution_check` refuses the sample naming
-// all ten. That is the correct answer and not a regression, since the previous behaviour, reading
-// every row as a completed cost, is the defect this module was the live specimen of.
-//
-// THE VINTAGE IS UNSUPPORTED, NOT UNREADABLE, and the distinction is load-bearing enough that
-// three separate sentences here used to get it wrong. The old bytes are readable enough to
-// CLASSIFY EXACTLY -- `cpu_ms` present and `cost_reading` absent identifies the vintage positively,
-// and the rows carry `outcome` and `verdict_reached` besides, which this instrument already reads
-// as an interruption signal. So "the two populations are not separable in those bytes" was
-// OVERSTATED. What is true is narrower: this instrument DELIBERATELY DECLINES to reconstruct the
-// legacy encoding, rather than being unable to detect that a reconstruction would be needed. That
-// obligates no legacy migration; it only forbids calling the bytes silent when they are not.
-//
-// WHAT RESTORES IT, and it is one line of data rather than any code: re-point this list at
-// required-floor runs at or after the artifact change, whose `required-floor-claim-cost` carries
-// `cost_reading` and the per-kind columns. The analysis itself is unchanged and its witness runs
-// on a hand-built fixture, so nothing here is waiting on the re-sample except the live figures.
 data floor_cost_sampled_runs: List<NonEmptyStr> = [
   "33668368846" as NonEmptyStr,
   "33670164259" as NonEmptyStr,
@@ -420,21 +314,15 @@ data floor_cost_sampled_runs: List<NonEmptyStr> = [
   "33691893294" as NonEmptyStr
 ]
 
-// The clean/contended pair the inflation percentiles are paired over. `33690512169` is the last
-// FloorClean run before gunbc#10133 landed; `33691893294` is the merge commit of #10133 and the
-// most contended run in the sample, which is why it is the one the band histogram is read from.
 data floor_cost_baseline_run: NonEmptyStr = "33690512169" as NonEmptyStr
 data floor_cost_contended_run: NonEmptyStr = "33691893294" as NonEmptyStr
 
-// The modules gunbc#10133 repaired. Excluding them replays every run as if the repair had already
-// landed, which is what separates the repair's effect from the contention of the run it landed on.
 data floor_cost_repaired_modules: List<String> = [
   "test.claim.self_host_compile_phase_live_gate_witness",
   "test.claim.self_host_compile_phase_frontier_witness",
   "test.claim.compiler_frontend_program_status_witness"
 ]
 
-// Ladder order: remaining modules by max-over-runs cost, worst first.
 data floor_cost_ladder_order: List<String> = [
   "v2.test.claim.emit.rust_produced_decl_emit",
   "v2.test.claim.execution.emit_host_field_access_equals_eval",
@@ -459,10 +347,6 @@ fn floor_cost_distribution_report() -> String {
   )
 }
 
-// THE ACTUATOR. It REFUSES when any named run failed to load rather than reporting over whatever
-// was readable: a report derived from six of ten runs is a different measurement wearing the same
-// name, and the percentiles below it would be a statement about which downloads happened to
-// succeed. The refusal names the runs, so the operator's next move is a download and not a guess.
 fn floor_cost_distribution_check() -> ProcessExit {
   let loads = floor_cost_sampled_runs |> map(r => load_run_cost(root: floor_cost_artifact_root, run: r))
   match run_sample_admission(loads: loads) {
@@ -472,46 +356,11 @@ fn floor_cost_distribution_check() -> ProcessExit {
   }
 }
 
-// THE BETWEEN-RUN ENVELOPE REPORT, a SECOND entry point rather than more lines on the first,
-// because it answers a different question over a different sample. The report above measures ONE
-// run's band histogram and ONE pair's inflation; this one measures how far a single identity's cost
-// travels across runs, which is the only quantity a budget may be set from.
-//
-// Recipe -- again no floor run, the artifacts are uploaded by every required-floor run:
-//
-//   for r in <the run ids in `floor_cost_envelope_sampled_runs`>; do
-//     gh run download $r -n required-floor-claim-cost -D /tmp/floor-cost/$r
-//   done
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/floor_cost_distribution_instrument.dag \
-//     --function floor_cost_envelope_report
-//
-// THE RUNNER IS CARRIED BESIDE THE RUN AND IS NOT IN THE ARTIFACT. `required_floor_claim_cost.tsv`
-// records no host, so the run-to-runner binding is provenance acquired from
-// `repos/gunb-ai/gunbc/actions/runs/<id>/jobs` (`required-witnesses-floor`, field `runner_name`) and
-// declared here. It is data rather than prose because the whole question this report exists to
-// settle -- whether a verdict is a property of which runner picked up the job -- cannot be asked
-// without it, and a host read off a job page into a sentence is unreachable from the census that
-// would contradict it.
-//
-// THE RUNNER NAME IS A HOST PLUS AN EPHEMERAL SUFFIX. `srv1-19-1788450638-2019208` names host
-// `srv1-19` and a per-job registration; the suffix differs on every job, so the twelve runs sampled
-// here ran on twelve DISTINCT runner registrations across three distinct hosts. Run and runner are
-// therefore one-to-one in this sample and cannot be separated by it; HOST can be, and is.
 type FloorRunProvenance {
   run: NonEmptyStr
   runner: NonEmptyStr
 }
 
-// TWELVE GREEN `main` RUNS OF `witnesses.yml`, 2026-09-03. Green rather than mixed, and `main`
-// rather than pull-request, so the population is one the required floor actually admitted: a
-// refused run's crossing rows are censored and `v2.workflow.floor_cost_debt` measured that a
-// censored figure and the true cost are essentially uncorrelated.
-//
-// TWELVE RATHER THAN TWO IS THE WHOLE POINT OF THIS ROSTER. The finding that commissioned it rested
-// on a single pair of runs, whose percentiles were computed across ROWS inside that one pair and
-// therefore described row-to-row heterogeneity rather than run-to-run spread. N runs on N distinct
-// runners is the sample that indexes over the right thing.
 data floor_cost_envelope_sampled_runs: List<FloorRunProvenance> = [
   FloorRunProvenance { run: "33778067165" as NonEmptyStr, runner: "srv4-06-1788452232-1908277" as NonEmptyStr },
   FloorRunProvenance { run: "33776747244" as NonEmptyStr, runner: "srv4-14-1788451568-1822397" as NonEmptyStr },
@@ -527,8 +376,6 @@ data floor_cost_envelope_sampled_runs: List<FloorRunProvenance> = [
   FloorRunProvenance { run: "33747598822" as NonEmptyStr, runner: "srv1-03-1788434224-1059575" as NonEmptyStr }
 ]
 
-// The subject the measurement was commissioned over, named so the report prints its envelope beside
-// the corpus percentiles rather than leaving a reader to grep for it.
 data floor_cost_envelope_subject: String = "v2.test.claim.emit.rust_produced_decl_emit.rust_produced_decl_name_discriminates"
 
 fn envelope_runner_line(prov: FloorRunProvenance, census: List<RunExtremeCount>) -> String {
@@ -563,15 +410,6 @@ fn envelope_subject_line(envelopes: List<IdentityEnvelope>, subject: String) -> 
   }
 }
 
-// THE ENVELOPE'S ADMISSION, ROUTED THROUGH THE SAME GATE AS THE DISTRIBUTION REPORT RATHER THAN A
-// SECOND ONE. This entry point was authored to call `loaded_runs` and render its refusals BESIDE its
-// figures, which is the shape whose removal from `floor_cost_distribution_lines` is the whole point
-// of `RunSampleAdmission`: a reader who takes the last four lines of a report has no way to know a
-// run was dropped, and a narrowed envelope is narrowed in the direction that makes a budget look
-// safer than it is. `floor_cost_envelope_check` refusing separately does not cover this, because the
-// report is read by people and the check is read by CI. Splitting the figures into their own
-// function is what makes the coverage structural instead of remembered -- a refused load now has no
-// REPRESENTATION in the figures' input type, so there is no arm in which it could be rendered past.
 fn floor_cost_envelope_lines(
   loads: List<RunLoad>,
   provenance: List<FloorRunProvenance>,
@@ -635,10 +473,6 @@ fn floor_cost_envelope_report() -> String {
   )
 }
 
-// THE ACTUATOR, refusing an incomplete sample for the reason `floor_cost_distribution_check` states:
-// a run that reads as zero rows is indistinguishable from a run in which nothing crossed, and here
-// it is worse -- a missing run silently narrows every identity's envelope, which is the direction
-// that makes a budget look safer than it is.
 fn floor_cost_envelope_check() -> ProcessExit {
   let loads = floor_cost_envelope_sampled_runs |> map(p => load_run_cost(root: floor_cost_artifact_root, run: p.run))
   match run_sample_admission(loads: loads) {
@@ -649,42 +483,6 @@ fn floor_cost_envelope_check() -> ProcessExit {
 }
 
 
-// =============================================================================================
-// THE CROSSING-POPULATION CENSUS: THE COUNTS THE SEED PARKED WITH THE OPERATOR.
-//
-// `required_floor_runner`'s `ClaimOutcome::CompletedOverBudget` arm records that whether the
-// pollable population should keep blocking "is the open question this column exists to make
-// answerable with counts instead of argument -- it stays with the operator". This entry point is
-// the consumer of that column. It reports; it decides nothing.
-//
-// WHY THIS SAMPLE IS REFUSED RUNS AND NOT THE ENVELOPE'S TWELVE GREEN ONES. A crossing that
-// BLOCKED is by construction absent from a green run, so `floor_cost_envelope_sampled_runs` is
-// structurally blind to this population -- pointing this census at it would measure zero over a
-// sample that cannot contain a member, and a zero from a blind sample is the strongest possible
-// misreading. These are runs of `witnesses.yml` whose required floor recorded
-// `completed_over_cost_requirement` at or above one.
-//
-// THE ROSTER IS AN APPEND SURFACE AND THAT IS THIS CENSUS'S GROWTH PATH, NOT A DEFECT IN IT. The
-// `preemption_reachability` column is NEW, so the older a sampled run is the likelier its artifact
-// predates the column and refuses -- which is why the first sample could answer for only three of
-// its seven runs. Appending runs discovered by a later scan needs no code change and the census
-// strengthens on its own as refused runs accumulate. Two scans have contributed so far: the
-// commissioning scan over 131 runs, and a second over the 90 runs that completed after it, whose
-// three additions all carry the column and so DOUBLE the answerable population.
-//
-// RUN 33846875188 IS THIS REPOSITORY'S OWN, and it is here by the same mechanical predicate as
-// every other member rather than because of where it came from: it is the required-witnesses-floor
-// of gunbc#10369, whose first attempt refused with one completed-over-cost crossing beside two
-// cpu_deadline interrupts on a roster-append diff. It was deliberately NOT appended while #10369
-// was open -- adding it there would have made that PR's content a function of that PR's own CI
-// result, so its re-run would no longer have been a re-run of the same subject. The second attempt
-// of this run is the left/right of `floor_cost_attempt_pairs` below, which is the finer-grained
-// reading of the same evidence.
-//
-// A RUN EARNS ITS PLACE BY ITS FLOOR'S OWN RECEIPT, never by what this census would conclude from
-// it. The admission predicate is `completed_over_cost_requirement >= 1` read off the run, so no
-// row is here because it looked interesting once loaded -- a sample selected by its own analysis
-// output is a view, not a population.
 data floor_cost_crossing_sampled_runs: List<NonEmptyStr> = [
   "33846875188" as NonEmptyStr,
   "33840420183" as NonEmptyStr,
@@ -699,21 +497,6 @@ data floor_cost_crossing_sampled_runs: List<NonEmptyStr> = [
   "33817080219" as NonEmptyStr
 ]
 
-// THIS ENTRY POINT DOES NOT REFUSE AN INCOMPLETE SAMPLE, AND THAT IS A DIFFERENT RULING FROM ITS
-// TWO SIBLINGS RATHER THAN A WEAKER ONE. `floor_cost_distribution_figures` and
-// `floor_cost_envelope_figures` compute quantities whose validity depends on every run being
-// present -- a missing run silently NARROWS an identity's envelope, in the direction that makes a
-// budget look safer than it is -- so they have no partial answer to give and refuse.
-//
-// This census has no such quantity. Each run's census is a COMPLETE statement about THAT run, and
-// the report is their union; a run that cannot be read removes its crossings from the numerator
-// and from the denominator together. What would be dishonest here is a RATE, so no line divides.
-// The coverage line states sampled, loaded and refused as three separate numbers, and every
-// unreadable run is named with its cause, because "we could not look" and "we looked and found
-// none" are the two values this report exists to keep apart.
-//
-// THE ACTUATOR STILL FAILS CLOSED on the case that is genuinely a non-measurement: a sample in
-// which NO run could be read has measured nothing at all and must not exit green.
 fn crossing_run_line(run: NonEmptyStr, census: CrossingPopulationCensus) -> String {
   concat(
     concat(run as String, "\t"),
@@ -739,10 +522,6 @@ fn crossing_identity_lines(label: String, identities: List<String>) -> List<Stri
   )
 }
 
-// IDENTITIES THAT LANDED ON BOTH SIDES OF THE DEADLINE, rendered beside the crossing populations
-// because they answer the question the crossing counts alone cannot: whether the INTERRUPT arm is
-// also reporting the host. An identity that completed on one run and was preempted on another had
-// its disposition decided by something other than the row.
 fn disposition_split_line(d: IdentityDisposition) -> String {
   concat(
     concat("\t", d.identity),
@@ -836,68 +615,6 @@ fn floor_cost_crossing_check() -> ProcessExit {
 }
 
 
-// =============================================================================================
-// THE SAME-HEAD ATTEMPT PAIR: THE CROSS-ENVELOPE A/B THAT `SameHeadAttemptPair` WAS DECLARED FOR
-// AND HAS NEVER HAD A PRODUCER.
-//
-// `gunbc.floor_cost_distribution` has carried `SameHeadAttemptPair`,
-// `EvalStepDeterminismViolation` and `same_head_eval_step_violations` -- a comparison that refuses
-// before looking at a single row when the two heads differ, so a caller cannot turn two different
-// trees into a plausible determinism result -- and NOTHING HAS EVER CALLED THEM on real bytes.
-// A model with no producer is specification without execution (gunbc.design_argument::fail_closed), and the missing
-// producer is the whole of what this section adds: no new comparison, no new vocabulary.
-//
-// WHY THE SAMPLE IS A PAIR OF ATTEMPTS AND NOT A PAIR OF RUNS, which is the distinction this makes
-// addressable for the first time. `floor_cost_crossing_sampled_runs` holds RUN identities, and two
-// attempts of one run share a run id, so that roster cannot name either attempt of a re-run. A pair
-// of attempts on ONE commit is a strictly better control than any pair of runs: across two runs the
-// confounder is held constant, while across two attempts of one commit it DOES NOT EXIST.
-//
-// THE HEAD IS AN AUTHORED CLAIM TODAY, AND THIS IS VALIDATION RATHER THAN CONSTRUCTION. The cost
-// artifact carries no head SHA, so the head each attempt executed is DECLARED here and checked by
-// `same_head_eval_step_violations` before any row is read. State the guarantee at its real strength:
-// the guard compares two values THE AUTHOR SUPPLIED, so it catches a roster whose heads disagree and
-// it does NOT catch a roster that declares one head over artifacts drawn from two different trees.
-// gunbc.design_argument::fail_closed's tell applies exactly -- the check can be satisfied by editing the DECLARATION
-// while the bytes still lie.
-//
-// THE CONSTRUCTION IS AVAILABLE AND THE TRIGGER NAMES IT, so this does not stall silently. The
-// artifacts endpoint that already serves `artifact_id` also serves `workflow_run.head_sha` in the
-// SAME response, and that field is byte-identical across two attempts of one run -- which is exactly
-// and only the fact this guard needs. It is a RUN-grain fact and that is not a shortfall: "are these
-// two artifacts from one tree" is a run-grain question, so the run-grain answer is exact for it.
-//
-// THE TRIGGER: an ARTIFACTS LISTING operation on `extdeps.github.workflow_runs`, and
-// `FloorAttemptRef.head` resolving THROUGH it instead of from this literal. Only the listing is
-// missing -- that module already models `WorkflowRun.head_sha` as a `CommitSha` and already carries
-// an operation keyed on `head_sha` that puts it on the wire, so the head half of this capability
-// exists and is typed.
-//
-// AND THE TRIGGER NAMES THAT MODULE RATHER THAN `extdeps.github.actions_runs` DELIBERATELY. Both
-// modules declare the SAME upstream authority -- locator
-// `docs.github.com/en/rest/actions/workflow-runs`, character for character -- so by the tree's own
-// declarations they are one upstream concept with two authorities, and they have grown two type
-// families for it: `RunConclusion` (10 variants) beside `WorkflowRunConclusion` (8), and
-// `WorkflowRunRecord` (stringly `status`/`conclusion`, epoch `Int` timestamps, no head) beside
-// `WorkflowRun` (`CommitSha`, `WorkflowRunStatus`, `Timestamp`). The fork is UNDECLARED: that
-// module's `conclusion_authority_consolidation_frontier_rows` is about a genuinely different pair
-// -- `WorkflowRunConclusion` against `CheckConclusion` from the CHECKS api -- and says nothing about
-// these two, which are not different APIs at all.
-//
-// THIS COMMENT DOES NOT FIX THAT AND MUST NOT BE READ AS DECLARING IT. It records only what the
-// trigger has to avoid: building the artifacts operation onto the stringly module would satisfy this
-// trigger while deepening a fork over one cited spec, and gunbc.design_argument::single_authority says a fork always gets
-// consolidated later -- so that arm is deferred cost rather than a shortcut. Consolidating the two
-// is its own change against that upstream's authority, with its own review.
-//
-// Until the listing lands, this field is an authored claim and must not be cited as proof the pair
-// is one tree.
-//
-// THE ARTIFACT ID IS CARRIED BECAUSE IT IS THE ONLY THING THAT ADDRESSES AN ATTEMPT. GitHub serves
-// no per-attempt artifacts endpoint: a re-run's upload lands as a SECOND artifact under the SAME
-// NAME on the same run, distinguishable only by artifact id and creation time. So the id is the
-// acquisition handle a reader needs to fetch these exact bytes again, and without it "attempt 1"
-// names nothing retrievable.
 type FloorAttemptRef {
   run: NonEmptyStr
   attempt: NonEmptyStr
@@ -910,11 +627,6 @@ type FloorAttemptPair {
   right: FloorAttemptRef
 }
 
-// ONE PAIR TODAY, AND IT IS THE ONE THE CENSUS ITSELF PRODUCED. Run 33846875188 is the
-// required-witnesses-floor of gunbc#10369 -- a roster-append diff that adds three run-id string
-// literals and a comment to a list no witness loads. Its first attempt REFUSED with one
-// completed-over-cost crossing and two cpu_deadline interrupts; its second attempt, on the same
-// commit with no change of any kind, was CLEAN. Both attempts' artifacts are retained.
 data floor_cost_attempt_pairs: List<FloorAttemptPair> = [
   FloorAttemptPair {
     left: FloorAttemptRef {
@@ -932,9 +644,6 @@ data floor_cost_attempt_pairs: List<FloorAttemptPair> = [
   }
 ]
 
-// THE LABEL IS WHAT THE ENVELOPE FAMILY WILL PRINT AS `hottest_run` / `coolest_run`, so it names the
-// ATTEMPT rather than the run -- otherwise both members of a pair render as the same string and the
-// extreme census cannot say which side of the pair carried an extreme.
 fn attempt_label(ref: FloorAttemptRef) -> NonEmptyStr {
   concat(concat(ref.run as String, "/attempt-"), ref.attempt as String) as NonEmptyStr
 }
@@ -961,10 +670,6 @@ fn attempt_ref_line(ref: FloorAttemptRef) -> String {
   )
 }
 
-// THE VIOLATION IS RENDERED BY ARM, never counted. Each arm names a different fact about the pair
-// and a reader triaging one identity needs the arm, not a total: heads differing is a sample defect,
-// an absent counterpart is a plan difference, an unavailable one is a preemption, and differing
-// steps is the finding this comparison exists to look for.
 fn eval_step_violation_line(v: EvalStepDeterminismViolation) -> String {
   match v {
     AttemptHeadsDiffer { left_head: lh, left_attempt: la, right_head: rh, right_attempt: ra } =>
@@ -989,15 +694,6 @@ fn eval_step_violation_line(v: EvalStepDeterminismViolation) -> String {
   }
 }
 
-// THE ENVELOPE IS REPORTED WITH ITS MEDIAN BESIDE ITS MAXIMUM, ALWAYS, AND THAT IS NOT A
-// PRESENTATION CHOICE. A maximum over several hundred rows is an extreme-value statistic that ONE
-// row can drive, so a max alone cannot distinguish a fat tail from a single outlier; a median alone
-// cannot see the tail at all. The pair is what makes an unremarkable centre and a real tail
-// readable as one fact, and either number quoted by itself misleads in a different direction.
-//
-// `work_invariant_envelopes` IS WHAT MAKES THIS A CONTROL RATHER THAN A COMPLAINT ABOUT NOISE: the
-// population is rows whose evaluator step count was IDENTICAL on both attempts, so the cpu movement
-// it reports is movement with the work held fixed at ROW grain, on one commit.
 fn attempt_pair_envelope_lines(runs: List<RunCost>, min_ms: Millisecond) -> List<String> {
   let all = identity_envelopes(runs: runs)
   let complete = complete_envelopes(envelopes: all, runs_expected: 2, min_ms: min_ms)
@@ -1034,11 +730,6 @@ fn attempt_pair_figures(pair: FloorAttemptPair, left: RunCost, right: RunCost, m
   )
 }
 
-// A PAIR WHOSE EITHER SIDE COULD NOT BE READ PRODUCES NO FIGURES AT ALL, which is the opposite
-// ruling from the crossing census beside it and correct for the same reason that one reports:
-// a crossing census over one loaded run is a complete statement about that run, while HALF a pair
-// is not a comparison. There is nothing partial to report here, so the refusal is total and names
-// which side failed.
 fn attempt_pair_lines(pair: FloorAttemptPair, left: RunLoad, right: RunLoad, min_ms: Millisecond) -> List<String> {
   match left {
     RunLoaded { run: l } => match right {
@@ -1073,9 +764,6 @@ fn floor_cost_attempt_pair_report() -> String {
   )
 }
 
-// THE ACTUATOR REFUSES ON A PAIR THAT COULD NOT BE COMPARED, which includes the heads-differ arm:
-// a sample that silently became a cross-tree comparison is the one failure this whole family exists
-// to prevent, so it must not exit green.
 fn floor_cost_attempt_pair_check() -> ProcessExit {
   let lines = floor_cost_attempt_pair_lines(
     root: floor_cost_artifact_root,
@@ -1091,38 +779,6 @@ fn floor_cost_attempt_pair_check() -> ProcessExit {
   }
 }
 
-// THE EXECUTING CONSUMER OF `v2.workflow.floor_eval_step_calibration`'s SPECIMEN PIN.
-//
-//   gh run download <run-id> -n required-floor-claim-cost -D <dir>/<run-id>
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/floor_cost_distribution_instrument.dag \
-//     --function calibration_specimen_grounding --arg root=<dir> --arg run=<run-id>
-//
-// WHY IT LIVES HERE RATHER THAN IN A WITNESS. The calibration row declares how many eval steps its
-// pinned specimen performs, and that literal gates every required claim through the two tier
-// budgets. gunbc.design_argument::fail_closed requires such a literal to have an independent referent, and the referent
-// exists: the floor executes the specimen as a required claim and publishes its `eval_steps` by
-// identity. What does not exist is a way for a claim to read its own step count, or for any witness
-// to read an artifact that is written only after the run completes -- so the join's executing home is
-// an instrument over a published run, which this module already is.
-//
-// IT REFUSES ON AN ABSENT IDENTITY RATHER THAN REPORTING A MATCH. A run that does not carry the
-// specimen proves nothing about the pin, and a check whose silent arm is "nothing to compare" reads
-// clean exactly when it could not read at all -- the failure this module's own header names.
-//
-// A SPECIMEN APPEARING TWICE WITH DIFFERENT STEP COUNTS IS ITS OWN REFUSAL, not a row to pick from.
-// The specimen's whole claim on the reader is that its step count is deterministic; two readings
-// that disagree refute that directly, and choosing either one would report a verdict on a premise
-// the same data just falsified.
-//
-// A CENSORED ROW CANNOT ANSWER THIS QUESTION AND MUST NOT BE READ AS IF IT COULD. `FloorCostRow`'s
-// `eval_steps` is a POINT for an observed row and a LOWER BOUND for a censored one -- the parse
-// fills it from `eval_steps_at_least` on the censored arm -- so comparing it to the pin without
-// the case split lets a bound that happens to equal the pin produce a MATCH, reporting equality
-// the run never established (review 65748; gunbc.design_argument::fail_closed, no fabricated plausible output).
-// `gunbc.floor_cost_distribution` already forces this split for the cost figure through
-// `observed_cpu_ms`, whose `Absent` arm exists precisely so a bound cannot reach a point question;
-// this is the same discipline applied to the step figure.
 type CalibrationSpecimenGrounding
   = SpecimenJoined { grounding: SpecimenStepsGrounding }
   | SpecimenAbsentFromRun { identity: String, run: NonEmptyStr }
@@ -1180,8 +836,6 @@ fn specimen_row_grounding(rows: List<FloorCostRow>, run: NonEmptyStr) -> Calibra
   }
 }
 
-// The seed for the minimum fold. `fold` needs an init that is already a member, and 0 is not one --
-// it would make every population's minimum 0 and hide exactly the disagreement above.
 fn calibration_specimen_grounding_line(g: CalibrationSpecimenGrounding) -> String {
   match g {
     SpecimenJoined { grounding: gr } => match gr {

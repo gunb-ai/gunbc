@@ -1,68 +1,11 @@
 module gunbc.integration_concern.keyed_home_read_large_home_non_completion
 
-// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
-// there is no list to append to.
-
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern {
   ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap, CitesArtifact,
 }
-
-// THE KEYED READ DOES NOT FINISH ON AT LEAST ONE IN-REPO HOME. v2.compiler.module_file_read
-// home_module_read is the sanctioned route for asking a named home what it declares, and the
-// layer-zero repair (gunbc.plans.interpreter_back_doors, node
-// layer-zero-bounded-checks-are-ported-to-the-keyed-read) ported bounded checks onto it. While
-// measuring those ports on 2026-12-13 at 6c6af47e07643dc5ac56721739e5fbec5f24a2b0, two BOUNDED
-// NON-COMPLETION observations were recorded. WHAT THIS ROW STATES, AND ONLY THIS: on the named
-// revision, under the named conditions, a single keyed home read did not complete. WHY it did not
-// complete, and how read cost depends on module size, are UNRESOLVED QUESTIONS, not conclusions:
-// the attempts were killed before any verdict, no eval-steps figure exists for the unfinished
-// reads, there is no calibrated single-home cost point, and nothing here rules out a fixed
-// per-read cost as the mechanism or establishes a growth law. NO FIX IS CLAIMED OR PROPOSED.
-//
-// OBSERVATION 1 (single-read non-completion, twice). A single home_module_read of
-// gunbc.host.host_effect_realize.dag — 652,799 bytes, 12,220 lines — did not complete in two
-// dedicated single-claim attempts, each killed after 24+ minutes of 98.6% dedicated CPU (retained
-// logs: sha256 03f2cb53ed9d64e75ec37eff96010d61e77d6c68b0e06ec7475487b63bf85fae and
-// 6b140ecc1c919cf9158304a5076765b2fce97343f00895032f6992fefbd4750b; both stop inside
-// "started Filesystem.Read dag/gunbc/host/host_effect_realize.dag" after compile.analyses
-// completed).
-//
-// OBSERVATION 2 (whole-witness non-completion). A whole-witness run carrying the same home was
-// killed at its 58-minute timeout (retained log sha256
-// db8fbde0641bc47d586a91bad023124dee1220c174058609ab2d93a356b0ff77).
-//
-// OBSERVATION 3 (single-home bounded probes, manager ruling msg_61863f00). Two further homes were
-// probed as dedicated SINGLE-CLAIM single-read runs at probe commit a8c6cfefe30766245b8d69abb3079
-// a3ddc027af5 (bound: harness timeout 2400s; both were OOM-killed by the kernel first, EXIT=137,
-// cgroup memory.events oom_kill incremented per kill):
-//   v2.std.compilers.target_model.dag — 648,239 bytes — killed at ~19 minutes inside
-//   "started Filesystem.Read src/v2/std/compilers/target_model.dag" (retained log sha256
-//   88c9b602ae26eda838ee3d061436fd64a2cb80b5fa8cf67d47ac4bb049b7f833).
-//   gunbc.roadmap.roadmap_belt_actuate.dag — 1,110,839 bytes — killed at ~21 minutes inside
-//   "started Filesystem.Read dag/gunbc/roadmap/roadmap_belt_actuate.dag" (retained log sha256
-//   4a11f873698b5cbcd3e8a98a7b08088200dfed5fa4cc1f97fe61a7a377b85eb1).
-// These two homes therefore join the withheld set on OBSERVED non-completion, not resemblance.
-//
-// NOT AN OBSERVATION, RECORDED FOR PINNING HONESTY: gunbc.roadmap.roadmap_page.dag (226,122 bytes)
-// was withheld from claim reads BY DECISION and never attempted: UNOBSERVED. It is named only
-// because the carrier witness pins citations into it; this row makes no claim about how long that
-// home would take. (v2.std.compilers.target_model and gunbc.roadmap.roadmap_belt_actuate WERE
-// attempted — Observation 3 — and their non-completion is observed, not inferred.)
-// Stated plainly, the strongest datum: ONE keyed read of a single 648,239-byte file, and of a
-// single 1,110,839-byte file, each was OOM-KILLED (EXIT 137 with the cgroup memory.events oom_kill
-// counter incrementing — an OOM kill is established; exhaustion of the visible 24GB limit is NOT
-// established, see the kill-band sighting below), ~19-21 minutes. WHY is unresolved; no scaling
-// law is claimed from these points.
-//
-// THE CONSEQUENCE INSIDE THIS REPOSITORY, AND THE MITIGATION'S LIMIT. The carrier-integrity witness
-// (dag/test/claim/long/carrier_reference_integrity_witness.dag, layer-zero ledger rows 131-142)
-// pins the withheld citations BY NAME (exact module + declaration), so new citations into those
-// homes go RED rather than silently joining the withheld set — the mitigation cannot be widened by
-// drift. Each withheld citation is a stated coverage loss: no keyed-read resolution evidence until
-// the read completes on its home.
 
 data keyed_home_read_large_home_non_completion: IntegrationConcern = IntegrationConcern {
   identity: "keyed-home-read-large-home-non-completion",

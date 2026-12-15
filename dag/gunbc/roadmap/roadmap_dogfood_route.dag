@@ -73,18 +73,6 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_workflow_attempt_history_evidences_observe_for_instance,
 }
 
-// THE DOGFOOD ROUTE, AS ONE ACCEPTANCE CASE (operator ruling 2026-10-03). A request enters the
-// factory and leaves as an independently reviewed, published candidate. Every stage is established
-// by its OWN typed record, read from the same evidence observation the dashboard reduces (gunbc.
-// roadmap_belt_actuate belt_workflow_attempt_evidence_for_ref), and the first attempt to complete
-// is recorded once, durably, as the dogfood start receipt.
-//
-// THE ROUTE IS DECLARED IN PRODUCTION ORDER. The belt reviews a head after verification and
-// publishes it only when the review (and goal audit) approved that head (belt_review_admission
-// beside belt_publish_gate), so review precedes publication, and that is the order here. The
-// causal binding is the head: the submission, the review and the publication receipt all speak of
-// the attempt's one worktree head, and the publication evidence is admitted only when its receipt's
-// expected head IS the captured submission's head.
 type DogfoodStage
   = DogfoodRequest
   | DogfoodImmutableSubject
@@ -114,11 +102,6 @@ fn dogfood_stage_wire(stage: DogfoodStage) -> String {
   }
 }
 
-// ── STAGE-SPECIFIC EVIDENCE ─────────────────────────────────────────────────────────────────────
-//
-// Each established stage carries its own evidence type, constructible only here and only from the
-// producer's decoded record, so one record cannot stand for two stages: a review report cannot be
-// placed where the submission goes, and no caller can mint evidence from prose.
 type SubmissionEvidence sole_constructor {
   attempt_key: String
   head_sha: String
@@ -136,8 +119,6 @@ type PublicationEvidence sole_constructor {
   url: String
 }
 
-// THE SESSION'S PLACEMENT GRANT, from the placement record gunbc.roadmap.roadmap_session_placement
-// session_placement_observe_for_attempt has already bound to this node, attempt, host and unit.
 type PlacementGrantEvidence sole_constructor {
   host: String
   unit: String
@@ -145,7 +126,6 @@ type PlacementGrantEvidence sole_constructor {
   fence_generation: Int
 }
 
-// THE SESSION'S RELEASE, from a release record the same reader bound to the grant and fence above.
 type CleanupEvidence sole_constructor {
   grant_identity: String
   fence_generation: Int
@@ -153,14 +133,10 @@ type CleanupEvidence sole_constructor {
   reason: String
 }
 
-// THE REQUEST: the claim the attempt's create-only request record binds (G4, gunbc#13075), so the
-// attempt answers exactly the request that caused its dispatch.
 type RequestEvidence sole_constructor {
   claim: String
 }
 
-// THE RESULT RETURNED to that requester: the ResultReturned event the production reader binds to
-// this attempt's recorded claim, publishing a pull request at a head.
 type ResultReturnedEvidence sole_constructor {
   event: String
   claim: String
@@ -169,8 +145,6 @@ type ResultReturnedEvidence sole_constructor {
   recorded_at: String
 }
 
-// THE METERING: a Final per-attempt metering record's totals (G3, gunbc#13073); a provisional record
-// is not metering of a finished attempt.
 type MeteringEvidence sole_constructor {
   input_tokens: TokenCount
   output_tokens: TokenCount
@@ -186,7 +160,7 @@ fn dogfood_compute_word(c: ComputeUsage) -> String {
 }
 
 type StageGap
-  = StageOwed { owed_by: String }
+  = StageOwed
   | StageRefused { reason: String }
 
 type SubmissionReading
@@ -221,12 +195,9 @@ type MeteringReading
   = MeteringEstablished { evidence: MeteringEvidence }
   | MeteringGap { gap: StageGap }
 
-// A STAGE WITH NO PRODUCER YET HAS NO ESTABLISHED ARM AT ALL. When its producer lands it gains its
-// own evidence type and reading, exactly as the three above; until then nothing can claim it.
 type ProducerPendingReading
-  = ProducerPending { owed_by: String }
+  = ProducerPending {}
 
-// ONE FIELD PER STAGE, each of its own reading type.
 type DogfoodStageReadings {
   request: RequestReading
   immutable_subject: ProducerPendingReading
@@ -241,8 +212,6 @@ type DogfoodStageReadings {
   result_returned: ResultReturnedReading
 }
 
-// COMPLETE CARRIES THE EVIDENCE, NOT A FLAG. The arm is built only by dogfood_route_receipt, and only
-// when every stage is established -- which, while any stage has no producer, it cannot be.
 type DogfoodRouteReceipt
   = DogfoodRouteComplete { node_id: String, attempt_key: String, request: RequestEvidence, placement: PlacementGrantEvidence, submission: SubmissionEvidence, metering: MeteringEvidence, review: ReviewEvidence, publication: PublicationEvidence, cleanup: CleanupEvidence, result_returned: ResultReturnedEvidence }
   | DogfoodRouteIncomplete { node_id: String, attempt_key: String, owed: List<DogfoodStage>, refused: List<DogfoodStage> }
@@ -254,14 +223,14 @@ type DogfoodStageGaps {
 
 fn dogfood_gap(acc: DogfoodStageGaps, stage: DogfoodStage, gap: StageGap) -> DogfoodStageGaps {
   match gap {
-    StageOwed { owed_by: _ } => DogfoodStageGaps { owed: concat(acc.owed, [stage]), refused: acc.refused }
+    StageOwed => DogfoodStageGaps { owed: concat(acc.owed, [stage]), refused: acc.refused }
     StageRefused { reason: _ } => DogfoodStageGaps { owed: acc.owed, refused: concat(acc.refused, [stage]) }
   }
 }
 
 fn dogfood_pending(acc: DogfoodStageGaps, stage: DogfoodStage, r: ProducerPendingReading) -> DogfoodStageGaps {
   match r {
-    ProducerPending { owed_by: _ } => DogfoodStageGaps { owed: concat(acc.owed, [stage]), refused: acc.refused }
+    ProducerPending {} => DogfoodStageGaps { owed: concat(acc.owed, [stage]), refused: acc.refused }
   }
 }
 
@@ -312,8 +281,6 @@ fn dogfood_route_receipt(node_id: String, attempt_key: String, r: DogfoodStageRe
   }
 }
 
-// THE ESTABLISHED EVIDENCE THE COMPLETE ARM CARRIES, gathered only when every produced stage holds
-// its evidence; any gap yields none.
 type DogfoodCarried {
   request: RequestEvidence
   placement: PlacementGrantEvidence
@@ -325,8 +292,6 @@ type DogfoodCarried {
   result_returned: ResultReturnedEvidence
 }
 
-// CLEANUP MUST RETURN THE GRANT THAT WAS PLACED: a release of another grant or fence is a refused
-// cleanup, never a completion.
 fn dogfood_route_complete_of(node_id: String, attempt_key: String, c: DogfoodCarried) -> DogfoodRouteReceipt {
   if c.cleanup.grant_identity != c.placement.grant_identity || c.cleanup.fence_generation != c.placement.fence_generation {
     DogfoodRouteIncomplete { node_id: node_id, attempt_key: attempt_key, owed: [], refused: [DogfoodCleanup] }
@@ -372,43 +337,36 @@ fn dogfood_route_carried(r: DogfoodStageReadings) -> DogfoodCarried? {
   }
 }
 
-// ── READING EACH STAGE FROM ITS OWN RECORD ──────────────────────────────────────────────────────
-
 fn dogfood_submission_reading(attempt_key: String, capture: SubmissionCaptureObservation) -> SubmissionReading {
   match capture {
     CaptureForHead { capture: c } =>
       SubmissionEstablished { evidence: SubmissionEvidence { attempt_key: attempt_key, head_sha: c.head_sha, digest: c.digest } }
     CaptureAbsent => SubmissionGap { gap: StageRefused { reason: "the commit step settled this head without a capture: the worker yielded, so no submission exists to establish" } }
-    CaptureNotAttempted { reason } => SubmissionGap { gap: StageOwed { owed_by: join(["the belt has not captured the worker's ending: ", reason], "") } }
+    CaptureNotAttempted { reason: _ } => SubmissionGap { gap: StageOwed }
     CaptureUnreadable { reason } => SubmissionGap { gap: StageRefused { reason: reason } }
   }
 }
 
-// THE REVIEW NAMES ITS SUBJECT AS node@head (gunbc.roadmap.roadmap_review_function review_subject_id),
-// computed in the same evidence read as the submission capture from the same worktree head, so the
-// subject recorded here is the submission's head.
 fn dogfood_review_reading(node_id: String, head_sha: String, report: ReviewReport) -> ReviewReading {
   match report.reconciliation.state {
     WorkflowSegmentComplete => ReviewEstablished { evidence: ReviewEvidence { subject: join([node_id, "@", head_sha], ""), plan_revision: report.plan_revision } }
-    WorkflowSegmentPending => ReviewGap { gap: StageOwed { owed_by: join(["review has not run on this head: ", report.reconciliation.detail], "") } }
-    WorkflowSegmentActive => ReviewGap { gap: StageOwed { owed_by: join(["review is running on this head: ", report.reconciliation.detail], "") } }
+    WorkflowSegmentPending => ReviewGap { gap: StageOwed }
+    WorkflowSegmentActive => ReviewGap { gap: StageOwed }
     WorkflowSegmentFailed => ReviewGap { gap: StageRefused { reason: report.reconciliation.detail } }
     WorkflowSegmentRefused => ReviewGap { gap: StageRefused { reason: report.reconciliation.detail } }
     WorkflowSegmentStopped => ReviewGap { gap: StageRefused { reason: report.reconciliation.detail } }
   }
 }
 
-// PUBLICATION IS ADMITTED ONLY ON A RECEIPT FOR THIS SUBJECT whose expected head is the captured
-// submission's head and whose outcome binds a pull request at that head.
 fn dogfood_publication_reading(head_sha: String, subject: PublicationSubjectObservation, evidence_source: gunbc.roadmap.roadmap_publish.PublicationReceiptSource) -> PublicationReading {
   match subject {
-    PublicationSubjectUnobserved { reason } => PublicationGap { gap: StageOwed { owed_by: reason } }
+    PublicationSubjectUnobserved { reason } => PublicationGap { gap: StageOwed }
     PublicationSubjectObserved { subject: s } =>
       if (s.expected_head as String) != head_sha {
         PublicationGap { gap: StageRefused { reason: join(["the publication subject's head ", s.expected_head as String, " is not the captured submission's head ", head_sha], "") } }
       } else {
         match publication_evidence_for(expected: s, source: evidence_source) {
-          EvidenceAbsent => PublicationGap { gap: StageOwed { owed_by: "no publication receipt for this head yet" } }
+          EvidenceAbsent => PublicationGap { gap: StageOwed }
           EvidenceUnreadable { reason } => PublicationGap { gap: StageRefused { reason: reason } }
           EvidenceForAnotherSubject { field, expected: _, found: _ } => PublicationGap { gap: StageRefused { reason: join(["the publication receipt is for another subject (", field as String, ")"], "") } }
           EvidenceForSubject { receipt } =>
@@ -416,10 +374,10 @@ fn dogfood_publication_reading(head_sha: String, subject: PublicationSubjectObse
               ReceiptBound { pr_number, url, draft: _ } => PublicationEstablished { evidence: PublicationEvidence { head_sha: head_sha, pr_number: pr_number, url: url as String } }
               ReceiptHeadDiverged { pr_number: _, pr_head: _, url: _ } => PublicationGap { gap: StageRefused { reason: "the pull request's head diverged from the submission's head" } }
               ReceiptBindingAmbiguous { pr_numbers: _ } => PublicationGap { gap: StageRefused { reason: "more than one pull request binds the branch" } }
-              ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } => PublicationGap { gap: StageOwed { owed_by: "the branch is pushed at the head but no pull request exists yet" } }
+              ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } => PublicationGap { gap: StageOwed }
               ReceiptRemoteBranchHeadDiverged { remote_head: _ } => PublicationGap { gap: StageRefused { reason: "the remote branch head diverged from the submission's head" } }
               ReceiptRemoteBranchBindingAmbiguous { refs_matched: _ } => PublicationGap { gap: StageRefused { reason: "the remote branch binding is ambiguous" } }
-              ReceiptBranchNotPublished { remote_branches_seen: _ } => PublicationGap { gap: StageOwed { owed_by: "the branch is not published yet" } }
+              ReceiptBranchNotPublished { remote_branches_seen: _ } => PublicationGap { gap: StageOwed }
               ReceiptObservationRefused { detail } => PublicationGap { gap: StageRefused { reason: detail } }
             }
         }
@@ -427,44 +385,38 @@ fn dogfood_publication_reading(head_sha: String, subject: PublicationSubjectObse
   }
 }
 
-// THE PLACEMENT GRANT IS ESTABLISHED ONLY BY A RECORD THE READER BOUND TO THIS ATTEMPT. The reader
-// already refuses a slot, record or release belonging to another attempt as Foreign, so this fold
-// only decides which of its arms is a grant, which is owed and which refuses.
 fn dogfood_placement_grant_reading(p: SessionPlacementObservation) -> PlacementGrantReading {
   match p {
-    SessionPlacementAbsent { unit } => PlacementGrantGap { gap: StageOwed { owed_by: join(["no session slot is held for ", unit], "") } }
+    SessionPlacementAbsent { unit: _ } => PlacementGrantGap { gap: StageOwed }
     SessionPlacementUnreadable { unit: _, detail } => PlacementGrantGap { gap: StageRefused { reason: detail } }
     SessionPlacementForeign { unit: _, detail } => PlacementGrantGap { gap: StageRefused { reason: detail } }
     SessionPlacementUnnameable { detail } => PlacementGrantGap { gap: StageRefused { reason: detail } }
     SessionPlacementObserved { slot: _, grant, returned: _ } =>
       match grant {
         SessionGrantRecorded { record } => PlacementGrantEstablished { evidence: PlacementGrantEvidence { host: record.host, unit: record.unit, grant_identity: record.grant_identity, fence_generation: cas_generation_count(g: record.fence_generation) } }
-        SessionGrantNotRecorded { path } => PlacementGrantGap { gap: StageOwed { owed_by: join(["the session slot is held but no placement record is written at ", path], "") } }
+        SessionGrantNotRecorded { path } => PlacementGrantGap { gap: StageOwed }
         SessionGrantUnreadable { path: _, detail } => PlacementGrantGap { gap: StageRefused { reason: detail } }
         SessionGrantForeign { path: _, detail } => PlacementGrantGap { gap: StageRefused { reason: detail } }
       }
   }
 }
 
-// CLEANUP IS ESTABLISHED ONLY BY A SETTLED RELEASE OF A RECORDED GRANT. The reader checks a release
-// against the grant and fence it names; a release with no recorded grant to bind to establishes
-// nothing here, because there is no hold it can be shown to have returned.
 fn dogfood_cleanup_reading(p: SessionPlacementObservation) -> CleanupReading {
   match p {
-    SessionPlacementAbsent { unit } => CleanupGap { gap: StageOwed { owed_by: join(["no session slot is held for ", unit, ", so there is no hold to release"], "") } }
+    SessionPlacementAbsent { unit: _ } => CleanupGap { gap: StageOwed }
     SessionPlacementUnreadable { unit: _, detail } => CleanupGap { gap: StageRefused { reason: detail } }
     SessionPlacementForeign { unit: _, detail } => CleanupGap { gap: StageRefused { reason: detail } }
     SessionPlacementUnnameable { detail } => CleanupGap { gap: StageRefused { reason: detail } }
     SessionPlacementObserved { slot: _, grant, returned } =>
       match grant {
-        SessionGrantNotRecorded { path: _ } => CleanupGap { gap: StageOwed { owed_by: "no placement grant is recorded, so no release can be bound to one" } }
+        SessionGrantNotRecorded { path: _ } => CleanupGap { gap: StageOwed }
         SessionGrantUnreadable { path: _, detail } => CleanupGap { gap: StageRefused { reason: detail } }
         SessionGrantForeign { path: _, detail } => CleanupGap { gap: StageRefused { reason: detail } }
         SessionGrantRecorded { record } =>
           match returned {
             SessionReleased { reason, detail: _ } => CleanupEstablished { evidence: CleanupEvidence { grant_identity: record.grant_identity, fence_generation: cas_generation_count(g: record.fence_generation), outcome: "released", reason: reason } }
             SessionReleaseNothingHeld { reason, detail: _ } => CleanupEstablished { evidence: CleanupEvidence { grant_identity: record.grant_identity, fence_generation: cas_generation_count(g: record.fence_generation), outcome: "nothing-to-release", reason: reason } }
-            SessionReleaseNotRecorded { path: _ } => CleanupGap { gap: StageOwed { owed_by: "the session's hold has not been released yet" } }
+            SessionReleaseNotRecorded { path: _ } => CleanupGap { gap: StageOwed }
             SessionReleaseRefused { reason: _, detail } => CleanupGap { gap: StageRefused { reason: detail } }
             SessionReleaseUnreadable { path: _, detail } => CleanupGap { gap: StageRefused { reason: detail } }
           }
@@ -472,23 +424,6 @@ fn dogfood_cleanup_reading(p: SessionPlacementObservation) -> CleanupReading {
   }
 }
 
-// THE STAGES WITH NO RECORD OF THEIR OWN YET, each owed by the change that will write it.
-data dogfood_owed_immutable_subject: String = "G1 cutover: the verified head's exact tree that the shared computation's request key was derived from"
-
-data dogfood_owed_shared_computation: String = "G1 cutover: belt verify runs through the materialization provider (compute request family), citing the derived request key and the outcome identity"
-
-// THE ONE G5 FACT THE LANDED READER DOES NOT PROVE. The slot's states (reserved, launching,
-// terminal:recovered) and the placement record's applied unit properties establish that a capped
-// unit was granted and launched toward; they do not establish that the unit RAN: every session slot
-// closes as terminal:recovered whether its unit executed or never started, and nothing records the
-// unit's own start or exit against the grant.
-data dogfood_owed_isolated_execution: String = "G5 execution observation: a record binding the granted unit's observed start and exit (systemd ExecMainStartTimestamp / ExecMainStatus) to this attempt's grant and fence; gunbc.roadmap.roadmap_session_placement session_placement_observe_for_attempt proves the grant and its release, not that the capped unit ran"
-
-// THE STAGES WITH NO PRODUCER, as one constant record: the fold reads them from here, and the
-// recorder asks the same record whether completion is still structurally impossible, so no flag is
-// kept beside it. As each producer lands, its field leaves this record (and gains its own reading
-// type above), as placement_grant and cleanup did when gunbc#13074 landed the session placement
-// reader; when the record is empty the recorder's history scan begins to run.
 type DogfoodUnproduced {
   immutable_subject: ProducerPendingReading
   shared_computation: ProducerPendingReading
@@ -496,9 +431,9 @@ type DogfoodUnproduced {
 }
 
 data dogfood_unproduced: DogfoodUnproduced = DogfoodUnproduced {
-  immutable_subject: ProducerPending { owed_by: dogfood_owed_immutable_subject },
-  shared_computation: ProducerPending { owed_by: dogfood_owed_shared_computation },
-  isolated_execution: ProducerPending { owed_by: dogfood_owed_isolated_execution },
+  immutable_subject: ProducerPending {},
+  shared_computation: ProducerPending {},
+  isolated_execution: ProducerPending {},
 }
 
 fn dogfood_unproduced_stages(u: DogfoodUnproduced) -> List<DogfoodStage> {
@@ -508,12 +443,6 @@ fn dogfood_unproduced_stages(u: DogfoodUnproduced) -> List<DogfoodStage> {
   dogfood_pending(acc: g2, stage: DogfoodIsolatedExecution, r: u.isolated_execution).owed
 }
 
-// THE ATTEMPT'S RECORDS BESIDE ITS WORKFLOW EVIDENCE, GATHERED ONCE: the request record (G4's
-// create-only binding) and the attempt's joined service evidence (gunbc.roadmap.roadmap_service_evidence),
-// whose inputs already carry the one G3 metering observation and the one G4 result observation with
-// its snapshot-close standing. The route's metering and result stages read those same inputs, and the
-// start pins the snapshot made from them, so each producer is read once per attempt. They ride beside
-// WorkflowAttemptEvidence because G4's reader imports the module that type lives in.
 type DogfoodAttemptRecords {
   request: AttemptRequestBindingRead
   service: ServiceEvidenceObservation
@@ -533,8 +462,6 @@ fn dogfood_attempt_records_for(instance: HostDashboardInstance, e: WorkflowAttem
   }
 }
 
-// A RESULT OBSERVED THROUGH A SNAPSHOT THAT DID NOT CLOSE CLEANLY IS NOT A CLEAN OBSERVATION: the
-// event may stand, but the start would claim more than is known, so the stage refuses.
 fn dogfood_result_returned_reading_of(service: ServiceEvidenceObservation) -> ResultReturnedReading {
   match service {
     ServiceEvidenceJoined { receipt } =>
@@ -569,7 +496,7 @@ fn dogfood_request_reading(r: AttemptRequestBindingRead) -> RequestReading {
         RequestClaimBound { claim } => RequestEstablished { evidence: RequestEvidence { claim: claim as String } }
         RequestAutonomous => RequestGap { gap: StageRefused { reason: "the attempt was launched autonomously, so no request entered the factory for it" } }
       }
-    RequestBindingAbsent => RequestGap { gap: StageOwed { owed_by: "the attempt has no request-binding record (launched before G4, or not yet initialized)" } }
+    RequestBindingAbsent => RequestGap { gap: StageOwed }
     RequestBindingUnreadable { reason } => RequestGap { gap: StageRefused { reason: reason } }
   }
 }
@@ -582,17 +509,12 @@ fn dogfood_result_returned_reading(r: ResultReturnedObservation) -> ResultReturn
         ResultVerificationFailed { head: _, cause } => ResultReturnedGap { gap: StageRefused { reason: join(["the result returned is a verification failure: ", cause as String], "") } }
         ResultHandedBack { reason } => ResultReturnedGap { gap: StageRefused { reason: join(["the result returned hands the attempt back: ", reason as String], "") } }
       }
-    ResultNotReturned { attempt_key: _ } => ResultReturnedGap { gap: StageOwed { owed_by: "no result has been returned to the requester yet" } }
+    ResultNotReturned { attempt_key: _ } => ResultReturnedGap { gap: StageOwed }
     ResultNotOwed { reason } => ResultReturnedGap { gap: StageRefused { reason: join(["no result is owed for this attempt: ", reason], "") } }
     ResultReturnedUnobserved { step: _, reason } => ResultReturnedGap { gap: StageRefused { reason: reason } }
   }
 }
 
-// A REPLAYED ATTEMPT HAS NO METERING THAT COUNTS, and the mint is where that is made unwritable rather than
-// checked afterwards: MeteringEvidence carries the executor origin as a required field and this is its only
-// constructor, which builds one only from a record read for a REAL executor. A replay origin, and an origin the
-// spawn record does not state or states unreadably, are a refused stage, so the route can never complete over a
-// replayed attempt (DogfoodRouteComplete holds a MeteringEvidence).
 fn dogfood_metering_reading(m: AttemptMeteringObservation, executor: DispatchExecutorOriginRead) -> MeteringReading {
   match executor {
     DispatchExecutorOriginUnreadable { reason } =>
@@ -623,8 +545,8 @@ fn dogfood_real_metering_reading(m: AttemptMeteringObservation) -> MeteringReadi
           }
         }
       }
-    MeteringProvisional { record: _ } => MeteringGap { gap: StageOwed { owed_by: "the attempt's metering record is provisional: its roster is not sealed, or a launch or seat is still open" } }
-    MeteringNotYetWritten => MeteringGap { gap: StageOwed { owed_by: "no metering record has been written for the attempt" } }
+    MeteringProvisional { record: _ } => MeteringGap { gap: StageOwed }
+    MeteringNotYetWritten => MeteringGap { gap: StageOwed }
     MeteringRefused { cause } => MeteringGap { gap: StageRefused { reason: cause } }
   }
 }
@@ -643,8 +565,8 @@ fn dogfood_route_readings(e: WorkflowAttemptEvidence, records: DogfoodAttemptRec
     isolated_execution: dogfood_unproduced.isolated_execution,
     durable_result: submission,
     metering: dogfood_metering_reading_of(service: records.service, executor: records.executor),
-    independent_review: if head == "" { ReviewGap { gap: StageOwed { owed_by: "no captured submission, so no head to review" } } } else { dogfood_review_reading(node_id: e.node_id, head_sha: head, report: e.review) },
-    candidate_published: if head == "" { PublicationGap { gap: StageOwed { owed_by: "no captured submission, so no head to publish" } } } else { dogfood_publication_reading(head_sha: head, subject: e.publication_subject, evidence_source: e.publication_source) },
+    independent_review: if head == "" { ReviewGap { gap: StageOwed } } else { dogfood_review_reading(node_id: e.node_id, head_sha: head, report: e.review) },
+    candidate_published: if head == "" { PublicationGap { gap: StageOwed } } else { dogfood_publication_reading(head_sha: head, subject: e.publication_subject, evidence_source: e.publication_source) },
     cleanup: dogfood_cleanup_reading(p: e.session_placement),
     result_returned: dogfood_result_returned_reading_of(service: records.service),
   }
@@ -654,37 +576,10 @@ fn dogfood_route_receipt_for(v: DogfoodAttemptView) -> DogfoodRouteReceipt {
   dogfood_route_receipt(node_id: v.evidence.node_id, attempt_key: v.evidence.attempt_key, r: dogfood_route_readings(e: v.evidence, records: v.records))
 }
 
-// ── THE START RECEIPT: ONE MINT, VALIDATED JOINS, FIRST RECORDED ONLY ────────────────────────────
-//
-// WHAT "FIRST" MEANS, stated so it is not mistaken for more: the start receipt is the first complete
-// attempt, selected in refname order, by the first SUCCESSFUL RECORDER to observe one. The recorder runs in every belt tick until a receipt
-// exists, and each run scans the instance's whole durable attempt history (every dispatch ref, read
-// by its own attempt key -- gunbc.roadmap.roadmap_belt_actuate
-// belt_workflow_attempt_history_evidences_observe_for_instance), so a completed attempt is found
-// whether or not it is still its node's current attempt, and a tick that dies before recording
-// leaves it for the next tick to find. Among several complete attempts in one scan, the first in
-// refname order is taken: deterministic, not temporal. The established time is the recorder's own
-// typed clock reading; a refused clock refuses the record, it is never written as the time. Once a
-// valid receipt is in the slot the scan stops and the slot is never rewritten (create-only CAS).
 data dogfood_start_receipt_key: NonEmptyStr = "dogfood-start-receipt" as NonEmptyStr
 
 data dogfood_start_receipt_schema: String = "dogfood-start-receipt/v6"
 
-// THE SLOT LIVES IN A ROOT THE DEPLOYMENT ALREADY CONVERGES. The file CAS store does not create its
-// the attempt-state demand (gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_dispatch_attempt_state_directory) both deployment routes ensure with its owner
-// the AttemptStateRoot member gunbc.live_deploy.spec deployment_owned_steps installs with its owner
-// and mode before any belt timer runs, and the directory the session placement records already
-// share -- under its own key. A root of its own would be a second deployment member for one file.
-// THE START RECEIPT, every field the acceptance read requires. Minted only by
-// dogfood_start_candidate (from one WorkflowAttemptEvidence) or by the total decoder below, both of
-// which check every join; the wire encoder re-checks them, so correctness does not rest on
-// sole_constructor (native: v2.compiler.infer infer_sole_constructor_diags; seed: literal and
-// cast; seed residual f13/f19), which is defence in depth here.
-// THE JOINED SERVICE EVIDENCE THE START PINS (gunbc.roadmap.roadmap_service_evidence, #13109/#13157) is one
-// ServiceEvidenceSnapshot: the canonical evidence wire, persisted whole, from which the decoder of that
-// module derives the digest, the binding and every field's standing. The start receipt carries no
-// digest or standing list of its own, so the two can never describe different evidence, and the field
-// population is that module's, not a list kept here.
 type DogfoodStartReceipt sole_constructor {
   node_id: String
   attempt_key: String
@@ -707,11 +602,6 @@ type DogfoodStartReceipt sole_constructor {
   established_at: Rfc3339Timestamp
 }
 
-// The joins every start receipt must satisfy, whoever built it. Absent is valid; Present names the
-// first disagreement.
-// THE PINNED SERVICE EVIDENCE MUST ESTABLISH THE G3 AND G4 STAGES, not merely decode: a Final meter
-// (both token totals and seat time observed) and a published result whose PR and head are the
-// receipt's publication. None when they hold; otherwise the first failure.
 fn dogfood_pinned_g3_g4_holds(r: DogfoodStartReceipt) -> Bool {
   match dogfood_pinned_g3_g4_defect(r: r) { Absent => true  Present { value: _ } => false }
 }
@@ -758,9 +648,6 @@ fn dogfood_start_receipt_defect(r: DogfoodStartReceipt) -> String? {
   else { none }
 }
 
-// THE ONE MINT FROM EVIDENCE. It reads every stage from the single WorkflowAttemptEvidence it is
-// given and checks that the three established pieces speak of that one attempt and head. While any
-// stage is owed or refused there is no candidate.
 fn dogfood_start_candidate(v: DogfoodAttemptView, service: ServiceEvidenceReceipt, established_at: Rfc3339Timestamp) -> DogfoodStartReceipt? {
   let e = v.evidence
   match dogfood_route_receipt_for(v: v) {
@@ -804,9 +691,6 @@ fn dogfood_start_candidate(v: DogfoodAttemptView, service: ServiceEvidenceReceip
   }
 }
 
-// THE FIRST COMPLETE ATTEMPT in observation order, found WITHOUT a time: candidate discovery comes
-// before the clock is consulted, so an unavailable clock can only refuse timestamping a candidate
-// that exists, never a tick with nothing to record.
 fn dogfood_first_complete_evidence(views: List<DogfoodAttemptView>) -> DogfoodAttemptView? {
   fold(views, init: none, f: (acc, v) => match acc {
     Present { value: _ } => acc
@@ -818,8 +702,6 @@ fn dogfood_first_complete_evidence(views: List<DogfoodAttemptView>) -> DogfoodAt
   })
 }
 
-// THE ORDER OF THE RECORDER'S TWO QUESTIONS, pure so both arms are witnessed: no candidate is
-// NoCandidate whatever the clock says; a candidate with no usable clock refuses.
 type DogfoodStartStep<C>
   = StartNoCandidate
   | StartClockRefused { reason: String }
@@ -870,13 +752,10 @@ fn dogfood_start_receipt_wire(r: DogfoodStartReceipt) -> String? {
   }
 }
 
-// ── THE TOTAL DECODER ──
 type DogfoodStartReceiptDecode
   = StartReceiptDecoded { receipt: DogfoodStartReceipt }
   | StartReceiptInvalid { reason: String }
 
-// A missing or mistyped field decodes as empty (or zero), which the join validation refuses, so
-// the defect check is the whole of the decoder's judgment and there is no second list of rules.
 fn dogfood_decode_field(v: JsonValue, key: String) -> String {
   match json_field_string(obj: v, key: key) {
     FieldRead { value: s } => s
@@ -945,18 +824,12 @@ fn dogfood_start_receipt_decode(payload: String) -> DogfoodStartReceiptDecode {
   }
 }
 
-// ── THE RECORDER ──
 type DogfoodStartRecord
   = DogfoodStartRecorded { receipt: String }
   | DogfoodStartAlreadyRecorded
   | DogfoodStartNoCompleteAttempt
   | DogfoodStartRefused { reason: String }
 
-// THE ONE INSTANCE-BOUND JUDGMENT OF AN OCCUPIED SLOT, used by the recorder's first read, by its
-// lost-race read and by the acceptance read: the decoded receipt's pinned evidence must name exactly
-// the attempt's durable binding -- instance, node, attempt and launch revision, read from the
-// attempt's launch record in THIS instance (gunbc.roadmap.roadmap_service_evidence
-// service_evidence_snapshot_binding_defect).
 fn dogfood_receipt_binding_defect_here(instance: HostDashboardInstance, receipt: DogfoodStartReceipt) -> String? {
   match service_evidence_snapshot_binding_defect(
     snapshot: receipt.service_evidence,
@@ -971,10 +844,6 @@ fn dogfood_receipt_binding_defect_here(instance: HostDashboardInstance, receipt:
   }
 }
 
-// THE PINNED G3 AND G4 FACTS AGAINST THE ATTEMPT'S DURABLE RECORDS, read once through the service
-// evidence gather: the result reader must observe exactly the pinned event and claim, published at the
-// pinned PR and head, through a cleanly closed snapshot; the metering reader must observe a Final
-// record whose totals are the pinned ones and whose compute standing is the pinned one.
 fn dogfood_durable_g3_g4_defect(receipt: DogfoodStartReceipt, service: ServiceEvidenceObservation, executor: DispatchExecutorOriginRead) -> String? {
   match service {
     ServiceEvidenceAttemptUnlaunched => Present { value: "the attempt has no launch record to read its G3 and G4 records under" }
@@ -1038,8 +907,6 @@ fn dogfood_durable_metering_defect(receipt: DogfoodStartReceipt, observation: At
   }
 }
 
-// THE PINNED REQUEST AGAINST THE ATTEMPT'S DURABLE REQUEST RECORD: the receipt's request record must
-// be exactly the one the attempt carries.
 fn dogfood_request_record_defect(receipt: DogfoodStartReceipt, record: AttemptRequestBindingRead) -> String? {
   match record {
     RequestBindingRead { binding } =>
@@ -1050,8 +917,6 @@ fn dogfood_request_record_defect(receipt: DogfoodStartReceipt, record: AttemptRe
   }
 }
 
-// What an occupied slot means for the recorder, pure over the judgment: a receipt bound here is
-// already recorded; one that is not refuses, so it is never reported as this instance's start.
 fn dogfood_occupied_slot_record(defect: String?) -> DogfoodStartRecord {
   match defect {
     Absent => DogfoodStartAlreadyRecorded
@@ -1127,11 +992,6 @@ fn dogfood_start_record_ready(instance: HostDashboardInstance, root: NonEmptyStr
   }
 }
 
-// ── THE ACCEPTANCE CASE ──
-//
-// The roadmap row's execution contract reads the start-receipt slot and holds exactly when it holds
-// a receipt the total decoder accepts. A plain function rather than a floor witness: its subject is
-// a deployment's durable store, which a CI runner does not have. An unreadable slot is not a pass.
 fn dogfood_route_acceptance_holds_on(instance: HostDashboardInstance) -> Bool {
   if dogfood_start_store_unready(instance: instance) != "" { false } else { dogfood_route_acceptance_ready(instance: instance) }
 }

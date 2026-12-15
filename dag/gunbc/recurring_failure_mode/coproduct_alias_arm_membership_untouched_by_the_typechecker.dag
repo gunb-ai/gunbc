@@ -6,20 +6,6 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailur
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// THE SHAPE: a consumer module declares `type <Alias> = <CoreCoproduct>` and then matches values of the
-// core's type on arms written beside the alias, whose arm names are never checked as MEMBERS of the
-// expansion. The types agree (the alias IS the coproduct); what is unverified is that the spelled arm is
-// one of the alternatives. Neighbors this is NOT, checked row by row before opening it:
-// bare_variant_elected_by_spelling_not_by_expected_coproduct is VALUE position elected to the wrong
-// coproduct by spelling -- there the scrutinee's type is the bug; here the scrutinee's type is correct and
-// the PATTERN's arm is the unverified member. unresolved_variant_pattern_renders_as_a_catch_all_binding is
-// the Rust EMITTER rendering a bare arm when a parent enum failed to resolve; here the .dag typechecker
-// itself accepted the non-member. alias_declaration_binding_row_not_carried is the namespace graft
-// dropping the alias's binding row so the NAME is missing; here the name resolves fine and the arms ride a
-// second name for one concept. type_alias_identity_decided_by_spelling_at_each_check is alias-vs-expansion
-// TYPE IDENTITY at comparison sites; here identity is not in question, membership is.
-// a_local_variant_resolves_to_another_module_s_homonym_type needs two modules declaring the same arm name;
-// here one module declares the alias and the match.
 data coproduct_alias_arm_membership_untouched_by_the_typechecker: RecurringFailureMode = RecurringFailureMode {
   identity: "coproduct_alias_arm_membership_untouched_by_the_typechecker" as NonEmptyStr,
 

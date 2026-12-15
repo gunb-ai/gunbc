@@ -18,36 +18,10 @@ import gunbc.runner.runner_microvm_host_ready { microvm_host_binding_wet, Microv
 import gunbc.executor_privileged_operation { SystemdStartUnit }
 import gunbc.executor_privileged_apply { executor_privileged_operation_command }
 
-// ONE START OF THE SHAKEDOWN SLOT'S CONTROLLER UNIT, AND WHAT IT LEFT BEHIND.
-//
-// NOTHING STARTED THE SLOT UNIT. microvm_controller_install writes the locus and the template and
-// starts no instance, and no modeled path issued `systemctl start gunbc-microvm-slot@<instance>`, so
-// every receipt this lane owes -- the real job, the second attempt, the cancel -- had no first step.
-// This is that step, and nothing more: it asks systemd to start the unit and then reads what the
-// controller did. Everything the attempt DECIDES is the controller's (gunbc.runner.runner_microvm_slot_controller
-// and gunbc.runner.runner_microvm_lifecycle_realize); this module decides only whether it saw that happen.
-//
-// THE INSTANCE IS DERIVED, NEVER AN INPUT. The unit name comes from the shakedown slot row
-// (gunbc.runner.runner_slot_allocation srv1_microvm_shakedown_slot), so a dispatch cannot point this start at
-// another slot, and the start runs through the same modeled privileged operation, SystemdStartUnit,
-// whose argv the sudoers match is derived from. It starts a root-owned unit that
-// microvm_controller_install wrote; the job chooses no byte the root process evaluates.
-//
-// Restart=no MAKES ONE START ONE ATTEMPT, and Type=exec returns from `start` as soon as the controller
-// execs, so the unit is then waited for, bounded by the slot unit's own stop timeout -- the VMM
-// deadline plus every teardown bound, the same sum systemd enforces (runner_microvm_slot_unit
-// microvm_slot_unit_timeout_stop). The readback binds to the InvocationID systemd assigned THIS start,
-// and the controller's receipt is read at the path that id names, so a receipt from an earlier start
-// of the same unit cannot stand for this one.
 fn microvm_slot_start_unit() -> NonEmptyStr {
   microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot()) as String)
 }
 
-// WHAT A START OBSERVES, NAMED ONCE PER UNIT: the fixed unit, where its incarnation writes its
-// receipt, and how long the starter waits for it. The start discipline below -- refuse an active
-// unit, bind to a NEW InvocationID, read that invocation's receipt -- is one procedure over this
-// subject, so the controller's start and the shakedown broker's start (gunbc.runner.runner_microvm_slot_reserve)
-// cannot drift apart on the guard that makes one start one incarnation.
 type MicrovmUnitStartSubject {
   unit: NonEmptyStr
   writer: MicrovmReceiptWriter
@@ -82,9 +56,6 @@ type MicrovmControllerReceiptReading
   = ControllerReceiptRead { path: String, text: String }
   | ControllerReceiptUnreadable { path: String, detail: String }
 
-// A PROPERTY THAT COULD NOT BE READ IS ITS OWN ARM, NOT AN EMPTY STRING (review 70683). A failed
-// ShowProperty and a genuinely empty value are different facts, and collapsing them put a blank
-// exec_main_status inside a success and dropped the reason an invocation could not be read.
 type UnitPropertyReading
   = UnitPropertyRead { value: String }
   | UnitPropertyUnread { property: NonEmptyStr, detail: String }
@@ -109,8 +80,6 @@ fn invocation_property(unit: NonEmptyStr) -> UnitPropertyReading {
   show_property(unit: unit, property: systemd_unit_property_wire(property: InvocationIDProperty))
 }
 
-// Poll the expected invocation on both sides of the activity observation. An unread property or
-// another invocation never means this controller finished. The caller retains start exclusion.
 type MicrovmInvocationWait
   = InvocationStillRunning
   | InvocationTerminated
@@ -166,10 +135,6 @@ fn read_controller_receipt(subject: MicrovmUnitStartSubject, invocation_id: NonE
   }
 }
 
-// THE JOB RUNS ON THE HOST THE DISPATCH NAMED, AND THE SLOT LIVES ON ONE HOST. The unit name is
-// derived from the shakedown slot, so a dispatch pinned to any other host would ask that host to
-// start a unit it does not carry; the binding the boot probe already reads is checked first and a
-// mismatch refuses by name instead of reaching systemctl.
 fn microvm_slot_start_run() -> MicrovmSlotStartRun {
   microvm_unit_start_run(subject: microvm_slot_start_subject())
 }
@@ -186,12 +151,6 @@ fn microvm_unit_start_run(subject: MicrovmUnitStartSubject) -> MicrovmSlotStartR
   }
 }
 
-// ONE START IS ONE ATTEMPT ONLY IF THIS STEP'S START IS THE ONE THAT RAN (review 70683). `systemctl
-// start` on a unit that is already active does nothing and exits zero, so a step that trusted it would
-// wait for, and read the receipt of, an EARLIER start and report it as this dispatch's attempt. So the
-// unit must be inactive before the start -- an active one refuses, naming the running invocation --
-// and the InvocationID after the start must be a new one, different from the id read before it (empty
-// if the unit never ran). Only then is the receipt at that id's path this start's.
 fn microvm_unit_start_on_its_host(subject: MicrovmUnitStartSubject) -> MicrovmSlotStartRun {
   let unit = subject.unit
   if systemd.Systemctl.IsActive(unit: unit).active {
@@ -264,11 +223,6 @@ fn controller_receipt_text(c: MicrovmControllerReceiptReading) -> String {
   }
 }
 
-// SUCCESS MEANS THE CONTROLLER RAN AND ITS RECEIPT WAS READ FOR THIS INVOCATION, whatever that
-// receipt says. A controller that refused or quarantined still exits this step zero only if its
-// receipt is on disk for this start; the receipt's content is the finding, and this step's job is to
-// have obtained it. Every other arm -- a refused start, an unread invocation, a unit still running at
-// its own bound, an unreadable receipt -- fails the step, because no receipt of this attempt exists.
 fn microvm_slot_start_admitted(r: MicrovmSlotStartRun) -> Bool {
   match r {
     SlotStartCompleted { unit: _, invocation_id: _, exec_main_status: _, controller_receipt: ControllerReceiptRead { path: _, text: _ } } => true

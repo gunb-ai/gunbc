@@ -63,23 +63,8 @@ data gunbai_ci_app_pem_secret: SecretRef = SecretRef {
 
 data gunbai_ci_declared_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 104134109 }
 
-// BOTH APPS CARRY THEIR INSTALLATION ID HERE, AND THE ASYMMETRY THAT USED TO EXIST IS THE REASON.
-// gunbai-ci's id was recorded and gunbai-bot's was not, so wiring anything to gunbai-bot sent a
-// human to github.com/organizations/gunb-ai/settings/installations to read a number off a URL --
-// twice, because the first reader had no reason to think it was worth writing down. An installation
-// id is a forge fact like the app id beside it: not derivable, not guessable, and cheap to hold.
-//
-// THE STRUCTURE ALREADY REFUSES TO MINT WITHOUT ONE -- gunbc.auth.github_app_credential_step AppInstallationTokenMint takes
-// installation_id as a required field, so no token spec can be built that omits it. What was missing
-// was never the wall; it was the RECORD. This row is that record.
 data gunbai_bot_declared_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 136673607 }
 
-// THE PROGRAMMING-AGENT APP'S KEY, WHICH ALREADY EXISTS AND ALREADY SAYS WHAT IT IS FOR. Secret
-// Manager carries it labelled purpose=ci-heal-push app=gunbai-bot, created 2026-09-09 by the
-// root-cause effort that was meant to build the heal publisher and stopped before wiring it
-// (gunbc#10958). Declaring it here rather than in the publisher's own module is the same placement
-// rule gunbai_ci_app_pem_secret follows: the key belongs to the App, and the App's home is this
-// module. A publisher that declared its own copy would be a second home for one forge fact.
 data gunbai_bot_app_pem_secret: SecretRef = SecretRef {
   project: fleet_secrets_gcp_project,
   secret: "agent-github-app-private-key",
@@ -87,10 +72,6 @@ data gunbai_bot_app_pem_secret: SecretRef = SecretRef {
   hash_state: HashPending,
 }
 
-// TEMPORARY: every environment, including the srv1 lab, mints with the PROD App gunbai-bot
-// (operator 2026-10-13: "we can repoint later"). The host copy is the same Secret Manager
-// payload fleet-converge places; the blast radius of that file is the installation's full
-// grant, not the narrowed token a mint requests. Dissolve when each environment has its own App.
 data publication_environments_share_prod_gunbai_bot: DissolutionCondition = unbound_dissolution(
   description: "NAMED CAPABILITY: each environment mints with a GitHub App installed and keyed for that environment alone, so a lab host cannot mint a token the PROD installation would accept. SUFFICIENT FOR deleting this row and repointing gunbc.auth.github_apps gunbai_bot_host_signing_key / the publication helper's mint at that App. NOT satisfied by adding a second installation id on gunbai-bot, nor by narrowing the minted token (the host key can still request any permission the installation holds)." as NonEmptyStr
 )
@@ -123,14 +104,6 @@ fn app_settings_permissions_locator(app: DeclaredGitHubApp) -> Uri {
   )
 }
 
-// CUSTODY IS OBSERVED BY USE, NOT BY FINGERPRINT EQUALITY. GitHub's REST API exposes no App's
-// registered public-key fingerprints (they are on the settings page only), so a field comparing a
-// derived fingerprint against a "registered" one had no producer. The discriminator that does
-// exist is stronger: GitHub answered GET /app (extdeps.github.app github.AuthenticatedApp) for a
-// JWT signed by `key`, and returned `accepted_as`. An unregistered or revoked key is a 401 there
-// (SignerKeyRejected), and a key registered to another App returns that App's id
-// (SignerNamesDifferentApp). The reading proves custody AT observed_at, not forever: a key revoked
-// after it is not seen by this value, which is why the state is re-observed rather than stored.
 type ObservedGitHubAppSigner {
   key: JwsSigningKeyRef
   accepted_as: GitHubAppId
@@ -420,23 +393,6 @@ type BoundObservationProducer {
   producer: DeclarationRef
 }
 
-// THIS IS A BINDING STANDING, NOT A PRODUCER, and the name matters beyond taste. It was
-// `ObservationProducer` until 2026-09-18, which collided with std.observation's type of the same
-// name -- a different concept entirely (CoordinatorProducer | OrdinaryWorkerProducer |
-// ScopedWorkerProducer, who produces an observation). The two are a gunbc.design_argument::single_authority meaning fork:
-// one name, two materially different meanings.
-//
-// THE COLLISION WAS NOT INERT. operator_packet_or_producer_binding's `observation` parameter bound
-// the WRONG declaration, so a value constructed as ObservationProducerBound was read inside the
-// function as ObservationProducerAbsent, and the fold returned BindObservationProducer for a
-// producer that was bound. Three claims in test.claim.github_app_registry_witness therefore asserted
-// the OPPOSITE of what they read as, on main, with nothing refusing -- including the one that is the
-// executing evidence for the per-App binding annotation below. Rostered at
-// gunbc.recurring_failure_mode a_bare_type_name_binds_the_wrong_declaration.
-//
-// Absent and Bound are a STANDING over a required observation; the producer itself is what
-// BoundObservationProducer carries. Naming the standing after the thing it stands over is what made
-// the collision available in the first place.
 type ObservationProducerBinding
   = ObservationProducerAbsent { required_observation: RequiredObservation }
   | ObservationProducerBound { bound: BoundObservationProducer }
@@ -451,26 +407,18 @@ type GitHubAppNextAction
       readback: BoundObservationProducer
     }
 
-// WHICH OBSERVATIONS ARE BOUND IS A PER-APP FACT, NOT A MODULE-WIDE ONE. These three
-// bindings were module-level data read directly by control_plane_next_action, so binding a
-// real producer for one App would have simultaneously reported every other App as observed
-// - including gunbai_bot, which no producer watches. That is a rung claim made on a subject
-// whose evidence does not exist (gunbc.design_argument::guarantee_ladder (rung honesty)), so the binding travels with the App.
 type AppObservationProducers {
   app_registration: ObservationProducerBinding
   installation: ObservationProducerBinding
   signer_fingerprint: ObservationProducerBinding
 }
 
-// The all-absent set: the honest standing for any App this repository does not yet observe.
-// It is a NAMED default, never an implicit one - a caller must say which App it is passing.
 data no_bound_observations: AppObservationProducers = AppObservationProducers {
   app_registration: ObservationProducerAbsent { required_observation: AppRegistrationReadbackObservation },
   installation: ObservationProducerAbsent { required_observation: InstallationReadbackObservation },
   signer_fingerprint: ObservationProducerAbsent { required_observation: SignerFingerprintObservation },
 }
 
-// gunbai_bot (the programming-agent App) is observed by nothing today.
 data gunbai_bot_observations: AppObservationProducers = no_bound_observations
 
 fn operator_packet_or_producer_binding(

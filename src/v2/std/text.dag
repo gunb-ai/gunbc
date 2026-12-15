@@ -47,13 +47,6 @@ fn fold_source_step<R>(acc: R, algebra: SourceFold<R>) -> R {
   }
 }
 
-// THE END OF THE SOURCE IS ONE STEP, AFTER THE LAST SCALAR. The scalars of `src` are the fold's fuel
-// (init receives the source, so the algebra reads it itself), and a step that takes a whole lexeme
-// spends one unit of fuel on several scalars. So an algebra whose step on an exhausted source is a
-// DECISION -- the lexer's end-of-input verdict on a mode still open -- has fuel left to reach it only
-// when some earlier step took more than one scalar; on a source of exactly one-scalar steps the fuel
-// ran out on the last scalar and the decision never ran. The last step is therefore taken here, not
-// left to the count, and it is subject to is_done like every other.
 fn fold_source<R>(src: String, algebra: SourceFold<R>) -> R {
   let scalar_steps = fold_list(
     xs: src,
@@ -63,45 +56,10 @@ fn fold_source<R>(src: String, algebra: SourceFold<R>) -> R {
   fold_source_step(acc: scalar_steps, algebra: algebra)
 }
 
-// THE AUTHORITY FOR STRING EQUALITY, AND WHAT IT DOES NOT YET REACH. The byte-identical copies
-// this change reaches across v2.lens collapse here. That is the whole of what this change does,
-// and it is NOT one string_eq corpus-wide: byte-identical forks survive elsewhere, several of
-// them under names that do not spell string_eq exactly.
-//
-// THE CENSUS IS THE INSTRUMENT, NOT A LIST. Re-derive the residue rather than reading a count that
-// rots the moment anyone adds or removes a copy. ONE COMMAND (the roster header that used to name
-// its twin is deleted with the wave-admission wall, 2026-09-19, so this is now its only home):
-//   grep -rnE '^fn [a-z_]*string_eq[a-z_]*\(' --include=*.dag dag/ src/v2
-// A LIST OR A NUMBER WRITTEN HERE WOULD BE STALE ON THE NEXT MERGE and would be cited as coverage
-// after it stopped being true, which is why neither appears in this annotation.
-//
-// AN EARLIER WORDING OF THIS NOTE NAMED THE NARROW PATTERN '^fn string_eq' AND CALLED
-// grammar_coverage_string_eq THE renamed exception. BOTH WERE FALSE. The narrow pattern misses
-// every renamed fork, and grammar_coverage was not the only one -- the command above finds
-// several. That clone no longer exists: it was retained here on the ground that its module
-// declared no imports, and the retention was rejected because naming that module's own imports is
-// source work this change can express, which is not a dissolution trigger but a task. So
-// v2.lens.enforcement.grammar_coverage now names its import surface and calls this declaration.
-// EVERY FORK THE COMMAND STILL FINDS IS UNDECLARED RESIDUE: no reason recorded, no retention
-// stated, nothing at its declaration saying why it is still there.
-//
-// TRIGGER, per fork rather than for the set: a fork collapses when a change touches its module,
-// or earlier if that module's import closure already reaches v2.std.text. There is no single event
-// that retires the whole residue, which is why this is a per-fork trigger and not a date.
-//
-// WHAT WILL ENCOUNTER IT: the gunbc.design_argument::single_authority single-authority reviewer, a standing criterion
-// declared in gunbc.design_argument and derived into reviewers by gunbc.roadmap.roadmap_review_criteria,
-// which asks whether a change gives one concept a second name or a second home. It runs on changes
-// to this repository. This annotation exists so that reviewer meets a DECLARED residue with a
-// working census rather than rediscovering an undeclared one with a command that under-reports it.
 fn string_eq(a: String, b: String) -> Bool {
   a == b
 }
 
-// THE CHAR INSTANCE OF std.algebra.split_on. One split body lives in std.algebra; this is Char
-// equality applied to it. `string_replace` below still routes through here, so the split-then-join
-// replacement keeps the same single body. The delimiter stays a FreeSemigroup so the empty-delimiter
-// arm (a convention, not a grammar) has no inhabitant here -- the structural guarantee lives in split_on.
 fn string_split(source: String, delimiter: FreeSemigroup<Char>) -> FreeMonoid<String> {
   split_on(xs: source, delimiter: delimiter, eq: char_eq)
 }
@@ -115,12 +73,6 @@ fn string_join(fields: FreeMonoid<String>, separator: String) -> String {
   )
 }
 
-// Substring over the v2 String model. Char-count index unit: from_index and to_index are positions in
-// the Char sequence, not bytes; the result is the half-open range [from_index, to_index). Composition of
-// std.algebra.skip and std.algebra.take_prefix over the persistent List carrier, so out-of-range bounds
-// clamp exactly as the two delegates do (skip clamps n<=0 to the whole sequence, take_prefix clamps n<=0
-// to Empty), and no host text builtin is invoked -- the host primitive_string_substring counts bytes, so
-// the Char-unit length must be taken from std.algebra.length at the caller to keep the units in agreement.
 fn string_substring(source: String, from_index: Int, to_index: Int) -> String {
   std.algebra.take_prefix(
     xs: std.algebra.skip(xs: source, n: from_index),
@@ -128,26 +80,10 @@ fn string_substring(source: String, from_index: Int, to_index: Int) -> String {
   )
 }
 
-// Replacement is split-then-join over the same nonempty-needle carrier string_split uses: every
-// occurrence of the needle becomes a cut, and the replacement is interleaved at each cut. Purely
-// structural (list folds only) -- no host string builtin, so the emitted mirror carries it at the
-// same types as every other text fold.
 fn string_replace(source: String, needle: FreeSemigroup<Char>, replacement: String) -> String {
   string_join(fields: string_split(source: source, delimiter: needle), separator: replacement)
 }
 
-// ALPHABET MEMBERSHIP IS CHARACTER MEMBERSHIP, NOT SUBSTRING SEARCH. Every consumer this replaced
-// asked "is each character of s drawn from this admitted alphabet", and every one of them spelled
-// it as a host `string_contains(s: alphabet, pattern: ch)` -- substring search over a one-character
-// needle -- under a hand-rolled index walk carrying `i` and `n` past `char_at`. Two costs rode on
-// that spelling. The operand of `char_at` is a String, not a Char, so each site had to VALIDATE
-// `string_length(s: ch) == 1` to recover the fact the type should have carried; over the structural
-// carrier the element IS a Char and that state has no constructor (gunbc.design_argument::guarantee_ladder, rung 4).
-// And substring search is the wrong semantic question: it answers containment of a SEQUENCE, so a
-// two-character operand would be admitted by an alphabet that spells it contiguously.
-//
-// The derivation is the list algebra, unchanged: membership is `contains` under char equality,
-// and the scan is `for_all` / `any` over the same carrier. No index, no bound, no second walk.
 fn string_contains_char(s: String, c: Char) -> Bool {
   contains(xs: s, item: c, eq: char_eq)
 }
@@ -156,8 +92,6 @@ fn string_all_chars_in(s: String, alphabet: String) -> Bool {
   for_all(xs: s, predicate: fn(c) { string_contains_char(s: alphabet, c: c) })
 }
 
-// Spelled as the negated for_all because the seed binds no bare roster head: gunbc.recurring_failure_mode seed_consumes_no_collection_roster_head.
 fn string_any_char_in(s: String, alphabet: String) -> Bool {
   !(for_all(xs: s, predicate: fn(c) { !(string_contains_char(s: alphabet, c: c)) }))
 }
-

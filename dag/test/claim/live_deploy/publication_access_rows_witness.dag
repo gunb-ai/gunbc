@@ -1,9 +1,5 @@
 module test.claim.live_deploy.publication_access_rows_witness
 
-// THE PUBLICATION HELPER'S ACCESS, AS ROWS: the confined view its unit renders, the named read grants on the
-// object and ref stores and the door's connect grant, and where the apply plans place them. Every claim here is
-// pure; the grant leg's real execution is test.claim.live_deploy.publication_access_grant_wet_witness.
-
 import std.types { String, NonEmptyStr, FilePath, List, Int }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
@@ -54,8 +50,6 @@ import gunbc.roadmap.roadmap_dashboard_instance { dashboard_git_worker_directory
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── The confined view ──────────────────────────────────────────────────────────────────────
-
 fn helper_lines(spec: DeploymentSpec) -> List<String> {
   systemd_unit_file_lines(file: live_deploy_publication_service_unit_file(spec: spec))
 }
@@ -81,10 +75,6 @@ fn binds_door(spec: DeploymentSpec) -> Bool {
   }
 }
 
-// Every instance's helper -- the placed one and the lab -- renders the tmpfs over its root, the read-only source
-// and binary, the one writable spool and a private /tmp. The placed instance's door lives under its own root, so
-// its helper binds the door's directory back read-only; the lab's door lies outside the lab's root and is not
-// bound. RED if any directive is dropped, if a second writable bind appears, or if the door bind moves.
 test fn every_publication_helper_unit_renders_its_confined_view() -> Bool {
   let live = deployment_spec_srv1()
   let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
@@ -93,8 +83,6 @@ test fn every_publication_helper_unit_renders_its_confined_view() -> Bool {
     && match lab.role_singletons { HoldsNoRoleSingleton => true  HoldsProdRoleSingletons { holder: _ } => false }
     && !any(helper_lines(spec: lab), l => string_contains(s: l, pattern: "fabric-storage-door"))
 }
-
-// ── The grant rows ───────────────────────────────────────────────────────────────────────────
 
 fn read_execute() -> PermissionBits { PermissionBits { read: true, write: false, execute: true } }
 
@@ -106,9 +94,6 @@ fn granted_to(g: DirectoryAclGrant, path: String, uid: Int) -> Bool {
   }
 }
 
-// The object and ref store tops carry exactly one read grant to the publication principal each, and logs/ none;
-// the dedicated-worker migration ends with exactly those two setfacl commands, after every mode. RED if a grant is
-// dropped, widened to logs/, or set before a mode the migration later rewrites.
 test fn the_object_and_ref_store_tops_carry_one_read_grant_each() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let uid = fleet_posix_srv1_publication_user.uid
@@ -138,8 +123,6 @@ fn list_at_or_empty(xs: List<List<String>>, i: Int) -> List<String> {
   }
 }
 
-// A host with no reading of the principal yields an unresolved grant: no set command, and a readback refusal that
-// names the host whatever the listing says. The host with a reading resolves. RED if an unread host is granted.
 test fn a_host_without_a_reading_of_the_principal_refuses_the_grant() -> Bool {
   let unread = directory_acl_grant_for(path: "/tmp/x" as NonEmptyStr, user: fleet_posix_publication_user_on(host: "srv-unread" as NonEmptyStr), perms: read_execute(), principal: fleet_posix_publication_principal_label, host: "srv-unread" as NonEmptyStr)
   let read = directory_acl_grant_for(path: "/tmp/x" as NonEmptyStr, user: fleet_posix_publication_user_on(host: "srv1" as NonEmptyStr), perms: read_execute(), principal: fleet_posix_publication_principal_label, host: "srv1" as NonEmptyStr)
@@ -148,7 +131,6 @@ test fn a_host_without_a_reading_of_the_principal_refuses_the_grant() -> Bool {
     && count(directory_acl_grant_set_words(g: read)) > 0
 }
 
-// The door's connect grant is traverse alone, on the door's directory, to the publication principal.
 test fn the_door_connect_grant_is_traverse_only() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let grants = fabric_storage_door_connect_grants(instance: lab)
@@ -162,14 +144,10 @@ test fn the_door_connect_grant_is_traverse_only() -> Bool {
     })
 }
 
-// ── The readback judges a numeric listing ──────────────────────────────────────────────────
-
 fn sample_grant(uid: Int) -> PosixAclUserGrant {
   PosixAclUserGrant { user: PosixUser { name: "sample" as NonEmptyStr, uid: uid, gid: uid, shell: LoginShellUnobserved }, perms: read_execute() }
 }
 
-// A listing holds the grant only with one entry for the declared ID at exactly the declared permissions and a mask
-// that admits them. RED if the mask is ignored, if a wider or narrower entry passes, or if another ID passes.
 test fn a_listing_holds_the_grant_only_at_its_id_perms_and_mask() -> Bool {
   let g = sample_grant(uid: 4242)
   posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4242:r-x\ngroup::rwx\nmask::rwx\nother::---\n", grant: g)
@@ -181,8 +159,6 @@ test fn a_listing_holds_the_grant_only_at_its_id_perms_and_mask() -> Bool {
     && !posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4242:r-x\nuser:4242:r-x\ngroup::rwx\nmask::rwx\nother::---\n", grant: g)
     && !posix_acl_user_grant_holds_in_text(text: "", grant: g)
 }
-
-// ── The grants in the apply plans ──────────────────────────────────────────────────────────
 
 fn plan_legs(p: DeployApplyPlan) -> List<DeployApplyLeg> {
   match p {
@@ -200,14 +176,6 @@ fn index_of_step(legs: List<DeployApplyLeg>, step: String, i: Int) -> Int {
 
 fn at(legs: List<DeployApplyLeg>, step: String) -> Int { index_of_step(legs: legs, step: step, i: 0) }
 
-// The dedicated-worker subtree group sets each store top's grant after that child's regroup and before the
-// repository posture, and logs/ gets none. RED if a grant leg is dropped, misplaced before its child's mode, or
-// added to logs/.
-// THE DEDICATED ROUTE, SUPPLIED BY THE DECLARED DEDICATED ROW (deployment-stage-ladder L3). With L1's
-// admitted interim change every rostered row answers the service-user arm, so these helpers drive the
-// route's own builders with the dedicated_worker_probe row (DeclaredWorkerAccount { WorkerDedicatedAccount },
-// sharing the lab's repo root). The dedicated members ride full_install_plan as an ARGUMENT; roster
-// MEMBERSHIP is untouched.
 fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
 
 fn dedicated_git_worker_dirs() -> List<OwnedDirectoryTarget> {
@@ -251,8 +219,6 @@ fn dedicated_group_plan(spec: DeploymentSpec) -> DeployApplyPlan {
 
 test fn the_subtree_group_sets_each_store_grant_after_its_child_regroups() -> Bool {
   let spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  // THE DEDICATED ROUTE, SUPPLIED BY THE DECLARED DEDICATED ROW (deployment-stage-ladder L3): the grant
-  // legs live in the dedicated body, which the interim roster (all service-user rows) no longer dispatches.
   let legs = plan_legs(p: dedicated_group_plan(spec: spec))
   let objects_acl = at(legs: legs, step: "git-worker-subtree-acl-.git/objects")
   let refs_acl = at(legs: legs, step: "git-worker-subtree-acl-.git/refs")
@@ -285,8 +251,6 @@ fn door_ensure_then_grant(legs: List<DeployApplyLeg>, door: String) -> Bool {
   }
 }
 
-// The deployment that holds the door installs its directory and then sets the connect grant on it; the lab, which
-// holds no door, plans no directory grant at all. RED if the grant leaves the door's install, or reaches the lab.
 test fn the_door_directory_install_is_followed_by_its_connect_grant() -> Bool {
   let live = deployment_spec_srv1()
   let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
@@ -301,15 +265,8 @@ test fn the_door_directory_install_is_followed_by_its_connect_grant() -> Bool {
     && count(filter(lab_legs, l => match l { ApplyLegAclGrant { step: _, grant: _ } => true  _ => false })) == 0
 }
 
-// ── The host's tools ───────────────────────────────────────────────────────────────────────
-
-// A plan that sets a grant requires the acl package's two tools, setfacl then getfacl, each installed from the
-// acl package; a plan with no grant requires nothing from that roster. RED if the roster loses a tool, names
-// another package, or is required of a plan that sets no grant.
 test fn a_plan_that_sets_a_grant_requires_the_acl_tools() -> Bool {
   let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  // THE GRANTING PLAN is the dedicated body, supplied by the declared dedicated row (L3); the standing
-  // lab plan (the interim route through plan()) is the no-grant comparison through the real consumer.
   let granting = plan_legs(p: dedicated_group_plan(spec: lab))
   let plain = plan_legs(p: deploy_apply_directories_plan(spec: lab, plan: deploy_witness_full_install_plan(spec: lab)))
   let tools = deploy_apply_host_cli_requirements(legs: granting)

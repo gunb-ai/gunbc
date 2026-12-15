@@ -11,13 +11,6 @@ import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import std.algebra { Cons, Empty }
 
-// The NIST prime-field curves as ONE family (SP 800-186 §3.2.1): short Weierstrass
-// y² = x³ − 3x + b over GF(p), a = −3 for every member, with ECDSA verification over them
-// (FIPS 186-5 §6.4.2). The group law and the verification fold are written once here over a
-// supplied PrimeCurve; extdeps.crypto.nist_p256 and extdeps.crypto.nist_p384 are its parameter
-// rows. This is gunbc.design_argument::minimize_redundancy's horizontal move: P-256 and P-384 differ in five published integers and
-// one width, not in arithmetic, and a second copy of the Jacobian formulas would be the fork gunbc.design_argument::single_authority
-// forbids. The formulas are the P-256 ones that landed in gunbc#11645, moved, not rewritten.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -25,9 +18,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// The domain parameters as the curve modules publish them, plus the two Montgomery contexts
-// derived from p and n. coordinate_octets is the SEC 1 field-element width (32 for P-256, 48 for
-// P-384); hash truncation in the verifier is decided from it.
 type PrimeCurve {
   p: BigNat
   n: BigNat
@@ -39,11 +29,6 @@ type PrimeCurve {
   coordinate_octets: Int
 }
 
-// 24-bit limbs: the fewest that hold `bits` bits -- the ceiling of bits / 24, which is the 11 P-256
-// shipped with in gunbc#11645 (256 -> 11) and gives 384 -> 16. R = 2^(24·width) exceeds the modulus
-// by construction; std.bignat's Montgomery folds carry their own working headroom. A first cut of
-// this fold added a limb here and its annotation claimed 11 anyway (review 69614 of gunbc#11981):
-// a silent ~19% cost on every multiply, caught by a reviewer computing the expression.
 fn prime_curve_limb_width(bits: Int) -> Int {
   (bits + 23) / 24
 }
@@ -59,8 +44,6 @@ fn prime_curve(p_octets: List<Int>, n_octets: List<Int>, b_octets: List<Int>, gx
   }
 }
 
-// ── Jacobian points over the field, coordinates in Montgomery form ──────────────────────────
-// (X, Y, Z) represents (X/Z², Y/Z³); Z = 0 is the point at infinity.
 type JacobianPoint {
   x: BigNat
   y: BigNat
@@ -82,7 +65,6 @@ fn curve_affine(c: PrimeCurve, x: BigNat, y: BigNat) -> JacobianPoint {
   JacobianPoint { x: montgomery_to(ctx: c.field, a: x), y: montgomery_to(ctx: c.field, a: y), z: montgomery_to(ctx: c.field, a: bignat_one()) }
 }
 
-// Doubling for a = −3 (Bernstein and Lange, Explicit-Formulas Database, dbl-2001-b).
 fn curve_double(c: PrimeCurve, p: JacobianPoint) -> JacobianPoint {
   if jacobian_is_infinity(p: p) { p } else {
     let delta = curve_fsqr(c: c, a: p.z)
@@ -102,8 +84,6 @@ fn curve_double(c: PrimeCurve, p: JacobianPoint) -> JacobianPoint {
   }
 }
 
-// Addition (Explicit-Formulas Database, add-2007-bl), with its two exceptional inputs decided rather
-// than fed through: equal points double, opposite points give infinity.
 fn curve_add(c: PrimeCurve, p: JacobianPoint, q: JacobianPoint) -> JacobianPoint {
   if jacobian_is_infinity(p: p) { q } else if jacobian_is_infinity(p: q) { p } else {
     let z1z1 = curve_fsqr(c: c, a: p.z)
@@ -132,7 +112,6 @@ fn curve_add(c: PrimeCurve, p: JacobianPoint, q: JacobianPoint) -> JacobianPoint
   }
 }
 
-// ── u1·G + u2·Q by Shamir's simultaneous method ─────────────────────────────────────────────
 type ShamirBit {
   u1: Int
   u2: Int
@@ -160,10 +139,6 @@ fn curve_double_scalar(c: PrimeCurve, u1: BigNat, g: JacobianPoint, u2: BigNat, 
   })
 }
 
-// THE GROUP LAW'S OWN EVIDENCE (review 69917 of gunbc#11981): a Jacobian point (X:Y:Z) lies on
-// y^2 = x^3 - 3x + b exactly when Y^2 = X^3 - 3·X·Z^4 + b·Z^6, decided in a handful of field
-// operations and with no inversion, so a doubling or an addition can be checked for closure at a
-// cost near curve_on_curve's. Infinity is on every curve.
 fn curve_jacobian_on_curve(c: PrimeCurve, p: JacobianPoint) -> Bool {
   if jacobian_is_infinity(p: p) { true } else {
     let z2 = curve_fsqr(c: c, a: p.z)
@@ -177,12 +152,10 @@ fn curve_jacobian_on_curve(c: PrimeCurve, p: JacobianPoint) -> Bool {
   }
 }
 
-// The additive inverse of an affine-embedded point: (X : −Y : Z).
 fn curve_negate(c: PrimeCurve, p: JacobianPoint) -> JacobianPoint {
   JacobianPoint { x: p.x, y: curve_fsub(c: c, a: montgomery_to(ctx: c.field, a: bignat_zero_limbs()), b: p.y), z: p.z }
 }
 
-// ── Public key validation (SP 800-186 §D.1.1 partial validation: on the curve, in range) ─────
 fn curve_on_curve(c: PrimeCurve, x: BigNat, y: BigNat) -> Bool {
   let xm = montgomery_to(ctx: c.field, a: x)
   let ym = montgomery_to(ctx: c.field, a: y)
@@ -192,21 +165,11 @@ fn curve_on_curve(c: PrimeCurve, x: BigNat, y: BigNat) -> Bool {
   bignat_compare(a: curve_fsqr(c: c, a: ym), b: curve_fadd(c: c, a: curve_fsub(c: c, a: x3, b: three_x), b: bm)) == 0
 }
 
-// Split a list after `n` elements.
 type OctetSplit {
   front: List<Int>
   back: List<Int>
 }
 
-// THE POSITION IS CARRIED, NOT RECOUNTED. This fold previously asked count(acc.front) once per
-// octet to decide which side the octet belonged on -- an O(n) scan inside an O(n) fold, so a
-// quadratic shape on the splitter the whole family consumes. curve_admit_point_octets calls it
-// TWICE PER POINT, and it is billed work on the acceptance path: two of the identities this change
-// admits under a declared drop run it over 97-octet P-384 points. gunbc.design_argument::how_to_work, bare minimum
-// cost: a proven cost-shape defect is always fixed regardless of the realized n, because "n is
-// small here" is not a time-stable fact and reuse changes n. The index the fold already walks past
-// is the same number count() was recomputing, so carrying it is not an optimisation trade -- it
-// removes work without adding a cache, a key or an invalidation rule.
 type OctetSplitFold {
   index: Int
   front: List<Int>
@@ -223,24 +186,6 @@ fn octet_split(xs: List<Int>, n: Int) -> OctetSplit {
   OctetSplit { front: split.front, back: split.back }
 }
 
-// ── ECDSA verification (FIPS 186-5 §6.4.2), over a SUPPLIED DIGEST ──────────────────────────
-// key: the SEC 1 uncompressed point 0x04 || X || Y (1 + 2·coordinate_octets). signature: the
-// fixed-width r || s (2·coordinate_octets). digest: the hash of the message, already computed by
-// the caller, because which hash signs a curve is the SIGNATURE ALGORITHM's fact and not the
-// curve's -- Apple's chain signs a P-384 key with SHA-256 at one link and SHA-384 at the next
-// (extdeps.apple.app_attest_sample_ios_14_4). Answers:
-//   Present true  -- the signature verifies;
-//   Present false -- well-formed inputs, and it does not;
-//   Absent        -- an input is not an admitted encoding: wrong length, a prefix other than 0x04,
-//                    a coordinate ≥ p, a point off the curve, r or s outside [1, n−1], or a digest
-//                    longer than the coordinate (the caller must truncate per §6.4.2 step 3; none of
-//                    the (curve, hash) pairs in use here need it, so it is refused rather than done).
-// ── Admitting a SEC 1 point ──────────────────────────────────────────────────────────────────
-// ONE PREDICATE for "these octets name a point this curve's arithmetic may be fed": the length,
-// the 0x04 prefix, BOTH COORDINATES BELOW p (std.bignat's Montgomery routines assume reduced
-// residues; an unreduced one computes garbage rather than refusing), and the curve equation. The
-// verifier and every public-key check consume this one fold, so no entry point can skip a
-// precondition another one keeps (review 69664 of gunbc#11981).
 type AdmittedPoint
   = PointAdmitted { x: BigNat, y: BigNat }
   | PointNotAdmitted
@@ -275,8 +220,6 @@ fn curve_ecdsa_verify_octets(c: PrimeCurve, key: List<Int>, signature: List<Int>
   }
 }
 
-// e = the digest as an integer. With the digest no longer than the coordinate, e < 2^(8w) < 2n,
-// so one reduction suffices; likewise the final v = x mod n, because x < p < 2n.
 fn curve_verify_checked(c: PrimeCurve, qx: BigNat, qy: BigNat, r: BigNat, s: BigNat, digest: List<Int>) -> Bool {
   let e = montgomery_reduce_once(ctx: c.order, a: bignat_from_octets(octets: digest))
   let sm = montgomery_to(ctx: c.order, a: s)

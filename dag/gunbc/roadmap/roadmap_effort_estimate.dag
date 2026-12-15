@@ -7,23 +7,13 @@ import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid }
 
-// THE ESTIMATE OVERRUN MEASUREMENT below reads the plan from its authority and the working-day week from
-// the calendar authority; both imports belong to that section (see its header for what each is used for).
 import gunbc.roadmap.roadmap_decomposition {
-  decomposition_for, stages_leaf_days, stages_leaf_count, Priced, Unpriced, Counted, Uncounted,
+  decomposition_for, stages_leaf_days, stages_leaf_count, Priced, DayEstimateAbsent, Unpriced, Counted, Uncounted,
 }
 import gunbc.roadmap.roadmap_schedule_calendar { working_days_between, days_between, date_text }
 import std.decl_ref { DeclarationRef, declaration_ref_display_key }
 import gunbc.design_ruling { estimate_overrun_factor_is_twice_the_plan_2026_12_11 }
 
-// THE CLOCK IS THE ESTIMATE, NOT THE MILESTONE (gunbc.design_ruling::effort_estimates_are_public_and_live_in_gunbc,
-// operator 2026-11-17, reversing the private-only placement; the shape is the operator's own from the private
-// plan, 2026-11-03). One row per estimate, keyed by the roadmap node that stands for the milestone: when it was
-// made, when the work starts, when it is realistically done, when it is pessimistically done, and the basis the
-// numbers rest on. A row is appended and never edited, so the first estimate and the actual acceptance (read
-// from the roadmap event log, never written here) stay readable side by side. Overdue is derived: the latest
-// estimate's realistic date has passed and the node has no acceptance. No date here is a dependency or a gate
-// (gunbc.design_ruling::planning_scheduling_is_cut still forbids that); the dependency reading is the edges.
 type EffortEstimate {
   subject: RoadmapNodeId
   made_on: Iso8601CivilDate
@@ -39,64 +29,7 @@ fn estimate(subject: String, made: Iso8601CivilDate, start: Iso8601CivilDate, do
   EffortEstimate { subject: nid(s: subject), made_on: made, start: start, done: done, done_pessimistic: pessimistic, basis: basis }
 }
 
-// THE CALIBRATION THE FIRST ROUND RESTS ON (measured 2026-11-17 from GitHub and main's committed event log): a hard
-// compiler node takes 10 to 16 weeks (namespace-structural-observations first PR 2026-08-04, accepted 2026-10-11;
-// native-seven 90 pull requests over 16 weeks since 2026-07-25 and not passing; v2-emitter-direct-rust-door first
-// PR 2026-08-02, an acceptance returned 2026-10-12, open after 15 weeks); an easy node about a week
-// (v2-emitter-producer-provenance). Acceptances on main: 17 ever, one since September. The private plan's undated
-// effort numbers for the whole v2 program sum to 39 active days, more than ten times below what one node consumed.
-// Every row below assumes the acceptance process is fixed first and the per-name waves are replaced by generator
-// sweeps; at the measured wave pace the namespace program does not finish.
-data roadmap_effort_estimates: List<EffortEstimate> = [
-  estimate(subject: "native-seven", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 1, day: 26), pessimistic: d(y: 2027, m: 3, day: 9),
-    basis: "54 names homed by generator sweep (native-seven-names-homed), one resolver vertical (declaration-provider-outcomes), one harness node (native-test-verdict-realization), two receipts; 6 to 10 weeks against the 16 already spent, pessimistic the same 16 again"),
-  estimate(subject: "second-generation", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 9, day: 30), pessimistic: d(y: 2027, m: 12, day: 31),
-    basis: "five serial hard emitter nodes (direct-rust-door 15 weeks in, compatible-corpus-module, first-behavioral-module, crate-partition, then this) at 8 to 16 weeks each, serial by their edges; adding workers shortens nothing here"),
-  estimate(subject: "v1-products-v1-free", made: d(y: 2026, m: 11, day: 17), start: d(y: 2027, m: 9, day: 30), done: d(y: 2027, m: 12, day: 31), pessimistic: d(y: 2028, m: 6, day: 30),
-    basis: "the self-host milestone: after second-generation, five more serial landings (native bootstrap, fixed point, emitter delete, interpreter quarantine and delete) at 4 to 8 weeks each"),
-  estimate(subject: "import-grammar-and-lines-deleted", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 24), done: d(y: 2027, m: 6, day: 30), pessimistic: d(y: 2027, m: 11, day: 30),
-    basis: "names without imports through the corpus cut: layer 0 is two hard nodes including the seed loader; layers 1 to 3 are generator-driven; runs in parallel with the emitter chain and gates production admission, not second-generation"),
-  estimate(subject: "external-specimen-compiles", made: d(y: 2026, m: 11, day: 17), start: d(y: 2027, m: 12, day: 31), done: d(y: 2028, m: 9, day: 30), pessimistic: d(y: 2029, m: 6, day: 30),
-    basis: "the vision milestone's last node: eight cross-cutting refactors at 8 to 16 weeks each, partly parallel, after self-host"),
-  estimate(subject: "factory-dogfood-route", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 3, day: 31), pessimistic: d(y: 2027, m: 8, day: 31),
-    basis: "four hard nodes: the belt-to-fabric cut, the G1 and G5 records, exact-head verification; the lab pair half landed on 2026-11-16"),
-  estimate(subject: "service-evidence-capture", made: d(y: 2026, m: 11, day: 17), start: d(y: 2027, m: 3, day: 31), done: d(y: 2027, m: 12, day: 31), pessimistic: d(y: 2028, m: 12, day: 31),
-    basis: "the first customer service rests on the dogfood window plus health admission, credential drills and the isolation bar; the private strategy delays real customers indefinitely, so the pessimistic date is a floor, not a plan"),
-  estimate(subject: "debt-payoff", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 16), done: d(y: 2027, m: 1, day: 12), pessimistic: d(y: 2027, m: 3, day: 31),
-    basis: "the 2026 batch: seven nodes, three landed in the week of 2026-11-16; acceptance-bound, 4 to 8 weeks if acceptances flow"),
-  estimate(subject: "factory-attempt-execution-on-fabric-lease", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 2, day: 15), pessimistic: d(y: 2027, m: 3, day: 31),
-    basis: "planning consolidation's realization half: the acceptance guidance, the closed binding, the realization-home decision and the projection; mostly plan and carrier work, 2 to 3 months"),
-  // SECOND ROUND, SAME DAY (operator, 2026-11-17: the aggregate is read over the units; honest accounting at unit
-  // grain is all that matters). Prior: the operator's scratch list-scheduling simulation over the 36 open units of the
-  // v2 cone, 2026-11-17, not in the tree -- its duration classes (receipt 5 working days, generator sweep 15, join 10,
-  // v1 preparation 30, namespace 40, hard compiler node 60 = the measured 12-week median) are the falsifiable part and
-  // are named here so the assumption can be checked against them. The longest serial chain runs the six emitter nodes
-  // from direct-rust-door through second-generation and then the bootstrap, fixed point and deletions. These dates are
-  // a prior the operator's own staffing choices could move, not a measurement about the work.
-  estimate(subject: "native-seven", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 4, day: 27), pessimistic: d(y: 2027, m: 9, day: 21),
-    basis: "prior: operator's scratch list-scheduling simulation, 2026-11-17, not in the tree. day 115 wide, day 220 narrow; the first-round January date holds only if native-seven's four parents are taken before the emitter chain"),
-  estimate(subject: "second-generation", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 11, day: 2), pessimistic: d(y: 2028, m: 3, day: 31),
-    basis: "prior: operator's scratch list-scheduling simulation, 2026-11-17, not in the tree. day 250, bound by the longest serial chain: six hard emitter nodes at 60 working days each; more parallelism does not move it, only decomposing those nodes into parallel units does"),
-  estimate(subject: "v1-products-v1-free", made: d(y: 2026, m: 11, day: 17), start: d(y: 2027, m: 11, day: 2), done: d(y: 2028, m: 8, day: 8), pessimistic: d(y: 2029, m: 2, day: 28),
-    basis: "prior: operator's scratch list-scheduling simulation, 2026-11-17, not in the tree. day 450 narrow, day 440 wide; the first-round end-of-2027 date assumed 4 to 8 weeks per deletion step, the simulation's v1 class is 30 working days and the chain after second-generation is seven serial units"),
-  // THIRD ROUND, SAME DAY (operator, 2026-11-17: with the limit set by planning, dependency and decomposition rather than
-  // by any workforce, the floor is the longest serial chain -- the six serial emitter nodes at 60 working days each, then
-  // the bootstrap, the fixed point and the deletions). Same prior as the second round: the operator's scratch
-  // list-scheduling simulation, 2026-11-17, not in the tree. These rows are the dates DECOMPOSITION has to beat, not
-  // dates to staff toward; the axis each milestone splits along is recorded in gunbc.plans.planning_consolidation.
-  estimate(subject: "native-seven", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 2, day: 23), pessimistic: d(y: 2027, m: 4, day: 27),
-    basis: "prior: operator's scratch list-scheduling simulation (unbounded-parallelism assumption), 2026-11-17, not in the tree. day 70, bound by its own four parents at 40 working days (declaration-provider-outcomes and the derived closure), not by parallelism"),
-  estimate(subject: "second-generation", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 11, day: 2), pessimistic: d(y: 2028, m: 3, day: 31),
-    basis: "prior: operator's scratch list-scheduling simulation (unbounded-parallelism assumption), 2026-11-17, not in the tree. day 250, unchanged from the narrow pass because the chain is serial; the date moves only if the six emitter nodes are decomposed per grammar production (126 productions, join per node)"),
-  estimate(subject: "v1-products-v1-free", made: d(y: 2026, m: 11, day: 17), start: d(y: 2027, m: 11, day: 2), done: d(y: 2028, m: 7, day: 25), pessimistic: d(y: 2029, m: 2, day: 28),
-    basis: "prior: operator's scratch list-scheduling simulation (unbounded-parallelism assumption), 2026-11-17, not in the tree. day 440, the longest serial chain; two weeks better than the narrow pass"),
-  estimate(subject: "import-grammar-and-lines-deleted", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 24), done: d(y: 2027, m: 6, day: 29), pessimistic: d(y: 2027, m: 11, day: 30),
-    basis: "prior: operator's scratch list-scheduling simulation (unbounded-parallelism assumption), 2026-11-17, not in the tree. day 160; its own chain (closure, rule, layers 1 to 3) at 40 working days each, beside the emitter chain"),
-  estimate(subject: "factory-dogfood-route", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2027, m: 5, day: 4), pessimistic: d(y: 2027, m: 8, day: 31),
-    basis: "prior: operator's scratch list-scheduling simulation (unbounded-parallelism assumption), 2026-11-17, not in the tree. day 120 (the execution cut, then G1 and G5, then the route); the factory terminal at day 250 behind the work-execution chain"),
-  estimate(subject: "external-specimen-compiles", made: d(y: 2026, m: 11, day: 17), start: d(y: 2028, m: 7, day: 25), done: d(y: 2028, m: 8, day: 8), pessimistic: d(y: 2029, m: 6, day: 30),
-    basis: "prior: operator's scratch list-scheduling simulation (unbounded-parallelism assumption), 2026-11-17, not in the tree. day 450, ten days after self-host, since the seven vision separations proceed beside the chain and only the specimen waits on everything"),
-]
+data roadmap_effort_estimates: List<EffortEstimate> = []
 
 fn date_le(a: Iso8601CivilDate, b: Iso8601CivilDate) -> Bool {
   a.year < b.year || (a.year == b.year && (a.month < b.month || (a.month == b.month && a.day <= b.day)))
@@ -106,54 +39,28 @@ fn estimate_has_node(e: EffortEstimate) -> Bool {
   count(filter(declared_roadmap_nodes(), n => n.node == e.subject)) == 1
 }
 
-fn estimates_all_have_nodes() -> Bool {
-  all(roadmap_effort_estimates, e => estimate_has_node(e: e))
+fn estimates_all_have_nodes(rows: List<EffortEstimate>) -> Bool {
+  all(rows, e => estimate_has_node(e: e))
 }
 
-fn estimates_are_ordered() -> Bool {
-  all(roadmap_effort_estimates, e => date_le(a: e.made_on, b: e.done) && date_le(a: e.start, b: e.done) && date_le(a: e.done, b: e.done_pessimistic))
+fn estimates_are_ordered(rows: List<EffortEstimate>) -> Bool {
+  all(rows, e => date_le(a: e.made_on, b: e.start) && date_le(a: e.start, b: e.done) && date_le(a: e.done, b: e.done_pessimistic))
 }
 
-fn estimates_for(subject: RoadmapNodeId) -> List<EffortEstimate> {
-  filter(roadmap_effort_estimates, e => e.subject == subject)
+fn estimates_for(rows: List<EffortEstimate>, subject: RoadmapNodeId) -> List<EffortEstimate> {
+  filter(rows, e => e.subject == subject)
 }
 
-// Consumption frontier (gunbc.design_argument::consumption). latest_estimate and
-// overdue are read by no production consumer on this branch; their only reader here is
-// their own witness, which is not a consumer under the rule. They are a declared frontier:
-// consumed by the named later change `roadmap-work-item-projection` (declared in #16650,
-// stacked on this branch), whose per-node row carries a node's latest estimate and its
-// `overdue`, which `roadmap-timeline-page` then renders. Trigger: #16650 landing
-// `roadmap-work-item-projection`. The node ids are named here as the consuming change,
-// not linked as a graph edge -- this branch does not carry that node.
-// The latest estimate for a subject: the last appended, since rows are appended in order and never edited.
-fn latest_estimate(subject: RoadmapNodeId) -> Optional<EffortEstimate> {
-  fold(estimates_for(subject: subject), init: optional_absent(), f: fn(acc, e) { optional_present(value: e) })
+fn latest_estimate(rows: List<EffortEstimate>, subject: RoadmapNodeId) -> Optional<EffortEstimate> {
+  fold(estimates_for(rows: rows, subject: subject), init: optional_absent(), f: fn(acc, e) { optional_present(value: e) })
 }
 
-// Overdue is derived: the latest realistic date has passed and the caller found no acceptance for the subject.
-fn overdue(subject: RoadmapNodeId, today: Iso8601CivilDate, accepted: Bool) -> Bool {
-  match latest_estimate(subject: subject) {
+fn overdue(rows: List<EffortEstimate>, subject: RoadmapNodeId, today: Iso8601CivilDate, accepted: Bool) -> Bool {
+  match latest_estimate(rows: rows, subject: subject) {
     Present { value: e } => !accepted && date_le(a: e.done, b: today) && !(e.done.year == today.year && e.done.month == today.month && e.done.day == today.day)
     Absent => false
   }
 }
-
-// ======================= THE ONE REPRESENTATION (operator, 2026-11-19) =======================
-// gunbc.design_ruling::estimates_are_one_representation_derived_upward: an estimate names EITHER a T-shirt
-// size OR a duration in working days, at the author's choice, and the other form is derived from it through
-// ONE table. A row carries no start, no done and no pessimistic date: those are derived from the duration,
-// the dependency edges and the worker count, and are bound to dates at the read
-// (gunbc.roadmap.roadmap_schedule_calendar::bound_day_to_date) -- an authored date beside a duration is the
-// dual representation the ruling closes. `EffortEstimate` above keeps its 18 appended rows untouched as
-// history and takes no new one (`dated_rows_are_closed_to_the_ruling` below seals it).
-// THE SUBJECT IS THE DURABLE IDENTITY, NOT THE SLUG -- the same law the sizing adapter follows
-// (gunbc.roadmap.roadmap_model::roadmap_node_identity_law, and node_sizing_subject_id one line of it): a slug
-// can change under the evidence that was joined to it. A row is appended and never edited, so a revision is a
-// NEW row with a later `made`, exactly the discipline the dated carrier already kept.
-// HOURS APPEAR NOWHERE: the duration carrier is an Int of working days, the grain
-// gunbc.roadmap.roadmap_schedule schedules in, marked with its own feature/dissolve-on markers there. There is
-// no hour field to write, so there is no hour to refuse.
 
 type EstimateSize = SizeXs | SizeS | SizeM | SizeL | SizeXl | SizeXxl
 
@@ -168,9 +75,6 @@ fn size_label(s: EstimateSize) -> String {
   }
 }
 
-// THE ONE REPRESENTATION, and the only constructor pair: a row that named a size AND a duration would not
-// typecheck, because there is no carrier for both.
-// feature:working-day-prior-carrier  dissolve-on: std.measure grows a working-day (effort) family -- the same inherited grain the scheduler marks on ScheduledLeaf.start_day (roadmap_schedule.dag); the tracked row lives on WorkPiece.days. Working days, never hours.
 type EstimateForm = SizedEstimate { size: EstimateSize } | DaysEstimate { working_days: Int }
 
 type RoadmapEstimateRow {
@@ -184,21 +88,6 @@ fn estimate_row(subject: RoadmapNodeIdentity, made: Iso8601CivilDate, value: Est
   RoadmapEstimateRow { subject: subject, made: made, value: value, basis: basis }
 }
 
-// THE STREAM, and the only carrier of authored estimates: entries are appended and never edited, and an entry is
-// either a ROW (a price, in one of the two forms) or a REVOCATION (a price withdrawn, with its reason). The
-// revocation is what keeps the append-only discipline from becoming a trap -- merry-moth-343's lifecycle case is a
-// leaf priced, then split into priced children: without a release the former price would contradict its children
-// forever, and with one it stops pricing the node while staying readable in the stream. Same shape as the roadmap
-// event log: append the event, never rewrite the earlier one.
-//
-// EMPTY THE DAY THIS LANDS, on purpose and not by omission: sizing the roughly 290 nodes is its own lane and its own
-// session (the operator assigned it 2026-11-19), and this mechanism must be green with zero rows in it -- an unsized
-// node is a LISTED state in the Gantt answer, never a price, never a default
-// (gunbc.design_argument::fail_closed). Rows arrive from the sizing lane only, appended by whoever holds the basis
-// for them; the consumer is the ctrl dashboard planning timeline
-// (gunbc.design_ruling::the_ctrl_dashboard_renders_the_planning_page), reading through
-// gunbc.roadmap.roadmap_estimate_derivation and gunbc.roadmap.roadmap_item_gantt, which is the only reader that turns
-// a duration into dates.
 type EstimateRevocation {
   subject: RoadmapNodeIdentity
   made: Iso8601CivilDate
@@ -216,1362 +105,15 @@ fn estimate_revoked(subject: RoadmapNodeIdentity, made: Iso8601CivilDate, withdr
 
 fn estimate_recorded(row: RoadmapEstimateRow) -> EstimateEntry { EstimateRecorded { row: row } }
 
-// The 2026-11-19 readings cover undecomposed leaves at roadmap revision 82aff98d.
-// Each basis describes the work priced on that node. Project totals derive from containment.
-data roadmap_estimate_entries: List<EstimateEntry> = [
-  // cardinality-absence-conformance
-  estimate_recorded(row: estimate_row(
-    subject: "rn_44E8L35PWJQQR8833G5F8ARNXQ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One three-valued conformance criterion must feed both the document and brief and distinguish the enrolled controls.",
-  )),
-  // cardinality-optional-declaration
-  estimate_recorded(row: estimate_row(
-    subject: "rn_X9MHZ7FXWXKKS32YBXJASTZJM5" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Two optional spellings must resolve to one declaration through the production route while homonyms and nested layers remain distinguishable.",
-  )),
-  // cardinality-native-closure-cutover
-  estimate_recorded(row: estimate_row(
-    subject: "rn_8RSG8MNVXVE4QKRZHKJ7AN8WJT" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "A real native closure must migrate a named cohort across producer and consumer boundaries and execute both join and nested-optional controls.",
-  )),
-  // cardinality-carrier-consolidation
-  estimate_recorded(row: estimate_row(
-    subject: "rn_H4C2NSEPA3NKL7SY387ZP8VVQ2" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Each consolidated carrier requires a canonical replacement, consumer migration and an executing control across the registry cohort.",
-  )),
-  // cardinality-realization-conformance
-  estimate_recorded(row: estimate_row(
-    subject: "rn_CMUYU95KGPZWV6WDZ7XGZ7W5A9" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Nine specimens must run across the retained realizations, with separate evidence for each unsupported path.",
-  )),
-  // cardinality-absence-retirement
-  estimate_recorded(row: estimate_row(
-    subject: "rn_37DWVWGXSEPGF8WZ7HT6TNAXZB" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 60),
-    basis: "Removing an allowance requires finding every surviving consumer, replacing its behavior and discharging each formerly permitted case.",
-  )),
-  // cardinality-vertical-slice
-  estimate_recorded(row: estimate_row(
-    subject: "rn_LOVW74OSEOKAJHINOV2BVHPNCE" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One producer-consumer seam must enforce an explicit nonempty interval and compile the discriminating positive control.",
-  )),
-  // extended-admission-cardinality
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FAF4MACL7ZXJMZ3GX6DJIR4E5S" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Enrolling one admission rule includes a planted violation and a whole-tree run after the rule is activated.",
-  )),
-  // ci-required-run-cost
-  estimate_recorded(row: estimate_row(
-    subject: "rn_RSPTW7T9VRES9F7FHCP08QFGX5" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Four phase measurements must be attributed to their input populations on the required route and reproduced from its receipt.",
-  )),
-  // floor-memory
-  estimate_recorded(row: estimate_row(
-    subject: "rn_KQ7EP7P290B24W2FHFW9Y4K1F4" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Measuring the largest memory term is only the first step, as the handback also requires changing it and measuring the resulting peak.",
-  )),
-  // ci-cost-floor-preparation-cut
-  estimate_recorded(row: estimate_row(
-    subject: "rn_K6EVN9SKS7WV617GECTH3N2TPQ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The measured preparation bottleneck determines which construction to change, followed by a required run over the enrolled population.",
-  )),
-  // claim-entry-resolution-population
-  estimate_recorded(row: estimate_row(
-    subject: "rn_9HVXR4CBM0KT2WPND7FJ3QZY85" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The output is a bounded census of the two entry populations with named differences and dispositions.",
-  )),
-  // test-reference-discipline-remainder
-  estimate_recorded(row: estimate_row(
-    subject: "rn_Z4Z5N3JJ9M8D6XBGHFV5HQHJMY" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "A required-run enrollment must execute the old reds and either demonstrate a v2 refusal or transfer its named obligation.",
-  )),
-  // required-floor-passes-with-a-failed-phase
-  estimate_recorded(row: estimate_row(
-    subject: "rn_ARHDM19A4Y5Z6EVGYFAWCJ434C" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 3),
-    basis: "One failed-phase count controls the final verdict, with a failing run and an otherwise identical clean run.",
-  )),
-  // runner-throughput-witness-imports-absent-members
-  estimate_recorded(row: estimate_row(
-    subject: "rn_02PRZ2Q7Q5Q8TJRANYM293HKJD" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 3),
-    basis: "One witness import must agree with a real exported member and pass on its existing phase run.",
-  )),
-  // action-use-yaml-reader-contract
-  estimate_recorded(row: estimate_row(
-    subject: "rn_J01EG5E1CAAVTYVJPKPXFXZCGM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Replacing the YAML projection requires a modeled reader, decoded-shape controls across workflow inputs and a remeasured census.",
-  )),
-  // required-lane-exit-on-refused-phase
-  estimate_recorded(row: estimate_row(
-    subject: "rn_PDMRS0Y8J3EBDYNRPWZFH23C93" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 12),
-    basis: "One exit mapping is small, while the handback also audits other refusal arms and dates the silent skipping against real runs.",
-  )),
-  // workflow-census-claim-budget-margin
-  estimate_recorded(row: estimate_row(
-    subject: "rn_BR2JFR598QVXCXM82STJS2RW4S" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "A named instrument must isolate the mapping-entry cost on the largest workflow and demonstrate margin as the input grows.",
-  )),
-  // action-runtime-epoch-observation
-  estimate_recorded(row: estimate_row(
-    subject: "rn_XMKDEM3GM4NYQ4QXPEDVK4H6MB" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One runner-side runtime observation must distinguish a matching epoch from two invalid configurations.",
-  )),
-  // discarded-bool-result-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_ZXQH9CD43E8XH64CHYBT99WD9W" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The corpus census determines whether one refusal can land directly or needs a migration roster whose removal depends on its population.",
-  )),
-  // native-emit-match-binding-keeps-its-type
-  estimate_recorded(row: estimate_row(
-    subject: "rn_D3470QB6GPYD3PWSJMNGGMFV27" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 12),
-    basis: "A typed parameter must survive both the seed mint and native match binding, demonstrated on the healed seed and a real serve entry.",
-  )),
-  // per-function-claim-run-loads-string-dispatched-names
-  estimate_recorded(row: estimate_row(
-    subject: "rn_EP54CSQWDFDY1JRAD5Q0HJV8F8" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One per-function loader must include string-dispatched callees and prove the standalone execution resolves them.",
-  )),
-  // list-append-refuses-an-element-argument
-  estimate_recorded(row: estimate_row(
-    subject: "rn_P9G8YTMA3YVQTW194Z3MBG3RM8" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The generic argument relation must reject a scalar passed to list append with a located diagnostic and matching valid call.",
-  )),
-  // effect-summary-env-carries-listed-imports
-  estimate_recorded(row: estimate_row(
-    subject: "rn_9VRS5PZJDA30H78V0QH694Q70W" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The effect-summary environment must consume listed imports and retire its census fallback without changing the other effect joins.",
-  )),
-  // v2-complexity-analysis-parity
-  estimate_recorded(row: estimate_row(
-    subject: "rn_ZBFRF5QZPMSD6FY93DR7GRATHV" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 70),
-    basis: "A real function needs a derived complexity summary, a bounded evaluation and an actual refusing consumer across still-unsettled compiler phases.",
-  )),
-  // v1-checker-gaps
-  estimate_recorded(row: estimate_row(
-    subject: "rn_RE7HEXR6WVEE6AWMSKC4E1NQNA" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "The historical PR closed unmerged and each surviving checker gap needs purpose adjudication plus its own restored check or retirement condition.",
-  )),
-  // ladder-probe-corpus
-  estimate_recorded(row: estimate_row(
-    subject: "rn_T6JTXDKQBI6FDZ742FSGRZRQNA" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Existing controls must be migrated into per-class, per-path probe pairs and coverage re-derived for the whole enrolled roster.",
-  )),
-  // ladder-claims-carrier
-  estimate_recorded(row: estimate_row(
-    subject: "rn_SJMVG3RD7JEGUGEKJPOWH567UY" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One family of requirement, ceiling and measured-disposition carriers must derive path dispositions from the existing schema.",
-  )),
-  // compiler-declaration-floor
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6NCVX2QTBZ0KWR9DPMHJLG5837" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Five declaration defect classes require distinct located refusals plus correct declarations that still compile.",
-  )),
-  // method-established-surface-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_IGN7UM5UQQPZ6MNMIX5TVUMNSK" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The ticket cites landed receiver controls and delegates the remaining receiver families, leaving one bounded receipt to recheck.",
-  )),
-  // method-receiver-normalization
-  estimate_recorded(row: estimate_row(
-    subject: "rn_TMC5UFTYNMSBMS7FLXYIVQCSRE" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "Receiver types must be recovered from record-field lambda signatures, then checked against the measured unresolved families.",
-  )),
-  // method-zero-resolution-general-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_M25FZG43IT6MSBIWBQBONOUSZM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Replacing the builtin fallback with a refusal requires adjudicating every reached site in the corpus.",
-  )),
-  // method-call-shape-seam
-  estimate_recorded(row: estimate_row(
-    subject: "rn_42Z3Z646SNDZBMVXYDU7RSL4JA" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Checking method-call argument labels at one seam requires a discriminating positive and negative pair under the seed scope rule.",
-  )),
-  // call-label-and-surplus-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_EDXPW53NQMZVLEPYNYH6X4VNKM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The ticket cites the landed label and surplus checks and names separate owners for missing arguments and signature coverage.",
-  )),
-  // call-missing-and-duplicate-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_EXUHLON5V24YU7Z4XLJFWEZO33" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 12),
-    basis: "The duplicate-argument check has a cited delivery while the independently testable missing-argument half still needs a refusal and controls.",
-  )),
-  // call-signature-resolution-coverage
-  estimate_recorded(row: estimate_row(
-    subject: "rn_GVLXWYYRQV47WTJLSSIFX7FLFM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "A typed fallthrough census precedes repairing the number and kinds of signatures that lookup cannot yet resolve.",
-  )),
-  // declared-conformance-ground-fragment
-  estimate_recorded(row: estimate_row(
-    subject: "rn_4ELCVV2EIHCBGHMOG6T4IZEMT3" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The existing grounded-fragment probes are cited as delivered and the broader conformance work has separate owners.",
-  )),
-  // declared-conformance-grounding
-  estimate_recorded(row: estimate_row(
-    subject: "rn_WGRZFAYJ5EDVPNEQ42UAK7TD6D" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Peeling brand aliases feeds a second semantic relation and each grounded representation class needs residue and probe evidence.",
-  )),
-  // declared-conformance-general-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_E6PQ6WQR2J7SLMGBR62P3ECKGY" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Broadening conformance across the corpus depends on grounding and adjudicating affected representation classes.",
-  )),
-  // argument-type-compatibility-grounding
-  estimate_recorded(row: estimate_row(
-    subject: "rn_EAOINVVBM732ZXS42ELVZAUPQV" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The ticket records the argument exemption as retired and directs verification to its surviving relation controls and disposition.",
-  )),
-  // floor-exhaustiveness-refusal
-  estimate_recorded(row: estimate_row(
-    subject: "rn_VEY66GYMNYZ24LWJQJGZGCFLRI" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Two exhaustiveness arms and an explicit unknown verdict need a typed lookup control to distinguish missing information from acceptance.",
-  )),
-  // floor-generic-field-constraint-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_P64CH3KXIZGL43SFS5DNJX52EQ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The real residual generic-field sites must be remeasured before either fixing them or documenting each remaining trigger.",
-  )),
-  // floor-method-ambiguity-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_KPPUUSOXKTMKVJWBCW4G74ZP6A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "An exactly-one method derivation must distinguish ambiguous duplicates from legitimate alias-reconciled receivers.",
-  )),
-  // floor-parse-formation-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_VNYPK344GM56QEWP34G7VCG4OA" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Two malformed parse shapes need located refusals and full-corpus validation that legitimate syntax stays accepted.",
-  )),
-  // floor-record-construction-wall
-  estimate_recorded(row: estimate_row(
-    subject: "rn_ILWLG34LVL5SAS6QPN5GZDPMFY" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Missing required record fields must refuse at the construction judgment with paired controls and a corpus check.",
-  )),
-  // accepted-obligation-door-mechanism
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6QXWDNSCBUAK6JWU7VSUWBXWMH" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The required-path admission mechanism must consume the carrier rows and reject a planted path with no consumer across the audited population.",
-  )),
-  // accepted-floor-obligation-closure
-  estimate_recorded(row: estimate_row(
-    subject: "rn_5FUBPPKWUGPBAYADIIIR3LDZKQ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 40),
-    basis: "Activating the floor depends on an exemption-free census, disposition of outstanding cases and a successful run after the change.",
-  )),
-  // primitive-identity-join
-  estimate_recorded(row: estimate_row(
-    subject: "rn_W2KPJ5VLF3RMNDELVJXP6EKL5A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 75),
-    basis: "The final handback joins several primitive-identity authorities across every surface and reconciles their populations beyond the initial schema.",
-  )),
-  // determinism-denominator-closure
-  estimate_recorded(row: estimate_row(
-    subject: "rn_DETERMINISM_DENOMINATOR_CLOSURE" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The identity-keyed determinism classification has landed according to the ticket, but closing it requires the denominator receipt and deletion of the interim registry.",
-  )),
-  // compiler-source-exemption-removal
-  estimate_recorded(row: estimate_row(
-    subject: "rn_JPU4RUV5DNELDCZI4JUQGWHICM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The ticket identifies the exemption as retired, so the bounded closing check is its adjudication and recorded deletion evidence.",
-  )),
-  // unforgeable-construction-capability
-  estimate_recorded(row: estimate_row(
-    subject: "rn_JLPYDWJUCGBUPQ734NGPEQLMWI" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The forgery primitive has a cited deletion, while the full form-by-context matrix must still establish the remaining construction capabilities.",
-  )),
-  // ladder-census-emitters
-  estimate_recorded(row: estimate_row(
-    subject: "rn_ITD5F26B5RMK7FMDMO6Q7ZQDFA" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Two rendered views must come from one class-disposition projection, with the roadmap rendering destination settled first.",
-  )),
-  // lab-converges-release-pair
-  estimate_recorded(row: estimate_row(
-    subject: "rn_HU66GO90952PAFHSG2A5UNZQWW" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 25),
-    basis: "One production-shaped service deployment must pair the release and source head, survive the cutover and return that pair through the served standings.",
-  )),
-  // deploy-converge-serve-quiesced
-  estimate_recorded(row: estimate_row(
-    subject: "rn_XR5XF8MTD80RQ4YGTV7Q6ZNK08" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 12),
-    basis: "Quiescing or excluding serve snapshot worktrees needs one explicit ownership decision and both deliberate failure and success controls.",
-  )),
-  // deploy-intent-owns-artifact-closure
-  estimate_recorded(row: estimate_row(
-    subject: "rn_Z0G9G30XDNQJG7QYJ0M6NAVY0T" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Two installs and a per-unit read inventory must establish and repair the deployment intent’s complete artifact set.",
-  )),
-  // fleet-converge-artifact-closure
-  estimate_recorded(row: estimate_row(
-    subject: "rn_5Y4YAYGG7Y4EVCDN7T9XT1Z89P" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Three fleet units each need an authoritative enable decision, declared artifact reads and a missing-read control.",
-  )),
-  // deploy-release-roster-carries-every-owned-step
-  estimate_recorded(row: estimate_row(
-    subject: "rn_20NKA9WYGMKXA5JPA4YM8KXD5X" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "Two different member kinds need desired and observed identities, drift and keep controls, and a gate test on the real release roster.",
-  )),
-  // cc-path-census
-  estimate_recorded(row: estimate_row(
-    subject: "rn_K6TBWN5T4J6FV5B2X0HN3VHCW4" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The convergence roster must join identities across the actual production paths and turn a planted omission red.",
-  )),
-  // cc-compiler-floor
-  estimate_recorded(row: estimate_row(
-    subject: "rn_XW56ZS6QC1081AFR252PR2RBPS" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "A native compiler invocation must reject a planted record-at-scalar mismatch and retain the original class control.",
-  )),
-  // cc-structural-carriers
-  estimate_recorded(row: estimate_row(
-    subject: "rn_59AP6NKF1MH8GB1VNDYRHEK9X0" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One shared reader must preserve all valid statement children and explicitly reject unsupported extra children.",
-  )),
-  // cc-qualified-operands
-  estimate_recorded(row: estimate_row(
-    subject: "rn_Q73CZQQFQHZKC9VP6ZEW6AAW8W" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The existing operand mint must supply both the package installation and its readback, with one deliberate mismatch refused.",
-  )),
-  // cc-observation-distinctions
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6EVP7PRFRA1V1WDS1WA1137XCX" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "A broken-but-active service needs its own observation arm and a downstream consumer that keeps it distinct from access failure.",
-  )),
-  // cc-lifecycle-ownership
-  estimate_recorded(row: estimate_row(
-    subject: "rn_WWHPSKXKDTFH62WJ1D6VD3HJ04" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Promoting a candidate needs a real activation identity and closure acceptance, followed by a roster of the remaining member kinds.",
-  )),
-  // cc-selection-to-use
-  estimate_recorded(row: estimate_row(
-    subject: "rn_QXKD8Q0EHNVEQKS6Q7N0FF946R" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One production effect must consume its selected revision and branch identity while preserving the development route.",
-  )),
-  // cc-evidence-to-consumers
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6XYMKSJ1TTTE4XQ1RTZMFG19GM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One qualified candidate must carry the observed instrument result to its next consumer and expose a missing pairing.",
-  )),
-  // cc-guaranteed-cleanup
-  estimate_recorded(row: estimate_row(
-    subject: "rn_QFTG2N0RXM7R70HPJ8BDDHH045" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "Compute-seat cleanup crosses ensure, recovery and independent readback and must preserve ownership until the worker is proven gone.",
-  )),
-  // review-sheet-identity-producer-and-admission
-  estimate_recorded(row: estimate_row(
-    subject: "rn_3GKQ7WVZ4TNXPB8MHCDR5EJYA2" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 40),
-    basis: "Three identity producers, a complete join and admission on the real route must retire the existing consumer gaps.",
-  )),
-  // review-sheet-properties-write-and-legacy-retirement
-  estimate_recorded(row: estimate_row(
-    subject: "rn_8QF2XJNLD6VKC3ZRW9HTYB4MSP" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 25),
-    basis: "The properties write must support identity-bound readback and establish the scope of the legacy generation before retiring it.",
-  )),
-  // census-job-level-observation-and-reprojection
-  estimate_recorded(row: estimate_row(
-    subject: "rn_9JXQW2VTNB5KZCR7MHPD4GYL60" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Obtaining complete paged job attempts and deriving occupancy must reproduce or explain the historical census for a real repository.",
-  )),
-  // census-app-registration-installation-and-custody
-  estimate_recorded(row: estimate_row(
-    subject: "rn_2HKDQZ8WVNX4TBM6RCPJLG0517" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "An owner-run registration must produce a real App, installation and key-custody receipt, with separate failure states for each.",
-  )),
-  // census-installation-token-via-app-jws-route
-  estimate_recorded(row: estimate_row(
-    subject: "rn_5TBHM9XKCWQ2VLF7NRJD8GYZ3E" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The existing signing components still need one composed token performer and a live control with the fallback removed.",
-  )),
-  // parse-prepared-grammar-analysis-carried
-  estimate_recorded(row: estimate_row(
-    subject: "rn_DCHDCNK5Z6GZP693VSZA6MC84T" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 40),
-    basis: "The prepared grammar must carry analysis and layout through all parse entry points until no caller reconstructs it.",
-  )),
-  // v1-parse-allocator-carried
-  estimate_recorded(row: estimate_row(
-    subject: "rn_BS0YK7QAA67P73F6YYGZRTGXJ3" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "Allocator state must thread through every old recovery path while fixture identities stay equal before and after.",
-  )),
-  // v2-grammar-preparation-first-summaries
-  estimate_recorded(row: estimate_row(
-    subject: "rn_HQF67ZYAVPCEVTYNYWMCC6N5KM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Grammar preparation can reuse child summaries once choice and sequence construction preserve and consume those summaries.",
-  )),
-  // v2-predicate-recognition-without-materialization
-  estimate_recorded(row: estimate_row(
-    subject: "rn_D48CRKRR0HAT5PNPTVY491JD05" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "Predicate recognition must stop constructing discarded nodes on all predicate paths while preserving parse behavior.",
-  )),
-  // v1-source-chars-converted-once
-  estimate_recorded(row: estimate_row(
-    subject: "rn_A8SREB643YJ2KHT9424TXFE388" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "Tokenization and newline indexing can consume one converted input through the same ingest route.",
-  )),
-  // v2-parse-final-token-retained
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FA2BX92WF9PGE7FWZBG60E0XP8" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 3),
-    basis: "The EOF diagnostic can read the retained final token and remove one recovery walk.",
-  )),
-  // printed-chassis-python-kernel-retirement
-  estimate_recorded(row: estimate_row(
-    subject: "rn_B766TJR5AXG2AHSG4EJ5AP5DBE" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Four distinct preparation and readback kernels must move to typed folds with controls against their existing external tools.",
-  )),
-  // dp-m6-native-route-walls
-  estimate_recorded(row: estimate_row(
-    subject: "rn_E4T64NMJ992QHGRWCCV9AS0J7M" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Several native compiler guarantees need restoring witnesses on the executing path, and the remaining population must be checked against contemporary drops.",
-  )),
-  // extdeps-subject-ref-facts-host-census
-  estimate_recorded(row: estimate_row(
-    subject: "rn_01M7NQG5SWMS74ZGXDH6X55TQ8" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 25),
-    basis: "One host census primitive must cross registry, identity and generated artifacts and refuse nonliteral declaration subjects.",
-  )),
-  // dp-m3-subject-ref-resolved
-  estimate_recorded(row: estimate_row(
-    subject: "rn_H3NLOAANZ5KMIP89PZHKFN2N5A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 12),
-    basis: "A bounded host-level census must resolve 844 declared subjects and distinguish four planted invalid references.",
-  )),
-  // demand-serve-program-image
-  estimate_recorded(row: estimate_row(
-    subject: "rn_MGB7PA8AHA6B26CRK6R36G6HZS" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 75),
-    basis: "A natively built service image must clear unenumerated compiler refusals, serve real requests and demonstrate restart and memory behavior.",
-  )),
-  // demand-serve-entry-compile-time
-  estimate_recorded(row: estimate_row(
-    subject: "rn_7TVTYN2VYB4NSQH9YHZ2Q654R3" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The 1,607-second compile first needs phase attribution, followed by an actual cost reduction and a repeatable same-revision measurement.",
-  )),
-  // demand-m2
-  estimate_recorded(row: estimate_row(
-    subject: "rn_867Z80DK1Y2D5ZTJFD2B0EMGNK" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 60),
-    basis: "Replacing authored relations with inferred dependencies includes a dynamic demand protocol and a real consumer that refuses restated flow.",
-  )),
-  // demand-m5
-  estimate_recorded(row: estimate_row(
-    subject: "rn_4VF69YS9G2R3BP26MWW2HDAE2D" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 100),
-    basis: "Five separately accepted demand-engine replacements cover process leases, persistent materialization, a parse sweep, jobserver tokens and residual width removal.",
-  )),
-  // demand-m6
-  estimate_recorded(row: estimate_row(
-    subject: "rn_1K3E7TVTM89JY0TK3Z388N659Y" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 120),
-    basis: "Source, parse, resolution, inference, evaluation and native verdict each need identity-keyed materialization and byte-equivalent recomputation controls on the live route.",
-  )),
-  // demand-m7
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FRVCKNSSJXX0Z3D1YKMHSYWB91" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 60),
-    basis: "Append-stable decomposition needs law evidence, a discriminating counterexample and an economic choice on real sequential consumers.",
-  )),
-  // debt-expected-red-mock-totality-dead-rows
-  estimate_recorded(row: estimate_row(
-    subject: "rn_DFA6ZN2CC6KNQS8AHHWZC9G2SV" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 3),
-    basis: "Two expected-red chunks and their enrollment can be removed after showing the before and after identity counts agree.",
-  )),
-  // debt-rung-drop-measurement-bankruptcy-retire
-  estimate_recorded(row: estimate_row(
-    subject: "rn_Z63EBECXVGZPQ3DXD6E55DEQ1S" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "One measured rung-drop disposition and its generated ledger projection must agree with the partition witness.",
-  )),
-  // shell-dag-emit-host-node-http-smoke
-  estimate_recorded(row: estimate_row(
-    subject: "rn_WAW3H5BBVS3G17249HKMR1BX73" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "The existing route lacks a background-process lifecycle model, which the typed smoke needs for startup, cleanup and its hermetic control.",
-  )),
-  // shell-dag-host-reach-identity-probe
-  estimate_recorded(row: estimate_row(
-    subject: "rn_Q9M2BGTANKHYH7MH4Z79NBFPAZ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Identity and hostname probes need dedicated argument builders and a decision on short host names before the equality check is meaningful.",
-  )),
-  // debt-nfr-mint-era-lens-batch
-  estimate_recorded(row: estimate_row(
-    subject: "rn_B4SE27370CQF1VHMWHMRANB56K" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One bounded lens family needs its remaining matches made total, the co-located rows deleted and the live roster rechecked.",
-  )),
-  // emission-building-block-realization
-  estimate_recorded(row: estimate_row(
-    subject: "rn_90MWFH4W3TY4WJCEYX1YEHBPKA" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Several ownership and state-threading specimens need positive and violating examples plus measured outcomes on both available emitters.",
-  )),
-  // emission-ownership-facts-survive-lowering
-  estimate_recorded(row: estimate_row(
-    subject: "rn_N8V3A6H9W3XX87NPVJ81E78M5X" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 75),
-    basis: "The first ownership loss must be traced through lowering to an actual consumer, repaired and measured before the remaining contracts can be priced.",
-  )),
-  // emission-composite-patterns
-  estimate_recorded(row: estimate_row(
-    subject: "rn_PF21EXV44N0VP89DSHTG1E8ZNM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "Three different composite patterns need justified cost bounds and executing controls for their ownership behavior.",
-  )),
-  // emission-real-consumer-profiles
-  estimate_recorded(row: estimate_row(
-    subject: "rn_4FHSKX20JR8S9SGE3E7GEG1S73" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Fixed real workloads need before-and-after profiling across multiple consumers and attribution to contracts or algorithmic findings.",
-  )),
-  // emission-cost-native-successor
-  estimate_recorded(row: estimate_row(
-    subject: "rn_W009PFM599AS8444GNDVTE2D3F" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 70),
-    basis: "The emitted compiler and its successor must both qualify the specimens, with a required-route cost reading and a restored guarantee.",
-  )),
-  // fleet-state-frontier
-  estimate_recorded(row: estimate_row(
-    subject: "rn_WWVQ07RC0HF55DPM2CXNKWY8RR" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One complete machine-changing workflow must be classified by its state authorities and refuse an unclassified action.",
-  )),
-  // fleet-health-0-live-receipt
-  estimate_recorded(row: estimate_row(
-    subject: "rn_Z3FS3HMD5WWH1Z7FGPK1KAWJBM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The health check has fixtures and a stated route, so the immediate handback is a qualified live receipt and reconciliation of the historical PRs.",
-  )),
-  // fleet-health-1-admitted-baselines
-  estimate_recorded(row: estimate_row(
-    subject: "rn_TD7X82087026JR4X3XKSHAT7Z6" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Durable baseline selection must distinguish four observation windows and reject rebaselining from a divergent reading.",
-  )),
-  // fleet-health-2-serving-admission
-  estimate_recorded(row: estimate_row(
-    subject: "rn_YWBBMCMY5FHC2Q5VCX9AA8MA46" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "A real admission decision must consume fresh host health while a previously serving divergent host becomes a drain candidate.",
-  )),
-  // srv1-srv2-bmc-firmware-exposes-memory-errors
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FH7X3QWQJ14MVMN9ES41C4HNZ6" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 20),
-    basis: "Qualifying a firmware change on two physical hosts and observing a real memory signal has hardware-dependent validation and timing.",
-  )),
-  // srv3-srv4-fan-threshold-flapping-floods-the-event-log
-  estimate_recorded(row: estimate_row(
-    subject: "rn_W1PKZZXFM2CS3TKAXDG59PD29S" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The observed fan behavior needs a diagnosis, one supported hardware or policy correction and a measured event-log retention horizon.",
-  )),
-  // dimm-temperature-limits-need-a-citation
-  estimate_recorded(row: estimate_row(
-    subject: "rn_H1TH1ZJTFQNC5G2Q7YHJ7RMZZF" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "Installed part identity can be matched to its published temperature limit and recorded once per applicable sensor.",
-  )),
-  // fleet-assessment-build-provenance-join
-  estimate_recorded(row: estimate_row(
-    subject: "rn_7CMXV1QBZ4KTPN9HDRJF08SW6" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "A four-way build and delivery provenance join must actually block assessment on mismatch, dirty state or missing observation.",
-  )),
-  // fleet-convergence-census-closure
-  estimate_recorded(row: estimate_row(
-    subject: "rn_2GPKWK8FXAKETC8ATH3MJEXEXC" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Closing the production convergence census requires classifying each effect family and verifying the disposition against live consumers.",
-  )),
-  // fleet-convergence-legacy-deletion
-  estimate_recorded(row: estimate_row(
-    subject: "rn_W964QANFVKCPEBGKP50F0036KH" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 60),
-    basis: "Removing all superseded persistent-state routes requires coverage across the fleet, a working successor for each and a surviving refusal test.",
-  )),
-  // fabric-demand-objective
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FABRIC0DEMAND0OBJECTIVE0A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "A demand valuation and interruption stance must affect both selection and admission, with a three-case comparison on real policy inputs.",
-  )),
-  // fabric-consequence-standing
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FABRIC0CONSEQUENCE0STAND0A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Per-candidate consequence dispositions need one consuming move-or-wait decision and distinct missing, bounded and irrelevant cases.",
-  )),
-  // fabric-dimension-extension-law
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FABRIC0DIMENSION0EXTEND0A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "A reconstruction-cost example must change one candidate decision while leaving an unrelated decision alone under the shared rule.",
-  )),
-  // fabric-scenario-evaluation
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FABRIC0SCENARIO0EVALUATE0A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "A deterministic scenario runner must cover five candidate actions and distinguish two known historical errors on paired comparisons.",
-  )),
-  // fabric-customer-ci-failover
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FABRIC0CI0FAILOVER0SELECT0A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 75),
-    basis: "Actual CI failover with fencing spans an owned runner, a cloud fallback and durable storage across eight cases.",
-  )),
-  // fleet-cap-bracket-keeps-running-units
-  estimate_recorded(row: estimate_row(
-    subject: "rn_3J8ET2JKC02CWJT8WMH4Y6F953" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "One existing bracket must preserve an already-running unit, demonstrated against the known failing baseline.",
-  )),
-  // fleet-no-route-masks-a-running-unit
-  estimate_recorded(row: estimate_row(
-    subject: "rn_V2SSDWZR3G2KNSQ1BGRARSKTE2" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The supported mask policy must be settled across routes and checked against running and drained units on each affected path.",
-  )),
-  // fleet-mask-grants-cover-slots-the-model-keeps
-  estimate_recorded(row: estimate_row(
-    subject: "rn_7KQF3TB9WD4XMH2C8SVA6UYGPN" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 3),
-    basis: "The retire-set grant already has a measured population and needs one narrowed authorization, regenerated rendering and mismatch control.",
-  )),
-  // fabric-slot-roster-covers-srv3
-  estimate_recorded(row: estimate_row(
-    subject: "rn_X5XSR3QY6G0J91JHYJ0S317PFS" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 3),
-    basis: "The recorded host-layout ruling identifies the stale control, leaving one roster-versus-control correction and its receipt.",
-  )),
-  // floor-ceiling-roster-cut-completeness
-  estimate_recorded(row: estimate_row(
-    subject: "rn_3PM7CFJ2XQ8VZ5KDR4HB9TNW6L" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 8),
-    basis: "A bounded classification becomes possible once a complete routed run supplies the population needed to move a misclassified check.",
-  )),
-  // harness-prompt-context-model
-  estimate_recorded(row: estimate_row(
-    subject: "rn_HPROMPT0CONTEXT0MODEL00A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "Four related prompt-context types, a rendering receipt and migration of the existing guidance producer cross several interfaces.",
-  )),
-  // factory-principal-display-never-raw
-  estimate_recorded(row: estimate_row(
-    subject: "rn_VE9DT9JA8RC2C17TYAA2ZG2HDZ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One typed display projection must handle an unnameable principal across the existing render sites and their controls.",
-  )),
-  // roadmap-operator-attested-acceptance
-  estimate_recorded(row: estimate_row(
-    subject: "rn_A0SYP0J1P3JE8W8OBX6M3BD777" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 25),
-    basis: "A new attestation kind crosses write authorization, receipt representation and two standing displays, with an operator-only refusal.",
-  )),
-  // roadmap-criteria-digest-validated-at-write
-  estimate_recorded(row: estimate_row(
-    subject: "rn_T9WMSXR8TINTG2USDRXH82NQKJ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 8),
-    basis: "The write path must compare the actual criteria digest, reject disagreement and expose the same digest through a runnable command.",
-  )),
-  // harness-alignment-checkpoint-resume
-  estimate_recorded(row: estimate_row(
-    subject: "rn_HALIGN0CHECKPOINT0RESUME0A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 40),
-    basis: "A durable alignment event must survive checkpoint, rooted projection, adjudication and resume on the actual harness route.",
-  )),
-  // credential-lifecycle-revocation
-  estimate_recorded(row: estimate_row(
-    subject: "rn_CREDENTIAL0LIFECYCLE0REVOKE" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 60),
-    basis: "Issuance, rotation and revocation span multiple distinct credential classes, each requiring its own executed drill before the service can claim coverage.",
-  )),
-  // boot-probe-must-not-read-a-bare-124-as-a-deadline
-  estimate_recorded(row: estimate_row(
-    subject: "rn_5NTJP2XWCB7QVK0HDRM8FZ4136" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The timeout producer must preserve a distinction between two events with exit 124 through one verdict, with a paired control.",
-  )),
-  // shell-dag-cron-entry-line-builder
-  estimate_recorded(row: estimate_row(
-    subject: "rn_K7P3X9Q2MN8R6WTH5JVD4MCZ1G" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "One typed cron-line builder replaces one concatenation and runs against an existing pinned witness.",
-  )),
-  // shell-dag-compile-pool-slice-install
-  estimate_recorded(row: estimate_row(
-    subject: "rn_R6Q3X8K2WP9N5TF7JHL4MZCBD" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Both staging and install realizations must leave shell assembly and pass the already-authored execution control.",
-  )),
-  // shell-dag-slot-population-census-read
-  estimate_recorded(row: estimate_row(
-    subject: "rn_L5T9X3K8WQ2N6RF7JHP4MZCBD" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "One typed argument-vector census read replaces the old rejoin and can be checked by its pinned witness.",
-  )),
-  // shell-dag-codex-app-server-trip-script
-  estimate_recorded(row: estimate_row(
-    subject: "rn_N8X5T2K9WQ3R6PF7JHL4MZCBD" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Retiring the sentinel multiplexer and scaffold requires the typed command to preserve distinct outcomes through the real launch.",
-  )),
-  // shell-dag-live-deploy-install-owned
-  estimate_recorded(row: estimate_row(
-    subject: "rn_F4X9T6K2WQ8N3RP7JHL5MZCBD" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Typed writes and ownership must both substitute for the deployment installation text on the existing execution check.",
-  )),
-  // shell-dag-live-deploy-restart-tailscale
-  estimate_recorded(row: estimate_row(
-    subject: "rn_H7X2T9K5WQ8N3RF6JLP4MZCBD" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Restart and network-service invocations both need typed privileged argument vectors verified by the existing witness.",
-  )),
-  // gate-refusal-reason-survives-wrapper
-  estimate_recorded(row: estimate_row(
-    subject: "rn_4XK7P2WQ9BNF6RTH3VJD8MCZ5L" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "The gate wrappers must preserve a typed refusal reason all the way to an executing consumer across the affected surface.",
-  )),
-  // parse-node-source-extent
-  estimate_recorded(row: estimate_row(
-    subject: "rn_ZD63T58V6YJR8Y3TJJ090QAZVF" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 75),
-    basis: "Both parsers must emit all extents across production, infix, repeat and root paths before the remaining import rescan can be deleted.",
-  )),
-  // parse-comment-gap-attachment
-  estimate_recorded(row: estimate_row(
-    subject: "rn_JXW6HYEDDAHGZ77HCGTYSF3FX3" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Shared comment placement needs structural neighbor agreement across parse and reparse, plus deletion of three refusal arms on real corpus input.",
-  )),
-  // parse-comment-gap-attachment-v2
-  estimate_recorded(row: estimate_row(
-    subject: "rn_J2HQNCTQJGT2X0MTR31TB6HE8F" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The v2 authored parser must attach every captured comment through one roster and agree with v1 on neighbor identity.",
-  )),
-  // parse-comment-gap-attachment-v2-consumed
-  estimate_recorded(row: estimate_row(
-    subject: "rn_K7QW3M9TZP4XH2D6VB8NRC5JYE" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One production caller must consume the authored parser and actually run the cross-parser agreement check on the gated route.",
-  )),
-  // v1-interpreter-p256-verify-cost-shape
-  estimate_recorded(row: estimate_row(
-    subject: "rn_2CB9RP256VFYH7KM4NXQ8WDT3A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 75),
-    basis: "Identifying the cost boundary and restoring eight interpreted verification witnesses requires an instrumented compiler change under measured memory limits.",
-  )),
-  // egress-numeric-bit-sealed-carrier
-  estimate_recorded(row: estimate_row(
-    subject: "rn_RVJ5GW9Q2D7Y3PKAKTNRT0DCSB" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The carrier is cited as landed, leaving a bounded check of the admission roster and the deleted divergence entry before acceptance.",
-  )),
-  // egress-numeric-bit-kernel-arms
-  estimate_recorded(row: estimate_row(
-    subject: "rn_06FZGM9B7W8J44J7R6QXA1MJWM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Two bit-operation authorities must be reconciled across both realizations and remeasured through the SHA-256 consumer.",
-  )),
-  // egress-numeric-bit-multi-limb
-  estimate_recorded(row: estimate_row(
-    subject: "rn_V42QB2G0GX8FK5APP66A0MPRNE" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The initial two-limb carry example must extend to the declared arithmetic roster and pass its representation controls.",
-  )),
-  // egress-crypto-0-sha256-landing
-  estimate_recorded(row: estimate_row(
-    subject: "rn_SYXHP92KEGX92XNFBZRXBQW2BV" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "A former HMAC change must be requalified against current semantics and instrumented on the native and interpreted paths.",
-  )),
-  // egress-crypto-0-curve-and-sign
-  estimate_recorded(row: estimate_row(
-    subject: "rn_YFQ6WQM8AAHBKJ5CASXXZPJ569" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 90),
-    basis: "Multiple hash and curve primitives each need independent vectors before the signing and verification routes can deliver the first pure-path attestation.",
-  )),
-  // egress-encoding-0-cbor-der-landing
-  estimate_recorded(row: estimate_row(
-    subject: "rn_KKAGM3C9SB50J0KSHGPYXDTM4J" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The encoding landing must repair five known defects and replace oversized integration witnesses before producing a fresh receipt.",
-  )),
-  // egress-encoding-0-bytes-seam
-  estimate_recorded(row: estimate_row(
-    subject: "rn_TNT1ZEDDB0C3KNE6CYV9K4GJBX" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Each switched byte primitive needs a working replacement before its interpreter route and registry entry can be deleted.",
-  )),
-  // egress-effects-1-filesystem-provider
-  estimate_recorded(row: estimate_row(
-    subject: "rn_RTHC6H20EMH3K0C8TAMCJ6P527" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "The native filesystem handler must reach the driver root and reject restated semantics while retiring the associated follow-up rows.",
-  )),
-  // egress-content-hash-fnv-kernel
-  estimate_recorded(row: estimate_row(
-    subject: "rn_5NMAXZFR0Q4ER63G6VYDH6NHA5" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 8),
-    basis: "A new FNV kernel arm has an existing fold as its differential oracle and one superseded route to delete.",
-  )),
-  // egress-census-quiet-host-and-decomposition
-  estimate_recorded(row: estimate_row(
-    subject: "rn_AEJBJV14KK79Y09AY00WVZ0056" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Three same-revision measurements need a quiet host and the mixed semantic findings must then be decomposed into distinct obligations.",
-  )),
-  // egress-optional-at-required-tail
-  estimate_recorded(row: estimate_row(
-    subject: "rn_Q71AC17SGZB8PMP7PF756C3P13" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 4),
-    basis: "The historic branch identifies one outstanding name collision, so the immediate task is to requalify its resolution and control on current sources.",
-  )),
-  // egress-program-residue
-  estimate_recorded(row: estimate_row(
-    subject: "rn_1KRJKPNSVCMTVHGHXH91HYFPZ4" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Forty consumed admissions are only the first population among several residual items that must each land or receive a supported disposition.",
-  )),
-  // self-host-service-family-on-literal-terminal
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6ZFZPYVBX39088FFTWTNF3SCXJ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "A prepared grammar change must replace twelve keyword rules, preserve refusals and restore the measured population to baseline.",
-  )),
-  // whole-service-witness-costs-more-than-its-budget
-  estimate_recorded(row: estimate_row(
-    subject: "rn_4YXQ47680VA8B4GNGGVPV2DQZ8" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Establishing the unique witness obligation and comparing both gate measurements is bounded, with any admission requiring a live decision.",
-  )),
-  // pderive-source-slot-binding
-  estimate_recorded(row: estimate_row(
-    subject: "rn_0CPDNZRQA7JMPR0SDG5XSG5987" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "A nested generic declaration must carry the exact source-to-slot mapping and detect a deliberate swap.",
-  )),
-  // pderive-v2-emitter-consumer
-  estimate_recorded(row: estimate_row(
-    subject: "rn_W3JP9BYW55W695XXAGS4KRVS8K" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "The real v2 emitter must produce nested bounds with provenance and compile the result once its slot and emitter-door prerequisites are available.",
-  )),
-  // v2-target-realization-gate
-  estimate_recorded(row: estimate_row(
-    subject: "rn_223FAUHF5IVK24UVR6PPYSXQCI" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Splitting admission by target needs an executing gate, a distinct refusal and reconciliation with primitive identities for remaining targets.",
-  )),
-  // xl2-body-lowering
-  estimate_recorded(row: estimate_row(
-    subject: "rn_JNQNQAP6N7Y65GV8VJ1ZX1008P" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "One uses-clause function must lower to the declared carrier and satisfy a discriminating module-level control.",
-  )),
-  // core-type-merges
-  estimate_recorded(row: estimate_row(
-    subject: "rn_JH8P1X7KKYF54KVJ8Q28FQ4XF9" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 45),
-    basis: "Five core-type merges need separate authority decisions and kernel roster receipts, beyond the first historical PR.",
-  )),
-  // occurrence-identity-allocation
-  estimate_recorded(row: estimate_row(
-    subject: "rn_3EKESCS249Q33VF90XKMDBB3DQ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Production allocation must be checked against a real collision survey and the delivered allocator before the historical PR references settle the handback.",
-  )),
-  // generic-records-from-context
-  estimate_recorded(row: estimate_row(
-    subject: "rn_3TYG9FAKZRNAC1ASPJCZKYMQPM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 10),
-    basis: "Generic record inference must use its expected type with positive and negative controls, and the cited merged PR needs a current receipt.",
-  )),
-  // cross-module-declarations
-  estimate_recorded(row: estimate_row(
-    subject: "rn_YC2SYE05XWHP3Y9JP7GHMRSWDT" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Declaration identity must survive resolution and typing across modules, with both delivery slices checked on their surviving controls.",
-  )),
-  // v2-self-grounding-frontier
-  estimate_recorded(row: estimate_row(
-    subject: "rn_PBIAB7X2M6IXIKMOXT3D7DKIXQ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "The acceptance review returned this item because counting underived facts did not establish the required inference behavior.",
-  )),
-  // v2-translate-underived-refusal
-  estimate_recorded(row: estimate_row(
-    subject: "rn_R34TEJZQSFSFZPHUPA3QLNDXYY" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "A returned acceptance requires actual refusal in translation and distinct dispositions across the paths that still admit an underived specimen.",
-  )),
-  // v2-inferred-tree-completeness
-  estimate_recorded(row: estimate_row(
-    subject: "rn_33MD6AG25ANERCNTXHLLCWSRAA" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 70),
-    basis: "Three inference paths and their translation consumers must migrate to split carriers before the completeness judgment can advance.",
-  )),
-  // serving-liveness-route-withdrawal
-  estimate_recorded(row: estimate_row(
-    subject: "rn_G2BR1NCSAD24KP0TA14TA89PMV" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 35),
-    basis: "The first liveness cut landed, while progress observation, placement denial and release of seats must still agree for a stopped engine.",
-  )),
-  // failure-billing-outcomes
-  estimate_recorded(row: estimate_row(
-    subject: "rn_FAILURE0BILLING0OUTCOMES0A" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 19),
-    value: days_estimate(working_days: 30),
-    basis: "Five distinct non-success endings each need an unambiguous billing disposition and an exercising drill, independent of commercial prices.",
-  )),  // bobo-onboarding-end-to-end and its prerequisites: keen-dove-217, 2026-11-24, from a source read of each row's
-  // change at main 8b434ce74d6c, not from a measured pace. Operator gates are not priced: they wait on a person.
-  // install-refusal-through-generated-workflow
-  estimate_recorded(row: estimate_row(
-    subject: "rn_F0M12T7WH06NPMVDEK20Q529WP" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 3),
-    basis: "One receipt path for writer and workflow, the refusal report moved ahead of every effectful read, and one dispatch for an ineligible subject; small, but it may surface more wiring than the review traced.",
-  )),
-  // install-subject-owns-secured-controller
-  estimate_recorded(row: estimate_row(
-    subject: "rn_WXZ0HAWR8BNBG5N2719335TVWS" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 5),
-    basis: "The secured-controller evidence moves from the managed-host row onto the arrival subject, with the per-write approval carried to the boot call; touches the resolver, the subject gate and their witnesses.",
-  )),
-  // install-holds-one-store-and-edge-reconciles-attempts
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6Z95K94JKGXGDR6EFN1VX6TWW6" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 5),
-    basis: "First cut only: one hold store and key shared by arrival and install, the journal read under the hold, and an edge-wide install lock; multi-attempt reconciliation at the edge is later.",
-  )),
-  // install-target-designated-or-unformatted
-  estimate_recorded(row: estimate_row(
-    subject: "rn_1NT194C8SV6TFJS09ATH58RKPR" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 10),
-    basis: "A new layer-policy module, a selector over a device view placed in the installer image or a widened seed contract (a choice still to make against Canonical's documented behavior), and deletion of the pre-read admission and its rows.",
-  )),
-  // install-attempt-observed-and-resumable
-  estimate_recorded(row: estimate_row(
-    subject: "rn_GSX3KQEBNY5040JDVNNT53A26Q" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 10),
-    basis: "An attempt identity carried through seed, receipt, host key and withdrawal; an in-progress standing and resumption; readings taken when their evidence exists instead of at the boot instant.",
-  )),
-  // bobo-install-credential-and-ci-arrival-leg
-  estimate_recorded(row: estimate_row(
-    subject: "rn_3KZP7YD2VQ9X48HNRCMT6B5FJW" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 5),
-    basis: "The remaining half of the row: the CI arrival leg against the approved srv15-arrival environment, which itself waits on the operator gate; the two earlier arrival runs failed on compile time and before the first controller read.",
-  )),
-  // bobo-live-hpm-check-and-evidence
-  estimate_recorded(row: estimate_row(
-    subject: "rn_8VQD2KJ7TY5Z3N6XWHMR9C4BPF" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 3),
-    basis: "One live read through the existing unit-parameterized hpm check and its evidence PR.",
-  )),
-  // bobo-pxe-install-dispatch
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6MZT4XQK9RV2J7YDHNC8WB3FP5" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 3),
-    basis: "The live dispatch once every prerequisite holds, plus the fixes a first live run is expected to surface.",
-  )),
-  // bobo-first-boot-handoff-to-remote-build
-  estimate_recorded(row: estimate_row(
-    subject: "rn_4YHB7NQM2KZ9X5VT6RJW8DC3FP" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 2),
-    basis: "A boundary row: record the handoff and link the remote-build join; the join itself is that lane's.",
-  )),
-  // bobo-onboarding-end-to-end
-  estimate_recorded(row: estimate_row(
-    subject: "rn_Y3BMMSTGKW82D3TR963TAPD3T7" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 5),
-    basis: "The composed run on srv15 and the seams it surfaces between stages that were each proven alone.",
-  )),
-  // Revision after review of gunbc#16983 (keen-dove-217, 2026-11-24): the lock row's scope grew to recovery that
-  // fences an orphaned installer, and four prerequisite or follow-on rows were added.
-  estimate_revoked(subject: "rn_6Z95K94JKGXGDR6EFN1VX6TWW6" as RoadmapNodeIdentity, made: d(y: 2026, m: 11, day: 24), withdraws_made: d(y: 2026, m: 11, day: 24), reason: "The row's acceptance now includes recovery that fences an orphaned installer through its controller before arming a successor, and a crash between partition creation and a durable attempt marker; the 5-day price covered serialization only."),
-  // install-holds-one-store-and-edge-reconciles-attempts
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6Z95K94JKGXGDR6EFN1VX6TWW6" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 8),
-    basis: "Serialization at the edge plus recovery: one hold store and key for arrival and install, the journal read under the hold, an edge-wide install lock, and a fence-then-read step before a successor is armed.",
-  )),
-  // bobo-openbmc-boot-power-route-admitted
-  estimate_recorded(row: estimate_row(
-    subject: "rn_EY6Q4TZRAWEW34WQZ53SG5ST4P" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 8),
-    basis: "Generalize the install's capability lookup past MegaRAC evidence by observed family, and record srv15's OpenBMC 3.22.00 row from one observed one-shot override write with readback and one observed power read; needs the per-write approval for the observing writes.",
-  )),
-  // install-eligible-preflight
-  estimate_recorded(row: estimate_row(
-    subject: "rn_KHT3X66AMAFD1Q4FKTSYC125CW" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 4),
-    basis: "A non-actuating preflight mode on the install entry and its dispatch through the generated workflow, with the withheld-approval and wrong-attempt cases.",
-  )),
-  // bobo-first-remote-build-executed
-  estimate_recorded(row: estimate_row(
-    subject: "rn_51AP77FS7XG6AVKS5NCGAZN8KQ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 5),
-    basis: "The remote-build lane's join rows for srv15 (tag:ci, host key, memory reading, roster) and one build pinned to it through the bridge; priced from this row's description, not by that lane.",
-  )),
-  // edge-concurrent-install-offers
-  estimate_recorded(row: estimate_row(
-    subject: "rn_6NZVWFQ3VYYG10SDC9WSYZACVF" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 8),
-    basis: "Off bobo's path: the edge's desired install set becomes the active-attempt set read under the edge lock, with per-attempt withdrawal.",
-  )),
-  // bringup-entry-verifies-managed-unit (keen-dove-217, 2026-11-24, after the second review of gunbc#16983)
-  estimate_recorded(row: estimate_row(
-    subject: "rn_7DBCDCMJ7XBBCY2FG5ZJRXMZF5" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 24),
-    value: days_estimate(working_days: 3),
-    basis: "A read-only verify arm at the install entry over existing identity and installed-root readers, with three witness outcomes and no write path.",
-  )),
-  // cluster-bringup-on-the-selected-backend
-  estimate_recorded(row: estimate_row(
-    subject: "rn_JQPAHM7MHKV641PDD38RBW7ZAK" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 10),
-    basis: "A control plane on one held host plus install-route join and three admission controls the spike already exercised.",
-  )),
-  // h11ssl-shape-joins-the-cluster
-  estimate_recorded(row: estimate_row(
-    subject: "rn_EP012BFWCTH3AQMNRR5S1786ZY" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 8),
-    basis: "The PXE route already installs this board family; the new work is cluster join and exposing two GPU vendors.",
-  )),
-  // altrad8ud-shape-joins-the-cluster
-  estimate_recorded(row: estimate_row(
-    subject: "rn_XXP5QRR15QRZ0VC8MDA7QSDQV9" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 10),
-    basis: "An arm64 image and the board's firmware facts through the same route, plus architecture-aware placement.",
-  )),
-  // printed-tray-realized-from-derived-partition
-  estimate_recorded(row: estimate_row(
-    subject: "rn_7EXCACE4E19AX6JBF9G6RYJVWM" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 15),
-    basis: "The allocator exists; the printer input, body generation, one generated connection and the piece-count report are new, plus a printed specimen.",
-  )),
-  // mtcollins-cassette-shape-joins-the-cluster
-  estimate_recorded(row: estimate_row(
-    subject: "rn_KMN8EA32TJZ1SES7DVCCDAC8WX" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 10),
-    basis: "The board has booted over PXE before; the cassette mount, the frequency ceiling and cluster join are the new work.",
-  )),
-  // gpu-families-schedulable-with-caps-held
-  estimate_recorded(row: estimate_row(
-    subject: "rn_JMRKDG5PY2MC4DCM7MBYTJ3H3T" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 8),
-    basis: "The cap writer and read-back exist; folding them into install and proving them across an unattended cold boot for three families is the work.",
-  )),
-  // compiler-identity-from-sources
-  estimate_recorded(row: estimate_row(
-    subject: "rn_36K5STB3N22N3K61M5AY62JXNZ" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 10),
-    basis: "An outcome size, not a leaf; the first slice is the node's first_slice. The keying cut exists; deriving one identity from the read set and toolchain inputs and switching one consumer, with three controls.",
-  )),
-  // native-artifact-reuse-through-request-key
-  estimate_recorded(row: estimate_row(
-    subject: "rn_E1TAEA7FQEZPYG1XWFM9H9Z6YK" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 15),
-    basis: "An outcome size, not a leaf; the first slice is the node's first_slice. The seed cache already proves the six-axis key and shared store; the work is serving through the request key and provider with typed stale and corrupt arms.",
-  )),
-  // consumers-on-canonical-dependencies
-  estimate_recorded(row: estimate_row(
-    subject: "rn_PCDF3HEATT84831KGDB0HV21B6" as RoadmapNodeIdentity,
-    made: d(y: 2026, m: 11, day: 23),
-    value: days_estimate(working_days: 15),
-    basis: "An outcome size, not a leaf: finding the consumers that decide dependencies or activation on their own and moving them onto the canonical derivation with effect ordering and refusal preserved. The first slice is the consumer list.",
-  )),
-]
+data roadmap_estimate_entries: List<EstimateEntry> = []
 
-// STRICT DATE ORDER, from the total order this file already keeps: a revocation must come after the row it withdraws,
-// and "after" has to mean strictly after rather than the antisymmetric collapse of <= onto itself.
 fn date_precedes(a: Iso8601CivilDate, b: Iso8601CivilDate) -> Bool {
   date_le(a: a, b: b) && !date_le(a: b, b: a)
 }
 
-// ======================= THE ONE CONVERSION TABLE (single authority) =======================
-// Each size names an INCLUSIVE working-day range; the ranges PARTITION the positive whole numbers, so every
-// duration lies in exactly one band (`estimate_table_partitions_the_line` checks it, and the witnesses check
-// the round-trip both ways). The scheduled duration of a size is its midpoint rounded up -- a single Int,
-// because the scheduler places Int days -- and it always lands inside its own band, which is what makes the
-// round-trip hold by construction rather than by test. The RANGE itself stays readable beside it
-// (`estimate_band`), so an answer can show "L, 16 to 49 days" without inventing a second number.
-// THE TOP BAND IS OPEN ABOVE; its `high` is the table's declared planning ceiling, carried there and nowhere
-// else, so the open top still has a midpoint. It is not a cap on what a node may cost: a duration above it
-// resolves to NO size and the caller refuses rather than clamping -- see `days_to_size`.
-// BASIS (measured, from this file's own header and its appended history): an easy node is about a week, and
-// the quick wins measured 3 to 5 working days, which is SizeS; a hard compiler node is 10 to 16 weeks, and
-// native-seven's first estimate carries exactly 50 working days to its realistic done and 80 to its
-// pessimistic done, which is SizeXl. Nothing measured sits under 3 days, so SizeXs is DECLARED for the work
-// under a week rather than inferred from data nobody has. The ceiling is twice the measured top of the hard
-// band (2 x 80), a declaration and not a measurement, because nothing measured as WORK reaches past it.
-// RE-CALIBRATION TRIGGER: realized durations -- gunbc.roadmap.roadmap_leaf_realized_duration. When a band's
-// realized working days fall outside its range, the bands move; a realized duration at or above the ceiling
-// moves the ceiling. Re-calibration is an edit to THIS table and nowhere else, because it is the single
-// authority (gunbc.design_argument::single_authority).
 type SizeBand {
   size: EstimateSize
-  // feature:working-day-prior-carrier  dissolve-on: std.measure grows a working-day (effort) family -- the same inherited grain the scheduler marks on ScheduledLeaf.start_day (roadmap_schedule.dag); the tracked row lives on WorkPiece.days. Working days, never hours.
   low: Int
-  // feature:working-day-prior-carrier  dissolve-on: std.measure grows a working-day (effort) family -- the same inherited grain the scheduler marks on ScheduledLeaf.start_day (roadmap_schedule.dag); the tracked row lives on WorkPiece.days. Working days, never hours.
   high: Int
 }
 
@@ -1601,16 +143,10 @@ fn estimate_band(t: EstimateTable, s: EstimateSize) -> Optional<SizeBand> {
   }
 }
 
-// THE MIDPOINT, ROUNDED UP. Integer division truncates, so (low + high + 1) / 2 is the ceiling of the
-// midpoint, and for a non-empty band it always lies within [low, high].
 fn band_scheduled_days(b: SizeBand) -> Int {
   (b.low + b.high + 1) / 2
 }
 
-// DURATION TO SIZE: the bucket that contains it. A non-positive duration has no size and a duration above the
-// ceiling has NO SIZE -- the caller refuses both rather than clamping to the nearest band (a silent clamp
-// would price the biggest item in the roadmap at the table's own ceiling, which is the contradiction this
-// whole carrier exists to refuse).
 fn days_to_size(t: EstimateTable, days: Int) -> Optional<EstimateSize> {
   match filter(t.bands, b => days >= b.low && days <= b.high) {
     Empty => optional_absent()
@@ -1618,9 +154,6 @@ fn days_to_size(t: EstimateTable, days: Int) -> Optional<EstimateSize> {
   }
 }
 
-// THE ONE DERIVATION FROM THE ROW TO THE NUMBER THE SCHEDULER PLACES. A stated size gives its band's
-// midpoint; a stated duration gives itself, unchanged -- there is no second conversion and no rounding of a
-// literal. Non-positive and above-ceiling both answer Absent, and the caller names the side that failed.
 fn estimate_form_days(t: EstimateTable, v: EstimateForm) -> Optional<Int> {
   match v {
     DaysEstimate { working_days } => if working_days >= 1 { optional_present(value: working_days) } else { optional_absent() }
@@ -1631,7 +164,6 @@ fn estimate_form_days(t: EstimateTable, v: EstimateForm) -> Optional<Int> {
   }
 }
 
-// THE RANGE A SIZE NAMES, for the answer that reports a band rather than a single number.
 fn estimate_form_range(t: EstimateTable, v: EstimateForm) -> Optional<SizeBand> {
   match v {
     DaysEstimate { working_days } => match days_to_size(t: t, days: working_days) {
@@ -1642,16 +174,11 @@ fn estimate_form_range(t: EstimateTable, v: EstimateForm) -> Optional<SizeBand> 
   }
 }
 
-// THE PARTITION, checked rather than asserted: ascending bands starting at one working day, no gap and no
-// overlap, every band non-empty, and every scheduled midpoint inside its own band.
 fn estimate_table_partitions_the_line(t: EstimateTable) -> Bool {
   all(t.bands, b => b.low >= 1 && b.high >= b.low && band_scheduled_days(b: b) >= b.low && band_scheduled_days(b: b) <= b.high)
     && partition_is_contiguous(bands: t.bands)
 }
 
-// THE BANDS START AT ONE WORKING DAY AND CONTINUE WITHOUT A GAP OR AN OVERLAP. The list is authored in
-// ascending order (declaration order is the order); a gap or an overlap means some duration lands in no band
-// or in two, which is the table contradicting itself.
 fn partition_is_contiguous(bands: List<SizeBand>) -> Bool {
   let walked = fold(bands, init: optional_present(value: 0), f: fn(acc, b) {
     match acc {
@@ -1669,9 +196,6 @@ fn partition_is_contiguous(bands: List<SizeBand>) -> Bool {
   }
 }
 
-// THE CEILING, read from the one table rather than restated anywhere: the top band's own high. It is not a cap on
-// what work may cost -- a duration above it resolves to NO size and the caller refuses (see `days_to_size`); it is
-// the declared top of the calibrated line, and the realized duration that reaches it is the trigger to raise it.
 fn estimate_ceiling() -> Int {
   match estimate_band(t: estimate_table, s: SizeXxl) {
     Present { value: b } => b.high
@@ -1679,7 +203,6 @@ fn estimate_ceiling() -> Int {
   }
 }
 
-// ROUND-TRIP, SIZE FIRST: the size the scheduler's number buckets back into is the size it came from.
 fn size_round_trips(t: EstimateTable, s: EstimateSize) -> Bool {
   match estimate_form_days(t: t, v: sized_estimate(size: s)) {
     Present { value: days } => match days_to_size(t: t, days: days) {
@@ -1690,8 +213,6 @@ fn size_round_trips(t: EstimateTable, s: EstimateSize) -> Bool {
   }
 }
 
-// ROUND-TRIP, DURATION FIRST: a duration bucketed into a band still lies inside that band, so bucketing never
-// relocates work to a cheaper or dearer range than the one the number says it is in.
 fn days_round_trip_inside_band(t: EstimateTable, days: Int) -> Bool {
   match days_to_size(t: t, days: days) {
     Present { value: s } => match estimate_band(t: t, s: s) {
@@ -1706,160 +227,31 @@ fn sized_estimate(size: EstimateSize) -> EstimateForm { SizedEstimate { size: si
 
 fn days_estimate(working_days: Int) -> EstimateForm { DaysEstimate { working_days: working_days } }
 
-// THE DATED CARRIER IS CLOSED. The 18 rows appended on 2026-11-17 and 2026-11-18 are history and stay as they
-// are -- the ruling forbids deleting or rewriting them, and the contradiction report reads them as they stand.
-// It takes no new row: a new row would author a start, a done and a pessimistic date, and under the ruling
-// those are DERIVED. This is the seal, so the closure is a check and not a comment.
 data dated_rows_closed_on: Iso8601CivilDate = d(y: 2026, m: 11, day: 19)
 
 fn dated_rows_are_closed_to_the_ruling() -> Bool {
   all(roadmap_effort_estimates, e => date_le(a: e.made_on, b: dated_rows_closed_on))
 }
 
-// ==================== THE ESTIMATE OVERRUN MEASUREMENT ====================
-// estimate-overrun-owes-a-replan, stage 0 (gunbc.plans.findings_reach_a_replan; node
-// gunbc.roadmap.roadmap_authority::estimate-overrun-owes-a-replan, ruling
-// gunbc.design_ruling::dispatched_node_criteria_are_revised_not_edited_in_place_2026_12_10).
-//
-// THE RULED FACT this measures: a node that outgrows its plan owes a REPLAN, not another edit. Before anything
-// can raise that replan, the overrun has to be MEASURED -- which is the whole of this section, and the whole of
-// the node's stage 0. Raising the owed replan into the replan route is the node's STAGE 1 and waits on
-// escalations-route-to-the-replan: nothing here mints an escalation, opens a work item, refuses a dispatch or
-// decides what the replan says (the node's out_of_scope: "what the replan decides; estimate authoring").
-//
-// WHAT IS COMPARED -- the node's first_slice, three quantities and no more:
-//   1. THE PLANNED ESTIMATE: the item's LEAF ESTIMATES, read from their authority
-//      (gunbc.roadmap.roadmap_decomposition::decomposition_for, folded by that module's own stages_leaf_days and
-//      stages_leaf_count). This section prices no node a second way, and a plan that prices no number (a findings
-//      family whose population was never measured) is not collapsed into a number to keep a type tidy.
-//   2. THE CLOCK: the node's FIRST CLAIM, or -- when the item was NEVER claimed, which is every node worked
-//      outside the belt -- the day its FIRST MERGED PULL REQUEST naming it landed. Elapsed time is counted in
-//      WORKING days by the calendar authority (gunbc.roadmap.roadmap_schedule_calendar::working_days_between),
-//      the same Monday..Friday week the leaf priors are counted in; no second week rule is spelled here, and no
-//      holiday calendar is invented (the calendar's own note says it models none). Whether the item was claimed is
-//      a THREE-WAY fact (`ClaimHistory`): observed, established-absent, or UNREADABLE. An optional date cannot hold
-//      those apart, and the difference is not cosmetic. An observed claim starts the clock there; an established
-//      absence starts it at the first merged pull request; unreadable claim history starts NOTHING -- a claim nobody
-//      read could sit on either side of that pull request, and this node's own clock policy starts at the claim when
-//      there is one, so counting from the pull request could OVERSTATE the elapsed days. That dimension is then
-//      reported unmeasured with its cause (see NO BOUND WITHOUT A DIRECTION).
-//   3. THE MERGED PULL REQUESTS NAMING IT: counted, never assumed. The count is folded out of dated rows, one
-//      per pull request; a pull request the reading does not carry cannot be counted.
-//
-// THE FACTOR IS POLICY, READ -- the node's boundary binds it: "the factor is policy, read by the check and never
-// a constant in it". Every comparison takes an OverrunFactor, and the ONLY production entry point,
-// `estimate_overrun`, gets it from one place: `estimate_overrun_policy_read`, which reads the declared policy row
-// below. No comparison in this section contains a factor of its own -- `dimension_crossed` compares
-// measured * denominator against planned * numerator in whole numbers, so the numbers it multiplies by come out
-// of the policy row and nowhere else. Changing that one declared row changes every verdict with no edit to any
-// check, and the witness holds the SAME projection at several factors to prove the verdict moves.
-//
-// FAIL CLOSED ON WHAT IS NOT ESTIMATED (the node's red control: "a node with no estimate is reported as
-// unestimated, never as within"). A node with no declared decomposition, with more than one, or whose plan prices
-// no number answers `Unestimated` with its cause. It is never `WithinEstimate` -- "there is nothing to compare
-// against" is not "it fits" -- and it never owes a replan either: what an unestimated node owes is an ESTIMATE,
-// and estimate authoring this node's out_of_scope. The verdict is a coproduct -- `ReadingRefused`, `Unestimated`,
-// `EvidenceInsufficient`, `WithinEstimate`, `OverrunsEstimate` -- so an unestimated reading cannot be read as the
-// within arm by a caller that forgot to ask, and neither can a refused reading or one whose evidence stopped short.
-//
-// NO MEASUREMENT WITHOUT ADMISSION. The projection's first act is `node_overrun_reading_refusal`, and it is the
-// ONLY gate: `node_overrun_reading_holds` is defined as "the projection admits this reading", so the law a witness
-// checks and the law the measurement obeys are one law and cannot drift. A roster that counts one pull request
-// twice, carries a row for another node, links a number to somebody else's pull request, places a merge outside its
-// own window, or dates a claim after the day the roster was read is REFUSED (`ReadingRefused`, naming the defect)
-// -- not measured and not silently corrected. This is load-bearing, not tidiness: a duplicate row inflates a count,
-// and an inflated count manufactures an overrun that never happened.
-//
-// ONE MEASUREMENT HORIZON. One date governs a reading: `as_of`, the day it is measured AT. A pull request merged
-// after `as_of` is not counted, whoever read the roster later -- `read_on` records when somebody looked and bounds
-// nothing.
-//
-// NO BOUND WITHOUT A DIRECTION. A count may stand in for a population only when the direction of its error is
-// known, so BOTH ends of the window are established first (`merged_population_standing`, each side with its own
-// `PopulationShortfall`): the window must REACH `as_of`, or pulls merged between the window's end and the measured
-// date were never observed; and it must open no later than the node's proven start, or pulls merged between the
-// node's start and the window's opening were never observed. Elapsed time has the stricter rule of the two, because
-// a start is a single date rather than a set: without a proven start the dimension is unmeasured, never guessed.
-//
-// WHAT AN INCOMPLETE POPULATION MAY PROVE, AND WHAT IT MAY NOT: it may prove an OVERRUN -- what was already
-// observed exceeds the plan, and no later evidence un-observes it, so a floor that already exceeds the plan is
-// sufficient -- and it can NEVER prove a dimension is WITHIN its estimate, because the part nobody observed may still
-// cross. So `WithinEstimate` requires every measured dimension established and every dimension measured or explained
-// by the one declared frontier; anything else that fails to cross answers `EvidenceInsufficient`, which is neither a
-// within nor an overrun.
-//
-// WHAT THIS MEASUREMENT IS NOT YET, SAID OUT LOUD. The node's headline counts overruns "in elapsed days, merged
-// pull requests naming it, OR ATTEMPTS". The attempt count has no typed carrier this read can ask a node's
-// attempts of (the belt's refusals carry per-attempt counts; nothing folds them per node), so that dimension is
-// reported as `DimensionUnmeasured { dimension: AttemptCount, cause: AttemptsCarryNoTypedCountYet }` -- a named
-// frontier, not a zero and not a silence. Its trigger to become a measurement: the event log carrying each
-// attempt under its claim (gunbc.roadmap.roadmap_decomposition::dispatched-claims-close-with-one-terminal-entry),
-// the same producer that would let the elapsed clock read a real first claim instead of falling back to the first
-// merged pull request. Until then a node's answer is decided from the two dimensions that ARE measured, and the
-// unmeasured one is visible in every verdict that carries it.
-//
-// THE PR ROSTERS THIS MEASUREMENT READS ARE NOT CARRIED HERE. They are dated off-tree readings, hand-kept the way
-// extdeps.github.pulls' PullTimingObservation rows are hand-kept, and they live as DATED FIXTURES IN THIS
-// MEASUREMENT'S WITNESS (test.claim.roadmap.roadmap_estimate_overrun_witness), where the basis each one was read
-// by is kept beside it. Production holds the projection, the reading type, the clock and the policy; a hand-copied
-// ledger whose only consumer is a test, and which is meant to be deleted whole, is that test's to keep -- a module
-// that carries its own evidence is the scaffold tell, and it makes a production read depend on rows nobody audits.
-// Their homing trigger stays the same: the roadmap event log's PullRequestMergedEvent recorded per pull request
-// under its claim -- when every PR naming a node is recorded there the fixtures are deleted, not refreshed (the
-// hand-kept arm is meant to disappear). Until then no verdict here substitutes for that record: it is a reading,
-// and it says which reading it is.
-
-// THE POLICY: one factor, declared once, read by every comparison. It is a RATIO (numerator over denominator), so
-// a policy may declare a factor under one -- 3/4 -- without rounding itself into a whole number. Both parts are
-// positive by `overrun_factor_holds`; 1/1 means "any measured count above the planned count crosses".
 type OverrunFactor {
   numerator: Int
   denominator: Int
 }
 
-// THE POLICY ROW -- the only place the factor lives: the check reads it and never restates it, so this row and
-// nothing else is what a policy change edits. WHAT THE ROW IS, AND WHAT IT IS NOT. The node's boundary binds the
-// SHAPE of the policy -- one declared factor, read, never a constant in the check -- and this row satisfies that;
-// a row cannot bind its own value, so the value comes from a ruling row it CITES, and the standing beside it names
-// that ruling. The ruling (`gunbc.design_ruling::estimate_overrun_factor_is_twice_the_plan_2026_12_11`) is a real
-// row with the question, the two options put (2x the plan, 3x the plan), the ratio decided and the date, and its
-// own provenance says what this section must not paper over: the default was taken when no operator answer came
-// back inside the escalation's window, so 2x is a decision the process made, NOT the operator's own words, and it
-// stands open to being overturned by one operator sentence. The citation is the ruling row ITSELF, imported and
-// carried by its own declaration reference, so renaming or deleting that row stops this module from compiling
-// rather than leaving a string that remembers a name it once had; and the standing is a value, not a comment, so
-// `test.claim.roadmap.roadmap_estimate_overrun_witness` can hold what the policy cites, what the cited row says
-// about its own approval, and that a factor still measuring is not a factor still waiting.
 data estimate_overrun_policy: OverrunFactor = OverrunFactor { numerator: 2, denominator: 1 }
 
-// WHERE A DECLARED RATIO COMES FROM. One arm, because it is the only standing a policy row in this module is
-// allowed to carry: a ratio nobody has ruled on is not a policy row here, it is a policy row that is missing, and
-// the second arm this type once had -- an author's proposal with a `ruling_owed` note -- was a state nothing
-// constructed and nothing read, which is a decoration, not a refusal. `ruling` is a `DeclarationRef` taken from
-// the cited row's own `reference`, so the citation resolves or the build stops.
 type OverrunPolicyStanding = CitedFromRuling { ruling: DeclarationRef }
 
-// THE STANDING OF THE ROW ABOVE, as it stands today: cited from the ruling that decided 2x, by way of that row's
-// own declaration reference -- the row is imported, so this binding is the compiler's check, not this module's
-// memory. This node's stage 1 (escalations-route-to-the-replan) reads the standing before turning a crossing into
-// an escalation, because a crossing decided on a default is worth raising but not worth enforcing silently; the
-// measurement reads nothing, because measuring at a ratio someone has already chosen commits no one to defending
-// it.
 data estimate_overrun_policy_standing: OverrunPolicyStanding = CitedFromRuling {
   ruling: estimate_overrun_factor_is_twice_the_plan_2026_12_11.reference,
 }
 
-// THE RULING THE RATIO IS CITED FROM, as the declaration it is. A consumer that would enforce the ratio reads
-// this before it enforces anything, and resolves the reference rather than trusting a name.
 fn estimate_overrun_policy_ruling_reference() -> DeclarationRef {
   match estimate_overrun_policy_standing {
     CitedFromRuling { ruling: ruling } => ruling
   }
 }
 
-// THE STANDING AS IT READS, for a consumer that has to say why its verdict is only as firm as the decision behind
-// it. The default-approved provenance lives in the ruling row; this text never claims more than the citation, and
-// it renders the reference rather than restating it.
 fn estimate_overrun_policy_standing_text() -> String {
   join(
     ["cited-from-ruling: ", declaration_ref_display_key(estimate_overrun_policy_ruling_reference())],
@@ -1867,13 +259,8 @@ fn estimate_overrun_policy_standing_text() -> String {
   )
 }
 
-// THE ONE READ. Every production answer in this section comes through `estimate_overrun`, which reads the factor
-// here and nowhere else.
 fn estimate_overrun_policy_read() -> OverrunFactor { estimate_overrun_policy }
 
-// A factor is well-formed when both of its parts carry a positive count. A non-positive part is never read as 1
-// and never skipped: the projection refuses to decide at a malformed factor
-// (#gunbc.design_argument::fail_closed -- the bad state is made unwritable rather than guarded at each use).
 fn overrun_factor_holds(factor: OverrunFactor) -> Bool {
   factor.numerator >= 1 && factor.denominator >= 1
 }
@@ -1882,8 +269,6 @@ fn overrun_factor_text(factor: OverrunFactor) -> String {
   join([to_string(value: factor.numerator), "/", to_string(value: factor.denominator)], "")
 }
 
-// THE THREE DIMENSIONS the node's headline names. The third is declared and unmeasured today; declaring it is
-// what keeps a future measurement from arriving as a fourth thing a caller has to guess at.
 type OverrunDimension = ElapsedWorkingDays | MergedPullRequestsNamingNode | AttemptCount
 
 fn overrun_dimension_word(dimension: OverrunDimension) -> String {
@@ -1894,7 +279,6 @@ fn overrun_dimension_word(dimension: OverrunDimension) -> String {
   }
 }
 
-// WHY A DIMENSION COULD NOT BE MEASURED, typed. Every arm names its own cause; none of them is "zero".
 type UnmeasuredCause
   = NoClockStartRecorded
   | ClockStartsAfterTheRead { on: Iso8601CivilDate, read_on: Iso8601CivilDate }
@@ -1912,9 +296,6 @@ fn unmeasured_cause_word(cause: UnmeasuredCause) -> String {
   }
 }
 
-// ONE DIMENSION'S READING: either the planned count beside the measured count, or the typed reason there is no
-// measured count. The crossing is NOT stored here -- a stored Bool could disagree with the policy it was decided
-// at, so it is decided by `dimension_crossed` from the factor the verdict carries.
 type DimensionReading
   = DimensionMeasured {
       dimension: OverrunDimension,
@@ -1931,10 +312,6 @@ fn dimension_of(reading: DimensionReading) -> OverrunDimension {
   }
 }
 
-// THE COMPARISON, and the only arithmetic in this section that decides anything: measured/planned exceeds
-// numerator/denominator, cross-multiplied in whole numbers so no fraction is ever rounded. Both counts are
-// non-negative by construction (a day count from the calendar, a count of rows); a negative one is malformed and
-// crosses NOTHING -- it is refused here rather than trusted.
 fn dimension_crossed(factor: OverrunFactor, planned: Int, measured: Int) -> Bool {
   planned >= 0 && measured >= 0 && measured * factor.denominator > planned * factor.numerator
 }
@@ -1965,10 +342,6 @@ fn unmeasured_dimensions(readings: List<DimensionReading>) -> List<OverrunDimens
   )
 }
 
-// THE PLANNED ESTIMATE, read from the decomposition authority: the leaf estimates' working-day total and their
-// leaf-piece count. One leaf is one pull request (gunbc.roadmap.roadmap_decomposition's own leaf rule), so the
-// leaf count IS the planned counterpart of the merged-pull-request count -- the repo's rule, not a ratio invented
-// here.
 type PlannedPricing {
   working_days: Int
   leaf_pieces: Int
@@ -1978,9 +351,6 @@ fn planned_pricing_holds(plan: PlannedPricing) -> Bool {
   plan.working_days >= 0 && plan.leaf_pieces >= 0
 }
 
-// WHY A NODE IS NOT ESTIMATED, typed. `PlanPricesNoNumber` is where an item with an unprobed findings family, or
-// a decomposition that sums to no work at all, lands: its plan exists and prices nothing, which is NOT the same
-// fact as "no plan" and is never a number.
 type UnestimatedCause
   = NoDecompositionDeclared
   | DecompositionAmbiguous { rows: Int }
@@ -2002,9 +372,6 @@ type PlanRead
   = PricedPlan { plan: PlannedPricing }
   | UnpricedPlan { cause: UnestimatedCause }
 
-// THE PLAN READ: exactly one decomposition for the node, priced by the decomposition module's OWN folds. Zero
-// rows is `NoDecompositionDeclared`; more than one is `DecompositionAmbiguous` -- taking the "first" of two plans
-// would be a fabricated plan, so the node is reported unestimated and says which failure it is.
 fn planned_estimate(node: RoadmapNodeId) -> PlanRead {
   let rows = decomposition_for(node: node)
   if count(rows) == 0 {
@@ -2015,13 +382,12 @@ fn planned_estimate(node: RoadmapNodeId) -> PlanRead {
     match rows.first() {
       Absent => UnpricedPlan { cause: NoDecompositionDeclared }
       Present { value: declared } => match stages_leaf_days(stages: declared.stages) {
+        DayEstimateAbsent => UnpricedPlan { cause: PlanPricesNoNumber }
         Unpriced { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
         Priced { days: days } => match stages_leaf_count(stages: declared.stages) {
           Uncounted { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
           Counted { members: members } =>
             if days <= 0 && members <= 0 {
-              // A decomposition that sums to no days and no leaves is a shape, not an estimate: the node is
-              // unestimated, and a caller is never handed "planned 0" to compare a real count against.
               UnpricedPlan { cause: PlanPricesNoNumber }
             } else {
               PricedPlan { plan: PlannedPricing { working_days: days, leaf_pieces: members } }
@@ -2032,8 +398,6 @@ fn planned_estimate(node: RoadmapNodeId) -> PlanRead {
   }
 }
 
-// ONE MERGED PULL REQUEST NAMING A NODE. `url` is DERIVED from the number, so a row cannot name one pull request
-// and carry another one's link.
 type MergedPullRequestNamingNode {
   node: RoadmapNodeId
   pr_number: Int
@@ -2050,19 +414,11 @@ fn merged_pr_naming(node: String, pr_number: Int, merged_on: Iso8601CivilDate) -
   }
 }
 
-// WHETHER THE ITEM WAS EVER CLAIMED, as a three-way fact rather than an optional date. "The item was never claimed,
-// and that was established" and "the claim history could not be read" are different facts, and they give the elapsed
-// clock a different standing: an established absence fixes the clock's start at the first merged pull request, while
-// unavailable claim history only bounds it from above, because an unread claim may sit EARLIER than any merged pull
-// request. Collapsing the two is exactly what lets an incompletely measured dimension be reported as within its
-// estimate, so the type keeps them apart.
 type ClaimHistory
   = ClaimsObserved { first_claim_on: Iso8601CivilDate }
   | NoClaimsEstablished { established_by: String }
   | ClaimHistoryUnavailable { cause: ClaimBlindness }
 
-// WHY THE CLAIM HISTORY COULD NOT BE READ, typed: an absent claim is never reported as one of these, and an
-// unreadable history is never reported as an absence.
 type ClaimBlindness = ClaimedRecordsNotOnThisBranch | ClaimedRecordsUnreadable
 
 fn claim_blindness_word(cause: ClaimBlindness) -> String {
@@ -2081,17 +437,8 @@ fn claim_history_word(history: ClaimHistory) -> String {
   }
 }
 
-// HOW FULLY A DIMENSION'S POPULATION WAS OBSERVED. A lower bound can prove a crossing -- what was already seen
-// exceeds the plan, and no later evidence un-sees it -- but it can NEVER prove a dimension is within its estimate,
-// because the unobserved part of the population may still cross. So an Incomplete standing is admitted as evidence
-// for an overrun and refused as evidence for `WithinEstimate`; there is no third reading available.
 type EvidenceStanding = PopulationEstablished | PopulationIncomplete { shortfall: PopulationShortfall }
 
-// WHY A POPULATION IS ONLY A LOWER BOUND, typed, with the dates that make it so. The three shortfalls are the only
-// ways this read's evidence falls short of its measurement date: a clock that may start earlier than anything it
-// can see, a merged-pull-request roster that reaches only part of the way to the date being measured at, and a
-// roster whose OPENING end is not independently established -- which is a different fact from the window's own
-// opening date, because a window can open early and still be fed by a census that began later.
 type PopulationShortfall
   = WindowEndsBeforeTheMeasurementDate { through: Iso8601CivilDate, as_of: Iso8601CivilDate }
   | WindowStartsAfterTheNodeBegan { window_from: Iso8601CivilDate, on: Iso8601CivilDate }
@@ -2130,21 +477,8 @@ fn standing_is_established(standing: EvidenceStanding) -> Bool {
   }
 }
 
-// WHETHER THE MERGED-PULL-REQUEST CENSUS REACHES FAR ENOUGH BACK TO BE A POPULATION AT ALL, rather than the tail of
-// one. This is a SEPARATE reading from the roster and from the clock: the roster's own rows can NEVER establish its
-// boundary, because admission only accepts rows inside the window -- a census that began after the node did looks
-// complete from inside it, and the earliest row it holds is the earliest row it HOLDS, not the earliest there was.
-// So the boundary is established by evidence OUTSIDE the census (an export known to run from on or before the node's
-// first day, a whole-repository search, a node whose birth is recorded), or it is not established, and then the count
-// is a LOWER BOUND: enough to prove an overrun, never enough to found `WithinEstimate`.
 type CoverageStanding = CoverageEstablished | CensusBoundaryUnknown { cause: String }
 
-// THE READING FED TO THE PROJECTION: which node, the window it was read over, the day it was READ, how it was read,
-// whether the census reaches back to the node's beginning, the three-way claim history, and the merged pull requests
-// naming it. Two things this record is held to: the projection admits it only through
-// `node_overrun_reading_refusal` (a malformed roster is refused BY the projection, with a typed cause, and is not
-// merely disapproved by a predicate the witness runs on the side), and every count is bounded by `as_of` -- the
-// measurement date -- never by `read_on`, which only says when somebody looked.
 type NodeOverrunReading {
   node: RoadmapNodeId
   window_from: Iso8601CivilDate
@@ -2178,9 +512,6 @@ fn node_overrun_reading(
   }
 }
 
-// THE READING IS ADMITTED, OR REFUSED WITH A REASON. Every arm names the defect and the row that carries it, so a
-// refusal is checkable rather than a shrug. This is the SAME law the witness's `node_overrun_reading_holds` check
-// runs, because that predicate is defined below as "the projection admits this reading" -- one law, no drift.
 type ReadingRefusal
   = WindowReversed { window_from: Iso8601CivilDate, window_through: Iso8601CivilDate }
   | WindowEndsAfterTheRead { through: Iso8601CivilDate, read_on: Iso8601CivilDate }
@@ -2220,8 +551,6 @@ fn reading_refusal_word(refusal: ReadingRefusal) -> String {
   }
 }
 
-// ONE ROW'S DEFECT, in the order a reader would want it named: wrong node, impossible number, link that is not the
-// number's own link, then the three ways a merge date can sit where the reading cannot honestly say it was seen.
 fn merged_pr_row_refusal(
   row: MergedPullRequestNamingNode,
   reading: NodeOverrunReading,
@@ -2263,8 +592,6 @@ fn merged_pr_appears_more_than_once(prs: List<MergedPullRequestNamingNode>, numb
   count(filter(prs, r => r.pr_number == number)) > 1
 }
 
-// THE DUPLICATE, NAMED: not "the count disagrees" but which pull request was counted twice, so a refusal can be
-// read back against the roster it came from.
 fn duplicate_merged_pr_refusal(prs: List<MergedPullRequestNamingNode>) -> Optional<ReadingRefusal> {
   match prs.first() {
     Absent => optional_absent()
@@ -2289,7 +616,6 @@ fn claim_dating_refusal(reading: NodeOverrunReading) -> Optional<ReadingRefusal>
   }
 }
 
-// THE PROJECTION'S OWN GATE. The measurement does not begin until this returns Absent.
 fn node_overrun_reading_refusal(reading: NodeOverrunReading) -> Optional<ReadingRefusal> {
   if !date_le(a: reading.window_from, b: reading.window_through) {
     optional_present(value: WindowReversed { window_from: reading.window_from, window_through: reading.window_through })
@@ -2308,8 +634,6 @@ fn node_overrun_reading_refusal(reading: NodeOverrunReading) -> Optional<Reading
   }
 }
 
-// THE PREDICATE IS NOW DEFINED FROM THE GATE, so the witness's law and the projection's admission cannot drift: a
-// reading holds exactly when the projection admits it.
 fn node_overrun_reading_holds(reading: NodeOverrunReading) -> Bool {
   match node_overrun_reading_refusal(reading: reading) {
     Absent => true
@@ -2317,9 +641,6 @@ fn node_overrun_reading_holds(reading: NodeOverrunReading) -> Bool {
   }
 }
 
-// THE CLOCK: the node's first claim if it has one, otherwise the earliest merged pull request naming it,
-// otherwise nothing at all. "Otherwise nothing" is an arm of the type, so a caller cannot take an unstarted
-// node's silence for a measurement of zero days.
 type OverrunClock
   = ClockFromFirstClaim { on: Iso8601CivilDate }
   | ClockFromFirstMergedPullRequest { on: Iso8601CivilDate }
@@ -2357,37 +678,18 @@ fn overrun_clock(reading: NodeOverrunReading) -> OverrunClock {
   match reading.claims {
     ClaimsObserved { first_claim_on: on } => ClockFromFirstClaim { on: on }
     NoClaimsEstablished { established_by: _ } => clock_from_first_merged(reading: reading)
-    // No clock at all. The first merged pull request is NOT a stand-in: under this node's own clock policy the
-    // clock starts at the CLAIM when one exists, so an unread claim could sit later than the first pull request, and
-    // measuring from the first pull request would then OVERSTATE the elapsed days. A bound whose direction is not
-    // established is not a bound; `elapsed_reading` reports the dimension unmeasured with that cause.
     ClaimHistoryUnavailable { cause: _ } => NoOverrunClock
   }
 }
 
-// THE CLOCK'S STANDING. An observed claim, or an established absence of claims, fixes where the clock starts: the
-// elapsed count is then the whole population. An UNAVAILABLE claim history does not: the true start may be earlier
-// than the first merged pull request, so what is measured from the merged pull request is a LOWER BOUND on the
-// elapsed days -- enough to prove a crossing, never enough to prove the node is within.
-// WHERE THE NODE BEGAN, as far as this reading can PROVE it -- and the roster is not proof. Admission accepts only
-// rows inside the window, so the earliest row a census holds is the earliest row it HOLDS, never evidence that no
-// earlier one existed; using it here would let a census that began after the node pass its own boundary test. So the
-// clock's start is kept SEPARATE from the census's coverage: only an observed claim proves a start here, and the
-// coverage of the merged-pull-request census is carried by its own reading, `CoverageStanding`. `Absent` means "no
-// start is proven by the claims", which is not "the node began on this day", and the two are never collapsed.
 fn population_start(reading: NodeOverrunReading) -> Optional<Iso8601CivilDate> {
   match reading.claims {
     ClaimsObserved { first_claim_on: on } => optional_present(value: on)
-    // No claim day exists to sit before the window, so the start-side check has nothing to fail against; what the
-    // census itself reaches back to is decided by `reading.coverage`, not by its earliest row.
     NoClaimsEstablished { established_by: _ } => optional_absent()
     ClaimHistoryUnavailable { cause: _ } => optional_absent()
   }
 }
 
-// THE ONE MEASUREMENT HORIZON. `as_of` is the date the reading is measured AT, and nothing merged after it is
-// counted: a pull request that had not merged by the measurement date is not evidence about that date, whoever read
-// the roster later. `read_on` stays what it is -- when somebody looked -- and bounds nothing.
 fn merged_prs_within_horizon(
   prs: List<MergedPullRequestNamingNode>,
   as_of: Iso8601CivilDate,
@@ -2395,15 +697,6 @@ fn merged_prs_within_horizon(
   filter(prs, r => date_le(a: r.merged_on, b: as_of))
 }
 
-// THE ROSTER'S STANDING: the population of merged pull requests is established only when the window the roster was
-// read over reaches the measurement date. A window that stops short leaves the count a lower bound, and a lower
-// bound cannot found `WithinEstimate`.
-// THE CENSUS BOUNDARY, ONCE, AT BOTH TYPES IT IS NEEDED AT. The boundary is one fact; the population check and the
-// elapsed dimension must not each carry their own spelling of it. What the census cannot say about its own opening is
-// the SAME gap for both: it makes the count a floor, and it makes a clock that had to borrow its start from that count
-// a floor too -- the earliest row is the earliest row the census HOLDS, so a census that began mid-life starts that
-// clock too LATE and counts too FEW days. A reading whose claims are observed takes neither: its start is proven by a
-// claim and no census boundary can move it.
 fn census_boundary_gap(reading: NodeOverrunReading) -> Optional<String> {
   match reading.coverage {
     CoverageEstablished => optional_absent()
@@ -2418,19 +711,6 @@ fn census_standing(reading: NodeOverrunReading) -> EvidenceStanding {
   }
 }
 
-// THE POPULATION BOUNDARY, BOTH ENDS AND BOTH KINDS, before any count may be called a total rather than a floor:
-//   END -- the window must REACH the measurement date (`as_of <= window_through`), or pull requests merged between
-//        the window's end and the date being measured at were never observed;
-//   CENSUS -- the census must be established as reaching back to the node's beginning (`CoverageEstablished`). A
-//        roster cannot vouch for its own opening: admission already confines every row to the window, so a census
-//        truncated at any earlier date is indistinguishable, from inside the reading, from a complete one. The
-//        boundary therefore comes from outside the census or the count stays a lower bound;
-//   START -- the window must open no later than the node's proven start, where a claim is the only thing that proves
-//        one; pull requests merged in between were then never observed.
-// Each side names its own shortfall. An empty roster whose census IS established and whose window reaches the date
-// DID observe an empty population, so an absent start with established coverage is `PopulationEstablished` -- and a
-// node with no proven clock start still has its elapsed dimension reported unmeasured, which withholds
-// `WithinEstimate` on its own.
 fn merged_population_standing(
   reading: NodeOverrunReading,
   as_of: Iso8601CivilDate,
@@ -2456,10 +736,6 @@ fn merged_population_standing(
   }
 }
 
-// THE CLOCK MAY NOT RUN BACKWARDS: a start after the read date is a malformed reading, reported with both dates
-// rather than counted as a negative elapsed count or quietly clamped to zero. The STANDING is handed in, because the
-// span is the calendar's business while the population behind the start is the census's: a count the calendar owns
-// still inherits whatever the reading can prove about where its rows begin.
 fn elapsed_reading_at(
   start: Iso8601CivilDate,
   plan: PlannedPricing,
@@ -2478,18 +754,6 @@ fn elapsed_reading_at(
   }
 }
 
-// ELAPSED DAYS ARE MEASURED ONLY FROM A PROVEN START. An observed claim is one; the first merged pull request is
-// one only once the ABSENCE of claims is established. With unreadable claim history the dimension is reported
-// unmeasured with its cause -- not zero, not the first pull request's day: the claim nobody read could sit later than
-// that pull request, and the clock policy starts at the claim when there is one, so a count from the pull request
-// would overstate the node's elapsed time. An overrun still stands on the merged-pull-request count alone.
-//
-// THE STANDING FOLLOWS THE START'S EVIDENCE, not the calendar's confidence. An observed claim establishes this
-// dimension on its own -- no census boundary can move a date somebody filed. A start BORROWED from the merged-pull-
-// request census inherits that census's boundary: with the boundary unestablished the count is kept and reported at
-// `PopulationIncomplete{CensusBoundaryUnestablished}`, because a census that began mid-life starts this clock too LATE
-// and counts too FEW days, and a bound whose direction is unproven may prove a crossing and may never settle a
-// `WithinEstimate`. The number does not change; only the licence to call it a total does.
 fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> DimensionReading {
   match reading.claims {
     ClaimHistoryUnavailable { cause: cause } =>
@@ -2507,8 +771,6 @@ fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso
   }
 }
 
-// THE MERGED-PR COUNT, folded out of the rows the reading carries (never out of a hand-written number), and folded
-// out of only the rows inside the horizon.
 fn merged_pr_reading(
   plan: PlannedPricing,
   reading: NodeOverrunReading,
@@ -2522,10 +784,6 @@ fn merged_pr_reading(
   }
 }
 
-// THE FRONTIER: the attempt count is declared and unmeasured, so it is never silently absent from a verdict. This is
-// the ONE unmeasured dimension that does not withhold `WithinEstimate`: no typed carrier holds a node's attempt
-// count yet (declared frontier below), which is a different fact from "this node's own evidence is missing". Every
-// other unmeasured dimension withholds it, and the witness proves the difference.
 fn attempts_reading() -> DimensionReading {
   DimensionUnmeasured { dimension: AttemptCount, cause: AttemptsCarryNoTypedCountYet }
 }
@@ -2547,9 +805,6 @@ fn overrun_readings(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Is
   )
 }
 
-// WHAT WITHHOLDS `WithinEstimate`: a dimension whose population is only a lower bound, and a dimension that could
-// not be measured at all for any reason other than the declared attempt-count frontier. Crossing is decided
-// separately -- a lower bound DOES prove a crossing, which is why the two questions are not the same function.
 fn dimension_withholds_within(reading: DimensionReading) -> Bool {
   match reading {
     DimensionMeasured { dimension: _, planned: _, measured: _, standing: standing } =>
@@ -2585,22 +840,10 @@ fn population_shortfall_step(readings: List<DimensionReading>) -> List<Populatio
   }
 }
 
-// THE SHORTFALLS A VERDICT CARRIES, in reading order: every dimension whose population was only partly observed,
-// each with the typed reason. A list, not a Bool -- "something is missing" is not enough for a consumer to act on.
 fn population_shortfalls(readings: List<DimensionReading>) -> List<PopulationShortfall> {
   population_shortfall_step(readings: readings)
 }
 
-// THE VERDICT. Five arms, and no two of them are the same fact wearing a different hat:
-//   `ReadingRefused`      -- the reading itself is malformed; the projection refused to measure it, naming the defect.
-//   `Unestimated`         -- the node has no price to compare against; never `WithinEstimate`, never owes a replan.
-//   `EvidenceInsufficient` -- the node is priced and the reading admitted, but some dimension's population is only a
-//                            lower bound (or is missing evidence that is not the declared frontier), so WITHIN would be
-//                            unsupported. An overrun may still be found on a lower bound; a within may never.
-//   `WithinEstimate`      -- every measured dimension is established AND below the factor.
-//   `OverrunsEstimate`    -- some dimension's measured count, established or a lower bound, exceeds the factor.
-// `factor` rides in the verdict because a verdict is only readable at the factor it was decided at -- and because
-// the policy is read, it is also visible.
 type EstimateOverrun
   = ReadingRefused { node: RoadmapNodeId, refusal: ReadingRefusal }
   | Unestimated { node: RoadmapNodeId, cause: UnestimatedCause }
@@ -2635,16 +878,8 @@ fn overrun_is_overrun(verdict: EstimateOverrun) -> Bool {
   match verdict { OverrunsEstimate { node: _, plan: _, factor: _, readings: _ } => true  _ => false }
 }
 
-// THE ANSWER THE NODE ASKS FOR: does this node owe a replan on this read? True only of the overrun arm -- an
-// unestimated node owes an ESTIMATE (that node's own work, not this one's), and a node within its estimate owes
-// nothing. This is the measurement's answer, not the escalation: stage 1 carries it into the replan route.
 fn overrun_owes_replan(verdict: EstimateOverrun) -> Bool { overrun_is_overrun(verdict: verdict) }
 
-// THE VERDICT READ BACK, for a consumer and for the witness: the factor it was decided at, the dimensions that
-// crossed, the dimensions that could not be measured, and -- per dimension -- the planned count beside the
-// measured one, or the typed reason neither exists.
-// WHY an unestimated verdict is unestimated. `optional_absent` for the two measured arms: a within node and an
-// overrun node have nothing of this kind to report, and neither is allowed to look unestimated.
 fn overrun_unestimated_cause(verdict: EstimateOverrun) -> Optional<UnestimatedCause> {
   match verdict {
     Unestimated { node: _, cause: cause } => optional_present(value: cause)
@@ -2652,8 +887,6 @@ fn overrun_unestimated_cause(verdict: EstimateOverrun) -> Optional<UnestimatedCa
   }
 }
 
-// WHICH DEFECT the projection refused the reading for, and Absent for every verdict that did measure. A refusal is
-// not an unestimated node and not an insufficient one: it is a roster that could not have happened.
 fn overrun_refusal(verdict: EstimateOverrun) -> Optional<ReadingRefusal> {
   match verdict {
     ReadingRefused { node: _, refusal: refusal } => optional_present(value: refusal)
@@ -2661,13 +894,6 @@ fn overrun_refusal(verdict: EstimateOverrun) -> Optional<ReadingRefusal> {
   }
 }
 
-// WHICH DIMENSIONS withheld `WithinEstimate`, and the typed reasons their populations fall short. Empty for every
-// verdict that is not `EvidenceInsufficient`.
-// WHAT THE VERDICT COULD NOT TOTALLE, on whichever arm carried measurements. Both readers below ask the READINGS, not
-// the arm: withholding and shortfall are properties of a dimension's population, not of the verdict the whole reading
-// happened to earn. An overrun does not un-withhold a dimension and does not un-measure the gap that made a count a
-// lower bound -- the arm that crossed is reported, and the reasons the others could not settle stay readable beside it.
-// A consumer that asked only "did it overrun" would never learn that the crossing rested on a floor.
 fn overrun_withheld_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
   match verdict {
     ReadingRefused { node: _, refusal: _ } => []
@@ -2742,9 +968,6 @@ fn overrun_plan(verdict: EstimateOverrun) -> Optional<PlannedPricing> {
   }
 }
 
-// ONE DIMENSION'S ANSWER, by name: the planned count and the measured count together, or the typed reason there
-// is no measurement, or `AnswerAbsent` when the verdict carries no such dimension at all (an unestimated node's
-// verdict carries none -- it has no plan to read a counterpart from).
 type DimensionAnswer
   = AnswerMeasured { planned: Int, measured: Int, standing: EvidenceStanding }
   | AnswerUnmeasured { cause: UnmeasuredCause }
@@ -2769,9 +992,6 @@ fn dimension_answer_step(rest: List<DimensionReading>, dimension: OverrunDimensi
   }
 }
 
-// THE PROJECTION, decided at one factor. The factor is an ARGUMENT because the check must be able to answer at
-// the policy it is handed; the ONLY production entry point is `estimate_overrun` below, which hands it the
-// declared row. No literal factor appears anywhere in this body.
 fn estimate_overrun_at(factor: OverrunFactor, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> EstimateOverrun {
   match node_overrun_reading_refusal(reading: reading) {
     Present { value: refusal } => ReadingRefused { node: reading.node, refusal: refusal }
@@ -2785,11 +1005,8 @@ fn estimate_overrun_at(factor: OverrunFactor, reading: NodeOverrunReading, as_of
             let readings = overrun_readings(plan: plan, reading: reading, as_of: as_of)
             let withheld = withheld_dimensions(readings: readings)
             if any_dimension_crosses(readings: readings, factor: factor) {
-              // A lower bound DOES prove a crossing: what was already observed exceeds the plan, and no later
-              // evidence un-observes it. So the incomplete-window case is not a reason to withhold THIS verdict.
               OverrunsEstimate { node: reading.node, plan: plan, factor: factor, readings: readings }
             } else if count(withheld) > 0 {
-              // Nothing crossed on what was seen, and what was seen is not everything: that is not "within".
               EvidenceInsufficient {
                 node: reading.node,
                 plan: plan,
@@ -2808,21 +1025,10 @@ fn estimate_overrun_at(factor: OverrunFactor, reading: NodeOverrunReading, as_of
   }
 }
 
-// THE ENTRY POINT every consumer uses: the projection at the DECLARED policy. This one line is where the factor
-// is read; nothing else in this section supplies a threshold.
 fn estimate_overrun(reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> EstimateOverrun {
   estimate_overrun_at(factor: estimate_overrun_policy_read(), reading: reading, as_of: as_of)
 }
 
-// THE POLICY ROW IS WELL-FORMED, so the read every consumer takes is a factor and not an accident.
 fn estimate_overrun_policy_is_well_formed() -> Bool {
   overrun_factor_holds(factor: estimate_overrun_policy_read())
 }
-
-// THE CONSUMPTION FRONTIER (gunbc.design_argument::consumption). Nothing on this branch consumes the verdict but
-// its own witness: raising the owed replan into the replan route is this node's STAGE 1, which waits on
-// escalations-route-to-the-replan (gunbc.roadmap.roadmap_decomposition::estimate-overrun-owes-a-replan, stage 1).
-// The named consuming change is that stage-1 leaf -- "crossing the factor raises an escalation into the replan
-// route, native-seven's 2026-12-10 state raising one" -- which reads `estimate_overrun`, `overrun_owes_replan`
-// and `overrun_crossed_dimensions` here. Trigger: that leaf landing. Until then the frontier stays declared, not
-// faked: no consumer is manufactured for it and no escalation carrier is built just to look used.

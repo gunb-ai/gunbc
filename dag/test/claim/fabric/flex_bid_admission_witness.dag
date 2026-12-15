@@ -394,7 +394,6 @@ fn refusal_label(o: FlexBidAdmission) -> NonEmptyStr {
   }
 }
 
-// Dollar amounts as ExactDecimal: 1.00 = 100 cents at 2 fraction digits → 1_000_000 micros.
 fn one_dollar() -> MoneyPerHour { usd_hour(amount: money_amount_micro(count: 1000000)) }
 fn one_ten() -> MoneyPerHour { usd_hour(amount: money_amount_micro(count: 1100000)) }
 fn one_dollar_wire() -> ExactDecimal { ExactDecimal { units: 1, fraction_digits: 0 } }
@@ -480,8 +479,6 @@ test fn two_acquisitions_race_one_allowance_and_the_second_is_refused() -> Bool 
   }
 }
 
-// RED: a history-keyed retained limit would refuse rediscovery of machine-a at a higher min.
-// Rediscovery is a new acquisition: same ceiling as an equivalent fresh machine, never above policy.
 test fn a_rediscovered_machine_is_not_penalized_relative_to_a_fresh_equivalent() -> Bool {
   let policy = t_policy(cap: usd_hour(amount: money_amount_micro(count: 5000000)))
   let first = flex_bid_admission(
@@ -1381,8 +1378,6 @@ test fn admission_converts_the_vast_wire_min_bid() -> Bool {
   }
 }
 
-// The benchmark is a reading, not a purchase: a 1.50M fleet cap, a 2.00M on-demand charge and a 0.05M
-// start must read the complete 2.05M, not the charge alone.
 test fn the_on_demand_reference_reads_charge_plus_start_above_the_fleet_cap() -> Bool {
   let reference = fold(
     t_bound_avail_start(

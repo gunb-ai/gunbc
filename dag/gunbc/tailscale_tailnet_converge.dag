@@ -1,23 +1,5 @@
 module gunbc.tailscale_tailnet_converge
 
-// THE TAILNET CONVERGE'S DECISIONS: the policy plan and its readback, and the device-tags plan and its readback.
-// Every function here is pure over values the run supplies (gunbc.tailscale_tailnet_converge_run reads the
-// tailnet and acts); nothing here reads a credential, a clock or the network, so each decision is witnessed by
-// supplying its inputs.
-//
-// THE POLICY IS COMPARED AS A JSON DOCUMENT, NOT AS BYTES. The emitted policy is
-// gunbc.tailscale_operator_acl::expected_tailscale_acl_json; the live one is the tailnet's own rendering of the
-// policy file (extdeps.tailscale.acl_api, getPolicyFile as JSON). The two agree in content and differ in
-// whitespace and possibly in member order, so both are parsed and every object's members are put in key order
-// before they are compared. A byte comparison would report a difference on every read and say nothing.
-//
-// THE DEVICE TAGS ARE DERIVED, NEVER LISTED. A host's desired tags are the union of its roles' projections
-// (gunbc.tailscale_fleet_auth_key::tailscale_desired_tags_for_roles: its enrolled participation and the dashboard
-// instances that run on it) and its device is found by its MagicDNS name
-// (gunbc.fleet.fleet_tailnet::tailnet_host_from), so the plan has no per-host table to drift. The set must be
-// complete over every role, because the write replaces the device's whole list: a role the derivation left out
-// would have its tag stripped and the readback would agree.
-
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain }
 import extdeps.transports.rest { mutation_status_is_commit_ambiguous }
@@ -41,10 +23,6 @@ import gunbc.fleet.fleet_tailnet { tailnet_host_from }
 import gunbc.tailscale_fleet_auth_key { tailscale_desired_tags_for_roles }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 
-// ── The policy as a document ────────────────────────────────────────────────────────────────
-
-// Every object's members in key order, recursively; arrays keep their order, because a policy's rule order is
-// the policy's own.
 fn tailnet_policy_canonical(v: JsonValue) -> JsonValue {
   match v {
     JsonObject { members: ms } =>
@@ -61,7 +39,6 @@ type TailnetPolicyDocument
   = TailnetPolicyReadable { members: List<JsonKeyValue> }
   | TailnetPolicyUnreadable { cause: NonEmptyStr }
 
-// A policy file is one JSON object. Anything else is unreadable, never an empty policy.
 fn tailnet_policy_document(text: String) -> TailnetPolicyDocument {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: g } => TailnetPolicyUnreadable { cause: concat("not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
@@ -77,7 +54,6 @@ fn tailnet_policy_document(text: String) -> TailnetPolicyDocument {
   }
 }
 
-// The canonical text of a readable policy: the bytes its digest is taken over.
 fn tailnet_policy_canonical_text(members: List<JsonKeyValue>) -> String {
   serialize_json(v: JsonObject { members: members })
 }
@@ -86,12 +62,6 @@ fn tailnet_policy_digest(members: List<JsonKeyValue>) -> NonEmptyStr {
   serialize_content_hash(hash: content_hash_of_value(value: tailnet_policy_canonical_text(members: members) as NonEmptyStr))
 }
 
-// ── The difference, member by member ────────────────────────────────────────────────────────
-//
-// A top-level member is the unit an operator reads (grants, ssh, nodeAttrs, tagOwners). Inside a changed member
-// the difference is shown as the member's own units -- an array's elements, an object's members, or the value
-// itself -- present on one side and not the other. A member whose units agree but whose canonical text does not
-// differs in order or multiplicity; it is still a difference, with nothing to add or remove.
 type TailnetPolicyMemberDiff
   = TailnetPolicyMemberAdded { key: String, emitted: String }
   | TailnetPolicyMemberRemoved { key: String, live: String }
@@ -141,7 +111,6 @@ fn tailnet_policy_member_diff(key: String, emitted: JsonValue?, live: JsonValue?
   }
 }
 
-// Every key either side holds, the emitted side's first, each once.
 fn tailnet_policy_keys(emitted: List<JsonKeyValue>, live: List<JsonKeyValue>) -> List<String> {
   fold(
     concat(map(emitted, m => m.key), map(live, m => m.key)),
@@ -158,8 +127,6 @@ fn tailnet_policy_diff(emitted: List<JsonKeyValue>, live: List<JsonKeyValue>) ->
       live: tailnet_policy_member_value(members: live, key: k),
     ))
 }
-
-// ── The policy plan ─────────────────────────────────────────────────────────────────────────
 
 type TailnetPolicyPlan
   = TailnetPolicyInSync { digest: NonEmptyStr }
@@ -207,8 +174,6 @@ fn tailnet_policy_member_diff_lines(d: TailnetPolicyMemberDiff) -> List<String> 
   }
 }
 
-// THE PRINTED PLAN: one header line naming the verdict, then the difference. `+` is what the apply would add to
-// the tailnet, `-` what it would take away.
 fn tailnet_policy_plan_lines(plan: TailnetPolicyPlan) -> List<String> {
   match plan {
     TailnetPolicyInSync { digest: d } => [join(["tailnet-policy=in-sync digest=", d as String], "")]
@@ -222,10 +187,6 @@ fn tailnet_policy_plan_lines(plan: TailnetPolicyPlan) -> List<String> {
   }
 }
 
-// ── The policy write: what is approved, what admits the write, what the readback must show ──────
-
-// THE APPROVED SUBJECT names both documents by digest: the policy that will be written AND the live policy it
-// replaces, so an approval cannot be spent on a tailnet that changed after the operator read the plan.
 type TailnetPolicyWriteApproval {
   emitted_digest: NonEmptyStr
   live_digest: NonEmptyStr
@@ -251,13 +212,6 @@ fn tailnet_policy_write_intent_hash(a: TailnetPolicyWriteApproval) -> ContentHas
   content_hash_of_value(value: tailnet_policy_write_intent_text(a: a) as NonEmptyStr)
 }
 
-// ONE APPROVAL SLOT PER RUN ATTEMPT. The approval store keys a request's slot by its escalation id, admits a refile
-// only with identical bytes, and conflicts on a decided slot (gunbc.auth.approval_request_submission
-// occupied_slot_standing). A rerun of a failed job keeps GITHUB_RUN_ID and increments GITHUB_RUN_ATTEMPT, and the
-// request's issued/expiry times are fresh, so an id keyed by the run alone would refuse every rerun -- including the
-// recovery of a partly applied tag run. The id is therefore DERIVED from the canonical run-and-attempt identity
-// (gunbc.auth.approval_run_identity attempt_identity_of), and the request builders take only that identity, so the
-// slot and the request's attempt cannot disagree. What the operator approves -- the subject -- carries no attempt.
 fn tailnet_policy_escalation_id(attempt: AttemptIdentity) -> NonEmptyStr {
   join(["tailnet-policy-", attempt as String], "") as NonEmptyStr
 }
@@ -284,12 +238,6 @@ fn tailnet_policy_write_request(
   }
 }
 
-// THE WRITE IS ADMITTED ONLY OVER THE DOCUMENTS THAT WERE APPROVED, read again at the instant before it: the
-// emitted policy must still be the approved one, and the live policy must still be the one it replaces. The
-// admission also carries the ETag of that final read, because the digest check alone leaves a window between the
-// final read and the POST in which another writer's edit would be overwritten; the POST presents the ETag as
-// If-Match (extdeps.tailscale.acl_api tailscale_policy_file_post_headers) so upstream refuses it with 412 if the
-// policy moved in that window. A final read that carried no ETag cannot close the window and refuses.
 type TailnetPolicyWriteAdmission
   = TailnetPolicyWriteAdmitted { if_match: NonEmptyStr }
   | TailnetPolicyWriteRefused { cause: NonEmptyStr }
@@ -318,20 +266,6 @@ fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted:
   }
 }
 
-// WHAT THE CONDITIONAL POST'S ANSWER MEANS, carried like every other non-idempotent effect
-// (std.delivery) -- the standing is what is known about TRANSMISSION, the tailnet's reply is the domain
-// answer beside it. The POST always dispatches, so there is NO proven-not-sent arm here; every
-// non-success is either ANSWERED (the tailnet spoke) or UNCERTAIN (it did not).
-//
-//   ANSWERED Accepted            -- the tailnet accepted the conditional write.
-//   ANSWERED SubjectChanged (412) -- the subject changed between the final read and the write: the
-//                                    tailnet ANSWERED; upstream wrote nothing, the approval given over a
-//                                    live policy that no longer exists is spent, and the remedy is a NEW
-//                                    plan and approval, never a retry of THIS one.
-//   ANSWERED Rejected (400/4xx)   -- a validation error the tailnet ANSWERED, also with nothing written.
-//   UNCERTAIN (no HTTP status)     -- a timeout or dropped connection is NOT "nothing written": the
-//                                    request may have landed, so its outcome is unknown and the caller
-//                                    must observe it (tailnet_policy_read_back_after), never re-send it.
 type TailnetPolicyWriteAnswer
   = TailnetPolicyWriteAccepted
   | TailnetPolicyWriteSubjectChanged
@@ -367,7 +301,6 @@ type TailnetPolicyReadback
   | TailnetPolicyReadBackMismatch { changes: List<TailnetPolicyMemberDiff> }
   | TailnetPolicyReadBackUnreadable { cause: NonEmptyStr }
 
-// THE READBACK IS AN INDEPENDENT READ compared to the emitted policy -- never the write's own answer.
 fn tailnet_policy_readback(emitted: String, read_back: String) -> TailnetPolicyReadback {
   match tailnet_policy_plan(emitted: emitted, live: read_back) {
     TailnetPolicyInSync { digest: d } => TailnetPolicyReadBackMatches { digest: d }
@@ -377,9 +310,6 @@ fn tailnet_policy_readback(emitted: String, read_back: String) -> TailnetPolicyR
   }
 }
 
-// ── Devices: found by MagicDNS name ─────────────────────────────────────────────────────────
-
-// A DNS name compares without case (RFC 4343) and with or without its root label's trailing dot (RFC 1034 3.1).
 fn tailnet_dns_name_key(name: String) -> String {
   let lowered = ascii_lowercase(s: name)
   if ends_with(s: lowered, suffix: ".") { substring(s: lowered, start: 0, end: string_length(s: lowered) - 1) } else { lowered }
@@ -402,8 +332,6 @@ fn tailnet_device_lookup(devices: List<TailscaleApiDevice>, name: NonEmptyStr) -
   }
 }
 
-// ── Tags: desired against current ───────────────────────────────────────────────────────────
-
 fn tailnet_device_tags_of(tags: List<String>?) -> List<String> {
   match tags {
     Present { value: ts } => ts
@@ -411,7 +339,6 @@ fn tailnet_device_tags_of(tags: List<String>?) -> List<String> {
   }
 }
 
-// A tag list is a set upstream: the write replaces the list and order carries nothing.
 fn tailnet_tags_equal_as_sets(a: List<String>, b: List<String>) -> Bool {
   all(a, x => any(b, y => y == x)) && all(b, y => any(a, x => x == y))
 }
@@ -420,9 +347,6 @@ fn tailnet_desired_tags(subject: TailnetTagSubject) -> List<String> {
   map(tailscale_desired_tags_for_roles(participation: subject.participation, dashboard_instances: subject.dashboard_instances), t => t as String)
 }
 
-// ONE ENROLLED HOST AND ITS ROLES: the participation it is enrolled for and the ids of the dashboard instances that
-// run on it. The run derives these from the enrolment roster and the dashboard instance roster; a witness supplies
-// them.
 type TailnetTagSubject {
   host: HostIdentity
   participation: List<FleetParticipation>
@@ -436,13 +360,6 @@ type TailnetHostTagsPlan
   | TailnetHostNoDevice { host: HostIdentity, name: NonEmptyStr }
   | TailnetHostAmbiguousDevice { host: HostIdentity, name: NonEmptyStr, node_ids: List<String> }
 
-// THE SUBJECTS, ONE PER HOST OF THE POPULATION, each carrying the union of its enrolments' participation and every
-// dashboard instance whose host is it. The population is the caller's (the run passes
-// gunbc.tailscale_join_converge::tailscale_join_population, the one authority for which hosts owe tailnet
-// membership); an enrolment roster may name a host twice, and a host's role is every participation it is enrolled
-// for. The dashboard roster is the caller's too (the run passes
-// gunbc.roadmap.roadmap_dashboard_instance::public_builtin_dashboard_instances); an instance on a host outside the
-// population (an operator workstation) plans nothing, because only the population is planned.
 fn tailnet_tag_subjects(hosts: List<HostIdentity>, intents: List<HostEnrollmentIntent>, dashboards: List<HostDashboardInstance>) -> List<TailnetTagSubject> {
   map(hosts, h => TailnetTagSubject {
     host: h,
@@ -475,8 +392,6 @@ fn tailnet_device_tags_plan(subjects: List<TailnetTagSubject>, devices: List<Tai
   map(subjects, s => tailnet_host_tags_plan(subject: s, devices: devices))
 }
 
-// A HOST THE PLAN CANNOT RESOLVE TO EXACTLY ONE DEVICE IS A REFUSAL FOR THAT HOST, counted and printed -- never a
-// host left out of the plan.
 fn tailnet_host_tags_plan_refused(p: TailnetHostTagsPlan) -> Bool {
   match p {
     TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => false
@@ -505,8 +420,6 @@ fn tailnet_host_tags_plan_line(p: TailnetHostTagsPlan) -> String {
       join(["tailnet-tags host=", h as String, " refused: ", to_string(count(ids)), " devices are named ", n as String, " (node ids ", join(ids, ","), ")"], "")
   }
 }
-
-// ── The tag write: what is approved, what admits each write, what the readback must show ────────
 
 type TailnetTagChange {
   name: NonEmptyStr
@@ -554,9 +467,6 @@ fn tailnet_device_tags_write_intent_hash(a: TailnetDeviceTagsWriteApproval) -> C
   content_hash_of_value(value: tailnet_device_tags_write_intent_text(a: a) as NonEmptyStr)
 }
 
-// DESTRUCTIVE when any change tags a device that carries no tag today: that device is user-owned, and tagging
-// it removes the user identity, which only a re-authentication on the device restores
-// (extdeps.tailscale.device_api, citing KB 1068). The operator sees that on the request.
 fn tailnet_device_tags_write_untags_a_user(a: TailnetDeviceTagsWriteApproval) -> Bool {
   any(a.changes, c => count(c.current) == 0)
 }
@@ -581,7 +491,6 @@ fn tailnet_device_tags_write_request(
   }
 }
 
-// EACH WRITE IS ADMITTED ONLY OVER THE TAGS THAT WERE APPROVED AS CURRENT, read again just before it.
 fn tailnet_tag_write_admitted(change: TailnetTagChange, current_now: List<String>) -> Bool {
   tailnet_tags_equal_as_sets(a: change.current, b: current_now)
 }

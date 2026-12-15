@@ -34,27 +34,6 @@ import product.capacity.redemption {
   propose_redemption, propose_use_end, redemption_refusal_wire,
 }
 
-// THE FABRIC EVENT LOG: THE CARRIER FOR EVERY CAPACITY TRANSACTION, REALIZED ON THE FABRIC DB.
-// One immutable object per event, addressed by its content; one named head per partition, advanced
-// by a compare-and-set on the expected head; no chain-wide head. The store is std.fabric_storage, reached
-// through the binding gunbc.fabric.fabric_storage_client derives for the executing host -- in process on the
-// placed host, over its served endpoint everywhere else. Nothing here names a host or a transport.
-//
-// THE PARENT IS A LINK THE STORE HOLDS. An event object links to its parent's object, derived from
-// the event's own parent field (one source), so a partition read is one closure the store walks and
-// the full chain always arrives. The git realization this replaced kept the parent only inside the
-// event's JSON; a ref fetch transferred the tip alone and every deeper read refused (P0-B). The
-// event id IS the object's ref, in its wire form: the store assigns it, as product.capacity.event_chain
-// requires.
-//
-// CUTOVER (2026-09-19): partitions start empty in the fabric DB. Nothing is imported from the git log
-// -- this realization never derives state from the one it replaced -- and termed leases make the
-// drain sufficient: see docs/plans/fabric-storage.md (deleted 2026-11-08). The git repository is left read-only on its host as
-// history and is consulted by nothing.
-
-// WHY A LOG OPERATION REFUSED, TYPED. A store fault carries std.fabric_storage's arm unchanged, so an
-// unreachable store, a missing object, a corrupt object and a store refusal stay distinct all the way
-// to the consumer. A lost race is not here: it is EventAppendStale, an outcome with both heads.
 type EventLogRefusal
   = EventLogStoreFault { fault: FabricStorageFault }
   | EventLogParentMismatch
@@ -72,7 +51,6 @@ fn event_log_refusal_wire(cause: EventLogRefusal) -> String {
   }
 }
 
-// WHERE THE LOG IS FROM THE EXECUTING HOST: the fabric DB binding for this executor.
 fn event_log_binding_for(executor: HostIdentity) -> FabricStorageBinding {
   fabric_storage_binding_for(placement: fabric_storage_placement(), executor: executor)
 }
@@ -115,7 +93,6 @@ fn log_head(reading: std.fabric_storage.FabricHeadReading) -> HeadExpectation {
   }
 }
 
-// HEAD OBSERVATION ASKS THE STORE. Absence is the store's own arm, never inferred from a failure.
 type HeadObservation
   = HeadObserved { head: HeadExpectation }
   | HeadObservationRefused { cause: EventLogRefusal }
@@ -127,19 +104,8 @@ fn event_log_observe_head(store: FabricStorageBinding, partition: PartitionId) -
   }
 }
 
-// READING A PARTITION: one closure from the head, each held object decoded as an event, and the
-// collected envelopes handed to the pure walk so the chain's shape is decided by one authority.
-// THE ONE READ BUDGET FOR A PARTITION CLOSURE: how many events a single read of any partition may
-// walk before it refuses as ChainBudgetExhausted. Owned here, beside the read it bounds, and
-// consumed by every reader of the log (the seat and quota transactions through the pool-event
-// read, the pair-serving authority and host-placement folds, the partition-read instrument), so a
-// bound that moves moves once.
 fn event_log_read_budget() -> Nat { 4096 }
 
-// THE LOG IS ONE CARRIER FOR EVERY PARTITION KIND. A partition's payload type and its codec are
-// the partition owner's (pool events here; the pair-serving authority and host placement in
-// gunbc.spark.pair_serving_authority_log), so the read and the append take the codec as a value:
-// one store walk, one put-and-advance, N payload types -- never a second log per kind.
 type PartitionRead<P>
   = PartitionReadOk { head: HeadExpectation, walk: ChainWalk<P> }
   | PartitionReadRefused { cause: EventLogRefusal }
@@ -179,13 +145,6 @@ fn event_log_read_partition(store: FabricStorageBinding, partition: PartitionId,
   event_log_read_partition_with(store: store, partition: partition, budget: budget, decode: fn(t) { pool_event_decode(text: t) })
 }
 
-// APPEND: hand the store the event's object with the expected head, in ONE operation. The store
-// decides the race before it writes: a moved head is stale, carrying the head that won, and leaves no
-// object behind -- the object links to the head this writer read, so no later attempt could commit it
-// (gunbc.recurring_failure_mode an_object_is_written_before_the_compare_and_set_that_commits_it);
-// every other failure is the store's typed fault. The object is built from the event, so the bytes published are the bytes
-// hashed -- no path, no shared scratch, no second writer's bytes (the git realization's empty-blob
-// defect has no constructor here: an object body is NonEmptyStr).
 type EventAppend
   = EventAppended { id: EventId }
   | EventAppendStale { expected: HeadExpectation, observed: HeadExpectation }
@@ -215,33 +174,6 @@ fn event_log_append(store: FabricStorageBinding, partition: PartitionId, event: 
   event_log_append_with(store: store, partition: partition, event: event, expected: expected, encode: fn(e) { pool_event_wire_text(event: e) })
 }
 
-// ── A LOST COMPARE-AND-SET, AND WHY IT IS RETRIED BY COUNT RATHER THAN WAITED OUT BY TIME ───────
-//
-// A writer loses the head when another writer's append moved it between this writer's read and its
-// advance. The store answers with the head that won (EventAppendStale.observed), and that head IS the
-// cause: the loss is charged to one committed event. It used to be discarded -- each attempt answered
-// `none` and exhaustion said only how many times -- so a refusal could not say who it lost to. It is
-// recorded now, and a contended outcome carries the loss of its last attempt.
-//
-// THE HEAD IS HELD FOR NO TIME, SO A LOSER HAS NOTHING TO WAIT FOR. A hold that its holder keeps across
-// its work (the local materialization store's family hold, extdeps.realization.materialization_store_local
-// local_store_hold_refusal_waits_out) is waited out by time, because the holder is still working. A head
-// is a linearization point: by the instant a writer learns it lost, the winner has already committed,
-// and the loser's next read sees that commit. A pause between attempts lets nothing finish that has not
-// finished; it only widens the window in which further writers commit, so it is not taken.
-//
-// WHAT BOUNDS THE RETRIES IS A COUNT OF WRITERS. Each loss is charged to a DISTINCT commit by another
-// writer: the read and advance of one attempt, and of the next, bracket disjoint intervals of the head's
-// history. So a writer among W writers that each commit once loses at most W - 1 times and needs at most
-// W attempts, whatever the interleaving -- the lockstep schedule in which every writer reads the same head
-// and only one wins per round is the worst case, and it reaches exactly W. The count is the caller's,
-// because who can write a partition is a fact of the pool the caller owns (gunbc.compute.host_capacity
-// host_capacity_seat_writers), never a constant here. A loss beyond it is outside the population the
-// count was derived for, and the transaction refuses with that last loss rather than retrying unbounded.
-//
-// A MOVE NO WRITER MADE IS NOT A LOSS. A stale answer whose observed head is absent, or is the head that
-// was expected, names no committed event: it is not progress, and retrying it could spin on a store
-// defect. It refuses at once with what the store reported.
 type HeadLoss {
   expected: HeadExpectation
   won: EventId
@@ -281,14 +213,6 @@ fn head_moved_by_no_writer_wire(expected: HeadExpectation, observed: HeadExpecta
   ], "")
 }
 
-// THE SEAT TRANSACTION, WET AND BOUNDED: read, fold, propose, append; a stale append re-reads and
-// decides again, at most `attempts` times, and exhaustion is its own typed outcome rather than a
-// seat. The grant is minted only from an admitted append. A FULL POOL IS ANSWERED ON THE ATTEMPT THAT
-// READ IT: only a lost head is retried, never a refusal for room, so the transaction never waits for a
-// seat to come free -- and a caller already holding a seat cannot end up waiting on its own.
-// EVERY OUTCOME CARRIES THE ATTEMPT IT LANDED ON, so a receipt can say whether the writer won its
-// first compare-and-set or re-folded after a stale one: the difference between "nobody else was
-// there" and "someone was, and the fence held".
 type SeatAcquisition
   = SeatGranted { grant: LeaseGrant, generation: Nat, attempts_used: Nat }
   | SeatFull { wire: String, attempts_used: Nat }
@@ -296,15 +220,10 @@ type SeatAcquisition
   | SeatAcquireRefused { step: String, reason: String, attempts_used: Nat }
   | SeatStoreRefused { cause: EventLogRefusal, attempts_used: Nat }
 
-// ONE ATTEMPT'S RESULT: an outcome that ends the transaction, or a head lost to another writer.
 type SeatStep
   = SeatStepDone { outcome: SeatAcquisition }
   | SeatStepLost { loss: HeadLoss }
 
-// THE TRANSACTION BETWEEN ATTEMPTS. The three functions below are the whole loop -- fabric_seat_acquire
-// folds them over its bound -- and they are separate so a schedule other than one writer at a time can
-// drive the same loop over the same store (test.claim.fabric.fabric_event_log_wet_witness drives the
-// lockstep schedule through them).
 type SeatAttemptState {
   done: SeatAcquisition?
   attempted: Nat
@@ -333,27 +252,6 @@ fn seat_attempt_end(state: SeatAttemptState) -> SeatAcquisition {
   }
 }
 
-// ── READING THE POOL WITHOUT TAKING FROM IT ───────────────────────────────────────────────────
-//
-// seat_attempt below learns whether a pool has room by PROPOSING an acquire and seeing it refused.
-// That is an outcome, and a caller who needs to know the standing BEFORE deciding cannot use it:
-// asking costs an attempt, and a refusal is indistinguishable from a race it lost.
-//
-// gunbc.serving.turn_admission needs the standing as an observation, because its whole discipline is
-// that an unread axis refuses rather than admitting -- and a seat inferred from a failed CAS is
-// exactly the fabricated reading it exists to forbid.
-//
-// SO THIS IS THE SAME CHAIN MINUS THE APPEND: read the partition, walk it, fold it into the pool,
-// and take a reading. Every step is the one seat_attempt already runs, which is what keeps this a
-// second QUESTION rather than a second authority -- there is no separate notion here of what a seat
-// is or when a pool is full.
-// THE HEADROOM CARRIES ITS DIMENSION, AND THIS PR IS WHY IT HAS TO. A bare Nat was legitimate while
-// this fold was fixed at Pool<Count, One>: seats are dimensionless and the field meant seats. The
-// generalization to Pool<Q, S> above made the same field mean KiB for a memory pool and seats for a
-// seat pool, with nothing in the type to say which -- so the unit moved into the consumer's head and
-// into rendered strings, which is the unit modeled twice and checked nowhere (review 69624). The
-// earliest unjustified boundary is this declaration, not its consumers, and it is one this change
-// moved itself (gunbc.design_argument::earliest_unjustified_boundary).
 type SeatStandingObservation<Q, S>
   = SeatRoomObserved { headroom: Measure<Q, S, Nat>, generation: Nat }
   | SeatFullObserved { generation: Nat }
@@ -386,26 +284,6 @@ fn fabric_seat_observe<Q, S>(store: FabricStorageBinding, partition: PartitionId
   }
 }
 
-// WHEN WAS THIS REFERENCE ACQUIRED, according to the ledger that holds it.
-//
-// A holder-death proof has to be bound to the holder's identity, and one leg of that binding is a TIME:
-// the instant the hold was acquired, against the instant the current boot began. Nothing in the corpus
-// could ask that question of a reference. compute_release_on knows a reference is held only by trying to
-// release it, and fabric_seat_observe answers how much room is left -- neither can say when a particular
-// encumbrance was taken. A consumer that needed the acquisition instant had only its own clock, which is
-// the instant of the READING: comparing a reading's own instant to a boot proves nothing about when the
-// hold began, and that is exactly the unbound inference the recurring-failure-mode row
-// gunbc.recurring_failure_mode hold_recovered_by_age_not_observed_holder_death exists to stop.
-//
-// So this is the same chain-minus-append walk the standing reading already runs, and the answer is taken
-// from the folded pool's OWN terms (product.capacity.pool LeaseTerm.acquired_at), not from a timestamp a
-// caller kept beside its own bookkeeping. One question, one authority: the ledger's acquired instant for a
-// reference is whatever the ledger's term for that reference says.
-//
-// NO TERM IS ITS OWN ANSWER. A reference with no term is not held, and that is reported rather than
-// answered with zero -- a zero here would read as "acquired at the epoch", which is older than every hold
-// and would make any boot look like it began after the acquisition. More than one term for one reference
-// is a pool defect, and it is refused rather than resolved by picking the first, the last, or the newest.
 type SeatAcquisitionObservation
   = SeatAcquisitionObserved { reference: NonEmptyStr, acquired_at: EpochSecs, generation: Nat }
   | SeatAcquisitionNoTerm { reference: NonEmptyStr }
@@ -413,8 +291,6 @@ type SeatAcquisitionObservation
   | SeatAcquisitionUnobserved { step: String, reason: String }
   | SeatAcquisitionStoreRefused { cause: EventLogRefusal }
 
-// The scan is a total classification of "how many terms name this reference", so the refusal above cannot
-// be reached by a count that fell between two cases.
 type SeatTermScan
   = NoTermForReference
   | OneTermForReference { acquired_at: EpochSecs }
@@ -465,7 +341,6 @@ fn seat_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root:
   seat_attempt_on(read: event_log_read_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, attempt: attempt)
 }
 
-// ONE ATTEMPT FROM A READ ALREADY TAKEN: decide on the read, then append against the head it saw.
 fn seat_attempt_on<Q, S>(read: PartitionRead<PoolEvent>, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempt: Nat) -> SeatStep {
   match read {
     PartitionReadRefused { cause: c } => SeatStepDone { outcome: SeatStoreRefused { cause: c, attempts_used: attempt } }
@@ -499,14 +374,6 @@ fn seat_attempt_on<Q, S>(read: PartitionRead<PoolEvent>, store: FabricStorageBin
   }
 }
 
-// THE RELEASE LAW IS SPELLED TWICE HERE AND THE TWO SPELLINGS MUST AGREE. Equality is the type's own
-// `==`, not a hand-rolled walker. The pool root carries the law it enforces on its own history; the
-// caller's LeasePolicy carries the law it believes it is acquiring under. Nothing joined them, so a
-// pool could hold a seat past expiry while the caller and its witnesses described a fence that frees
-// it -- a safety law with two independent spellings drifts, and the drift is invisible because each
-// side is internally consistent. A mismatch is refused before anything is appended rather than
-// resolved in favour of either side: neither is authoritative over the other, and picking one
-// silently would be the same fail-open in a different costume.
 fn fabric_seat_acquire<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempts: Nat, budget: Nat) -> SeatAcquisition {
   if root.release_law != policy.release_law {
     SeatAcquireRefused {
@@ -527,19 +394,6 @@ fn fabric_seat_acquire<Q, S>(store: FabricStorageBinding, partition: PartitionId
   }
 }
 
-// APPENDING A POOL EVENT THAT IS NOT AN ACQUISITION -- a settlement or a release -- against the
-// partition's current head, re-observing and retrying while the head moves under it.
-//
-// WHY IT IS HERE AND NOT AT EACH CALLER. Acquisition already lived here because it has to fold the
-// pool to decide; settlement and release decide nothing, so each caller wrote its own
-// observe/append/retry loop and gunbc.fabric.fabric_quota had the only copy. A second consumer
-// (gunbc.compute.host_capacity, releasing a compute reservation) would have made it two spellings
-// of one transaction, free to disagree about how many times a contended head is retried -- so the
-// loop moves to the carrier that owns partition appends and both consumers call it.
-//
-// A RELEASE THAT LOSES ITS RACE IS RETRIED, NEVER ASSUMED. Nothing here reports a success it did
-// not observe: exhausting the attempts is its own arm, and a caller holding it still holds the
-// reservation.
 type PoolEventAppend
   = PoolEventAppended { id: EventId }
   | PoolEventContended { attempts: Nat }
@@ -592,19 +446,6 @@ fn pool_event_append_wire(a: PoolEventAppend) -> String {
   }
 }
 
-// A POOL TRANSITION THAT IS CHECKED BEFORE IT IS WRITTEN. fabric_pool_event_append appends the event it
-// is handed, and a caller that reports success on that append can report success over a transition no
-// fold will ever apply: a settlement appended after its lease lapsed, or a hold whose reference
-// duplicates an earlier one. The fold refuses such an event on replay, and pool_fold refuses the WHOLE
-// partition at the first refused event -- so one unchecked append makes every later read of the pool
-// fail while the caller believed it had succeeded.
-//
-// SO THIS IS SETTLEMENT AND OBSERVATION WITH THE ACQUISITION'S DISCIPLINE: read the partition, fold it,
-// apply the transition with the same function replay uses (product.capacity.pool_events
-// pool_apply_payload), and only if that advances, compare-and-set append against the head it was
-// decided on; a moved head is re-read and re-decided, never written blind. A refused transition is its
-// own arm and nothing is appended. The payload is built from the head because a transition that mints
-// its own hold needs an identity no other reading shares.
 type PoolTransition
   = PoolTransitionAppended { id: EventId }
   | PoolTransitionRefused { wire: String }
@@ -682,41 +523,12 @@ fn pool_transition_wire(t: PoolTransition) -> String {
   }
 }
 
-// RELEASING A SEAT, AND IT IS CHECKED AGAINST THE FOLDED POOL BEFORE ANYTHING IS APPENDED.
-//
-// fabric_pool_event_append is unchecked by construction -- it writes the event a caller hands it --
-// which is correct for a settlement whose amount the caller already knows and WRONG for a release,
-// because a release names a reference the ledger may not be holding. An unheld reference appended
-// anyway does not fail at the append: it fails at the next READ, when pool_fold reaches the event,
-// gets UnknownEncumbrance, and answers PoolFoldRefused for the WHOLE PARTITION. One mistyped
-// reference in a recovery command would make a host's capacity ledger permanently unreadable, and
-// the damage would surface at an unrelated caller's next acquire.
-//
-// So this is the mirror of fabric_seat_acquire and not of the settlement helper: read the partition,
-// fold it, PROPOSE the release against the folded pool, and append only what the pool admits. A
-// reference the pool is not holding is a typed refusal that writes nothing.
-//
-// ITS CONSUMER IS gunbc.compute.host_capacity compute_release_on, which every compute settlement
-// reaches when a run ends and its unit is proven gone. Under QuiescenceRequired a term never frees
-// capacity, so an explicit release is the ONLY way a seat comes back.
-//
-// AN OPERATOR-FACING RECOVERY DOOR IS NOT AMONG ITS CONSUMERS, and this annotation said it was
-// until review 69645 caught the citation naming two symbols that do not exist -- they were removed
-// when the compute lifecycle was split out, and the comment was not. A citation that does not
-// resolve is a citation defect (gunbc.design_argument::single_authority), and worse here because host_capacity's own annotation
-// states the opposite. A build seat whose release did not land is freed by its term instead
-// (gunbc.compute.host_capacity compute_build_release_law): the fold counts the expired charge free,
-// so no caller that did not take the reservation needs to reach this function for it. The check
-// below still serves such a caller, because a FencedResource pool's release is the same event.
 type SeatRelease
   = SeatReleased { reference: NonEmptyStr, id: EventId }
   | SeatNotHeld { reference: NonEmptyStr, wire: String }
   | SeatReleaseContended { attempts: Nat, lost: HeadLoss }
   | SeatReleaseRefused { step: String, reason: String }
 
-// THE RELEASE LOOP IS THE ACQUIRE'S, FOR THE SAME REASON AND UNDER THE SAME BOUND: a lost head is another
-// writer's commit, retried at once and charged to the caller's count of writers; anything else ends it.
-// A release is never refused for room, so every loss it suffers is contention and nothing else.
 type SeatReleaseStep
   = SeatReleaseStepDone { outcome: SeatRelease }
   | SeatReleaseStepLost { loss: HeadLoss }
@@ -821,13 +633,6 @@ fn seat_acquisition_wire(a: SeatAcquisition) -> String {
 }
 
 
-// ── GRANT REDEMPTION, WET: the use transitions of product.capacity.redemption on this log ─────
-//
-// The same read -> fold -> propose -> append the seat transaction runs, on the redemption chain beside
-// a pool partition (redemption_partition_of). A stale append re-reads and decides again, and because a
-// redemption is proposed only from Unredeemed, the writer that lost the race re-reads InFlight and is
-// refused -- exactly one use per grant, decided by the store's compare-and-set and not by a lock in the
-// gate. Exhaustion is its own outcome rather than a use.
 type GrantRedemption
   = GrantRedemptionAdmitted { id: EventId, attempts_used: Nat }
   | GrantRedemptionRefused { cause: RedemptionRefusal }
