@@ -21,8 +21,6 @@ import gunbc.workspace_allocation_policy { workspace_installed_policy }
 import gunbc.workspace_allocation_admission { workspace_owner_enrollment, workspace_enrolled_owners, WorkspacePolicyAdmitted, WorkspacePolicyRefused }
 import gunbc.workspace_operator_request { workspace_operator_on_candidate_host }
 
-// Discover the outstanding request from protected state rather than requiring an HTTP process
-// to remember or forward its identity. Retirement runs before installed-artifact or offer reads.
 fn workspace_allocation_prepare(host: NonEmptyStr, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
   match clock_now_probed_at() {
     Absent => WorkspaceConvergenceUnobserved { reason: "workspace consumer clock is unavailable" }
@@ -51,7 +49,6 @@ fn workspace_allocation_prepare(host: NonEmptyStr, release_dir: NonEmptyStr) -> 
   }
 }
 
-// A preparation that could not select publishes its located reason for the owner's view and stops.
 fn workspace_publish_preparation_wait(allocation: WorkspaceAllocation, reason: String) -> WorkspaceConvergenceObservation {
   match workspace_record_preparation_wait(store: workspace_allocation_store(binding: fabric_state_storage_binding()), request: allocation.request, reason: reason) {
     WorkspaceStoreWritten { allocation: _ } => WorkspaceConvergenceUnobserved { reason: reason }
@@ -60,9 +57,6 @@ fn workspace_publish_preparation_wait(allocation: WorkspaceAllocation, reason: S
   }
 }
 
-// Local authorities are read only after the existing selected-host check. Apply still obtains
-// its identity and installed artifact from the hash-admitted plan. Planning binds the locus to
-// its admitted run revision, not an independent caller-selected environment path.
 fn workspace_allocation_selected(owner: PrincipalRef, request_key: NonEmptyStr, host: NonEmptyStr, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
   match workspace_convergence_observe(store: fabric_state_storage_binding(),
     owner: owner, idempotency_key: request_key) {
@@ -73,8 +67,6 @@ fn workspace_allocation_selected(owner: PrincipalRef, request_key: NonEmptyStr, 
   }
 }
 
-// These entries can only be granted at an exact installed release. Its workspace-root binding is
-// part of sudo's exact argv, so stdin cannot select code or an installed image from another tree.
 fn workspace_allocation_dispatch_root() -> String {
   match shell.Env.Get(name: gunbc_workspace_root_env_name as NonEmptyStr).value {
     Present { value } => value
@@ -107,8 +99,6 @@ fn workspace_allocation_prepare_cli() -> CliWireResponse {
   } }
 }
 
-// Apply re-reads only the exact request from the reviewed directive. It never runs preparation or
-// chooses a newer request. The controller independently repeats this generation fence at launch.
 fn workspace_allocation_readback_cli() -> CliWireResponse {
   let input = Filesystem.Read(path: "/dev/stdin")
   if !input.success || !workspace_operator_on_candidate_host() {

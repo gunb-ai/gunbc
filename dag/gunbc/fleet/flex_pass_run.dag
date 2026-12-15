@@ -38,22 +38,10 @@ import product.fabric.flex_vast_loop {
   flex_pass_outcome_wire, flex_create_walls, flex_wet_gate_wall, FlexCreateRefusal, flex_create_refusal_wire,
 }
 
-// THE SRV1 FLEET-CONVERGE ENTRY OF THE FLEX TIER: ONE PASS of product.fabric.flex_vast_loop flex_run_pass
-// over LIVE Vast reads. It reads the key (Secret Manager, under the run's own federated identity), walks our
-// account's instances and charges to the end, searches interruptible offers under the recipe's query,
-// screens and quotes them, takes the cheapest member as the pass's one intent, and runs the pass under
-// flex_trial_policy, whose actuation is Plan: the receipt records the write the pass WOULD make and every
-// wall in front of it, and no write is performed. The policy is the one switch; this entry passes it whole.
-//
-// The receipt carries no secret: the key is used and dropped, the create request carries none.
-// `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/fleet/flex_pass_run.dag --function pass`
-
 data flex_pass_receipt_path: String = "target/flex-pass-receipt.txt"
 
-// The page budget of one walk. A walk that has not ended by then is Partial, which every consumer refuses.
 data flex_walk_page_budget: Int = 40
 
-// ---- THE KEY.
 type FlexVastKey
   = FlexVastKeyReady { key: Secret, resolved_version: NonEmptyStr }
   | FlexVastKeyRefused { cause: NonEmptyStr }
@@ -91,8 +79,6 @@ fn flex_rest_refusal_text(r: RestRefusal) -> String {
   }
 }
 
-// ---- THE WALKS. Each page request names the token the previous page returned; the fold judges the chain.
-// A refused page ends the walk with its cause, and the standing is Unreadable (never a partial count).
 type FlexInstanceWalk {
   pages: List<FlexInstancesPageTurn>
   refused: String?
@@ -157,7 +143,6 @@ fn flex_charges_standing(walk: FlexChargeWalk) -> FlexChargesStanding {
   }
 }
 
-// ---- THE OFFERS. One search under the recipe's query; every offer screened and quoted.
 type FlexOfferSearch
   = FlexOffersAnswered { offers: List<VastAiOffer>, hosts: List<VastAiOfferHostResources> }
   | FlexOffersRefused { cause: String }
@@ -187,13 +172,6 @@ fn flex_entry_member(entry: FlexShadowFieldEntry) -> Bool {
   }
 }
 
-// The cheapest member by bid floor (min_bid). A tie keeps the earlier offer in the answer's order.
-// ---- NO SELECTION HERE. Choosing which offer to rent is a matching decision, owned by product.fabric.selection
-// select_supply under std.decision (gunbc.design_argument::conformance, gunbc.design_argument::selection_precedes_convergence); this entry never ranks members itself. That route is the
-// declared frontier product.fabric.flex_vast_loop flex_select_supply_consumer_frontier: no bid attempt is
-// built and no member's quote is established, so a selection would answer needs-evidence. Until it lands,
-// the pass is run with NO intent and the receipt reports, for EVERY member, the create it would ask for and
-// every wall in front of it (flex_create_walls), so the walls are read without choosing a card.
 type FlexMemberWalls {
   screened: FlexScreenedOffer
   admission_built: Bool
@@ -231,7 +209,6 @@ fn flex_member_walls(input: FlexPassInput, s: FlexScreenedOffer) -> FlexMemberWa
   }
 }
 
-// ---- THE RECEIPT.
 fn flex_entry_wire(entry: FlexShadowFieldEntry) -> String {
   match entry {
     ShadowEntryEstablished => "established"
@@ -293,7 +270,6 @@ fn flex_member_line(m: FlexMemberWalls) -> String {
   ], "")
 }
 
-// ---- THE PASS.
 fn flex_pass_with_key(key: Secret, resolved_version: NonEmptyStr, now: EpochMs) -> String uses net: Network {
   let instance_walk = flex_walk_instances(key: key, after: none, walk: FlexInstanceWalk { pages: [], refused: none }, budget: flex_walk_page_budget)
   let instances = flex_instances_standing(walk: instance_walk)
@@ -351,8 +327,6 @@ fn pass() -> ProcessExit uses net: Network {
     ObserverClockObserved { instant: at } =>
       {
         let now = observer_instant_millis(instant: at)
-        // THE AWS ROW, independent of the Vast row: it runs whatever the Vast key's standing, and its own
-        // refusal (no CLI, no credential file, a region unreadable) is a line of the receipt, never an exit.
         let aws = flex_aws_receipt(
           observation: flex_aws_observe(credentials: flex_aws_credentials_host_path as String as FilePath, now_epoch_seconds: now / milliseconds_per_second()),
           recipe: flex_serving_recipe,

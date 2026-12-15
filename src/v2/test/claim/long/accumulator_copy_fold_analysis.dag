@@ -29,38 +29,14 @@ data out_of_iteration_snippet: String = "module once\n\nfn f(xs: List<Int>, ys: 
 
 data named_step_snippet: String = "module namedstep\n\nfn f(xs: List<Int>) -> Int {\n  fold(xs, init: 0, f: step)\n}\n"
 
-// THE POSITION SPECIMENS, one per body position the source admits a fold in. Each is the
-// quadratic_snippet's planted copy (fold / list_append with the carrier on the copied port) moved
-// to a different position of an fn body and nothing else changed, so what a witness over one of
-// them answers is about POSITION and not about spelling or about the combiner. Measured on the
-// tokenize / parse_module / normalize route (gunbc.recurring_failure_mode
-// fold_shape_visible_to_no_lens, receipts of 2026-09-13): the sole-body fold lowers to the seam
-// Loop the lens enumerates; the same fold after a `let`, in a `match` arm or in an `if` branch
-// reaches normalize's output with its arguments erased, so no Loop, no surface fold call and no
-// site -- the class gunbc.recurring_failure_mode call_expression_erased_at_v2_body_lowering, seen
-// from the lens's side. A fold NESTED inside a sole-body fold's step keeps its surface form
-// inside the retained Loop body and IS seen, which is the control that shows the surface arm of
-// count_fold_sites is reachable and not permanently green.
 data let_prefixed_planted_snippet: String = "module letplanted\n\nfn f(xs: List<Int>) -> Int {\n  let seed = 0\n  fold(xs, init: seed, f: fn(acc, x) { list_append(left: x, right: acc) })\n}\n"
 
 data match_arm_planted_snippet: String = "module matchplanted\n\nfn f(xs: List<Int>, b: Bool) -> Int {\n  match b {\n    true => fold(xs, init: 0, f: fn(acc, x) { list_append(left: x, right: acc) })\n    false => 0\n  }\n}\n"
 
 data nested_planted_snippet: String = "module nestedplanted\n\nfn f(xs: List<List<Int>>) -> Int {\n  fold(xs, init: 0, f: fn(acc, ys) { fold(ys, init: acc, f: fn(a2, y) { list_append(left: y, right: a2) }) })\n}\n"
 
-// THE BY-NAME CAPABILITY SPECIMEN: the step is DECLARED in the same module and carries the planted
-// copy in its own body, so the accumulator flow the class names is authored and readable -- the
-// step's Arrow member sits in the normalized root with `acc` as its first domain binding
-// (v2.std.node_query arrow_domain_named_param_bindings reads it). What is missing is the SITE: the
-// call `fold(xs, init: 0, f: step)` is erased before any lens runs.
 data declared_named_step_planted_snippet: String = "module declstep\n\nfn step(acc: Int, x: Int) -> Int {\n  list_append(left: x, right: acc)\n}\n\nfn f(xs: List<Int>) -> Int {\n  fold(xs, init: 0, f: step)\n}\n"
 
-// THE STEP-SLOT DISCRIMINATOR IN THE OTHER DIRECTION (review 65763 on gunbc#11315). The step is
-// BY NAME and a two-binder lambda sits in the NON-step argument. Before v2.compiler.fold_lowering
-// read the step at the callee-declared slot, fold_call_step_form found that lambda by whole-subtree
-// first match and minted a seam Loop whose carrier was `a` -- measured on 42e5937 (folds_seen 1,
-// carriers_bound 1, loop yes). At the slot read (a5f5585 and after) the call yields no Loop: the
-// step slot carries no inline form, which is StepByName and the honest no-Loop state. Its twin
-// puts the planted copy IN the slot beside the same decoy and must still lower and be caught.
 data by_name_step_with_lambda_in_other_argument_snippet: String = "module decoylambda\n\nfn f(xs: List<Int>) -> Int {\n  fold(map(xs, f: (a, b) => list_append(left: b, right: a)), init: 0, f: step)\n}\n"
 
 data inline_step_beside_lambda_in_other_argument_snippet: String = "module decoylambdactrl\n\nfn f(xs: List<Int>) -> Int {\n  fold(map(xs, f: (a, b) => a), init: 0, f: (acc, x) => list_append(left: x, right: acc))\n}\n"
@@ -174,26 +150,6 @@ test fn let_unknown_alias_still_refuses_may_alias() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED FOR THE ARGUMENT-VALUE CENSUS, carried by the witness that already owns
-// this subject rather than by a new identity. Both cells assert the same law -- a copied port
-// holding a COMPUTED expression must not read as a bare name -- and the second is the one no
-// fixture in this suite could express before: a compound value, `seed + acc`, where a FRESH binder
-// and the CARRIER share one port.
-//
-// WHY THE SECOND CELL IS NOT REDUNDANT WITH THE FIRST, AND WHY IT ASSERTS BOTH A PRESENCE AND AN
-// ABSENCE. Under the search-based census this repair replaced -- first-match
-// `^dag_surface_primary_expr`, which stops at the leftmost operand because dag_surface_binary_expr
-// sits ABOVE primary_expr -- `right: x + acc` censuses as ONE identifier and the bare-name arm
-// fires on `x`, which is not a carrier, so the port refuses ^copied_port_name_may_alias. Under the
-// spine walk it censuses BOTH operands and refuses ^copied_port_computed_argument. The two readings
-// therefore disagree on WHICH CAUSE, not on whether anything refuses, which is why asserting the
-// presence alone would not discriminate: measured, the first draft of this cell used a `let seed =
-// 0` binder and PASSED UNDER BOTH READINGS, because another site in that snippet contributes
-// ^copied_port_computed_argument anyway and the assertion could not see the port it was about
-// (review 64460 asked for the red; the mutation control is what showed the first attempt was
-// decoration). Every other fixture here is a single-identifier or single-call value -- the shapes
-// where search and the spine walk AGREE -- so without this cell, reverting arg_value_mentions to
-// search leaves this whole file green and the silent fail-open restored.
 test fn nested_call_head_cannot_masquerade_as_bare_name() -> Bool {
   match findings_of(source_text: nested_call_snippet, file: ^nested_file) {
     Absent => false
@@ -266,12 +222,6 @@ fn edge_is_seq_left(e: Edge) -> Bool {
   }
 }
 
-// THE HEAD POSITION ON EITHER ROUTE: the surface call's sequence-left projection, and the lowered
-// call's operator -- a Positional edge (v2.compiler.body_lowering_fold body_lower_call_arg_edge puts
-// every NAMED actual on an Authored edge, so in this specimen `mystery_op` is the only positional atom).
-// The sole-body fold lowers to a seam Loop, so the surface form never reaches the lens and a mutation
-// keyed on sequence-left alone rewrote nothing: the witness read the intact head and was red for the
-// fixture, not for the lens.
 fn edge_is_head_slot(e: Edge) -> Bool {
   match e.label {
     Positional => true
@@ -321,8 +271,6 @@ test fn named_step_fold_refuses_accumulator_unread() -> Bool {
   }
 }
 
-// REGRESSION CONTROL (was a rostered RED): the planted copy after a `let`. Body lowering now carries
-// the fold site at this position, so the planted copy reaches the lens and mints a suspect.
 test fn let_prefixed_fold_copy_is_caught() -> Bool {
   match findings_of(source_text: let_prefixed_planted_snippet, file: ^letplanted_file) {
     Absent => false
@@ -330,7 +278,6 @@ test fn let_prefixed_fold_copy_is_caught() -> Bool {
   }
 }
 
-// REGRESSION CONTROL (was a rostered RED): the same planted copy in a match arm.
 test fn match_arm_fold_copy_is_caught() -> Bool {
   match findings_of(source_text: match_arm_planted_snippet, file: ^matchplanted_file) {
     Absent => false
@@ -338,10 +285,6 @@ test fn match_arm_fold_copy_is_caught() -> Bool {
   }
 }
 
-// RED, rostered at gunbc.explicit_witness_admission: the by-name step's accumulator flow. This is
-// the CAPABILITY witness for the by-name half of fold_shape_visible_to_no_lens, stronger than
-// named_step_fold_refuses_accumulator_unread: a declared step with a planted copy must mint a
-// suspect, not merely a refusal, once the site is visible and the step is resolved.
 test fn declared_named_step_fold_copy_is_caught() -> Bool {
   match findings_of(source_text: declared_named_step_planted_snippet, file: ^declstep_file) {
     Absent => false
@@ -349,20 +292,6 @@ test fn declared_named_step_fold_copy_is_caught() -> Bool {
   }
 }
 
-// POSITIVE CONTROL, green today: both folds of the nested specimen are counted and the inner
-// planted copy is caught -- the inner fold survives as a SURFACE call inside the outer seam Loop's
-// retained body, so count_fold_sites's surface arm fires here. A change that makes this go red
-// has narrowed the lens's domain.
-//
-// A PLAIN fn RATHER THAN A test fn, on the standing v2.test.claim.complexity
-// accumulator_copy_corpus_path_test records for its own ingest-reaching predicates: this control
-// reaches the interpreted ingest, which measures several times
-// v2.workflow.required_floor required_floor_claim_cpu_safety_limit_ms (1732ms CPU on run
-// 34786156711 against a 500ms line), and a NEWLY ENROLLED identity over that line is refused at
-// enrolment margin -- the unchanged test fns of this file sit outside per-PR discovery and are
-// not re-measured, which is why they are not refused and why this cannot simply join them. It
-// passes by execution under claim_batch beside the three RED probes above and is enrolled in
-// nothing; it dissolves into a test fn on the same trigger as its corpus-path siblings.
 fn nested_fold_inside_a_sole_body_fold_is_visible() -> Bool {
   match ingest(source_text: nested_planted_snippet, file: ^nestedplanted_file) {
     Absent => false
@@ -373,12 +302,6 @@ fn nested_fold_inside_a_sole_body_fold_is_visible() -> Bool {
   }
 }
 
-// PLAIN fns, on the same standing as nested_fold_inside_a_sole_body_fold_is_visible below: both
-// reach the interpreted ingest. They pass by execution under claim_batch.
-//
-// RED CONTROL for the step-slot read: a lambda in a non-step argument must not become the step.
-// Went from loop=yes to loop=no between 42e5937 and a5f5585; a reading that searches the whole
-// call for a lambda makes this go red again.
 fn a_lambda_in_a_non_step_argument_mints_no_carrier() -> Bool {
   match ingest(source_text: by_name_step_with_lambda_in_other_argument_snippet, file: ^decoylambda_file) {
     Absent => false
@@ -389,8 +312,6 @@ fn a_lambda_in_a_non_step_argument_mints_no_carrier() -> Bool {
   }
 }
 
-// POSITIVE CONTROL: the same decoy beside a real inline step still lowers and the planted copy on
-// the real carrier is caught. Without this the red control is satisfiable by refusing every fold.
 fn an_inline_step_beside_a_decoy_lambda_is_still_caught() -> Bool {
   match ingest(source_text: inline_step_beside_lambda_in_other_argument_snippet, file: ^decoylambdactrl_file) {
     Absent => false
@@ -464,13 +385,6 @@ test fn report_counters_state_the_domain() -> Bool {
     }
 }
 
-// THE QUALIFIED-CALLEE IDENTITY CLAIMS (review on gunbc#13337), over a SUPPLIED lowered call (
-// gunbc.design_argument::witness_one_interface: a witness discriminates at one interface). The subject is the lens's reading of a lowered
-// call's dotted head, so each claim constructs that call -- operator, then the named actuals -- and hands
-// it to analyze with `acc` as a bound carrier; no ingest is paid per claim. The INHABITANCE of the shape
-// is the enrolled real-route claim projection_call_carrier_is_classified: it ingests `helper.step(..)` and
-// reaches ^combiner_unregistered_carrier_reaches only if the real producer's dotted head is read by the
-// same lowered_transform_combiner_optional path branch these claims exercise.
 fn supplied_lowered_call(head: Node, left: Symbol, right: Symbol) -> Node {
   v2.std.node.node_synthetic(
     kind: ComputationNode { behavior: Transform },
@@ -502,14 +416,10 @@ fn refuses_unregistered_without_suspect(fs: List<v2.lens.complexity_accumulator_
     && v2.lens.complexity_accumulator_copy.analyze.findings_have_refusal_cause(fs: fs, cause: ^combiner_unregistered_carrier_reaches)
 }
 
-// RED before the identity fix, measured: matched by leaf, `foreign.list_append(left: acc, right: x)`
-// reads as std.algebra list_append with the carrier on its uncopied port, so no finding was minted.
 test fn same_leaf_foreign_qualifier_does_not_borrow_the_cited_contract() -> Bool {
   refuses_unregistered_without_suspect(fs: supplied_findings(call: supplied_lowered_call(head: supplied_dotted_head(dotted: "foreign.list_append"), left: ^acc, right: ^x)))
 }
 
-// The same identity read through the RESOLVED form of the head: a declaration reference to
-// foreign.list_append is not the cited declaration either.
 test fn same_leaf_foreign_declaration_reference_does_not_borrow_the_cited_contract() -> Bool {
   refuses_unregistered_without_suspect(fs: supplied_findings(call: supplied_lowered_call(
     head: v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "foreign.list_append"), occurrence_id: OccurrenceSynthetic),

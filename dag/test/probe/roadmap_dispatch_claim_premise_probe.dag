@@ -1,41 +1,5 @@
 module test.probe.roadmap_dispatch_claim_premise_probe
 
-// THE PREMISE OF node://dispatched-claims-close-with-one-terminal-entry LEAF 2, EXECUTED WHERE IT WAS
-// OBSERVED: the revision this branch was cut from, 40ca8e765aaeb2b8cec3540ad6c0f6fa0fcd675e (an ancestor of
-// main 7a34b6ecb217de0295aff1bc5081bdb791dfcf69; the three modules this probe measures --
-// roadmap_attempt_request_binding, roadmap_attempt_request_record, roadmap_result_returned -- are byte-for-byte
-// the same at both, so the verdict below is main's behaviour, not a stale tree's).
-//
-// A PROBE, NOT A WITNESS. It states what an automatic dispatch does TODAY, at the two real consumers the
-// leaf names: the launch commit (gunbc.roadmap.roadmap_attempt_request_binding
-// attempt_request_binding_commit_for_instance, the entry belt_attempt_state_initialize_for_instance calls
-// before the worker starts) and the settlement (gunbc.roadmap.roadmap_result_returned
-// result_return_precheck, the decision result_return_attempt makes over the attempt's durable record). It
-// is written against the pre-change spelling of the launch request -- LaunchAutonomous carries nothing --
-// which IS the fact under test, so it does not compile on the branch that adds the declared leaf: that
-// refusal to compile is the change, and this file's verdict is the red it answers.
-//
-// ENROLLED IN NO LANE, by construction: the runner refuses a SET form for //test/probe/... (no route's
-// universe holds it), so nothing executes it automatically; it is measured by hand at the revision whose
-// behaviour it records:
-//
-//   gunbc test --wet --source-root dag --source-root src/v1 --source-root src/v2 \
-//     //test/probe/roadmap_dispatch_claim_premise_probe:an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_sees
-//
-// Run at THIS branch's revision it fails closed the way a probe of a superseded world should: the closure
-// refuses with "missing required field 'grain' in literal of type 'LaunchAutonomous'", naming the very
-// declaration this leaf adds.
-//
-// WHAT THE PAIR IS. The green half is //test/claim/roadmap/roadmap_dispatch_claim_witness on the branch:
-// the same item, the same commit entry, the same settlement, over a real carrier -- where the dispatch
-// opens exactly one Claimed and the settlement OWES its result under that claim. The two rows differ only
-// by the change under review, so the difference in verdict is the change.
-//
-// WHY THIS ROW IS NOT VACUOUS: it does not merely note an empty log. It requires the launch to have
-// COMMITTED (an attempt that was started and durably recorded), requires the ledger to hold nothing at all
-// (not an unreadable ledger), and requires the settlement to answer the silence as an outcome rather than
-// owe a result.
-
 import std.types { Bool, Int, String, NonEmptyStr, FilePath }
 import std.algebra { string_contains }
 import extdeps.shell
@@ -67,8 +31,6 @@ import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-// THE SAME ITEM the branch's witness dispatches: a real decomposition whose stage 0 holds one leaf, so
-// the claim it should have opened was a fact available to the launch and used by none of it.
 fn item() -> RoadmapNodeId { "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId }
 
 fn attempt_key() -> String { "9f3c1a7e5b2d8046" }
@@ -108,8 +70,6 @@ fn read_log(instance: HostDashboardInstance) -> LogSnapshot {
   }
 }
 
-// THE RED: an automatic dispatch at main -- the launch's own commit entry, then the settlement over what
-// that launch left durable.
 test fn an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_sees() -> Bool {
   let run = with_scenario("/tmp/gunbc_dispatch_claim_premise_probe.XXXXXX", fn(instance) {
     let _made = shell.Mkdir.Parents(

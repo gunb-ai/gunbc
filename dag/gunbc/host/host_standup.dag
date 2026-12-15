@@ -54,20 +54,6 @@ type HostStandupStep {
   effect_evidence: IdempotencyEvidence
 }
 
-// WHICH ROUTE SATISFIES THE TWO INSTALL PHASES, per delivery medium, in ONE total function.
-//
-// WHY THIS EXISTS. The spine has one row per phase, so a row cannot speak differently for a host installed
-// over BMC virtual media and a host installed by a one-shot network boot. Before the network arm existed that
-// was harmless: there was one route and the row named it. With a second medium, a row that names one medium's
-// authorities greens a host installed by the OTHER one -- a green by wrong authority, which is worse than a
-// gap. So the authorities an install phase is satisfied by moved here, where they are keyed by the medium the
-// machine was actually installed by, and the two spine rows name THIS function as their authority instead of
-// naming a medium.
-//
-// TOTAL, NOT A LOOKUP. One arm per OwnedOsDelivery arm, so a new medium that forgets its route is a compile
-// error rather than an Absent a caller has to remember to refuse. The mediums that owe no install phase say so
-// explicitly, and gunbc.host.host_assimilation_program::delivery_owes_install is defined FROM this function,
-// so "does this host owe the install steps" and "what satisfies them" cannot drift apart.
 type HostStandupInstallRoute
   = ResolvedInstallRoute {
       mechanism_authorities: List<DeclarationRef>
@@ -88,9 +74,6 @@ fn host_standup_install_route(delivery: OwnedOsDelivery) -> HostStandupInstallRo
       },
     }
     InstalledViaNetworkBoot => ResolvedInstallRoute {
-      // The network route's mechanism is the site PXE edge plus the one-shot install workflow; its disk
-      // authorization is the dated admission, and it is named here because an install that resolves its
-      // mechanism without naming what authorizes the erase is not a resolved mechanism.
       mechanism_authorities: [
         decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_run"),
         decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_dispatch_admission"),
@@ -102,15 +85,11 @@ fn host_standup_install_route(delivery: OwnedOsDelivery) -> HostStandupInstallRo
         refusal: "host_standup:prefix:os-install-actuated:unexecuted — refuse assimilation until a managed_host_network_install run has booted this host over PXE, read back its install on the pinned disk, and withdrawn its own edge binding",
       },
     }
-    // An appliance image arrives through the appliance's own first boot, and a RAM image is booted rather than
-    // installed. Neither has a mechanism to resolve or an actuation to run, and this says so by name rather
-    // than by absence: a caller cannot read "no arm" as "no gap".
     ApplianceImage => NoInstallPhaseOwed { delivery: ApplianceImage }
     RamImageBoot => NoInstallPhaseOwed { delivery: RamImageBoot }
   }
 }
 
-// THE ONE ANSWER TO "DOES THIS MEDIUM OWE THE INSTALL PHASES", read off the route rather than restated.
 fn host_standup_install_phase_owed(delivery: OwnedOsDelivery) -> Bool {
   match host_standup_install_route(delivery: delivery) {
     ResolvedInstallRoute { mechanism_authorities: _, actuation_gap: _ } => true
@@ -260,8 +239,6 @@ data host_standup_spine: List<HostStandupStep> = [
   host_standup_prefix_step(
     phase: OsInstallMechanismResolved,
     label: "prefix:os-install-mechanism",
-    // The authority is the SELECTOR, not a medium: which authorities satisfy this phase depends on the
-    // delivery the machine was installed by, and a spine row cannot branch. See host_standup_install_route.
     authorities: [
       decl_ref(module_path: "gunbc.host.host_standup", decl_name: "host_standup_install_route"),
     ],
@@ -417,27 +394,6 @@ data host_standup_spine: List<HostStandupStep> = [
     effect_evidence: host_effect_converge_loop_evidence
   ),
 ]
-
-// 🟡 dissolve-on: this ledger is a PARALLEL REPRESENTATION of host_standup_spine, declared rather
-// than ambient (gunbc.design_argument::single_authority; an honestly-marked scaffold duplicating a canonical fact is still a
-// violation). Twelve rows are hand-written beside the twelve spine steps, and `modeling` is a
-// String carrying four values — modeled / modeled-new-authority / partial / gap — where
-// PhaseDisposition has two arms. Nothing derives one from the other, so they drift invisibly:
-// p0_gap_ledger_matches_spine_partial_authorities exists only because the ledger CAN disagree with
-// the spine — validation standing where construction was available (gunbc.design_argument::fail_closed). It was also the source
-// consulted for 'where does subsumption stand', so a stale string became a status report. WHY IT
-// CANNOT SIMPLY BE DERIVED TODAY, the real finding: PhaseDisposition is a SUM, so authorities and
-// interim_realization are mutually exclusive — and two live phases need BOTH.
-// P0:reach-secrets-network has modeled ACL authorities AND an unmodeled live upsert;
-// P3:green-place-readiness has a landed gunbc authority AND a ctrl writer (green_place.dag,
-// read-gunbc-pin.sh). Neither is representable, so it was pushed into this ledger's prose — the
-// same sum-where-a-product-belongs defect gunbc.host.host_phase_status.HostPhaseCellStatus was first
-// written with and corrected. DISSOLVES WHEN PhaseDisposition becomes a product — authorities:
-// List<DeclarationRef> alongside interim: PhaseInterim? — at which point 'modeled' is
-// authorities-nonempty-and-no-interim, 'partial' is both-present, 'gap' is interim-only, every row
-// here becomes a projection of the spine, and this table is deleted. Deliberately NOT bundled into
-// the status-axis change: it re-shapes fourteen spine rows in a load-bearing file, and the two
-// changes should be reviewable apart.
 
 data host_standup_gap_ledger: List<GapLedgerRow> = [
   GapLedgerRow {
@@ -788,10 +744,6 @@ fn assimilation_complete_all_satisfied(
   }
 }
 
-// THE ASSERTED STANDING, NOT A SOLVER READING. srv3's delivery solution is a declared access refusal
-// (gunbc.fleet.fleet_boot_delivery_solution): nothing on the install path runs the solver, so this
-// checks that the standing the spine cites is a refusal and not a plan. It cannot go red from a
-// solver change; the solver's own refusal arms are witnessed in gunbc.boot_artifact_delivery's witness.
 fn srv3_install_mechanism_standing_is_the_asserted_refusal() -> Bool {
   match srv3_boot_delivery_solution {
     BootDeliveryRefused { cause: _ } => true

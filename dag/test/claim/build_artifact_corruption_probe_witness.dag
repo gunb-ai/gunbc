@@ -9,18 +9,6 @@ import gunbc.instruments.build_step_transport {
   witness_nonempty_executable_accepted_by_execution
 }
 
-// Wet bin-witness execution probes for gunbc.instruments.build_step_transport. The typed corruption-probe
-// harness (shell.Mktemp, Filesystem.Write, gunbc.WitnessBin.Run on claim_executor
-// --verify-build-artifacts) exercises live host effects, so it runs in the declared bin-witness wet
-// batch, not hermetic discovery. The substrate serialize-shape checks stay in
-// build_artifact_verification_witness_test.
-
-// Discriminating controls for the typed witness-binary readiness carrier (gunbc.instruments.host_prelude). Each
-// arm is asserted against a distinct real on-disk state AND against the path it must carry, so the
-// carrier cannot regress to a single constant verdict — the arm-by-arm equivalent of the comparator
-// controls that closed review 39735. Enrolled here, not in a new file, because these are wet
-// bin-witness probes with the same effects and cadence as the corruption probes above.
-
 test fn build_artifact_corruption_probe_holds() -> Bool {
   witness_zero_byte_artifact_rejected_by_execution()
     && witness_nonempty_executable_accepted_by_execution()

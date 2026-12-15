@@ -1,13 +1,5 @@
 module test.claim.workspace_teardown_settlement_inhabitance_witness
 
-// INHABITANCE DE-RISK for the workspace teardown settlement that feeds the real release route.
-// Nothing anywhere constructs a TeardownSettled or drives workspace_complete_teardown /
-// workspace_release_sanitized: the admitted teardown->release route had ZERO witnesses before this leaf.
-// The first gate that such a settlement must clear is workspace_admit_sanitized, which only reaches
-// the fabric release when the settlement and the persisted cell record agree with the reservation's
-// slot identity and generation. This claim builds that fully-inhabited settlement from the real schemas
-// and proves it is admitted -- the prerequisite the same-store positive (and then cross-store) control need.
-
 import std.types { Bool, NonEmptyStr, Int }
 import std.measure { money_amount_micro }
 import std.durable_compare_and_set { CasGeneration, cas_generation_first }
@@ -46,9 +38,6 @@ fn settlement_fixture_reservation() -> WorkspaceReservation? {
   }
 }
 
-// A settlement and a persisted cell record that both name the reservation's slot identity and its
-// generation, and both report the cell ready, are exactly what the admission gate requires before it
-// lets the fabric hold be freed.
 fn settlement_for(reservation: WorkspaceReservation) -> TeardownRun {
   let cell = runner_slot_instance_name(slot: reservation.slot) as CellId
   let readiness = CellReady { cell: cell }
@@ -70,8 +59,6 @@ test fn the_fully_inhabited_settled_teardown_is_admitted_by_the_real_gate() -> B
   }
 }
 
-// A settlement whose generation disagrees with the reservation must NOT be admitted: proves the gate's
-// identity binding is live, not vacuously true.
 test fn a_settlement_at_another_generation_is_not_admitted() -> Bool {
   match settlement_fixture_reservation() {
     Absent => false

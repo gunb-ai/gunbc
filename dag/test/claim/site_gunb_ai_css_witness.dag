@@ -1,13 +1,5 @@
 module test.claim.site_gunb_ai_css_witness
 
-// gunbc.design_argument::fail_closed — the executed witness for gunbc.site.gunb_ai_css. render_sheet produces the bytes sheet_write
-// writes, and each claim ties those bytes to the rows they are rendered from. There is no comparison
-// against a committed copy of the sheet: this module is the source of what gunb.ai serves.
-//
-// RUN: gunbc test //test/claim/site_gunb_ai_css_witness:<test fn>   (one operand per test fn)
-//
-// Red controls are run against the compiler and reported in the PR body, not here.
-
 import std.types { Bool, String }
 import std.algebra { string_contains }
 import std.optional { Absent, Present }
@@ -24,8 +16,6 @@ fn rendered_sheet() -> String {
   render_sheet()
 }
 
-// Supplied values at the interface the decimal wire answers for: the shortest decimal denoting the
-// thousandths, so each digit-count branch is exercised by a served value.
 test fn witness_decimal_wire_is_the_shortest_decimal() -> Bool {
   css_number_wire(milli: 400) == "0.4"
     && css_number_wire(milli: 850) == "0.85"
@@ -37,16 +27,11 @@ test fn witness_decimal_wire_is_the_shortest_decimal() -> Bool {
     && css_number_wire(milli: -40) == "-0.04"
 }
 
-// Every colour in the served :root block comes out of gunb_ai_hues, and the alpha-bearing ones are
-// spelled hsla (the alpha arm), the rest hsl.
 test fn witness_every_live_colour_token_is_in_the_rendered_sheet_as_its_wire() -> Bool {
   all(live_color_tokens, t => string_contains(s: rendered_sheet(), pattern: join(["--", t.name, ":"], ""))
     && string_contains(s: rendered_sheet(), pattern: css_hsl_wire(c: live_token_css(t: t))))
 }
 
-// Review 82669: the Srgb8 swatches are derived from the live hsl parameters. The expected triples are
-// the literals the swatches held before the derivation (an independent referent: they were typed from
-// the palette, not computed), so a wrong hsl->srgb8 conversion is red here.
 test fn witness_swatches_derive_from_live_hsl_parameters() -> Bool {
   moss.color == Srgb8 { r: 78, g: 166, b: 99 }
     && moss_deep.color == Srgb8 { r: 59, g: 125, b: 74 }
@@ -57,10 +42,6 @@ test fn witness_swatches_derive_from_live_hsl_parameters() -> Bool {
     && warm_white.color == Srgb8 { r: 244, g: 241, b: 236 }
 }
 
-// A site token either matches a departure row or derives from its live value; a fractional pixel with
-// no row refuses. Supplied values: gap-md derives (1.25rem = 20px), gap-xs/gap-sm resolve to their
-// departure rows (6.4px and 13.6px are fractional, so derivation would refuse), and every departure key
-// is unique so the roster lookup cannot take a silently-last row.
 test fn witness_live_scale_tokens_derive_or_match_a_departure() -> Bool {
   gap_md.value == LengthValue { length: css_px(n: 20) }
     && gap_xs.value == LengthValue { length: css_px(n: 6) }

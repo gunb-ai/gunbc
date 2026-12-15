@@ -303,28 +303,10 @@ fn scope_after_expr(texpr: Node, scope: InferScope) -> InferScope {
   }
 }
 
-// THE REGISTRY IS OPENED BY IDENTITY, NEVER BY A SPELLING.
-//
-// This replaced lookup_item(registry, name: String), which took whatever spelling the caller had to
-// hand — an authored call target, a bare leaf, a module-qualified string — and asked one bare-keyed
-// map for it. That made three consumers key the same registry three different ways, and the Rust
-// path's qualified reads returned the right declaration carrying stale effects. Taking the identity
-// record means the caller must have RESOLVED the declaration before it can ask, so a caller that
-// only has a spelling cannot reach the registry at all; it has to go through the target inference
-// first. The projection to a map key stays inside here so the key's shape is not a fact any consumer
-// has to know or agree with.
 fn lookup_item_by_identity(registry: Map<String, ItemInfo>, id: DeclaredCallableIdentity) -> ItemInfo? {
   map_get(registry, callable_identity(id: id))
 }
 
-// THE ARM IS NAMED HERE RATHER THAN IN A SHARED PROJECTION THAT FORGETS IT.
-//
-// `order_typed_call_args` is the only consumer: it reorders NAMED actuals into declared
-// parameter order and leaves the argument list untouched when there is no one signature to order
-// against. An ambiguous callee has no such signature -- and cannot reach emit in an `Accepted`
-// program, because the ExprCall decision seam refuses it -- so the answer is the same as the
-// unresolved case and the two are written as separate arms rather than collapsed by a projection
-// that returns `Absent` for both.
 fn lookup_func_sig_in_scope(scope: InferScope, name: String) -> ResolvedFuncSig? {
   match func_sig_for_derivation(
     lookup: lookup_func_sig(func_env: scope.func_env, type_env: scope.type_env, name: name)
@@ -334,10 +316,6 @@ fn lookup_func_sig_in_scope(scope: InferScope, name: String) -> ResolvedFuncSig?
   }
 }
 
-// Translate named source arguments to target positional order through infer's
-// accepted-label authority. `_args` accepts exact `_args` and caller-facing
-// `args`; anonymous `_` has no reorderable identity. Both indexes consume that
-// bounded label set, keeping construction and lookup linear.
 fn order_typed_call_args(args: List<Node>, func: String, scope: InferScope) -> List<Node> {
   let has_unnamed = args |> any(arg => arg_name_at(n: arg, source_indices: scope.type_env.source_indices) == none)
   if has_unnamed {
@@ -450,29 +428,6 @@ fn accumulate_json_field(acc: JsonFragmentsAccum, name: String, outcome: Emitter
   }
 }
 
-// The JSON spelling of a data value must deserialize into the RUST TYPE the same declaration
-// emitted, so the two sides are one agreement, not two choices. The case that forces the issue
-// is the fieldless record: emit_struct_from_children renders it as a unit struct (`pub struct
-// Name;`), and serde's derived unit-struct Deserialize reads `null` -- an empty map `{}` is a
-// different, rejected shape ("invalid type: map, expected unit struct", measured 2026-09-08 as
-// the second native-parity divergence, on v2.std.logic bool_primitive_facts). The record arm
-// therefore spells the zero-field value `null`; non-empty records keep the map spelling their
-// braced struct expects.
-//
-// THE VARIANT ARM READS THE CLOSURE-WIDE WIRE-SPELLING INDEX. A record literal with parent_enum
-// PRESENT is a variant construction, and its wire spelling is the parent coproduct's declared
-// VariantEncoding policy: the internal-tag default spells the tag map (`{"_variant": "A"}`,
-// measured against serde 2026-09-08 -- `null` and the bare string are both rejected, and the
-// field-carrying map without the tag is rejected), while StringVariant, UntaggedVariant and
-// TaggedVariant each spell differently. That policy is a module-local fact of the parent's home
-// module (plus its `_contracts` sibling), which this value path cannot see -- so the spelling is
-// derived ONCE per (coproduct, variant) at the emission roots
-// (build_data_variant_wire_spellings, beside EmitGraphInfo.type_decl_items) and carried in
-// EmitGraphInfo.data_variant_wire_spellings, keyed `Parent.variant`. This arm is a lookup, never
-// a re-derivation: an unindexed key or a stored DataVariantSpellingRefused fails closed (the
-// caller renders compile_error!, a build-time located refusal) rather than spelling a guess.
-// The bare fieldless variant never reaches here at all: it is an ExprVar, and
-// data_value_is_json_literal_tree routes any ExprVar-bearing value to direct construction.
 fn emit_data_fields_json(value: Node, source_indices: Map<String, NewlineIndex>, variant_wire: Map<String, DataVariantWireSpelling>) -> JsonFragmentsAccum {
   value.children |> fold(init: FragmentsAccumulated { pieces: [] }, f: (acc, fld) =>
     accumulate_json_field(
@@ -483,24 +438,6 @@ fn emit_data_fields_json(value: Node, source_indices: Map<String, NewlineIndex>,
   )
 }
 
-// A DATA ROW DECLARED `T?` IS SPELLED AS THE TARGET'S NATIVE OPTION, selected by the row's DECLARED
-// cardinality -- never by the spelling of a variant's parent. Every target realizes `T?` natively
-// (Rust Option, Python None, Go nil), and each one's JSON reading of it is transparent: absent is
-// `null`, present is the payload itself. The caller (v1.compiler.emit_rust emit_data_def_body) asks
-// this only for a row whose declared type carries CardOptional, so an unrelated coproduct that happens
-// to be NAMED Optional keeps its own wire policy (review on gunbc#13202: a leaf-name test here was a
-// second, unrostered authority that would have serialized such a coproduct as null or a bare payload).
-// Within an optional row, a variant literal whose parent IS the declared inner type is a bare T under
-// T?: an implicit lift no declared coercion admits. That arm REFUSES, and it is the refusal exhaustive
-// matching requires -- NOT coverage. It is unreachable: v1.compiler.infer refuses a bare T data
-// initializer under a declared T? (the C5 wall, optional_at_required_obligation_diags at
-// PositionDataInitializer), and an accepted row of that shape takes the typed-expression path, never
-// this serializer (measured on gunbc#13202). Any other one-field variant literal is the option's
-// present arm and is unwrapped to its payload. Control: gunbc.instruments.native_emission_controls optional_data_row_cases
-// -- the present and absent rows. A coproduct merely NAMED Optional
-// cannot be emitted at all today (type rendering decides host-option by leaf name); that case is
-// lane 2K's RED, not covered here. Neither refusal arm (a bare inner-type literal, a present literal
-// with more than one field) is coverage of anything; both exist only so the match is exhaustive.
 fn emit_declared_optional_row_json(value: Node, inner_type_name: String, source_indices: Map<String, NewlineIndex>, variant_wire: Map<String, DataVariantWireSpelling>) -> EmitterOutcome {
   match value.expr_data {
     ExprLiteral { value: LitNull } => Emitted { json: "null" }
@@ -742,11 +679,6 @@ fn emit_map_type(key_type: String, val_type: String, target: RenderTarget) -> St
   )
 }
 
-// A two-argument carrier is not thereby the literal `map` carrier. The authored carrier roster
-// decides which algebra the spelling names, and the target inhabitant roster decides whether that
-// algebra has a native container template. A declared carrier with no target inhabitant stays
-// structural; an unknown spelling never reaches this helper because node_is_keyed_collection first
-// requires membership in the declared carrier-alias roster.
 fn emit_keyed_container_type(
   container_name: String,
   key_type: String,
@@ -863,12 +795,6 @@ fn render_node_type(n: Node, target: RenderTarget, shared_types: v1.compiler.inf
 
   let is_conj = n.connective == Conj
   let is_disj = n.connective == Disj
-  // THE SHARED/Rc DECISION AT THE v1 RENDER SITE, ASKED OF THE ONE PREDICATE (manager ruling
-  // msg_5cc409a9 point 1: the predicate lives in v1.compiler.infer_emit_info, upstream of this
-  // module -- reached by full path, no import change, no downward edge). The leaf-keyed
-  // set_contains(this leaf) this line replaces is the by-spelling key the series removes; the
-  // routed predicate answers on the resolved declaration and refuses the wrap for machine scalars
-  // and aliases (condition-1: the PositiveInt alias field renders its target's representation).
   let shared = v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: qualified_last_segment(name: tn), shared_types: shared_types, source_indices: source_indices, env: v1.compiler.infer_env.empty_type_env(), family: "render_node_type")
 
   if is_disj {
@@ -1123,43 +1049,6 @@ fn service_field_ctors(fs: ServiceFieldSet, t: ServiceFieldTemplates) -> List<St
   result
 }
 
-// ---------------------------------------------------------------------------
-// THE DE-FORK: the operation's MEANING is bound once, target-neutrally, and
-// every target consumes the binding instead of re-deriving it.
-//
-// WHAT THIS IS NOT. #8954 collapsed four hand-copies of the transport precedence
-// into one `classify_transport` authority and made the local arm positive. That
-// moved the DISPATCH. It did not move the FORK: its file arm still calls
-// `emit_file_call(op_name, transport, op_node, source_indices)`, so the Rust
-// backend still decides for itself which filesystem action this is, which input
-// is the path, whether a payload exists and how the declared output is built.
-//
-// #8929 built that renderer, and built it carefully -- it refuses per operation
-// on the facts it lacks rather than fabricating, which is what #8858's three
-// deleted renderers did not do. The remaining defect is not its quality; it is
-// its POSITION. Semantic rediscovery inside a target backend is the N x M shape:
-// the day Go or Python needs a file transport, verb/path/payload/channel
-// derivation is copied a second time and the two copies begin agreeing by
-// coincidence. That is how the file transport decayed the first time.
-//
-// So per-target RENDERING stays -- Rust, Python and Go have different syntax --
-// and per-target DECIDING ends here.
-//
-// A CLOSED TOTAL FUNCTION, NOT A HANDLER ROSTER. Nothing declares an independent
-// handler, so an open registration surface would be a growth surface with no
-// consumer (gunbc.design_argument::how_to_work).
-//
-// PRECEDENCE IS NOT RE-DERIVED HERE. This calls #8954's `classify_transport`
-// rather than testing rest/shell/file/local again. A second precedence authority
-// that agreed with the first would be the fork this change exists to remove --
-// agreement is not single authority, it is the state in which a fork stays
-// invisible until it diverges.
-
-// The declared file action, as a CLOSED coproduct rather than a verb string.
-// Distinct from `std.effects.EffectShape`, which distinguishes broad effects and
-// may one day be one FIELD of this, but carries no path substitution, payload
-// mapping, result construction or owner-only creation: reusing it as the whole
-// answer would be a carrier claiming more than its constructors entail.
 type FileVerb
   = FileRead
   | FileWrite
@@ -1174,23 +1063,6 @@ type FileVerb
   | FileDelete
   | FileList
 
-// The declared output projection at the grain the file realization produces.
-//
-// THIS BEING A COPRODUCT RATHER THAN A STRING IS A GUARANTEE CLIMB, not a
-// spelling change, and it is the arm that cannot be faked. #8929 passes the
-// channel KEY to the renderer as a String, so the renderer needs a final arm for
-// a key that reached it without a modeled channel -- a `compile_error!` floor
-// that is correct, unreachable while the wall stands, and necessary only because
-// a String cannot say which keys are modeled. Resolving the key to this
-// coproduct AT THE BINDING leaves that arm with no inhabitant to write it for:
-// the wall/renderer disagreement it guards against becomes unwritable rather
-// than merely caught, and the floor DISSOLVES rather than being kept in step
-// (gunbc.design_argument::fail_closed -- construction over validation; gunbc.design_argument::guarantee_ladder (dissolution on climb) -- a climb
-// deletes the lower-rung machinery it obsoletes).
-//
-// It is also why this cut cannot be satisfied by routing the old call through a
-// new dispatcher: if `emit_file_call` could still see a raw transport node, this
-// coproduct would have nowhere to come from.
 type FileResultChannel
   = FileChanSuccess
   | FileChanByteCount
@@ -1205,9 +1077,6 @@ type FileResultField {
 }
 
 
-// Why a binding refused. The file arm carries #8929's `FileEmissionRefusal`
-// UNCHANGED and adds no second opinion about file facts; the other arm is the one
-// cause that is not about files at all.
 type TransportBindingRefusal
   = FileBindingRefused { refusal: FileEmissionRefusal }
   | ShellBindingRefused { refusal: ShellEmissionRefusal }
@@ -1233,8 +1102,6 @@ fn transport_binding_refusal_fact(cause: TransportBindingRefusal) -> String {
   }
 }
 
-// The single authority for which declared output keys the file realization can
-// answer. `is_modeled_file_output_channel` is derived from it.
 fn file_result_channel_of_key(key: String) -> FileResultChannel? {
   if key == "write_success" || key == "read_success" || key == "delete_success" || key == "list_success" || key == "success" { Present { value: FileChanSuccess } }
   else if key == "bytes_written" || key == "bytes" || key == "byte_count" { Present { value: FileChanByteCount } }
@@ -1245,23 +1112,6 @@ fn file_result_channel_of_key(key: String) -> FileResultChannel? {
   else { none }
 }
 
-// Resolves the verb from BOTH declaration facts, because neither alone
-// determines the operation. `Write` and `Read` both carry a file transport with
-// no explicit verb, so the transport does not decide; Read/Write/List/Delete are
-// common spellings, so the name does not decide either. Absent an explicit verb
-// the content-input convention decides -- which is exactly what the working
-// interpreter realization (v1_interpreter dispatch_file) does, so that rule now
-// has ONE authority read by both realizations rather than two agreeing by
-// coincidence.
-//
-// Keyed on the DECLARATION, deliberately not on the five `Filesystem` operation
-// names: enumerating one extdeps module's operations inside the compiler would
-// put a fact extdeps owns into the compiler (section 3).
-//
-// Total by construction over the admitted set: `file_emission_verb_refusal` has
-// already rejected any verb that is not delete, list, write_owner_only, write_create_new,
-// write_create_new_with_mode or write_bytes, so the
-// final arm is the floor beneath that wall rather than a second opinion.
 fn bind_file_verb(t: Node, op_node: Node, source_indices: Map<String, NewlineIndex>) -> FileVerb {
   match file_transport_declared_verb(t: t, source_indices: source_indices) {
     Present { value: v } =>
@@ -1288,11 +1138,6 @@ fn bind_file_result_field(ch: Node, source_indices: Map<String, NewlineIndex>) -
   }
 }
 
-// Builds the binding for a file operation `file_binding_refusal` has admitted.
-// Reads the declared fields WITHOUT unwrapping a single-field product: the `from`
-// key lives on the FIELD, and unwrapping collapses a one-field product to the
-// field's own type and loses it, which would answer a declared
-// `success: Bool from "write_success"` with the content channel.
 fn bind_file_operation(t: Node, op_node: Node, source_indices: Map<String, NewlineIndex>) -> BoundOperation {
   match file_binding_refusal(op_node: op_node, t: t, source_indices: source_indices) {
     Present { value: r } => BindingRefused { cause: FileBindingRefused { refusal: r } }
@@ -1321,24 +1166,6 @@ fn bind_file_operation(t: Node, op_node: Node, source_indices: Map<String, Newli
       }
   }
 }
-// The shell realization's answer channels, as a CLOSED coproduct rather than a
-// channel string -- the same climb the file arm made, applied to the transport
-// that carries the corpus's whole shell surface.
-//
-// WHAT IT REPLACES, and why the replaced form was not merely untidy. The rust
-// renderer resolved the declared `from` key at RENDER time, against a string
-// comparison whose final arm was `stdout`. So every declared field whose key it
-// did not recognize -- `exit_code` most of all, which the corpus authors on 107
-// declarations -- was answered with `stdout.clone()`: a String bound to an `Int`
-// field, emitted as Rust that does not compile, and where the types happened to
-// agree, one channel silently answering for another. A String cannot say which
-// keys are modeled, so the default arm was structurally forced.
-//
-// Resolving the key to this coproduct AT THE BINDING removes the arm's
-// inhabitant: an unmodeled key becomes a typed, located refusal before any
-// target is chosen, and the renderer matches on a closed set with no default to
-// write (gunbc.design_argument::fail_closed -- construction over validation, and a failure arm
-// refuses rather than widens).
 type ShellResultChannel
   = ShellChanStdout
   | ShellChanStderr
@@ -1356,33 +1183,12 @@ type ShellResultField {
   optional: Bool
 }
 
-// Why a shell binding refused. One cause today: a declared output key with no
-// modeled channel. It is deliberately not folded into `FileEmissionRefusal` --
-// the file refusals are facts about files, and a shared carrier would be one
-// name over two contracts.
 type ShellEmissionRefusal
   = ShellOutputKeyNotModeled { key: String }
   | ShellChannelNotRealizedByTarget { key: String, target_name: String }
   | ShellCapturePolicyInputAbsent { key: String }
   | ShellArgvExpressionUnrealized { target_name: String }
 
-// The single authority for which declared output keys the shell realization can
-// answer. Read by the binding; there is no second list.
-//
-// `success` and `exists` resolve to the exit-status channel because the
-// interpreter's `map_shell_outputs` answers those FIELD NAMES from the exit code
-// when no `from` key is authored -- so the two directions of the one procedure
-// (gunbc.design_argument::closed_grounded_substrate) read the same rule rather than agreeing by coincidence.
-//
-// The byte-accounting and truncation channels are modeled. The rust handler
-// answers them from the declared WitnessStderrCapturePolicy (concurrent drain).
-// Answering `false` and a raw length without running that policy is still
-// forbidden; python and go refuse the three channels until they bind the same
-// handler fact.
-//
-//   the digest channels -- stdout/stderr_digest_hex, which the interpreter
-//   answers and the emitted realization has no digest facility for. The
-//   next-rung trigger is that facility in the emitted runtime.
 fn shell_result_channel_of_key(key: String) -> ShellResultChannel? {
   if key == "stdout" { Present { value: ShellChanStdout } }
   else if key == "stderr" { Present { value: ShellChanStderr } }
@@ -1397,8 +1203,6 @@ fn shell_result_channel_of_key(key: String) -> ShellResultChannel? {
   else { none }
 }
 
-// The channel's own spelling, so a refusal names the key the AUTHOR wrote rather
-// than a constructor name no source contains.
 fn shell_result_channel_key(c: ShellResultChannel) -> String {
   match c {
     ShellChanStdout => "stdout"
@@ -1414,18 +1218,6 @@ fn shell_result_channel_key(c: ShellResultChannel) -> String {
   }
 }
 
-// WHETHER A TARGET CAN REALIZE A CHANNEL IS A FACT ABOUT THE TARGET, and keeping
-// it here rather than in the roster is the whole point of the split.
-//
-// The three capture-accounting channels are REAL shell channels. The rust
-// realization handler (v1.compiler.emit_rust emit_shell_call) implements the
-// declared WitnessStderrCapturePolicy: concurrent drain, BoundedTail retains a
-// tail, Complete retains within the host budget
-// (`v1_rt::read_host_budget_bytes` over `v1_rt::resolve_host_budget_join`,
-// the one composer `memory_governor::resolve_host_budget` also calls) or
-// refuses. Python and go still realize no capture policy, so they refuse these
-// three at field grain rather than answering false / raw length (that answer
-// would assert the declared policy ran).
 fn shell_channel_is_capture_accounting(c: ShellResultChannel) -> Bool {
   match c {
     ShellChanStderrTruncated => true
@@ -1441,16 +1233,6 @@ fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTarget)
   if shell_channel_is_capture_accounting(c: c) {
     target_is_rust(target: target)
   } else if c == ShellChanOverran || c == ShellChanWallDeadlineSeconds {
-    // NOW REALIZED ON THE RUST TARGET. The compiled shell lowering (emit_shell_call, the
-    // `deadline_taken` branch in 05_emit_rust.dag) arms a per-leg process-group kill on the
-    // declared `wall_deadline`: it spawns the argv with process_group(0), drains stdout/stderr on
-    // reader threads, and runs a single deadline timer that on trip SIGKILLs the group via
-    // libc::killpg (the target crate carries libc) and sets `overran` true; exit_code/success on an
-    // overrun come from the `__overran` binding (exit_code -1), never from a synthesized status, and
-    // `wall_deadline_seconds` echoes the declared ceiling, mirroring the interpreter's
-    // map_shell_outputs. A non-rust target has no route to those group-kill primitives (they live in
-    // the stage0 runtime), so it stays unrealized there and the emit gate still refuses it loudly.
-    // @ref(gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline::a_compiled_shell_leg_runs_past_its_declared_wall_deadline)
     target_is_rust(target: target)
   } else {
     target_renders_shell_transport(target: target)
@@ -1487,13 +1269,6 @@ fn shell_emission_refusal_fact(refusal: ShellEmissionRefusal) -> String {
   }
 }
 
-// The declared output key of one field: the authored `from` key, else the field's
-// own name -- the same pair the file arm reads, and the same pair the interpreter
-// falls back through.
-// Whether the field AUTHORED a `from` key, as opposed to falling back to its own
-// name. The two cases are indistinguishable once `shell_output_channel_of_field`
-// has collapsed them to one string, and the refusal rule turns on exactly that
-// distinction, so it is asked separately rather than recovered afterwards.
 fn shell_field_authors_from_key(ch: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   match child_from_key(ch: ch, source_indices: source_indices) {
     Present { value: _ } => true
@@ -1515,36 +1290,11 @@ fn shell_bind_result_field(ch: Node, source_indices: Map<String, NewlineIndex>) 
   }
 }
 
-// The declared output fields, read off the operation's return type WITHOUT
-// unwrapping -- the `from` key lives on the FIELD, and unwrapping a one-field
-// product collapses it to the field's own type and loses the key.
 fn shell_output_channel_fields(op_node: Node) -> List<Node> {
   let rt = resolved_type(n: op_node)
   if is_product_type(n: rt) { rt.children } else { [] }
 }
 
-// Binds the shell operation's declared projection before any target is chosen.
-// An unmodeled key refuses HERE rather than defaulting in a renderer, so no
-// target can answer it with a channel the author did not ask for.
-//
-// THE CONVENTION IS KEYED ON AUTHORSHIP, NOT ON ARITY, and the difference is a
-// real hole this function carried for one round (review 58091). `output { result:
-// String }` means stdout across the whole corpus and authors no `from` key, so a
-// single UNKEYED field whose name happens to match no channel binds the
-// whole-stdout projection exactly as before.
-//
-// BUT AN AUTHORED `from` IS A CHANNEL QUESTION, and a question the roster cannot
-// answer must refuse however many fields stand beside it. Gating the convention
-// on `declared_count < 2` let `output { first: String from "not_a_channel" }`
-// bind stdout in silence -- the author named a channel, the roster had none, and
-// the renderer fabricated one. That is the exact class this binding exists to
-// delete, surviving in the one shape a count test cannot see: with two fields the
-// same declaration already refused, so the corpus fixture that covered it
-// discriminated arity rather than authorship.
-//
-// SEVERAL FIELDS ADMIT NO SUCH CONVENTION: one stdout answer cannot be right for
-// all of them, their declared types disagree with each other, and the emitted
-// Rust did not compile. Every field resolves or the operation refuses.
 fn bind_shell_operation(t: Node, op_node: Node, source_indices: Map<String, NewlineIndex>) -> BoundOperation {
   let declared = shell_output_channel_fields(op_node: op_node)
   let bound = declared |> flat_map(ch =>
@@ -1584,11 +1334,6 @@ fn bind_shell_operation(t: Node, op_node: Node, source_indices: Map<String, Newl
   }
 }
 
-// The single binding point, over #8954's closed roster.
-//
-// TARGET-NEUTRAL BY CONSTRUCTION: it takes no RenderTarget, so it cannot consult
-// one. Whether a given target can RENDER the result is a separate fact, applied
-// by the wall and by the dispatchers.
 fn bind_operation_transport(t: Node, op_node: Node, source_indices: Map<String, NewlineIndex>) -> BoundOperation {
   match classify_transport(t: t, source_indices: source_indices) {
     Present { value: RestTransport } => RestBound { transport: t }
@@ -1599,32 +1344,10 @@ fn bind_operation_transport(t: Node, op_node: Node, source_indices: Map<String, 
   }
 }
 
-// ── NATIVE EFFECT REALIZATION ADMISSION ────────────────────────────────────────────────────────
-// `gunbc.plans.demand_engine_program` section 2.9, GAP A, carrier E3. A native entry (a
-// NativeCliDriver, NativeClaimDriver or NativeIngressDriver main) hands each function it calls one
-// handle per effect that function demands: a reference per `uses` resource and per service it reaches (the parameter list
-// v1.compiler.emit_rust emit_func_params renders). Before this verdict existed the rendered main
-// wrote those handles by hand, and an effect it did not write was found by rustc at the handler
-// call -- or, for a resource trait with no implementor, by the linker -- which is evidence of the
-// gap, not a refusal. This is the refusal: each demanded effect is admitted once, and the rendered
-// main binds exactly the handlers this verdict names and nothing else.
-//
-// SCOPE (two rulings, cited): the operator's 2026-09-16 ruling (plan D11) kept Clock, Network,
-// Entropy and AuthContext out of the native COMPILER route. gentle-dove-36's 2026-10-04 ruling
-// extends it for native SERVICE entries: a NativeIngressDriver program (first consumer, the approval
-// broker) needs a clock reading and outgoing HTTP. That extension adds NO transport. The broker's
-// clock is extdeps.clock Clock, a service bound to the existing shell transport, and its outgoing
-// HTTP is a `transport rest` service bound to the existing REST lowering (RestResult). So a service
-// is admitted when every operation binds through bind_operation_transport, and the handler it names
-// is that binding -- one handler per effect, never a second transport.
-// An effect is identified by the declaration its demand resolves to (module and name), never by a
-// leaf spelling, so a renamed or homonymous service cannot slip out of a denominator.
 type NativeEffectContract
   = NativeServiceEffect { declaration: DeclarationRef }
   | NativeResourceEffect { binding: String, declaration: DeclarationRef }
 
-// A resource with no capability is a capability token: it is rendered as a unit struct, and every
-// effect performed under it goes through a service. A resource with capabilities is a trait.
 type NativeEffectHandler
   = NativeTransportHandler { transports: List<TransportKind> }
   | NativeCapabilityToken
@@ -1640,8 +1363,6 @@ type NativeEffectRealizationAdmission
   | NativeEffectOutsideProductionDenominator { effect_contract: NativeEffectContract, denominator: NativeEffectDenominator }
   | NativeEffectRealizationUnavailable { effect_contract: NativeEffectContract, cause: NativeEffectUnavailableCause }
 
-// The demanded effect's resolved declaration, or why there is none. A name that resolves to no
-// declaration in the closure, or to more than one, is refused rather than guessed.
 type NativeEffectDeclSite {
   item: Node
   module_name: String
@@ -1702,9 +1423,6 @@ fn native_service_bound_operations(svc: Node, source_indices: Map<String, Newlin
   })
 }
 
-// A service is admitted when every operation binds through bind_operation_transport, and the handler
-// it names is that binding. Whether the route admits it at all is asked first, of the resolved
-// declaration and the transports it binds.
 fn admit_native_service_effect(service: String, resolution: NativeEffectResolution, denominator: NativeEffectDenominator, source_indices: Map<String, NewlineIndex>) -> NativeEffectRealizationAdmission {
   match resolution {
     NativeEffectUnresolved { cause: cz } =>
@@ -1771,7 +1489,6 @@ fn native_route_label(route: NativeEffectRoute) -> String {
   }
 }
 
-// The refusal text for an admission that is not bound; none for a bound one.
 fn native_effect_admission_refusal(a: NativeEffectRealizationAdmission) -> String? {
   match a {
     NativeEffectHandlerBound { effect_contract: _, handler_identity: _ } => none
@@ -1791,30 +1508,6 @@ fn native_effect_unavailable_fact(cause: NativeEffectUnavailableCause) -> String
   }
 }
 
-// Target selection, and ONLY target selection -- the Go/Python twin of the Rust
-// `emit_transport_call`. Both consume a BoundOperation decided once; neither
-// classifies a transport, and neither asks what the operation means.
-//
-// Go and Python have no file renderer. That is a BACKEND CAPABILITY GAP and it
-// refuses as one, through the same counted TransportEmissionNotModeled the wall
-// mints -- deliberately not a fallback to the renderers #8858 deleted, and
-// deliberately not silence.
-//
-// ITS ShellBound ARM READS NONE OF THE BOUND SHELL FACTS for the same kind of
-// reason, and this one is a standing anemia rather than a refusal: the Go and
-// Python shell renderers answer stdout for every declared output shape, so there
-// is nothing yet for the resolved projection to be rendered INTO. Threading it in
-// is the next-rung trigger for those two targets; the Rust dispatcher reads it in
-// full today, so the facts have a consumer.
-//
-// ITS FileBound ARM READS NONE OF THE BOUND FILE FACTS, and that is the refusal
-// being honest rather than a payload with no consumer (review 54885 asked). Go
-// and python have no file renderer, so there is nothing for the verb, the path or
-// the projection to be rendered INTO here, and inventing a use for them is
-// precisely the fabrication #8858's deleted renderers performed. They are read in
-// full by the rust dispatcher, which is a different function -- so the facts have
-// a consumer, and this arm is a capability gap counted through the same wall the
-// whole roster uses.
 fn emit_unified_transport_dispatch(
   bound: BoundOperation,
   op_name: String,
@@ -1837,9 +1530,6 @@ fn emit_unified_transport_dispatch(
   }
 }
 
-// Binds BEFORE the operation node is narrowed into a name and a depth. This is
-// the frame that still holds the declaration; one line lower it is gone, and that
-// loss is what every target then had to guess its way back out of.
 fn emit_unified_operation_method(
   service_name: String,
   fallback_transport: Node,
@@ -2611,65 +2301,6 @@ fn emit_error_expr(message: String, target: RenderTarget) -> String {
   apply_type_template1(template: spec.error_expr_template, arg0: msg)
 }
 
-// `transport file` HAS an emitted realization for the rust target, and none for any other.
-//
-// HISTORY, kept because it names what this must not become. Three per-target renderers (Rust
-// emit_file_call, Python emit_py_file_call, Go emit_go_file_call) each fabricated
-// `read(base_path + "/" + op_name)` for EVERY operation, so a declared Write emitted a read of a
-// path the declaration never named, dropped its `content` argument, and returned a String against
-// a declared bool. That was gunbc.design_argument::fail_closed's fabricated plausible output -- below the ladder, not a
-// low rung on it -- and #8858 replaced all three with one typed, located, counted refusal. The
-// root it named was SEMANTIC INFORMATION LOSS AT THE DISPATCH BOUNDARY: the dispatch handed the
-// renderer an operation name and an indent depth, so no renderer could read `path:` or `verb:`
-// however it was written.
-//
-// THE NEXT-RUNG TRIGGER #8858 DECLARED HAS FIRED. Its text was "this class climbs when a real
-// consumer needs a file transport emitted", and the consumer is the self-host path itself:
-// `src/v2/compiler/source_authority.dag` imports extdeps.filesystem.filesystem_io, so the
-// `03_ingest` closure -- the module the self-host emission boards are taken on -- carries five
-// file-transport operations and emitted NO artifact at all while the wall was total. The trigger
-// also said what closing it may NOT be, and this closure obeys that: threading the path alone
-// does not close it, and a fourth per-target renderer is not the shape.
-//
-// WHAT IS BUILT, and why it is not a fourth renderer. The declaration's facts are read ONCE, by
-// file_emission_refusal below, into a closed FileEmissionRefusal vocabulary: the verb, whether
-// the path renders, whether a write's payload input exists, and whether every declared output key
-// names a modeled channel. That single predicate is consumed by BOTH the wall that mints the
-// diagnostic AND the rust renderer, so an operation is emitted exactly when nothing about it was
-// refused -- there is no second opinion for the two to disagree on. The rust rendering itself
-// (emit_file_call, in v1.compiler.emit_rust) is the one realization handler bound to that shape;
-// python, go and dag have no handler and are refused by target, per operation, with a cause that
-// says so rather than a shrug.
-//
-// THE CHANNELS ARE THE INTERPRETER'S CHANNELS. is_modeled_file_output_channel enumerates exactly
-// the keys v1_interpreter map_file_outputs answers, and the rust renderer's per-channel
-// expressions are the emitted image of that map. Emission and interpretation are one decision
-// procedure run in two directions (gunbc.design_argument::closed_grounded_substrate); a channel modeled on one side and not the other is
-// a behavioral fork, which is why the refusal counts an unmodeled output key rather than emitting
-// a plausible zero for it.
-//
-// emit_unmodeled_file_transport_refusal below is the FLOOR beneath the wall, in the generic
-// dispatch arm. It is unreachable for rust while file_emission_refusal and the renderer agree,
-// and is still required -- though NOT for the reason recorded when it was written. That reason
-// was that the transport-less test (then is_local_transport) was DEFINED as "not rest, not shell,
-// not file", so deleting the file arm would route a file transport into the local renderer and
-// fabricate a direct function call by omission (that renderer is deleted too: an undeclared
-// transport now refuses, see emit_unbound_operation_refusal). It is now a positive test over the
-// closed roster, so deleting the file arm would
-// no longer do that; it would fail to compile, because the match over TransportKind is
-// exhaustive. The arm is required now because the roster HAS a file member and every member owes
-// the dispatch an answer -- a stronger reason than the one it replaces, and the difference is the
-// point of the roster.
-//
-// NEXT-RUNG TRIGGER (gunbc.design_argument::guarantee_ladder (no untracked stall)): the remaining refusals are FileTargetNotModeled for python
-// and go. They climb when a consumer needs a file transport emitted for one of those targets; the
-// work is then one more realization handler bound to the same FileEmissionRefusal-clean shape,
-// never a re-fork of the predicate. The rung this class now sits at is per-path and per-target,
-// and citing the rust path while python and go stay silent would be the inflation gunbc.design_argument::guarantee_ladder (rung honesty) names.
-//
-// The interpreter realization (v1_interpreter dispatch_file) is unaffected and remains the
-// oracle: it reads the same declaration, substituting the path template and dispatching on
-// `verb`. Nothing here changes an interpreted effect.
 fn render_target_name(target: RenderTarget) -> String {
   match target {
     Rust   => "rust"
@@ -2679,11 +2310,6 @@ fn render_target_name(target: RenderTarget) -> String {
   }
 }
 
-// Reads the dispatch's precedence from the one authority that declares it rather than restating
-// it: a transport carrying more than one key is emitted by the FIRST arm that claims it, and
-// asking only "is it file?" would refuse an operation the dispatch would in fact have emitted as
-// rest or shell. This used to re-derive the rest-then-shell-then-file ordering by hand, which is
-// two authorities for one fact agreeing by coincidence (gunbc.design_argument::single_authority).
 fn is_file_transport_after_dispatch_precedence(t: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   match classify_transport(t: t, source_indices: source_indices) {
     Present { value: FileTransport } => true
@@ -2691,12 +2317,6 @@ fn is_file_transport_after_dispatch_precedence(t: Node, source_indices: Map<Stri
   }
 }
 
-// Moved here from v1.compiler.emit_rust so that the file-transport REFUSAL PREDICATE and the
-// Rust RENDERER read the operation's output contract through one reader rather than two that
-// happen to agree (gunbc.design_argument::single_authority). A refusal computed from a different view of the return type than
-// the renderer consumes is the way this wall would go quietly wrong: it would admit an operation
-// the renderer cannot in fact express, and the emitted output -- not a diagnostic -- would carry
-// the deficit.
 fn child_from_key(ch: Node, source_indices: Map<String, NewlineIndex>) -> String? {
   match ch.properties |> filter(p => field_init_node_name_at(n: p, source_indices: source_indices) == field_from_key_property_name) |> first {
     Present { value: prop } => match field_init_node_value(n: prop).expr_data {
@@ -2756,14 +2376,8 @@ data file_transport_verb_write_owner_only: String = "write_owner_only"
 
 data file_transport_verb_write_create_new: String = "write_create_new"
 
-// THE SAME CREATE-NEW PUBLICATION, WITH THE PUBLISHED MODE DECLARED BY THE CALLER instead of left to
-// the process umask (extdeps.filesystem.io WriteCreateNewWithMode). One canonical realization serves
-// both verbs; this one passes the declared bits, the other passes none.
 data file_transport_verb_write_create_new_with_mode: String = "write_create_new_with_mode"
 
-// write_bytes: Write whose content is Bytes rather than text. The seed interpreter's file transport
-// reads content as text, so it refuses this verb as unknown rather than writing a byte list's
-// printed form; a program that writes bytes runs as emitted Rust.
 data file_transport_verb_write_bytes: String = "write_bytes"
 
 fn file_transport_declared_verb(t: Node, source_indices: Map<String, NewlineIndex>) -> String? {
@@ -2809,12 +2423,6 @@ fn operation_declares_required_stderr_capture_policy(op_node: Node, env: TypeEnv
   op_node.params |> any(p => param_is_required_stderr_capture_policy(p: p, env: env))
 }
 
-// The channels the interpreter's map_file_outputs answers, read back as the emitter's obligation.
-// Emission and interpretation are one decision procedure run in two directions (gunbc.design_argument::closed_grounded_substrate), so
-// this list is the emitted side of that map and diverging from it is a behavioral fork.
-// DERIVED from the channel resolver rather than listing the same keys a second
-// time: the set a key is ADMITTED from and the set it is RESOLVED into cannot
-// drift, because there is only one of them (gunbc.design_argument::single_authority).
 fn is_modeled_file_output_channel(key: String) -> Bool {
   match file_result_channel_of_key(key: key) {
     Present { value: _ } => true
@@ -2822,11 +2430,6 @@ fn is_modeled_file_output_channel(key: String) -> Bool {
   }
 }
 
-// The output FIELDS the emitted realization must answer for, read off the operation's declared
-// return type without unwrapping. The wall and the rust renderer both read the channels through
-// this pair, so "which key does this field carry" is decided once. Unwrapping a single-field
-// product here would lose the field's `from` key -- the shape a `from` key is most often
-// authored on -- and the renderer would silently answer the default channel for it.
 fn file_output_channel_fields(op_node: Node) -> List<Node> {
   let rt = resolved_type(n: op_node)
   if is_product_type(n: rt) { rt.children } else { [] }
@@ -2882,12 +2485,6 @@ fn file_emission_verb_refusal(op_node: Node, verb: String?, source_indices: Map<
   }
 }
 
-// ONE predicate, consumed by both the wall (which mints the diagnostic) and the Rust renderer
-// (which refuses to emit anything the wall would have refused). Absent means every fact the
-// emitted realization needs is present in the declaration.
-// Which targets have a file realization handler. Rust does; Go, Python and the
-// Dag re-serializer do not, and refuse as the backend-capability gap they are
-// rather than falling back to the renderers #8858 deleted.
 fn target_renders_file_transport(target: RenderTarget) -> Bool {
   match target {
     Rust   => true
@@ -2897,10 +2494,6 @@ fn target_renders_file_transport(target: RenderTarget) -> Bool {
   }
 }
 
-// The TARGET-NEUTRAL half: can this operation's declaration be bound at all?
-// Split out of `file_emission_refusal` by the de-fork, because binding is a fact
-// about the DECLARATION and must not be able to consult a render target. Absent
-// means every fact the realization needs is present in the declaration.
 fn file_binding_refusal(op_node: Node, t: Node, source_indices: Map<String, NewlineIndex>) -> FileEmissionRefusal? {
   if !file_transport_path_is_renderable(t: t, source_indices: source_indices) {
     Present { value: FilePathNotStaticallyRenderable }
@@ -2923,11 +2516,6 @@ fn file_binding_refusal(op_node: Node, t: Node, source_indices: Map<String, Newl
   }
 }
 
-// ONE predicate, consumed by the wall (which mints the diagnostic) and by the
-// binding (which refuses to produce a FileBound the wall would have refused).
-// The target gate is applied FIRST and separately, so "this target has no
-// handler" and "this declaration cannot be bound" stay two distinct answers
-// rather than one conflated arm.
 fn file_emission_refusal(op_node: Node, t: Node, target: RenderTarget, source_indices: Map<String, NewlineIndex>) -> FileEmissionRefusal? {
   if !target_renders_file_transport(target: target) {
     Present { value: FileTargetNotModeled { target_name: render_target_name(target: target) } }
@@ -2963,20 +2551,6 @@ fn unmodeled_file_transport_operation_diagnostics(tm: TypedModule, item: Node, t
   })
 }
 
-// WHAT AN EMISSION TARGET DOES WITH A DECLARED TRANSPORT, and it is two things rather than one.
-// A REALIZING target lowers the declared interface into host effects, so "which realization
-// handler answers for `transport file`" is a question it must answer. A SERIALIZING target writes
-// the substrate's own representation of the graph -- `emit = serialize_target . translate`
-// (gunbc.design_argument::closed_grounded_substrate) with the translate half at identity -- so it selects no realization for ANY
-// transport and there is no handler for it to be missing.
-//
-// WHY THIS IS A COPRODUCT AND NOT A SECOND BOOL BESIDE target_renders_file_transport. The two
-// predicates answer different questions and only one of them is about the file transport: this one
-// says whether the realization question APPLIES, that one says whether the file realization is
-// BOUND. Fusing them would put "dag realizes a file transport" in the tree, which is false, and
-// would then route a serialization target through file_binding_refusal -- applying verb, path and
-// output-channel requirements that exist because a HOST EFFECT is being rendered, to a target that
-// renders none. The refusal would keep firing, with a different and equally wrong reason.
 type TargetEmissionMode
   = RealizesTransports
   | SerializesSubstrate
@@ -2990,39 +2564,6 @@ fn target_emission_mode(target: RenderTarget) -> TargetEmissionMode {
   }
 }
 
-// The realization precondition is asked only of targets that realize. This is not a skip for a
-// target we have not got round to: `emit_dag_artifact` serializes the node table and answers no
-// operation, so the precondition has no subject there. The rest and shell transports never had a
-// target gate at all, which is why they already serialize clean for dag -- the file arm was the
-// only transport asking a realization question ahead of a serializer, and that asymmetry was the
-// defect, not the missing handler the message named.
-// THE SHELL TWIN OF THE FILE DIAGNOSTIC BELOW, and it exists because its absence
-// was a section 5 hard reject this branch introduced. The shell arm carried the
-// refusal EXPRESSION half only, so an operation declaring an unrealizable channel
-// compiled to "7 files emitted, 0 diagnostics" beside a panic!() in the emitted
-// body: the line did not stop, the compile reported success, and the refusal was
-// deferred to a runtime nobody reads until production. That is fabricated
-// plausible output -- an artifact that looks like a compiled program and is not
-// one -- and the file transport had already solved it by pairing the expression
-// with a BLOCKING diagnostic that makes emit_artifact return no files.
-//
-// LOCATED AT THE FIELD, not at the operation: the span is the declaring op node
-// and the fact names the individual key, so an operation with one unrealizable
-// field among seven refuses on that field and says which.
-//
-// BOTH REFUSAL CAUSES STOP THE LINE, and the second arm was missing for one commit.
-// Review 58144 caught it: ShellChannelNotRealizedByTarget stopped the line while
-// ShellOutputKeyNotModeled still emitted N files beside a panic -- the SAME class
-// this branch had just filed as refusal_deferred_to_emitted_runtime. Closing one
-// arm and leaving its sibling open is exactly the shape that class exists to name,
-// and the recognition rule it carries (ask what the COMPILE reports on the same
-// input) is what finds it.
-//
-// THE UNMODELED-KEY ARM ASKS ABOUT AUTHORSHIP, NOT ABOUT RESOLUTION. The binding
-// keeps the whole-stdout convention for a field with NO authored `from`, so a
-// diagnostic keyed on "this key resolves to no channel" alone would refuse
-// `output { result: String }` -- valid source the corpus is built on. Reading the
-// same authorship fact the binding reads is what keeps the two readers agreeing.
 fn shell_argv_needs_expression(word: Node, input_names: List<String>, source_indices: Map<String, NewlineIndex>) -> Bool {
   match word.expr_data {
     ExprFieldAccess { summary: _ } => true
@@ -3054,13 +2595,6 @@ fn shell_argv_expression_diagnostics(t: Node, op: Node, env: TypeEnv, module_nam
   }
 }
 
-// AN OPERATION MAY NOT declare the overrun/wall-deadline result pair AND the capture-accounting channels
-// together. The deadline lowering (emit_shell_call's `deadline_taken` branch) enforces a per-leg
-// wall-deadline group kill but never builds the bounded-capture bindings, so a projection naming
-// `stderr_truncated` would reference an undefined binding and silently bypass the stderr_capture policy;
-// the capture lowering has no deadline at all. No single compiled realization honours both, so the
-// combination is refused at emit as one located diagnostic rather than emitting code that cannot keep the
-// declared bound (gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline).
 fn declares_deadline_and_capture_channels(op_node: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   let chans = shell_output_channel_fields(op_node: op_node) |> flat_map(ch =>
     match shell_result_channel_of_key(key: shell_output_channel_of_field(ch: ch, source_indices: source_indices)) {
@@ -3185,16 +2719,6 @@ fn unmodeled_file_transport_diagnostics(typed: ResolvedGraph, target: RenderTarg
   }
 }
 
-// WHICH TARGETS REALIZE A REST OPERATION'S RESULT. A REST operation yields extdeps.transports.rest
-// RestResult over its declared output, and the rust renderer (v1.compiler.emit_rust
-// emit_rust_rest_result_lowering) is the one handler that lowers every exchange observation into
-// an arm of that coproduct. The python and go renderers never did: they posted to the operation's
-// name, ignored the declared method and path, and returned the decoded body with no status read at
-// all -- a value that is not a RestResult, handed to a caller whose match is over RestResult. So
-// they refuse by target, per operation, through the same counted diagnostic the file and shell
-// walls use, and emit no artifact. NEXT-RUNG TRIGGER (gunbc.design_argument::guarantee_ladder (no untracked stall)): a consumer needs a REST
-// operation emitted for python or go; the work is then one realization handler producing the same
-// three refusal arms and the answered arm, never a renderer that returns the bare body.
 fn target_realizes_rest_result(target: RenderTarget) -> Bool {
   match target {
     Rust   => true
@@ -3208,12 +2732,6 @@ fn rest_result_not_realized_fact(target: RenderTarget) -> String {
   concat("the ", render_target_name(target: target), " target has no realization of extdeps.transports.rest RestResult: a rest operation's answered and refused arms are lowered only by the rust renderer")
 }
 
-// THE EMITTED OPERATION NAMES THE RESULT COPRODUCT BY ITS MODULE, SO THAT MODULE MUST BE EMITTED.
-// The rust lowering spells extdeps.transports.rest RestResult and RestRefusal by path. A closure
-// that carries a rest service and not that module would emit a path into a file that is not
-// there, and the first reader to notice would be rustc. The declaring module therefore imports
-// RestResult -- the import is the dependency edge, stated where the operations are declared -- and
-// a closure without the module refuses here, per operation, before any artifact is written.
 fn rest_result_module_in_closure(typed: ResolvedGraph) -> Bool {
   typed.modules |> any(tm => authored_name(env: tm.type_env, node: tm.module) == "extdeps.transports.rest")
 }
@@ -3270,8 +2788,6 @@ fn unmodeled_rest_transport_diagnostics(typed: ResolvedGraph, target: RenderTarg
   }
 }
 
-// The floor beneath unmodeled_rest_transport_diagnostics, in a non-rust renderer's rest arm. It is
-// unreachable while that wall stands, and it is what the arm answers instead of a fabricated call.
 fn emit_unrealized_rest_result_refusal(op_name: String, target: RenderTarget) -> String {
   emit_error_expr(
     message: concat("rest transport emission is not modeled for operation '", op_name, "' -- ", rest_result_not_realized_fact(target: target)),
@@ -3286,18 +2802,6 @@ fn emit_unmodeled_file_transport_refusal_with_cause(op_name: String, target: Ren
     target: target)
 }
 
-// AN OPERATION WHOSE SERVICE DECLARES NO TRANSPORT HAS NO REALIZATION, AND ITS EMITTED BODY SAYS
-// SO. gunbc.design_argument::single_authority: extdeps owns an operation's interface and a transport is one of N handlers
-// bound to it, so an operation declared with no transport (extdeps.posix.process posix.Process,
-// gunbc.pr_digests gunbc.PrDigests) is an interface whose realization this target is not given.
-// The parser and emit_transport_node supply a bare node for that absence, and the classifier used
-// to name it LocalTransport and render it as a direct call to a function named after the
-// operation, with no arguments -- a function nothing declares, so every crate reaching
-// posix.Process failed rustc E0425 at start_detached() and reap(). That was fabricated output:
-// absence read as a meaning. The bare node is now UndeclaredTransport, it binds to
-// UnboundOperation, and every target renders one refusal naming the operation, through the same
-// error-expression template the file and binding refusals use. The crate builds; invoking the
-// operation fails loudly with this message.
 fn emit_unbound_operation_refusal(op_name: String, target: RenderTarget) -> String {
   emit_error_expr(
     message: concat("operation '", op_name, "' has no realization for target ", render_target_name(target: target), ": its service declares no transport"),
@@ -3358,41 +2862,6 @@ fn extract_string_interp_parts(expr: Node) -> List<StringPart> {
   })
 }
 
-// WHY AN ACCEPTED CAST CAN HAVE NOTHING FOR THE HOST TO DO, AND WHY THAT IS DECIDED ON STRUCTURE.
-// `type NonEmptyStr = String where string_non_empty`, `type ModuleId = NonEmptyStr where
-// brand("ModuleId")` and `type GitRemoteName = NonEmptyStr` are .dag types over ONE carrier, String. A
-// cast between a type and its carrier, or between two types over one carrier, changes which accepted
-// .dag type the value inhabits and asks the target for no operation, so the emission is the operand
-// unchanged. It is NOT a cast template -- Rust's is `{expr} as {type}`, not valid Rust for a
-// refinement or an alias -- so a row in that table would make the table lie about the external
-// language.
-//
-// ONE RULE, READ FROM DECLARATIONS. Each side is walked through its DECLARED transparent edges to its
-// carrier, and each edge is read from the declaration the position resolves to
-// (v1.compiler.infer_env type_reference_declaration_reading, the one type-reference derivation),
-// never from a rendered name or from the reference's own provenance. The two edges are the two
-// declared ways a type is the same value as another: an alias (its declared right-hand side) and a
-// where-refinement (its base). Two sides are one representation exactly when they reach the same
-// carrier: the same kernel mint, or the same declaration.
-//
-// WHY THE RULE READS DECLARATIONS (gunbc.design_argument::earliest_unjustified_boundary). It used to compare realization rows by their
-// dag_name and fall back to occurrence identity, after a walk that followed only the reference's own
-// resolved node. An alias of a refinement reached the alias declaration and stopped, so `name as
-// String` for name: extdeps.git GitRemoteName was emitted as a runtime panic. That is the same misread
-// as the grounded-natural cast (std.nat Nat rendered as its alias spelling), whose crossing
-// cast_source_grounded_onto_target_carrier reads from the grounding rows' declarations: both read a
-// type by the declaration the emitter realizes, never by how a route spells it.
-//
-// WHERE THE WALK STOPS. Optional cardinality and applied type arguments are representation changes
-// -- `X?` and `List<X>` are different host carriers from `X` -- so the walk answers nothing there
-// rather than erasing a real conversion; such a pair is identical only when its rendering is. A type
-// variable or an unidentified reference answers nothing either: absence of identity is never read as a
-// match (gunbc.design_argument::fail_closed). Fuel bounds a declared edge that points back at itself.
-//
-// WHAT THIS DECIDES AND WHAT IT DOES NOT. The edges are source facts, so a carrier match says the
-// target has nothing to spell; it does not judge whether the cast is admitted, which stays with
-// v1.compiler.infer validate_cast. A grounded crossing between DIFFERENT carriers (Nat onto Int) is
-// not a transparent edge: it is legal in one direction only, so it stays with the grounding rows.
 type RepresentationCarrier
   = KernelCarrier { name: String }
   | DeclaredCarrier { declaration: DeclarationRef }
@@ -3436,11 +2905,6 @@ fn representation_carrier(n: Node, env: TypeEnv, fuel: Int) -> RepresentationCar
   }
 }
 
-// A POSITION WITH NO DECLARATION IDENTITY OF ITS OWN -- a lambda parameter typed by a collection's
-// element, or a reference the reading cannot place -- is read through the node inference bound it to,
-// else through the declaration the resolver binds it to (v1.compiler.infer_env lookup_type_for), but
-// only when that node is itself identified or is a where-refinement body. Unidentified all the way
-// down answers nothing.
 fn unidentified_representation_carrier(n: Node, env: TypeEnv, fuel: Int) -> RepresentationCarrier? {
   let via_inferred = match n.inferred {
     Present { value: Resolved { node: rt } } => if node_is_identified_or_refinement(n: rt, env: env) { Present { value: rt } } else { none }
@@ -3473,14 +2937,6 @@ fn node_is_identified_or_refinement(n: Node, env: TypeEnv) -> Bool {
   }
 }
 
-// A declaration's own edge is followed, from whichever node carries it: an alias's
-// declared right-hand side (v1.compiler.infer_env alias_rhs_of_declaration, the one alias authority,
-// which reads an alias declared outside the asking module from the symbol index) -- always followed,
-// because the right-hand side of `type A = B` is B, and a B the reading cannot place resolves through
-// the resolver below or answers nothing -- else the node the reference resolved to, then the
-// declaration node the resolver binds the reference to (v1.compiler.infer_env lookup_type_for, which
-// prefers the reference's resolved identity over its spelling), then the declaration's binding. A
-// declaration none of these moves past is its own carrier.
 fn declared_representation_carrier(n: Node, d: DeclarationRef, env: TypeEnv, fuel: Int) -> RepresentationCarrier? {
   match declaration_edge(n: n, d: d, env: env) {
     Present { value: next } => representation_carrier(n: next, env: env, fuel: fuel - 1)
@@ -3527,8 +2983,6 @@ fn non_alias_declaration_edge(n: Node, d: DeclarationRef, env: TypeEnv) -> Node?
   }
 }
 
-// AN EDGE MOVES THE WALK when the node it reaches is a where-refinement body or reads as a different
-// type than the declaration being walked; a node reading as the same declaration IS that declaration.
 fn edge_moves_past(next: Node, d: DeclarationRef, env: TypeEnv) -> Bool {
   if is_where_refinement_type(ty: next) {
     true
@@ -3542,8 +2996,6 @@ fn edge_moves_past(next: Node, d: DeclarationRef, env: TypeEnv) -> Bool {
   }
 }
 
-// Positive structural evidence that two accepted .dag types are ONE host representation. It may only
-// ever move a cast OUT of the unsupported arm; it never admits one.
 fn cast_representation_identical(source_type: Node, target_type_node: Node, env: TypeEnv) -> Bool {
   match representation_carrier(n: source_type, env: env, fuel: 64) {
     Present { value: a } =>
@@ -3555,9 +3007,6 @@ fn cast_representation_identical(source_type: Node, target_type_node: Node, env:
   }
 }
 
-// WHAT A TARGET DOES FOR ONE ACCEPTED CAST, decided once and read twice: by the emission and by
-// cast_realization_diagnostics, the wall v1.compiler.compile emit_artifact runs before any artifact
-// is written. One decision is what keeps the wall and the emitted bytes from disagreeing.
 type CastRealization
   = CastOperandUnchanged
   | CastThroughTargetSyntax { target_spelling: String }
@@ -3566,9 +3015,6 @@ type CastRealization
 type CastRealizationRefusal
   = CastRouteUndeclared { source_type: String, target_type: String }
 
-// FOUR MEANINGS, IN ORDER: equal renderings, one carrier (above), a grounded crossing the rows admit
-// (below), and only then a host conversion selected from the target's CastSyntax over the rendered
-// pair. A cast none of these answers has no realization, and the wall refuses it.
 fn cast_realization(expr: Node, cast_target_node: Node, target: RenderTarget, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> CastRealization {
   let ty_str = emit_node_type(n: cast_target_node, target: target, source_indices: source_indices)
   match expr.inferred {
@@ -3593,16 +3039,6 @@ fn cast_through_target_syntax_or_refuse(src_ty: String, ty_str: String, target: 
   }
 }
 
-// A CAST THE GROUNDING ROWS ADMIT REALIZES AS THE IDENTITY. LEGALITY is decided before emit: a cast between
-// grounded carriers by the derived crossing (std.literal_elaboration kernel_grounding_crossing over
-// gunbc.structural_realization_bindings kernel_grounding_rows, read in v1.compiler.infer validate_cast), and a
-// grounded natural onto the kernel Int by the name-keyed chain stern-bat-401's ruling keeps for it
-// (gunbc.recurring_failure_mode a_grounded_natural_cast_onto_the_kernel_integer_is_unjudged). Emit adds only the realization: every carrier a
-// row grounds IS the kernel integer on every route, as the kernel Int is, so the target performs no operation.
-// Read from the rows on the exact declarations, never from how a route spells the type: std.nat Nat renders as
-// the Rust alias `Nat` (= i64), which is no host numeric ground, so a spelling comparison could not see the
-// coincidence. When a row realizes at a narrower host width the widening is a host conversion, not an identity,
-// and this realization reads the two widths instead.
 fn cast_source_grounded_onto_target_carrier(expr: Node, cast_target_node: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
   match expr.inferred {
     Present { value: Resolved { node: n } } =>
@@ -3630,10 +3066,6 @@ fn cast_realization_refusal_fact(refusal: CastRealizationRefusal) -> String {
   }
 }
 
-// THE REFUSED ARM IS NOT REACHED BY ANY ARTIFACT emit_artifact RETURNS: cast_realization_diagnostics
-// refuses the compile on the same decision first. It renders the target's compile-time refusal form
-// rather than its runtime error form, so an emission entered some other way still cannot build an
-// artifact that aborts at run time on a cast the compiler already knew it could not spell.
 fn emit_typed_cast_shared(expr: Node, cast_target_node: Node, target: RenderTarget, recurse: fn(Node) -> String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> String {
   let expr_str = recurse(expr)
   match cast_realization(expr: expr, cast_target_node: cast_target_node, target: target, env: env, source_indices: source_indices) {
@@ -3645,10 +3077,6 @@ fn emit_typed_cast_shared(expr: Node, cast_target_node: Node, target: RenderTarg
   }
 }
 
-// THE CAST WALL (gunbc.design_argument::fail_closed): every cast in the closure is realized or the compile refuses,
-// located at the cast, before any artifact is written -- the same shape as the transport walls above,
-// read from the same decision the emission reads. The walk reads each item's typed body and every
-// child expression under it.
 fn cast_realization_diagnostics(typed: ResolvedGraph, target: RenderTarget) -> List<ErrorNode> {
   match target_emission_mode(target: target) {
     SerializesSubstrate => []
@@ -4076,13 +3504,6 @@ fn emit_go_v2rt_free_call(func: String, arg_strs: List<String>) -> String {
   concat("v2rt.", emit_export_ident(name: bridge_method_name_unified(method_name: func, target: Go), target: Go), "(", arg_strs |> join(separator: ", "), ")")
 }
 
-// THE CALLEE IS THE ONE TARGET INFERENCE RESOLVED, NOT THE ONE THE SPELLING SUGGESTS.
-// The callee read inside used to key the registry on `func`, the authored call spelling, so a call
-// to a leaf declared in two modules could be answered by whichever module the flat registry happened
-// to hold — and the effect facts of an unrelated declaration then decided whether this call site
-// received service arguments. The semantics carrier already names the declaration that was actually
-// resolved; asking it means an unresolved or primitive target yields Absent, which is the honest
-// answer, instead of a plausible row belonging to someone else.
 fn emit_typed_call_unified(func: String, args: List<Node>, call_semantics: CallSemantics?, target: RenderTarget, registry: Map<String, ItemInfo>, scope: InferScope, recurse: fn(Node) -> String) -> String {
   let spec = language_spec(target: target)
   let ordered_args = order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)

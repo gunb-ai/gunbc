@@ -96,9 +96,6 @@ type HostConfig {
   restart_policy: DockerInspectRestartPolicy?
 }
 
-// ONE HostConfig.Mounts ENTRY, the structured mount a `--mount` create flag records (moby api/types/mount
-// Mount: Type, Source, Target, ReadOnly, TmpfsOptions.SizeBytes; ReadOnly and TmpfsOptions are omitted
-// when unset, so absence reads as read-write and no size).
 type DockerInspectMount {
   kind: NonEmptyStr
   source: String
@@ -107,72 +104,23 @@ type DockerInspectMount {
   tmpfs_size_bytes: Int?
 }
 
-// SHM_SIZE, BINDS AND RESTARTPOLICY JOIN THE TWO INCIDENT FIELDS FOR ONE REASON, and it is the same
-// reason: extdeps.docker.cli DockerCreateSpec states each of them, and a field a create spec states
-// and a readback cannot see is a field on which a convergence reports agreement it has not
-// established. Measured on the 2026-09-16 capture, the running arm carries `ShmSize: 67108864` while
-// the spec retired gunbc.spark.serving_arm_launch (deleted #13779) renders asks for 10737418240 -- a real, live disagreement
-// that was invisible to this type in every direction until now.
-//
-// `Mounts` AND NOT `Binds`, because of how extdeps.docker.cli renders a spec's mounts: `--mount
-// type=...` populates HostConfig.Mounts only, and HostConfig.Binds is populated by `-v` alone. An
-// earlier note here claimed the daemon reports a `--mount` bind in Binds too; it does not, so every
-// readback of a `--mount` container read Binds as absent and refused the mounts as unread (Group A
-// fp8-8 launch, run 37172948981). Mounts is read structured and rendered by its consumer.
 type DockerInspectRestartPolicy {
   name: String
   maximum_retry_count: Nat?
 }
 
-// ── THE TWO FIELDS WHOSE ABSENCE WAS THE INCIDENT ─────────────────────────────────────────────
-//
-// WHAT WAS MISSING HERE, AND WHAT THAT COST. HostConfig carried `cap_add` and nothing else of the
-// three fields that decide whether a container can speak verbs. On 2026-09-15 the Group B GLM arm
-// was found created with `Devices=[]`, `CapAdd=null` and `Ulimits=[]` -- and a convergence built on
-// THIS type as it stood would have inspected those containers, found `cap_add` agreeing with a plan
-// that asked for nothing, and reported agreement while `Devices=[]` stayed invisible, because there
-// was no field for the reading to land in. A readback that cannot see a field cannot disagree about
-// it, which is the silent-wrongness of gunbc.design_argument::fail_closed one layer below where anyone was looking.
-//
-// THEY ARE STRUCTURED AND NOT `List<String>?`, unlike the anemic leaves the frontier row below
-// already rosters. The wire shape is an object per entry, so flattening it to a string would mint a
-// second spelling of a device mapping -- `/dev/infiniband:/dev/infiniband:rwm` -- beside
-// extdeps.docker.cli DockerDeviceMapping, which is the fork this readback exists to be comparable
-// to. Measured on the 2026-09-16 capture: Devices entries carry PathOnHost, PathInContainer and
-// CgroupPermissions; Ulimits entries carry Name, Soft and Hard.
 type DockerInspectDevice {
   path_on_host: FilePath
   path_in_container: FilePath
   cgroup_permissions: NonEmptyStr
 }
 
-// SOFT AND HARD ARE `Int` AND NOT `Nat`, because -1 is the value that MATTERS: `--ulimit
-// memlock=-1:-1` reads back as `{"Name":"memlock","Soft":-1,"Hard":-1}`, and a Nat-backed field
-// could not round-trip the one reading this fleet needs. This is the same wire convention the
-// memory_swap frontier row above is still open on, decided the other way here because the field is
-// new and nothing depends on its being non-negative.
 type DockerInspectUlimit {
   name: NonEmptyStr
   soft: Int
   hard: Int
 }
 
-// ── THE DAEMON RENAMES A CAPABILITY ON THE WAY BACK, AND A COMPARISON THAT DOES NOT KNOW REFUSES
-//   A HEALTHY CONTAINER ──────────────────────────────────────────────────────────────────────────
-//
-// MEASURED, NOT ASSUMED. The 2026-09-16 RoCE capture reads back `"CapAdd": ["CAP_IPC_LOCK"]` for an
-// arm whose plan spells the capability `IPC_LOCK` (extdeps.docker.cli renders `--cap-add IPC_LOCK`,
-// and gunbc.spark.collective_transport_plan transport_plan_cap_add is where the name is authored).
-// So the string handed to `docker create` and the string read back from `docker inspect` are NOT the
-// same string, and a convergence comparing them literally would report a disagreement on every
-// correctly-created container -- a false red, which trains readers to ignore the check that exists
-// to catch the true one.
-//
-// THIS FUNCTION IS NOT A WIDENING. It maps two spellings of ONE capability onto one value; it does
-// not admit a capability the container does not carry, and a capability that is genuinely absent is
-// still absent after it runs. Whether the prefix is added by the daemon or was passed that way at
-// create time is NOT established here -- what is established is that the capture shows the prefixed
-// form coming back, so a reader must canonicalize before comparing.
 data docker_capability_prefix: String = "CAP_"
 
 fn docker_capability_canonical(name: String) -> String {
@@ -314,37 +262,10 @@ data structural_coverage_gap_container_state_codec_hand_rolled: List<String> = [
   "closure:consolidate_variant_string_mapping|parse_container_state and container_state_wire_label hand-roll the SnakeCase mapping already declared in container_state_wire_contract. Dissolve when the codec-from-contract bridge derives decode and encode from CoproductWireContract rows directly."
 ]
 
-// ── THE DECODER: THIS TYPE'S FIRST PRODUCER ────────────────────────────────────────────────────
-//
-// WHAT THIS CLOSES. Every carrier above was, until this fold, fed only by a supplied value: nothing
-// in the repository read a `docker inspect` document into a `ContainerInspect`. A model with no
-// producer cannot be contradicted by a machine, so the fields it does and does not carry had never
-// been tested against a real document -- which is exactly how `devices` and `ulimits` came to be
-// missing from a type whose stated purpose is to be comparable to a create spec field by field.
-//
-// IT REFUSES RATHER THAN NARROWING. A member that is present with the WRONG SHAPE is a typed
-// refusal, never a silent `Absent`: reading "the daemon answered something I did not understand" as
-// "the daemon did not set this" is the absorbing arm of gunbc.design_argument::fail_closed, and it would make exactly
-// the incident field read as legitimately unset.
-//
-// JSON `null` IS ABSENT AND AN EMPTY ARRAY IS NOT, and the difference is load-bearing on the very
-// capture this was written against: the socket incarnation reads `"CapAdd": null` and `"Devices":
-// []`. Those are different facts -- the daemon naming no value, and the daemon naming an empty list
-// -- and collapsing them would erase the distinction between a field that was never set and a field
-// that was set to nothing.
-//
-// WHAT IT DELIBERATELY DOES NOT DO: it does not interpret. `Config.Env` comes back as the daemon's
-// `KEY=VALUE` strings, `HostConfig.CapAdd` as the daemon's spelling, `Created` as the daemon's
-// timestamp text. Every reading above that layer -- which rank this is, whether the capability
-// agrees with a plan -- is a consumer's question asked of this value, not a decision taken inside
-// the decode.
 type ContainerInspectRead
   = ContainerInspectDecoded { container: ContainerInspect }
   | ContainerInspectUnreadable { cause: String }
 
-// One element and exactly one. `docker inspect <name>` answers a JSON ARRAY, and a reader that took
-// the first element of an n-element array would silently answer about one of several containers when
-// a name pattern matched more than one.
 fn docker_inspect_sole_element(v: JsonValue) -> ContainerInspectRead? {
   match v {
     JsonArray { elements: es } =>
@@ -374,13 +295,6 @@ fn docker_inspect_only_element(v: JsonValue) -> JsonValue? {
   }
 }
 
-// ── THE TWO READERS THAT ARE NOT JSON FACTS ───────────────────────────────────────────────────
-//
-// THESE STAY HERE BECAUSE THEY ARE MEASURE FACTS, not language ones: reading a wire number as a
-// ByteSize or a Microsecond is a statement about what the DOCKER API means by that field, and putting
-// it in the JSON parser would pull std.measure onto the language layer to answer a question the
-// language does not ask. The generic three-valued family they build on moved to
-// extdeps.languages.json.parse; these are its first domain-bound consumers.
 fn json_field_byte_size(obj: JsonValue, key: String) -> JsonFieldRead<ByteSize> {
   match json_field_nat(obj: obj, key: key) {
     FieldAbsent => FieldAbsent
@@ -397,10 +311,6 @@ fn json_field_microsecond(obj: JsonValue, key: String) -> JsonFieldRead<Microsec
   }
 }
 
-// STRUCTURED ENTRIES ARE PROJECTED TO THEIR WIRE TEXT ONLY WHERE THE FIELD IS ALREADY A
-// `List<String>?` on this type -- `DeviceRequests`, `BlkioWeightDevice`, `PortBindings`. That is the
-// anemic-leaf frontier row above being INHABITED rather than widened: the decoder does not invent a
-// structure the type cannot hold, and it does not drop the field either.
 fn json_field_opaque_entry_list(obj: JsonValue, key: String) -> JsonFieldRead<List<String>> {
   match json_field(obj: obj, key: key) {
     FieldAbsent => FieldAbsent
@@ -417,9 +327,6 @@ fn json_field_opaque_entry_list(obj: JsonValue, key: String) -> JsonFieldRead<Li
   }
 }
 
-// THE ENTRY'S OWN MEMBER NAMES, NOT ITS VALUES. A structured entry the type can only hold as a
-// string is recorded by the KEYS it carried, because a value rendering would read as data the field
-// does not actually carry. The frontier row above is what retires this.
 fn json_opaque_entry_text(v: JsonValue) -> String {
   match v {
     JsonObject { members: ms } => join(map(ms, m => m.key), ",")
@@ -438,11 +345,6 @@ fn present_strings(xs: List<String?>) -> List<String> {
   })
 }
 
-// ── THE STRUCTURED ENTRY DECODERS ─────────────────────────────────────────────────────────────
-//
-// EVERY MEMBER IS REQUIRED, because a device mapping missing its host path is not a partial reading
-// of a device mapping -- it is a document this model does not understand, and admitting it with a
-// hole is how a convergence comes to compare against a value nobody supplied.
 type DockerInspectDeviceRead
   = DeviceEntryRead { device: DockerInspectDevice }
   | DeviceEntryMalformed { cause: String }
@@ -654,19 +556,6 @@ fn json_field_ulimit_list(obj: JsonValue, key: String) -> JsonFieldRead<List<Doc
   }
 }
 
-// ── A MISSING CapAdd IS UNREAD; A NULL CapAdd IS AN OBSERVED EMPTINESS ────────────────────────
-//
-// THESE ARE THE SAME VALUE THROUGH `json_field_string_list` AND THEY ARE NOT THE SAME FACT. The
-// 2026-09-16 socket capture reads `"CapAdd": null` -- the daemon saying no capabilities were added on
-// a member it always emits -- which is a READING. A document that does not mention CapAdd at all is a
-// document this reader could not get the answer from.
-//
-// WHY IT MATTERED MORE HERE THAN ANYWHERE ELSE. cap_add is on the TRANSPORT AXIS, so a consumer
-// comparing it against a plan treats a difference as an INTENDED change rather than a refusal -- and
-// with the two collapsed, "I did not read the capability set" became "the capability set differs as
-// planned", and a transaction would stop four serving hosts on a capability set it never read.
-// THE EMPTY READING IS A NAMED VALUE rather than a bare literal, because the list's element type is
-// not inferable at the arm and because "the daemon reported no capabilities" is worth saying once.
 data no_capabilities: List<String> = []
 
 fn json_field_capability_list(obj: JsonValue, key: String) -> JsonFieldRead<List<String>> {
@@ -705,8 +594,6 @@ fn json_field_restart_policy(obj: JsonValue, key: String) -> JsonFieldRead<Docke
     }
   }
 }
-
-// ── HOSTCONFIG ────────────────────────────────────────────────────────────────────────────────
 
 type HostConfigRead
   = HostConfigDecoded { host_config: HostConfig }
@@ -783,8 +670,6 @@ fn docker_inspect_host_config(v: JsonValue) -> HostConfigRead {
     } }
   }
 }
-
-// ── CONFIG AND NETWORKSETTINGS ────────────────────────────────────────────────────────────────
 
 type ContainerConfigRead
   = ContainerConfigDecoded { config: ContainerConfig }
@@ -875,14 +760,6 @@ fn docker_inspect_network_settings(v: JsonValue) -> NetworkSettingsRead {
   }
 }
 
-// ── STATE ─────────────────────────────────────────────────────────────────────────────────────
-//
-// THE STATUS STRING IS REQUIRED AND THE BOOLS ARE NOT INVENTED FROM IT. ContainerStateDetail's
-// parallel bools are the wire's redundancy, already rostered as a frontier above; this decoder READS
-// them rather than deriving them from `status`, because deriving would make the frontier row
-// permanently green -- the illegal state it warns about (status=Running, running=false) would become
-// unwritable through this route while remaining writable through the type, which is a decoration
-// standing where the frontier row states honest work.
 type ContainerStateRead
   = ContainerStateDecoded { state: ContainerStateDetail }
   | ContainerStateMalformed { causes: List<String> }
@@ -969,11 +846,6 @@ fn docker_inspect_state(v: JsonValue) -> ContainerStateRead {
   }
 }
 
-// ── THE WHOLE DOCUMENT ────────────────────────────────────────────────────────────────────────
-//
-// FOUR MEMBERS ARE REQUIRED AND THE REST ARE NOT, and the four are the ones ContainerInspect
-// declares non-optional: Id, Created, Image and State. A document missing one of them is not a
-// container this model can describe, so it refuses rather than filling a hole.
 type NestedObjectRead<T>
   = NestedAbsent
   | NestedRead { value: T }
@@ -1015,9 +887,6 @@ fn docker_inspect_nested_network_settings(obj: JsonValue) -> NestedObjectRead<Ne
   }
 }
 
-// ONE FOLD, NOT THREE INSTANTIATIONS OF IT. A first cut carried a byte-identical copy per nested
-// type because the field access at ONE call site could not infer `T` -- and the answer to that is
-// to name the type at that site, not to mint three declarations of one concept in a shared decoder.
 fn nested_value<T>(r: NestedObjectRead<T>) -> T? {
   match r {
     NestedAbsent => none
@@ -1034,8 +903,6 @@ fn nested_causes<T>(r: NestedObjectRead<T>) -> List<String> {
   }
 }
 
-// THE ONE SITE THAT NAMES THE TYPE, because it reads a FIELD off the nested value and the generic
-// fold's `T` is not inferable from a field access.
 fn config_hostname(config: NestedObjectRead<ContainerConfig>) -> String? {
   match config {
     NestedAbsent => none
@@ -1119,10 +986,6 @@ fn docker_inspect_object(obj: JsonValue) -> ContainerInspectRead {
   }
 }
 
-// THE ENTRY THIS MODULE EXPORTS, taking the bytes a `docker container inspect` leg wrote to stdout.
-// gunbc.spark.serving_rank_observe is its executing consumer, and the witness over the 2026-09-16
-// Group B captures is what establishes the fold runs on bytes the daemon actually produced rather
-// than on text an author wrote to match it.
 fn container_inspect_from_stdout(stdout: String) -> ContainerInspectRead {
   match parse_json_document(s: trim(s: stdout)) {
     JsonDocumentUnreadable { gap: g } => ContainerInspectUnreadable { cause: json_document_gap_text(gap: g) }
@@ -1138,13 +1001,6 @@ fn container_inspect_from_stdout(stdout: String) -> ContainerInspectRead {
   }
 }
 
-// ── READING THE THREE INCIDENT FIELDS OFF A DECODED CONTAINER ─────────────────────────────────
-//
-// These three exist so a consumer asks the container what it IS rather than reaching through two
-// optionals and guessing what `Absent` meant. THE ANSWER IS THREE-VALUED IN EACH CASE and the third
-// value is the point: a container whose HostConfig the daemon did not report is not a container
-// without the device, and answering `false` for it would be the fabricated default section 5
-// forbids.
 type VerbsShapeReading
   = VerbsShapePresent
   | VerbsShapeAbsent
@@ -1182,17 +1038,6 @@ fn container_adds_capability(inspect: ContainerInspect, capability: String) -> V
   }
 }
 
-// `CapAdd: null` READS AS AN EMPTY LIST AND NOT AS AN ABSENT FIELD, which is decided at the decoder
-// rather than here: the socket incarnation reports `"CapAdd": null` while the RoCE one reports a
-// list, so null is the daemon's spelling for "no capabilities were added" on a member it always
-// emits. A document that does not MENTION CapAdd is a different thing and reaches this reader as
-// Absent, which is unread. `Devices` behaves differently again -- the socket side reports `[]`, not
-// null -- so an absent Devices member is a document shape this reader has not seen and does not
-// interpret.
-
-// MEMLOCK IS UNLIMITED WHEN BOTH BOUNDS ARE -1, which is what `--ulimit memlock=-1:-1` reads back
-// as. A row naming memlock with any other pair is a real answer of `Absent`: the limit exists and is
-// finite, which is the state that makes verbs registration fail late instead of early.
 data docker_memlock_ulimit_name: String = "memlock"
 
 fn container_unlocks_memlock(inspect: ContainerInspect) -> VerbsShapeReading {

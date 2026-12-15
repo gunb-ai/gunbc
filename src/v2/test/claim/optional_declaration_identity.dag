@@ -19,22 +19,6 @@ import std.optional { Absent, Optional, Present }
 import std.types { Bool, List, String }
 import v2.test.claim.optional_sugar_declaration_bound { osd_std_optional }
 
-// SUBJECT: THE ONE OPTIONAL DECLARATION IDENTITY (ruling gunbc.design_ruling
-// optional_sugar_is_declaration_bound). v2.std.qualified_name.optional_declaration_identity is the single
-// QualifiedName that every v2 type reader answers with when it asks which declaration an optional type
-// denotes. The rows below are production's own answers, not a parallel spelling of the path.
-// BOUNDARY: the path is checked against the corpus, not against a string. The claim assembles a real
-// std.optional over the production route (assemble_program_from_ingest) and looks the identity up in the
-// tree resolve produced. An identity that names no declaration, or names one that is not the coproduct,
-// fails — a claim that only compared three lexemes would pass while everything behind the sugar pointed at
-// nothing.
-// THE ROUTE ROWS are the non-tautological pair: an authored `left: T?` and the same subject with `left: T`
-// drive the route's own functions (collect_module_reference_sites, then acquisition_sugar_member_texts) over
-// a subject that imports only Absent/Present, never Optional, so the path can reach the collected sites only
-// through the route's reading of the sugar. Flipping `?` flips the verdict.
-// The Occupancy wrapper is retired: `T?` lowers to the std.optional Instantiation. This claim pins the
-// declaration as what the sugar denotes.
-
 data odd_artifact: Artifact = Artifact { kind: SourceFile, id: ^optional_declaration_identity_artifact, file_path: "src/v2/pilot/odd_pilot.dag" }
 data odd_std_artifact: Artifact = Artifact { kind: SourceFile, id: ^optional_declaration_identity_std_artifact, file_path: "src/v2/pilot/odd_std_pilot.dag" }
 
@@ -65,8 +49,6 @@ fn odd_resolved_std_optional() -> Optional<ResolvedTree> {
   }
 }
 
-// THE IDENTITY NAMES A DECLARATION THAT IS ACTUALLY THERE, and it is the coproduct: a Disj, reached by
-// looking the identity up in the resolved tree the route built.
 test fn odi_the_identity_names_the_resolved_optional_coproduct() -> Bool {
   match odd_resolved_std_optional() {
     Absent => false
@@ -82,9 +64,6 @@ test fn odi_the_identity_names_the_resolved_optional_coproduct() -> Bool {
   }
 }
 
-// THE IDENTITY IS THE PATH THIS MODULE'S OWN PARSER PRODUCES FOR `std.optional.Optional`: the wrapper's
-// spelling and an authored qualified reference to the same declaration cannot become two paths, because
-// both are the path the parser yields and this row is that path.
 fn odi_lexemes(xs: QualifiedName) -> List<String> {
   fold_list(
     xs: xs,
@@ -97,10 +76,6 @@ test fn odi_the_identity_is_the_parsed_qualified_path() -> Bool {
   odi_lexemes(xs: optional_declaration_identity()) == odi_lexemes(xs: qualified_name_from_dotted_string(dotted: "std.optional.Optional"))
 }
 
-// THE IDENTITY IS NOT SATISFIED BY A LOCAL HOMONYM. A corpus that declares only its own `Optional` must
-// leave the identity resolving to nothing, which is what keeps the sugar, and every reader that answers
-// with this path, pointing at std.optional rather than at whatever else in scope is named Optional. The same lookup that
-// passes above must miss when the coproduct is not there.
 test fn odi_a_local_homonym_is_not_reached_through_the_identity() -> Bool {
   match odd_assemble(sources: [
     odd_witness(src: "module p\n\nfn uses_local_optional(x: Int) -> Int {\n  x\n}\n\ntype Optional<T>\n  = Nothing\n  | Something { value: T }\n", artifact: odd_artifact)
@@ -114,14 +89,6 @@ test fn odi_a_local_homonym_is_not_reached_through_the_identity() -> Bool {
   }
 }
 
-// THE ROUTE'S OWN DEMAND, not a parallel spelling. The subject's only reference to the three segments is
-// the sugar: it imports Absent and Present, never Optional. So `std.optional.Optional` can reach the
-// collected reference sites only through the route's own reading of the sugar — an authored `T?` param
-// lowers to a marked generated reference the reference collector reads as a site, and module acquisition's sugar-member demand turns
-// that into the member the source root OWES.
-// THE DISCRIMINATING INPUT IS odi_the_route_owes_nothing_without_the_sugar below: same subject, `left: T`
-// instead of `left: T?`, and the demand must come back empty. A row that could not go red would not be a
-// claim (gunbc.design_argument::fail_closed).
 fn odi_sugar_subject(sugar_type: String) -> String {
   concat("module p\n\nimport std.optional { Absent, Present }\n\nfn choose<T>(left: ", concat(sugar_type, ", fallback: T) -> T {\n  match left {\n    Present { value: v } => v\n    Absent => fallback\n  }\n}\n"))
 }
@@ -146,9 +113,6 @@ test fn odi_the_route_owes_std_optional_through_the_identity() -> Bool {
   }
 }
 
-// THE SAME SUBJECT WITHOUT THE SUGAR OWES NOTHING: drop the `?` and the collector carries no
-// marked optional reference, so acquisition demands no sugar member. This is the input that makes the row above red
-// when the link is absent, rather than a tautology about the identity's own spelling.
 test fn odi_the_route_owes_nothing_without_the_sugar() -> Bool {
   length(xs: odi_demanded_sugar_members(sugar_type: "T")) == 0
 }

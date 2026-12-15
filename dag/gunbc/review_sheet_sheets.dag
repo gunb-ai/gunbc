@@ -75,10 +75,6 @@ import gunbc.review_sheet_operator {
   ReviewSheetOperatorRefused,
 }
 
-// ONE realization of the review-sheet projection: Google Sheets values.get as independent
-// readback, values.batchUpdate only for the derived write plan. Auth is ADC / a SecretRef under
-// gunbc.secret_provision; this module does not mint a credential type.
-
 type SheetsAccess {
   spreadsheet_id: NonEmptyStr
   credential: SecretRef
@@ -124,16 +120,10 @@ fn review_sheet_live_access(credential: SecretRef) -> ReviewSheetLiveAccess {
   )
 }
 
-// USER_ENTERED parses derived strings ("1/2", leading =/+/-) into dates, numbers, or formulas,
-// so GetValues FORMATTED_VALUE readback is not the string this lane wrote and the next converge
-// CellConflicts on its own output. RAW stores the projection string as a string.
 fn review_sheet_batch_value_input_option() -> SheetsValueInputOption {
   InputRaw
 }
 
-// Pair with RAW writes: ValueRange.values is List<List<String>>, and UNFORMATTED_VALUE can
-// return JSON numbers (structural_coverage_gap_value_range_cell_types). FORMATTED_VALUE
-// is the cited default and keeps cells as strings, inverse of RAW for this model.
 fn review_sheet_get_value_render_option() -> SheetsValueRenderOption {
   RenderFormattedValue
 }
@@ -296,26 +286,6 @@ type TabBoundWritePlan {
   plan: ReviewSheetWritePlan
 }
 
-// ONE LOWERING, TOTAL AND TYPED. A TabBoundWritePlan carries derived-cell patches and append runs
-// in the projection's vocabulary (A1Cell, A1RowSpan, cells); Sheets values.batchUpdate takes
-// ValueRangeWrite, whose wire fields are non-optional. This fold is the only place that crossing
-// happens, and it either lowers EVERY range of the plan or refuses with every defect it found. It
-// never drops a range: the identity join the witness asserts -- each plan element appears exactly
-// once among the lowered ranges -- is a property of this fold and not of any caller.
-//
-// WHAT IS UNLOWERABLE, AND WHY EACH IS A REFUSAL RATHER THAN A REPAIR. An append run whose cell
-// count does not equal its span width would write cells past, or short of, the frontier the
-// classification chose; a run whose span is not one row, or not on the listing's sheet_row, was
-// not produced by the projection fold (a1_row_span_cols builds one row on sheet_row) and so is a
-// hand-authored plan; a span letter outside a1_column_letters has no width; a patch or run at a
-// row below 1, or a patch at a column letter outside a1_column_letters, names no cell Sheets has
-// (A0 and AA are refused on the wire, and refusing here keeps the refusal typed and before any
-// request exists); a tab title the A1 codec cannot encode (extdeps.google.sheets a1_range_encode,
-// whose refusal this fold CARRIES rather than re-deciding -- the codec quotes a space-titled tab
-// and refuses an apostrophe-titled one, and this module no longer inspects the title itself); and
-// a plan with nothing in it would issue a zero-range batch that Sheets answers 200 to, which is a
-// success report over a write that never happened. Each of these refuses; none is widened into a
-// guess, and a refused title is never flattened into a range string.
 type WritePlanLowering
   = WritePlanLowered { ranges: List<ValueRangeWrite> }
   | WritePlanUnlowerable { refusals: List<WritePlanRefusal> }
@@ -337,8 +307,6 @@ type WritePlanRefusal
   | PatchMalformed { listing_id: NonEmptyStr, a1: A1Cell, defect: PatchDefect }
   | AppendRunMalformed { listing_id: NonEmptyStr, span: A1RowSpan, defect: AppendRunDefect }
 
-// title_refused records that the codec's refusal has been carried once: every range of one plan
-// shares one tab, so the refusal is reported once and not once per range.
 type LoweringAcc {
   ranges: List<ValueRangeWrite>
   refusals: List<WritePlanRefusal>
@@ -554,18 +522,6 @@ fn review_sheet_ensure_plan(
   }
 }
 
-// THE TYPED AUTHORITY STOPS BEFORE POLICY, AND THAT BOUNDARY IS THE WHOLE POINT. An earlier shape
-// of this split returned EnsureDecided { decision: UpsertDecision<..> } beside a typed refusal sum,
-// which is wrong in a way that is easy to miss: UpsertDecision carries its OWN Refuse arm, whose
-// payload is prose, so a policy refusal -- a NeedsWrite under EnsureObserveOnly, an inaccessible
-// observation, an unavailable plan -- would have travelled back OUTSIDE the typed sum. That is two
-// representations of refusal again, and a typed consumer would still have to know which outer arm
-// might secretly contain another one. So the assessment ends where policy begins: everything here
-// is a fact about the REQUEST and the OBSERVATION, and nothing here has consulted EnsurePolicy.
-//
-// Readback causes are still carried as their rendered reason. Typing them is the next part of this
-// refactor, not an omission: the arm exists so that work changes one constructor rather than this
-// module's shape.
 type ReviewSheetEnsureAssessment
   = ReviewSheetRequestRejected { cause: SheetRequestCause }
   | ReviewSheetReadbackRejected { reason: NonEmptyStr }
@@ -575,9 +531,6 @@ type ReviewSheetEnsureAssessment
       classification: ReviewSheetClassification
     }
 
-// THE REQUEST-SHAPE WALLS, TYPED. These two refuse BEFORE anything is read, because an append past
-// unobserved rows or columns is a data-loss risk and not a fact about any projection. They carry
-// the range they refused so a consumer can say which request was rejected without re-deriving it.
 type SheetRequestCause
   = BoundedRequest { range: SheetA1Range }
   | ColumnBoundedRequest { range: SheetA1Range }
@@ -594,11 +547,6 @@ fn sheet_request_cause_text(cause: SheetRequestCause) -> String {
   }
 }
 
-// THE WHOLE-TAB REQUEST ADMISSION, ONCE. Two readers of a tab require the request to be the whole
-// tab -- the ensure assessment below, because an append past unobserved rows is data loss, and
-// gunbc.review_sheet_formula_observation, because emptiness of a bounded range says nothing about
-// the tab -- and the three request-shape refusals are one decision, made here, carried as the same
-// SheetRequestCause by both.
 type WholeTabRequestAdmission
   = WholeTabRequestEncoded { wire: String }
   | WholeTabRequestRejected { cause: SheetRequestCause }
@@ -698,4 +646,3 @@ fn review_sheet_ensure(
     ),
   )
 }
-

@@ -35,15 +35,6 @@ fn js_branch(cond: TsExpr, then_arm: List<TsStmt>, otherwise: List<TsStmt>) -> T
 fn js_quiet(stmts: List<TsStmt>) -> TsStmt { ts_try(body: ts_block(stmts: stmts), catch_param: "error", handler: ts_block(stmts: [])) }
 fn js_typeof(expr: TsExpr, kind: String) -> TsExpr { js_eq(left: ts_prefix(op: "typeof ", expr: expr), right: js_lit(value: kind)) }
 
-// THE PENDING INTENT is the exact request a click means -- its idempotency key AND the profile it
-// names -- captured and persisted BEFORE the POST, and settled only by a readable snapshot that
-// carries that key and that profile. A lost or unreadable response, a fetch that never reached the
-// server, a refusal and a reload all leave it in place, so the next click repeats the SAME request
-// (same key, same size) and the server answers the allocation it already recorded rather than a
-// second one; the initial list settles it when that allocation is already there. The key is unpadded
-// base64url (RFC 4648 section 5) over 16 random bytes: 22 characters, inside the alphabet and the
-// length gunbc.workspace_allocation workspace_allocation_id_of admits. Storage that throws (a private
-// window) degrades to an intent held for the page's life, still never a fresh key per retry.
 fn allocation_key_statements() -> List<TsStmt> {
   [
     ts_const(name: "allocationIntentStore", value: js_lit(value: "gunbc.allocation.pending-intent")),
@@ -90,12 +81,6 @@ fn allocation_key_statements() -> List<TsStmt> {
 fn js_result(property: String) -> TsExpr { js_get(object: js_id(name: "result"), property: property) }
 fn js_body(property: String) -> TsExpr { js_get(object: js_result(property: "body"), property: property) }
 
-// A RESPONSE IS TWO FACTS: its HTTP status and whether its body was readable JSON. Every caller
-// reads both, so an unreadable 200 is never a snapshot, and a fetch that never completed is its own
-// result (status 0, unreadable). A snapshot counts only when it is a readable 200 object carrying the
-// id that was asked for; a list only when it is a readable 200 array. A readable refusal shows the
-// server's reason (with its cause); the typed unavailable answer also disables the write controls,
-// because retrying cannot change it.
 fn allocation_request_statements() -> List<TsStmt> {
   [
     ts_const(name: "allocationRead", value: js_fn(params: ["response"], stmts: [
@@ -150,10 +135,6 @@ fn js_row(term: String, value: TsExpr) -> TsStmt {
 
 fn js_field(name: String) -> TsExpr { js_get(object: js_id(name: "a"), property: name) }
 
-// ONE CARD PER ALLOCATION, keyed by its id, rendered only from the server snapshot of
-// gunbc.roadmap.workspace_allocation_http workspace_http_snapshot. Every value is set as text. The
-// connection is the backend-produced command, shown verbatim and only when the server sent one --
-// this client never assembles a guest address or an SSH command from host, id or anything else.
 fn allocation_render_statements() -> List<TsStmt> {
   [
     ts_const(name: "allocationCards", value: ts_new(callee: js_id(name: "Map"), args: [])),
@@ -217,9 +198,6 @@ fn js_pending_note() -> TsExpr {
     right: js_lit(value: " may already be recorded; Request workspace repeats that same request."))
 }
 
-// List once (settling a pending intent whose allocation is already there), then poll each known
-// allocation by its own GET; create and release POST the session's CSRF token beside the request.
-// A pending intent restores its own size choice, so a retry after a reload repeats it exactly.
 fn allocation_flow_statements() -> List<TsStmt> {
   [
     ts_const(name: "allocationRestoreChoice", value: js_fn(params: ["profile"], stmts: [
@@ -301,7 +279,6 @@ fn allocation_flow_statements() -> List<TsStmt> {
   ]
 }
 
-// A signed-out page has no token and lists nothing: the read routes would answer 401.
 fn allocation_live_statements() -> List<TsStmt> {
   concat([
     ts_const(name: "allocationRoot", value: js_element(id: "allocation-workspace")),
@@ -323,7 +300,6 @@ fn allocation_live_source() -> String {
   serialize_typescript_program(p: TsProgram { ts_nocheck: false, header_lines: [], statements: allocation_live_statements() })
 }
 
-// The shared shell owns account, theme and sound controls; this asset owns allocations.
 fn allocation_client_program() -> TsProgram {
   TsProgram { ts_nocheck: false, header_lines: ["Allocation client over the server's allocation routes."], statements: allocation_live_statements() }
 }

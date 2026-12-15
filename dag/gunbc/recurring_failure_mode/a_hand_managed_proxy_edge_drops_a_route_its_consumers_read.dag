@@ -6,17 +6,6 @@ import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// THE CLASS: a proxy that stands between a reader and a service is hand-managed, its forwarded-route set
-// is never re-derived from the readers who consume the routes, and it silently withholds one of them. The
-// reader gets a 404 (or a connection error) on a route the SERVICE does answer, and the omission is legal
-// from the proxy's own point of view -- a proxy that forwards a subset is a well-formed proxy. Only the
-// consumer knows a route is missing, and no row joined the proxy's forwarded set to that consumer, so
-// nothing could say "this front does not render." This is the gunbc.design_argument::consumption failure
-// in wire form: an un-consumed requirement is invisible to the producer, and a hand-written producer is
-// the producer that never re-derives. Repair at the EARLIEST boundary (gunbc.design_argument::earliest_unjustified_boundary):
-// the forwarded-route SET itself, which had no producing authority -- make it a consumed, derived set so
-// the omission is unrenderable (gunbc.design_argument::guarantee_ladder, gunbc.design_argument::fail_closed).
-
 data a_hand_managed_proxy_edge_drops_a_route_its_consumers_read: RecurringFailureMode = RecurringFailureMode {
   identity: "a_hand_managed_proxy_edge_drops_a_route_its_consumers_read" as NonEmptyStr,
 

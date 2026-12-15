@@ -21,10 +21,6 @@ import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
 import gunbc.managed_directory { ManagedDirectory, managed_directory_permissions, dependent_class_of, OwnerClass, GroupClass, OtherClass }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user, fleet_posix_ci_runner_user, fleet_posix_srv1_publication_user }
 
-// ── THE SERVED ROSTER IS DERIVED FROM READINGS OF THE DOOR ───────────────────────────────────
-// Supplied receipts, one per ground arm: a presented login enters the roster, and an absent login,
-// an unproxied (placed-host) reading and an unread door contribute nothing. A login observed on two
-// hosts is one principal (the user grain), rostered once.
 fn receipt(host: String, read: gunbc.fabric.fabric_storage_wire.FabricIdentityRead) -> FabricWriterIdentityObservation {
   FabricWriterIdentityObservation {
     run: "fixture" as NonEmptyStr,
@@ -72,9 +68,6 @@ test fn the_admission_admits_a_rostered_local_peer_and_refuses_an_outsider_and_a
     && admitted(a: fabric_door_writer_admission_over(logins: logins, locals: locals, principal: DoorUnattested)) == false
 }
 
-// THE HEADER IS BELIEVED ONLY FROM THE PROXY PEER: the same header from root is a login, from any
-// other account it is ignored and the account is the principal, and with no attested peer it is
-// nothing at all.
 test fn the_door_reads_the_login_header_only_from_the_proxy_peer() -> Bool {
   let proxied = match fabric_door_principal_of(tailscale_identity: "writer@example.ts.net", peer_user: "root") { DoorProxied { identity: i } => match i { TailnetUser { login: l } => (l as String) == "writer@example.ts.net"  TailnetIdentityAbsent => false }  _ => false }
   let local = match fabric_door_principal_of(tailscale_identity: "writer@example.ts.net", peer_user: "ghrunner") { DoorLocalPeer { user: u } => (u as String) == "ghrunner"  _ => false }
@@ -82,10 +75,6 @@ test fn the_door_reads_the_login_header_only_from_the_proxy_peer() -> Bool {
   proxied && local && unattested
 }
 
-// THE PRODUCTION ROSTER ADMITS NO LOGIN IT WAS NOT OBSERVED PRESENTING. With every recorded
-// reading unread or unproxied (gunbc.fabric.fabric_writer_roster fabric_writer_identity_observations), the
-// served door refuses every login -- including one that looks like an operator's -- rather than
-// guessing which hosts are user-owned.
 test fn the_production_served_door_refuses_a_login_no_reading_observed() -> Bool {
   match fabric_served_writer_roster() {
     ServedWriterRosterUnread { detail: _ } => true
@@ -93,13 +82,6 @@ test fn the_production_served_door_refuses_a_login_no_reading_observed() -> Bool
   }
 }
 
-// ── THE LOCAL ROSTER IS THE DOOR DIRECTORY'S DEPENDENTS ───────────────────────────────────
-// One declaration read twice: the kernel lets a local account reach the socket only through the
-// class the door directory's derived permissions give it, and the handler admits a local peer only
-// if it is one of that directory's dependents. The operator (owner) and the CI runner (group) can
-// traverse; an account outside both lands in OTHER, which can neither traverse nor is rostered. And
-// the store's own areas admit no writer but the service: nobody writes the files except through the
-// door.
 fn class_traverses(d: ManagedDirectory, who: PosixUser) -> Bool {
   let p = managed_directory_permissions(d: d)
   match dependent_class_of(owner: d.owner, group_gid: p.ownership.gid, who: who) {
@@ -122,8 +104,6 @@ fn class_writes(d: ManagedDirectory, who: PosixUser) -> Bool {
   }
 }
 
-// The publication principal is in no class that traverses: it connects through a named grant, never by a class
-// widened for it, and it is not among the accounts that write every head.
 test fn the_door_admits_the_operator_and_the_ci_runner_locally_and_no_one_else() -> Bool {
   let door = fabric_storage_door_directory(instance: srv1_live_dashboard_instance())
   let roster = fabric_door_whole_door_locals(locals: fabric_door_local_roster())

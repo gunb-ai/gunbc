@@ -51,46 +51,6 @@ import extdeps.safetensors.format {
   safetensors_population_closure_obligations,
 }
 
-// ── PLACING ONE COMPONENT OF A CHECKPOINT, AS A MATERIALIZATION QUESTION ───────────────────────
-//
-// WHY THIS EXISTS. A checkpoint is not one indivisible blob. DeepSeek-V4.1-Flash's Engram tables
-// are roughly two fifths of its payload, they are touched by a different access pattern from the
-// backbone, and the question "where do those bytes live" has at least four answers with materially
-// different memory, latency and failure costs. The first way that question got answered anywhere
-// was `engram_location = "ssd"` in somebody's launch recipe -- a string on the artifact, which
-// makes placement a property OF THE WEIGHTS. Two placements then become two checkpoints, and
-// nothing in the model can any longer state that they serve the same thing.
-//
-// SO THE FIRST MOVE IS TO SPLIT THREE FACTS APART, and the split is the whole point of this file:
-//
-//   the SEMANTIC COMPONENT SUBJECT   an exact model revision and an exact tensor population
-//   a MATERIALIZED ENCODING          a physical layout, with a digest over ITS OWN bytes
-//   a FAITHFULNESS RELATION          the evidence that this encoding realizes that subject
-//
-// A repacked row store tuned for gather is a legitimate encoding of the Engram tables and it does
-// NOT share their safetensors digest. Saying "every route serves the same digest" is therefore
-// either false or presupposes a canonical physical encoding nobody has defined. Identity lives on
-// the subject; each route carries its own artifact digest; and the route is admissible only when a
-// faithfulness relation joins the two.
-//
-// WHAT THIS MODULE IS NOT. It is not a second decision algebra: route choice is
-// `std.decision.select_realization` over `std.pareto`, the same consumption
-// `product.fleet_operating_point` `fleet_operating_point_selection` already exercises, and this
-// module declares the subject, the candidates and the evidence rather than a ranking of its own. It is not a second cache-retention
-// vocabulary: every hop IS a `std.materialization_ladder` `CacheProvider`, so placement and
-// retention are READ OFF the provider rather than restated beside it. And it is not a host
-// scheduler: it never says which host runs what.
-//
-// IT IS ALSO NOT SPECIFIC TO ENGRAM. Engram is the first subject. The carriers are generic over
-// component and route, so a vision tower, a draft model or a KV offload tier supplies its own
-// population and demand rows and consumes the same folds.
-
-// ── THE SUBJECT ───────────────────────────────────────────────────────────────────────────────
-//
-// The population arrives as a `SafetensorsPopulationStanding`, which is the carrier that cannot
-// lose the difference between "scanned and well formed", "partially scanned" and "refused". That
-// is why the subject's standing has three arms rather than one: a component whose population could
-// not be established is not a component with zero tensors.
 type ComponentSubject sole_constructor {
   identity: DeclarationRef
   label: NonEmptyStr
@@ -101,9 +61,6 @@ type ComponentSubject sole_constructor {
   population_standing: CitedFigureStanding
 }
 
-// THE ENCODINGS ARE LAYOUTS, NOT LOCATIONS. `engram_location = "ssd"` conflated the two: a layout
-// is what the bytes ARE, a route is where they are reached from. The same safetensors shard set is
-// the encoding on the origin, on an NVMe copy and on an NFS export; only the route differs.
 type PhysicalEncoding
   = SafetensorsShardSet { shard_paths: List<NonEmptyStr> }
   | ResidentParameterTensors { framework: NonEmptyStr }
@@ -123,11 +80,6 @@ fn physical_encoding_eq(a: PhysicalEncoding, b: PhysicalEncoding) -> Bool {
   physical_encoding_key(e: a) == physical_encoding_key(e: b)
 }
 
-// THE SUBJECT HAS A BUILDER AND THE LAUNCH RECEIPT DELIBERATELY DOES NOT. Describing a component
-// is ordinary data -- naming a revision and a population is not a claim that anything was served.
-// `RouteLaunchReceipt` is sole_constructor with no builder for the opposite reason: it is the
-// payload of the arm that says the runtime WAS observed serving the component, and that may come
-// only from this module's own folds.
 fn component_subject(
   identity: DeclarationRef,
   label: NonEmptyStr,
@@ -153,14 +105,6 @@ type ComponentSubjectStanding
   | ComponentSubjectPopulationIncomplete { identity: DeclarationRef, obligation: NonEmptyStr }
   | ComponentSubjectRefused { identity: DeclarationRef, defects: List<NonEmptyStr> }
 
-// THE DECLARED BYTES ARE DERIVED FROM THE POPULATION AND NOWHERE ELSE. There is no parameter here
-// for a size summary, so a component cannot be given a byte count that its tensors do not add up
-// to -- which is the structural version of "derive totals from the population rather than
-// transcribing another size summary".
-// THE MEMBERSHIP RESIDUAL TRAVELS WITH THE ESTABLISHED SUBJECT. Reconciling against index rows
-// someone read is a weaker claim than closing against the revision's whole index, and the difference
-// is an obligation a consumer must be able to see -- carried onto the established arm so it reaches
-// the decision as an open question rather than living in a comment nothing can refuse.
 fn establish_component_subject(subject: ComponentSubject) -> ComponentSubjectStanding {
   match subject.population {
     PopulationRefused { defects: ds } => ComponentSubjectRefused { identity: subject.identity, defects: ds }
@@ -199,20 +143,6 @@ fn component_subject_obligations(s: ComponentSubjectStanding) -> List<NonEmptySt
   }
 }
 
-// ── THE MATERIALIZED ENCODING, AND THE RELATION THAT MAKES IT THE SUBJECT'S ────────────────────
-// ── A MULTI-FILE ENCODING HAS A MULTI-FILE IDENTITY ───────────────────────────────────────────
-//
-// A first cut gave the artifact a single `ContentHash` and then handed the two-shard published
-// encoding the whole-file digest of ONE of its shards, and handed the resident parameter encoding the
-// digest of the OTHER shard's on-disk file. Neither is the identity of the thing it labels. A shard
-// set's identity is its shards and their digests; a loaded parameter representation's identity is not
-// a file digest at all.
-//
-// And the fold never looked. `realize_component` compared the encoding DESCRIPTION and the evidence's
-// digest list against the subject's published list, then copied the artifact's own digest into the
-// faithful arm without ever evaluating it -- so changing the artifact digest to any other valid value
-// left the verdict unchanged. The identity below is compared, and that comparison is what the faithful
-// arm is made of.
 type ShardIdentity sole_constructor {
   path: NonEmptyStr
   sha256: Sha256Digest
@@ -230,8 +160,6 @@ fn shard_identity_render(s: ShardIdentity) -> String {
   join([s.path as String, "@sha256:", s.sha256.hex as String], "")
 }
 
-// THREE ARMS, AND THE THIRD IS THE HONEST ONE FOR ANYTHING NOBODY HAS DIGESTED. An encoding whose
-// identity is unestablished is not an encoding with a placeholder identity.
 type EncodingIdentity
   = ShardSetIdentity { shards: List<ShardIdentity> }
   | SingleObjectIdentity { digest: ContentHash }
@@ -251,18 +179,10 @@ fn shard_identity_lists_match(a: List<ShardIdentity>, b: List<ShardIdentity>) ->
     && all(b, y => any(a, x => shard_identity_eq(a: x, b: y)))
 }
 
-// SIZE HAS THE SAME THREE-VALUED TREATMENT. The first cut gave the resident parameter encoding the
-// SUM OF TWO SAFETENSORS FILE SIZES, which is a fact about two files on a publisher's object store
-// and not an established size of a loaded representation.
 type EncodedSize
   = EncodedBytes { bytes: ByteSize }
   | EncodedSizeUnestablished { obligation: NonEmptyStr }
 
-// ── PRESERVED PROPERTIES ARE A CLOSED VOCABULARY, NOT FREE TEXT ────────────────────────────────
-//
-// The transform arm used to accept a declaration reference plus any non-empty list of prose, and for
-// the published encoding it accepted an EMPTY list. So a one-byte repacked artifact became a faithful
-// realization of a 203 GB component given a relation name and the words "tensor names and shapes".
 type PreservedProperty
   = PreservesTensorNames
   | PreservesDeclaredShapes
@@ -280,8 +200,6 @@ fn preserved_contains(ps: List<PreservedProperty>, wanted: PreservedProperty) ->
   any(ps, p => (preserved_property_wire(p: p) as String) == (preserved_property_wire(p: wanted) as String))
 }
 
-// WHAT A SERVING REALIZATION MUST PRESERVE TO BE ONE, declared once here rather than judged per
-// caller. Names locate a tensor; shapes and element values are what the runtime computes with.
 data required_preservation: List<PreservedProperty> = [
   PreservesTensorNames,
   PreservesDeclaredShapes,
@@ -297,21 +215,6 @@ fn preservation_shortfall(ps: List<PreservedProperty>) -> List<NonEmptyStr> {
     })
 }
 
-// A RELATION BOUND TO BOTH ENDS. A relation that names neither what it maps FROM nor what it maps TO
-// relates nothing, however well documented it is.
-// ── A REFERENCE THAT RESOLVES IS NOT A RELATION THAT EXISTS ────────────────────────────────────
-//
-// A first cut took `relation: DeclarationRef` and nothing checked what it DENOTED. The Engram loader
-// relation cited `deepseek_v4_1_flash_inference_model_path` -- which is `data ... : NonEmptyStr =
-// "inference/model.py"`, a file path. So the fold compared subject, source encoding, target encoding
-// and the preserved set, all correctly, and then accepted a POINTER TO A PATH LITERAL as the relation
-// binding them. Give the resident artifact any identity and route A reached RealizationFaithful and
-// cleared a hard constraint on that basis.
-//
-// The citation gate the floor runs asks whether a name RESOLVES. It cannot ask whether the thing it
-// resolves to is a relation. So the ground is carried as a value and compared here: an unestablished
-// ground refuses, and `RelationUnestablished` is the honest arm for a transform nobody has shown
-// preserves anything.
 type RelationGround
   = RelationProvenInCorpus { fold: DeclarationRef, how: NonEmptyStr }
   | RelationObservedOnFleet { receipt: DeclarationRef, how: NonEmptyStr }
@@ -325,14 +228,6 @@ fn relation_ground_obligation(g: RelationGround) -> NonEmptyStr? {
   }
 }
 
-// A RELATION ABOUT LAYOUTS IS NOT A RELATION ABOUT CONTENTS. A first cut carried only the two
-// PhysicalEncoding descriptions, so the relation said "safetensors shard set to repacked row store"
-// and nothing bound it to WHICH shard set or WHICH row store. The fold then compared subject and the
-// two layout descriptions, found them equal, and accepted any established artifact identity -- so
-// swapping the artifact's digest for a different one left the verdict RealizationFaithful. The two
-// identity fields close that: the relation names the exact bytes it maps from and the exact bytes it
-// produced, and each is compared, so a relation proven over one pair of artifacts cannot be carried
-// onto another pair wearing the same layout names.
 type FaithfulnessRelation sole_constructor {
   relation: DeclarationRef
   subject: DeclarationRef
@@ -382,14 +277,6 @@ fn materialized_component_artifact(
   MaterializedComponentArtifact { subject: subject, encoding: encoding, identity: identity, encoded_size: encoded_size }
 }
 
-// FAITHFULNESS IS EVIDENCE, NOT A FLAG. Byte identity is available only where the encoding IS the
-// published one; anything else needs a relation that someone wrote down and that this module can
-// name. `FaithfulnessUnestablished` is the honest arm and is the one every non-published encoding
-// starts in.
-// `IdenticalToPublishedEncoding` CARRIES NO PAYLOAD ON PURPOSE. The old arm carried a digest list, and
-// the fold checked THAT against the subject while ignoring the artifact -- so the arm was satisfiable
-// by editing a parameter beside the thing being judged. With nothing to supply, the claim is that this
-// artifact's OWN identity is the subject's published identity, and the fold compares exactly that.
 type FaithfulnessEvidence
   = IdenticalToPublishedEncoding
   | StructurePreservingTransform { relation: FaithfulnessRelation }
@@ -400,36 +287,6 @@ type FaithfulComponentRealization
   | RealizationUnfaithful { subject: DeclarationRef, defects: List<NonEmptyStr> }
   | RealizationEvidenceMissing { subject: DeclarationRef, obligation: NonEmptyStr }
 
-// NO POSITIVE FAITHFULNESS VERDICT MAY OUTRUN MEMBERSHIP, AND THE IDENTITY ARM IS NOT THE EXCEPTION IT
-// LOOKS LIKE. An earlier form of this gate exempted IdenticalToPublishedEncoding, reasoning that its claim
-// is about the published SHARD SET -- two files, fully known -- while the residual is about which TENSORS
-// are members. That reasoning is false, and the falsity is worth stating because it is not obvious: the
-// shard set is not independent evidence. extdeps.deepseek.deepseek_v4_1_flash builds
-// deepseek_v4_1_flash_engram_shard_files from the SAME twelve index members the residual is scoped to, so
-// the set's completeness is exactly as open as the membership's.
-//
-// THE ADMITTED COUNTEREXAMPLE. Twelve known Engram rows resolve to shards 47 and 48. The revision's
-// unenumerated index may carry a thirteenth Engram tensor in, say, shard 46. An artifact holding the exact
-// published bytes of 47 and 48 then matches the declared published identity exactly -- and does not contain
-// the component. RealizationFaithful names the SUBJECT, whose identity is the whole semantic Engram
-// component, so that verdict would be false while every byte it compared was right.
-//
-// WHAT SURVIVES IS THE NARROWER FACT: artifact identity equals the declared published identity. That
-// settles without membership. What it cannot mint is "this artifact faithfully realizes the component". If
-// a caller ever needs the narrow equality on its own, it wants its own carrier, not this verdict widened.
-//
-// THE GATE DOWNGRADES A FAITHFUL VERDICT AND NEVER MASKS AN UNFAITHFUL ONE. Refusing on the residual
-// BEFORE the evidence is examined would be the easier fold and the wrong one: a relation about another
-// subject, one preserving too little, or an artifact whose identity is simply not the published one, is a
-// defect that holds whatever the population's closure is, and reporting it as "evidence missing" would hide
-// a found defect behind an unfound one. So each arm is judged first and only its Faithful result is gated
-// -- the residual removes the ability to CONCLUDE faithfulness, not the ability to detect its absence.
-//
-// THE DOWNGRADED VERDICT KEEPS THE SUBJECT THE JUDGED VERDICT NAMED. An earlier form took the subject as a
-// second parameter beside the verdict, which made a relabel authorable: a caller passing a verdict about A
-// with a subject argument of B would get an obligation filed against B. Both call sites passed matching
-// values, but the helper is a declaration anyone may import, and an invariant two arguments have to agree on
-// is one a single argument cannot break.
 fn gate_faithful_on_membership(
   verdict: FaithfulComponentRealization,
   residual: List<NonEmptyStr>,
@@ -451,7 +308,6 @@ fn faithful_membership_obligation(residual: List<NonEmptyStr>) -> NonEmptyStr {
   ], "") as NonEmptyStr
 }
 
-// THE ONLY PRODUCER OF A FAITHFUL REALIZATION, and every arm of it is a COMPARISON.
 fn realize_component(
   standing: ComponentSubjectStanding,
   artifact: MaterializedComponentArtifact,
@@ -479,9 +335,6 @@ fn realize_component(
   }
 }
 
-// THE IDENTITY ARM COMPARES THE ARTIFACT'S OWN IDENTITY against the subject's published one. A single
-// object digest cannot be the identity of a shard set, and an unestablished identity DEFERS rather
-// than failing -- the distinction the faithfulness axis then carries as absent-versus-zero.
 fn realize_by_identity(sub: ComponentSubject, artifact: MaterializedComponentArtifact) -> FaithfulComponentRealization {
   if !physical_encoding_eq(a: artifact.encoding, b: sub.published_encoding) {
     RealizationUnfaithful {
@@ -533,10 +386,6 @@ fn realize_by_identity(sub: ComponentSubject, artifact: MaterializedComponentArt
   }
 }
 
-// THE RELATION MUST NAME THIS SUBJECT, THE ENCODING IT MAPS FROM, AND THE ENCODING THIS ARTIFACT
-// ACTUALLY IS -- each compared, so a relation about some other pair is refused rather than accepted
-// for being well formed. And the artifact still needs an identity of its own: a transform that cannot
-// say what it produced has not produced a realization anyone can name.
 fn realize_by_relation(
   sub: ComponentSubject,
   artifact: MaterializedComponentArtifact,
@@ -588,22 +437,6 @@ fn realize_by_relation(
   }
 }
 
-// THE CONTENTS PARTICIPATE HERE AND NOWHERE ELSE. An unestablished identity on EITHER end is an
-// open question, not a mismatch: nobody has said what the relation maps from or to, so the artifact
-// defers rather than being declared unfaithful. A different established identity IS a mismatch.
-// EACH END IS THREE-VALUED OVER BOTH OPERANDS, and the second operand is why. A first cut compared
-// the relation's DECLARED source and target against the actual bytes, treating "either side
-// unestablished" as no mismatch -- correct only if the missing side then became an obligation. But the
-// obligation fold examined only the two DECLARED ends, and the grounded path separately re-checked the
-// artifact's actual TARGET while nothing ever asked about `sub.published_identity`, the actual SOURCE.
-// So a subject whose own published identity was unestablished, with both declared ends established and
-// the actual target established and matching, reached RealizationFaithful with NOTHING joining the
-// relation's declared source bytes to the subject's actual published bytes.
-//
-// One fold per end now answers all three cases over the pair, so there is no arm where an unestablished
-// operand is neither compared nor carried: either side unestablished yields a located obligation naming
-// WHICH side is missing, both established and unequal is a mismatch, both established and equal is the
-// only satisfying case.
 type RelationEndStanding
   = RelationEndAgrees
   | RelationEndDisagrees { cause: NonEmptyStr }
@@ -648,9 +481,6 @@ fn relation_end_standing(
   }
 }
 
-// BOTH ENDS, EACH PAIRING THE RELATION'S CLAIM WITH THE BYTES IT IS SUPPOSED TO BE ABOUT. The source
-// end's actual operand is the SUBJECT's published identity and the target end's is the ARTIFACT's, so
-// neither actual identity can go unexamined.
 fn relation_end_standings(
   r: FaithfulnessRelation,
   sub: ComponentSubject,
@@ -706,8 +536,6 @@ fn encoding_identity_established(i: EncodingIdentity) -> Bool {
   }
 }
 
-// THE RESIDUAL AND ITS READING ARE THE SAME THREE-VALUED FACT read in two directions, so they cannot
-// disagree: the reading exists exactly when `component_subject_obligations` is empty on this axis.
 fn membership_closure_reading(s: ComponentSubjectStanding) -> AxisReading? {
   match count(component_subject_obligations(s: s)) == 0 {
     true => Present { value: route_reading(axis: ax_component_membership_closure, v: 1) }
@@ -715,11 +543,6 @@ fn membership_closure_reading(s: ComponentSubjectStanding) -> AxisReading? {
   }
 }
 
-// THE GROUNDED ARM ASKS THE TWO ENDS AND NOTHING ELSE. A first cut ALSO switched separately on
-// `artifact.identity`, which is the target end's own actual operand -- so the artifact was examined
-// twice and the subject's published identity not at all. The end standings subsume that switch: an
-// unestablished artifact identity is the target end reporting `RelationEndUnestablished`, and it is
-// carried with the located obligation the end already builds rather than by a second code path.
 fn realize_by_grounded_relation(
   sub: ComponentSubject,
   artifact: MaterializedComponentArtifact,
@@ -748,18 +571,6 @@ fn realize_by_grounded_relation(
   }
 }
 
-// THREE STATES, AND THE OPEN ONE HAS NO READING. This is the same law as
-// `ComponentRoutePlacementStanding` below and as `mechanism_reading` / `route_runtime_reading`
-// above, and the first cut of THIS axis broke it: a `Bool` collapsed `RealizationUnfaithful` --
-// a decided negative -- with `RealizationEvidenceMissing`, which is an open question, and the
-// hard constraint on this axis then excluded the candidate for both. Because `scan_feasibility`
-// folds definite infeasibility BEFORE unread-axis gaps, the `AxisGap` this module also emits for
-// the same axis was shadowed, so a component whose population was merely PARTIALLY SCANNED would
-// have been reported as one that cannot be served. An answer outrunning its evidence, in the
-// generous-looking direction that reads as rigour.
-//
-// There is deliberately NO Bool projection beside this fold. A two-valued predicate is exactly
-// what let the collapse happen, and leaving one here would be the next caller's foot-gun.
 type ComponentRealizationStanding
   = RealizationSettledFaithful
   | RealizationSettledUnfaithful
@@ -790,16 +601,6 @@ fn realization_obligations(r: FaithfulComponentRealization) -> List<NonEmptyStr>
 }
 
 
-// ── A ROUTE IS A CHAIN OF PROVIDER HOPS, EACH PLAYING ONE ROLE ─────────────────────────────────
-//
-// A hop identifies a `CacheProvider` and says what part that provider plays in this chain. It does
-// NOT restate placement or retention: `tier_axes` already derives placement from the tier and the
-// provider already carries its retention, so a hop claiming `ArtifactTier` beside `RemoteNetwork`
-// is not caught by a check -- there is no field in which to write the disagreement.
-//
-// THE ROLES ARE WHY NFS NEEDS FOUR ARMS AND NOT ONE. NFS can be the correctness-bearing origin,
-// the site-level fill source, or the thing the runtime reads on every token. Those are different
-// costs and different guarantees, so a route that says "NFS" without saying which has said nothing.
 type RouteRole
   = DurableOrigin
   | FillSource
@@ -828,7 +629,6 @@ fn route_hop(provider: CacheProvider, role: RouteRole) -> RouteHop {
   RouteHop { provider: provider, role: role }
 }
 
-// DERIVED, EVERY ONE OF THEM. Nothing below is a second spelling of a provider fact.
 fn route_hop_placement(h: RouteHop) -> Placement {
   (tier_axes(t: h.provider.tier)).placement
 }
@@ -837,10 +637,6 @@ fn route_hop_addressing(h: RouteHop) -> ProviderAddressing {
   (tier_axes(t: h.provider.tier)).addressing
 }
 
-// A TIER NAME IS NOT AN INTEGRITY GUARANTEE. `CasTier` carries an explicit keying value, and
-// `CasTier { keying: ExistenceKeyed }` is a remote store addressed by path -- which is exactly
-// what an NFS export is. Reading "CAS" or "remote filesystem" as content-addressed integrity is
-// the inference this function refuses to make: only `ContentKeyed` answers true.
 fn route_hop_is_content_addressed(h: RouteHop) -> Bool {
   match route_hop_addressing(h: h) {
     EdgeAddressed => false
@@ -864,43 +660,6 @@ fn route_hop_reaches_storage(h: RouteHop) -> Bool {
   !placement_is_in_memory_pool(p: route_hop_placement(h: h))
 }
 
-// ── THE CHAIN'S SHAPE IS ITS TYPE, NOT A FAMILY OF CHECKS OVER A FLAT LIST ─────────────────────
-//
-// This carried `hops: List<RouteHop>` with an in-band role tag, and five hand-written checks asked
-// whether the list happened to be a chain: non-empty, exactly one durable origin, exactly one
-// token-time hop, head is the origin, tail is the token-time hop. Every one of those invalid states
-// was WRITABLE, and gunbc.design_argument::fail_closed ranks making a state unwritable above catching it. Section 4b
-// puts the ceiling for a decidable, fully modeled class at structural impossibility and says
-// below-ceiling is a correctness gap rather than optional elegance.
-//
-// THE DIFF THAT ADDED THOSE CHECKS IS THE EVIDENCE AGAINST THEM (review 65676). An earlier cut's
-// shape checks missed the peer-as-fill-source chain, and the remedy was to ADD ANOTHER VALIDATOR.
-// With the positions as fields, "another check nobody remembered" is not a class that exists.
-//
-// THE POSITIONS CARRY PROVIDERS, NOT ROLE-TAGGED HOPS, AND THAT IS THE WHOLE POINT. The review
-// sketched `{ origin: RouteHop, fill: List<RouteHop>, token_time: RouteHop }`, which keeps each hop's
-// own `role` tag inside a field whose position already states the role -- so a hop tagged FillSource
-// could sit in `token_time`. That trades one writable-invalid state for another and calls it
-// construction: one fact written twice, with nothing able to keep the two spellings honest. Here the
-// role IS the position, so there is no second representation to disagree with the first, and
-// `route_hop` is derived on demand for the consumers that want the pair.
-//
-// `retained` EXISTS BECAUSE ROUTES B AND D HAVE RETAINED WORKING SETS. A shape that cannot express a
-// page cache is not a model of these four routes.
-// THE ROUTE NAMES PROVIDERS; IT DOES NOT CARRY THEM (review 65713).
-//
-// A first cut stored whole `CacheProvider` records in these positions, and admission compared only
-// `provider.id` against a roster of admitted ids -- while `route_hop_placement`, `route_hop_addressing`,
-// `route_hop_is_content_addressed` and `route_hop_reaches_storage` all read `provider.tier`. So a record
-// keeping an admitted id and changing its tier PASSED admission and then drove the pool-relief verdict
-// and the integrity standing. That was a live defect, not a hypothetical.
-//
-// THE FIX IS TO DELETE THE COPY, NOT TO CHECK IT. gunbc.design_argument::single_authority: minimization holds only if each fact
-// lives in exactly one place. A provider's tier, scope, coverage and retention live in the roster; a route
-// names an id and every consumer resolves through that roster, so there is no second copy to disagree with
-// the first and no equality is needed to keep them honest. The alternative -- comparing whole records at
-// admission -- would have required authoring a `CacheProvider` equality that `std.materialization_ladder`
-// does not define, inside a consumer, purely to validate a copy this change removes.
 type MaterializationRoute sole_constructor {
   identity: DeclarationRef
   label: NonEmptyStr
@@ -911,11 +670,6 @@ type MaterializationRoute sole_constructor {
   digest_verified_at: RouteRole
 }
 
-// ── RESOLUTION IS THE ADMISSION CHECK, AND IT REFUSES RATHER THAN REPORTING ─────────────────────
-//
-// An id with no roster entry cannot become a hop at all, so "this route names a provider that is not
-// admitted for this component" is answered here, once, instead of by a defect fold downstream. The
-// unresolved ids travel in the refusal because the remedy depends on which one is wrong.
 type RouteChainResolution
   = RouteChainResolved { hops: List<RouteHop> }
   | RouteChainProviderUnresolved { route: DeclarationRef, unresolved: List<String> }
@@ -962,10 +716,6 @@ fn materialization_route(
   }
 }
 
-// THE CHAIN IN ORDER, RESOLVED. The role is supplied BY THE POSITION THAT PRODUCED IT rather than read
-// off the hop, and the provider is fetched from the roster rather than carried, so neither can be wrong
-// independently of the other. An id the roster does not know refuses the whole chain instead of
-// contributing a hop with a fabricated provider.
 fn route_chain_resolution(r: MaterializationRoute, roster: List<CacheProvider>) -> RouteChainResolution {
   let missing = unresolved_ids(roster: roster, ids: route_named_ids(r: r))
   if count(missing) > 0 {
@@ -983,10 +733,6 @@ fn route_chain_resolution(r: MaterializationRoute, roster: List<CacheProvider>) 
   }
 }
 
-// THE HOPS WHEN THEY RESOLVE, AND AN EMPTY LIST WHEN THEY DO NOT. Every caller of this is a predicate
-// whose honest answer for an unresolvable route is "no hops with that property", because the route names
-// a provider this component does not admit -- and the refusal is reported once, by
-// route_provider_resolution_defects, rather than being re-derived at each predicate.
 fn route_chain(r: MaterializationRoute, roster: List<CacheProvider>) -> List<RouteHop> {
   match route_chain_resolution(r: r, roster: roster) {
     RouteChainResolved { hops: hs } => hs
@@ -998,8 +744,6 @@ fn route_hops_with_role(r: MaterializationRoute, role: RouteRole, roster: List<C
   filter(route_chain(r: r, roster: roster), h => route_role_eq(a: h.role, b: role))
 }
 
-// THE KEY IS BUILT FROM THE NAMES AND THE POSITIONS, so it needs no roster: a route's identity as a chain
-// is which providers it names in which roles, and both are now in the route itself.
 fn role_segment(ids: List<String>, role: RouteRole) -> List<String> {
   map(ids, id => join([id, ":", route_role_wire(r: role) as String], ""))
 }
@@ -1017,27 +761,6 @@ fn route_key(r: MaterializationRoute) -> String {
   ], "")
 }
 
-// ── ROUTE WELL-FORMEDNESS, WHICH IS WHERE THE FABRIC-M0 BOUNDARY IS ENFORCED ───────────────────
-//
-// ONE DURABLE ORIGIN, AT THE HEAD, AND IT MUST BE THE DECLARED M0 ORIGIN PROVIDER. That is the
-// no-peer-mesh wall: a route cannot name a serving host as its origin, because the only provider
-// admitted in the origin position is the one this module declares, and a second `DurableOrigin`
-// hop anywhere refuses. This cut builds no new origin infrastructure; it forbids inventing one.
-//
-// ONE TOKEN-TIME HOP, AT THE TAIL. The thing the runtime reads on every token is a single place.
-// A route with two is not a chain, and a route with none serves nothing.
-// THE PEER RESTRICTION IS THE ONE A FIRST CUT GOT WRONG. It checked the ORIGIN position -- head hop,
-// required provider id, exactly one durable origin -- and the PR body then claimed the no-peer-mesh
-// boundary was structurally enforced. It was not: this chain passed unchallenged, because nothing
-// examined the fill hops at all.
-//
-//   M0/DurableOrigin -> peer-serving-host/FillSource -> resident-provider/TokenTimeAccess
-//
-// A serving host as a FILL SOURCE is exactly what the plan forbids, and it is the shape a peer mesh
-// actually takes -- nobody proposes making a peer the durable origin. So admission is over the
-// PROVIDER ROSTER for every hop in every role: a provider this subject has not declared cannot appear
-// anywhere in a chain, which forecloses the fill case, the retained case, and any position added later
-// without another check having to be remembered.
 fn route_defects(
   r: MaterializationRoute,
   origin_provider_id: String,
@@ -1048,18 +771,6 @@ fn route_defects(
     route_shape_defects(r: r, origin_provider_id: origin_provider_id))
 }
 
-// ── gunbc.design_argument::guarantee_ladder (dissolution on climb) ON THE ADMISSION CHECK ITSELF ────────────────────────────────────────────────
-//
-// The old fold walked the chain and compared each hop's carried provider id against a list of admitted
-// ids. It is retired as a WALK, because there is no longer a carried provider to compare -- a route names
-// ids and an unadmitted id cannot resolve to a hop at all.
-//
-// BUT THE RED IS STILL AUTHORABLE, SO THE CHECK DOES NOT VANISH WITH THE COPY. A fixture can hand the
-// builder the string "peer-serving-host" and the roster will not know it; the route is then constructed
-// and refuses on resolution. That is a reachable invalid state, so this reports it rather than leaving the
-// class silent -- and the control that exercises it stays enrolled as the evidence that the class is
-// closed. What changed is WHERE the answer comes from: resolution against the one roster, not a second
-// list of permitted ids maintained beside it.
 fn route_provider_resolution_defects(r: MaterializationRoute, roster: List<CacheProvider>) -> List<NonEmptyStr> {
   match route_chain_resolution(r: r, roster: roster) {
     RouteChainResolved { hops: _ } => []
@@ -1071,26 +782,6 @@ fn route_provider_resolution_defects(r: MaterializationRoute, roster: List<Cache
   }
 }
 
-// ── WHAT SURVIVED THE CLIMB, AND WHAT DID NOT (gunbc.design_argument::guarantee_ladder (dissolution on climb)) ──────────────────────────────────
-//
-// Five checks stood here. A climb dissolves the redundant lower-rung PRODUCTION machinery, and the
-// decision is taken per check rather than for the family, because the question is whether each
-// invalid state is still authorable AS FIXTURE SOURCE -- not merely whether production can reach it.
-//
-// RETIRED, because the state now has no constructor anywhere, fixture source included:
-//   "a route with no hops"          -- `origin` and `token_time` are required fields
-//   "N durable-origin hops"         -- there is exactly one `origin` field
-//   "N token-time hops"             -- there is exactly one `token_time` field
-//   "the chain does not end at the token-time hop"  -- the tail IS `token_time`, by projection
-// None of those four can be written in any `.dag` a fixture could hand the compiler, so their checks
-// and their controls retire together. A check whose RED cannot be authored is a decoration that would
-// be cited as coverage.
-//
-// KEPT, NARROWED TO THE HALF THAT IS STILL WRITABLE: the head check asked two things at once -- that
-// the first hop plays the durable-origin role, AND that it is the DECLARED admitted origin provider.
-// The first half is now structural. The second is not a shape fact at all: it compares the route's
-// origin against a parameter, and a route naming some other provider as its origin is perfectly
-// constructible. So that half stays, and stays as an executing check rather than a comment.
 fn route_shape_defects(r: MaterializationRoute, origin_provider_id: String) -> List<NonEmptyStr> {
   if r.origin == origin_provider_id {
     []
@@ -1117,10 +808,6 @@ fn route_structural_standing(
   if count(ds) == 0 { RouteWellFormed } else { RouteMalformed { defects: ds } }
 }
 
-// WHERE THE DIGEST IS CHECKED IS A ROUTE FACT WITH A COST. Verifying at fill is one pass per host
-// per deployment; verifying at every token-time read is a per-gather cost. The two are different
-// guarantees and this carries which was chosen -- but it only counts as content-addressed
-// integrity when the hop at that role actually keys on content.
 type RouteIntegrityStanding
   = IntegrityContentAddressedAt { role: RouteRole, provider_id: String }
   | IntegrityNotContentAddressed { role: RouteRole, because: NonEmptyStr }
@@ -1144,15 +831,6 @@ fn route_integrity_standing(r: MaterializationRoute, roster: List<CacheProvider>
   }
 }
 
-// ADDRESSING CAPABILITY IS NOT VERIFIED INTEGRITY, and this fold only ever established the first.
-// It locates a hop by role and asks whether that provider keys on CONTENT -- a fact about how the
-// store is addressed, which is a precondition for verifying a digest and is not a verification. No
-// digest observation for this route's artifact is consumed anywhere, and naming the M0 authority does
-// not supply one.
-//
-// So the two are separate standings. This one keeps its name for what it actually decides, and
-// `RouteVerificationStanding` below is the evidence question -- currently unestablished for every
-// route, which is why it gaps rather than scores. DO NOT read ContentKeyed as "verified".
 fn route_addressing_admits_verification(s: RouteIntegrityStanding) -> Bool {
   match s {
     IntegrityContentAddressedAt { role: _, provider_id: _ } => true
@@ -1161,18 +839,6 @@ fn route_addressing_admits_verification(s: RouteIntegrityStanding) -> Bool {
   }
 }
 
-// ── WHETHER THIS ROUTE'S ARTIFACT WAS ACTUALLY VERIFIED, WHICH IS A DIFFERENT QUESTION ─────────
-//
-// `gunbc.fabric.fabric_m0_origin_readback` does derive a digest over a named staged file and carries that
-// binding in its own reading, with its provenance limits documented. Consuming it means naming the
-// exact subject that readback was about and carrying its limits forward -- not asserting verification
-// because a provider happens to be content-keyed. Until a route does that, this is unestablished.
-// THE POSITIVE ARM CARRIES A SEALED RECEIPT AND THE PREDICATE COMPARES IT. A first cut destructured
-// readback, subject and limits and returned 1 while ignoring all three, so a verification claim about
-// ANOTHER subject satisfied this axis as long as the outer evidence row matched the route. The model is
-// the one finding 9 established for launch receipts: the receipt record has no exported builder, so it
-// cannot be minted outside this module, and the COMPARISON over its fields is exposed so a fixture can
-// ask whether the facts agree without being able to assert that they were observed.
 type OriginVerificationReceipt sole_constructor {
   readback: DeclarationRef
   verified_subject: DeclarationRef
@@ -1184,9 +850,6 @@ type RouteVerificationStanding
   = RouteArtifactVerifiedAtOrigin { receipt: OriginVerificationReceipt }
   | RouteVerificationUnestablished { obligation: NonEmptyStr }
 
-// THE JOIN, EXPOSED OVER FIELDS RATHER THAN OVER THE SEALED RECORD. A digest observation establishes
-// something about the EXACT artifact it read; carrying it onto a different subject or a different
-// encoding is the same transport error the launch-receipt join refuses.
 fn origin_verification_mismatches(
   verified_subject: DeclarationRef,
   verified_identity: EncodingIdentity,
@@ -1229,9 +892,6 @@ fn encoding_identity_eq(a: EncodingIdentity, b: EncodingIdentity) -> Bool {
   }
 }
 
-// THE VERIFICATION TARGET IS THE REALIZED ARTIFACT, NOT A PARAMETER THE CALLER CHOOSES. Passing a
-// wanted subject and identity separately would let a call site supply the ones the receipt happens
-// to carry, so the comparison is taken against the realization this candidate is actually placing.
 fn verification_target(r: FaithfulComponentRealization) -> VerificationTarget {
   match r {
     RealizationFaithful { subject: sj, artifact_identity: ai, evidence: _ } =>
@@ -1303,17 +963,6 @@ fn route_verification_gap(
 }
 
 
-// ── THE SUBJECT A PIECE OF ROUTE EVIDENCE BELONGS TO ──────────────────────────────────────────
-//
-// Route cost is not a property of a route. Fill is per host, the tables are row-sharded across
-// ranks, retained page-cache memory depends on concurrency, and the latency a route must meet is
-// the serving profile's. So every reading below is keyed to the EXACT consumer context it was
-// taken under, and a reading taken under a different one is refused rather than reused.
-//
-// THE KEY IS OPAQUE HERE ON PURPOSE. This module must not import the serving module -- that would
-// be a cycle -- and it must not re-spell a serving execution profile, which would be the gunbc.design_argument::single_authority fork.
-// So it holds whatever digest the consumer derives from its own profile authority, beside the
-// declaration that produced it.
 type RouteSubjectKey sole_constructor {
   consumer: DeclarationRef
   context_digest: String
@@ -1331,18 +980,6 @@ fn route_subject_key_render(k: RouteSubjectKey) -> String {
   join([declaration_ref_display_key(ref: k.consumer), "@", k.context_digest], "")
 }
 
-// ── RESIDENT MEMORY: FOUR STANDINGS, AND NONE OF THEM IS ZERO ─────────────────────────────────
-//
-// A storage-backed route does not use no memory. Routes that read through a page cache depend on
-// one BY CONSTRUCTION, and direct network reads populate buffers too. Writing "zero resident
-// bytes" for a non-resident route deletes the single term that makes the whole comparison honest,
-// and it deletes it in the generous direction -- it is what would make a narrow topology look
-// feasible. So there is no zero arm, and the unestablished arm keeps the fit result OPEN.
-//
-// THE LOWER-BOUND ARM IS SEPARATE FROM THE UPPER-BOUND ARM because they do opposite work. A lower
-// bound can DISPROVE a fit and can never establish one -- the same asymmetry a lower bound versus
-// an upper bound already carries. Collapsing them into one
-// "bounded" arm is how a floor comes to be read as a ceiling.
 type RouteResidentMemoryStanding
   = ResidentMemoryObserved { bytes: ByteSize, receipt: DeclarationRef }
   | ResidentMemoryBoundedAbove { upper_bound: ByteSize, authority: DeclarationRef }
@@ -1376,36 +1013,12 @@ fn resident_memory_obligations(s: RouteResidentMemoryStanding) -> List<NonEmptyS
   }
 }
 
-// ── HOST-RAM / UVA OFFLOAD ADDS NO SECOND POOL, AND THAT SAYS NOTHING ABOUT STORAGE ────────────
-//
-// On a GB10 the host and the accelerator are ONE pool. Moving a table from "GPU memory" to "pinned
-// host memory via UVA" therefore frees nothing there, however the runtime spells it. This is
-// DERIVED from the hops' placements rather than asserted: a route every one of whose hops sits in
-// the memory pool cannot relieve the memory pool.
-//
-// AND THE CONVERSE IS NOT SMUGGLED IN. A route that DOES reach a storage tier is not thereby
-// proven to free bytes -- it still has a retained working set, which is the arm below that demands
-// evidence. Unified memory is a fact about a host, not about NVMe or NFS.
 type PoolReliefStanding
   = NoPoolReliefEveryHopInMemoryPool { how: NonEmptyStr }
   | PoolReliefBoundedByWorkingSet { resident_upper_bound: ByteSize, authority: DeclarationRef }
   | PoolReliefNeedsWorkingSetEvidence { obligations: List<NonEmptyStr> }
   | PoolReliefRouteUnresolved { route: DeclarationRef, unresolved: List<String> }
 
-// AN UNRESOLVED CHAIN REFUSES HERE RATHER THAN READING AS "ALL IN THE POOL", and this arm exists
-// because the shape without it FABRICATED A POSITIVE CLAIM. `route_chain` answers [] for a route
-// naming a provider the roster does not admit, which is honest for the PREDICATES that read it --
-// their true answer is "no hops with that property". This consumer is not a predicate: it turned
-// that silence into the affirmative sentence "the token-time hop of X has a derived placement
-// inside the memory pool", about a route with no resolvable token-time hop at all. gunbc.design_argument::fail_closed:
-// a failure arm must refuse, never widen, and no fabricated plausible output. Found by review 66208.
-//
-// THE QUESTION IS WHERE THE BYTES LIVE AT TOKEN TIME, NOT WHERE THEY CAME FROM. Every route's head
-// is the durable origin, whose derived placement is `RemoteNetwork` -- so "any hop reaches storage"
-// is true of the fully resident route too, and would have reported relief for a route that keeps
-// the whole table in the pool. What relieves the pool is the runtime reading from somewhere other
-// than the pool, which is the TOKEN-TIME hop and only that one. Fill sources and the origin are
-// where bytes are fetched, not where they reside while serving.
 fn route_reaches_storage_tier(r: MaterializationRoute, roster: List<CacheProvider>) -> Bool {
   any(route_hops_with_role(r: r, role: TokenTimeAccess, roster: roster), h => route_hop_reaches_storage(h: h))
 }
@@ -1460,15 +1073,6 @@ fn route_resident_authority(s: RouteResidentMemoryStanding) -> DeclarationRef {
   }
 }
 
-// ── PHYSICAL ACCESS IS A ROUTE-ON-A-PROFILE MEASUREMENT, NOT A DERIVATION ──────────────────────
-//
-// A count of hash lookups per token is implementation plus configuration. It is not a count of
-// disk reads: coalescing, page-cache hits, read-ahead and per-rank ownership all sit between the
-// two, and an illustrative payload size is not an established contiguous storage record. So
-// logical requests and physical reads are SEPARATE FIELDS of one measurement, and neither is
-// derived from the other here. Until a bounded measurement on admitted resources exists, the arm
-// is `PhysicalAccessUnobserved` and no IOPS, amplification, latency or throughput figure may be
-// computed from the logical side alone.
 type RoutePhysicalAccessStanding
   = PhysicalAccessMeasured {
       receipt: DeclarationRef
@@ -1485,25 +1089,12 @@ fn physical_access_obligations(s: RoutePhysicalAccessStanding) -> List<NonEmptyS
   }
 }
 
-// ── TWO GATES FOR "CAN THE RUNTIME DO THIS AT ALL", AND ONLY THE SECOND IS FEASIBILITY ─────────
-//
-// A symbol lookup, an import probe or a capability inventory rules an image IN as a candidate and
-// establishes nothing about serving. So the mechanism standing is a PREREQUISITE, deliberately
-// named so it cannot be mistaken for a receipt, and the launch-observed standing is the separate
-// thing the hard constraint actually needs.
-//
-// THE ASYMMETRY IS THE USEFUL PART. Established ABSENCE is decisive and cheap: it excludes exactly
-// the runtime, route and profile it was established for, and nothing else. Presence is not
-// decisive at all.
 type NonResidentMechanismStanding
   = MechanismNotRequiredByThisRoute
   | MechanismEstablishedAbsent { runtime: DeclarationRef, receipt: DeclarationRef, how: NonEmptyStr }
   | MechanismPrerequisiteObserved { runtime: DeclarationRef, receipt: DeclarationRef, caveat: NonEmptyStr }
   | MechanismUnobserved { runtime: DeclarationRef, obligation: NonEmptyStr }
 
-// NO BUILDER IS EXPORTED FOR THIS RECORD. It is the payload of the observed arm, so a caller
-// cannot mint "the runtime served this route" from a probe: the only way to hold one is to have
-// run the launch that produced the receipt.
 type RouteLaunchReceipt sole_constructor {
   receipt: DeclarationRef
   subject: RouteSubjectKey
@@ -1515,7 +1106,6 @@ type RouteRuntimeFeasibility
   = RouteObservedInLaunch { witness: RouteLaunchReceipt }
   | RouteRuntimeUnobserved { subject: RouteSubjectKey, route: DeclarationRef, obligation: NonEmptyStr }
 
-// ── ONE EVIDENCE ROW, KEYED TO ONE (ROUTE, CONSUMER CONTEXT) PAIR ─────────────────────────────
 type RouteEvidence sole_constructor {
   route: DeclarationRef
   subject: RouteSubjectKey
@@ -1546,15 +1136,6 @@ fn route_evidence(
   }
 }
 
-// A READING FROM ANOTHER PROFILE IS NOT A MISSING READING, and conflating them is how evidence
-// gets reused across topologies it says nothing about. The two arms have different remedies: an
-// absent row needs a measurement, a foreign row needs the measurement repeated under THIS context.
-// AN AMBIGUOUS LOOKUP REFUSES RATHER THAN PICKING. A first cut took `.first()` of the rows matching
-// this route and context, so two rows keyed to the SAME pair that disagreed about mechanism
-// availability or resident memory were resolved BY LIST ORDER -- reversing them changed whether the
-// route was excluded. That is gunbc.design_argument::fail_closed's fabricated plausible output: the input is ambiguous and the
-// fold answered anyway. Duplicate keys are a refusal, and the arm carries the count so the diagnostic
-// says how many rows claimed the pair rather than only that something was wrong.
 type RouteEvidenceLookup
   = RouteEvidenceFound { evidence: RouteEvidence }
   | RouteEvidenceAmbiguous { route: DeclarationRef, wanted: RouteSubjectKey, rows: Nat }
@@ -1610,20 +1191,7 @@ data id_route_var_route: DeclarationRef = decl_ref(module_path: "gunbc.fabric.en
 data id_route_var_context: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "var_consumer_context")
 data id_route_term_serving_cost: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "term_total_serving_cost")
 data id_route_region: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_region")
-// THE CONSTRAINT AUTHORITY NAMES THE FUNCTION, NOT THE ROW, because the function is what produces the
-// set that actually screened this decision. The row carries six of the seven constraints and the seventh
-// -- the per-rank memory bound -- exists only inside the function, where the candidate budget is in
-// scope. A receipt citing the row would name an authority that does not contain the constraint the
-// candidate was excluded by, which is the positional-citation failure one layer up: the reference
-// resolves and denotes the wrong thing.
 data id_route_constraint_authority: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_constraints_under")
-// THE POLICY AUTHORITY FOR THIS SUBJECT. There is deliberately NO tie-break rule: a front of two
-// fully-measured non-dominated routes must reach SelectionNeedsPolicy rather than be separated by a
-// preference invented in the fold, and deciding one is an operator ruling. That ruling is an
-// annotation here rather than a String row -- gunbc.design_argument::source_annotations's point is that prose belongs in a typed carrier or
-// in an annotation, and a String declared only so a citation resolves is dead data. The identity
-// follows the corpus convention for a policy authority: a self-citing DeclarationRef, as
-// product.fleet_operating_point fleet_operating_point_policy does.
 data component_route_policy: DeclarationRef = decl_ref(
   module_path: "gunbc.fabric.engram_materialization",
   decl_name: "component_route_policy",
@@ -1632,13 +1200,6 @@ data component_route_policy: DeclarationRef = decl_ref(
 data id_resident_memory_unestablished: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "route_resident_authority")
 
 data ax_route_faithful_realization: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_faithful_realization")
-// THE MEMBERSHIP RESIDUAL NEEDS ITS OWN AXIS, AND THIS IS WHY. It used to ride the faithfulness
-// axis as an `AxisGap`, and for every route whose realization was established that same axis ALSO
-// received a passing reading of 1. `unread_axis_gaps` returns an entry's gaps only for axes with no
-// reading, so the reading silently swallowed the residual: a population reconciled against twelve read
-// index rows rather than the revision's full index scored as though membership were closed. Two facts
-// on one axis is the fork; they are separated here, and the closure axis has NO reading while the
-// closure is scoped, so it is an effective unresolved input for every route rather than a decoration.
 data ax_component_membership_closure: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_component_membership_closure")
 data ax_route_well_formed: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_well_formed")
 data ax_route_integrity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_integrity")
@@ -1646,15 +1207,6 @@ data ax_route_verified_integrity: DeclarationRef = decl_ref(module_path: "gunbc.
 data ax_route_nonresident_mechanism: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_nonresident_mechanism")
 data ax_route_runtime_observed: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_runtime_observed")
 data ax_route_resident_bytes: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_resident_bytes")
-// THE PER-RANK FLOOR IS A SEPARATE AXIS FROM THE RESIDENT-BYTES CEILING, AND THE DIRECTION OF THE
-// BOUND IS THE WHOLE REASON. `ax_route_resident_bytes` is fed by `resident_memory_upper_bound`: a
-// ceiling, which can establish that a route FITS and can never establish that it does not. This axis
-// is fed by `resident_memory_lower_bound`: a floor, which can establish that a route does NOT fit and
-// can never establish that it does. Putting a hard constraint on the ceiling axis would be the
-// generous error -- a route whose ceiling exceeded capacity would be excluded even though its true
-// requirement might fit -- and putting a Pareto preference on the floor axis would let a route win on
-// a number that says nothing about its cost. So they are two axes with opposite evidentiary force,
-// and only this one carries the capacity constraint.
 data ax_route_per_rank_resident_lower_bound: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_per_rank_resident_lower_bound")
 data ax_route_fill_cost: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_fill_cost")
 data ax_route_token_time_access_cost: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_token_time_access_cost")
@@ -1681,8 +1233,6 @@ data component_route_axes: List<SelectionAxis> = [
   SelectionAxis { identity: ax_route_local_storage_bytes, goal: LowerIsBetter },
 ]
 
-// SIX HARD CONSTRAINTS ON DECLARED AXES, screened before Pareto so an attractive-but-unservable route
-// is excluded rather than ranked. A cheap route the runtime cannot serve must not compete on cost.
 data component_route_constraints: List<HardConstraint> = [
   HardConstraint { identity: id_route_constraint_authority, axis: ax_route_faithful_realization, bound_micro: 1, denomination: NonMoneyConstraint },
   HardConstraint { identity: id_route_constraint_authority, axis: ax_route_well_formed, bound_micro: 1, denomination: NonMoneyConstraint },
@@ -1692,27 +1242,6 @@ data component_route_constraints: List<HardConstraint> = [
   HardConstraint { identity: id_route_constraint_authority, axis: ax_route_runtime_observed, bound_micro: 1, denomination: NonMoneyConstraint },
 ]
 
-// ── THE SEVENTH CONSTRAINT IS NOT A CONSTANT, BECAUSE CAPACITY IS A PROPERTY OF THE CANDIDATE ───
-//
-// Every constraint above is a flag: the reading is 1 or 0 and the bound is 1. The memory screen is
-// not, and it cannot be moved into that list, because how many bytes this component may occupy
-// depends on the topology it is being placed under -- how many ranks share it, how much each rank has
-// free, and how much of each rank the artifact's OTHER components have already committed. A single
-// global bound would be the very thing this brief forbids: one Engram answer assumed to hold for
-// every topology.
-//
-// SO THE BUDGET ARRIVES AS EVIDENCE FROM THE CONSUMER, AND IT IS A COPRODUCT. An unknown budget must
-// not become a permissive bound -- that is gunbc.design_argument::fail_closed's absorbing fallback, and it would fail
-// open on the one screen whose job is to rule out the impossible. The unestablished arm therefore
-// produces NO READING on the constrained axis, which makes the axis an unresolved input and the
-// selection an evidence need, rather than admitting every route against a fabricated ceiling.
-//
-// WHAT THE CONSUMER OWES AND WHAT IT DOES NOT. It owes the bytes available to THIS component on ONE
-// rank, with the authority that established them -- that is a capacity fact and the consumer is the
-// only layer that knows the candidate's other components. It does NOT owe a verdict: the comparison
-// between a route's floor and this budget happens here, once, as a hard constraint in the existing
-// algebra. A consumer that computed the verdict itself and passed a Bool would be a second copy of
-// this decision at the call site, which is exactly the fork the brief names.
 type ComponentMemoryBudget
   = ComponentBudgetEstablished {
       subject: RouteSubjectKey
@@ -1730,15 +1259,6 @@ fn component_budget_subject(b: ComponentMemoryBudget) -> RouteSubjectKey {
   }
 }
 
-// A BUDGET FROM ANOTHER CONTEXT IS REFUSED RATHER THAN APPLIED, for the same reason a route reading
-// from another profile is: the number is honest and the binding is wrong. A budget carries the subject
-// key it was derived under, and a mismatch degrades to the unestablished arm with the mismatch named --
-// it does not silently price this decision against another topology's headroom.
-// BUDGET EQUALITY EXISTS SO A CONSUMER CAN KEY A REUSE TABLE ON IT. A cached route standing is only
-// the same fact for the same budget: the whole point of the screen is that the answer changes with the
-// capacity, so a table keyed on (component, context) alone would return one candidate's answer for
-// another candidate's capacity. That is gunbc.design_argument::minimize_redundancy's rule that a provider's key must represent
-// every declared input the result depends on, and this is the input that was added.
 fn component_budget_eq(a: ComponentMemoryBudget, b: ComponentMemoryBudget) -> Bool {
   match a {
     ComponentBudgetEstablished { subject: asb, rank_count: ar, per_rank_bytes_available: aa, authority: aau, how: _ } =>
@@ -1775,14 +1295,6 @@ fn budget_for_context(b: ComponentMemoryBudget, wanted: RouteSubjectKey) -> Comp
   }
 }
 
-// THE BOUND WHEN THE BUDGET IS UNKNOWN IS ZERO, AND THAT IS UNREACHABLE BY CONSTRUCTION RATHER THAN
-// CONVENIENT. The constraint must stay in the list whatever the budget is, because removing it would
-// leave the axis funded-but-unconstrained and a route with a floor above capacity would then merely
-// score badly on a Pareto dimension instead of being excluded. With the constraint present and the
-// budget absent, `per_rank_lower_bound_reading` returns nothing, so `unread_axis_gaps` makes the axis
-// an unresolved input and the bound is never compared. Zero is chosen for the arm that cannot be
-// reached because it is the STRICTEST value for a lower-is-better axis: if a future change did make it
-// reachable, it would exclude rather than admit, so the error direction is closed.
 fn component_budget_bound(budget: ComponentMemoryBudget) -> Int {
   match budget {
     ComponentBudgetEstablished { subject: _, rank_count: _, per_rank_bytes_available: avail, authority: _, how: _ } =>
@@ -1825,7 +1337,6 @@ fn route_reading(axis: DeclarationRef, v: Int) -> AxisReading {
 
 fn route_flag(b: Bool) -> Int { if b { 1 } else { 0 } }
 
-// ── ONE ROUTE CANDIDATE: A ROUTE, ITS ARTIFACT, AND THE EVIDENCE FOR IT UNDER THIS CONTEXT ─────
 type RouteCandidate sole_constructor {
   route: MaterializationRoute
   artifact: MaterializedComponentArtifact
@@ -1840,11 +1351,6 @@ fn route_candidate(
   RouteCandidate { route: route, artifact: artifact, faithfulness: faithfulness }
 }
 
-// THE MECHANISM READING IS THE PLACE THE ASYMMETRY LIVES. Established absence scores zero and the
-// hard constraint excludes exactly this candidate -- this route, this runtime, this context -- and
-// no other. An unobserved mechanism is a gap, so it cannot silently read as either a pass or a
-// failure. A prerequisite observation scores one and is explicitly not a serving receipt: the
-// separate runtime axis is what a launch has to satisfy.
 fn mechanism_reading(m: NonResidentMechanismStanding) -> AxisReading? {
   match m {
     MechanismNotRequiredByThisRoute => Present { value: route_reading(axis: ax_route_nonresident_mechanism, v: 1) }
@@ -1872,20 +1378,6 @@ fn mechanism_gap(m: NonResidentMechanismStanding) -> List<AxisGap> {
   }
 }
 
-// AND THE LAUNCH GATE IS SEPARATE, AND IS KEYED. A receipt taken under another context does not
-// satisfy this axis: the witness's own subject key must equal the one being decided, so a
-// transported receipt reads as unobserved rather than as a pass.
-// THE RECEIPT MUST BE ABOUT THIS ROUTE, NOT MERELY FILED UNDER IT. A first cut checked only the
-// serving context and never the receipt's own `route` or the token-time provider it observed -- and the
-// outer evidence row matching a route does not establish that its CONTAINED receipt is about that
-// route. That matters most for C versus D: keeping the two route declarations distinct is worthless if
-// one token-time path's launch evidence can satisfy the other's runtime axis under the same context.
-// THE COMPARISON IS EXPOSED, THE CONSTRUCTOR IS NOT. `RouteLaunchReceipt` is sole_constructor with no
-// builder precisely so a caller cannot mint "the runtime served this route" -- and that seal makes the
-// RED for this check unauthorable in a witness, which gunbc.design_argument::guarantee_ladder says to resolve by exposing
-// the evidence, not by opening the wall. So the join over a receipt's FIELDS is public and the receipt
-// itself stays sealed: a fixture can ask whether these three facts agree without being able to claim
-// they were observed.
 fn route_receipt_fields_mismatches(
   roster: List<CacheProvider>,
   receipt_route: DeclarationRef,
@@ -1988,19 +1480,6 @@ fn resident_gap(s: RouteResidentMemoryStanding, route: DeclarationRef) -> List<A
   }
 }
 
-// ── THE PER-RANK FLOOR READING: A ROUTE'S OWN FLOOR, DIVIDED BY THE RANKS THAT SHARE IT ────────
-//
-// THE DIVISION IS A CEILING AND THE INPUT IS A FLOOR, and both directions are deliberate. The input is
-// `resident_memory_lower_bound`, so a route with only a ceiling contributes NOTHING here rather than
-// contributing its ceiling -- that would turn a fit-establishing quantity into a fit-disproving one.
-// The division rounds UP, because a component split across ranks does not divide evenly and the rank
-// that holds the extra row is the one that has to fit.
-//
-// AND AN EVEN SPLIT IS ITSELF A FLOOR, WHICH IS WHY THIS CANNOT RULE A ROUTE IN. Real sharding
-// replicates some tensors across ranks and cannot always balance the rest, so the true per-rank
-// requirement is at least this and possibly more. That is exactly the direction a lower-bound screen
-// needs: an even split that already exceeds the budget is decisively over, while one that fits
-// establishes nothing at all -- so this axis carries a hard constraint and never a passing verdict.
 fn per_rank_lower_bound_reading(s: RouteResidentMemoryStanding, budget: ComponentMemoryBudget) -> AxisReading? {
   match budget {
     ComponentBudgetUnestablished { subject: _, obligation: _ } => none
@@ -2020,8 +1499,6 @@ fn per_rank_lower_bound_reading(s: RouteResidentMemoryStanding, budget: Componen
   }
 }
 
-// THE GAP NAMES WHICH OF THE THREE THINGS IS MISSING, because they have three different remedies: a
-// budget nobody supplied, a rank count of zero, and a route whose resident floor is unknown.
 fn per_rank_lower_bound_gap(
   s: RouteResidentMemoryStanding,
   budget: ComponentMemoryBudget,
@@ -2051,17 +1528,6 @@ fn per_rank_lower_bound_gap(
   }
 }
 
-// THE TWO READINGS THAT SURVIVE A MISSING EVIDENCE ROW, because they are decided from the route's
-// own declaration rather than measured: a malformed chain is malformed whether or not anyone
-// measured it, and it is excluded on that basis rather than deferred.
-//
-// BOTH INTEGRITY FAILURES ARE DECIDED, AND THAT IS A STATED CHOICE RATHER THAN A LEFTOVER.
-// `IntegrityNotContentAddressed` says the hop at the declared verification point keys on existence;
-// `IntegrityVerificationPointAbsent` says the route names a role it has no hop in. Both are read
-// off the declared chain with no observation involved, so neither is an open question and scoring
-// zero for them is honest -- unlike faithfulness, where the subject's population and the relation
-// are evidence and can be missing. If a future route verified at a hop whose KEYING were itself
-// unobserved, that would be a third state and would need its own absent reading.
 fn route_structural_readings(
   c: RouteCandidate,
   origin_provider_id: String,
@@ -2143,9 +1609,6 @@ fn route_candidate_gaps(
       map(unmeasured_route_axes, a => AxisGap { axis: a, cause: unmeasured_route_axis_cause(axis: a, subject: wanted) })))
 }
 
-// A CANDIDATE WHOSE EVIDENCE ROW IS ABSENT OR FOREIGN IS NOT PROJECTED WITH DEFAULTS. Its gaps
-// carry the lookup's own cause, so the reason a route could not be priced is the reason the
-// selection reports rather than a silence.
 fn project_route_candidate(
   c: RouteCandidate,
   standing: ComponentSubjectStanding,
@@ -2175,9 +1638,6 @@ fn project_route_candidate(
   }
 }
 
-// THE THREE STRUCTURAL READINGS SURVIVE A MISSING EVIDENCE ROW because they are facts about the
-// route's own shape rather than measurements of it: a malformed chain is malformed whether or not
-// anyone measured it, and it is excluded on that basis rather than deferred.
 fn route_entry_without_evidence(
   c: RouteCandidate,
   standing: ComponentSubjectStanding,
@@ -2209,28 +1669,12 @@ fn route_entry_without_evidence(
   }
 }
 
-// ── THE DECISION SUBJECT, AND IT IS HONESTLY INCOMPLETE ────────────────────────────────────────
-//
-// THE PHYSICAL MODEL IS UNESTABLISHED AND SAYING SO IS THE POINT. There is one objective term --
-// total serving cost of holding this component where the route puts it -- and no cited physical
-// model closes it: fill bandwidth, steady-state access cost and retained working set are exactly
-// what has not been measured. `std.decision` folds an unestablished physical model into a deferred
-// closure, which merges into the pick as `SubjectClosureIncomplete` needs and leaves
-// `NoFeasibleRealization` intact. So an established mechanism ABSENCE still excludes and still
-// reports as infeasible, while everything else reports as needing evidence. Declaring an
-// established model here to obtain a cleaner arm would be the inflation gunbc.design_argument::guarantee_ladder (rung honesty) forbids.
 data var_materialization_route: DecisionVariable = DecisionVariable { identity: id_route_var_route }
 data var_consumer_context: DecisionVariable = DecisionVariable { identity: id_route_var_context }
 data component_route_region: DecisionRegion = DecisionRegion { identity: id_route_region }
 
 data component_route_question: NonEmptyStr = "which materialization route places this exact component for this exact consumer context" as NonEmptyStr
 
-// THE COST TERM IS UNCITED AND SAYS SO. A first cut grounded it CitedToAuthority to the safetensors
-// documentation index -- a storage-format page that grounds nothing whatever about the serving cost of
-// holding a component where a route puts it -- while this module's own assessment declared
-// PhysicalModelUnestablished for the same term forty lines below. Two declarations contradicting each
-// other, and the URL was chosen so the reference would resolve. gunbc.design_argument::epistemic_humility: an inference is a bet, typed as a
-// bet, and `TranscribedUncited` is the arm that exists for exactly this.
 data term_total_serving_cost: ObjectiveTerm = ObjectiveTerm {
   identity: id_route_term_serving_cost,
   ground: TranscribedUncited {
@@ -2250,8 +1694,6 @@ data component_route_choice_domain: ChoiceDomain = ChoiceDomain {
   variables: [var_materialization_route, var_consumer_context],
 }
 
-// ONE DECISION PER COMPONENT, so two components' route choices are never one stale receipt. The
-// identity is derived from the component's own declaration name rather than authored beside it.
 fn component_route_subject_identity(component: DeclarationRef) -> DeclarationRef {
   decl_ref(
     module_path: "gunbc.fabric.engram_materialization",
@@ -2288,7 +1730,6 @@ fn component_route_assessment(component: DeclarationRef) -> DecisionAssessment {
   }
 }
 
-// ── THE CHOICE: ONE CALL INTO THE SELECTION AUTHORITY, PER CONSUMER CONTEXT ─────────────────────
 type ComponentRouteField sole_constructor {
   identity: DeclarationRef
   component: DeclarationRef
@@ -2313,9 +1754,6 @@ fn component_route_field(
   }
 }
 
-// THE BUDGET IS RE-KEYED TO THIS DECISION'S CONTEXT BEFORE IT IS USED, at the one place that has both
-// the budget and the context, so a caller cannot route a foreign budget past the check by supplying it
-// and the context separately.
 fn select_component_route(
   field: ComponentRouteField,
   standing: ComponentSubjectStanding,
@@ -2339,18 +1777,6 @@ fn select_component_route(
   )
 }
 
-// ── WHAT A CONSUMER READS BACK, WITH ALL SIX SELECTION ARMS PRESERVED ─────────────────────────
-//
-// The result carried here IS `std.decision`'s `RealizationSelectionResult`, not a local spelling of
-// it. A three-armed projection would preserve the words and delete `SelectionNeedsPolicy` and the
-// difference between an infeasible field and a defective one -- which is the fork gunbc.design_argument::selection_precedes_convergence exists to
-// prevent. The only thing added is the arm for a component this subject is not about.
-// THREE ARMS, BECAUSE "THE QUESTION DOES NOT APPLY" AND "THE QUESTION WAS ASKED AND NOTHING ANSWERED
-// IT" ARE DIFFERENT FACTS. A first cut had two, and the consumer scored `NotThisSubject` as a settled
-// placement -- correct for a resident component, and WRONG for one declared `ComponentPlacedByRoute`
-// against a subject no authority covers. That path asked for a placement, got no answer, and read as
-// though the placement were settled: `ax_component_route` scored 1 with no evidence need. It is the
-// same green-for-the-wrong-reason class as the open-versus-settled collapse, one layer along.
 type ComponentRouteStanding
   = ComponentRouteNotThisSubject
   | ComponentRouteSubjectHasNoAuthority { component: DeclarationRef, context: RouteSubjectKey }
@@ -2366,13 +1792,6 @@ fn route_in_list(routes: List<MaterializationRoute>, identity: DeclarationRef) -
   (filter(routes, r => declaration_ref_eq(a: r.identity, b: identity))).first()
 }
 
-// ── THE RESIDENT SHARE KEEPS ITS PROVENANCE AND ITS BOUND DIRECTION ───────────────────────────
-//
-// A first cut reduced BOTH an observed quantity and an upper bound to one `bytes` field, losing the
-// receipt and losing which of the two it was. Those support different conclusions: an observation can
-// feed a capacity verdict, and an upper bound cannot feed a LOWER-bound impossibility screen at all.
-// Flattening them meant a genuine fleet observation arriving through the selected-route path could no
-// longer be one by the time it reached the screen that needed it.
 type ComponentResidentShare
   = ComponentResidentObserved { bytes: ByteSize, receipt: DeclarationRef, route: DeclarationRef }
   | ComponentResidentBoundedAbove { upper_bound: ByteSize, authority: DeclarationRef, route: DeclarationRef }
@@ -2432,10 +1851,6 @@ fn component_resident_share(s: ComponentRouteStanding) -> ComponentResidentShare
   }
 }
 
-// THE LOWER-BOUND-ONLY ARM DOES NOT BECOME A SHARE. A floor can rule a fit out and can never rule one
-// in, and the consumer of this value is the quantity a screen DIVIDES -- so handing it a floor dressed
-// as a share is exactly the generous substitution the screen exists to prevent. It reports the
-// obligation and names the floor inside it.
 fn resident_share_from_standing(s: RouteResidentMemoryStanding, route: DeclarationRef) -> ComponentResidentShare {
   match s {
     ResidentMemoryObserved { bytes: b, receipt: rc } => ComponentResidentObserved { bytes: b, receipt: rc, route: route }
@@ -2458,31 +1873,6 @@ fn resident_share_from_standing(s: RouteResidentMemoryStanding, route: Declarati
   }
 }
 
-// THREE STATES, AND THE OPEN ONE HAS NO READING. A hard-constrained axis that always carries a
-// reading is never "unread", so `std.decision` `scan_feasibility` never names it and the consumer's
-// evidence needs silently omit it -- which is exactly what the first cut did: it scored 1 for
-// "not yet excluded" and the route obligation never reached the serving result at all. So:
-// established infeasibility scores zero and excludes; a settled placement scores one; and every
-// state in which the route question is still open answers ABSENT, which is what makes the serving
-// decision report the need.
-// ── WHAT IS OPEN, AND WHICH REMEDY WOULD CLOSE IT ──────────────────────────────────────────────
-//
-// The child selection has six outcomes and a first cut projected four onto one word, Open.
-// SelectionNeedsEvidence, SelectionNeedsPolicy, CandidateFieldUnestablished and
-// RealizationSelectionRefused all became the same value, so a DEFECTIVE child selection read to the
-// parent as an UNDER-EVIDENCED one -- and those have opposite remedies: one needs a measurement, the
-// other needs the selection input repaired. Worse, for SelectionNeedsPolicy the needs list and the
-// defects list both came back empty, so the surviving route identities and the policy cause were gone.
-//
-// That is a second semantic selection authority at the consumer boundary -- not because projecting is
-// forbidden, but because this projection is what the parent consumes and it CHANGED THE MEANING of
-// outcomes std.decision already distinguishes. So the remedy travels with the openness. The scoring
-// fold reads only settled/excluded/open; the remedy is for the consumer's diagnostic, never for its
-// arithmetic.
-//
-// THE SURVIVORS ARE CARRIED BUT NOT PROMOTED. `PlacementNeedsPolicy` names the route identities that
-// tied so a reader can see WHICH tradeoff is unresolved; a parent must not merge them into its own
-// deployment-survivor namespace, which belongs to a different decision's field.
 type PlacementRemedy
   = PlacementNeedsRouteEvidence { needs: List<SelectionEvidenceNeed> }
   | PlacementNeedsPolicy { survivors: List<DeclarationRef> }
@@ -2512,8 +1902,6 @@ fn placement_remedy_causes(r: PlacementRemedy) -> List<NonEmptyStr> {
   }
 }
 
-// THE REMEDY KIND IS READABLE, so a consumer routes a defect somewhere different from an evidence gap
-// without re-deriving the distinction from cause text.
 fn placement_remedy_is_defect(r: PlacementRemedy) -> Bool {
   match r {
     PlacementSelectionDefective { defects: _ } => true
@@ -2524,9 +1912,6 @@ fn placement_remedy_is_defect(r: PlacementRemedy) -> Bool {
   }
 }
 
-// FOUR STANDINGS, AND THE SETTLED ONE CARRIES THE CHILD'S RECEIPT. `ComponentPlacementNotThisSubject`
-// is separated from `ComponentPlacementSettled` because "this component is not routed here" and "a
-// route was selected for it" are different facts that a first cut spelled the same way.
 type ComponentRoutePlacementStanding
   = ComponentPlacementSettled { selected: DeclarationRef, receipt: SelectionReceipt }
   | ComponentPlacementNotThisSubject
@@ -2550,8 +1935,6 @@ fn component_route_placement_standing(s: ComponentRouteStanding) -> ComponentRou
   }
 }
 
-// EVERY CAUSE THE CHILD PRODUCED, WHATEVER ARM IT CAME FROM. A first cut returned empty lists for the
-// policy and field arms, so the only outcomes reaching the parent were the two it had folds for.
 fn component_route_causes(s: ComponentRouteStanding) -> List<NonEmptyStr> {
   match component_route_placement_standing(s: s) {
     ComponentPlacementSettled { selected: _, receipt: _ } => []
@@ -2561,8 +1944,6 @@ fn component_route_causes(s: ComponentRouteStanding) -> List<NonEmptyStr> {
   }
 }
 
-// THE COMPONENT AND THE CONTEXT A STANDING WAS DECIDED UNDER, readable by a consumer that has to mark
-// its own diagnostics with facts the selection spine's generic fallback cannot know.
 fn component_route_standing_component(s: ComponentRouteStanding) -> DeclarationRef {
   match s {
     ComponentRouteNotThisSubject => no_routed_component
@@ -2596,10 +1977,6 @@ fn component_route_has_defect(s: ComponentRouteStanding) -> Bool {
   }
 }
 
-// ══════════════════════════════════════════════════════════════════════════════════════════════
-// THE FIRST SUBJECT: THE DEEPSEEK-V4.1-FLASH ENGRAM TABLES
-// ══════════════════════════════════════════════════════════════════════════════════════════════
-
 data engram_component_identity: DeclarationRef = decl_ref(
   module_path: "gunbc.fabric.engram_materialization",
   decl_name: "deepseek_v4_1_engram_component")
@@ -2608,25 +1985,12 @@ data engram_component_coverage: CacheCoverage = CoversIdentities {
   identities: [declaration_ref_display_key(ref: engram_component_identity)],
 }
 
-// ── THE PROVIDER HOPS, EACH A CACHE PROVIDER ROW AND NOTHING MORE ──────────────────────────────
-//
-// Placement and addressing are DERIVED from the tier by `tier_axes`; no row below restates them.
-// Every capacity here is `CapacityUnobserved` because nobody has read the NVMe budget, the NFS
-// export's quota or what the page cache retains -- and `CapacityUnobserved` is the arm that says so
-// rather than an unbounded claim or an invented ceiling.
 data engram_fabric_frame: Frame = Frame { name: "spark-serving-deployment", kind: IsolatedChildrenFrame }
 data engram_host_frame: Frame = Frame { name: "spark-serving-host", kind: IsolatedChildrenFrame }
 data engram_process_frame: Frame = Frame { name: "spark-serving-process", kind: SharedStateFrame }
 
-// THE ONE DURABLE ORIGIN. FABRIC-M0's origin readback is the authority for what this is and how it
-// is verified; this row names it as a provider so a route can carry it as a hop, and the
-// well-formedness fold admits no other provider in the origin position. That is the no-peer-mesh
-// wall: there is no way to write a route whose head is a serving host.
 data engram_origin_provider_id: String = "fabric-m0-origin"
 
-// CITE THE DECLARATION, NOT THE MODULE. `read_origin_staged_file` is the fold that derives a digest
-// over a named staged file and returns it bound to that subject in an `OriginReading`; the module name
-// is not a declaration and citing it resolved to nothing.
 data engram_m0_origin_authority: DeclarationRef = decl_ref(
   module_path: "gunbc.fabric.fabric_m0_origin_readback",
   decl_name: "read_origin_staged_file")
@@ -2639,9 +2003,6 @@ data engram_origin_provider: CacheProvider = provider_row(
   retention: persistent_retention(capacity: CapacityUnobserved),
 )
 
-// THE SITE NFS EXPORT. IT IS A REMOTE FILESYSTEM ADDRESSED BY PATH, and that is why its keying is
-// `ExistenceKeyed`: reaching it over the network says nothing about content-addressed integrity,
-// and a tier whose name contains "CAS" says nothing either. The keying value is the fact.
 data engram_nfs_provider_id: String = "site-nfs-export"
 
 data engram_nfs_provider: CacheProvider = provider_row(
@@ -2652,8 +2013,6 @@ data engram_nfs_provider: CacheProvider = provider_row(
   retention: persistent_retention(capacity: CapacityUnobserved),
 )
 
-// PER-HOST NVME. Content-keyed because the fill writes a digest-named object; local filesystem
-// placement follows from `ArtifactTier` rather than being asserted beside it.
 data engram_host_nvme_provider_id: String = "per-host-nvme"
 
 data engram_host_nvme_provider: CacheProvider = provider_row(
@@ -2664,9 +2023,6 @@ data engram_host_nvme_provider: CacheProvider = provider_row(
   retention: persistent_retention(capacity: CapacityUnobserved),
 )
 
-// THE KERNEL PAGE CACHE. Existence-keyed (an inode and an offset are not a content address),
-// released with the host's scope, and its capacity is precisely the unmeasured quantity this whole
-// decision turns on -- so it is `CapacityUnobserved` and its resident standing is an obligation.
 data engram_page_cache_provider_id: String = "host-page-cache"
 
 data engram_page_cache_provider: CacheProvider = provider_row(
@@ -2677,11 +2033,6 @@ data engram_page_cache_provider: CacheProvider = provider_row(
   retention: scope_released_retention(capacity: CapacityUnobserved),
 )
 
-// THE RESIDENT PARAMETER TENSORS. `ReferenceTier` derives `LocalInProcess`, which is the honest
-// available placement on a unified-memory host: `LocalAccelerator` versus `LocalInProcess` for
-// bytes in one pool is an open modelling obligation and this row does not pretend to settle it.
-// What matters for the pool-relief fold is that both are inside the memory pool, so neither gives
-// relief -- the distinction the obligation concerns cannot change that answer.
 data engram_resident_provider_id: String = "serving-process-resident-parameters"
 
 data engram_resident_provider: CacheProvider = provider_row(
@@ -2692,18 +2043,6 @@ data engram_resident_provider: CacheProvider = provider_row(
   retention: scope_released_retention(capacity: CapacityUnobserved),
 )
 
-// ── THE FOUR ROUTES ────────────────────────────────────────────────────────────────────────────
-//
-// C AND D ARE NOT THE SAME ROUTE AND THE DIFFERENCE IS WHICH ROLE NFS PLAYS. In C, NFS is the hop
-// the runtime reads on every gather. In D, NFS appears only as a fill source and the token-time
-// read never leaves the host. Published per-step figures for local NVMe and for NFS differ by
-// roughly a factor of three, so pricing D at C's access cost -- which is what collapsing them into
-// "NFS works" does -- would be inventing a cost, not saving a distinction.
-//
-// EVERY ROUTE VERIFIES ITS DIGEST AT THE ORIGIN, which is content-keyed, so none of the four is
-// excluded by the integrity constraint. That is deliberate: a route whose only verification point
-// were an existence-keyed hop WOULD be excluded, and that state stays authorable so the wall has a
-// red rather than being permanently green.
 data engram_route_a_identity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_a_resident")
 data engram_route_b_identity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_b_host_nvme")
 data engram_route_c_identity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_c_nfs_token_time")
@@ -2756,9 +2095,6 @@ data engram_routes: List<MaterializationRoute> = [
   engram_route_d_nfs_fill_then_nvme,
 ]
 
-// THE PREDICATE THAT KEEPS C AND D APART, and it needs no roster either: which roles a provider plays is
-// a question about WHERE ITS NAME APPEARS, which the positions answer directly. C names the NFS provider
-// at token_time; D names it in fill with NVMe at token_time. That distinction is structural now.
 fn roles_naming(ids: List<String>, provider_id: String, role: RouteRole) -> List<RouteRole> {
   map(filter(ids, id => id == provider_id), id => role)
 }
@@ -2782,11 +2118,6 @@ fn route_provider_is_fill_only(r: MaterializationRoute, provider_id: String) -> 
     && !route_provider_serves_token_time(r: r, provider_id: provider_id)
 }
 
-// ── THE COMPONENT SUBJECT AND ITS ENCODINGS ────────────────────────────────────────────────────
-//
-// The subject's population is `extdeps.deepseek.deepseek_v4_1_flash`'s twelve-tensor Engram
-// population at the pin, and its declared bytes are DERIVED from it. The published encoding is the
-// two safetensors shards, and the published digests are the publisher's sha256 for those files.
 data engram_published_encoding: PhysicalEncoding = SafetensorsShardSet {
   shard_paths: map(deepseek_v4_1_flash_engram_shards, s => s.file.path),
 }
@@ -2809,12 +2140,6 @@ data engram_component_standing: ComponentSubjectStanding = establish_component_s
   subject: deepseek_v4_1_engram_component,
 )
 
-// ── THE PUBLISHED ARTIFACT: THE ONE ENCODING THIS REVISION ESTABLISHES AN IDENTITY FOR ─────────
-//
-// Its identity is the publisher's per-shard digests at the pin -- the same value the fold compares
-// against, so `IdenticalToPublishedEncoding` cannot be satisfied by editing something beside the
-// artifact. Its size is the sum of the two FILE sizes, labelled as the object store's figure rather
-// than as resident bytes.
 data engram_shard_set_bytes: ByteSize = fold(
   deepseek_v4_1_flash_engram_shards,
   init: byte_size(count: 0),
@@ -2829,18 +2154,6 @@ data engram_published_artifact: MaterializedComponentArtifact = materialized_com
 
 data engram_published_faithfulness: FaithfulnessEvidence = IdenticalToPublishedEncoding
 
-// ── THE RESIDENT ENCODING HAS NO ESTABLISHED IDENTITY AND NO ESTABLISHED SIZE, AND SAYS SO ─────
-//
-// A first cut gave it the whole-file digest of shard 48 and the sum of two safetensors file sizes.
-// Neither is a fact about parameter tensors a loader built in memory: the digest names bytes on the
-// publisher's object store, and the size is that store's. Nobody has digested or measured the loaded
-// form, so both are unestablished.
-//
-// THE CONSEQUENCE IS DELIBERATE AND IT IS THE CORRECT OUTPUT. Because the faithfulness axis DEFERS
-// rather than excludes on missing evidence, route A cannot be selected at this head for want of
-// grounds -- reported as an evidence need, not as an impossibility. Establishing an identity here
-// without grounds is the overclaim this section exists to remove, and the earlier repair to the
-// faithfulness fold is what makes the honest state informative instead of a false exclusion.
 data engram_resident_encoding: PhysicalEncoding = ResidentParameterTensors {
   framework: "torch parameters allocated by the reference inference loader" as NonEmptyStr,
 }
@@ -2856,19 +2169,6 @@ data engram_resident_artifact: MaterializedComponentArtifact = materialized_comp
   },
 )
 
-// ── THE LOADER RELATION IS NOT DECLARED, AND THE HONEST EVIDENCE IS THEREFORE ABSENT ───────────
-//
-// A first cut cited `deepseek_v4_1_flash_inference_model_path` as this component's faithfulness
-// relation. That declaration is a FILE PATH -- `"inference/model.py"` -- not a relation, and nothing
-// in this corpus states that the reference loader preserves tensor names, declared shapes or element
-// values when it builds parameters from those bytes. The citation resolved; it denoted nothing. And
-// the comment that stood here claimed establishing the artifact's identity was "the ONLY remaining
-// step", which was false in the direction that matters: it was one of two, and taking it alone would
-// have made route A faithful on the strength of a path string.
-//
-// So the evidence is `FaithfulnessUnestablished` and its obligation names BOTH missing things. The
-// path is still cited -- as where the loader is DESCRIBED, which is true -- but it is cited inside the
-// obligation rather than standing in for the relation.
 data engram_loader_description: DeclarationRef = decl_ref(
   module_path: "extdeps.deepseek.deepseek_v4_1_flash",
   decl_name: "deepseek_v4_1_flash_inference_model_path")
@@ -2890,11 +2190,6 @@ fn engram_route_candidate(r: MaterializationRoute) -> RouteCandidate {
   }
 }
 
-// THE ADMITTED PROVIDER ROSTER FOR THIS COMPONENT, AND IT IS NOW THE ONLY PLACE A PROVIDER'S FACTS LIVE.
-// Every position of every route names one of these, in any role, and every consumer reads tier, scope,
-// coverage and retention from HERE rather than from a copy the route carried. A serving peer is absent,
-// which is what makes the no-peer-mesh boundary structural: an unadmitted name has no entry to resolve
-// against, so it cannot become a hop at all.
 data engram_admitted_providers: List<CacheProvider> = [
   engram_origin_provider,
   engram_nfs_provider,
@@ -2903,8 +2198,6 @@ data engram_admitted_providers: List<CacheProvider> = [
   engram_resident_provider,
 ]
 
-// THE IDS ARE DERIVED FROM THE ROSTER RATHER THAN LISTED BESIDE IT. A second hand-maintained list of
-// permitted ids is the same duplication one layer along: it can disagree with the roster it describes.
 data engram_admitted_provider_ids: List<String> = map(engram_admitted_providers, p => p.id)
 
 data engram_route_field: ComponentRouteField = component_route_field(
@@ -2915,16 +2208,6 @@ data engram_route_field: ComponentRouteField = component_route_field(
   roster: engram_admitted_providers,
 )
 
-// ── THE EVIDENCE THAT EXISTS TODAY, WHICH IS ALMOST NONE, STATED AS SUCH ───────────────────────
-//
-// Route A's resident cost has a LOWER bound and no upper one: the component's declared payload is
-// what it occupies at minimum, and allocator padding, alignment and any staging copy are on top.
-// A lower bound can rule a fit out and can never rule one in, so route A carries
-// `ResidentMemoryLowerBoundOnly` and still gaps the resident axis.
-//
-// Routes B, C and D have no resident reading at all. Each of them keeps a page cache or a network
-// buffer resident BY CONSTRUCTION, and how much is exactly what a bounded measurement would say.
-// Until then the standing is unestablished and the memory screen stays open.
 data engram_runtime_under_evaluation: DeclarationRef = decl_ref(
   module_path: "gunbc.spark.v41_published_image_observation",
   decl_name: "v41_published_arm64_digest")
@@ -2953,34 +2236,6 @@ fn engram_resident_standing_for(r: MaterializationRoute) -> RouteResidentMemoryS
   }
 }
 
-// ── THE MECHANISM QUESTION IS NOW ANSWERED, AND THE ANSWER IS AN ESTABLISHED ABSENCE ───────────
-//
-// This was `MechanismUnobserved` for B, C and D: nobody had read the runtime, so the three storage
-// routes were open questions and the selection correctly reported an evidence need. The image has now
-// been read, and what it carries is one Engram placement setting that moves the tables into pinned
-// HOST memory. That is decisive against all three storage routes on THIS image, and it is decisive in
-// the strong way rather than the weak one: not "we could not find a storage path" but "we found the
-// placement setting, and it materializes from memory".
-//
-// THE DERIVATION MATCHES ALL THREE ARMS RATHER THAN A BOOL, because two of them are not the same
-// fact. Finding the placement setting and reading it MEMORY-BACKED is falsifiable and establishes an
-// absence; finding NO setting is a statement about the search, and a search cannot rule out a
-// mechanism it did not look for. A Bool bridge collapsed both to false and this fold turned that into
-// MechanismEstablishedAbsent, so the weaker reading excluded routes exactly as hard as the stronger
-// one -- an answer outrunning its evidence (gunbc.design_argument::fail_closed, gunbc.design_argument::selection_precedes_convergence). Found by review 66335.
-// observed arm; if a later reading of a different image returns the storage-backed arm, these routes
-// become prerequisite-observed here with no edit to this function. That is also why the absence is not
-// hardcoded: the fact that B, C and D are excluded today is a CONSEQUENCE of a reading, and a reading
-// is the kind of thing that changes.
-//
-// WHAT THIS STILL IS NOT. An established mechanism absence excludes the route on this runtime. It does
-// not retire the route, does not establish anything about a patched build, and -- in the other
-// direction -- the storage-backed arm would NOT establish feasibility either: it would make the route a
-// candidate whose serving still has to be observed in a launch, which is the separate axis below.
-// THE MAPPING TAKES THE PLACEMENT AS A PARAMETER so each arm's RED is authorable by a fixture.
-// `engram_mechanism_standing_for` reads the pinned image, which has exactly one arm today -- so a
-// control over it could only ever exercise that arm, and gunbc.design_argument::guarantee_ladder calls a check whose red cannot be
-// authored a decoration rather than a weak wall. Passing the value in makes all three reachable.
 fn mechanism_standing_from_placement(m: ImageEngramPlacementMechanism) -> NonResidentMechanismStanding {
   match m {
     EngramPlacementStorageBacked { setting: _, how: _ } =>
@@ -3023,11 +2278,6 @@ data engram_image_placement_receipt: DeclarationRef = decl_ref(
   module_path: "gunbc.spark.v41_published_image_observation",
   decl_name: "v41_published_engram_placement")
 
-// NO ROUTE'S ARTIFACT HAS BEEN DIGEST-VERIFIED ON THIS FLEET. `gunbc.fabric.fabric_m0_origin_readback` is the
-// authority that could supply it -- it derives a digest over a named staged file and carries that
-// binding with its provenance limits -- but consuming it means naming the exact subject that readback
-// was about, and no such reading exists for this component. A content-keyed provider makes verification
-// possible and is not verification, so this stays unestablished and the axis gaps.
 data engram_verification_obligation: NonEmptyStr = join([
   "no digest observation exists for this component's artifact on any route. ",
   declaration_ref_display_key(ref: engram_m0_origin_authority),
@@ -3058,14 +2308,6 @@ data engram_route_evidence_snapshot: DeclarationRef = decl_ref(
   module_path: "gunbc.fabric.engram_materialization",
   decl_name: "engram_route_evidence_rows")
 
-// ── THE ENTRY POINT A SERVING CONSUMER CALLS, ONCE PER EXACT CANDIDATE ─────────────────────────
-//
-// The consumer passes the component it is asking about and the digest of its own exact serving
-// context. A component this subject does not cover gets `ComponentRouteNotThisSubject`, which is
-// how every legacy artifact keeps its present behaviour unchanged.
-// THE EVIDENCE ROWS ARE BUILT ONCE PER CONTEXT AND CARRIED TWICE. A first cut called
-// `engram_route_evidence_rows` separately for the selection and for the standing's own field --
-// one authored duplication of the expensive half, at the ancestor that has both demands.
 fn engram_route_standing(
   component: DeclarationRef,
   context: RouteSubjectKey,
@@ -3092,11 +2334,6 @@ fn engram_route_standing(
   }
 }
 
-// THE POOL-RELIEF ANSWER FOR EACH ROUTE ON A UNIFIED-MEMORY HOST, derived rather than asserted.
-// Route A gets `NoPoolReliefEveryHopInMemoryPool` because every hop's derived placement is inside
-// the pool -- which is also the answer any host-RAM or UVA arrangement would get, and is why no
-// such arm exists among the four. B, C and D reach a storage tier and therefore land on
-// `PoolReliefNeedsWorkingSetEvidence`: reaching storage is not the same fact as freeing bytes.
 fn engram_pool_relief(r: MaterializationRoute) -> PoolReliefStanding {
   pool_relief_standing(
     r: r,

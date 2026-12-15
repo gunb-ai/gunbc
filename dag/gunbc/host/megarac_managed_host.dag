@@ -21,30 +21,6 @@ import gunbc.host.megarac_operation_standing {
 }
 import gunbc.machine_intake.megarac_operation_evidence { mtcollins1_megarac_operation_evidence }
 
-// A MEGARAC-ONLY OPERATION ON A MANAGED HOST, ADMITTED FROM WHAT THE HOST'S CONTROLLER WAS OBSERVED TO
-// BE (docs/plans/managed-host-untangle.md, cut 3). The BMC stack is read, never assumed: the family,
-// baseboard and build come off the access observation gunbc.host.bmc_control_binding bmc_control_binding
-// bound to the route, and a host whose route refuses -- its access unobserved, its controller not secured, its observed
-// endpoint not the secured one -- has no family to read and is refused here before any request. A bound
-// controller of another family is refused by family.
-//
-// AN OPERATION IS ADMITTED ONLY WHERE IT IS GROUNDED. gunbc.host.megarac_operation_standing grounds an
-// operation at an observed controller identity -- baseboard and firmware together -- from committed
-// evidence (gunbc.machine_intake.megarac_operation_evidence): a receipt joined to a reading of that
-// build. A MegaRAC appliance of another product line
-// reporting the same raw version is refused, and so is Mt. Jade's MegaRAC at 2.11, which none of these
-// operations was ever run on.
-//
-// TWO ADMISSIONS, AND THE DIFFERENCE BETWEEN THEM WAS A DECLARED RUNG DROP (gunbc.rung_drop
-// megarac_operations_admitted_through_a_superseded_build_observation, RETIRED by the 2026-11-01 cutover
-// in gunbc#15591). admit_megarac_host grounds the operation at the build the binding's access observation
-// read, and that observation can be historical: mtcollins1's read 0.32 (2026-09-05) while the controller
-// was reflashed to 0.45.3 on 2026-10-02. admit_megarac_host_at_current_build is the gate that closes it
-// -- it admits only when the observation is the controller's CURRENT build and the operation is grounded
-// at that build -- and PRODUCTION RUNS ON IT. It was held in shadow deliberately: cutting over before the
-// boot had committed its own reading of the build (#14982, #15065) refused mtcollins1's boot, so the
-// switch and the observation moved in one transition (staging ruling C). The older admission survives only
-// as test evidence, and its header says so.
 type AdmittedMegaRacHost sole_constructor {
   host: ManagedHost
   route: BmcControlBoundRoute
@@ -65,15 +41,10 @@ type MegaRacHostAdmission
   = MegaRacHostAdmitted { host: AdmittedMegaRacHost }
   | MegaRacHostRefused { cause: MegaRacHostRefusal }
 
-// THE ROSTER OF COMMITTED OPERATION EVIDENCE, one unit's rows per line, as managed_hosts is one row per
-// unit. The admission reads it and nothing else.
 fn megarac_operation_evidence() -> MegaRacOperationEvidence {
   mtcollins1_megarac_operation_evidence()
 }
 
-// THE FAMILY AND BINDING STEP BOTH ADMISSIONS SHARE: a bound MegaRAC controller's binding, or the refusal.
-// The route step: the host's row plus its BOUND CONTROL ROUTE and the reading the join checked. The
-// family is read off that reading, never assumed; a refusal carries the control standing.
 type MegaRacBindingStep
   = MegaRacBindingAdmissible { host: ManagedHost, route: BmcControlBoundRoute }
   | MegaRacBindingRefused { cause: MegaRacHostRefusal }
@@ -92,9 +63,6 @@ fn megarac_binding_step(host: ManagedHost) -> MegaRacBindingStep {
   }
 }
 
-// THE ONE MINT OF AdmittedMegaRacHost, and it decides from the sealed evidence itself, never from a
-// supplied verdict. It is admitted only to the two admissions below, each of which runs the binding and
-// family step (and, for the gate, the current-build step) before reaching it.
 fn megarac_grounded_admission(evidence: MegaRacOperationEvidence, host: ManagedHost, route: BmcControlBoundRoute, operation: MegaRacOperation, identity: BmcObservedIdentity) -> MegaRacHostAdmission
   admit_callers: [
     decl_ref(module_path: "gunbc.host.megarac_managed_host", decl_name: "admit_megarac_host_observed_in"),
@@ -108,18 +76,6 @@ fn megarac_grounded_admission(evidence: MegaRacOperationEvidence, host: ManagedH
   }
 }
 
-// SUPERSEDED BY admit_megarac_host_at_current_build, AND NO PRODUCTION CALLER USES IT ANY MORE: the
-// 2026-11-01 cutover (gunbc#15591) moved all five -- gunbc.host.megarac_managed_host's own three below,
-// gunbc.machine_intake.megarac_boot_media_attach megarac_boot_media_host, and
-// gunbc.machine_intake.mtcollins1_boot_run mtcollins1_boot_screen_start -- onto the current-build gate,
-// whose row carries the build the evidence READS. git grep "admit_megarac_host(" outside dag/test finds
-// this definition and nothing else, so it stands as TEST-ONLY EVIDENCE: its one caller is
-// refused_for_every_operation in test.claim.host.megarac_managed_host_witness, which shows what the
-// superseded build-observation key used to refuse. The declared drop that covers that key is
-// gunbc.rung_drop.megarac_operations_admitted_through_a_superseded_build_observation
-// megarac_operations_admitted_through_a_superseded_build_observation, and that same cutover is what
-// fired its restoration_trigger and retired the row. Deleting this function would delete the witness's
-// subject, so the evidence stays and the authority does not: it is not a caller's option any more.
 fn admit_megarac_host(host: ManagedHost, operation: MegaRacOperation) -> MegaRacHostAdmission {
   admit_megarac_host_observed_in(evidence: megarac_operation_evidence(), host: host, operation: operation)
 }
@@ -131,12 +87,6 @@ fn admit_megarac_host_observed_in(evidence: MegaRacOperationEvidence, host: Mana
   }
 }
 
-// THE CURRENT-BUILD GATE (SHADOW). The controller's current build is the latest thing known of it: a
-// reading, or a transition recorded after the latest reading. A binding whose observation reads any
-// other build mints no carrier, and neither does a controller whose current build is known but unread
-// or not known at all. Only then is the operation looked up, at the CURRENT reading's identity, and only
-// an EXECUTED grounding admits: a route recovered from a served artifact is not evidence the operation
-// ran, so the cut-over cannot stand on one.
 fn admit_megarac_host_at_current_build(evidence: MegaRacOperationEvidence, host: ManagedHost, operation: MegaRacOperation) -> MegaRacHostAdmission {
   match megarac_binding_step(host: host) {
     MegaRacBindingRefused { cause: c } => MegaRacHostRefused { cause: c }
@@ -150,8 +100,6 @@ fn admit_megarac_host_at_current_build(evidence: MegaRacOperationEvidence, host:
           if megarac_identity_eq(a: route.observation.identity, b: r.identity) {
             megarac_grounded_admission(evidence: evidence, host: h, route: route, operation: operation, identity: r.identity)
           } else if bmc_firmware_release_identity_eq(a: r.identity.firmware, b: observed) {
-            // The same release reported by a DIFFERENT controller: the receipts join the build, but they were
-            // executed on the board the reading names, not the board this row's observation names.
             MegaRacHostRefused { cause: MegaRacObservationControllerMismatch { observed: route.observation.identity, current: r.identity } }
           } else {
             MegaRacHostRefused { cause: MegaRacObservationNotCurrent { observed: observed, current: r.identity.firmware } }
@@ -161,8 +109,6 @@ fn admit_megarac_host_at_current_build(evidence: MegaRacOperationEvidence, host:
   }
 }
 
-// THE SAME ADMISSION FOR A LABEL, over the rows it is given so the not-managed refusal has something to
-// refuse: a caller that knows only a host's name reaches its row here and nowhere else.
 fn megarac_host_admission_in(hosts: List<ManagedHost>, host: NonEmptyStr, operation: MegaRacOperation) -> MegaRacHostAdmission {
   match filter(hosts, h => (h.host as String) == (host as String)).first() {
     Absent => MegaRacHostRefused { cause: MegaRacHostNotManaged { host: host } }
@@ -207,7 +153,6 @@ fn megarac_binding_refusal_text(standing: BmcControlStanding) -> String {
   }
 }
 
-// THE TEXT A REFUSED CALLER PRINTS, naming the operation, so every refusal is located.
 fn megarac_host_refusal_text(cause: MegaRacHostRefusal) -> NonEmptyStr {
   let why = match cause {
     MegaRacHostNotManaged { host: h } => join(["'", h as String, "' is not a managed host (gunbc.host.managed_host managed_hosts has no row for it)"], "")
@@ -224,8 +169,6 @@ fn megarac_host_refusal_text(cause: MegaRacHostRefusal) -> NonEmptyStr {
   concat(why, "; controller untouched") as NonEmptyStr
 }
 
-// THE HOST AN ADMITTED CARRIER IS FOR, so a caller holding another carrier (a unit-hold proof, a boot
-// subject) can require the two name one host.
 fn admitted_megarac_host_identity(host: AdmittedMegaRacHost) -> HostIdentity {
   host.host.host
 }

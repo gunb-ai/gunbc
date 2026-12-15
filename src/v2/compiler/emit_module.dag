@@ -25,11 +25,6 @@ import v2.std.diagnostic {
 import v2.std.text { String }
 import std.algebra { Empty, FreeMonoid, fold_list }
 
-// The module source is ASSEMBLED FROM the contribution tree, never reconstructed by concatenating
-// strings beside it (std.emission_provenance): emit_module_text materializes what
-// emit_module_contribution built, so there is one authority for what bytes this fold produces and
-// where they came from. A refused declaration still REFUSES -- EmissionUnobservedFragment records
-// missing ORIGINS, never a missing emission, so this is not a widening failure arm (DESIGN.md S5).
 data emit_module_emit_origins_unobserved_cause: String = "v2.compiler.emit yields Medium<String> carrying no contribution structure, so the origins of one declaration's emitted text are not observed at this seam"
 
 fn emit_module_emit_unobserved_fragment(source: String) -> EmissionContribution {
@@ -40,8 +35,6 @@ fn emit_module_emit_unobserved_fragment(source: String) -> EmissionContribution 
   }
 }
 
-// The separator is AUTHORED: its bytes are the literal declared in v2.compiler.target_carriers, so its
-// origin is that declaration and not the fold that placed it.
 fn emit_module_separator_fragment() -> EmissionContribution {
   EmissionAuthoredFragment {
     origin: decl_ref(module_path: "v2.compiler.target_carriers", decl_name: "emit_module_decl_separator"),
@@ -72,10 +65,6 @@ fn emit_module_decl_contribution(
   )
 }
 
-// ONE accumulation for every contribution fold in this module. The module fold and the family
-// fold differ only in how an element becomes a contribution, so that difference is a parameter,
-// not a second copy of the fold (DESIGN.md S2): a fix to the seed, the append order or the
-// composition wrap cannot land on one and miss the other.
 fn emit_contribution_parts_step<T>(
   acc: Outcome<FreeMonoid<EmissionContribution>>,
   item: T,
@@ -145,12 +134,6 @@ fn emit_module(decls: List<InferredTree>, target: TargetModel) -> Outcome<Medium
   )
 }
 
-// Family-grain source producer (std.emit_on_demand witness_family_build_grain_ruling): one crate
-// per witness FAMILY, not per witness. emit_module emits N decls under ONE target model; a witness
-// family's members each carry their OWN target model (per-member translation rows), so emit_family
-// folds emit(member.tree, member.target) into one concatenated source. The transport target (the
-// family dispatcher descriptor) owns the resulting medium — it is a parameter, not a member fact.
-
 type EmitFamilyMember {
   tree: InferredTree,
   target: TargetModel
@@ -190,14 +173,6 @@ fn emit_family(
   )
 }
 
-// THE PORTABLE PROJECTION of one emit_family product, keyed for the native build's cache. A
-// family pipeline's member list is not shareable across claims — EmitFamilyMember carries an
-// InferredTree, whose facts PartialFunction is origin-bound — so a cross-claim share of the
-// pipeline (v2.workflow.floor_pure_producer_share) must publish a closure-free stage: the
-// emitted source and the content key the native build is cached under. The key's DERIVATION
-// stays with each family's own native_key function; this record only joins the two portable
-// outputs, and it lives here — one type, not one per family (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority) — because the family
-// emit authority is the one module both family pipelines already import for emit_family itself.
 type EmittedFamilyCrate {
   source: Medium<String>,
   native_key: ContentHash

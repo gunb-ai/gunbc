@@ -16,30 +16,6 @@ import v2.std.text { String }
 
 data emitter_producer_provenance_note: String = "Producer/qualification authority for emitted Rust: orthogonal EmitterProducer x EmissionQualification axes, replacing the SelfEmitted state-space conflation (session valiant-crab-382, calm-badger-682 ruling 2026-07-29). A ProducerEmissionReceipt is reachable only through mint_producer_emission_receipt, never as a hand-authored literal in a data row (review 44333), and a receipt advances along the qualification axis only through an admission its current state permits. Structural wall: a V2Emitter* producer is unwritable when v1.compiler.emit_rust is in the realized closure, which is what makes the closure carriers load-bearing rather than descriptive. The roster-authorization half of this module was deleted with the self-host frontier roster; the annotation above type EmitterProducer records what went and what survived."
 
-// HALF OF THIS MODULE WAS DELETED with v2.compiler.self_host.frontier, because that half had
-// exactly one subject: authorizing an EmitterProduced row on the 27-row self-host frontier
-// roster. Gone are the ProducerEmissionOracleRow population and its enrollment/transport-roster
-// joins, the executed-verdict authorization pipeline, AuthorizedEmitterProducedDisposition and
-// its registry bindings, the hand-forgery refusal controls, the ProducerQualifiedCountAxis
-// projections, and the five producer-qualified baselines. Every one of them answered a question
-// about roster rows; with no roster there are no rows to authorize, and the machinery could not
-// be reached even in principle.
-//
-// What survives is the part that was never about the roster: the EmitterProducer x
-// EmissionQualification axes, the realized-closure carriers and the seed-reachability wall over
-// them, the receipt type with its admission-gated advances, the single mint, and the structural
-// equalities. Its live consumers are v2.compiler.self_host.candidate_generation,
-// v2.compiler.self_host.v2_emitter_direct_rust_door_contract and
-// v2.lens.production_qualification_origin_probe — none of which ever read a roster row.
-//
-// An honest note on what the deletion removed in evidence terms: the forgery controls
-// (hand_forged_emitter_produced_authorization_fails_mint_consistency_holds and its siblings)
-// proved that an unauthorized EmitterProduced disposition was unwritable. That claim is not
-// weakened, it is RETIRED — the disposition type it guarded no longer exists, so there is no
-// state left to forge. gunbc.design_argument::guarantee_ladder permits retiring evidence whose only subject is gone;
-// it forbids retiring evidence for a claim that survives. The surviving claims here — that a
-// V2Emitter receipt cannot be minted with the seed emitter in its realized closure, and that a
-// receipt cannot advance past its admission — keep their controls.
 type EmitterProducer
   = V1SeedEmitter
   | V2EmitterInterpreted
@@ -50,10 +26,6 @@ type EmissionQualification
   | CargoGreen
   | BehavioralEquivalent
   | ProductionRouted
-
-// Canonical equality surface for EmissionQualification (reviews 44328/44481 predicate-dissolution):
-// one total match over the substrate coproduct — membership and list-equality queries consume
-// emission_qualification_eq, not hand-rolled has_* predicates.
 
 fn emission_qualification_eq(
   left: EmissionQualification,
@@ -109,19 +81,6 @@ type RealizedEmitterClosure {
   emitter_module_paths: List<String>
 }
 
-// A behavioral probe is a witness that COMPILES the emitted Rust, RUNS it, and COMPARES behavior
-// against the seed. Carrying it as a bare pair of strings made every receipt claim one existed,
-// because there is no unbound spelling of a String pair: an author with no such witness has to
-// write something, and whatever is written becomes the subject that
-// ProducerEmissionExecutedGreenReceipt matching and the BehavioralEquivalent advance later consume.
-// That is the fabricated-plausible-output failure (gunbc.design_argument::fail_closed) at the receipt's own
-// self-description. BehavioralProbeUnbound is therefore a real state, not a null: a receipt that
-// has produced source and nothing more says so, and binding becomes meaningful only where an actual
-// compile/run/compare seam exists. The direct Rust door is exactly that case — it observes ingest
-// through emission and stops, so it binds nothing. Dissolve-on: the ProducerEmissionOracleRow and
-// ProducerEmissionExecutedGreenReceipt pairs migrate onto this carrier too, at which point the
-// executed-verdict match keys on a binding rather than on two strings that may name no witness.
-
 type BehavioralProbeBinding
   = BehavioralProbeUnbound
   | BehavioralProbeBound { entry: String, function: String }
@@ -156,24 +115,12 @@ data v1_seed_emit_rust_qualified_module: String = "v1.compiler.emit_rust"
 
 data v2_emit_interpreted_qualified_module: String = "v2.compiler.emit"
 
-// Structural authority for the cssl seed-linked behavioral harness
-// (gunbc.instruments.self_host_curated_seed_linked_harness): gunbc compile routes through v1.compile ->
-// v1.compiler.emit_rust. Any receipt minted from this closure MUST be V1SeedEmitter — V2Emitter* is
-// unwritable by construction.
-
 data cssl_harness_realized_closure: RealizedEmitterClosure = RealizedEmitterClosure {
   emitter_module_paths: [
     "v1.compile",
     v1_seed_emit_rust_qualified_module
   ]
 }
-
-// V2EmitterInterpreted closure for the GENERIC interpreted emit route: v2.compiler.emit
-// (serialize_target composed with translate) plus v2.compiler.self_host.candidate_generation
-// (mint_provenanced_rust_artifact entry), without v1.compiler.emit_rust. Landed as first customer
-// in session bright-bear-372. The direct rust door's run closure is
-// realized_closure_for_v2_direct_rust_door_emit_run below — the door's production composition
-// routes through v2.compiler.emit_produced, not v2.compiler.emit.
 
 data v2_interpreted_emitter_closure: RealizedEmitterClosure = RealizedEmitterClosure {
   emitter_module_paths: [
@@ -204,10 +151,6 @@ fn v2_interpreted_emitter_closure_seed_free_holds() -> Bool {
   !seed_emit_rust_reachable(closure: v2_interpreted_emitter_closure)
 }
 
-// The door run's route: candidate_generation's module composition emits the inferred module's
-// produced declaration through v2.compiler.emit_produced, whose bodied-arrow serialization lives in
-// v2.compiler.translate. v2.compiler.emit is NOT on this route — it remains on the generic
-// emit_module / fixture-lane routes carried by v2_interpreted_emitter_closure.
 fn realized_closure_for_v2_direct_rust_door_emit_run() -> RealizedEmitterClosure {
   RealizedEmitterClosure {
     emitter_module_paths: [
@@ -218,31 +161,12 @@ fn realized_closure_for_v2_direct_rust_door_emit_run() -> RealizedEmitterClosure
   }
 }
 
-// Post-emit-run closure authority for Lane B direct rust door: mint_provenanced_rust_artifact calls this ONLY after generate_rust_module_emission_candidate (the produced-decl emission run) succeeds — never as a caller-supplied parameter. Paths name modules on the v2 interpreted emit route excluding v1.compiler.emit_rust.
 fn v2_interpreted_emitter_closure_authority() -> RealizedEmitterClosure {
   realized_closure_for_v2_direct_rust_door_emit_run()
 }
 
-// THE v1 SEED INTERPRETER, owned here beside the seed emitter because it is the same KIND of
-// fact: which upstream module, appearing in a realized closure, disqualifies a producer that
-// claims not to be the seed. It reached this module from
-// v2.compiler.self_host.ancestry, where it was first written — the ancestry rule that forbids
-// it is a consumer of this classification, not a second home for it (review 63949).
 data v1_seed_interpreter_qualified_module: String = "v1_compiler.v1_interpreter"
 
-// AN EMPTY CLOSURE IS IGNORANCE, NOT INNOCENCE, and it is a producer x closure fact rather than
-// an ancestry one, which is why it lives here. Every clause below asks a NEGATIVE question —
-// is the seed emitter reachable, is the seed interpreter reachable — and negative questions are
-// ALL vacuously satisfied by a closure that names nothing. So RealizedEmitterClosure with no
-// module paths passed this entire admission and minted a V2Emitter* receipt on no evidence at
-// all: bottom-as-ignorance rendered as top-as-answer, gunbc.design_argument::fail_closed. It bites hardest here
-// because the closure carrier is the ONLY evidence this fold consults, so an empty one is not a
-// weak observation but the absence of one.
-//
-// SCOPED TO THE V2Emitter* ARMS deliberately. V1SeedEmitter admits unconditionally by this
-// module's existing design — the seed's provenance is not the thing in question — and tightening
-// that arm would change what every current caller of mint_producer_emission_receipt may mint,
-// which is a different subject with its own consumers. Named here rather than silently skipped.
 data v2_emitter_closure_is_empty: String = "V2Emitter* producer mint refused: realized_closure names no modules at all, so every reachability clause is vacuously satisfied — an unobserved closure is not an admitted one"
 
 data v2_emitter_in_seed_interpreter_closure: String = "V2Emitter* producer mint refused: realized_closure reaches the v1 seed interpreter, so the seed executed on this route — interpreting the program that produced the bytes is producing them"
@@ -255,14 +179,6 @@ type EmitterProducerMintAdmission
   = ProducerMintAdmitted
   | ProducerMintRefused { cause: Symbol }
 
-// 🟢 Canonical admission fold over EmitterProducer (review 44579 predicate-dissolution):
-// emitter_producer_mint_admission is the ONLY total match classifying producer×realized_closure
-// admissibility — mint_producer_emission_receipt consumes this surface; no parallel hand-rolled
-// Bool admissibility predicates.
-
-// The clauses common to every V2Emitter* producer: the closure must be evidence at all, and it
-// must reach neither half of the v1 seed. Factored so the two arms cannot drift, which is the
-// same reason this module refuses to let a consumer re-derive the verdict.
 data v1_seed_emitter_unconditional_admission_frontier: DissolutionCondition = unbound_dissolution(
   description: "declared frontier for the V1SeedEmitter arm of emitter_producer_mint_admission, which admits unconditionally while the V2Emitter* arms refuse an empty closure, a seed-emitter reach and a seed-interpreter reach. An empty closure is exactly as uninformative for the seed as for a v2 producer; what differs is blast radius, not logic. The frontier closes when the seed-produced population is itself enumerated and closed -- when every V1SeedEmitter mint site is reachable from one roster rather than discovered by search -- so that tightening the arm is a change whose refused set can be COMPUTED rather than hoped for. NOT satisfied by adding the empty-closure clause to the seed arm and fixing whatever goes red: that is per-site exception pricing, and it would land the wall without ever establishing what it refuses. Unbound deliberately: the condition is a population becoming enumerable, which is neither a declaration appearing nor one retiring." as NonEmptyStr
 )
@@ -284,29 +200,6 @@ fn v2_emitter_closure_admission(
   }
 }
 
-// THE SEED ARM IS UNCONDITIONAL, AND THAT IS A DECLARED FRONTIER RATHER THAN A DECISION
-// THAT THE QUESTION DOES NOT ARISE. An empty realized closure is exactly as uninformative
-// here as it is for a V2Emitter* producer: v2_emitter_closure_admission refuses it there
-// because the closure is the only evidence the fold consults, and nothing about that
-// reasoning is special to a v2 producer. What differs is the blast radius, not the logic.
-//
-// CONSUMER POPULATION, enumerated rather than estimated, because that is what makes this a
-// frontier and not a shrug. Every site that mints under this arm today:
-// emitter_producer_provenance fabricated_v1_seed_producer_receipt (against
-// cssl_harness_realized_closure, which names v1.compile and v1.compiler.emit_rust), and the
-// four V1SeedEmitter mint sites in
-// v2.test.claim.self_host.direct_rust_door_group_algebra_test. All five supply a non-empty
-// closure, so tightening this arm would refuse none of them TODAY — which is precisely why
-// it must not be tightened casually: a wall that refuses nothing in the current population
-// is indistinguishable from one that is correct, and the arm's unconditional shape is load
-// bearing for callers that have not been written yet.
-//
-// The trigger is carried as a typed row rather than as this prose — see
-// v1_seed_emitter_unconditional_admission_frontier above. A dissolution condition in a comment
-// is unreachable from the ledger that folds them (gunbc.design_argument::source_annotations: a dissolution condition
-// belongs in a typed carrier), and this module's sibling frontiers in
-// v2.compiler.self_host.ancestry are already carried that way, so prose here would be the one
-// frontier of the three that nothing could count.
 fn emitter_producer_mint_admission(
   producer: EmitterProducer,
   closure: RealizedEmitterClosure
@@ -345,21 +238,6 @@ data behavioral_equivalent_with_cargo_qualifications: List<EmissionQualification
   CargoGreen,
   BehavioralEquivalent
 ]
-
-// THE ONE authority relating a probe binding to a qualification population, consumed by BOTH mint
-// and the behavioral advance so neither can drift from the other. Without it,
-// BehavioralProbeUnbound only DESCRIBED the absence of behavioral evidence while the strongest
-// behavioral qualification stayed writable beside it: the advance predicate read build result and
-// qualifications and never looked at the probe, and mint reconciled the producer against its
-// closure but not the qualifications against the probe. A carrier that records a fact the
-// consequential constructor does not consume is the recurring failure this whole lane exists to
-// remove — the fact is present locally and the wall is absent. The relation: BehavioralEquivalent
-// REQUIRES a bound probe, because that qualification asserts a run happened and a bound probe is
-// the only thing that names what ran. SourceProduced and CargoGreen stay legal beside an unbound
-// probe, because producing source and compiling it are exactly the states that precede behavioral
-// evidence — walling those would make the ordinary pre-behavior receipt unwritable. This makes the
-// newly introduced Unbound state non-promotable; it does NOT claim the Boolean advance argument is
-// itself executed evidence, which remains the separate executed-verdict obligation.
 
 data behavioral_equivalent_without_bound_probe: String = "BehavioralEquivalent refused: the receipt carries BehavioralProbeUnbound, so no witness names the compile/run/compare that qualification asserts"
 

@@ -18,10 +18,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 }
 
 data grep_recursive_quiet_flags: NonEmptyStr = "-rqE"
-// `diff` ARGV IS DELIBERATELY ABSENT FROM THIS MODULE. A `diff_recursive_flags` row once
-// sat beside these and was deleted as a fork: the diff invocation is owned by
-// `extdeps.tools.diffutils`' `shell.Diff.Recursive` transport, which carries the flags
-// with the operands they apply to. Re-adding a flags literal here would re-fork it.
 data grep_recursive_numbered_flags: NonEmptyStr = "-rnE"
 
 
@@ -29,15 +25,6 @@ data coreutils_docs: NonEmptyStr = "https://www.gnu.org/software/coreutils/manua
 
 data min_coreutils_version: VersionConstraint = ">= 8.0"
 
-// THE COREUTILS ARGV BUILDERS. Each is one utility's one operation, cited to the manual anchored at
-// the top of this module, admitted by name on extdeps.exec.command argv_command. They exist because
-// every one of these was previously hand-spelled at a call site as a bare word list, which is where
-// a flag can be dropped without anything noticing (gunbc.plans.transport_argv_anemia_dissolution (deleted 2026-11-08)).
-//
-// PATH-resolved program name, deliberately: this repository has made no filesystem observation of
-// the host this command runs on, and an absolute path is a claim about one. The full reasoning, the
-// criterion for climbing to an absolute row, and the counter-example that makes the distinction
-// load-bearing are recorded once at extdeps.exec.command program_spelling_is_an_observation_claim.
 fn cat_program() -> ProgramIdentity = uncataloged_program(invocation: "cat")
 fn nproc_program() -> ProgramIdentity = uncataloged_program(invocation: "nproc")
 fn mktemp_program() -> ProgramIdentity = uncataloged_program(invocation: "mktemp")
@@ -54,106 +41,38 @@ data cut_program: NonEmptyStr = "cut"
 fn od_program() -> ProgramIdentity = uncataloged_program(invocation: "od")
 fn mkdir_program() -> ProgramIdentity = uncataloged_program(invocation: "mkdir")
 
-// -1 ALONE, AND THE NAME CARRIES IT FOR THE SAME REASON rm_force_command's DOES. `-1` forces ONE
-// ENTRY PER LINE, which is what makes the output splittable by the caller: ls(1) columnates when
-// stdout is a terminal and emits one-per-line when it is a pipe, so a caller that does not pass -1
-// is depending on where its output happens to go. It does NOT recurse and does NOT include dotfiles
-// -- that is -a, a different question with a different answer -- so this enumerates exactly the
-// non-hidden entries DIRECTLY under `path`. A caller needing hidden entries or a recursive walk
-// needs its own builder and its own name, not a flags parameter here.
 fn ls_one_per_line_command(path: String) -> ArgvCommand {
   argv_command(program: ls_program(), arguments: ["-1", path])
 }
 
-// -1 -A: ONE ENTRY PER LINE, INCLUDING DOTFILES. ls(1) `-A, --almost-all`: do not ignore entries
-// starting with `.`, but omit the implied `.` and `..`. A caller asking "does this directory hold an
-// entry named N" must see a dot-prefixed N, or a hidden entry reads as absent. `--` ends options so a
-// directory path beginning with `-` is an operand.
 fn ls_almost_all_one_per_line_command(path: String) -> ArgvCommand {
   argv_command(program: ls_program(), arguments: ["-1", "-A", "--", path])
 }
 
-// THE NAMES OF THE DIRECT CHILDREN OF A DIRECTORY, EACH TERMINATED BY NUL AND NOTHING ELSE:
-// `ls -A --zero` -- ls(1) `-A, --almost-all` (dot entries included, the implied `.` and `..`
-// omitted) and `--zero` (end each name with NUL instead of a newline; this row admits GNU
-// coreutils 9.0 as the minimum -- older versions may not know the option, and that refusal exits
-// non-zero, which its consumers read as unobservable, never as empty; `-A` is written explicitly
-// rather than relying on any implied default). THE BOUNDARY-PRESERVING listing: NUL
-// cannot occur inside a name -- the kernel admits every byte but `/` and NUL in a name
-// (path_resolution(7)) -- so an entry may hold spaces, tabs, or newlines and a reader that trims
-// nothing sees a whitespace-only name as a name and a newline-bearing name as ONE entry. WHY THIS
-// ROW AND NOT `find DIR -mindepth 1 -maxdepth 1 -printf '%f\0'`: find stats the entries it walks
-// to decide what it has, so a readable-but-not-searchable directory (mode 0444; read enumerates,
-// search resolves, path_resolution(7)) makes find exit non-zero with an error even though its
-// names are listable -- measured on this host: on a 0444 directory, find answers "Permission
-// denied" with exit 1 where `ls -A --zero` prints the NUL-terminated names and exits 0. ls answers
-// from readdir(3) and, where the filesystem reports entry types (d_type: ext4, tmpfs), it does
-// not stat children at all. The caveat is two-sided and both consumers fail closed on it: a
-// listing that exits NON-ZERO -- an older coreutils refusing `--zero`, a filesystem without
-// d_type under a parent that cannot be stat-ed, an unreadable or missing directory -- is read by
-// its consumers as THIS LISTING DID NOT ANSWER, never as empty and never as "the name is not
-// there" (ls(1) EXIT STATUS: 2 for serious trouble, including an invalid option or an absent
-// operand). CONSUMERS: witness_tree_parent_listing_state (membership by exact equality against
-// the NUL-terminated entries) and witness_directory_listing_is_provably_empty (zero entries FROM
-// A LISTING THAT RAN) in test.claim.roadmap.witness_supplied_instance. DIRECTORY SEMANTICS ON THE
-// OPERAND: ls(1) lists FILE OPERANDS THEMSELVES -- `ls -A --zero -- <regular-file>` exits 0 and prints
-// the operand's own name (measured on the battery host, coreutils 9.7), which a child-listing reader
-// would take for a clean listing that does not name the child, i.e. for ABSENCE beneath a file. So the
-// row asks the question it names -- children OF A DIRECTORY -- by appending exactly one trailing
-// separator: with a trailing separator the FILE/'/' form refuses "Not a directory" at exit 2
-// (measured; path_resolution(7) requires the slash-suffixed component to be a directory), while
-// directories answer unchanged -- the 0444 listable-not-searchable parent still lists at exit 0
-// (measured), and a trailing separator on an absolute operand is a second separator on the last
-// component, which collapses to the same directory. An operand that is a dangling symbolic link or is
-// missing exits 2 as before: a listing that did not answer, never an answer of absence.
 fn ls_child_names_command(path: String) -> ArgvCommand {
   argv_command(program: ls_program(), arguments: ["-A", "--zero", "--", join([path, "/"], "")])
 }
 
-// mktemp -d WITH A TEMPLATE: coreutils creates a NEW directory named from the template (trailing
-// X's replaced), mode 0700, and prints its path; it refuses rather than reuse an existing name
-// (coreutils manual, "mktemp invocation"). That exclusive creation is what makes the directory one
-// caller's own. This is the argv for a remote typed-argv transport; extdeps.shell shell.Mktemp
-// DirWithTemplate is the local realization of the same invocation -- the op-plus-builder seam
-// extdeps.crypto.hash records for sha256sum, folding when a transport row can be read from the
-// operation itself.
 fn mktemp_directory_command(template: NonEmptyStr) -> ArgvCommand {
   argv_command(program: mktemp_program(), arguments: ["-d", template as String])
 }
 
-// mkdir -p: create the directory and any missing parents; an existing directory is success.
 fn mkdir_parents_command(path: String) -> ArgvCommand {
   argv_command(program: mkdir_program(), arguments: ["-p", "--", path])
 }
 
-// mkdir WITHOUT -p IS CREATE-ONLY: it creates exactly one directory and REFUSES with "File exists"
-// when the name is already taken, and it refuses when the parent is missing rather than creating it
-// (coreutils manual, "mkdir invocation"). The kernel's mkdir(2) is atomic, so two invocations
-// racing on one name leave one winner and one refusal and never a merged result -- which is what
-// lets the NAME of the directory be the record and a repeated invocation be harmless.
 fn mkdir_create_only_command(path: String) -> ArgvCommand {
   argv_command(program: mkdir_program(), arguments: ["--", path])
 }
 
-// mkdir -m: the mode is applied at creation (coreutils manual, "mkdir invocation": -m sets the file mode
-// as in chmod, not a=rwx - umask), so the directory is never visible with a wider mode. Without -p this is
-// still create-only: success proves the name did not exist, so the new directory is empty.
 fn mkdir_create_only_with_mode_command(path: String, octal_mode: NonEmptyStr) -> ArgvCommand {
   argv_command(program: mkdir_program(), arguments: ["-m", octal_mode as String, "--", path])
 }
 
-// ln WITHOUT -s IS A HARD LINK, and without -f it REFUSES when the destination exists (coreutils
-// "ln invocation"): the create-only publication step. A second name for the same inode, never a
-// replacement of the bytes behind an existing name. -T (--no-target-directory) treats the destination as a
-// NAME, never as a directory to link into: without it an existing directory destination (or a symlink to
-// one) makes ln succeed by creating source's basename INSIDE it, a "publication" at a path nobody named.
 fn ln_hard_command(source: String, destination: String) -> ArgvCommand {
   argv_command(program: ln_program(), arguments: ["-T", "--", source, destination])
 }
 
-// ls -ld: ONE long-format line for the path itself, never its contents. The -n form prints numeric
-// uid and gid where the plain form prints names. Both are portable argv, which a printf-format
-// `stat -c %u...` is not under a far-side shell re-parse allowlist that excludes `%`.
 fn ls_long_directory_command(path: String) -> ArgvCommand {
   argv_command(program: ls_program(), arguments: ["-ld", "--", path])
 }
@@ -166,27 +85,14 @@ fn cat_command(path: String) -> ArgvCommand {
   argv_command(program: cat_program(), arguments: [path])
 }
 
-// nproc WITH NO OPERANDS PRINTS THE PROCESSING UNITS AVAILABLE TO THE CURRENT PROCESS (GNU coreutils
-// nproc), so a reading taken inside a cgroup or affinity mask is that bound, not the machine's count.
 fn nproc_command() -> ArgvCommand {
   argv_command(program: nproc_program(), arguments: [])
 }
 
-// od(1) OVER ONE BYTE SPAN, AS HEX: -j skips `offset` bytes and -N reads at most `length`, both byte
-// counts (coreutils "od invocation"); -An drops the address column, -tx1 prints one two-digit lowercase
-// hex byte per unit, and -v prints every line rather than folding repeats into `*` -- without it a run
-// of equal lines is not its bytes. The output is whitespace-separated hex; a span past the end prints
-// fewer bytes than asked, which the caller's length check reads, never a padded answer.
 fn od_hex_span_command(path: String, offset: Int, length: Int) -> ArgvCommand {
   argv_command(program: od_program(), arguments: ["-An", "-v", "-tx1", "-j", to_string(offset), "-N", to_string(length), "--", path])
 }
 
-// od(1) OVER A WHOLE FILE, AS HEX: the exact-bytes read over a transport that trims captured stdout
-// (bounded_shell_host_drain retained_utf8_lossy_trimmed is trim_end, so `cat` loses a file's final
-// newline: gunbc.recurring_failure_mode a_termination_contract_is_met_by_a_trimming_transport). Hex digits
-// and spaces are not whitespace the trim can take from the END of a file's content -- the last byte is
-// always a two-digit group -- so every byte of the file survives, trailing newline included. Unlike
-// od_hex_span_command there is no -N, so a file larger than any chosen span is read whole rather than cut.
 fn od_hex_file_command(path: String) -> ArgvCommand {
   argv_command(program: od_program(), arguments: ["-An", "-v", "-tx1", "--", path])
 }
@@ -195,42 +101,22 @@ fn cp_command(source: String, destination: String) -> ArgvCommand {
   argv_command(program: cp_program(), arguments: [source, destination])
 }
 
-// `--update=none` (coreutils 9.3+, "cp invocation"): copy only when the destination does not exist,
-// and exit 0 either way -- a postinst's "install from default if absent", not an overwrite.
 fn cp_preserve_if_absent_command(source: String, destination: String) -> ArgvCommand {
   argv_command(program: cp_program(), arguments: ["-p", "--update=none", source, destination])
 }
 
-// COPY A SYMBOLIC LINK AS A LINK: `cp -P` (cp invocation, "-P, --no-dereference: do not follow
-// symbolic links"; cp(1) "Copying Files and Directories" -- WITHOUT this flag cp follows a source
-// symlink and writes the TARGET'S CONTENTS as a regular file at the destination, which is exactly
-// what install(1) does too, so a payload link -- a venv interpreter shim, a compatibility alias --
-// would be silently replaced by a copy of whatever it pointed at the moment of the copy). -P changes
-// no other behaviour: no -p (the tree install sets mode and ownership with its own owned steps, and
-// a link's own mode and ownership are set with the chown --no-dereference row beside this one), no
-// recursion flags (the caller hands one entry). THE ARGV FORM, like coreutils_install_file_owned_argv:
-// a caller that elevates builds the command itself with sudo_elevate_command.
 fn cp_copy_as_link_argv(source: String, destination: String) -> List<String> {
   concat([cp_program().invocation as String], cp_copy_as_link_arguments(source: source, destination: destination))
 }
 
-// THE OPERANDS OF cp -P, without the program word: the one spelling both the argv form above and the
-// unelevated command below take.
 fn cp_copy_as_link_arguments(source: String, destination: String) -> List<String> {
   ["-P", source, destination]
 }
 
-// cp -P AS THE INVOKING PRINCIPAL: the link written as the link, owned by whoever runs it. For a caller
-// that writes into a tree it owns (gunbc.host.host_effect_realize's staged tree install, whose ownership
-// is declared by the archive rather than set per entry), so no chown follows it.
 fn cp_copy_as_link_command(source: String, destination: String) -> ArgvCommand {
   argv_command(program: cp_program(), arguments: cp_copy_as_link_arguments(source: source, destination: destination))
 }
 
-// install(1) COPYING /dev/null CREATES AN EMPTY FILE WITH ITS FINAL OWNER AND MODE IN ONE STEP.
-// The point is the ORDER it makes possible: a file that will later hold a secret exists with its
-// restrictive mode before a single secret byte is written, so there is no window in which the bytes
-// sit under the default umask. Mode is an octal spelling because that is what -m documents.
 fn install_empty_file_command(path: String, octal_mode: NonEmptyStr, uid: Int, gid: Int) -> ArgvCommand {
   argv_command(
     program: install_program(),
@@ -238,70 +124,22 @@ fn install_empty_file_command(path: String, octal_mode: NonEmptyStr, uid: Int, g
   )
 }
 
-// -f ALONE, NEVER -rf, AND THAT IS THE POINT OF THE NAME. -f makes a missing file a success, which
-// is what an unlink-if-present means; it does NOT recurse, so a path that turns out to be a
-// directory refuses instead of destroying its contents. The recursive form is a different operation
-// and needs its own name and its own call site, not a flags parameter here.
 fn rm_force_command(path: String) -> ArgvCommand {
   argv_command(program: rm_program(), arguments: [coreutils_rm_force_flag as String, path])
 }
 
-// THE SIBLING THE ANNOTATION ABOVE PROMISED, MINTED ONLY WHEN A CALLER ACTUALLY NEEDED IT AND
-// MEASURED RATHER THAN ASSUMED. gunbc.runner.runner_guest_image's tree staging called rm_force_command on
-// a DIRECTORY it rebuilds each run; -f refused, exactly as the row above says it must, and the
-// build failed on the second run on any host (srv2, fleet-converge run 33993440148: "rm: cannot
-// remove '.../tree/ubuntu-24.04-aarch64-runner-2.336.0': Is a directory"). The first run on a
-// never-built host succeeded, so the defect was invisible until a host was used twice.
-//
-// The refusal was the substrate working. What was wrong was the CALLER, whose own annotation
-// claimed it issued `rm -rf` while it issued `rm -f` -- a gunbc.design_argument::source_annotations annotation asserting the very
-// property that failed, which no Accepted program could contradict.
 fn rm_recursive_force_command(path: String) -> ArgvCommand {
   argv_command(program: rm_program(), arguments: [coreutils_rm_force_recursive_flags as String, path])
 }
 
-// THE RECURSIVE DELETE THAT STAYS ON ONE FILE SYSTEM. GNU rm's --one-file-system: "when removing a
-// hierarchy recursively, skip any directory that is on a file system different from that of the
-// corresponding command line argument" (coreutils manual, rm invocation). A delete of a directory
-// something is still mounted under would otherwise descend into the mount and remove the mounted
-// file system's contents; with this flag rm skips it, fails, and leaves the directory present --
-// which an absence readback then reports, rather than a host path being emptied through a mount.
 fn rm_recursive_force_one_file_system_command(path: String) -> ArgvCommand {
   argv_command(program: rm_program(), arguments: [coreutils_rm_force_recursive_flags as String, coreutils_rm_one_file_system_flag as String, path])
 }
 
-// THE ARGV TAIL FORM of the delete above, for a caller that hands the command to another program to run
-// per entry (find -exec). The operand paths follow it.
 fn rm_recursive_force_one_file_system_exec_argv() -> List<String> {
   [rm_program().invocation as String, coreutils_rm_force_recursive_flags as String, coreutils_rm_one_file_system_flag as String]
 }
 
-// ln(1) -- GNU coreutils, "ln: Make links between files". -s makes a SYMBOLIC link, -f removes an
-// existing destination first, -n treats a destination that is itself a symlink to a directory as a
-// file to replace, and -T (--no-target-directory) makes ln REFUSE when the destination is a real
-// directory instead of creating the link INSIDE it. The four are one operation -- "make exactly
-// this path a symlink to that target, or refuse" -- and the name carries all of them so a caller
-// cannot obtain the target-directory form by dropping a flag.
-//
-// THIS IS THE ONE HOME OF `ln -sfnT`. extdeps.shell carried a `shell.Symlink AtomicReplace` service
-// with the same argv and the same -T rationale; its two consumers (gunbc.package_delivery
-// publish_codex_runtime_current_link and the event-log real-execution witness) were moved onto this
-// builder and the service deleted, so one upstream fact has one declaration (review 68813 on
-// #11760) -- the direction gunbc.plans.transport_argv_anemia_dissolution (deleted 2026-11-08) names. extdeps.linux.usb_gadget
-// configfs_op_line WAS the last hand-spelled `ln -sf` inside a script string; that frontier has now
-// folded: the gadget's symlink op mints through ln_symbolic_force_into_directory_command (the
-// into-directory sibling below), because the -T form refuses precisely the into-directory case the
-// configfs procedure needs to succeed. The renderer's retirement obligation is discharged -- the
-// declaration is deleted, and its trigger went with it.
-//
-// -T IS THE FAIL-CLOSED HALF AND -n IS NOT A SUBSTITUTE FOR IT (sunny-ant-606 review of #11760).
-// -n covers only a symlink-to-directory; against a REAL directory at LINK_NAME, `ln -sfn T D` exits
-// 0 having created D/T's-basename, so the command succeeds while the intended path was never made a
-// link -- a witness pinning the argv stays green over an image with no link. With -T that case is a
-// nonzero exit, which is what makes the builder's claim ("this path is now a link") true whenever it
-// returns success. The target is spelled as given and never resolved: a symlink's target is text the
-// kernel reads at open time, which is the whole reason gunbc.runner.runner_guest_image can point a file
-// inside an image at a path that exists only once that image has booted.
 fn ln_program() -> ProgramIdentity = uncataloged_program(invocation: "ln")
 data coreutils_ln_symbolic_force_exact_destination_flags: NonEmptyStr = "-sfnT"
 
@@ -312,12 +150,6 @@ fn ln_symbolic_force_command(target: String, link_name: String) -> ArgvCommand {
   )
 }
 
-// THE CREATE-ONLY SYMBOLIC LINK: `ln -sT` WITHOUT -f. Same -T discipline as the forced row above (the
-// link name is a NAME, never a directory to link into), but without -f's removal of an existing
-// destination: ln(1) refuses when the name is taken, so the command's own nonzero exit IS the race
-// guard. A caller that observed an established absence and then runs THIS either creates the link or
-// fails without touching whatever took the name — the half of the staging contract the forced builder
-// cannot express (it would overwrite the very foreign sibling the caller must leave untouched).
 data coreutils_ln_symbolic_create_only_flags: NonEmptyStr = "-sT"
 
 fn ln_symbolic_command(target: String, link_name: String) -> ArgvCommand {
@@ -327,26 +159,6 @@ fn ln_symbolic_command(target: String, link_name: String) -> ArgvCommand {
   )
 }
 
-// THE INTO-DIRECTORY SIBLING, AND WHY IT IS NOT THE BUILDER ABOVE WITH FEWER FLAGS. configfs's
-// gadget procedure adds a function INSTANCE to a configuration DIRECTORY -- `ln -sf T D/` makes
-// basename(T) a symlink inside D, which is the operation the kernel's gadget_configfs procedure
-// spells. The -sfnT form above REFUSES exactly that case: D is a real directory, and -T makes
-// that a nonzero exit, so folding the gadget onto it would mint a setup that refuses on a live
-// host. Two spellings, two different success contracts -- two operations, two names, no flags
-// parameter (the same rule the -f/-rf split above records).
-//
-// THE DESTINATION ARRIVES DIRECTORY-SPELLED, AND THAT IS LOAD-BEARING, NOT SPELLING PREFERENCE.
-// With the trailing separator, a D that does not exist fails with ENOENT instead of minting a
-// LINK NAMED D -- the fail-closed half of "into the directory"; without it, `ln -sf T D` on a
-// missing D silently creates that stray link and reports success. The one live caller
-// (extdeps.linux.usb_gadget configfs_prepared_realization) DERIVES the destination directory-spelled
-// from the prepared link operation's own validated fields -- the configuration name cannot carry a
-// slash or a dot segment (configfs_name_verdict refuses it one preparation earlier) -- so the
-// contract is enforced by construction upstream of any argv, not hoped for here.
-//
-// PATH-RESOLVED program spelling, for the reason program_spelling_is_an_observation_claim
-// (extdeps.exec.command) records: the gadget setup runs on an OpenBMC image over ssh, whose
-// filesystem this repository has not observed, so an absolute path would fabricate a host fact.
 data coreutils_ln_symbolic_force_into_directory_flags: NonEmptyStr = "-sf"
 
 fn ln_symbolic_force_into_directory_command(target: String, directory: String) -> ArgvCommand {
@@ -356,30 +168,16 @@ fn ln_symbolic_force_into_directory_command(target: String, directory: String) -
   )
 }
 
-// rmdir(1) -- GNU coreutils, "rmdir: remove directories if they are empty". rmdir REFUSES a
-// non-empty directory, which is the fail-closed half: a removal that would empty a directory
-// holding something it did not create stops instead of destroying it. This builder mints the
-// plain command and carries NO tolerance policy: "an already-absent directory is already
-// converged" is configfs TEARDOWN policy -- a property of the gadget teardown's five rmdir
-// operations, not of every rmdir invocation -- so its declared frontier lives beside
-// ConfigfsRmdir in extdeps.linux.usb_gadget (moved there per review on a28daf4844, finding 3,
-// from this module, where it fronted a declaration whose other callers have no such policy).
-//
-// PATH-RESOLVED spelling for the same unobserved-OpenBMC reason the ln sibling above carries.
 fn rmdir_program() -> ProgramIdentity = uncataloged_program(invocation: "rmdir")
 
 fn rmdir_command(path: String) -> ArgvCommand {
   argv_command(program: rmdir_program(), arguments: [path])
 }
 
-// The format string is the first operand and the values follow it, exactly as printf(1) takes them.
 fn printf_command(format: String, values: List<String>) -> ArgvCommand {
   argv_command(program: printf_program(), arguments: append([format], items: values))
 }
 
-// true(1) does nothing and exits 0. It is a real utility rather than a placeholder, and it is here
-// because a control that asks "does the runner report success for a command that succeeds and
-// prints nothing" needs a program whose whole contract is exactly that.
 fn true_command() -> ArgvCommand {
   argv_command(program: true_program(), arguments: [])
 }
@@ -390,60 +188,26 @@ fn whoami_command() -> ArgvCommand {
 
 fn pwd_program() -> ProgramIdentity = uncataloged_program(invocation: "pwd")
 
-// pwd PRINTS the working directory and nothing else (coreutils pwd(1)). The deleted fleet
-// ssh-config pin script embedded the same fact with $(pwd) inside a shell substitution; the
-// typed runner captures the same stdout without a shell, so the path that lands in the ssh
-// config is still absolute and still names the fragment beside the run that wrote it.
 fn pwd_command() -> ArgvCommand {
   argv_command(program: pwd_program(), arguments: [])
 }
 
-// tee WITHOUT -a OVERWRITES the named file; WITH -a it opens it for APPEND, so bytes written by
-// anyone else before tee opens the file are preserved and a concurrent append cannot be erased by
-// a whole-file rewrite (tee(1), GNU coreutils). The payload arrives on STDIN -- never argv -- so
-// a key line carrying spaces or quotes cannot change the command's meaning. `--` ends the option
-// list, so a path beginning with a dash is a filename.
 fn tee_program() -> ProgramIdentity = uncataloged_program(invocation: "tee")
 
 fn tee_append_command(path: String) -> ArgvCommand {
   argv_command(program: tee_program(), arguments: ["-a", "--", path])
 }
 
-// readlink PRINTS a symlink's target and refuses on a path that is not a symlink -- which is what
-// makes it an observation rather than a read: /proc/PID/exe answers "which file is this process
-// executing", and a non-symlink there is a broken assumption, not empty output.
 fn realpath_program() -> ProgramIdentity = uncataloged_program(invocation: "realpath")
 
-// realpath -e PRINTS a path's canonical absolute spelling, every symlink resolved, and refuses when a component is missing: the same argv as
-// shell.Path.Canonical (extdeps.shell), which is an effect on the local host; this is its ArgvCommand form for a CommandHost, which a remote host needs.
 fn realpath_canonical_command(path: String) -> ArgvCommand {
   argv_command(program: realpath_program(), arguments: ["-e", "--", path])
 }
 
-// realpath -m CANONICALIZES A PATH THAT NEED NOT EXIST: realpath(1), "-m, --canonicalize-missing: no component
-// of the path need exist" — symlinks that do exist are resolved, "." and ".." are collapsed, and a missing
-// trailing component is accepted rather than refused. This is the form a guard running BEFORE a create needs:
-// the -e row above refuses on a missing component, which is exactly the state of the path being judged when the
-// question is "may anything be created here".
 fn realpath_canonicalize_missing_command(path: String) -> ArgvCommand {
   argv_command(program: realpath_program(), arguments: ["-m", "--", path])
 }
 
-// realpath -m -z CANONICALIZES A NEED-NOT-EXIST PATH AND TERMINATES THE ANSWER WITH NUL, so the
-// bytes survive the transport. WHY A SECOND ROW BESIDE -m: the host's shell.Exec.RunArgv stdout
-// drain applies Rust `str::trim_end()` to the captured bytes BEFORE any `.dag` helper sees them
-// (src/v1/stage0/src/bounded_shell_host_drain.rs `StreamCaptureObservation::retained_utf8_lossy_trimmed` -- a follow-up owned by the store-migration lane, not yet filed), and
-// `trim_end` strips trailing Unicode WHITESPACE -- so a newline-terminated capture silently
-// loses a trailing space, although path_resolution(7) admits every byte but `/` and NUL in a
-// name. NUL is not whitespace, so `realpath -m -z` prints the resolved text exactly and ends it
-// with one NUL. VERSIONED: `-z, --zero end each output line with NUL, not newline` is
-// realpath(1) (GNU coreutils; --zero present since coreutils 8.25, host certified at 9.7).
-// An unrecognized-option refusal (older coreutils) exits nonzero, which the capture helper
-// reads as UNOBSERVABLE and refuses -- the same rule as the `--zero` row of
-// `ls_child_names_command` above, and never as an empty or absent answer.
-// CONSUMER: `witness_resolved_path` in test.claim.roadmap.witness_supplied_instance, whose
-// capture requires exactly one trailing NUL (`witness_decode_one_nul_terminated`) and treats any
-// other output shape -- no terminator, doubled terminator, embedded NUL -- as unobservable.
 fn realpath_canonicalize_missing_zero_command(path: String) -> ArgvCommand {
   argv_command(program: realpath_program(), arguments: ["-m", "-z", "--", path])
 }
@@ -452,24 +216,10 @@ fn readlink_command(path: String) -> ArgvCommand {
   argv_command(program: readlink_program(), arguments: [path])
 }
 
-// readlink OVER MANY PATHS, IN ONE INVOCATION, WITH -v. MEASURED on coreutils 9.7 (the version this
-// repository's toolchain pins): readlink accepts one operand per path and prints one line per operand it
-// COULD read, in operand order, with no label naming which path a line belongs to. Without -v an operand it
-// could not read produces NO output at all and the exit status becomes 1, so a missing line cannot be
-// attributed. -v / --verbose makes it report each failed operand on stderr as `readlink: <path>: <strerror>`
-// (exit status still 1), which is what lets a caller tell a vanished operand (No such file or directory) from
-// any other failure. `--` guards a leading dash.
 fn readlink_links_command(paths: List<String>) -> ArgvCommand {
   argv_command(program: readlink_program(), arguments: concat(["-v", "--"], paths))
 }
 
-// install(1) — GNU coreutils, "Setting file attributes" / install invocation. The flags used
-// here are the ones that manual defines: -d creates each named directory, -m sets the mode,
-// -o and -g set owner and group at creation. Owner-at-creation is why this repository installs
-// rather than copying and fixing up: the wrongly-owned intermediate state has no moment in
-// which to exist. install does NOT create missing parents — that is upstream behaviour, stated
-// here so a caller does not assume otherwise (the annotation on gunbc.live_deploy.emit
-// path_parent_dir is the receipt for what assuming it costs).
 data coreutils_install_directory_flag: NonEmptyStr = "-d"
 data coreutils_install_mode_flag: NonEmptyStr = "-m"
 data coreutils_install_owner_flag: NonEmptyStr = "-o"
@@ -480,9 +230,6 @@ fn coreutils_install_directory_argv(mode: FileMode, path: String) -> List<String
   concat([coreutils_install_binary_name as String], coreutils_install_directories_arguments(mode: mode, paths: [path]))
 }
 
-// THE OPERANDS OF `install -d` FOR DIRECTORIES THE INVOKING PRINCIPAL OWNS, without the program word,
-// for a caller that runs install through its own resolved program; install -d takes a list, and every
-// directory named gets the one mode.
 fn coreutils_install_directories_arguments(mode: FileMode, paths: List<String>) -> List<String> {
   concat(
     [
@@ -494,9 +241,6 @@ fn coreutils_install_directories_arguments(mode: FileMode, paths: List<String>) 
   )
 }
 
-// install -d -m AS THE INVOKING PRINCIPAL: the directory created with its mode, owned by whoever runs it
-// (coreutils_install_directories_arguments' one spelling). For a principal creating directories in a tree
-// it owns -- the staged tree install, whose ownership the archive declares.
 fn install_directory_mode_command(mode: FileMode, path: String) -> ArgvCommand {
   argv_command(program: install_program(), arguments: coreutils_install_directories_arguments(mode: mode, paths: [path]))
 }
@@ -521,22 +265,10 @@ fn coreutils_install_file_owned_argv(
   ]
 }
 
-// THE NUMERIC MODE OPERAND FOR A DIRECTORY, spelled so the set-id bits it states are the ones applied.
-// GNU chmod(1) and install(1) keep an existing directory's set-user-ID and set-group-ID bits when the
-// numeric mode has four or fewer octal digits, and a directory created under a set-group-ID parent
-// inherits that bit the same way; a mode written with five digits -- a leading zero before the
-// special digit -- states the set-id bits explicitly (GNU coreutils manual, "Directories and the
-// Set-User-ID and Set-Group-ID Bits"). Observed on srv1, GNU coreutils 9.4, 2026-10-12: on a 2700
-// directory `install -d -m 0700` and `chmod 0700` both leave 2700, and `install -d -m 0700` under a
-// 2770 parent creates 2700; `-m 00700` gives 700 in all three. A regular file is not subject to it
-// (`chmod 0750` clears setgid on a file), so the rule, and this operand, are the directory's.
 fn coreutils_directory_mode_operand(mode: FileMode) -> String {
   join(["0", file_mode_octal(mode: mode)], "")
 }
 
-// THE OPERANDS OF `install -d` FOR AN OWNED DIRECTORY, without the program word, so a caller that
-// names the program by its own authorized path (an elevated executor's sudoers grant) spells the
-// operands through this one builder rather than beside it.
 fn coreutils_install_directory_owned_arguments(
   mode: FileMode,
   owner: NonEmptyStr,
@@ -558,10 +290,6 @@ fn coreutils_install_directory_owned_options(mode: FileMode, owner: NonEmptyStr,
   ]
 }
 
-// THE SAME install -d -m -o -g WORDS, PROGRAM FIRST, WITH THE DIRECTORY OPERAND LEFT FOR THE PROCESS THAT RUNS
-// THEM TO APPEND. A systemd stop hook's record name is composed from values only its own environment holds
-// (extdeps.posix.sh_invocation posix_sh_exec_with_operand_command appends it), so the operand cannot be a
-// word here; everything before it is spelled by the one owned-directory builder above.
 fn install_directory_owned_words_before_operand(mode: FileMode, owner: NonEmptyStr, group: NonEmptyStr) -> List<String> {
   concat([install_program().invocation as String], coreutils_install_directory_owned_options(mode: mode, owner: owner, group: group))
 }
@@ -578,15 +306,6 @@ fn coreutils_install_directory_owned_argv(
   )
 }
 
-// THE ARGV COMMAND OVER THE ONE SPELLING OF install -d -m -o -g (coreutils_install_directory_owned_arguments).
-// install -d CREATES A DIRECTORY WITH ITS FINAL OWNER, GROUP AND MODE IN ONE STEP (coreutils manual, "install
-// invocation"): who OWNS what a privileged process creates is the point, since a mkdir run as root leaves a
-// root-owned directory its real consumer cannot rename. Owner and group are NAMES because install(1) accepts
-// either spelling and callers hold declared account names. Consumer: gunbc.roadmap.roadmap_attempt_exit_spool
-// attempt_exit_hook, which renders it as the ExecStopPost record creation, and the per-attempt grant that creates
-// .git/worktrees/<key> at spawn time: that directory has no topology to assert at plan time and an ADDITIVE sweep
-// cannot reach a declared mode from a ~0755 top, so it needs the same three-field restatement. -o is permitted
-// without privilege when it names the invoking principal itself, and -g when it names a group the invoker belongs to.
 fn install_directory_owned_argv_command(mode: FileMode, owner: NonEmptyStr, group: NonEmptyStr, path: String) -> ArgvCommand {
   argv_command(
     program: install_program(),
@@ -594,12 +313,6 @@ fn install_directory_owned_argv_command(mode: FileMode, owner: NonEmptyStr, grou
   )
 }
 
-// install(1) WITHOUT OWNER OR GROUP FLAGS: copy SOURCE to DEST setting the mode at creation,
-// ownership following the invoking principal. Its one caller reaches it through
-// sudo_elevate_command, so the invoking principal IS root and -o/-g would be restatements of the
-// elevation itself; the owned variants above exist for callers that create as one principal and
-// hand the file over. install does NOT create missing parents -- that is upstream behaviour,
-// stated at the section comment above so a caller does not assume otherwise.
 fn coreutils_install_file_argv(mode: NonEmptyStr, source: String, dest: String) -> List<String> {
   [
     coreutils_install_binary_name as String,
@@ -610,15 +323,6 @@ fn coreutils_install_file_argv(mode: NonEmptyStr, source: String, dest: String) 
   ]
 }
 
-// dd(1) -- GNU coreutils, "dd: convert and copy a file". This repository's one use is the
-// BYTE-EXACT STAGED WRITE: `dd of=PATH status=none` truncates and overwrites PATH from stdin, and
-// status=none suppresses the statistics line dd otherwise prints to stderr, so the command's log
-// carries only what the caller chose to log. dd rather than tee because tee ECHOES the bytes into
-// its own stdout -- the command log would carry the unit file's contents twice, once as payload
-// and once as log; the reasoning is recorded at gunbc.typed_remote_file_write, whose convergence
-// law this builder serves on the LocalShell and SshShell transports. `of=PATH` is ONE word -- dd's
-// own operand grammar, not a flag and a separate path -- and the PAYLOAD is never an argv element:
-// it crosses as stdin, so no byte of it can change the command's meaning.
 data coreutils_dd_binary_name: NonEmptyStr = "dd"
 
 fn dd_program() -> ProgramIdentity = uncataloged_program(invocation: coreutils_dd_binary_name)
@@ -627,28 +331,14 @@ fn dd_overwrite_path_command(path: String) -> ArgvCommand {
   argv_command(program: dd_program(), arguments: [concat("of=", path), "status=none"])
 }
 
-// dd(1) conv=fsync -- GNU coreutils manual, "dd invocation", conversion list: "fsync: Synchronize output
-// data and metadata just before finishing", so a zero exit means the staged bytes reached stable storage.
-// The target is a STAGING file this caller already created (mktemp_file_command), never a published name,
-// so truncating it is the point. Payload is stdin.
 fn dd_fsync_into_staging_command(path: String) -> ArgvCommand {
   argv_command(program: dd_program(), arguments: [concat("of=", path), "conv=fsync", "status=none"])
 }
 
-// mktemp(1) WITHOUT -d creates one EMPTY regular file (mode 0600) with a name no other caller holds and
-// prints it (coreutils manual, "mktemp invocation"): the staging name is ALLOCATED by the host, not
-// calculated, the same rule extdeps.filesystem.rust_realization states for the local realization.
 fn mktemp_file_command(template: NonEmptyStr) -> ArgvCommand {
   argv_command(program: mktemp_program(), arguments: ["--", template as String])
 }
 
-// rm(1) — GNU coreutils, "Removing files or directories". Three shapes are used in this
-// repository and the distinction between them is load-bearing, not stylistic: -f removes a file
-// and does not fail when it is already absent (idempotent teardown); -d removes an EMPTY
-// directory and REFUSES a non-empty one, which is a fail-closed precondition rather than a
-// weaker rm -r; -rf removes a tree. Choosing -rf where -d was meant turns a loud refusal into
-// silent destruction, so the three carry separate names rather than a flags parameter a caller
-// fills in.
 fn rm_program() -> ProgramIdentity = uncataloged_program(invocation: "rm")
 data coreutils_rm_force_flag: NonEmptyStr = "-f"
 data coreutils_rm_empty_directory_flag: NonEmptyStr = "-d"
@@ -676,28 +366,8 @@ fn coreutils_rm_force_recursive_argv(path: String) -> List<String> {
   ]
 }
 
-// `timeout` RUNS A COMMAND UNDER A DEADLINE THE COMMAND ITSELF CANNOT EXTEND, which is the only
-// reason it is here. Coreutils documents it as running COMMAND with a time limit, sending a signal
-// when the limit is reached and exiting 124 if it fired.
 fn timeout_program() -> ProgramIdentity = uncataloged_program(invocation: "timeout")
 
-// `--kill-after` IS PART OF THE OPERATION, NOT A REFINEMENT OF IT. Plain `timeout` sends TERM and
-// then WAITS: a process that ignores TERM, or one wedged in the kernel, outlives the deadline it was
-// supposed to be bounded by -- so a deadline without a follow-up KILL is not a deadline, it is a
-// request. The grace period is a parameter because how long a subject deserves to shut down cleanly
-// is the caller's fact, and the escalation is unconditional because a bounded lifetime that the
-// subject can decline is exactly the escape hatch gunbc.design_argument::fail_closed refuses.
-//
-// THE WRAPPED COMMAND IS AN ArgvCommand AND ITS PROGRAM IS NOT RE-SPELLED. This takes the built
-// command rather than a program and a word list, so the deadline composes over any command that
-// already came through an admitted builder and cannot be used to smuggle an unbuilt argv into a
-// process -- the seal extdeps.exec.command holds is not weakened by wrapping.
-// THE OPERANDS ARE MAGNITUDES AND THE SUFFIX IS RENDERED HERE, which is the same boundary move
-// mke2fs_populate_command makes for its fs-size. coreutils reads an unsuffixed DURATION as seconds,
-// so a bare number happens to mean the right thing today and stops meaning it the moment a caller
-// intends minutes -- the unit would live in a call site's head rather than in the value. Carrying
-// std.measure's Second and emitting `s` here is what makes the operand mean one thing everywhere,
-// and it consumes the existing time authority rather than re-minting a duration vocabulary.
 fn coreutils_duration_operand(d: Second) -> String {
   concat(to_string(second_count(s: d)), "s")
 }
@@ -716,13 +386,8 @@ fn timeout_command(duration: Second, kill_after: Second, command: ArgvCommand) -
   )
 }
 
-// EXIT 124 IS `timeout`'s OWN ANSWER, and reading it as an ordinary failure would conflate two very
-// different events: a subject that ran and failed, and a subject that was still running when its
-// deadline arrived. Only the second says the bound did work.
 data coreutils_timeout_expired_exit_code: Int = 124
 
-// THE BYTES AVAILABLE ON THE FILESYSTEM HOLDING A PATH (df(1): -B1 byte units, --output=avail the one
-// column). df prints a header line and then the figure, so the caller reads the last line.
 data df_program: NonEmptyStr = "df"
 
 fn df_available_bytes_argv(path: String) -> List<String> {
@@ -730,13 +395,10 @@ fn df_available_bytes_argv(path: String) -> List<String> {
 }
 
 
-// Copy a file setting its mode at creation, ownership following the invoking principal: the unprivileged
-// sibling of install_file_owned_command, for a principal copying a file it can read into a directory it owns.
 fn install_file_mode_command(source: String, destination: String, mode: NonEmptyStr) -> ArgvCommand {
   argv_command(program: install_program(), arguments: [coreutils_install_mode_flag as String, mode as String, source, destination])
 }
 
-// Copy a file with ownership established before an unprivileged consumer can open it.
 fn install_file_owned_command(source: String, destination: String, mode: NonEmptyStr, uid: Int, gid: Int) -> ArgvCommand {
   argv_command(program: install_program(), arguments: [
     coreutils_install_mode_flag as String, mode as String,
@@ -745,55 +407,36 @@ fn install_file_owned_command(source: String, destination: String, mode: NonEmpt
   ])
 }
 
-// mv -T: rename SOURCE to exactly DESTINATION, treating the destination as a file name and never as
-// a directory to move into -- so publishing a staged tree over an absent path renames it, and a
-// destination that still exists as a non-empty directory is an error rather than a nested copy.
-// Within one file system the rename is atomic: a reader sees the old path absent or the new tree
-// whole, never a partial one.
 fn mv_program() -> ProgramIdentity = uncataloged_program(invocation: "mv")
 
 fn mv_exact_destination_command(source: String, destination: String) -> ArgvCommand {
   argv_command(program: mv_program(), arguments: ["-T", source, destination])
 }
 
-// sort -o FILE FILE sorts a file in place (sort reads all input before opening the output, so the
-// same path is safe). Byte order needs LC_ALL=C in the environment, which is the caller's binding.
 fn sort_in_place_command(path: String) -> ArgvCommand {
   argv_command(program: sort_program(), arguments: ["-o", path, path])
 }
 
-// cat(1): the contents of ONE file on stdout (`cat -- PATH`). `--` ends options, so a path beginning with `-`
-// is a file and never a flag.
 fn cat_file_command(path: String) -> ArgvCommand {
   argv_command(program: cat_program(), arguments: ["--", path])
 }
 
-// date(1), GNU coreutils "date invocation": `+%s` prints the seconds since the Epoch, and -u reads the clock as
-// UTC. The count is the same in every time zone; -u is carried so the command states no dependence on TZ at all.
 fn date_utc_epoch_seconds_command() -> ArgvCommand {
   argv_command(program: date_program(), arguments: ["-u", "+%s"])
 }
 
-// printenv NAME...: print each named variable's value on its own line, in argument order; a name that
-// is unset prints nothing and makes the exit status 1 (GNU coreutils manual, "printenv invocation").
 fn printenv_arguments(names: List<NonEmptyStr>) -> List<String> {
   map(names, n => n as String)
 }
 
-// test ! -e PATH: true exactly when PATH does not exist (GNU coreutils manual, "test invocation").
 fn test_path_absent_arguments(path: NonEmptyStr) -> List<String> {
   ["!", "-e", path as String]
 }
 
-// test ! -w PATH: true exactly when PATH does not exist or the caller cannot write it (GNU coreutils
-// manual, "test invocation": -w is "True if FILE exists and write permission is granted").
 fn test_path_not_writable_arguments(path: NonEmptyStr) -> List<String> {
   ["!", "-w", path as String]
 }
 
-// echo WORD...: write the words separated by single spaces and a newline (GNU coreutils manual, "echo
-// invocation"). No option is passed, so a word is printed as given only when it does not begin with
-// `-`; a caller that hands echo its own fixed words owns that condition.
 fn echo_arguments(words: List<NonEmptyStr>) -> List<String> {
   map(words, w => w as String)
 }

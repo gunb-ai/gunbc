@@ -22,14 +22,6 @@ import std.algebra { Cons, Empty, FreeMonoid }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SERVICE SPINE (v2.compiler.body_lowering_fold body_lower_service_node; v2.compiler.namespace_graft
-// namespace_graft_merge_namespace_bodies; ruling 2026-10-01). A dotted service name lowers one segment per
-// part, every prefix a marked namespace body, and the graft merges same-named marked bodies, so an
-// operation's declaration path is <module>.<service segments...>.<Op>. The controls the ruling names:
-// two services under one prefix reach distinct paths; only marked bodies merge (a marked body and an
-// unmarked declaration of one name refuse, and so does a service declared twice); and a merged body
-// grants no scope (a member of s.F does not see s.E's names unqualified).
-
 data two_under_one_prefix_source: String = "module m\n\nservice s.F {\n  operation Run {}\n}\n\nservice s.E {\n  operation Get {}\n}\n"
 data body_against_declaration_source: String = "module m\n\nservice s.F {\n  operation Run {}\n}\n\ndata s: Int = 1\n"
 data repeated_service_source: String = "module m\n\nservice s.F {\n  operation Run {}\n}\n\nservice s.F {\n  operation Get {}\n}\n"
@@ -55,9 +47,6 @@ fn ss_refused_as_repeated(text: String) -> Bool {
   }
 }
 
-// Each fact is computed ONCE as a nullary value, enrolled WARM in v2.workflow.floor_pure_producer_share,
-// and each claim reads it: normalizing a module inside every claim put the claims over the new-witness
-// eval-step budget.
 fn ss_two_under_one_prefix_paths() -> Bool {
   ss_index_holds(text: two_under_one_prefix_source, path: ["s", "F", "Run"])
     && ss_index_holds(text: two_under_one_prefix_source, path: ["s", "E", "Get"])
@@ -84,9 +73,6 @@ test fn a_service_declared_twice_refuses_holds() -> Bool {
   ss_repeated_service_refused()
 }
 
-// NO SCOPE: s.F's input names `Get`, an operation of the sibling service s.E. The merged body is a path
-// segment, never a lexical frame, so the unqualified name does not resolve and the program refuses;
-// the same program with a resolvable type is admitted, so the refusal is the name and not the shape.
 data sibling_name_leak_source: String = "module p\n\nservice s.F {\n  operation Run {\n    input { x: Get }\n  }\n}\n\nservice s.E {\n  operation Get {}\n}\n"
 data sibling_name_control_source: String = "module p\n\nservice s.F {\n  operation Run {\n    input { x: Int }\n  }\n}\n\nservice s.E {\n  operation Get {}\n}\n"
 
@@ -102,13 +88,6 @@ test fn a_merged_namespace_body_grants_no_scope_holds() -> Bool {
   ss_scope_control_admitted() && ss_scope_leak_refused()
 }
 
-// A SERVICE NAMESPACE IS A LOOKUP BOUNDARY (v2.std.symbol_index NamespaceBodyDeclared; the operator's
-// nesting ban). The index is filled from a really normalized module, once (WARM), and the claims ask
-// the unqualified walk (symbol_index_lexical_lookup) from inside `s.F.Run`: a bare sibling segment `E`
-// and a bare enclosing segment `s` are unbound, while their qualified paths stay indexed; the module's
-// own `k` still binds bare from the same position, so the walk ascends past the boundary rather than
-// stopping. The recursive case: from inside `s.a.x.Run`, neither `y` (a sibling under s.a) nor `a`
-// binds bare, and `s.a.y` stays indexed.
 data boundary_source: String = "module p\n\ndata k: Int = 1\n\nservice s.F {\n  operation Run {}\n}\n\nservice s.E {\n  operation Get {}\n}\n\nservice s.a.x {\n  operation Run {}\n}\n\nservice s.a.y {\n  operation Get {}\n}\n"
 
 fn ss_boundary_index() -> Optional<SymbolIndex> {
@@ -156,23 +135,10 @@ test fn a_service_namespace_is_a_lookup_boundary_holds() -> Bool {
   }
 }
 
-// THE SAME BOUNDARY ON THE FULL RESOLVE ROUTE. Resolve consults the module root's bindings
-// (v2.compiler.resolve build_program_namespace / v2.compiler.name_resolve admit_named_exports) before
-// the symbol index, so the index-walk control above cannot see a leak there. Each program below is
-// assembled for real (tpb_assemble, the ingest-to-resolved-tree route), once, WARM. From a module-level
-// fn, a bare `s` (the enclosing prefix) and a bare `E.Get` (the sibling service's operation) refuse as unbound;
-// the module's own `K` binds bare from the same position; and the module-qualified `p.s.E.Get` resolves
-// while `p.s.E.Nope` refuses as unbound, so the qualified path is resolved and not merely tolerated. A
-// path that starts at the prefix (`s.E.Get`) resolves its head bare, which is exactly the lookup the
-// ban removes, so it refuses too.
 fn ss_route_source(param_type: String) -> String {
   concat("module p\n\ntype K = Int\n\nservice s.F {\n  operation Run {\n    input { x: ", concat(param_type, " }\n  }\n}\n\nservice s.E {\n  operation Get {}\n}\n"))
 }
 
-// The reference sits in VALUE position: an operation is a callable, not a type, so since #13832 (kind
-// eligibility before none/one/many) `x: p.s.E.Get` in type position is unbound whatever the ban says,
-// and could not tell a resolved path from a refused one. Value position is where an operation is
-// eligible, so a refusal there can only come from the lookup boundary.
 fn ss_route_value_source(expr: String) -> String {
   concat("module p\n\ntype K = Int\n\nservice s.F {\n  operation Run {}\n}\n\nservice s.E {\n  operation Get {}\n}\n\nfn use_it() -> Int {\n  let r = ", concat(expr, "\n  1\n}\n"))
 }
@@ -210,16 +176,6 @@ test fn a_service_namespace_does_not_bind_bare_on_the_resolve_route_holds() -> B
     && tpb_refuses_with(o: ss_route_operation_in_type_position(), reason: ^resolve_reason_unbound_symbol)
 }
 
-// AN EXPLICIT IMPORT IS THE SANCTIONED ROUTE (XL-2 manager ruling, 2026-10-02). The ban governs a
-// module's OWN service namespaces; name_resolve admits an imported module's exports under
-// ImportedModuleExports, which withholds nothing. Module `a`, which imports `t`, reaches t's service
-// operation as `t.s.F.Run` in value position (see ss_route_value_source: an operation is not a type), and the same module's `t.s.F.Nope` refuses as unbound, so the path is
-// resolved and not merely tolerated. (A module that does NOT import `t` also resolves the absolute
-// `t.s.F.Run` on this route -- absolute qualified paths resolve through the corpus index whether or not
-// the module is imported, measured 2026-10-02 -- so a non-importer is not a discriminating contrast.)
-// Each program is assembled for real over both sources, once, WARM. (A bare-headed `s.F.Run` through an
-// import does not resolve on main for ANY service, a one-segment one included, by brace or whole-module
-// import; that is an import-admission gap independent of the spine, measured 2026-10-02.)
 data ss_import_target_source: String = "module t\n\nservice s.F {\n  operation Run {}\n}\n"
 data ss_importer_source: String = "module a\n\nimport t\n\nfn f() -> Int {\n  let r = t.s.F.Run\n  1\n}\n"
 data ss_importer_missing_source: String = "module a\n\nimport t\n\nfn f() -> Int {\n  let r = t.s.F.Nope\n  1\n}\n"

@@ -28,17 +28,6 @@ import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ONE RULE: an authored import of a type that shares a kernel-mint spelling, and is not the
-// mint's own declaration, REFUSES at the import (v1.compiler.resolve resolve_import via
-// kernel_named_import_standing and kernel_named_import_diags). Unifying the two lookups would still leave two
-// Optional types in the closure; the kernel overlay would keep winning by name and the
-// imported declaration would keep winning by interned identity. Refusal is the construction.
-//
-// THE RED BYTES ARE THE FILES. Both live under fixtures/ (not a source-root): a second
-// Optional type in the accepted corpus is itself a leaf-name fork. This witness reads
-// those files and hands the bytes to the runner row route as inline fixture modules
-// (review 76934).
-
 data collision_path: String = "fixtures/native_emission_controls_optional_collision.dag"
 data importer_path: String = "fixtures/native_emission_controls_optional_importer.dag"
 
@@ -46,9 +35,6 @@ fn file_text(path: String) -> String {
   filesystem_read(path: path).content
 }
 
-// SAME MODULE PATH as the collision file, but no `import std.types` — the fixture
-// supplies no such import for this module. The module still DECLARES Optional so the control is
-// "import a non-kernel name from a module that also declares the colliding type".
 data collision_fn_source: String = "module gunbc.instruments.native_emission_controls_optional_collision\n\ntype Optional\n  = CollisionWrapped \{ value: Int \}\n  | CollisionEmpty\n\nfn collision_seven() -> Int \{\n  7\n\}\n"
 
 data non_kernel_import_source: String = "module probe_kernel_import_ok\n\nimport gunbc.instruments.native_emission_controls_optional_collision \{ collision_seven \}\n\nfn uses_fn() -> Int \{\n  collision_seven()\n\}\n"
@@ -95,9 +81,6 @@ fn mint_import_fixture() -> RunnerFixtureManifest {
   )
 }
 
-// fixture_has_class filtered by diagnostic_class ONLY (no severity filter), so the
-// selector is severity_either(): it holds a row of the class at any severity, exactly
-// as the original did.
 test fn importing_a_non_mint_optional_refuses_at_the_import() -> CompileFixtureRow {
   row_count(
     fixture: importer_fixture(),
@@ -107,9 +90,6 @@ test fn importing_a_non_mint_optional_refuses_at_the_import() -> CompileFixtureR
   )
 }
 
-// outcome_clean was count(rows) == 0 && count(files) > 0 && module_count > 0: the
-// zero-row arm over ALL rows (any severity, as the original was) and the completed /
-// emitted-something / positive-module-count arm, kept as ONE && compound.
 test fn importing_a_non_kernel_name_from_the_same_module_is_accepted() -> CompileFixtureRow {
   rows_all([
     row_count(

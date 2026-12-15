@@ -1,28 +1,5 @@
 module gunbc.instruments.instrument_registry_emit
 
-// THE EMITTER OF THE HOST'S INSTRUMENT TABLE.
-//
-// `src/v1/stage0/src/target_invocation_host.rs` dispatched an instrument by reading a table it
-// authored itself: 62 rows spelling each instrument's subject — the entry path it evaluates, the
-// wire function it calls, the census verb it runs — beside the label. The same subjects are declared
-// once in `gunbc.instrument_targets` `instrument_bindings()`, and the host file's own header says the
-// registry "mirrors" that module. A subject written in two places where the dispatch reads the
-// unbound copy is the fork gunbc.design_argument::single_authority forbids: the row the host reads can go stale and nothing
-// refuses, because the authority it mirrors is never consulted. This module renders the table FROM
-// the authority, so the subject is named once and the host reads it.
-//
-// WHAT MOVES THROUGH HERE AND WHAT DOES NOT. The label, the producer variant and its subject come from the binding row. A CliWire row
-// identifies a declaration and source layout derives its entry. The source-root lists are
-// the instruments' own facts in the same module. Deliberately NOT rendered: the `NativeServeProbe` and
-// the `Millisecond` deadline, which the host already reads from `gunbc.instrument_targets` AT SPAWN
-// (`native_serve_probe_if_entry`, `native_claim_deadline_if_entry`) — baking them into a committed
-// table would add a second copy of a fact that is already read from its authority.
-//
-// AN UNRENDERABLE ARM REFUSES; IT DOES NOT FALL BACK. A producer arm with no host counterpart
-// (`RequiredFloorProducer`, `BazelProducer`) renders a sentinel that cannot compile, and
-// `expected_instrument_registry_generated_rs` refuses the emission when the sentinel appears — a loud
-// error where a plausible line would have been fabricated (gunbc.design_argument::fail_closed).
-
 import extdeps.bazel.label { PackageName }
 import extdeps.languages.rust.string_literal { escape_rust_cooked_string_literal_body }
 import gunbc.ci.ci_run_step_target { gunbc_run_step_target_entry_path }
@@ -42,22 +19,13 @@ import std.types { List, NonEmptyStr, String }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { InstrumentRegistryGeneratedRsArtifact }
 
-// WHETHER THE TABLE COULD BE RENDERED, AND WHY NOT. A refusal carries the reason, so the artifact is
-// never committed as a plausible file: the same contract `expected_v1_interpreter_dispatch_generated_rs`
-// keeps with `V1InterpreterDispatchGenerationRefused`.
 type InstrumentRegistryGeneration
   = InstrumentRegistryGenerated { content: String }
   | InstrumentRegistryGenerationRefused { reason: String }
 
-// A SENTINEL, NOT A RENDERING. It never appears in a committed table because no binding row uses the
-// unsupported arms or a CliWire declaration without an entry. The writer refuses these markers
-// before publication, and they cannot compile as a host producer.
 data instrument_target_unrenderable_sentinel: String = "TargetProducer::__GUNBC_INSTRUMENT_TARGET_UNRENDERABLE"
 data instrument_arm_unrenderable_sentinel: String = "TargetProducer::__GUNBC_INSTRUMENT_ARM_UNRENDERABLE"
 
-// THE GENERATED FILE'S TEXT, RENDERED FROM THE BINDING ROWS. `Label` and `TargetProducer` are the
-// host's carriers; every string that names a subject is escaped rather than interpolated, so no
-// binding value can close the literal. The rows keep the roster's order, which is the model's order.
 fn instrument_registry_generated_rs(bindings: List<TargetBinding>) -> String {
   concat(
     concat(
@@ -98,9 +66,6 @@ fn package_segments_rust(package: PackageName) -> String {
   }
 }
 
-// THE PRODUCER EXPRESSION, ARM BY ARM. The arm name is the host's variant name with the `Producer`
-// suffix removed — one rule, stated here once, so no per-instrument Rust spelling survives in the
-// model and none is hand-copied into the host.
 fn instrument_producer_rust(producer: TargetProducer) -> String {
   match producer {
     SelfHostProducer => "TargetProducer::SelfHost"
@@ -155,8 +120,6 @@ fn rust_string_literal(value: String) -> String {
   concat("\"", concat(escape_rust_cooked_string_literal_body(s: value), "\""))
 }
 
-// A Rust `Vec<String>` literal. The elements carry `.to_string()` because the host's carriers own
-// owned strings; a bare `&str` list would not typecheck against `Label` or a roots function.
 fn string_list_rust(values: List<String>) -> String {
   concat(
     "vec![",
@@ -164,10 +127,6 @@ fn string_list_rust(values: List<String>) -> String {
   )
 }
 
-// THE SOURCE-ROOT SUBJECTS. Which corpus an instrument measures is the instrument's own fact
-// (`gunbc.instrument_targets` `*_source_roots`); the host hand-listed the same lists and read its own
-// copies. Each row becomes the host's per-instrument function, so a missing row is a missing function
-// — a compile failure rather than an empty list that quietly measures nothing.
 fn instrument_source_roots_generated_rs(rows: List<InstrumentSourceRootsRow>) -> String {
   concat(
     "// THE INSTRUMENTS' MEASURED CORPORA, rendered from\n",
@@ -204,10 +163,6 @@ fn expected_instrument_registry_generated_rs() -> InstrumentRegistryGeneration {
   instrument_registry_generation(bindings: instrument_bindings(), rows: instrument_source_roots_rows())
 }
 
-// THE RENDERED TEXT FOR THE TOOLING THAT WRITES THE FILE. `gunbc run` prints a String value, so the
-// artifact's bytes come out of this entry. It is the SAME rendering as
-// `expected_instrument_registry_generated_rs`, unwrapped -- not a second emitter -- and a refusal
-// comes out as text the writer refuses to commit, never as a plausible file.
 fn instrument_registry_generated_text() -> String {
   match expected_instrument_registry_generated_rs() {
     InstrumentRegistryGenerated { content } => content

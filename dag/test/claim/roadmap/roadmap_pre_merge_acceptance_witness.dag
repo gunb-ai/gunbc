@@ -1,29 +1,5 @@
 module test.claim.roadmap.roadmap_pre_merge_acceptance_witness
 
-// EXECUTING WITNESS for the operator ruling of 2026-11-23 (escalation msg_6ad5e910): an acceptance is
-// EARNED ON A HEAD, before the merge, and the merge is its own event appended later.
-//
-// What these claims prove by RUNNING, on a ledger stood up in a scratch directory and torn down again:
-//   the recorder's append route — the code the command line itself runs, below the instance resolution —
-//   lands an acceptance carrying {pr_url, head_sha} and no merge fact at all, and answers with the event
-//   id and what the push published (remote, ref, commit);
-//   the standing replayed from the durable bytes says ACCEPTED from that acceptance alone, states no merge
-//   time, and knows of no merge event — which is the whole point: ctrl's roadmap_accepted gate can pass
-//   while the pull request is still open;
-//   the read-back names where the record landed, and refuses in words for an event the branch does not
-//   hold, telling the reader to check the branch and not a stale checkout (a lane read a mirror on
-//   2026-11-23, found nothing, and reported that the recorder had never recorded — the event had been on
-//   the branch for hours);
-//   appending the same acceptance again answers the FIRST recording instead of writing a second event:
-//   append-only, and no revocation.
-//
-// WHAT IT DOES NOT PROVE, said plainly because the difference matters: the command line's last mile —
-// resolving a repo_root to a ROSTERED dashboard instance (the compiled roster in
-// gunbc.roadmap.roadmap_dashboard_instance), and the push to refs/heads/roadmap-events on the operator's
-// events remote — is not exercised here. This ledger is a scratch bare repo over file://. The first proof
-// of that last mile is the first real recording, which the lane manager verifies by fetching the branch
-// and reading the event file (msg_bb6f47af).
-
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, roadmap_acceptance_line_acceptance_receipt }
@@ -57,17 +33,10 @@ import test.claim.roadmap.roadmap_red_control_tree_witness {
 import std.algebra { string_contains }
 import std.optional { Optional, Present, Absent }
 
-// THE NODE THE PINNED LINE SPEAKS OF. line_spelling is imported from the tree witness rather than
-// re-spelled here, so the bytes under test are the bytes that witness already pins the readers against —
-// one spelling of a receipt line in the whole test tree (gunbc.design_ruling::single_authority).
-// The witness voice: a named assertion, checked by its own line. The label documents the row;
-// the boolean is what the runner reports. It must be DECLARED here, in the module that calls it:
-// the effect analysis refuses a call whose callee identity it cannot establish.
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn ledger_node() -> String { "tree-node" }
 
-// THE RULING'S LINE: an executed red control carrying the pair, and no merge fact anywhere in it.
 fn accepted_line() -> String { line_spelling(observation: pair_members()) }
 
 type LedgerRun {
@@ -75,8 +44,6 @@ type LedgerRun {
   swept: Bool
 }
 
-// Stand a ledger up, judge over it, and let the sweep's verdict count: a scenario left behind in /tmp
-// fails the claim, the way the launch-gate claim does it.
 fn ledger_owned(fn_with: fn(RoadmapEventCarrierLayout, RoadmapEventCarrierScratch) -> Bool) -> LedgerRun {
   match roadmap_event_carrier_run_scoped(
     template: "/tmp/gunbc_pre_merge_acceptance_witness.XXXXXX" as NonEmptyStr,
@@ -120,14 +87,6 @@ fn acceptance_choice() -> Optional<AcceptanceCommandChoice> {
   }
 }
 
-// AN ACCEPTANCE, RECORDED BEFORE THE MERGE, ON A LEDGER THAT CAN SEE NO MERGE. The whole of the operator's
-// ruling, run: append an acceptance that names a pull request and a head, and read the standing back off
-// the bytes the push carried.
-// WET ENTRY: this witness performs its assertions through the host, so the host must be the wet
-// one. A hermetic claim run has no transport arm for the scratch directory the ledger needs, so
-// these rows are run the way every wet witness is run — as a ProcessExit entry,
-// `gunbc run --entry <this module> --function pre_merge_acceptance_wet`, with no --dry-run.
-// rc 0 is the execution; rc 1 refuses in a sentence.
 fn pre_merge_acceptance_wet() -> ProcessExit {
   let run = ledger_owned(fn_with: fn(layout, scratch) { pre_merge_witness(layout: layout) })
   if run.result && run.swept {
@@ -151,15 +110,9 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
           claim("a fresh ledger answered the acceptance as already present — nothing was recorded", false)
         AcceptanceAppended { id, published_as, closes } => {
           let event_id = id as String
-          // 1. THE APPEND ANSWERS WITH WHERE IT LANDED. Not the temp staging tree the recorder builds
-          //    locally — the remote, the ref, and the commit the push carried. A reader who has to know the
-          //    architecture to verify a recording is the reader who reported a month of missing records.
           let names_publication = match published_as {
             Unpublished => claim("the append published nothing: the record is provisional at best, and the route said nothing about it", false)
             PublishedCoordinateUnread { exit_code: _, stderr: err } =>
-              // The push LANDED but the commit could not be read back. This is NOT an absence — the record is
-              // durable on the branch — but the coordinate is uncountable at the append, so it refuses loudly with
-              // the readback's own exit code and stderr rather than masquerading as "nothing published".
               claim("the push landed but the appended commit could not be read back (non-zero exit; stderr: " + err + ") — typed, not folded into an absence", false)
             Published { publication: p } =>
               claim("the append names the remote it pushed to", (p.remote as String) != "" && (p.remote as String) == (layout.remote as String))
@@ -168,8 +121,6 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
                      (p.commit as String) != "" && !((p.commit as String) == "0000000000000000000000000000000000000000")
                        && !string_contains(s: p.commit as String, pattern: " "))
           }
-          // 2. THE STANDING, FROM THE ACCEPTANCE ALONE — read back off the durable bytes, not from the
-          //    values handed to the append.
           let history = roadmap_events_read(layout: layout, node: ledger_node() as NonEmptyStr as RoadmapNodeId)
           match history.result {
             EventsReadRefused { node: _, step, reason } =>
@@ -181,10 +132,6 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
                   "the standing replayed from the durable bytes says ACCEPTED, from the acceptance alone", true)
                 other => claim("the node that was just accepted reads " + roadmap_node_standing_key(s: other) + " — the acceptance did not carry the standing by itself", false)
               }
-              // 3. NO MERGE FACT, NOWHERE. The acceptance carries no merge field; nothing in this ledger
-              //    has ever mentioned a merge; and the merge event for the accepted identity is absent in
-              //    the typed sense (std.optional) — never a guessed time, never an empty string standing
-              //    in for one (gunbc.design_ruling::dag_absence_is_one_meaning).
               let no_merge = claim("no merge event exists in the ledger the acceptance was written to",
                            !roadmap_node_has_merge_event(envs: envelopes))
                 && claim("no merge event exists for the accepted identity — absence is typed, not an empty string",
@@ -192,7 +139,6 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
                        Absent => true
                        Present { value: _ } => false
                      })
-              // 4. THE READ-BACK, in words a stranger can act on.
               let report = roadmap_event_publication_report_over(layout: layout, node: ledger_node(), event_id: event_id)
               let reads_landed = claim("the read-back says the event IS on the durable branch, and names it",
                 string_contains(s: report, pattern: "IS on the checkout of")
@@ -204,8 +150,6 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
                 !string_contains(s: missing, pattern: "IS on the checkout of")
                   && string_contains(s: missing, pattern: "is not on the checkout of")
                   && string_contains(s: missing, pattern: "git fetch"))
-              // 5. THE SNAPSHOT CLOSED. A recorder that leaks its staging tree reports success over a mess
-              //    it will never clean; the sweep covers /tmp, this covers the carrier's own worktree.
               let closed = claim("the append left no snapshot unclosed",
                 count(carrier_snapshot_close_failures(closes: closes)) == 0)
               accepted && no_merge && reads_landed && reads_absent && closed && names_publication
@@ -217,10 +161,6 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
     }
 }
 
-// APPEND-ONLY, NO REVOCATION: the same acceptance offered twice answers the FIRST recording and writes
-// nothing second. This is what makes "record before the merge" safe — the lane can retry as often as it
-// likes and the ledger still holds one acceptance for that head.
-// WET ENTRY, same rule as above: the append-only replay is proven by running it.
 fn pre_merge_replay_wet() -> ProcessExit {
   let run = ledger_owned(fn_with: fn(layout, scratch) { replay_witness(layout: layout) })
   if run.result && run.swept {

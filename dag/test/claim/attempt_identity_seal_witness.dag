@@ -12,14 +12,6 @@ fn attempt_identity_violation_row(source: String, k: Int) -> CompileFixtureRow {
 }
 
 
-// THE ATTEMPT IDENTITY STORE CANNOT BE SPELLED OR CAST OUTSIDE ITS DECLARING FILE.
-// gunbc.roadmap.roadmap_attempt_identity_store_root AttemptIdentityStore is sole_constructor, built only by its
-// one mint, which takes the instance and derives the root from its declaration. Each RED hands the compiler a
-// module outside the defining file that forges the record and asserts EXACTLY ONE SoleConstructorViolation
-// keyed on its name; the same text against the seal-stripped twin draws none, so the refusal is the keyword.
-// Claimed: construction is sealed. NOT claimed: that business code cannot read store.root (field reads are
-// not sealed; gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module).
-
 
 data forged_literal_source: String = "module probe_forged_attempt_identity_store\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_attempt_identity_store_root { AttemptIdentityStore }\nfn forged(d: NonEmptyStr) -> AttemptIdentityStore {\n  AttemptIdentityStore { instance: d, root: d }\n}\n"
 

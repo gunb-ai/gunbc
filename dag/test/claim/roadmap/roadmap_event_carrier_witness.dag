@@ -25,8 +25,6 @@ fn self_claimed(node: RoadmapNodeId, author: String, at: String) -> RoadmapEvent
   roadmap_event_envelope(e: RoadmapEvent { node: node, author: principal, parent: none, kind: Claimed { assignee: principal, return_to: principal , grain: Pathless }, recorded_at: at })
 }
 
-// The carrier's layout is a function of the instance roots: the worktree hangs under the instance
-// root, events are addressed by node and content id, and the push refspec names one branch both ways.
 test fn the_layout_addresses_events_by_node_and_id_under_the_instance_root() -> Bool {
   let l = roadmap_event_carrier_layout(repo_root: "/repo" as FilePath, instance_root: "/inst" as FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install")
   let node = "demo-node" as RoadmapNodeId
@@ -38,9 +36,6 @@ test fn the_layout_addresses_events_by_node_and_id_under_the_instance_root() -> 
     && string_contains(s: roadmap_event_commit_message(env: env), pattern: "demo-node")
 }
 
-// DISCRIMINATING: no files is the empty set (a node nobody touched); an unreadable file refuses the
-// whole read naming the read step; an undecodable file refuses naming the decode step rather than
-// dropping the bad file; a well-formed file decodes. All over constructed reads, no filesystem.
 test fn an_empty_node_reads_as_no_events_and_a_bad_file_refuses_the_read() -> Bool {
   let node = "demo-node" as RoadmapNodeId
   let good = roadmap_event_wire_text(env: self_claimed(node: node, author: "s1", at: "t"))
@@ -54,9 +49,6 @@ test fn an_empty_node_reads_as_no_events_and_a_bad_file_refuses_the_read() -> Bo
     && (match decoded { EventsRead { node: _, envelopes } => count(envelopes) == 1  EventsReadRefused { node: _, step: _, reason: _ } => false })
 }
 
-// THE ALL-EVENTS COMPOSITION (the recents feed's carrier): per-node reads concatenate with every
-// envelope kept, in node order; the first refusal refuses the whole read, named by node and step —
-// one damaged directory never silently narrows the population.
 test fn the_all_events_read_concatenates_and_the_first_refusal_refuses_the_whole() -> Bool {
   let n1 = "node-one" as RoadmapNodeId
   let n2 = "node-two" as RoadmapNodeId
@@ -77,10 +69,6 @@ test fn the_all_events_read_concatenates_and_the_first_refusal_refuses_the_whole
     && (match empty { AllEventsRead { envelopes } => count(envelopes) == 0  AllEventsReadRefused { step: _, reason: _ } => false })
 }
 
-// RED control at the receipt-flow site: the flow's unreadable arm consumes this observation, and
-// the listing-refused world must arrive with the owner's "could not be listed" cause -- existence
-// unknown -- never a claim that the receipt is listed. (The append flow itself is wet -- it runs
-// the carrier program -- so the dry control pins the observation boundary it consumes.)
 test fn a_refused_listing_at_the_receipt_site_arrives_with_existence_unknown_never_listed() -> Bool {
   match filesystem_file_observation(
     listing: filesystem_listing_observation(directory: "/srv/gunbc/ops", success: false, entries: "", error: "Permission denied (os error 13)"),
@@ -100,11 +88,6 @@ fn progress_on(node: RoadmapNodeId, parent: RoadmapEventId?, note: String, at: S
   RoadmapEvent { node: node, author: principal, parent: parent, kind: Progress { note: note as NonEmptyStr }, recorded_at: at }
 }
 
-// WHAT A REMOVAL ANSWERED IS THE SNAPSHOT'S STANDING, AND A FAILED ONE IS NAMED. A removal that
-// exited nonzero is SnapshotCloseFailed carrying the worktree the layout names, the exit and what
-// git said -- the red is that arm answering SnapshotClosed. A removal that succeeded is
-// SnapshotClosed. Only the failed standing has a sentence, and the sentence names the worktree;
-// closed and never-opened have none, so a list of standings yields exactly its failures.
 test fn a_failed_snapshot_removal_is_its_own_standing_and_names_the_worktree() -> Bool {
   let private = roadmap_event_carrier_layout(repo_root: "/repo" as FilePath, instance_root: "/tmp/tmp.snap" as FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install")
   let failed = carrier_snapshot_close_of(layout: private, removal: CarrierExecFailed { exit_code: 128, stderr: "fatal: validation failed, cannot remove working tree\n" })
@@ -126,9 +109,6 @@ test fn a_failed_snapshot_removal_is_its_own_standing_and_names_the_worktree() -
     && count(carrier_snapshot_close_failures(closes: [closed, SnapshotNotOpened])) == 0
 }
 
-// A REPORT STATES THE LEAK AFTER ITS OWN ANSWER AND IS OTHERWISE UNTOUCHED: with a closed snapshot
-// the text is returned exactly; with a failed one the same text comes first and the worktree is
-// named after it. The red is a report that reads the same either way.
 test fn a_report_keeps_its_answer_and_states_a_leaked_snapshot_after_it() -> Bool {
   let leaked = SnapshotCloseFailed { worktree: "/tmp/tmp.leak" as FilePath, exit_code: 1, stderr: "busy" }
   let said = carrier_report_with_snapshot_close(text: "demo-node: open (0 events)", close: leaked)
@@ -139,10 +119,6 @@ test fn a_report_keeps_its_answer_and_states_a_leaked_snapshot_after_it() -> Boo
     && said != "demo-node: open (0 events)"
 }
 
-// THE RECORD ENTRY'S EXIT BESIDE ITS SNAPSHOTS. A recorded event stays ExitSuccess even when a
-// snapshot was left behind -- the red is a nonzero exit telling the caller its event was not
-// recorded. A refusal keeps its code and its own reason first and gains the leak after it -- the
-// red is a refusal that reads the same whether or not a worktree leaked.
 test fn the_record_exit_keeps_a_success_and_states_a_leak_on_a_refusal() -> Bool {
   let leaked = SnapshotCloseFailed { worktree: "/tmp/tmp.leak" as FilePath, exit_code: 1, stderr: "busy" }
   let recorded = match roadmap_event_record_exit(exit: ExitSuccess, closes: [SnapshotClosed, leaked]) { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false }
@@ -157,14 +133,6 @@ test fn the_record_exit_keeps_a_success_and_states_a_leak_on_a_refusal() -> Bool
   recorded && refused && refused_clean
 }
 
-// THE REVISION CHECK ASKS THE ONE HISTORY-ORDER AUTHORITY. The discriminating case is a history
-// whose only event names a parent the log does not carry: an event chained on that one head passes
-// the generation check by itself (one event, a chain of one), so only the ordering question refuses
-// it -- the red is that append admitted. A forked history is refused too; there the generation
-// check would refuse on its own, so that case is a control on the answer and not on the route. The
-// positive controls: a linear history has no unordered reason and admits an event on its head, and
-// an event naming a stale parent on it is refused by the revision check. The record entry's
-// refusal carries the authority's own sentence.
 test fn an_append_is_refused_on_a_history_the_order_authority_cannot_order() -> Bool {
   let node = "demo-node" as RoadmapNodeId
   let e1 = self_claimed(node: node, author: "s1", at: "t1")
@@ -186,14 +154,6 @@ test fn an_append_is_refused_on_a_history_the_order_authority_cannot_order() -> 
   linear_admits && linear_is_ordered && stale_refused && incomplete_refused && forked_refused && refusal_says_why
 }
 
-// THE SHAPE PREDICATE IS BONDED TO THE PRODUCER (witness_one_interface pairing). roadmap_event_snapshot_
-// path_is_private is what the convergence transition guard reads to tell a carrier snapshot from a
-// linked worktree holding someone's work, so it is checked against the carrier's OWN output, not a
-// hand-typed literal: roadmap_event_snapshot_template(layout) is exactly the namespace plus mktemp's
-// placeholder run, the shape roadmap_event_private_snapshot creates. If the namespace producer or the
-// placeholder ever drifts out of what the predicate accepts, this goes red. A co-resident instance's
-// snapshot (another namespace, same shape) is private too, and a path that only begins with the stem,
-// or carries one more segment, is not.
 test fn roadmap_snapshot_shape_predicate_is_bonded_to_the_producer() -> Bool {
   let blue = roadmap_event_carrier_layout(repo_root: "/srv/gunbc" as FilePath, instance_root: "/srv/blue" as FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install")
   let green = roadmap_event_carrier_layout(repo_root: "/srv/gunbc" as FilePath, instance_root: "/srv/green" as FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install")

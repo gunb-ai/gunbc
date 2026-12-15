@@ -50,15 +50,6 @@ fn orch_emit_registry_emitted_root(
   )
 }
 
-// THE PREPARED ROW FOR ONE CONSTRUCT, taken from the call that first demanded it.
-//
-// What this re-derives is exactly what the medium's rows already fixed (gunbc.design_argument::earliest_unjustified_boundary chain
-// re-derivation): the registry resolve (one authority bundle walk plus one named-child find),
-// the translate pass over the row (its only target reads are the projection-presence check,
-// which is absent for every realize target these rows produce, and the grammar match against
-// the target's translation rules -- both payload-independent), the serializer's second row
-// selection, and the rules budget the measure walk re-counts. The payload spellings are read
-// only later, at serialize time, by the per-call target.
 fn orch_emit_prepare_row(
   medium: OrchestrationEmitMedium,
   construct_tag: Symbol,
@@ -102,11 +93,6 @@ fn orch_emit_prepare_row(
   )
 }
 
-// THE REGISTRY PAYS PER PLAN, NOT PER CALL. A hit serializes from the prepared row through
-// target_serialize_source_from_selected_row -- the entry that keeps the recursion budget, the
-// refusals and the generic nonterminal selection, and drops only the second row selection. A
-// miss prepares from this call's own target (which carries the same grammar facts every later
-// call will) and threads the grown plan back to the fold.
 fn orch_emit_from_prepared(
   prepared: OrchEmitPrepared,
   medium: OrchestrationEmitMedium,
@@ -151,8 +137,6 @@ fn orch_emit_from_prepared(
 
 data orch_emit_prepared_empty: OrchEmitPrepared = OrchEmitPrepared { rows: empty_map() }
 
-// A spelling emitted outside the registry (the direct-row door: predicates, with_redir, capture,
-// exit) carries the plan through unchanged -- it re-derives nothing the plan holds.
 fn orch_emit_carried_from_spelling(
   o: Outcome<String>,
   prepared: OrchEmitPrepared
@@ -178,31 +162,6 @@ fn orch_emit_node_spelling(emitted_root: Node, target: TargetModel) -> Outcome<S
 
 data orch_shell_unquoted_path_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-@"
 
-// The shell-safety gate asks two questions of the text: emptiness and character membership.
-// THE AUTHORED CARRIER HERE IS STRUCTURAL: this module imports String from v2.std.text
-// (line 23), i.e. FreeMonoid<Char>, so the qualified std.algebra.Empty/Cons arms this function
-// used to carry were correct code over the list type they name. The seed MISREADS a
-// bare-imported v2.std.text String as host text -- gunbc.rung_drop.text_boundary_identity_wall's
-// FIFTH POPULATION names exactly these two functions (orch_shell_unquoted_path_ok,
-// orch_shell_test_operand_ok) as correct structural sites the seed reads as host text, because a
-// bare-imported v2.std.text String reads as host text in the seed. Since #17586 the b2 identity
-// gate consults that recorded reading for the match subject, so the misread became a hard refusal
-// over correct code: the drift-watch tier_o resolve refusal at :194/:195/:719/:720 on
-// a94f6344279 ("variant 'std.algebra.Empty' not found in type 'String'") was a FALSE POSITIVE.
-// The fix asks emptiness of the DECLARED STRUCTURAL AUTHORITY -- v2.std.text.string_is_empty --
-// whose answer does not depend on the gate's subject reading; membership keeps the existing
-// string_all_chars_in door beside it. The emptiness call is qualified (string_all_chars_in keeps
-// its line-23 imported binding), so the module's import list does not move. (An interim draft
-// routed emptiness through std.host_text.string_length on the mistaken premise that these
-// subjects were kernel String; they are not -- the import is above.)
-//
-// KEEPING std.algebra's Empty/Cons OUT OF THIS MODULE'S IMPORT LIST IS NOT STYLE. Adding them to
-// this module's std.algebra import changed what the BARE `Empty` denotes at `env: Empty` inside
-// orch_emit_retry_1level and orch_emit_retry_2level -- two functions no such change has business
-// touching -- and the namespace-wave-admission phase refused the head for exactly that:
-// `AuthoredReferenceResolution binding ... base {} -> head {std.algebra}`, twice, unadjudicated.
-// An import list reaches every bare occurrence in the module, not the lines its author wrote.
-// Re-adding the import re-opens both deltas.
 fn orch_shell_unquoted_path_ok(path: String) -> Bool {
   if v2.std.text.string_is_empty(s: path) {
     false
@@ -211,10 +170,6 @@ fn orch_shell_unquoted_path_ok(path: String) -> Bool {
   }
 }
 
-// The redirect suffix is emitted through the same door as every row: the redir rows' grammar
-// (emitted row + target model), via the direct-row door the with_redir and capture paths use.
-// The match chooses WHICH row the spec names; the bytes come from the row, not from a parallel
-// string table. ToFile keeps its shell-safety gate ahead of the row's path binding.
 fn orch_emit_redir_suffix(r: RedirectSpec) -> Outcome<String> {
   match r {
     DiscardAll =>
@@ -288,14 +243,6 @@ fn orch_emit_run_with_redir(stmt: String, redir: RedirectSpec) -> Outcome<String
   )
 }
 
-// THE BINDER RULE WAS A BYTE-IDENTICAL FORK OF THE POSIX NAME RULE and is now read from its one
-// home. This module carried orch_shell_ident_ok with its own two alphabet rows spelling exactly
-// what extdeps.posix.shell_command_language posix_name_start_alphabet and
-// posix_name_continue_alphabet already spelled; that module's own annotation states the rule lives
-// there and is read at each site rather than respelled, and v2.extdeps.languages.bash_orch_if and
-// v2.workflow.effect_plan_bash_materialize already read it. `binder` renders bare in `name=$?`, so
-// it is a POSIX name in exactly the sense XBD 3.235 defines -- the fork was a second name for one
-// fact (gunbc.design_argument::single_authority), not a different rule.
 fn orch_emit_exit_status_bind(
   stmt: String,
   binder: String,
@@ -532,8 +479,6 @@ fn orch_emit_cmdsubst_command_spelling(callee: String, args: List<String>) -> St
 }
 
 fn orch_emit_cmdsubst_word_spelling(callee: String, args: List<String>) -> String {
-  // Same rule as every other bash substitution spelling site: a body that opens with `(` is separated from
-  // `$(` so the bytes are never an arithmetic expansion; other bodies are untouched.
   concat(
     "$(",
     concat(
@@ -584,18 +529,6 @@ fn orch_emit_let_step(
   }
 }
 
-// bash_stmt_if_(else_)_tokens (bash_orch_if.dag / bash.dag) spell their then/else bodies with no
-// newline tokens, so a body is inherently a single line. orch_emit_pipeline newline-joins every
-// step of a multi-step then_/else_ Pipeline (orch_seq2) before this fn binds .carried into the row;
-// a >1-step body glued into the single-line row is bash-valid (newline is an ordinary statement
-// separator inside a then/else arm — verified, not a carriage bug) but byte-diverges from a
-// block-formatted expectation. Multi-statement then_/else_ arms are legitimate orchestration intent
-// (if-ladders), so the fix is a second, block-spelled row (bash_stmt_if_block_tokens /
-// bash_stmt_if_else_block_tokens) selected when either arm needs it — never a refusal of the
-// legitimate shape. Single- and zero-step arms keep the original inline row byte-for-byte
-// (orch_pipeline_needs_block_body is false), so every existing consumer's emitted bytes are
-// unchanged.
-
 fn orch_pipeline_needs_block_body(then_: Pipeline, else_: Optional<Pipeline>) -> Bool {
   if length(xs: then_.steps) > 1 {
     true
@@ -606,13 +539,6 @@ fn orch_pipeline_needs_block_body(then_: Pipeline, else_: Optional<Pipeline>) ->
     }
   }
 }
-
-// A Pipeline arm with zero steps emits "" (orch_emit_pipeline's Absent case); threaded raw into
-// the if-body token slot that produces invalid bash ("if COND; then ; fi" -- then requires >=1
-// command before the closing separator). orch_if_arm_body_or_noop substitutes the bash no-op ":"
-// for an empty arm's body, uniformly across the inline and block dispatch and regardless of whether
-// the OTHER arm is also empty -- see pipeline_steps_empty_arm_note (v2.std.orchestration) for why
-// both-empty is real intent, not refused.
 
 fn orch_if_arm_body_or_noop(carried: String) -> String {
   if carried == "" {
@@ -720,10 +646,6 @@ fn orch_emit_while_step(
   )
 }
 
-// A `#` comment ends at the first line break, so a comment carrying one would emit a second bash
-// line outside the construct. The question is whether ANY character of the text is a line break --
-// character membership in a two-character alphabet -- which the two substring searches this
-// replaced asked twice, once per needle, each walking the whole text.
 data orch_shell_line_break_alphabet: String = "\n\r"
 
 data orch_shell_test_operand_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-@$\"{}"
@@ -754,9 +676,6 @@ fn orch_emit_exit_step(status: String) -> Outcome<extdeps.communication.medium.M
   }
 }
 
-// THE SINGLE-STEP DOOR. A caller emitting one step starts from the empty plan: the step's first
-// registry demand prepares what it needs from its own target, so the cost is what the unprepared
-// path paid -- no more, because nothing here is re-derived for a plan nobody shares.
 fn orch_emit_step(s: PipelineStep, medium: OrchestrationEmitMedium) -> Outcome<extdeps.communication.medium.Medium<String>> {
   bind_outcome(
     o: orch_emit_step_prepared(s: s, medium: medium, prepared: orch_emit_prepared_empty),
@@ -804,11 +723,6 @@ data orch_retry_outer_log_var: String = "BUILD_LOG"
 
 data orch_retry_nested_log_var: String = "RETRY_LOG"
 
-// Retry bash templates hardcode tee/grep log vars (BUILD_LOG outer, RETRY_LOG nested).
-// LogMatches.source is admitted only when it equals that template var — a changed source must
-// refuse (^orch_emit_retry_log_source_mismatch), never silently emit the hardcoded name. 🟡
-// dissolve-on: thread source into the grammar rows so the declared name is the emitted name.
-
 fn orch_emit_retry_require_log_source(
   source: String,
   expected: String
@@ -839,16 +753,6 @@ fn orch_retry_step_run(s: PipelineStep) -> Outcome<Run> {
       outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_body_not_run))
   }
 }
-
-// orch_retry_body_command returns Outcome<Run>: multi-step bodies refuse
-// (^orch_emit_retry_body_multi_step); empty/non-Do (incl. Comment/Exit) refuse
-// (^orch_emit_retry_body_not_run); a single Do returns the Run intact so orch_emit_retry_run can
-// refuse Present redirect/capture (^orch_emit_retry_redirect_present /
-// ^orch_emit_retry_capture_present) rather than silently dropping them. orch_emit_retry refuses
-// nonempty body Run.env (^orch_emit_retry_body_env_present) — the retry bash templates hardcode the
-// first occurrence without body env, so a nonempty env must refuse, never silently drop.
-// Tee/redirect semantics for retry live in the bash retry templates, not on the body Run.
-// Supersedes the Optional<String> Absent conflation interim from PR2a.
 
 fn orch_retry_body_command(body: Pipeline) -> Outcome<Run> {
   match list_head(xs: body.steps) {
@@ -1031,13 +935,6 @@ fn orch_emit_retry_1level(
       outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_retry_level1_not_logmatches))
   }
 }
-
-// Three-or-more escalation levels previously reused realize_retry_1level and stuffed rest into occ2
-// via escalation_tail — silently dropping level1.env (3level golden had E2=1 after w1, never E1=1)
-// and the final level's LogMatches.pattern. Same gunbc.design_argument::fail_closed class as the PR2b silent drops. Refuse
-// (^orch_emit_retry_multilevel_unsupported) until a faithful N-level template threads each level's
-// env with the next level's detect (as orch_emit_retry_2level does). 🟡 dissolve-on: that template +
-// reclaim of escalation_step/final rows under a correct cross-level fold.
 
 fn orch_emit_retry_multilevel(
   command: String,
@@ -1235,9 +1132,6 @@ fn orch_emit_unsupported_step_diagnostics(reason: Symbol) -> Diagnostic {
   }
 }
 
-// THE PRODUCTION FOLD. The plan threads through every step and every seq2 join: the first
-// demand of a construct prepares its row once for the whole production, and every later step
-// and join serializes from that row instead of re-deriving it.
 fn orch_emit_steps_from_prepared(
   head: OrchEmitCarried,
   rest: List<PipelineStep>,

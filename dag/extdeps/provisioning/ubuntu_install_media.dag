@@ -123,9 +123,6 @@ data ubuntu_install_media_mirror_rows: List<UbuntuInstallMediaMirrorRow> = [
   },
 ]
 
-// WHERE CANONICAL PUBLISHES EACH ARCHITECTURE'S RELEASE: the amd64 live-server ISO on
-// releases.ubuntu.com (cdimage.ubuntu.com/releases/24.04/release answers 404 for it), the arm64 one on
-// cdimage.ubuntu.com, each beside the SHA256SUMS that lists it.
 fn ubuntu_install_media_publishing_mirror(arch: UbuntuInstallMediaArchitecture) -> UbuntuInstallMediaMirrorRow {
   match arch {
     Amd64 => UbuntuInstallMediaMirrorRow { host: ReleasesUbuntuCom, locator: "releases.ubuntu.com" }
@@ -140,11 +137,6 @@ fn ubuntu_install_media_mirror_urls(artifact: UbuntuInstallMediaArtifactRow) -> 
   )
 }
 
-// THE INSTALL ROOT IS RECEIVED, NOT CARRIED (cohort C-host): this module carries upstream facts
-// only -- the cited rows, their filenames and digests. The host directory the media is installed into
-// is a gunbc host-state fact, declared under the ONE tree by gunbc.provisioning.install_media_store
-// (install_media_slots, member "artifacts"); it passes the directory here, and the old
-// ubuntu_install_media_artifacts_dir() with its "/var/lib/gunbc/artifacts" literal is DELETED.
 fn ubuntu_install_media_install_path(dir: NonEmptyStr, artifact: UbuntuInstallMediaArtifactRow) -> NonEmptyStr {
   concat(
     concat(dir as String, "/"),
@@ -172,8 +164,6 @@ data noble_numbat_2404_3_live_server_arm64: UbuntuInstallMediaArtifactRow = Ubun
   sha256sums_authority: ubuntu_noble_2404_sha256sums_authority,
 }
 
-// The 24.04.5 point release, listed beside 24.04.3 in the same SHA256SUMS and served from the same
-// release directory. Both rows cite the one release-series authority above.
 data noble_numbat_2404_5_live_server_arm64: UbuntuInstallMediaArtifactRow = UbuntuInstallMediaArtifactRow {
   distribution: NobleNumbat2404Lts,
   point_release: "24.04.5",
@@ -183,10 +173,6 @@ data noble_numbat_2404_5_live_server_arm64: UbuntuInstallMediaArtifactRow = Ubun
   sha256sums_authority: ubuntu_noble_2404_sha256sums_authority,
 }
 
-// THE amd64 RELEASE IS PUBLISHED ON releases.ubuntu.com, NOT cdimage: its SHA256SUMS lists the amd64
-// live-server ISO, and SHA256SUMS.gpg is signed by the Ubuntu CD Image Automatic Signing Key (2012),
-// fingerprint 8439 38DF 228D 22F7 B374 2BC0 D94A A3F0 EFE2 1092 (the key the arm64 cdimage list is
-// signed with). The authority is per point release because that directory is the one the line lives in.
 data ubuntu_noble_2404_3_releases_sha256sums_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -205,9 +191,6 @@ data noble_numbat_2404_3_live_server_amd64: UbuntuInstallMediaArtifactRow = Ubun
   sha256sums_authority: ubuntu_noble_2404_3_releases_sha256sums_authority,
 }
 
-// THE MEDIA ROWS THIS MODULE CITES, each a line of the SHA256SUMS its authority names. A consumer that pins
-// artefacts read out of an ISO admits only one of these, so a row assembled elsewhere (one ISO's digest under
-// another architecture's label, say) has no origin built over it.
 data ubuntu_install_media_published_rows: List<UbuntuInstallMediaArtifactRow> = [
   noble_numbat_2404_3_live_server_arm64,
   noble_numbat_2404_5_live_server_arm64,
@@ -218,14 +201,6 @@ fn ubuntu_install_media_row_is_published(row: UbuntuInstallMediaArtifactRow) -> 
   any(ubuntu_install_media_published_rows, r => r == row)
 }
 
-// ── The amd64 UEFI network-boot chain Canonical documents ────────────────────────────────────────
-// Canonical's how-to serves, from one TFTP root: the signed shim as bootx64.efi, the signed network
-// GRUB as grubx64.efi (shim loads that name from beside itself), grub/grub.cfg under GRUB's network
-// prefix, and the live-server ISO's casper kernel and initrd as vmlinuz and initrd. Each member's
-// verifier is the boot chain's own: the firmware db checks shim (Microsoft UEFI CA), shim checks GRUB
-// against Canonical's certificate built into it, and GRUB checks the kernel through shim-lock; nobody
-// checks grub.cfg or the initrd. The netboot TARBALL is not a source: it is unhashed and moves to later
-// point releases (24.04.3/netboot/amd64 serves a 7.0 kernel and boots the 24.04.5 ISO).
 data ubuntu_amd64_netboot_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -233,10 +208,6 @@ data ubuntu_amd64_netboot_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// WHERE A SERVED MEMBER'S BYTES COME FROM, inside the pinned ISO. A pool member is checked twice by
-// Canonical's own signatures: the ISO's dists/<suite>/Release (signed by the CD key) names Packages.gz
-// by sha256, which names the .deb by sha256. The digests of the files INSIDE the .deb, and of the casper
-// members, are not published by Canonical; their pins live with the observer in gunbc.
 type UbuntuNetworkBootMemberSource
   = IsoMember { iso_path: NonEmptyStr }
   | PoolPackageMember { package: NonEmptyStr, version: NonEmptyStr, pool_path: NonEmptyStr, deb_sha256: NonEmptyStr, member_path: NonEmptyStr }
@@ -258,8 +229,6 @@ fn ubuntu_network_boot_loader_chain(chain: UbuntuNetworkBootChain) -> NetworkBoo
   }
 }
 
-// Package versions and .deb digests as the 24.04.3 amd64 ISO's pool and its signed Release ->
-// main/binary-amd64/Packages.gz (sha256 6f7f931d0e4231140c9bae627a107149ba29d2c51473a296a8206d9c15fc02c9) list them.
 data noble_numbat_2404_3_amd64_uefi_network_boot_chain: UbuntuNetworkBootChain = UbuntuNetworkBootChain {
   media: noble_numbat_2404_3_live_server_amd64,
   members: FreeSemigroup {
@@ -300,15 +269,6 @@ data noble_numbat_2404_3_amd64_uefi_network_boot_chain: UbuntuNetworkBootChain =
   },
 }
 
-// ── The arm64 UEFI network-boot chain ────────────────────────────────────────────────────────────
-// Canonical's arm64 UEFI PXE how-to serves the signed network GRUB (grubnetaa64.efi.signed) with grub/grub.cfg
-// under GRUB's network prefix and the live-server ISO's casper kernel and initrd. This chain puts the signed shim
-// in front of it, as the amd64 chain does: shim's aarch64 build loads \grubaa64.efi from beside itself (shim
-// README, DEFAULT_LOADER), so the chain boots whether or not the firmware enforces Secure Boot. The loaders
-// carry the aa64 names, which keep them apart from the amd64 chain's in one TFTP root; the kernel and initrd
-// sit under arm64/ for the same reason. grubnetaa64.efi.signed embeds the prefix /grub, as the amd64 build
-// does, so both architectures read the one grub/grub.cfg, and only that name: the embedded configuration loads
-// $prefix/grub.cfg directly and never searches GRUB's per-MAC names (srv4 edge TFTP log, 2026-10-30).
 data ubuntu_arm64_netboot_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -316,8 +276,6 @@ data ubuntu_arm64_netboot_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Package versions and .deb digests as the 24.04.3 arm64 ISO's pool and its signed Release ->
-// main/binary-arm64/Packages.gz (sha256 8aa714cd402e420d2132c86211a4133cd3211be275811d1da79adec633ccaba3) list them.
 data noble_numbat_2404_3_arm64_uefi_network_boot_chain: UbuntuNetworkBootChain = UbuntuNetworkBootChain {
   media: noble_numbat_2404_3_live_server_arm64,
   members: FreeSemigroup {
@@ -358,9 +316,6 @@ data noble_numbat_2404_3_arm64_uefi_network_boot_chain: UbuntuNetworkBootChain =
   },
 }
 
-// The live-server ISO's casper directory is a layout Canonical authors: the kernel and initrd a
-// network boot serves are these members. Their digests are not Canonical's (no upstream file lists
-// them), so the pins live with the observer, gunbc.provisioning.ubuntu_network_origin_observation.
 fn ubuntu_casper_kernel_member_path() -> NonEmptyStr {
   "casper/vmlinuz"
 }
@@ -369,13 +324,6 @@ fn ubuntu_casper_initrd_member_path() -> NonEmptyStr {
   "casper/initrd"
 }
 
-// THE STOCK MEDIUM'S BOOT CONFIGURATION, AS A MEMBER OF THE PINNED ARTIFACT. /boot/grub/grub.cfg of
-// ubuntu-24.04.3-live-server-arm64.iso (the artifact above, sha256 2ee2163c...) is fixed by that
-// digest, so its bytes are an upstream fact like the digest itself: read once from the artifact
-// (2026-09-28) and carried here with their own sha256. A builder that edits this file checks the
-// extracted member against `content_sha256` on the host where it runs and writes its edit of
-// `content`, rather than reading the file back through a process whose captured stdout is not the
-// file's exact bytes.
 type UbuntuInstallMediaGrubConfig {
   artifact_sha256: NonEmptyStr
   content: String
@@ -390,8 +338,6 @@ data noble_numbat_2404_3_live_server_arm64_grub_cfg: UbuntuInstallMediaGrubConfi
 
 data ubuntu_install_media_grub_configs: List<UbuntuInstallMediaGrubConfig> = [noble_numbat_2404_3_live_server_arm64_grub_cfg]
 
-// The grub.cfg member of a pinned artifact, or none: an artifact with no carried member has no
-// modeled boot configuration to edit, and a builder refuses it rather than reading one back.
 fn ubuntu_install_media_grub_cfg_for(artifact: UbuntuInstallMediaArtifactRow) -> UbuntuInstallMediaGrubConfig? {
   first(flat_map(ubuntu_install_media_grub_configs, g => if (g.artifact_sha256 as String) == (artifact.content_sha256 as String) { [g] } else { [] }))
 }

@@ -13,38 +13,6 @@ import v2.test.claim.cardinality_realization_specimens { specimen_tags }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE REALIZATION-SUPPORT ROWS of roadmap node cardinality-realization-conformance: for each
-// (target, specimen) pair, what the target is EXPECTED to do with that specimen of
-// v2.test.claim.cardinality_realization_specimens. A pair with no row is a typed refusal
-// (RealizationUndeclared), never an unobserved pair.
-//
-// THIS IS AN OBSERVING-LAYER COVERAGE FACT, not a field of v2.std.compilers.target_model TargetModel:
-// TargetModel is the grammar and serialization row set of one language (hundreds of constructor
-// sites) and does not model what a path can realize; and what a path does with a specimen is a
-// claim THIS repository makes about it (gunbc.design_argument::external_upstreams, external upstream decomposition).
-//
-// ROWS DECLARE THE EXPECTATION, NEVER THE RESULT. A hand-authored "Executed" is a transcribed result
-// that rots; the evidence is running each path and comparing its outcome with the row. Two keys are
-// identities, not text: the target is the DeclarationRef of the path's realization authority and the
-// specimen is the DeclarationRef of the specimen's own declaration, so a renamed or deleted specimen
-// is a DECLARED identity; the guarantee is explicit DeclarationRef identity coverage, NOT that each
-// reference resolves: renaming a key and its row to one nonexistent declaration still joins. No
-// parallel shape enum forks the specimens.
-//
-// WHAT EXECUTES WHAT, honestly, per path (gunbc.design_argument::guarantee_ladder, rung honesty: a class's rung is the minimum
-// across its in-scope paths):
-//   evaluator       the claims in this module and in the specimens module execute the specimens'
-//                   tag functions on the claim evaluator and join the declared Realizes rows. They do
-//                   NOT invoke eval_test_claim_subject, which is the target's identity key, not a
-//                   called route; the required workflow does not run this population either.
-//   seed Rust emit  `gunbc test //gunbc/instruments:cardinality-realization` emits each specimen entry
-//                   (cardinality_realization_entry_*), builds and runs it, and joins the printed tag.
-//   native v2 CLI   the same instrument runs `compile_cli emit --entry <specimen module>` and reads the
-//                   entry module's own refusal. Emission is never read as execution.
-// THE INSTRUMENT EXISTS AND IS NOT GATED: no job runs it (the roster is closed, and CI runs only the two
-// emitted closures), so it is a measurement taken by label, locally. The class rung stays mitigation
-// until a gate runs it. Trigger: a required row that runs this label.
-
 type RealizationExpectation
   = Realizes
   | RefusesWith { causes: List<Symbol> }
@@ -93,10 +61,6 @@ data specimen_8_foreign_null: DeclarationRef = specimen_ref(name: "specimen_fore
 
 data specimen_9_foreign_invalid: DeclarationRef = specimen_ref(name: "specimen_foreign_member_invalid_text")
 
-// SPECIMEN 10: the declared position read preserves typed absence. The resolved-declaration
-// interpreter change replaces the historical wrong-answer probe with
-// the_end_of_a_text_is_absent_under_resolved_target_dispatch. The dated seed-Rust and native
-// observations below remain historical receipts; interpreter execution cannot rewrite them.
 data specimen_10_char_at_position: DeclarationRef = specimen_ref(name: "specimen_char_at_position")
 
 data all_specimens: List<DeclarationRef> = [
@@ -115,27 +79,10 @@ data all_specimens: List<DeclarationRef> = [
 
 data all_targets: List<DeclarationRef> = [evaluator_target, seed_rust_target, native_v2_target]
 
-// The tag the evaluator path answers for each of ten specimens is asserted by the specimens module and the
-// List spelling's by v2.test.claim.cardinality_realization_list_specimen; the evaluator rows below
-// are the declared expectation that all eleven are realized.
-// SPECIMEN 6 OVER List on seed Rust: a List nested under an Optional is left unstamped by seed
-// inference and the expected element type is not pushed into the literal, so
-// render_rust_optional_carrier_inner falls back to () and the payload is lost. The emitted type is
-// Option<Rc<Vec<Option<()>>>> and the emitted crate fails rustc E0308; the FreeMonoid spelling is
-// stamped and realizes. Repair lanes at the time of writing (inference stamping, the renderer) are
-// not recorded as owners; the owner is list_erasure_owner.
-// THE OWNER OF AN EXPECTED RED is the durable carrier that tracks the defect, by identity: the
-// recurring_failure_mode row whose class the defect instantiates. Sessions are ephemeral and are not
-// owners. A red row cannot be written without one (the field is required, with no absent arm).
 data list_erasure_owner: DeclarationRef = decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target")
 
 data seed_rust_list_defects: List<Symbol> = [^render_rust_optional_carrier_inner]
 
-// NATIVE v2 CLI, every specimen: the source roots do not yield an exact closure. The entry's
-// closure does not front-end (std.decimal, via the JSON decoder import); a module importing only
-// v2.std.integer refuses at that module; one importing neither refuses on grounding. Located and
-// typed but CLOSURE-WIDE: it fires before any cardinality shape is reached, so it does not
-// discriminate the shapes.
 data native_closure_causes: List<Symbol> = [
   ^body_lowering_reason_field_refinement_unmodeled,
   ^normalized_tree_reason_wrapper_retention_not_normalized,
@@ -176,14 +123,6 @@ data realization_support_rows: List<RealizationSupportRow> = [
   supported(target: seed_rust_target, specimen: specimen_7_foreign_missing),
   supported(target: seed_rust_target, specimen: specimen_8_foreign_null),
   supported(target: seed_rust_target, specimen: specimen_9_foreign_invalid),
-  // The seed Rust route realizes specimen 10 as ordinary seed lowering of the call site, which answers
-  // through the ambient builtin's Rust function (v1_rt::char_at, the CHAR_AT-LEGACY-ADAPTER) rather than
-  // through std.host_text's declaration or a host seam: at this revision the call target is chosen by
-  // spelling, so the tag is the builtin's answer carried through the emitted crate. In-range, both the
-  // builtin and the declaration answer Present, so the tag holds either way; the out-of-range half of the
-  // pair is where they part. This is NOT yet the host seam's own answer; the seam binding is the
-  // follow-up (primitive_char_at on main), and that follow-up is what makes this row a realization of
-  // the projection row.
   supported(target: seed_rust_target, specimen: specimen_10_char_at_position),
   refuses(target: native_v2_target, specimen: specimen_1_absent, causes: native_closure_causes),
   refuses(target: native_v2_target, specimen: specimen_2_present_absent, causes: native_closure_causes),
@@ -254,15 +193,11 @@ fn target_realizes_all(rows: List<RealizationSupportRow>, target: DeclarationRef
   )
 }
 
-// The evaluator's executed answers: one tag per original specimen, in specimen order. The eleven
-// specimens are ten tags plus the List spelling, whose answer is asserted in the specimens module.
 test fn the_evaluator_realizes_what_its_rows_declare() -> Bool {
   target_realizes_all(rows: realization_support_rows, target: evaluator_target)
     && specimen_tags() == [1, 20, 37, 40, 50, 71, 80, 81, 92, 103]
 }
 
-// COMPLETENESS BY IDENTITY, not by count: every (target, specimen) pair of the declared rosters has a
-// row. A specimen added to all_specimens, or a target added to all_targets, without its rows reds here.
 test fn every_target_specimen_pair_has_a_declared_row() -> Bool {
   fold_list(
     xs: all_targets,
@@ -277,8 +212,6 @@ fn rows_without_pair(rows: List<RealizationSupportRow>, target: DeclarationRef, 
   })
 }
 
-// THE DISCRIMINATING CONTROL: dropping one row makes that pair a typed refusal, so a missing pair
-// cannot read as support. The control filters the one seed Rust specimen-4 row out of realization_support_rows.
 test fn a_missing_pair_is_a_typed_refusal_not_support() -> Bool {
   !lookup_is_declared(l: realization_support(rows: rows_without_pair(rows: realization_support_rows, target: seed_rust_target, specimen: specimen_4_absent_collection), target: seed_rust_target, specimen: specimen_4_absent_collection))
     && lookup_is_declared(l: realization_support(rows: rows_without_pair(rows: realization_support_rows, target: seed_rust_target, specimen: specimen_4_absent_collection), target: seed_rust_target, specimen: specimen_3_present_present))
@@ -289,9 +222,6 @@ fn rows_reversed(rows: List<RealizationSupportRow>) -> List<RealizationSupportRo
   fold_list(xs: rows, empty: [], cons: fn(acc, r) { [r] + acc })
 }
 
-// EXACTLY ONE ROW PER PAIR. A second row for a pair that is declared ExpectedRed (here a Realizes row
-// for seed Rust specimen 8) makes the pair Duplicated, which is not declared and not support, in
-// either row order; and the unique rows give the same answer whatever their order.
 test fn a_duplicate_pair_is_refused_in_either_order() -> Bool {
   let dup = supported(target: seed_rust_target, specimen: specimen_8_foreign_null)
   let a = realization_support_rows + [dup]
@@ -304,40 +234,10 @@ test fn a_duplicate_pair_is_refused_in_either_order() -> Bool {
     && !target_realizes_all(rows: rows_reversed(rows: realization_support_rows), target: seed_rust_target)
 }
 
-// A path that is expected to be red is not green: the seed Rust target does not realize every
-// specimen, and the rows say so.
 test fn the_seed_rust_path_is_not_declared_to_realize_everything() -> Bool {
   !target_realizes_all(rows: realization_support_rows, target: seed_rust_target)
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE STANDING of the wet instrument `gunbc test //gunbc/instruments:cardinality-realization`
-// (gunbc.instrument_targets), decided HERE and not in the host that observed. The host runs the
-// seed Rust route (emit, cargo build, run, per specimen program below) and the native v2 CLI, and
-// hands this fold one ObservationRecord per (target, specimen) pair it was asked about by
-// instrument_plan; this fold joins them to realization_support_rows by DeclarationRef identity.
-//
-//   exit 1  a pair whose live outcome disagrees with its row: a Realizes row that refused, was red or
-//           answered another tag; a RefusesWith row that realized or refused for a cause it does not
-//           declare; an ExpectedRed row that now realizes (the row must be updated, never left red).
-//   exit 2  no observation: a pair with no record, a duplicated record, or a route that was not
-//           reached. A disagreement elsewhere still reports exit 1: evidence outranks absence.
-//   exit 0  every instrumented pair agrees.
-//
-// WHAT AN OBSERVATION CAN AND CANNOT SAY. An ExpectedRed row is held by any red of the target (a
-// failed emit or cargo build, a nonzero status): the defect symbols of the row name SEED FUNCTIONS
-// that rustc and a panic never print, so they are the row's attribution and are not re-derived here.
-// A native pair is observed by `compile_cli emit` and so can only be `emitted` or `refused`; an
-// `emitted` outcome NEVER satisfies Realizes, because emission is not execution of the emitted
-// program. The evaluator pairs are the claims above, not this instrument. RUNNING THIS INSTRUMENT
-// LOCALLY IS NOT GATING IT: no required job runs the label, so the class rung stays the minimum
-// across paths.
-// ---------------------------------------------------------------------------------------------
-
-// ONE SPECIMEN AS A PROGRAM: the entry module the seed emits, builds and runs (a NativeClaimDriver
-// that prints `tag=<n>`), and the tag the REALIZED program must print. The tags are the specimens
-// module's own answers (specimen_tags), transcribed once here because the realized program is the
-// thing being compared with them.
 type SpecimenProgram {
   specimen: DeclarationRef
   entry: String
@@ -372,10 +272,6 @@ fn is_instrumented_target(t: DeclarationRef) -> Bool {
   declaration_ref_eq(a: t, b: seed_rust_target) || declaration_ref_eq(a: t, b: native_v2_target)
 }
 
-// WHAT THE HOST IS ASKED TO OBSERVE, one typed row per instrumented pair. The route says how: a seed
-// entry module the host emits, builds and runs, or a native module the CLI emits. The host reads the
-// route and echoes the target and specimen references back unchanged, so the join is by DeclarationRef
-// identity and no text encoding of the plan exists.
 type PlannedRoute
   = SeedRoute { entry: String }
   | NativeRoute { module: String }
@@ -404,9 +300,6 @@ fn instrument_plan_over(rows: List<RealizationSupportRow>) -> List<PlannedObserv
 
 fn instrument_plan() -> List<PlannedObservation> { instrument_plan_over(rows: realization_support_rows) }
 
-// ONE LIVE OUTCOME, one variant per thing the host can observe: the program printed a tag, the entry
-// refused with its own cause, the emitted program failed to build or run, no route could observe it,
-// or the native module only emitted (which is never execution).
 type ObservationKind
   = ObservedRealized { tag: String }
   | ObservedRefused { cause: Symbol }
@@ -527,8 +420,6 @@ fn cardinality_realization_standing(observations: List<ObservationRecord>) -> Pr
   cardinality_realization_standing_over(rows: realization_support_rows, observations: observations)
 }
 
-// ---- the standing's own flip-reds, over a hand-built green observation set ----------------------
-
 fn observed(target: DeclarationRef, specimen: DeclarationRef, outcome: ObservationKind) -> ObservationRecord {
   ObservationRecord { target: target, specimen: specimen, outcome: outcome }
 }
@@ -541,8 +432,6 @@ fn native_refused(specimen: DeclarationRef) -> ObservationRecord {
   observed(target: native_v2_target, specimen: specimen, outcome: ObservedRefused { cause: ^infer_grounding_not_derived })
 }
 
-// What the live instrument is expected to see today, written as observations and not derived from the
-// rows, so it is an independent referent for the join.
 data green_observations: List<ObservationRecord> = [
   seed_observed(specimen: specimen_1_absent, outcome: ObservedRealized { tag: "1" }),
   seed_observed(specimen: specimen_2_present_absent, outcome: ObservedRealized { tag: "20" }),
@@ -598,14 +487,12 @@ test fn agreeing_observations_hold() -> Bool {
   standing_code(obs: green_observations) == 0
 }
 
-// A Realizes row that answers another tag is a disagreement; so is one that goes red or refuses.
 test fn a_realizes_row_flipped_goes_red() -> Bool {
   standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_2_present_absent, outcome: ObservedRealized { tag: "10" }), target: seed_rust_target, specimen: specimen_2_present_absent)) == 1
     && standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_1_absent, outcome: ObservedRed { detail: "x" }), target: seed_rust_target, specimen: specimen_1_absent)) == 1
     && standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_1_absent, outcome: ObservedRefused { cause: ^x }), target: seed_rust_target, specimen: specimen_1_absent)) == 1
 }
 
-// An ExpectedRed that passes is red, and so is a native refusal for a cause the row does not declare.
 test fn an_expected_red_that_passes_goes_red() -> Bool {
   standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_8_foreign_null, outcome: ObservedRealized { tag: "81" }), target: seed_rust_target, specimen: specimen_8_foreign_null)) == 1
     && standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_6_list_present_absent_list_entries, outcome: ObservedRealized { tag: "71" }), target: seed_rust_target, specimen: specimen_6_list_present_absent_list_entries)) == 1
@@ -623,8 +510,6 @@ test fn a_pair_with_no_observation_is_exit_two_and_a_disagreement_outranks_it() 
     && standing_code(obs: replaced_pair(obs: without_pair(obs: green_observations, target: seed_rust_target, specimen: specimen_3_present_present), record: seed_observed(specimen: specimen_1_absent, outcome: ObservedRed { detail: "x" }), target: seed_rust_target, specimen: specimen_1_absent)) == 1
 }
 
-// A CAUSE IS JOINED BY SYMBOL IDENTITY: the declared spelling holds, and the same cause respelled
-// by its producer goes red rather than reading as unobserved or as a match by prefix.
 test fn a_respelled_refusal_cause_goes_red() -> Bool {
   standing_code(obs: green_observations) == 0
     && standing_code(obs: replaced_pair(obs: green_observations, record: observed(target: native_v2_target, specimen: specimen_1_absent, outcome: ObservedRefused { cause: ^infer_grounding_not_derived_ }), target: native_v2_target, specimen: specimen_1_absent)) == 1

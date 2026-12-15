@@ -11,14 +11,6 @@ import std.integer { int_to_decimal_string, nat_to_int }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.algebra { collection_join_shape }
 
-// RFC 9110 (HTTP Semantics, June 2022; obsoletes RFC 7231) section 9 METHODS, plus PATCH from
-// RFC 5789 -- the one home of the request-method set. It was declared twice before this module: std.types HttpMethod with
-// seven arms and v2.std.network HttpMethod with nine. Neither was the upstream: the method set is
-// an IETF fact, so it lives beside the other extdeps.ietf modules and both std declarations are
-// gone rather than one re-exporting the other (gunbc.design_argument::external_upstreams, external upstream decomposition).
-// The seven-arm copy was not a narrower concept but an incomplete transcription: CONNECT (9.3.6)
-// and TRACE (9.3.8) are registered methods, and a consumer that could not name them had no way to
-// refuse them by name.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -38,10 +30,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [rfc9110_https_default_port_authority, rfc5789_patch_authority, rfc9110_status_codes_authority, rfc9110_retry_after_authority]
 }
 
-// The https scheme's default port is 443 (RFC 9110 section 4.2.2). A URI that spells the default
-// port is equivalent to one that omits it (RFC 3986 section 6.2.3), but Google compares redirect URIs
-// byte for byte, so the one canonical spelling omits it. The rule belongs to the https scheme, not to
-// any host that happens to serve on it.
 data rfc9110_https_default_port_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -51,7 +39,6 @@ data rfc9110_https_default_port_authority: ExternalAuthority = ExternalAuthority
 
 data https_scheme_default_port: Port = 443
 
-// PATCH is not an RFC 9110 method: it is defined by RFC 5789, which is why it is cited separately.
 data rfc5789_patch_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -59,10 +46,6 @@ data rfc5789_patch_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// The eight RFC 9110 section 9.3 method definitions in the RFC's order, then RFC 5789 PATCH. The
-// IANA HTTP Method Registry also lists WebDAV and other extension methods; they are not modeled
-// here, and a consumer reading a wire label outside this set refuses it by name
-// (extdeps.http.server parse_http_method_label UnknownMethod).
 type HttpMethod
   = GET
   | HEAD
@@ -74,11 +57,6 @@ type HttpMethod
   | TRACE
   | PATCH
 
-// RFC 9110 section 15 STATUS CODE CLASSES: "The first digit of the status code defines the class of
-// response." Five classes, in the RFC's order. A status code itself is std.types HttpStatus (the
-// 100-599 range); this is the class a code falls in, which is what a service declaration's `5xx`
-// response arm names (XL-2 PR3a, extdeps.transports.rest RestResponseStatus). It is the IETF fact,
-// so it lives beside HttpMethod rather than in the transport that first reads it.
 data rfc9110_status_codes_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -93,7 +71,6 @@ type HttpStatusClass
   | ClientError
   | ServerError
 
-// The class's leading digit, the spelling `1xx`..`5xx` names (RFC 9110 section 15).
 fn http_status_class_digit(class: HttpStatusClass) -> Int {
   match class {
     Informational => 1
@@ -118,10 +95,6 @@ fn http_status_class_of(status: HttpStatus) -> HttpStatusClass {
   }
 }
 
-// RFC 9110 section 10.2.3 Retry-After: delay-seconds is 1*DIGIT, or an HTTP-date. A value that is
-// not all ASCII digits is carried as text and never interpreted as a duration (the date form's
-// grammar is not decoded here). The integer parser accepts a leading sign, so the lexical shape is
-// checked first.
 data rfc9110_retry_after_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https,
@@ -164,7 +137,6 @@ fn http_retry_after_wire(r: HttpRetryAfter) -> String {
 }
 
 
-// RFC 9110 section 15.5 status codes a consumer decides on, named once so a consumer need not repeat the literal.
 fn http_unauthorized() -> HttpStatus { 401 }
 fn http_forbidden() -> HttpStatus { 403 }
 fn http_not_found() -> HttpStatus { 404 }

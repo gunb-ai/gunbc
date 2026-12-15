@@ -120,9 +120,6 @@ fn demand_keyed(demand_key: NonEmptyStr, work_key: NonEmptyStr) -> Demand<NonEmp
   }
 }
 
-// The fixture goes THROUGH the admission path rather than sealing a desired run beside it. A
-// fixture that constructed its own subject would be testing a shape it authored, not the one the
-// production route produces.
 fn desired_fixture(demand_work_key_override: NonEmptyStr?) -> TrainingRunDesired<NonEmptyStr>? {
   match dp(n: 50) {
     none => none
@@ -166,9 +163,6 @@ fn empty_observed<T>() -> TrainingPopulationObservation<T> {
   TrainingPopulationObserved { members: [], enumeration_receipt: "enumerated-empty" }
 }
 
-// A second subject is produced by a demand naming a DIFFERENT work, admitted through the same
-// route. It is a real subject of a real run, which is exactly what makes a copied observation
-// dangerous: nothing about the value itself is malformed.
 fn other_subject(d: TrainingRunDesired<NonEmptyStr>) -> TrainingRunSubject<NonEmptyStr>? {
   match desired_fixture(demand_work_key_override: none) {
     none => none
@@ -194,10 +188,6 @@ fn other_subject(d: TrainingRunDesired<NonEmptyStr>) -> TrainingRunSubject<NonEm
   }
 }
 
-// BOTH HALVES OF THE SUBJECT ARE LOAD-BEARING, AND THE SUITE HAS TO SAY SO SEPARATELY. An earlier
-// revision varied only the work identity, so an equality comparing work and ignoring the demand
-// would have passed every control below -- measuring one half of a pair while claiming the pair.
-// These two build subjects that differ in exactly one coordinate each.
 fn subject_differing_only_in_demand() -> TrainingRunSubject<NonEmptyStr>? {
   match dp(n: 50) {
     none => none
@@ -259,11 +249,6 @@ test fn a_subject_differing_only_in_the_work_identity_is_refused() -> Bool {
   }
 }
 
-// ONE REFUSAL CONTROL PER AXIS. The binder compares five subjects, and exercising one establishes
-// nothing about the other four: the failure is per-field -- a comparison omitted for one axis
-// compiles, looks complete, and lets that axis carry another run's evidence. The axis is read back
-// from the refusal, so a binder refusing on the wrong axis fails here rather than passing as a
-// generic refusal.
 fn mismatch_axis_for(which: Nat) -> NonEmptyStr {
   match desired_fixture(demand_work_key_override: none) {
     none => "fixture-failed"
@@ -309,8 +294,6 @@ test fn each_axis_refuses_an_observation_of_another_run_naming_that_axis() -> Bo
     && mismatch_axis_for(which: 4) == "effective_manifests"
 }
 
-// The positive control. Without it, a binder that refused unconditionally would pass every
-// refusal witness above -- the suite would be measuring nothing but its own pessimism.
 test fn five_readings_of_the_same_subject_are_admitted() -> Bool {
   match desired_fixture(demand_work_key_override: none) {
     none => false
@@ -331,12 +314,6 @@ test fn five_readings_of_the_same_subject_are_admitted() -> Bool {
   }
 }
 
-// SIMULTANEOUS MISMATCHES ARE CONSERVED, the witness the earlier suite could not express. One
-// control per axis proves each comparison EXISTS but says nothing about two foreign axes at once,
-// and the binder that passed all five returned on the first mismatch -- so a readback with foreign
-// execution AND foreign outputs reported only execution, and the hidden defect would have read as a
-// new regression the moment the visible one was fixed. Per-axis controls and this one fail on
-// different bugs.
 test fn two_foreign_axes_are_both_reported() -> Bool {
   match desired_fixture(demand_work_key_override: none) {
     none => false
@@ -374,10 +351,6 @@ test fn two_foreign_axes_are_both_reported() -> Bool {
   }
 }
 
-// THE THREE EPISTEMIC STATES ARE INDEPENDENTLY REPRESENTABLE AND DO NOT READ AS EACH OTHER. Goes
-// red if an absent arm were reintroduced, or a read that found nothing were folded into the
-// not-attempted arm: an unread population becoming an empty one licenses a conclusion -- restart
-// the run -- that ignorance does not.
 fn checkpoint_state(o: TrainingPopulationObservation<TrainingCheckpointObservation<NonEmptyStr>>) -> NonEmptyStr {
   match o {
     TrainingPopulationObserved { members: m, enumeration_receipt: _ } =>
@@ -404,10 +377,6 @@ test fn a_complete_read_finding_nothing_is_not_an_unread_population() -> Bool {
     && unread != refused
 }
 
-// EVERY AXIS IS A POPULATION, AND THE CASES BELOW ARE THE ONES A SINGLETON FIELD WOULD HAVE MADE
-// UNREPRESENTABLE. Each is a state the fabric's execution model produces: retry and capability
-// escalation create new attempts rather than mutating an earlier one, so contradictory terminals
-// and conflicting outputs are ordinary.
 test fn a_failed_attempt_and_a_later_successful_attempt_both_survive() -> Bool {
   let terminals: List<TrainingAttemptTerminalReceipt<NonEmptyStr>> = [
     TrainingAttemptTerminalReceipt {
@@ -450,10 +419,6 @@ test fn two_attempts_producing_different_artifacts_stay_representable() -> Bool 
   }
 }
 
-// AXIS INDEPENDENCE. A running process WITH published checkpoints, and a terminally failed attempt
-// that left a resumable checkpoint, are both real with different remedies. A single coproduct over
-// the run's state -- Absent | Running | Checkpointed | Completed -- cannot spell either, which is
-// why the readback keeps five fields rather than one verdict.
 test fn a_terminally_failed_run_may_still_hold_a_checkpoint() -> Bool {
   match desired_fixture(demand_work_key_override: none) {
     none => false
@@ -502,8 +467,6 @@ test fn a_terminally_failed_run_may_still_hold_a_checkpoint() -> Bool {
   }
 }
 
-// THE EFFECTIVE MANIFEST IS THE TYPED MANIFEST, so a disagreement can name its coordinate. Goes red
-// if the axis were narrowed back to a bare hash: a hash answers same-or-different, never WHICH.
 test fn an_effective_manifest_disagreement_names_the_coordinate() -> Bool {
   match desired_fixture(demand_work_key_override: none) {
     none => false

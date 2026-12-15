@@ -38,23 +38,6 @@ import product.printing.print_runtime {
   cad_environment_reading_reason, read_cad_environment,
 }
 
-// CONVERGING THE PRINT RUNTIME'S CAD ENVIRONMENT, on the host and route it is observed on
-// (product.printing.print_runtime read_cad_environment, LocalExec). The decision is gunbc.ensure's:
-// an absent environment is built; a published, matching one is a no-op; a wrong or unpublished one
-// is REFUSED and left untouched, because nothing here knows what put it there; and an unreadable
-// state refuses without acting.
-//
-// THE BUILD: acquire the pinned micromamba by digest (gunbc.url_file_acquisition), take the lock,
-// solve the interpreter packages from conda-forge into the digest-named prefix, install the pinned
-// distributions with that prefix's own `python -m pip`, probe that interpreter, and only then write
-// the ready marker. A build that fails after the lock is taken removes the prefix it created, which
-// it may do because the prefix was observed absent and the lock was held throughout.
-//
-// STANDING OF WHAT IT PRODUCES. Every top-level input is pinned (solver binary by digest, python and
-// pip exactly, the two distributions exactly), and the probe reads back the result. The transitive
-// population pip and the solver choose is not locked, so the environment is an OBSERVED MATCHING
-// environment, not a reproducible one: a rebuild on another day may differ below the pins.
-
 fn micromamba_path(tree: HostStateTree, spec: CadRuntimeSpec) -> String {
   join([print_runtime_path(tree: tree), "/bin/micromamba-", spec.solver.version as String], "")
 }
@@ -71,7 +54,6 @@ fn micromamba_subject(tree: HostStateTree, spec: CadRuntimeSpec) -> AcquisitionS
   }
 }
 
-// One build step on this host; a refusal names the step and carries its stderr.
 fn run_local(label: String, command: ArgvCommand) -> String? {
   match run_shell_command_capture(command: command, transport: LocalExec) {
     ProcessRefused { exit_code: _, stderr: e } => Present { value: join([label, ": ", e], "") }
@@ -80,8 +62,6 @@ fn run_local(label: String, command: ArgvCommand) -> String? {
   }
 }
 
-// THE BUILD UNDER THE LOCK. The prefix is re-checked after the lock is taken: another convergence
-// may have published between the observation and the lock, and then this one builds nothing.
 fn build_locked(tree: HostStateTree, store: CadRuntimeStore, spec: CadRuntimeSpec, micromamba: String) -> CadBuildResult {
   let prefix = cad_environment_prefix(store: store, spec: spec)
   match cad_environment_publication(store: store, spec: spec) {
@@ -133,8 +113,6 @@ fn build_cad_environment(tree: HostStateTree, store: CadRuntimeStore, spec: CadR
   cad_build_under_lock(store: store, spec: spec, build: p => build_locked(tree: tree, store: store, spec: spec, micromamba: micromamba))
 }
 
-// THE READING AS AN ENSURE OBSERVATION. Ready satisfies; Absent may be built; Wrong is observed but
-// unsatisfied, and has no plan, so it refuses without being touched; Unreadable is inaccessible.
 fn as_observation(r: CadEnvironmentReading) -> EnsureObservation<String> {
   match r {
     CadEnvironmentReady { runtime: _ } => EnsureObserved { evidence: cad_environment_reading_reason(r: r) }

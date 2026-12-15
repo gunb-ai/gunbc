@@ -36,30 +36,6 @@ import gunbc.design.gunb_ai_hues {
   warm_white, off_white, near_black, umber, taupe, moss_deep, clay_deep, brass_deep,
 }
 
-// The LAYOUT layer of the gunb.ai projection (carrier: gunbc.plans.gunb_ai_projection (deleted 2026-11-08)).
-// Composes on the tokens layer and nothing else: every colour is a role_var(t: …)
-// reference into gunbc.site.gunb_ai_tokens' bindings and every magnitude a
-// scale_var(t: …) reference into ScaleToken rows, so this module cannot introduce a
-// colour or a size of its own, and the tokens witness's reference-resolution property
-// extends to every rule emitted here (same serialize path, same traversal).
-//
-// THREE INDEPENDENT AXES (operator ballot, relayed by swift-badger-498 2026-10-17):
-// grid, breakpoints, light/dark. Each is a typed choice; layout_rules takes all three
-// and ANY combination renders — that independence is the contract the content-model and
-// page layers consume: they ask for rules, never for a preset.
-//
-// Consumers (gunbc.design_argument::consumption): gunbc.site.gunb_ai_layout_review (writes the ballot to the
-// srv1 review site) and test.claim.site_gunb_ai_layout_witness (the claim route over the
-// RENDERED combinations).
-
-// ------------------------------------------------------------------ axis 1: the grid
-
-// FixedColumns carries std.integer.PositiveInt, not Int: §7.1 of CSS Grid L2 types repeat()'s
-// count as <integer [1,∞]>, and this axis is where that number enters the system — typing it
-// Int here and PositiveInt only at the grammar would leave the axis able to carry a zero the
-// grammar cannot render. The upper bound stays a policy check in grid_choice_admissible,
-// because "at most column_count_max columns" is a design decision of this site, not a spec
-// rule; the spec bound is the type's job, the policy bound is the admissibility check's.
 type GridChoice
   = FlowStack
   | FixedColumns { count: PositiveInt }
@@ -68,27 +44,12 @@ type GridChoice
 data grid_flow: GridChoice = FlowStack
 data grid_fixed_3: GridChoice = FixedColumns { count: 3 }
 
-// Policy-inadmissible on purpose: 5 columns exceeds column_count_max. Named as a row rather
-// than computed (column_count_max + 1 at each call site) so the witness and the refusal path
-// share one source for the number, and so the value stays a literal — the point of PositiveInt
-// at the axis is that a literal is checked (std/page_fold.dag measures this), an arithmetic
-// expression routed through a variable is not.
 data grid_over_policy_columns: GridChoice = FixedColumns { count: 5 }
 data grid_autofill: GridChoice = AutoFillTracks { min: card_min }
 
-// The floor an auto-filled card track may not fall below. named_length_token: the
-// name is the fact ("a card is unreadable narrower than this"), not a number encoding.
 data card_min: ScaleToken = named_length_token(name: "card-min", px: 200)
 data column_count_max: Int = 4
 
-// The card grid's track list, as TYPED values from extdeps.languages.css.grid_values.
-// These were hand-joined strings until the grammar existed; the grammar's arrival is the
-// dissolution trigger this comment named, so the strings are gone rather than kept beside
-// the typed route (gunbc.design_argument::how_to_work: no second path beside a modelled route). One fact, one home: the
-// shape of minmax()/repeat() now lives only in the extdeps wire, and this layer states
-// which tracks it wants.
-// The zero in minmax(0, 1fr) is a CssLength, not a literal "0": the wire renders a zero
-// length unitless per §6.2 css-values-4, which is what the pages already carried.
 fn tracks_fixed(count: PositiveInt) -> String {
   css_track_list_wire(l: RepeatCount {
     count: count,
@@ -122,44 +83,13 @@ fn grid_tracks(choice: GridChoice) -> String {
   }
 }
 
-// A column count outside 1..column_count_max is a modelling error, not a render: the
-// ballot REFUSES (typed, labelled) rather than emitting a grid nobody chose.
 fn grid_choice_admissible(choice: GridChoice) -> Bool {
   match choice {
     FlowStack => true
-    // The upper bound is site policy. The lower bound is belt-and-braces for the ONE gap the
-    // type leaves: std/page_fold.dag measures that PositiveInt refuses a bad LITERAL but admits
-    // an Int-typed reference, so a caller routing a computed Int in is not stopped by the type.
-    // It is not the primary wall — the axis type is — and it is kept precisely because the
-    // measurement says the wall is partial.
     FixedColumns { count: c } => c >= 1 && c <= column_count_max
     AutoFillTracks { min: m } => token_name_is_wellformed(name: m.name)
   }
 }
-
-// ----------------------------------------------------------- axis 2: the breakpoints
-
-// What the live page does at each width — instrument, and read it rather than trusting
-// this paraphrase:
-//   curl -s https://gunb.ai/assets/site.css | grep -n "@media" -A 8
-//   760 stacks .hero-spine and caps .hero-left h1 at 18ch; 700 stacks .specimen-body and
-//   turns .story-ledger into a scroller; 540 stacks .card-receipt-row; 480 tightens
-//   .masthead margins and .carved-rule.
-// Only the card grid is modelled here, because the card grid is what this layer owns.
-// 760 and 540 are NOT modelled: they restack .hero-spine and .card-receipt-row, elements
-// this layer does not model — they belong to the primitives and pages layers, and go on
-// that layer's parity list rather than being silently dropped. They are not redundant with
-// the 700 rule; the instrument above shows each width targets different selectors.
-//
-// The 480 point also does NOT repeat the 700 rule. An earlier draft emitted the
-// single-column rule at both widths; every viewport under 480 is under 700 too, so the
-// second rule could never fire anything the first had not — duplicated work (gunbc.design_argument::minimize_redundancy), and on a
-// ballot a fabricated choice, since the two options rendered identically while the caption
-// claimed the tighter one did something (gunbc.design_argument::fail_closed, "no plausible output is fabricated"). A
-// response point therefore carries WHAT it changes, not only where. The tightening below is
-// this layer's proposal for its own element (.cards), put to the operator on the ballot; the
-// live site's 480 rules touch .masthead and .carved-rule, which arrive with the primitives
-// layer.
 
 type ResponsePoint {
   condition: MediaCondition
@@ -167,17 +97,12 @@ type ResponsePoint {
   decls: List<CssDecl>
 }
 
-// Below 700: the card tracks collapse to one column — the response the live site hand-
-// wrote for that width.
 data stack_point: ResponsePoint = ResponsePoint {
   condition: MediaMaxWidth { max: CssLength { n: 700, unit: Px } },
   subject: ClassSelector { name: "cards" },
   decls: [decl(prop: GridTemplateColumns, value: tracks_single())]
 }
 
-// Below 480: the measure narrows the room it needs — the card gutter and the card's own
-// padding drop one step on the gap scale. Same fact shape as the live site's compact
-// tier (spacing, not tracks), read from the same gap scale the rest of the layer uses.
 data compact_point: ResponsePoint = ResponsePoint {
   condition: MediaMaxWidth { max: CssLength { n: 480, unit: Px } },
   subject: ClassSelector { name: "cards" },
@@ -194,22 +119,12 @@ type BreakpointChoice
 data breakpoints_adopt_live: BreakpointChoice = AdoptLiveBreakpoints
 data breakpoints_stack_only: BreakpointChoice = StackOnly
 
-// The points each option asks for. A point is typed end to end: its condition is the
-// MediaCondition the rule consumes, so "a breakpoint that is not a length" is not a value
-// this language can express (gunbc.design_argument::fail_closed, correctness by construction) — there is no runtime
-// admissibility check over ScaleValue arms and no sentinel condition standing in for a
-// case the type already excludes. Lengths and property names are named once, here, and
-// both the page and the witness derive their text from these rows through the upstream
-// wires. Consumer: layout_rules, and test.claim.site_gunb_ai_layout_witness
-// (witness_breakpoints_come_from_the_axis, witness_ballot_options_are_distinguishable).
 fn breakpoint_points(choice: BreakpointChoice) -> List<ResponsePoint> {
   match choice {
     AdoptLiveBreakpoints => [stack_point, compact_point]
     StackOnly => [stack_point]
   }
 }
-
-// ---------------------------------------------------------- axis 3: light and dark
 
 type SchemeChoice
   = DarkOnly
@@ -218,12 +133,6 @@ type SchemeChoice
 data scheme_dark_only: SchemeChoice = DarkOnly
 data scheme_light_alt: SchemeChoice = LightAlternative
 
-// The light alternative, bound role-for-role against the night bindings. Every day
-// value is a swatch that ALREADY EXISTS in gunbc.design.gunb_ai_hues, read through
-// swatch_paint — no new colours (operator pick A: palette is the only colour
-// authority). The accent family takes its *_deep rows because the mids are tuned for a
-// night canvas; where a day text pairing is still under AA, that is visible on the
-// ballot page itself for the operator to judge, not hidden by a default.
 type DayBinding {
   night: TokenSwatch
   day: Swatch
@@ -247,9 +156,6 @@ data day_bindings_rows: List<DayBinding> = [
   DayBinding { night: token_highlight_deep, day: brass_deep },
 ]
 
-// The light variant must bind EXACTLY the roles the night bindings bind — an identity
-// join over rows, not a count: a role added to the tokens layer without a day value
-// reddens day_bindings_complete instead of rendering light-on-light.
 fn day_bindings_complete() -> Bool {
   all(token_swatches, t => day_row_exists(role: t.role))
     && all(day_bindings_rows, b => day_row_matches_night(role: b.night.role))
@@ -263,30 +169,10 @@ fn day_row_matches_night(role: String) -> Bool {
   fold(token_swatches, init: false, f: (acc, t) => acc || t.role == role)
 }
 
-// THE SCHEME GAP IS CLOSED. This scope used to be a class (data day_scope_class = "gunb-day")
-// because extdeps.languages.css.media_queries had no prefers-color-scheme arm; the arm is
-// modelled now (MediaPrefersColorScheme, MQ5 §12.5, in the upstream module), so the light
-// variant is an OS-following @media block over the SAME :root selector the tokens layer
-// declares, and there is no class to add to any element. That dissolves three things at once
-// and all three changed together, as the scaffold comment required: this comment, the ballot
-// wording in gunbc.site.gunb_ai_layout_review, and the witness's scope clause.
-//
-// CASCADE POSITION IS LOAD-BEARING AND IS THEREFORE TESTED, NOT ASSUMED: :root inside the
-// media block has the same specificity as the unconditional :root (0,1,0), so the light block
-// wins only because it comes LATER in the sheet. scheme_rules returns these last and
-// ballot_css puts the unconditional :root first; the witness asserts that order, so moving the
-// block above the unconditional :root — which would silently render dark forever — goes red.
-//
-// Custom properties REBIND BY NAME inside a scope: the day block must define the SAME names
-// the rules read (role_var(t: …) emits var(--gunb-text) etc.). An earlier draft defined
-// --gunb-text-DAY names here — nothing read them, so the page stayed dark: a silent no-op the
-// witness below now refuses.
 fn day_bindings() -> List<CssDecl> {
   map(day_bindings_rows, b =>
     decl(prop: CustomProperty { name: b.night.role }, value: swatch_paint(sw: b.day)))
 }
-
-// ---------------------------------------------------------- the composed rule set
 
 fn layout_rules(grid: GridChoice, breakpoints: BreakpointChoice, scheme: SchemeChoice) -> List<BuildRule> {
   concat(
@@ -305,9 +191,6 @@ fn shell_rules(grid: GridChoice) -> List<BuildRule> {
       decl(prop: Color, value: role_var(t: token_text_body)),
       decl(prop: FontFamily, value: scale_var(t: font_body)),
       decl(prop: FontSize, value: scale_var(t: scale_body)),
-      // "1.55" is a CssDecl VALUE in material's own contract — the same shape
-      // gunbc.design.typography writes ("1.55", "normal"). The typed route is the
-      // rule around it; a prose line-height is not yet a ScaleValue arm.
       decl(prop: LineHeight, value: "1.55"),
     ] },
     StaticRule { selector: ElementSelector { tag: "header" }, decls: concat(concat([
@@ -359,9 +242,6 @@ fn shell_rules(grid: GridChoice) -> List<BuildRule> {
   ]
 }
 
-// A response point becomes a MediaRule over the modelled MediaCondition, through
-// material's typed rule. The point is handed in whole, so this function cannot be given a
-// condition without its effect or an effect without its condition.
 fn response_rule(point: ResponsePoint) -> BuildRule {
   MediaRule {
     condition: point.condition,
@@ -372,18 +252,7 @@ fn response_rule(point: ResponsePoint) -> BuildRule {
 
 fn scheme_rules(scheme: SchemeChoice) -> List<BuildRule> {
   match scheme {
-    // Dark is the UNCONDITIONAL state: the tokens layer's :root already carries the night
-    // values, so "dark only" is the absence of an override, not an extra block. Nothing is
-    // emitted, and nothing is invented to look like work here (gunbc.design_argument::minimize_redundancy).
     DarkOnly => []
-    // The override is emitted on extdeps.languages.css.selectors.root_selector — literally
-    // the SAME row gunbc.site.gunb_ai_tokens emits its unconditional custom properties on,
-    // not a second hand-typed PseudoSuffix that happens to match. Same selector means the
-    // same specificity, so this block wins by ORDER and nothing else; if the two ever name
-    // different subjects, the override silently becomes unwinnable, so the identity lives in
-    // the type rather than in a comment. The condition is the upstream modelled row
-    // prefers_light (MQ5 §12.5), not a string. The decls are the SAME day_bindings() rows the
-    // class-scoped draft used, so closing the scope gap changed no colour.
     LightAlternative => [MediaRule {
       condition: prefers_light,
       selector: root_selector,
@@ -391,8 +260,6 @@ fn scheme_rules(scheme: SchemeChoice) -> List<BuildRule> {
     }]
   }
 }
-
-// ----------------------------------------------------------------- small shared parts
 
 fn center_margin() -> List<CssDecl> {
   [
@@ -408,9 +275,6 @@ fn margin_top_bottom(top: String, bottom: String) -> List<CssDecl> {
   ]
 }
 
-// "0" and "auto" are CSS keyword values — material's value contract is a String
-// (design/typography.dag writes "normal" the same way). The zero is DERIVED from
-// extdeps' length wire, so its shape is not authored here.
 fn zero_wire() -> String {
   css_length_wire(l: CssLength { n: 0, unit: Px })
 }
@@ -419,10 +283,6 @@ fn auto_wire() -> String {
   "auto"
 }
 
-// The scale tokens this layer reads, named in one place so the witness can check every
-// var() reference in the rendered rules against upstream rows rather than a copied list
-// (gunbc.design_argument::single_authority: one home; a token read here but not listed is a witness gap, and the list is
-// derived from the same rows the rules use, so it cannot drift).
 fn layout_scale_tokens() -> List<ScaleToken> {
   [gunb_measure_page, site_measure_prose, gap_sm, gap_md, gap_lg, gap_xl,
    scale_body, scale_heading, scale_label, font_body, border_1, card_min]
@@ -438,8 +298,6 @@ fn token_name_is_wellformed(name: String) -> Bool {
     && !string_contains(s: name, pattern: ":")
 }
 
-// ------------------------------------------------------------------- the ballot
-
 type BallotRequest {
   slug: String
   axis: String
@@ -454,26 +312,14 @@ type BallotRender
   = BallotHtml { html: String, slug: String }
   | BallotRefused { reason: String }
 
-// The declarations this layer OWNS — the rows it mints that no other layer declares.
-// Every other reference in a layout rule points at a row the token layer's :root block
-// already declares, so re-declaring the pool here would give one fact two homes and the
-// artifact two declarations of the same custom property. Consumer: ballot_css, and
-// test.claim.site_gunb_ai_layout_witness.witness_layer_owns_only_its_own_declarations.
 fn layout_owned_decls() -> List<CssDecl> {
   map(layout_owned_tokens(), t => scale_decl(t: t))
 }
 
-// The rows this layer mints itself, checked for ownership (not membership by copy) by
-// witness_layer_owns_only_its_own_declarations.
 fn layout_owned_tokens() -> List<ScaleToken> {
   [card_min]
 }
 
-// A page composes the token layer's :root declarations with this layer's own
-// declarations and rules, through the one upstream serializer. A var() written here
-// resolves against a declaration the artifact carries — which is what
-// test.claim.site_gunb_ai_layout_witness.ballot_references_resolve checks against the
-// rendered page, not against this module's source.
 fn ballot_css(req: BallotRequest) -> String {
   serialize_rules(rules: concat(
     [StaticRule {
@@ -512,9 +358,6 @@ fn ballot_page(req: BallotRequest) -> Fragment {
       el("title", [ txt(join(["gunb.ai layout — ", req.label], "")) ]),
       el("style", [ txt(ballot_css(req: req)) ]),
     ]),
-    // No scheme attribute on either choice: the light variant is an @media block, so there is
-    // no class to attach. A leftover body class would be a second, dead scope — the layout
-    // witness asserts no class="gunb-day" survives anywhere in a rendered ballot page.
     Element { tag: "body", attributes: [], children: [
       el("header", [
         el_class("div", "tag", [ txt(join(["axis: ", req.axis], "")) ]),

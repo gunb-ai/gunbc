@@ -37,23 +37,6 @@ import extdeps.cloud.aws_ec2 {
 import extdeps.time.rfc3339 { rfc3339_parse_instant, rfc3339_instant_unix_seconds, Rfc3339InstantParsed, Rfc3339InstantRefused }
 import extdeps.cloud.aws_service_quotas { AwsServiceQuota, AwsQuotaMetricInfo, AwsQuotaMetricDimension }
 
-// THE AWS COMMAND LINE INTERFACE, VERSION 2, AS ONE TRANSPORT HANDLER FOR THE AWS SHAPES. Its own
-// upstream (aws/aws-cli, versioned separately from every service API), so its own module: the API
-// shapes stay extdeps.cloud.aws_ec2's and extdeps.cloud.aws_service_quotas's, and what this module owns
-// is the CLI's PROJECTION of them, its JSON output, read back into those shapes, plus the argv that asks
-// for it. Another handler (curl SigV4 plus an XML reader) would be a second module bound to the same
-// shapes, not an edit here (gunbc.plans.flex_supplier_generalization D4).
-//
-// THE JSON IS THE API'S MEMBERS IN PascalCase (InstanceType, SpotPrice, ...), one document per call.
-// PAGINATION: the CLI pages the API itself and merges every page into one document unless told not to,
-// and a `NextToken` survives into the output only when it stopped early. So a document that still
-// carries one is INCOMPLETE and refuses here; a complete answer is one without it.
-//
-// CREDENTIALS NEVER CROSS argv: the caller names a shared-credentials FILE (0600, on the custody host),
-// the ambient key, profile and region variables are unset so the file is the only source, the config
-// file is /dev/null so no profile default can supply a region, and instance-metadata lookups are off.
-// THE REGION IS EXPLICIT ON EVERY CALL (`--region`), because region is a selection variable, never an
-// ambient default. `--debug` is never spelled: its log prints signed requests.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/cli/latest/userguide/cli-chap-welcome.html" }
 }
@@ -78,9 +61,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [aws_cli_pagination_page, aws_cli_environment_variables_page, aws_cli_changelog],
 }
 
-// The version the custody host (srv1) and the operator host run, read with `aws --version` on 2026-11-25;
-// every projection in this module was exercised against it live that day. Was 2.38.5 (the changelog's
-// newest on 2026-10-23), never installed on either host.
 data aws_cli_pinned_version: NonEmptyStr = "2.42.3" as NonEmptyStr
 
 fn aws_cli_program() -> ProgramIdentity = uncataloged_program(invocation: "aws" as NonEmptyStr)
@@ -100,7 +80,6 @@ fn aws_cli_environment(credentials_file: FilePath) -> List<EnvBinding> {
   ]
 }
 
-// THE ONE BUILDER every operation goes through: service, operation, the explicit region, JSON output.
 fn aws_cli_command(credentials_file: FilePath, region: NonEmptyStr, service: NonEmptyStr, operation: NonEmptyStr, arguments: List<String>) -> ArgvCommand {
   env_prefixed_command(
     bindings: aws_cli_environment(credentials_file: credentials_file),
@@ -125,10 +104,6 @@ fn aws_cli_describe_instance_types(credentials_file: FilePath, region: NonEmptyS
     arguments: concat(["--instance-types"], map(types, t => t as String)))
 }
 
-// The current price in each zone: a start time of now answers the price in effect at that instant. The
-// instant is passed as Unix epoch seconds, which the CLI's timestamp input parser accepts beside ISO 8601
-// (a BET, confirmed by the first live read: test.claim.cloud.aws_cli_projection_witness
-// aws_cli_projection_inhabitance_frontier); no epoch-to-ISO formatter exists in the corpus to avoid it.
 fn aws_cli_describe_spot_prices(credentials_file: FilePath, region: NonEmptyStr, types: List<NonEmptyStr>, product: NonEmptyStr, now_epoch_seconds: Int) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ec2" as NonEmptyStr, operation: "describe-spot-price-history" as NonEmptyStr,
     arguments: concat(concat(["--instance-types"], map(types, t => t as String)), ["--product-descriptions", product as String, "--start-time", to_string(now_epoch_seconds)]))
@@ -139,9 +114,6 @@ fn aws_cli_describe_owned_instances(credentials_file: FilePath, region: NonEmpty
     arguments: ["--filters", join(["Name=tag:", tag_key as String, ",Values=", owner as String], "")])
 }
 
-// The instances one RunInstances client token launched, in any state EC2 still lists (describe-instances filter
-// `client-token`: "The idempotency token you provided when you launched the instance", aws-cli 2.42.3 help). It asks
-// exactly whether a purchase made with that token created a card, whatever the card was tagged.
 fn aws_cli_describe_instances_by_client_token(credentials_file: FilePath, region: NonEmptyStr, client_token: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ec2" as NonEmptyStr, operation: "describe-instances" as NonEmptyStr,
     arguments: ["--filters", concat("Name=client-token,Values=", client_token as String)])
@@ -151,8 +123,6 @@ fn aws_cli_get_service_quota(credentials_file: FilePath, region: NonEmptyStr, se
   aws_cli_command(credentials_file: credentials_file, region: region, service: "service-quotas" as NonEmptyStr, operation: "get-service-quota" as NonEmptyStr,
     arguments: ["--service-code", service_code as String, "--quota-code", quota_code as String])
 }
-
-// ---- READING THE PROJECTION BACK. One result type, so every refusal names what was unreadable. ----
 
 type AwsCliRead<T>
   = AwsCliReadOk { value: T }
@@ -212,8 +182,6 @@ fn aws_cli_object(obj: JsonValue, key: String) -> AwsCliRead<JsonValue> {
   }
 }
 
-// An absent array member is an empty list on this wire (the CLI omits empty collections in some
-// answers); a member of another kind refuses.
 fn aws_cli_array(obj: JsonValue, key: String) -> AwsCliRead<List<JsonValue>> {
   match json_field(obj: obj, key: key) {
     FieldRead { value: v } => match v { JsonArray { elements: es } => AwsCliReadOk { value: es }  _ => aws_cli_refused(cause: concat(key, " is not an array")) }
@@ -222,8 +190,6 @@ fn aws_cli_array(obj: JsonValue, key: String) -> AwsCliRead<List<JsonValue>> {
   }
 }
 
-// A decimal the wire sends as a string ("0.123400") or as a number (a quota Value, 64.0), read through
-// the one JSON number grammar, so a value that is not a decimal numeral refuses rather than truncates.
 fn aws_cli_decimal_lexeme(key: String, lexeme: String) -> AwsCliRead<ExactDecimal> {
   match json_number_lexeme(s: lexeme) {
     Absent => aws_cli_refused(cause: join([key, " is not a decimal numeral: ", lexeme], ""))
@@ -248,7 +214,6 @@ fn aws_cli_decimal(obj: JsonValue, key: String) -> AwsCliRead<ExactDecimal> {
   }
 }
 
-// Every element read, or the first refusal named with its position.
 fn aws_cli_each<T>(key: String, elements: List<JsonValue>, read: fn(JsonValue) -> AwsCliRead<T>) -> AwsCliRead<List<T>> {
   fold(
     elements,
@@ -271,8 +236,6 @@ fn aws_cli_list<T>(doc: JsonValue, key: String, read: fn(JsonValue) -> AwsCliRea
     AwsCliReadOk { value: es } => aws_cli_each(key: key, elements: es, read: read)
   }
 }
-
-// ---- describe-regions ----
 
 fn aws_cli_opt_in(s: NonEmptyStr) -> AwsCliRead<AwsEc2RegionOptInStatus> {
   if (s as String) == "opt-in-not-required" { AwsCliReadOk { value: AwsEc2OptInNotRequired } }
@@ -307,8 +270,6 @@ fn aws_cli_read_regions(stdout: String) -> AwsCliRead<List<AwsEc2Region>> {
   }
 }
 
-// ---- describe-instance-type-offerings (asked with location type availability-zone) ----
-
 fn aws_cli_offering(v: JsonValue) -> AwsCliRead<AwsEc2InstanceTypeOffering> {
   match aws_cli_string(obj: v, key: "InstanceType") {
     AwsCliReadRefused { cause: c } => AwsCliReadRefused { cause: c }
@@ -326,8 +287,6 @@ fn aws_cli_read_offerings(stdout: String) -> AwsCliRead<List<AwsEc2InstanceTypeO
     AwsCliReadOk { value: doc } => aws_cli_list(doc: doc, key: "InstanceTypeOfferings", read: v => aws_cli_offering(v: v))
   }
 }
-
-// ---- describe-instance-types ----
 
 fn aws_cli_mib(obj: JsonValue, key: String) -> AwsCliRead<Int> {
   match aws_cli_object(obj: obj, key: key) {
@@ -390,8 +349,6 @@ fn aws_cli_storage(v: JsonValue) -> AwsCliRead<AwsEc2InstanceStorageInfo?> {
   }
 }
 
-// GpuInfo is absent for a type with no GPU (AwsEc2InstanceTypeInfo gpu_info); present, both of its members
-// are read and a missing TotalGpuMemoryInMiB refuses rather than reading as zero.
 fn aws_cli_gpu_info(v: JsonValue) -> AwsCliRead<AwsEc2GpuInfo?> {
   match json_field(obj: v, key: "GpuInfo") {
     FieldAbsent => AwsCliReadOk { value: none }
@@ -465,11 +422,6 @@ fn aws_cli_read_instance_types(stdout: String) -> AwsCliRead<List<AwsEc2Instance
   }
 }
 
-// ---- describe-spot-price-history ----
-
-// THE WIRE PRICE INTO THE CARRIER (extdeps.cloud.aws_ec2's note: money is MoneyPerHour, parsed at ingest).
-// EC2 states six fractional digits, which the micro carrier holds exactly; a finer answer is rounded UP,
-// the direction std.measure sanctions for a liability, and a negative or unrepresentable one refuses.
 fn aws_cli_money_per_hour(key: String, d: ExactDecimal) -> AwsCliRead<MoneyPerHour> {
   match exact_decimal_to_money_per_hour_ceil(d: d, currency: aws_ec2_quote_currency) {
     DecimalMoneyPerHourConverted { rate: r } => AwsCliReadOk { value: r }
@@ -511,8 +463,6 @@ fn aws_cli_read_spot_prices(stdout: String) -> AwsCliRead<List<AwsEc2SpotPrice>>
     AwsCliReadOk { value: doc } => aws_cli_list(doc: doc, key: "SpotPriceHistory", read: v => aws_cli_spot_price(v: v))
   }
 }
-
-// ---- describe-instances (the owned roster) ----
 
 fn aws_cli_state_name(s: NonEmptyStr) -> AwsCliRead<AwsEc2InstanceStateName> {
   let n = s as String
@@ -639,7 +589,6 @@ fn aws_cli_instance(v: JsonValue) -> AwsCliRead<AwsEc2Instance> {
   }
 }
 
-// Every reservation's instances, in answer order.
 fn aws_cli_reservation_instances(v: JsonValue) -> AwsCliRead<List<AwsEc2Instance>> {
   aws_cli_list(doc: v, key: "Instances", read: i => aws_cli_instance(v: i))
 }
@@ -655,10 +604,6 @@ fn aws_cli_read_instances(stdout: String) -> AwsCliRead<List<AwsEc2Instance>> {
   }
 }
 
-// ---- service-quotas get-service-quota ----
-
-// UsageMetric is absent for a quota AWS does not meter (AwsServiceQuota usage_metric); present, its
-// MetricDimensions is a JSON object of name -> value, read member by member in the answer's order.
 fn aws_cli_metric_dimension(name: String, v: JsonValue) -> AwsCliRead<AwsQuotaMetricDimension> {
   match v {
     JsonString { value: s } => if name == "" { aws_cli_refused(cause: "a metric dimension with an empty name") } else { AwsCliReadOk { value: AwsQuotaMetricDimension { name: name as NonEmptyStr, value: s } } }
@@ -751,19 +696,10 @@ fn aws_cli_read_service_quota(stdout: String) -> AwsCliRead<AwsServiceQuota> {
   }
 }
 
-// ---- THE APPLY PASS: the writes, and the reads that name what the writes reference ------------------
-//
-// Every write states its region, carries no credential in argv (the environment names the credential
-// FILE), and takes a secret only as a file:// path. A structured member is passed as the JSON the API
-// reference names it with, rendered by extdeps.languages.json.emit, never assembled by spelling.
-
-// MONEY ON THE WIRE: a decimal string in US dollars with the micro carrier's six fractional digits, so a
-// price read from the wire and written back is the same string (extdeps.cloud.aws_ec2's note).
 fn aws_cli_money_wire(m: MoneyPerHour) -> String {
   let micros = money_per_hour_micros(q: m) as Int
   let whole = micros / 1000000
   let frac = micros - (whole * 1000000)
-  // 1000000 + frac is seven digits whose first is 1; the remaining six are frac zero-padded.
   let padded = to_string(1000000 + frac)
   join([to_string(whole), ".", substring(s: padded, start: 1, end: 7)], "")
 }
@@ -845,8 +781,6 @@ fn aws_cli_instance_profile_json(p: AwsEc2IamInstanceProfileSpecification) -> St
   }]))
 }
 
-// The launch members, from a stored template or inline. The CLI base64-encodes --user-data itself
-// (run-instances reference, --user-data), so the text is passed as written.
 fn aws_cli_launch_source_args(source: AwsEc2LaunchSource) -> List<String> {
   match source {
     AwsEc2LaunchFromTemplate { template: t } => ["--launch-template", match t {
@@ -886,8 +820,6 @@ fn aws_cli_terminate_instances(credentials_file: FilePath, region: NonEmptyStr, 
     arguments: concat(["--instance-ids"], map(instance_ids, i => i as String)))
 }
 
-// CreateTags / DeleteTags (EC2 API reference): tags given as Key=,Value= pairs; a deletion by key alone
-// removes the tag whatever its value.
 fn aws_cli_create_tags(credentials_file: FilePath, region: NonEmptyStr, resource_ids: List<NonEmptyStr>, tags: List<AwsEc2Tag>) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ec2" as NonEmptyStr, operation: "create-tags" as NonEmptyStr,
     arguments: concat(concat(["--resources"], map(resource_ids, i => i as String)), concat(["--tags"], map(tags, t => join(["Key=", t.key as String, ",Value=", t.value], "")))))
@@ -908,22 +840,16 @@ fn aws_cli_describe_security_group_named(credentials_file: FilePath, region: Non
     arguments: ["--filters", join(["Name=group-name,Values=", group_name as String], "")])
 }
 
-// SSM GetParameter: a public parameter (an AMI id under /aws/service/...) or one of the loop's own.
 fn aws_cli_get_parameter(credentials_file: FilePath, region: NonEmptyStr, name: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ssm" as NonEmptyStr, operation: "get-parameter" as NonEmptyStr,
     arguments: ["--name", name as String])
 }
 
-// A SecureString read back decrypted. Its value reaches the caller on stdout, never argv; the caller
-// owns keeping it out of any receipt.
 fn aws_cli_get_secure_parameter(credentials_file: FilePath, region: NonEmptyStr, name: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ssm" as NonEmptyStr, operation: "get-parameter" as NonEmptyStr,
     arguments: ["--name", name as String, "--with-decryption"])
 }
 
-// A SecureString whose value is READ FROM A FILE (file://), so the secret never appears in argv.
-// CREATE ONCE: a SecureString put WITHOUT --overwrite. A second put of the same name answers
-// ParameterAlreadyExists, which the caller reads as the value already delivered and keeps.
 data aws_cli_parameter_exists: String = "ParameterAlreadyExists"
 data aws_cli_parameter_absent: String = "ParameterNotFound"
 
@@ -938,23 +864,17 @@ fn aws_cli_put_secure_parameter(credentials_file: FilePath, region: NonEmptyStr,
     arguments: ["--name", name as String, "--type", "SecureString", "--overwrite", "--value", join(["file://", value_file as String], "")])
 }
 
-// A plain String parameter whose value is not a secret (it rides argv), CREATED ONCE with its tags: put without
-// --overwrite, so a second put of the same name answers ParameterAlreadyExists and changes nothing.
 fn aws_cli_create_string_parameter(credentials_file: FilePath, region: NonEmptyStr, name: NonEmptyStr, value: NonEmptyStr, tags: List<AwsEc2Tag>) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ssm" as NonEmptyStr, operation: "put-parameter" as NonEmptyStr,
     arguments: concat(["--name", name as String, "--type", "String", "--value", value as String],
       if count(tags) == 0 { [] } else { concat(["--tags"], map(tags, t => join(["Key=", t.key as String, ",Value=", t.value], ""))) }))
 }
 
-// A plain String parameter whose value is not a secret (it rides argv), overwritten in place.
 fn aws_cli_put_string_parameter(credentials_file: FilePath, region: NonEmptyStr, name: NonEmptyStr, value: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ssm" as NonEmptyStr, operation: "put-parameter" as NonEmptyStr,
     arguments: ["--name", name as String, "--type", "String", "--overwrite", "--value", value as String])
 }
 
-// SSM DescribeParameters, filtered to the names beginning with one prefix: each name and when it was last
-// written, as the CLI prints them under --query (an ISO 8601 instant with its offset; verified 2026-11-26 with CLI
-// 2.42.3). Metadata only -- DescribeParameters returns no value -- and the CLI follows NextToken itself.
 fn aws_cli_describe_parameters_under(credentials_file: FilePath, region: NonEmptyStr, prefix: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ssm" as NonEmptyStr, operation: "describe-parameters" as NonEmptyStr,
     arguments: ["--parameter-filters", join(["Key=Name,Option=BeginsWith,Values=", prefix as String], ""), "--query", "Parameters[].[Name,LastModifiedDate]"])
@@ -992,14 +912,6 @@ fn aws_cli_parameter_listed(name: JsonValue?, at: JsonValue?) -> List<AwsSsmPara
   }
 }
 
-// WHETHER A REFUSED CALL CERTAINLY CHANGED NOTHING. The CLI spells a service's error answer "An error occurred
-// (<Code>) when calling ..."; an answer means the service decided the request, and a client-side error code is a
-// refusal of it. A server-side code (InternalError, InternalFailure, ServiceUnavailable, Unavailable) or no
-// answer at all -- a connection or read timeout -- leaves the outcome unknown: the call may have been carried
-// out. So does a THROTTLING code: the CLI retries (its answer then says "reached max retries"), and a throttled
-// LAST attempt says nothing of an earlier attempt whose answer was lost after the service carried it out. The
-// throttling and transient codes are the CLI's own retry sets (aws-cli 2.42.3, awscli/botocore/retries/standard.py:
-// ThrottledRetryableChecker._THROTTLED_ERROR_CODES and TransientRetryableChecker._TRANSIENT_ERROR_CODES, read 2026-11-26). A caller that must not repeat a purchase treats only a definite refusal as "nothing was bought".
 data aws_cli_service_error_marker: String = "An error occurred ("
 data aws_cli_outcome_unknown_codes: List<String> = [
   "(InternalError)", "(InternalFailure)", "(ServiceUnavailable)", "(Unavailable)",
@@ -1023,13 +935,6 @@ fn aws_cli_get_queue_url(credentials_file: FilePath, region: NonEmptyStr, queue_
     arguments: ["--queue-name", queue_name as String])
 }
 
-// Up to ten messages. ReceiveMessage hides what it returns for the visibility timeout (SQS developer guide). A
-// reader that will act on and then delete the messages takes them for a while; a reader that only looks takes
-// them with timeout 0, so it hides nothing from the reader that acts.
-// WaitTimeSeconds 0 is SHORT polling: SQS samples a subset of its servers, and an empty answer does not mean
-// the queue is empty (SQS developer guide, "short and long polling": short polling may return no messages even
-// when the queue holds some). Any wait of 1 s or more is long polling, which queries every server, so an empty
-// answer is an observed absence. The wait is the caller's policy, not a fact of the operation.
 fn aws_cli_receive_messages(credentials_file: FilePath, region: NonEmptyStr, queue_url: NonEmptyStr, visibility_seconds: Int, wait_seconds: Int) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "sqs" as NonEmptyStr, operation: "receive-message" as NonEmptyStr,
     arguments: ["--queue-url", queue_url as String, "--max-number-of-messages", "10", "--wait-time-seconds", to_string(wait_seconds), "--visibility-timeout", to_string(visibility_seconds)])
@@ -1040,9 +945,6 @@ fn aws_cli_delete_message(credentials_file: FilePath, region: NonEmptyStr, queue
     arguments: ["--queue-url", queue_url as String, "--receipt-handle", receipt_handle as String])
 }
 
-// ---- the Apply pass's readers ----
-
-// RunInstances answers a Reservation at the root (extdeps.cloud.aws_ec2 AwsEc2RunInstancesResponse).
 fn aws_cli_read_run_instances(stdout: String) -> AwsCliRead<List<AwsEc2Instance>> {
   match aws_cli_document(stdout: stdout) {
     AwsCliReadRefused { cause: c } => AwsCliReadRefused { cause: c }
@@ -1082,9 +984,6 @@ fn aws_cli_read_queue_url(stdout: String) -> AwsCliRead<NonEmptyStr> {
   }
 }
 
-// ---- regional setup (the provisioner's operations) -----------------------------------------------
-
-// STS GetCallerIdentity: the account the credentials act in. Read at run time, never written as data.
 fn aws_cli_get_caller_identity(credentials_file: FilePath, region: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "sts" as NonEmptyStr, operation: "get-caller-identity" as NonEmptyStr, arguments: [])
 }
@@ -1112,7 +1011,6 @@ fn aws_cli_tag_shorthand(tags: List<AwsEc2Tag>) -> String {
   join(["[", join(map(tags, t => join(["\{Key=", t.key as String, ",Value=", t.value, "}"], "")), ","), "]"], "")
 }
 
-// CreateSecurityGroup in a VPC, tagged at creation (the provisioner may create only a tagged group).
 fn aws_cli_create_security_group(credentials_file: FilePath, region: NonEmptyStr, group_name: NonEmptyStr, description: NonEmptyStr, vpc_id: NonEmptyStr, tags: List<AwsEc2Tag>) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "ec2" as NonEmptyStr, operation: "create-security-group" as NonEmptyStr,
     arguments: ["--group-name", group_name as String, "--description", description as String, "--vpc-id", vpc_id as String,
@@ -1126,8 +1024,6 @@ fn aws_cli_read_group_id(stdout: String) -> AwsCliRead<NonEmptyStr> {
   }
 }
 
-// One TCP port from one CIDR, with its description. EC2 answers InvalidPermission.Duplicate when the
-// exact rule already exists; that answer is the rule present, which the caller reads as converged.
 data aws_cli_duplicate_permission: String = "InvalidPermission.Duplicate"
 
 fn aws_cli_authorize_ingress_tcp(credentials_file: FilePath, region: NonEmptyStr, group_id: NonEmptyStr, port: Int, cidr: NonEmptyStr, description: NonEmptyStr) -> ArgvCommand {
@@ -1141,7 +1037,6 @@ fn aws_cli_authorize_ingress_tcp(credentials_file: FilePath, region: NonEmptyStr
       ])]))])
 }
 
-// CreateQueue is idempotent for an existing queue whose attributes match; the answer is its URL.
 fn aws_cli_create_queue(credentials_file: FilePath, region: NonEmptyStr, queue_name: NonEmptyStr, attributes: List<JsonKeyValue>) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "sqs" as NonEmptyStr, operation: "create-queue" as NonEmptyStr,
     arguments: ["--queue-name", queue_name as String, "--attributes", serialize_json(v: json_object(members: attributes))])
@@ -1167,8 +1062,6 @@ fn aws_cli_set_queue_attributes(credentials_file: FilePath, region: NonEmptyStr,
     arguments: ["--queue-url", queue_url as String, "--attributes", serialize_json(v: json_object(members: attributes))])
 }
 
-// EventBridge PutRule (idempotent by name; the answer carries the rule ARN) and PutTargets (idempotent by
-// target id).
 fn aws_cli_put_rule(credentials_file: FilePath, region: NonEmptyStr, name: NonEmptyStr, event_pattern: JsonValue) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "events" as NonEmptyStr, operation: "put-rule" as NonEmptyStr,
     arguments: ["--name", name as String, "--event-pattern", serialize_json(v: event_pattern), "--state", "ENABLED"])
@@ -1186,8 +1079,6 @@ fn aws_cli_put_target(credentials_file: FilePath, region: NonEmptyStr, rule: Non
     arguments: ["--rule", rule as String, "--targets", serialize_json(v: json_array(elements: [json_object(members: [json_kv(key: "Id", value: json_string(s: target_id as String)), json_kv(key: "Arn", value: json_string(s: target_arn as String))])]))])
 }
 
-// PutTargets answers 200 even when a target was not installed: FailedEntryCount and FailedEntries say so
-// (EventBridge API reference, PutTargets). A count other than zero, or an answer without one, is a refusal.
 fn aws_cli_read_put_targets(stdout: String) -> AwsCliRead<Int> {
   match aws_cli_document(stdout: stdout) {
     AwsCliReadRefused { cause: c } => AwsCliReadRefused { cause: c }
@@ -1201,15 +1092,12 @@ fn aws_cli_read_put_targets(stdout: String) -> AwsCliRead<Int> {
   }
 }
 
-// S3 HeadBucket: exit 0 when the bucket exists and the caller may list it; a 404 when it does not.
 data aws_cli_bucket_absent: String = "Not Found"
 
 fn aws_cli_head_bucket(credentials_file: FilePath, region: NonEmptyStr, bucket: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "s3api" as NonEmptyStr, operation: "head-bucket" as NonEmptyStr, arguments: ["--bucket", bucket as String])
 }
 
-// CreateBucket: outside us-east-1 the location constraint must name the region (S3 API reference); in
-// us-east-1 it must be absent.
 fn aws_cli_create_bucket(credentials_file: FilePath, region: NonEmptyStr, bucket: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "s3api" as NonEmptyStr, operation: "create-bucket" as NonEmptyStr,
     arguments: concat(["--bucket", bucket as String], if (region as String) == "us-east-1" { [] } else { ["--create-bucket-configuration", concat("LocationConstraint=", region as String)] }))
@@ -1225,18 +1113,11 @@ fn aws_cli_put_bucket_tagging(credentials_file: FilePath, region: NonEmptyStr, b
     arguments: ["--bucket", bucket as String, "--tagging", join(["TagSet=", aws_cli_tag_shorthand(tags: tags)], "")])
 }
 
-// A server-side copy of one prefix from a bucket in another region; objects already present with the same
-// size and time are skipped, so a re-run copies only what is missing. --copy-props none: the CLI otherwise
-// reads and rewrites each object's tags on a multipart copy (GetObjectTagging, measured 2026-11-25 as the
-// provisioner's AccessDenied on every file over the multipart threshold); the weights carry no tags or
-// metadata that matter, and the copy is verified by count and bytes.
 fn aws_cli_s3_sync_prefix(credentials_file: FilePath, region: NonEmptyStr, source_region: NonEmptyStr, source_bucket: NonEmptyStr, bucket: NonEmptyStr, prefix: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "s3" as NonEmptyStr, operation: "sync" as NonEmptyStr,
     arguments: [join(["s3://", source_bucket as String, "/", prefix as String], ""), join(["s3://", bucket as String, "/", prefix as String], ""), "--source-region", source_region as String, "--copy-props", "none", "--only-show-errors"])
 }
 
-// The object count and total bytes under a prefix (the CLI pages ListObjectsV2 and applies the query to
-// every page together); an empty prefix answers [0, 0].
 fn aws_cli_prefix_census(credentials_file: FilePath, region: NonEmptyStr, bucket: NonEmptyStr, prefix: NonEmptyStr) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "s3api" as NonEmptyStr, operation: "list-objects-v2" as NonEmptyStr,
     arguments: ["--bucket", bucket as String, "--prefix", prefix as String, "--query", "[length(Contents || `[]`), sum(Contents[].Size || `[]`)]"])
@@ -1251,8 +1132,6 @@ fn aws_cli_whole(v: JsonValue) -> Int? {
   match v { JsonNumber { lexeme: _ } => parse_int(s: serialize_json(v: v))  _ => none }
 }
 
-// The census is the CLI's --query answer, applied after the CLI has paged through every object, so the
-// answer is a bare array with no NextToken to check (aws_cli_document's guard is for object answers).
 fn aws_cli_read_prefix_census(stdout: String) -> AwsCliRead<AwsS3PrefixCensus> {
   match parse_json_document(s: stdout) {
     JsonDocumentUnreadable { gap: g } => AwsCliReadRefused { cause: concat("the census is not one JSON document: ", json_document_gap_text(gap: g)) }
@@ -1277,14 +1156,11 @@ fn aws_cli_read_prefix_census(stdout: String) -> AwsCliRead<AwsS3PrefixCensus> {
   }
 }
 
-// One queued message: its receipt handle (to delete it) and its body text (an EventBridge event).
 type AwsCliQueuedMessage {
   receipt_handle: NonEmptyStr
   body: String
 }
 
-// receive-message with nothing queued prints NOTHING (no document at all), which is the empty answer,
-// not an unreadable one; any non-empty output must be the documented shape.
 fn aws_cli_read_messages(stdout: String) -> AwsCliRead<List<AwsCliQueuedMessage>> {
   if trim(stdout) == "" {
     AwsCliReadOk { value: [] }

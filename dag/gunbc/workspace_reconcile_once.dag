@@ -27,19 +27,15 @@ import gunbc.workspace_offer_producer {
 import gunbc.workspace_prepare_convergence { workspace_prepare_convergence_from_observations }
 import gunbc.workspace_demo_preparation_policy { workspace_demo_evidence, workspace_demo_policy, workspace_demo_buy, workspace_demo_attempt }
 
-// ONE CANDIDATE HOST'S ANSWER. A host that cannot be reached, refuses, or answers undecodably is a
-// located refusal carried to the join; it is never dropped and never read as "no supply".
 type WorkspaceHostOfferReading
   = WorkspaceHostOffersRead { host: HostIdentity, admissions: List<WorkspaceHostOfferAdmission>, unmet: List<NonEmptyStr> }
   | WorkspaceHostOffersRefused { host: HostIdentity, reason: NonEmptyStr }
 
-// The candidate hosts are the modeled workspace roster's hosts (today srv1 slot 13 only).
 fn workspace_candidate_hosts() -> List<HostIdentity> {
   fold(workspace_execution_slot_identities(), init: [], f: (acc, slot) =>
     if any(acc, seen => (seen as String) == (slot.host as String)) { acc } else { acc + [slot.host] })
 }
 
-// Pure join of one host's raw observer output: every line must decode exactly for that host.
 fn workspace_host_offer_reading(host: HostIdentity, output: String) -> WorkspaceHostOfferReading {
   let lines = filter(split(trim(s: output), separator: "\n"), line => trim(s: line) != "")
   if lines.count() == 0 { WorkspaceHostOffersRefused { host: host, reason: "host observer returned no offer lines" } }
@@ -53,10 +49,6 @@ fn workspace_host_offer_reading(host: HostIdentity, output: String) -> Workspace
   }
 }
 
-// THE TRANSPORT IS REALIZATION, DISPATCHED AT THE EDGE. The coordinator's own host runs its
-// installed read-only observer locally. CROSS-HOST TRANSPORT IS A DECLARED FRONTIER: no remote
-// installed-release locus is observable from here and the roster names one host, so every other
-// candidate refuses by name. Trigger: a second host in workspace_execution_slot_identities.
 fn workspace_observe_candidate(host: HostIdentity, local_host: HostIdentity, release_dir: NonEmptyStr, request_text: String) -> WorkspaceHostOfferReading {
   if (host as String) != (local_host as String) {
     WorkspaceHostOffersRefused { host: host, reason: "cross-host offer transport is not realized; only the coordinator's own host is observed" }
@@ -78,10 +70,6 @@ fn workspace_reading_refusals(readings: List<WorkspaceHostOfferReading>) -> List
   })
 }
 
-// THE JOIN REFUSES THE WHOLE FLEET IF ANY CANDIDATE REFUSED. A host that could not be observed is
-// not evidence that it has no supply, so selecting over the rest would run on a partial field and
-// silently discard the refusal. A host that answered with a valid, decoded unmet reason has been
-// observed, and is excluded on that reading.
 type WorkspaceHostJoin
   = WorkspaceHostJoined { admissions: List<WorkspaceHostOfferAdmission> }
   | WorkspaceHostJoinRefused { reason: String }
@@ -100,10 +88,6 @@ fn workspace_join_host_readings(readings: List<WorkspaceHostOfferReading>) -> Wo
   else { WorkspaceHostJoined { admissions: admissions } }
 }
 
-// THE ONE PREPARE ENTRY. Fan out, join, take every policy field from the one demo authority, and
-// hand the result to the existing convergence, which persists the selected plan. A request that
-// already has a durable plan is returned unchanged by that convergence (no reselection), and an
-// expired or retired request is refused there before any reservation is prepared.
 fn workspace_reconcile_prepare(store: FabricStorageBinding, allocation: WorkspaceAllocation,
   local_host: HostIdentity, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
   let request = allocation.request

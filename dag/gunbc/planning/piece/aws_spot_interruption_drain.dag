@@ -1,0 +1,11 @@
+module gunbc.planning.piece.aws_spot_interruption_drain
+
+import gunbc.planning.piece { Piece, pid, seed_tests }
+
+data aws_spot_interruption_drain: Piece = Piece {
+  id: pid(s: "aws-spot-interruption-drain"),
+  name: "An AWS reclaim notice takes the card's router row out of service first",
+  produces: [],
+  needs: [],
+  checks: [seed_tests(module_path: "test.claim.fabric.flex_aws_apply_witness", anchor: "an_interruption_warning_asks_for_a_replacement_elsewhere"), seed_tests(module_path: "test.claim.serving.flex_aws_router_rows_witness", anchor: "the_notice_step_withdraws_only_the_named_card_and_stamps_its_row")],
+}

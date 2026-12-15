@@ -21,13 +21,6 @@ import gunbc.serving.gpu_power_state_policy {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE REAL PATH: srv1's two RTX PRO 6000 boards joined against their current observations, read on srv1
-// 2026-11-08. BOTH ADMIT at 300 W against their OWN reported ranges and each is addressed by UUID: the Max-Q
-// inside 250-325 W, the Workstation card inside 150-600 W. The Workstation card sat unpowered and
-// unenumerated on 2026-11-07 and came up on 2026-11-08, which is why this test used to expect a pending
-// admission for it; the ranges differ in both directions (150 W is applyable on the Workstation card and
-// refused by the Max-Q), so admission is per-device and one operator decision admits two cards without
-// clamping. srv2 carries no cap intent, so it admits nothing.
 test fn srv1_admits_both_pro_6000s_at_300w_each_addressed_by_uuid() -> Bool {
   let admissions = gpu_cap_admissions_on(host: operator_host_srv1)
   admissions.length() == 2
@@ -66,9 +59,6 @@ fn enumerated(uuid: NonEmptyStr?) -> GpuDeviceObservation? {
 
 data fixture_uuid: NonEmptyStr? = Present { value: "GPU-fixture" as NonEmptyStr }
 
-// THE RANGE IS THE DEVICE'S AND BOTH ENDS BITE; AN INFEASIBLE CAP REFUSES, NEVER CLAMPS. 325 is admitted
-// (a rated-power ceiling of 300 would wrongly refuse it), 250 is admitted, 326 and 249 refuse, and 600
-// refuses carrying the range it missed rather than being admitted at 325.
 test fn a_cap_is_admitted_exactly_inside_the_device_range() -> Bool {
   gpu_cap_admitted(a: admit_gpu_cap_against(intent: intent_at(w: 325), observation: enumerated(uuid: fixture_uuid)))
     && gpu_cap_admitted(a: admit_gpu_cap_against(intent: intent_at(w: 250), observation: enumerated(uuid: fixture_uuid)))
@@ -87,8 +77,6 @@ fn pending_at_300(a: GpuCapAdmission) -> Bool {
   }
 }
 
-// INSTALLED IS NOT AVAILABLE, AND A DEVICE WITHOUT A UUID IS NOT ADDRESSABLE: a board with no observation,
-// a board that does not enumerate, and a device whose UUID was not read each keep the decided cap pending.
 test fn an_unobserved_unenumerated_or_unaddressable_device_keeps_its_cap_pending() -> Bool {
   pending_at_300(a: admit_gpu_cap_against(intent: intent_at(w: 300), observation: Absent))
     && pending_at_300(a: admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated(uuid: Absent)))
@@ -103,9 +91,6 @@ test fn both_srv1_boards_carry_the_one_operator_decision() -> Bool {
   }
 }
 
-// AN amdgpu DEVICE'S CAP IS NEVER ADMITTED INTO THE nvidia-smi CONVERGE. The same in-range cap on the same fixture
-// device admits when the control is nvidia-smi and stays pending, naming power1_cap, when the control is amdgpu's
-// hwmon power1_cap -- even with a UUID present, so the refusal is the control's and not a missing identifier.
 test fn an_amdgpu_controlled_device_keeps_an_in_range_cap_pending() -> Bool {
   gpu_cap_admitted(a: admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated_via(uuid: fixture_uuid, control: NvidiaSmiPowerLimit)))
     && match admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated_via(uuid: fixture_uuid, control: AmdgpuHwmonPowerCap { attribute: Power1Cap })) {
@@ -114,10 +99,6 @@ test fn an_amdgpu_controlled_device_keeps_an_in_range_cap_pending() -> Bool {
     }
 }
 
-// THE REAL PATH ON host-6ce85c: the operator's 210 W R9700 decision is a SUSTAINED cap. Joined against the
-// enumerating card it is inside the 210-300 W range (so it is not refused) and stays pending because the control is
-// amdgpu's power1_cap; the second card does not enumerate, so its cap is pending on the device. Neither is dropped.
-// The older srv1 decision keeps its unstated timescale.
 test fn h11_r9700_cap_is_sustained_in_range_and_pending_on_the_amdgpu_control() -> Bool {
   let admissions = gpu_cap_admissions_on(host: operator_host_6ce85c)
   admissions.length() == 2
@@ -133,10 +114,6 @@ test fn h11_r9700_cap_is_sustained_in_range_and_pending_on_the_amdgpu_control() 
     })
 }
 
-// FIXTURES AT KEN'S READ NUMBERS. The ranges and the control are what the 2026-11-18 read returned for each of
-// the three functions (min 100 W, max 150 W, default 150 W, NvidiaSmiPowerLimit); the fixtures exist so the EDGES
-// can be tested at those numbers without inventing corpus rows. The corpus rows themselves are exercised by the
-// real-path claim below, which reads the population rather than these.
 fn ken_intent_at(board: PhysicalAssetIdentity, w: Int) -> InstalledGpuCapIntent {
   InstalledGpuCapIntent {
     host: operator_host_e2d4b7, board: board,
@@ -156,13 +133,6 @@ fn ken_function_at(board: PhysicalAssetIdentity, uuid: NonEmptyStr?) -> GpuDevic
   } }
 }
 
-// THE REAL PATH ON ken (host-e2d4b7). The operator's 100 W ADMITS on all three read functions, each addressed by
-// the GPU UUID the read returned -- 100 W is each card's OWN floor, which is where the hand-written boot script
-// leaves them, and the same operator decision admits three cards without clamping. Admitting the cap does NOT
-// promote the timescale: the decision stays CappedQuantityUnstated, the arm for a number said without one. The
-// three REDS are at the read's own numbers: 151 W refuses carrying the 150 W ceiling it missed, 99 W refuses
-// carrying the 100 W floor, and a function whose UUID was never read keeps the same in-range cap pending rather
-// than admitting it -- addressability is a separate fact from enumeration.
 test fn ken_admits_the_operators_100w_on_each_read_function_and_keeps_the_timescale_unstated() -> Bool {
   let admissions = gpu_cap_admissions_on(host: operator_host_e2d4b7)
   admissions.length() == 3
@@ -197,12 +167,6 @@ test fn ken_admits_the_operators_100w_on_each_read_function_and_keeps_the_timesc
     }
 }
 
-// srv4'S ADAS: THE OPERATOR'S NUMBER, ON RECORD, AND STILL WAITING ON ITS DEVICES. The decision arrived on
-// the host as a hand-edited unit long before it arrived here, so this claim is the one that says both halves
-// are true at once: the operator's 30 W is the model's decision, and it does not admit, because the 2026-11-07
-// survey never read the cards' GPU UUIDs and a cap is addressed by UUID. A change that "fixed" the pending
-// state by minting a UUID nobody read would fail this. The bounds arm is the other half of the standing: the
-// operator gave a number and a purpose and no timescale, so nothing here may call it sustained.
 test fn srv4s_adas_carry_the_operators_30w_and_stay_pending_on_their_uuids() -> Bool {
   let admissions = gpu_cap_admissions_on(host: operator_host_srv4)
   let decision_is_operators = match srv4_rtx_2000_ada_cap_decision {
@@ -224,11 +188,6 @@ test fn srv4s_adas_carry_the_operators_30w_and_stay_pending_on_their_uuids() -> 
     && decision_is_operators
 }
 
-// A CAP'S PRICE IS ONLY EVIDENCE IF IT STATES THE CONFIGURATION IT WAS READ IN. srv4's four windows differ in
-// both ceilings (card watts and CPU MHz), and two of them differ in the CPU ceiling alone -- 26.5 tok/s at
-// 30 W / 2.0 GHz against 24.1 at 30 W / 3.0 GHz -- which is precisely the pair that lets the pass say the drop
-// came from the card cap and not from the CPU cap. A row missing either ceiling, or its instrument, cannot
-// support that sentence, so this claim requires both on every row.
 test fn every_cap_price_row_states_its_two_ceilings_and_its_instrument() -> Bool {
   every_measured_cap_price_states_its_configuration()
     && srv4_rtx_2000_ada_measured_prices.length() == 4

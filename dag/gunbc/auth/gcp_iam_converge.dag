@@ -51,80 +51,14 @@ import gunbc.auth.gcp_iam_converge_federation {
   gcp_iam_observe_wif_attribute_mapping, gcp_iam_observe_wif_attribute_condition, gcp_iam_observe_wif_principal_set,
 }
 
-// ── PRIVILEGED GCP IAM CHANGES BY CONVERGENCE, AUTHORIZED BY ONE OPERATOR APPROVAL ─────────────
-// Operator requirement 2026-09-24: IAM changes (WIF pools and providers, service accounts, secret
-// grants) are applied by a convergence -- declared desired state, observe, diff, Noop/Apply/Refuse,
-// independent readback -- with actuation authorized by ONE operator approval through the approval
-// loop, not by an operator running a command with a pasted token. Operator decision 2026-09-25:
-// option B -- the job federates to iam-converge through its own pinned pool, and refuses before
-// impersonating unless a live approval matches the re-derived diff. A keyed minter on srv1 (A1)
-// was built and withdrawn the same day: the operator ruled out any hard dependency on srv1 for the
-// credential.
-//
-// THE CYCLE, and which principal performs each step:
-//   plan      -- iam_observe_service_account (read-only, WIF-reachable by the converge job) observes
-//                the declared subjects and their policies; plan_dedicated_federation diffs them.
-//                Noop asks nobody.
-//   request   -- the diff's canonical preimage is SHA-256'd; the digest is the request's intent hash
-//                and the escalation id's suffix, so the operator's tap is consent to exactly it.
-//   gate      -- the request step emits the job output that admits the next step only when the
-//                live gate (approval_gate_from_poll at the observed instant) admits an approval over
-//                exactly this request and this run attempt (gunbc.auth.gcp_iam_converge_run).
-//   impersonate -- only then does the workflow's second auth step federate to iam-converge, for
-//                iam_converge_token_lifetime.
-//   actuate   -- the apply step re-plans under iam-observe, re-derives the request, re-admits the
-//                approval through the same live gate, then executes EXACTLY the approved effects
-//                (execute_approved_estate): each create with its approved configuration, each policy
-//                add only at its approved etag and only for its approved cells, fenced writes, and a
-//                readback under iam-observe.
-//
-// THE RUNG, STATED HONESTLY (operator 2026-09-25). Approval-necessity is enforced by REVIEWED MAIN
-// CODE, not by the credential layer: the pool's provider admits this job at main by its pinned
-// claims, so a change merged to main that skipped the gate would federate without a tap. What holds
-// the line today is that the workflow file, this module and the run module land only through review
-// and the merge queue. The upgrade that moves it into the credential layer is a declared frontier,
-// gunbc.auth.privileged_effect_registry gcp_iam_approval_enforced_in_reviewed_code.
-
-// ── The principals ───────────────────────────────────────────────────────────────────────────
-// iam-converge IS THE ALLOCATION OF gunbc.spark.bootstrap_provision FleetCloudGrantAdministrator,
-// not a new role: that role already states the ceiling -- read and write policy, never reach a
-// payload -- and a second name for it would be the nickname gunbc.design_argument::single_authority refuses. What is new is only that the
-// role now has a keyless service account and a way to be reached.
 data iam_converge_service_account_id: NonEmptyStr = "iam-converge"
 
 data iam_converge_service_account: ServiceAccountEmail = "iam-converge@gunbai-secrets.iam.gserviceaccount.com"
 
-// THE PLANNING READER. The convergence principal is barred from reading any IAM policy (bootstrap
-// provision: a data-plane principal that can read a policy can enumerate who else holds the key), and
-// iam-converge must not be impersonated before the approval, so a plan that runs BEFORE it needs its
-// own reader. It holds get/list on the declared subjects and getIamPolicy on the same
-// resource population as the writer, and changes nothing. Its ONE payload read is the pinned
-// version of the approval submission MAC key, which the job needs to sign its filing -- the same cell
-// the pair-serving door's job holds for the same reason.
 data iam_observe_service_account_id: NonEmptyStr = "iam-observe"
 
 data iam_observe_service_account: ServiceAccountEmail = "iam-observe@gunbai-secrets.iam.gserviceaccount.com"
 
-// WHO MAY BECOME iam-converge: the principal set of the job's dedicated pool
-// (gunbc.auth.gcp_iam_converge_federation), holding roles/iam.workloadIdentityUser on iam-converge's
-// own policy and no other grant. The provider's condition pins this repository, the fleet-converge
-// workflow file at reviewed main, a workflow_dispatch on main and the gcp-iam-converge environment. That binding is
-// written once by the bootstrap ceremony; iam-converge's own policy is never a converge target.
-
-// ── The reach of setIamPolicy, bounded in three layers ───────────────────────────────────────
-// 1. FOUR CUSTOM ROLES, EACH BOUND ON THE RESOURCE ITS PERMISSIONS ARE AUTHORIZED AGAINST (HOLD
-//    review 5326588564, finding 1). An earlier cut bound the policy and provider roles at the project
-//    under a `resource.name` IAM Condition; IAM Conditions do not support resource.name on IAM
-//    resources (workload identity pools, service accounts), so those conditions would have denied the
-//    declared targets too -- fail-closed but unusable, and a bootstrap readback that saw the job's own
-//    pool denied would have passed for the wrong reason. The reach is now RESOURCE-LOCAL: each role
-//    is granted in the IAM policy of each resource it may act on, and nowhere else
-//    (iam_converge_bindings), so the population is the set of policies the bootstrap writes rather
-//    than an expression evaluated against a request.
-//
-//    PROJECT-PARENTED CREATES, bound on the project: a pool and a service account are created on the
-//    project, and a new one trusts nobody and is trusted by nobody -- nothing names it until a policy
-//    write does, and every policy write is in a resource-local role below.
 data iam_converge_create_role_permissions: List<String> = [
   "iam.workloadIdentityPools.create",
   "iam.workloadIdentityPools.get",
@@ -132,34 +66,24 @@ data iam_converge_create_role_permissions: List<String> = [
   "iam.serviceAccounts.get",
 ]
 
-//    POOL-PARENTED CREATES, bound on each declared TARGET POOL (HOLD review 5326329930, finding 4). A
-//    provider is created on its parent pool, and a provider added to the pool whose principal set may
-//    impersonate iam-converge would admit new identities into that trusted set without touching
-//    iam-converge's own policy -- so this role is never bound on the job's own pool.
 data iam_converge_provider_role_permissions: List<String> = [
   "iam.workloadIdentityPoolProviders.create",
   "iam.workloadIdentityPoolProviders.get",
   "iam.workloadIdentityPoolProviders.list",
 ]
 
-//    ACCOUNT POLICY, bound on each declared target SERVICE ACCOUNT.
 data iam_converge_account_policy_role_permissions: List<String> = [
   "iam.serviceAccounts.get",
   "iam.serviceAccounts.getIamPolicy",
   "iam.serviceAccounts.setIamPolicy",
 ]
 
-//    SECRET POLICY, bound on each declared target SECRET.
 data iam_converge_secret_policy_role_permissions: List<String> = [
   "secretmanager.secrets.get",
   "secretmanager.secrets.getIamPolicy",
   "secretmanager.secrets.setIamPolicy",
 ]
 
-// THE OBSERVE-SECRET ROLE IDENTITY, declared once here (the owner of the grant machinery and of
-// iam_observe_role_permissions, whose secretmanager. subset this role carries). The bootstrap names
-// the custom role it creates and permissions from this same data (review 95945: a second spelling of
-// the role name is a fork -- gunbc.design_argument::single_authority).
 data iam_observe_secret_role_id: NonEmptyStr = "gunbcIamObserveSecret"
 
 data iam_observe_role_permissions: List<String> = [
@@ -175,13 +99,6 @@ data iam_observe_role_permissions: List<String> = [
   "storage.buckets.getIamPolicy",
 ]
 
-// 2. A DENY POLICY on the project for iam-converge, which is what makes "grant but never read"
-//    structural rather than a property of the roles alone: setIamPolicy on a secret could otherwise
-//    grant iam-converge accessor on that secret, and setIamPolicy on a service account could grant
-//    it token creation on that account. The deny wins over any allow, including one iam-converge
-//    writes for itself. Every permission here was confirmed on GCP's deny-supported list
-//    (https://cloud.google.com/iam/docs/deny-permissions-support, read 2026-09-25), in the API form
-//    deny policies take.
 data iam_converge_denied_permissions: List<String> = [
   "secretmanager.googleapis.com/versions.access",
   "secretmanager.googleapis.com/versions.add",
@@ -193,17 +110,6 @@ data iam_converge_denied_permissions: List<String> = [
   "iam.googleapis.com/serviceAccounts.signJwt",
 ]
 
-// 3. THE BINDINGS, derived from the targets rather than spelled (iam_converge_bindings): each role
-//    in the policy of each target resource it may act on. Adding a federation to
-//    gcp_iam_converge_targets widens this, and nothing else can.
-//
-//    THE CONVERGE JOB'S OWN TRUST IS NEVER A TARGET. iam-converge's and iam-observe's own policies,
-//    and the pool and provider whose principal set may impersonate them, are written once by the
-//    bootstrap ceremony and are outside every population below: if iam-converge could write either
-//    account's policy, or add a provider to that pool, it could name a second path to its own
-//    credential. iam_converge_reach_excludes_its_own_trust is that property, executed over every
-//    binding. The job's federation is therefore a BOOTSTRAP subject, declared here for the
-//    ceremony that provisions it (declared frontier: the bootstrap ruling, PR 2 of this program).
 fn gcp_iam_observe_dedicated_federation() -> DedicatedFederation {
   DedicatedFederation {
     label: "gcp iam converge observe federation",
@@ -225,11 +131,6 @@ fn gcp_iam_observe_dedicated_federation() -> DedicatedFederation {
   }
 }
 
-// A target is created and granted under one operator approval, never by a supplied token (operator
-// 2026-09-27). Its resource-local bindings for iam-converge -- the provider role on its pool, the
-// account-policy role on its account -- are the bootstrap's. Every provisioned managed-host boot
-// federation is a target (gunbc.auth.managed_host_boot_federation provisioned_boot_federations), in
-// managed-host order.
 data gcp_iam_converge_targets: List<DedicatedFederation> = concat(
   map(provisioned_boot_federations(), f => boot_dedicated_federation(f: f)),
   concat(
@@ -254,8 +155,6 @@ fn project_resource() -> String {
   concat("projects/", fleet_secrets_project_id as String)
 }
 
-// THE ROLE A BINDING GRANTS, by what it is authorized against; each is a custom role in the fleet
-// project whose permissions are the list above.
 type IamConvergeRole
   = ConvergeCreateRole
   | ConvergeProviderRole
@@ -280,9 +179,6 @@ fn iam_converge_role_id(r: IamConvergeRole) -> String {
   })
 }
 
-// ONE BINDING OF ONE ROLE IN ONE RESOURCE'S POLICY, for iam-converge. The list is derived from the
-// targets and is exactly what the bootstrap writes; adding a federation to gcp_iam_converge_targets
-// widens it, and nothing else can.
 type ResourceLocalBinding {
   resource: String
   role: IamConvergeRole
@@ -302,38 +198,14 @@ fn binding_key(b: ResourceLocalBinding) -> String {
   concat(concat(b.resource, " "), iam_converge_role_id(r: b.role))
 }
 
-// ── Grant sets: secret cells for an EXISTING member, with no federation of their own ─────────
-// A target above brings its own pool and account, and its grants name that account. A grant set
-// names no federation: its cells are granted to the fleet convergence principal, resolved by
-// gunbc.auth.gcp_secret_access grant_member_resolution exactly as the operator-session ensure
-// resolved it, so moving a cell here changes WHO GRANTS it (iam-converge, under the estate's one
-// approval) and never who holds it. Its secrets are created bare by the bootstrap
-// (gunbc.auth.gcp_iam_bootstrap) before any plan sees them, so a plan meeting an absent one refuses
-// rather than creating it, and iam-converge holds no secretmanager.secrets.create.
-// A GRANT SET CARRIES ITS MEMBER AS THE EXISTING RESOLUTION (gunbc.auth.gcp_secret_access
-// GrantMemberResolution), never a raw string: the fleet sets resolve the fleet convergence principal as
-// the operator-session ensure did, and a set for another principal carries that principal resolved.
 type GrantSet {
   label: String
   grants: List<SecretAccessGrant>
   member: GrantMemberResolution
 }
 
-// ALL KEYS (operator, 2026-10-18, relayed by warm-crane-219: "and not just for flex vast key, for ALL
-// keys"). Every secret cell a declarer names is the converge's, except the trust roots
-// (gunbc.auth.gcp_iam_trust_roots), which only the first-time root ceremony binds. The fleet roster is
-// the cells' one declarer (gunbc.auth.fleet_secret_accessor_roster); this set SELECTS every row of it
-// that is not a root, so a new roster row joins the estate's approval, and its bootstrap cells join the
-// delta, with no decision here. The per-credential custody selection that stood here (each credential
-// AccessorCellConvergeOwned or NotRequested) is gone with it: the operator's ruling made every row owned,
-// and a selection whose every arm is "owned" is the roster again under a second name.
 data gcp_iam_converge_grant_sets: List<GrantSet> = gcp_iam_converge_grant_sets_base() + secret_custody_grant_sets()
 
-// THE BASE SETS are every grant set except custody. The custody sets are DECLARED ONCE, HERE (single
-// authority: gunbc.design_argument::single_authority), and the bootstrap's custody arm DERIVES its
-// bindings from them (gunbc.auth.gcp_iam_bootstrap_model iam_bootstrap_capability_bindings_over) --
-// it never authores a second copy. The base is kept apart so custody can name its population without
-// a cycle; the two halves cover the same secret population the roster always did.
 fn gcp_iam_converge_grant_sets_base() -> List<GrantSet> {
   [
   GrantSet { label: "r2 mint custody cells", grants: r2_mint_custody_grants(), member: grant_member_resolution() },
@@ -341,17 +213,6 @@ fn gcp_iam_converge_grant_sets_base() -> List<GrantSet> {
 ] + bmc_assimilator_grant_sets_over(c: bmc_assimilator_cells_over(grants: bmc_wif_signed_grants()))
  + srv15_bmc_metadata_observe_grant_sets()
 }
-
-// THE SRV15 BMC METADATA OBSERVE GRANT (operator ruling msg_e277353d, approved on escalation
-// msg_4587747b, relayed by smart-crane-730 msg_594bad54). The one-shot network-install CI
-// entry reads the PUBLICATION STATE of the srv15 BMC secret -- which version is enabled -- to ground
-// its receipt pin. That read is METADATA ONLY: versions.list, never versions.access. The read runs
-// under the converge job's own read-only principal, the iam-observe service account (the same WIF
-// subject the plan and actuate steps run under), so this grant carries exactly that member, exactly
-// this metadata role, exactly this one secret. It is NEVER an accessor grant: a row whose role string
-// is widened to secretmanager.secretAccessor is refused by
-// srv15_bmc_metadata_observe_grant_shape_ok below, and the witness turns it red. This grant is applied
-// by gcp-iam-converge itself -- no console edit, no separate ceremony.
 
 data srv15_bmc_metadata_observe_role: String = "roles/secretmanager.viewer"
 
@@ -383,11 +244,6 @@ fn srv15_bmc_metadata_observe_grant_sets() -> List<GrantSet> {
   ]
 }
 
-// THE SHAPE THE OBSERVE GRANT MUST KEEP. Exactly one grant, on the srv15 BMC secret, with exactly the
-// metadata role, no condition, and a resolved member. Every arm refuses: a widened role (the accessor
-// in particular), a second or different secret, an added condition, an unresolved member. The witness
-// applies it to the real set (green) and to mutated copies (red), so a later edit cannot quietly
-// upgrade this metadata grant into credential reach.
 fn srv15_bmc_metadata_observe_grant_shape_ok(set: GrantSet) -> Bool {
   (set.label as String) == (srv15_bmc_metadata_observe_label as String)
     && match set.member {
@@ -408,16 +264,6 @@ fn srv15_bmc_metadata_observe_grant_shape_ok(set: GrantSet) -> Bool {
         && g.target.secret == srv15_bmc_gunbc_secret_ref.secret)) == 1
 }
 
-// THE SECRET CUSTODY CELLS -- who may SET each grant-set secret's policy, and who may READ its
-// metadata -- ARE DECLARED ONCE, HERE (single authority: gunbc.design_argument::single_authority).
-// The bootstrap's custody arm (gunbc.auth.gcp_iam_bootstrap_model iam_bootstrap_capability_bindings_over)
-// DERIVES its bindings from secret_custody_cells() and never authors a second copy; the witness
-// (test.claim.gcp_iam_bootstrap_all_keys_witness) turns red where a second authoring site reappears
-// with a different expected set, and it pins the two role strings and the two members below to the
-// forms this model itself declares, so widening either side's data is caught, not laundered. The
-// policy-setter cell names the same project custom role iam-converge is given elsewhere
-// (iam_converge_role_id); the observer cell names the metadata-only observe role whose permissions
-// this model declares (iam_observe_role_permissions) -- neither is ever an accessor grant.
 data secret_custody_policy_setter_label: NonEmptyStr = "secret custody policy-setter cells"
 
 data secret_custody_observer_label: NonEmptyStr = "secret custody observer cells"
@@ -430,7 +276,6 @@ data secret_custody_policy_setter_member: String = federated_service_account_mem
 
 data secret_custody_observer_member: String = federated_service_account_member(email: iam_observe_service_account)
 
-// THE POPULATION: every secret any base grant set touches. Custody adds no new secrets to the roster.
 fn secret_custody_targets() -> List<SecretRef> {
   map(
     distinct_by_key(
@@ -443,10 +288,6 @@ fn secret_custody_targets() -> List<SecretRef> {
 
 type SecretCustodyCell { secret: NonEmptyStr, cell: GcpIamBindingCell }
 
-// THE ONE DERIVATION both binders read: each custody row as the live cell it owes, KEYED BY SECRET so
-// a caller that owns the population (the bootstrap's roster input, which a witness may widen) fires
-// the declaration for a subject the base roster does not yet carry. The bytes of both cells are
-// authored nowhere else.
 fn secret_custody_cells_for(secret: NonEmptyStr) -> List<SecretCustodyCell> {
   [
     SecretCustodyCell {
@@ -468,7 +309,6 @@ fn secret_custody_cells_for(secret: NonEmptyStr) -> List<SecretCustodyCell> {
   ]
 }
 
-// THE PRODUCTION IMAGE: the owner-declared cells over the population the base grant sets carry.
 fn secret_custody_cells() -> List<SecretCustodyCell> {
   flat_map(secret_custody_targets(), t => secret_custody_cells_for(secret: t.secret))
 }
@@ -494,13 +334,6 @@ fn fleet_roster_grants() -> List<SecretAccessGrant> {
     + map(filter(fleet_version_adder_grant_roster, r => !ceremony_trust_root_secret(secret: r.target.secret)), r => fleet_version_adder_grant(row: r))
 }
 
-// THE BMC ASSIMILATOR'S CELLS are the ones its declarer selects to apply
-// (gunbc.assimilate.bmc_wif_delegation_chain bmc_wif_signed_grants): an Unsigned grant is a pending
-// keep-or-retire decision, made by signing it in reviewed code, never by an approval tap, so it reaches
-// no set. The legacy binding (bmc_wif_legacy_grants, AppliedOutOfBand) is not converged. The member is
-// each grant's own principal (gunbc.auth.secret_access_grant grant_member); grants naming different
-// principals are one set no single member serves, so the set refuses typed. No signed grant, no set.
-// A cell is (secret, role, member), so grants equal on all three are one cell.
 fn bmc_assimilator_grant_sets_over(c: BmcAssimilatorCells) -> List<GrantSet> {
   if count(c.cells) == 0 { [] } else {
     let member = if count(c.members) == 1 { GrantMemberResolved { member: join(c.members, "") } } else {
@@ -510,13 +343,10 @@ fn bmc_assimilator_grant_sets_over(c: BmcAssimilatorCells) -> List<GrantSet> {
   }
 }
 
-// ONE SECRET CARRIES SEVERAL CELLS (viewer, versionAdder, accessor), so a grant set is planned and
-// read per SECRET: one policy reading and one policy add for each, carrying every cell it owes.
 fn grant_set_secrets(g: GrantSet) -> List<NonEmptyStr> {
   map(distinct_by_key(xs: g.grants, key: x => x.target.secret as String), x => x.target.secret)
 }
 
-// THE POPULATION THE BOOTSTRAP CREATES AND BINDS, derived from the grant sets and never listed twice.
 fn gcp_iam_converge_grant_set_secrets() -> List<NonEmptyStr> {
   map(
     distinct_by_key(xs: flat_map(gcp_iam_converge_grant_sets, g => grant_set_secrets(g: g)), key: x => x as String),
@@ -524,10 +354,6 @@ fn gcp_iam_converge_grant_set_secrets() -> List<NonEmptyStr> {
   )
 }
 
-// ON A GRANT-SET SECRET iam-converge GRANTS AND NEVER READS OR WRITES THE PAYLOAD. The project deny
-// policy forbids these (iam_converge_denied_permissions, in their deny-API spelling); this is their
-// IAM-permission spelling, which the bootstrap readback expects denied and the bootstrap probe
-// expects unheld on every grant-set secret.
 data grant_set_payload_permissions: List<String> = ["secretmanager.versions.access", "secretmanager.versions.add"]
 
 fn grant_set_bindings() -> List<ResourceLocalBinding> {
@@ -545,8 +371,6 @@ fn iam_converge_bindings() -> List<ResourceLocalBinding> {
   iam_converge_bindings_over(targets: gcp_iam_converge_targets, grant_set_secrets: gcp_iam_converge_grant_set_secrets())
 }
 
-// THE BINDINGS AS A FUNCTION OF THE TWO DECLARED INPUTS, so the reach a roster edit WOULD produce is
-// computable without making the edit (test.claim.gcp_iam_bootstrap_self_grant_witness).
 fn iam_converge_bindings_over(targets: List<DedicatedFederation>, grant_set_secrets: List<NonEmptyStr>) -> List<ResourceLocalBinding> {
   distinct_by_key(
     xs: concat(
@@ -561,11 +385,6 @@ fn string_member(xs: List<String>, x: String) -> Bool {
   list_member(xs: xs, x: x, eq: (a, b) => a == b)
 }
 
-// THE RESOURCES THE CONVERGE JOB'S OWN TRUST LIVES IN: its pool, and the two accounts that pool may
-// become. None of them may carry any iam-converge binding.
-// iam-bootstrap's pool and account are trust too: a converge binding on either would let the converge
-// job make itself a principal of the bootstrap's project-parented reach
-// (test.claim.gcp_iam_bootstrap_self_grant_witness, run RED before these two rows existed).
 fn iam_converge_own_trust_resources() -> List<String> {
   [
     pool_resource(pool_id: gcp_iam_observe_dedicated_federation().pool_id),
@@ -585,11 +404,6 @@ fn iam_converge_reach_excludes_its_own_trust_over(bindings: List<ResourceLocalBi
   all(iam_converge_own_trust_resources(), r => !string_member(xs: bound, x: r))
 }
 
-// ── The bootstrap's readback, BOTH HALVES (HOLD review 5326588564) ───────────────────────────
-// Before first live use the bootstrap must observe, under an iam-converge token, every permission of
-// every binding ADMITTED on its resource, and the permissions that would reach the job's own trust
-// DENIED on theirs. A readback of only the denied half would pass for any reason that denies --
-// including a model that admits nothing -- so the admitted half is what makes the denials evidence.
 type ReachProbe
   = ExpectAdmitted { resource: String, permission: String }
   | ExpectDenied { resource: String, permission: String }
@@ -608,34 +422,10 @@ fn iam_converge_bootstrap_readback() -> List<ReachProbe> {
   )
 }
 
-// ── The diff ─────────────────────────────────────────────────────────────────────────────────
-// ADDITIONS ONLY, BY CONSTRUCTION. Every policy this converge owns is reconciled with owned ==
-// desired (the impersonation cell; each grant's cell), so reconcile_gcp_policy can never remove a
-// cell this model owns, and a cell it does not own is preserved. A removal reported anyway is a
-// contradiction of that construction and refuses the plan rather than being carried into consent.
-//
-// EVERY EFFECT CARRIES EVERYTHING ITS EXECUTION SENDS (HOLD review 5326329930, finding 1). A create
-// carries the configuration the create call will write -- for a provider, the issuer, the attribute
-// mapping and the attribute condition that decide which workflows may federate -- so consent covers
-// the bytes, not a declaration the executor might read differently later. A policy addition carries
-// its subject, the etag it was planned against and the exact cells; execution writes those cells
-// against that etag or refuses.
-// ONE PROJECT, NOT A FIELD (HOLD review 5326588564, finding 2). Every subject lives in the fleet
-// project, and the preimage renders that project; a subject carrying its own project that reached
-// the API calls but not the preimage would let two effects differing only in project share one
-// approval revision. The plan refuses a declared grant in any other project (grant_in_fleet_project)
-// rather than widening the subject.
 type PolicySubject
   = ServiceAccountPolicy { email: ServiceAccountEmail }
   | SecretPolicy { secret: NonEmptyStr }
 
-// NO CreatePool AND NO CreateServiceAccount: iam-observe's reads are bound per pool and per account,
-// so a missing pool or account reads 403 under the converge plan and never 404, and those two
-// effects could never fire here. They implied a capability the converge does not have. Creating the
-// pool and the account is iam-bootstrap's, under one approval of the bootstrap delta
-// (gunbc.auth.gcp_iam_bootstrap_delta_route, which reads where a 404 IS observable); a target whose
-// pool or account is not there refuses with not_bootstrapped_refusal. The provider is the one create
-// reachable after the bootstrap.
 type GcpIamEffect
   = CreateProvider { pool_id: NonEmptyStr, provider_id: NonEmptyStr, issuer_uri: NonEmptyStr, attribute_mapping: Map<String, String>, attribute_condition: String }
   | AddPolicyCells { subject: PolicySubject, observed_etag: String, cells: List<GcpIamBindingCell> }
@@ -657,15 +447,11 @@ type GcpIamPlan
   | GcpIamApply { diff: GcpIamDiff }
   | GcpIamRefused { target: String, reasons: List<String> }
 
-// A POLICY AS THE PLAN SEES IT. ResourceAbsent is admitted only where this plan also creates the
-// resource (the service account); for a secret it refuses, because grants never create secrets.
 type PolicyReading
   = PolicyObserved { policy: GcpPolicy }
   | PolicyResourceAbsent
   | PolicyUnreadable { cause: String }
 
-// ONE READING PER DECLARED GRANT, carried together so a policy can never be paired with the wrong
-// grant by position.
 type GrantPolicyReading {
   grant: SecretAccessGrant
   reading: PolicyReading
@@ -709,9 +495,6 @@ fn grant_secret_names(gs: List<SecretAccessGrant>) -> List<String> {
   map(gs, g => g.target.secret as String)
 }
 
-// SET EQUALITY AT IDENTITY GRAIN, ONE KEYED INDEX: neither side repeats a secret, the sides are the
-// same size, and every reading's secret is in the declared index -- which together give equality
-// without a nested scan (gunbc.design_argument::how_to_work: a quadratic fold is fixed regardless of n; review 71271).
 fn same_key_set(a: List<String>, b: List<String>) -> Bool {
   let index = fold(a, init: empty_map(), f: (acc, x) => map_insert(acc, x, 1))
   duplicated_by_key(xs: a, key: x => x).length() == 0
@@ -732,17 +515,6 @@ fn delta_refusals(ds: List<PolicyDelta>) -> List<String> {
   flat_map(ds, d => match d { PolicyDeltaRefused { reason: r } => [r]  PolicyConverged => []  PolicyDelta { effect: _ } => [] })
 }
 
-// THE PLAN IS PURE: readings in, plan out, so a witness drives every arm with supplied readings.
-// The readings must cover exactly the declared grants, by secret identity: a missing or extra reading
-// refuses, because a plan over a partial population would show the operator a partial diff as whole.
-// A RUN-SCOPED ACCOUNT OWNS NO STANDING CELL, so its policy is not a subject of this plan at all: an
-// add of no cells would be an effect with nothing in it, and the run cells on that policy belong to
-// gunbc.auth.branch_run_grant.
-// A SUBJECT THE OBSERVER CANNOT ACT ON IS NOT THIS PLAN'S TO CLASSIFY: whether it is absent or merely
-// unbound, and exactly which bootstrap cells it is missing, is
-// gunbc.auth.gcp_iam_bootstrap_delta bootstrap_delta (SubjectNotBootstrapped, over the whole roster), and
-// the bootstrap delta job ahead of this one files its approval. This plan refuses the target and points
-// there; it neither restates the classification nor names a manual repair.
 data not_bootstrapped_refusal: String = "SubjectNotBootstrapped: the observer is denied or cannot find a declared subject; gunbc.auth.gcp_iam_bootstrap_delta bootstrap_delta classifies it with its missing cells and the gcp-iam-bootstrap job files the approval that binds them"
 
 fn plan_dedicated_federation(
@@ -792,15 +564,11 @@ fn plan_dedicated_federation(
   }
 }
 
-// ONE READING PER SECRET OF A GRANT SET, carried with its secret for the same reason
-// GrantPolicyReading carries its grant.
 type SecretPolicyReading {
   secret: NonEmptyStr
   reading: PolicyReading
 }
 
-// THE GRANT SET'S PLAN IS PURE, like a target's: the readings must cover exactly its secrets, the
-// member must resolve, and every grant must be in the fleet project. An absent secret refuses.
 fn plan_grant_set(g: GrantSet, member: GrantMemberResolution, secret_policies: List<SecretPolicyReading>) -> GcpIamPlan {
   let secrets = grant_set_secrets(g: g)
   match member {
@@ -828,8 +596,6 @@ fn plan_grant_set(g: GrantSet, member: GrantMemberResolution, secret_policies: L
   }
 }
 
-// EVERY DIFF IS EXECUTED BY LABEL, so a label naming both a target and a grant set would let one be
-// executed as the other. The estate refuses that before planning anything.
 fn gcp_iam_estate_labels() -> List<String> {
   concat(map(gcp_iam_converge_targets, f => f.label), map(gcp_iam_converge_grant_sets, g => g.label))
 }
@@ -838,16 +604,6 @@ fn gcp_iam_estate_labels_unique() -> Bool {
   duplicated_by_key(xs: gcp_iam_estate_labels(), key: x => x).length() == 0
 }
 
-// ── The estate: every declared target, one diff, one approval ──────────────────────────────
-// ONE TAP COVERS THE WHOLE DECLARED ESTATE, not one per federation: the operator is asked once per
-// converge. A target that cannot be planned is ISOLATED, not fatal to its siblings: a newly declared
-// target has no bootstrap bindings until the operator's ceremony, and refusing every other target for
-// it blocks the estate on one unconverged row. What stays the defect is consent to a partial estate
-// shown as whole, so the refused targets are CARRIED IN THE DIFF and enter the consent preimage:
-// an approval is consent to "these targets, and NOT those". A run that carries any refused target is
-// partial and never reports full convergence (GcpIamEstatePartialNoop, and a nonzero exit in the
-// run). Refusals about the estate as a whole (shared labels) and an estate in which EVERY target
-// refuses still refuse the whole estate.
 type GcpIamTargetRefusal {
   target: String
   reasons: List<String>
@@ -906,9 +662,6 @@ fn diff_targets(d: GcpIamEstateDiff) -> List<String> {
   map(d.diffs, t => t.target)
 }
 
-// ── The consent preimage ─────────────────────────────────────────────────────────────────────
-// Every field of every effect is encoded, including the observed etag: consent is to a change FROM
-// a specific observed policy, so a policy that moved after the tap is a different request.
 fn condition_preimage(c: IamCondition?) -> String {
   match c {
     Absent => consent_field(tag: "condition", value: "none")
@@ -955,8 +708,6 @@ fn target_refusal_preimage(r: GcpIamTargetRefusal) -> String {
   concat(consent_field(tag: "target", value: r.target), consent_list_field(tag: "reason", values: map(r.reasons, x => consent_field(tag: "reason", value: x))))
 }
 
-// /2 ADDS THE REFUSED TARGETS: /1 meant "the whole estate converged to this", and a preimage that
-// also names the targets NOT being converged is a different consent under the same name.
 fn gcp_iam_estate_diff_preimage(d: GcpIamEstateDiff) -> String {
   join([
     consent_field(tag: "encoding", value: "gunbc-gcp-iam-converge-diff/2"),
@@ -970,8 +721,6 @@ type GcpIamDiffDigest
   = GcpIamDiffDigested { digest: Sha256Digest }
   | GcpIamDiffDigestRefused { reason: NonEmptyStr }
 
-// SHA-256 (FIPS 180-4), not the structural FNV family: this digest binds a stored consent to the
-// effect a run performs under a privileged credential.
 fn gcp_iam_diff_digest(d: GcpIamEstateDiff) -> GcpIamDiffDigest {
   match sha256_hex_digest(hex: sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: gcp_iam_estate_diff_preimage(d: d))))) {
     Present { value: g } => GcpIamDiffDigested { digest: g }
@@ -979,16 +728,8 @@ fn gcp_iam_diff_digest(d: GcpIamEstateDiff) -> GcpIamDiffDigest {
   }
 }
 
-// ── The request ──────────────────────────────────────────────────────────────────────────────
-// THE ESCALATION FAMILY IS THE PREFIX: the apply step reads the decision under an id it re-derives
-// in this family, so an approval of anything else -- a boot ruling, an app enrolment -- is never the
-// record it consults.
 data gcp_iam_converge_escalation_prefix: NonEmptyStr = "gcp-iam-converge-"
 
-// THE ID CARRIES THE ATTEMPT AS WELL AS THE DIGEST. The store admits one request per id, and an
-// approval is consent for one run: a run bound to run-N cannot spend an approval filed by run-M, and a
-// rerun of the SAME diff files afresh. The digest still binds the consent: it is the request's
-// revision, and the apply step compares it.
 fn gcp_iam_converge_escalation_id(d: Sha256Digest, attempt: AttemptIdentity) -> NonEmptyStr {
   join([gcp_iam_converge_escalation_prefix as String, d.hex as String, "-", attempt as String], "") as NonEmptyStr
 }
@@ -1007,7 +748,6 @@ fn effect_sentence(e: GcpIamEffect) -> String {
   }
 }
 
-// THE PURPOSE IS WHAT THE OPERATOR READS, so it is the diff in words, every effect named.
 fn target_diff_sentence(d: GcpIamDiff) -> String {
   join([d.target, ": ", join(map(d.effects, e => effect_sentence(e: e)), " | ")], "")
 }
@@ -1026,10 +766,6 @@ type GcpIamRequest
   = GcpIamRequested { request: AuthorizationRequest<GcpIamEstateDiff> }
   | GcpIamUnrequestable { reason: NonEmptyStr }
 
-// THE REQUEST OVER A DIGEST, split from the hashing so each has one subject: this fold decides what
-// the digest and the attempt bind (the escalation id, the intent hash), and gcp_iam_diff_digest
-// decides the digest. A witness of the binding supplies a digest rather than paying SHA-256 in the
-// interpreter for every claim (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface).
 fn gcp_iam_converge_request_over(d: GcpIamEstateDiff, g: Sha256Digest, attempt: AttemptIdentity) -> AuthorizationRequest<GcpIamEstateDiff> {
   AuthorizationRequest {
     escalation_id: gcp_iam_converge_escalation_id(d: g, attempt: attempt),
@@ -1049,7 +785,6 @@ fn gcp_iam_converge_request(d: GcpIamEstateDiff, attempt: AttemptIdentity) -> Gc
   }
 }
 
-// ── Observation (effectful; the plan above is the pure half) ────────────────────────────────
 fn policy_reading_of_refusal(refusal: RestRefusal) -> PolicyReading {
   if outcome_is_not_found(o: refusal) {
     PolicyResourceAbsent
@@ -1076,8 +811,6 @@ fn read_secret_policy(g: SecretAccessGrant, token: Secret) -> PolicyReading
   }
 }
 
-// A target whose declared inputs the upstream would refuse is refused before it is observed, so
-// consent is never requested for a create that cannot succeed and the rest of the estate still plans.
 fn federation_input_refused_plan(f: DedicatedFederation) -> GcpIamPlan? {
   let refusals = dedicated_federation_input_refusals(federations: [f])
   if count(refusals) == 0 { Absent } else { optional_present(value: GcpIamRefused { target: f.label, reasons: refusals }) }
@@ -1118,20 +851,6 @@ fn observe_and_plan_estate(token: Secret) -> GcpIamEstatePlan
   }
 }
 
-// ── Execution: exactly the approved effects, under their approved preconditions ─────────────
-// HOLD review 5326329930, finding 1. The converge does not hand the approved targets to a provisioner
-// that re-observes and repairs whatever it finds; it performs the approved effect list, in order,
-// and each effect refuses unless the world still stands where consent found it:
-//   a create        -- the approved configuration, exactly; any answer but a 200 refuses (a 409 means
-//                      the subject appeared after consent).
-//   a policy add    -- the policy is re-read; its etag must equal the approved one (for an account
-//                      created in this run, consent was to its empty policy, so it must still be
-//                      empty); reconciling the approved cells must add exactly those cells and remove
-//                      none; the write carries the observed etag, so a concurrent writer is refused
-//                      by the provider; and the returned policy must carry every approved cell.
-// Anything newly missing, newly present or moved refuses and asks for new consent. The etag is used
-// as what it is -- a concurrency fence on the write -- and the APPROVED etag is the authorization
-// binding, compared before the write.
 fn policy_subject_reading(s: PolicySubject, token: Secret) -> PolicyReading
 {
   match s {
@@ -1172,8 +891,6 @@ fn cell_keys(cs: List<GcpIamBindingCell>) -> List<String> {
   map(cs, c => cell_preimage(c: c))
 }
 
-// THE PURE HALF OF A POLICY ADD: given the policy as re-read now, decide the exact write or the
-// refusal. Witnessed on supplied policies; the effectful half only reads, calls this, and writes.
 type ApprovedPolicyWrite
   = WriteApprovedCells { policy: GcpPolicy }
   | ApprovedCellsRefused { reason: String }
@@ -1244,12 +961,6 @@ fn first_refusal(xs: List<GcpIamEffect>, run: fn(GcpIamEffect) -> String) -> Str
   fold(xs, init: "", f: (acc, e) => if acc != "" { acc } else { run(e) })
 }
 
-// ONE TARGET: its approved creates, each followed by a wait for the create's long-running operation
-// (gunbc.auth.gcp_operation_wait: done, failed or the declared budget; a spent budget refuses and never
-// reissues the create), then -- only when something was created -- a re-read and
-// re-classification of the whole federation against its declaration (a created provider must read
-// back with the approved condition before anything is granted through it), then its approved policy
-// adds. No effect outside the approved list is issued.
 fn execute_target_diff(f: DedicatedFederation, d: GcpIamDiff, token: Secret) -> String
 {
   let creates = filter(d.effects, e => is_create(e: e))
@@ -1281,8 +992,6 @@ fn grant_set_by_label(label: String) -> GrantSet? {
   filter(gcp_iam_converge_grant_sets, g => g.label == label).first()
 }
 
-// A GRANT SET'S DIFF IS POLICY ADDS ONLY: its plan never proposes a create, so an approved create
-// under its label is a diff this model did not author, and it refuses before anything is applied.
 fn execute_grant_set_diff(d: GcpIamDiff, token: Secret) -> String
 {
   if any(d.effects, e => is_create(e: e)) {
@@ -1295,7 +1004,6 @@ fn execute_grant_set_diff(d: GcpIamDiff, token: Secret) -> String
   if granted == "" { "" } else { join([d.target, ": ", granted], "") }
 }
 
-// THE APPROVED ESTATE, target by target in the approved order; the first refusal stops it.
 fn execute_approved_estate(d: GcpIamEstateDiff, token: Secret) -> String
 {
   fold(d.diffs, init: "", f: (acc, t) =>

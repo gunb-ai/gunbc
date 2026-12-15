@@ -65,69 +65,6 @@ import extdeps.vllm.weight_offload {
   VllmWeightOffloadSplitStanding, WeightOffloadSplitEstablished, WeightOffloadSplitUnestablished, WeightOffloadSplitRefused,
 }
 
-// ── WHAT THIS MODULE IS ─────────────────────────────────────────────────────────────────────────
-//
-// THE VERDICT IS THREE-ARMED AND THERE IS NO FOURTH. ArmMemoryFitProved / ArmMemoryFitRefused /
-// ArmMemoryFitUnestablished are the only constructors, and a launch is admitted for normal serving
-// only on the first. Refused means even the MOST FAVORABLE reading of supply against the least the
-// arm mandatorily needs cannot fit; Unestablished means a named component has no defensible bound
-// and the intervals do not decide. BOTH stop a normal-serving launch -- they name different
-// repairs, and "run it and see" is not a verdict arm.
-//
-// THE PROOF IS COMPOSITIONAL, PER RANK, PER PHASE, OVER INTERVALS, and its subject is SEALED:
-// a consumer cannot assemble a subject by hand and hand it to the verdict fold. The mints are the
-// only constructors, and they enforce four things construction must guarantee, so no validation
-// downstream can be skipped by building the wrong shape (review blockers one and three):
-//
-//   1. THE INTENT/PROFILE JOIN. The executable profile the engine will run is DERIVED from the
-//      capacity intent (gunbc.spark.serving_capacity_intent profile_for_envelope), and the mint
-//      refuses any subject whose profile is not that derivation. A proof about four 64K seats
-//      cannot stand beside a sixteen-sequence 262K executable: the engine config the proof prices
-//      and the engine config the launch renders are one value by construction. The launch wall
-//      prices the profile's maximum admitted behavior (every admitted sequence at the full
-//      window); a smaller recorded intent lowers demand only when a request-admission authority
-//      exists to enforce it, and none is modeled yet -- that is the honest direction until one is.
-//   2. CONSERVATION. A rank's demand is a COMPLETE RECORD -- one named bound per mechanism,
-//      checkpoint residency through fragmentation allowance -- and the supply side is a complete
-//      record of its two deductions. A missing KV term or a duplicated component has no spelling;
-//      a rank roster with a duplicated or absent rank index is refused at the mint.
-//   3. PROVENANCE. A measured bound's receipt must name the checkpoint, runtime and topology it
-//      was measured on; a receipt carried onto a changed checkpoint or runtime is refused. The
-//      checkpoint term itself is never even-split by assumption: per-rank placement bounds are OPEN
-//      until a CheckpointRankResidencyBound measurement mints them, and the aggregate impossibility
-//      argument ("at least one rank cannot hold its mandatory share") is carried separately so the
-//      proof never fabricates WHICH rank.
-//
-//   4. TIERS. Supply and demand are per memory tier, and a tier is a catalog memory component
-//      (extdeps.systems.types SystemMemoryComponent). The mint derives the host's components from
-//      the host's catalog row (ArmHostClass) and joins the subject's tiers against them by identity. A one-pool host
-//      (a DGX Spark) is the one-tier case, and its verdicts are the ones this module gave before
-//      tiers existed. A superchip with GPU-local and coherent-link memory carries two complete
-//      shares per component, each a typed (tier, bound) pair; a tier no share names holds none of
-//      it, by derivation, never by an authored zero.
-//
-// PHASES KEEP TRANSIENTS IN THEIR PHASE, and the engine's decided envelope is a second supply
-// wall on the engine-admitted phases. AN UNMODELED POOL IS UNESTABLISHED, NOT REFUSED: "we have
-// no pool reading" names an obligation; it is not evidence the arm cannot fit.
-
-// ── THE PHASES ───────────────────────────────────────────────────────────────────────────────────
-//
-// model_load        the checkpoint bytes land on the rank.
-// loader_transform  the loader's padding, repacking and temporary copies on top of the resident
-//                   checkpoint; a TRANSIENT that ends when loading completes.
-// profiling         the engine's memory profiling pass: weights resident, activation and collective
-//                   workspaces at their measured peaks, no serving KV yet.
-// graph_capture     CUDA graph capture: the capture workspace plus what persists after it.
-// idle_serving      the steady state with the minted KV pool resident and nothing in flight.
-// peak_serving      idle plus the activation/workspace peak and the fragmentation allowance the
-//                   allocator exhibits under churn.
-// restart_overlap   the successor engine's load across a restart. The pair's restart admission
-//                   (gunbc.spark.pair_serving_capacity_floor restart_admission) requires the old
-//                   engine to be withdrawn, drained and STOPPED before the new one starts, so two
-//                   device-resident weight sets never coexist; the phase carries the successor's
-//                   load profile -- checkpoint, loader transient, runtime fixed -- and exists so a
-//                   consumer modeling a coarser protocol (overlap without quiescence) widens the
-//                   terms HERE rather than silently.
 type ArmMemoryFitPhase
   = ArmPhaseModelLoad
   | ArmPhaseLoaderTransform
@@ -159,10 +96,6 @@ data arm_memory_fit_phases: List<ArmMemoryFitPhase> = [
   ArmPhaseRestartOverlap,
 ]
 
-// ── THE NAMED COMPONENTS, ONE TERM EACH ──────────────────────────────────────────────────────────
-//
-// THE CENSUS IS CLOSED, and the rank record below carries exactly one bound per variant -- an
-// exhaustive match over this coproduct is what keeps the sum from silently losing a term.
 type ArmMemoryComponent
   = ArmCheckpointResidency
   | ArmLoaderTransform
@@ -186,11 +119,6 @@ fn arm_memory_component_wire(c: ArmMemoryComponent) -> String {
   }
 }
 
-// ── THE PHASE RESIDENCY TABLE ────────────────────────────────────────────────────────────────────
-//
-// WHICH COMPONENTS HOLD RESIDENT IN WHICH PHASE is one exhaustive function over both coproducts,
-// so a new component answers the phase question in the same commit that adds it and the demand
-// folds cannot quietly charge a component everywhere.
 fn component_resident_in_phase(c: ArmMemoryComponent, p: ArmMemoryFitPhase) -> Bool {
   match c {
     ArmCheckpointResidency => true
@@ -258,11 +186,6 @@ fn component_resident_in_phase(c: ArmMemoryComponent, p: ArmMemoryFitPhase) -> B
   }
 }
 
-// THE ENVELOPE CONSTRAINS ONLY THE ENGINE-ADMITTED PHASES. The envelope is the engine's own
-// allocator ceiling: requested at startup, binding from profiling onward. The load phases precede
-// that admission -- the loader's host-side staging (the checkpoint is file-backed in the same
-// pool) is pool-resident but NOT envelope-resident -- so load-phase demand is bounded by the pool
-// wall alone.
 fn envelope_constrains_phase(p: ArmMemoryFitPhase) -> Bool {
   match p {
     ArmPhaseModelLoad => false
@@ -275,15 +198,6 @@ fn envelope_constrains_phase(p: ArmMemoryFitPhase) -> Bool {
   }
 }
 
-// ── THE BOUND VOCABULARY ─────────────────────────────────────────────────────────────────────────
-//
-// A TERM CARRIES WHAT IS DEFENSIBLE AND NOTHING MORE. Exact is a genuinely exact derivation -- the
-// KV byte figure is workload x layout arithmetic, not an estimate -- and an observation against it
-// must EQUAL it, in either direction of mismatch the derivation was derived from the wrong
-// subject. Interval is a DERIVED pair of endpoints with a refusing mint. Ceiling is an UPPER ONLY:
-// a component-scoped measurement bounds the term above and contributes nothing to a demand lower
-// bound. Open is NEITHER: the named obligation states what measurement would bound it. A zero is
-// not the Open arm in a wig.
 type ArmComponentBound
   = ComponentBoundExact { bytes: ByteSize, how: NonEmptyStr }
   | ComponentBoundInterval { lower: ByteSize, upper: ByteSize, how: NonEmptyStr }
@@ -321,8 +235,6 @@ type ArmComponentBoundMint
   = ArmComponentBoundReady { bound: ArmComponentBound }
   | ArmComponentBoundRefused { cause: NonEmptyStr }
 
-// THE MINT FOR DERIVED INTERVALS, with std.interval's law: a reversed pair is refused, typed and
-// located, never silently swapped.
 fn component_bound_interval(lower: ByteSize, upper: ByteSize, how: NonEmptyStr) -> ArmComponentBoundMint {
   if measure_le(a: lower, b: upper) {
     ArmComponentBoundReady { bound: ComponentBoundInterval { lower: lower, upper: upper, how: how } }
@@ -331,21 +243,6 @@ fn component_bound_interval(lower: ByteSize, upper: ByteSize, how: NonEmptyStr) 
   }
 }
 
-// ── CONSERVATION: THE RANK RECORD AND THE DEDUCTIONS RECORD ──────────────────────────────────────
-//
-// A RANK'S DEMAND IS A COMPLETE RECORD, one named bound per mechanism. The review blocker this
-// closes: a terms-LIST subject with the right NUMBER of rows could omit the KV term (or duplicate
-// one) and the fold would price the hole as a zero, minting a FitProved that never priced the
-// cache. A record has no omit-or-duplicate spelling; the phase folds read the fields by name.
-//
-//
-// EACH COMPONENT IS PLACED, AND THE PLACEMENT IS NONEMPTY BY CONSTRUCTION. A component's demand is
-// one share, `held`, plus any further shares, `also`. Each share is a typed (memory tier, bound)
-// pair. A component on a one-pool host has exactly one share, in that pool. A checkpoint split
-// across a superchip's GPU-local memory and its coherent-link memory has two. A tier no share names
-// holds none of the component: that absence is derived from the placement and never authored. So a
-// component cannot be "absent everywhere", and a bound cannot belong to a tier other than the one
-// its share names. The mint joins every share's tier against the host's memories by identity.
 type ArmTierShare {
   tier: SystemMemoryComponent
   bound: ArmComponentBound
@@ -376,9 +273,6 @@ type ArmRankDemand {
   fragmentation_allowance: ArmComponentPlacement
 }
 
-// THE FIELD ACCESSOR, exhaustive over the component coproduct: the folds below ask for a
-// component's placement through this function, so a component added to the census forces the
-// record to grow in the same commit and the record cannot be read at the wrong field.
 fn rank_component_placement(rd: ArmRankDemand, c: ArmMemoryComponent) -> ArmComponentPlacement {
   match c {
     ArmCheckpointResidency => rd.checkpoint_residency
@@ -392,9 +286,6 @@ fn rank_component_placement(rd: ArmRankDemand, c: ArmMemoryComponent) -> ArmComp
   }
 }
 
-// THE DERIVED PER-TIER ROW: one rank seen in one memory tier. The folds price these. A component
-// with no share in the row's tier reads Absent, meaning it holds nothing here, which is derived and
-// never authored.
 type ArmRowView {
   rank_demand: ArmRankDemand
   tier: SystemMemoryComponent
@@ -407,9 +298,6 @@ fn row_bound(rv: ArmRowView, c: ArmMemoryComponent) -> ArmComponentBound? {
   }
 }
 
-// For the two classification reads (is a term open here, is it a ceiling here), a component with
-// no share in the row's tier is neither. This is the derived absence, read as an exact zero that
-// names why. It never enters a demand sum: demand_for_phase filters the population instead.
 fn row_bound_or_closed(rv: ArmRowView, c: ArmMemoryComponent) -> ArmComponentBound {
   match row_bound(rv: rv, c: c) {
     Present { value: b } => b
@@ -439,71 +327,25 @@ data arm_memory_components: List<ArmMemoryComponent> = [
   ArmFragmentationAllowance,
 ]
 
-// THE SUPPLY DEDUCTIONS ARE A COMPLETE RECORD TOO: the host/OS/control-plane reserve and the
-// foreign residency of the unified pool, each bounded above or carried open. There are exactly
-// two, for the same reason the rank record is complete -- an omitted deduction is a supply the
-// proof silently claims.
 type ArmSupplyDeductions {
   host_os_control_reserve: ArmComponentBound
   foreign_residency: ArmComponentBound
 }
 
-// ── THE POOL ─────────────────────────────────────────────────────────────────────────────────────
-//
-// THE POOL IS AN INTERVAL, NOT A CONSTANT: the GB10 figure this fleet carries was read rounded
-// (gunbc.spark.serving_arm gb10_unified_pool_gib), so the honest carrier is a span whose width is
-// the reporter's rounding unit. AN UNMODELED POOL IS THE UNBOUNDED ARM, and the verdict fold
-// treats it as UNESTABLISHED -- an obligation naming the missing reading -- never as a refusal:
-// "not modeled" is not "impossible".
 type ArmPoolBound
   = ArmPoolBounded { span: OrderedClosedInterval<ByteSize>, how: NonEmptyStr }
   | ArmPoolUnbounded { obligation: NonEmptyStr }
 
-// ── SUPPLY PER MEMORY TIER ───────────────────────────────────────────────────────────────────────
-//
-// A TIER IS A CATALOG MEMORY COMPONENT (extdeps.systems.types SystemMemoryComponent). This module
-// names no memories of its own. Each tier carries its own pool reading and its own deductions,
-// because a reserve lives in the memory that actually holds it.
-//
-// The engine's decided envelope (gpu_memory_utilization over the device total) governs only memory
-// the device allocator owns. That is the one pool of an integrated SoC, or a superchip's GPU-local
-// memory. CPU memory reached across the coherent link holds pinned host allocations, which the
-// envelope does not count, so that tier is walled by its pool alone.
 type ArmTierSupply {
   tier: SystemMemoryComponent
   pool: ArmPoolBound
   deductions: ArmSupplyDeductions
 }
 
-// ── THE CHECKPOINT SPLIT ACROSS A DEVICE TIER AND A LINKED HOST TIER ────────────────────────────
-//
-// THE SPLIT'S UNIT AND ITS DEVICE COST ARE THE ENGINE'S FACTS, not this model's. The engine row
-// (extdeps.vllm.weight_offload VllmWeightOffloadSplitLaw) says what moves and what the device keeps:
-// whole parameters move, and the prefetch backend keeps a fixed number of device copies of each
-// distinct offloaded parameter.
-//
-// This fold prices one choice under that law: how many layers' named parameters move, and what one
-// layer's offloaded parameters weigh. It returns both residencies, each exact. The derivation `how`
-// must name the subject's checkpoint and topology, like every other exact bound, so the mint's
-// provenance check can bind it. A choice that moves more bytes than the checkpoint holds is refused.
-//
-// DECLARED FRONTIER: no launch consumes this yet. The engine's offload arguments are not modeled in
-// extdeps.vllm.engine_args, and no two-tier host has a launch route. Its consumer is the first launch
-// on a host with a coherent-link tier (the GH200 lane), which is the trigger. Until then,
-// test.claim.spark.arm_memory_tier_witness exercises it with supplied values.
-// SEALED, AND RETURNED AS A PLACEMENT. The split's two residencies leave this fold already paired
-// with their tiers, as the held share (GPU-local) and one further share (coherent-link). A caller
-// takes the placement whole and cannot re-pair a bound with the other tier through this API.
-// Re-pairing would mean hand-authoring a different placement, which is a supplied value like any
-// other and outside what this fold vouches for.
 type ArmCheckpointTierSplit sole_constructor {
   placement: ArmComponentPlacement
 }
 
-// The split is priced only from an ESTABLISHED engine law, one minted from a reading of the UVA
-// availability, the disable flag and the realised MoE backend. An unread reading leaves the split
-// unestablished, with those obligations carried. A reading under which the engine re-materialises
-// the offloaded stores refuses it.
 type ArmCheckpointTierSplitMint
   = ArmCheckpointTierSplitReady { split: ArmCheckpointTierSplit }
   | ArmCheckpointTierSplitUnestablished { obligations: List<NonEmptyStr> }
@@ -526,10 +368,6 @@ fn checkpoint_tier_split(
   }
 }
 
-// THE TWO TIERS PLAY FIXED ROLES. The device tier must be memory the GPU reaches directly, and the
-// host tier must be memory it reaches across the coherent link. Both must be memories of one system,
-// which also makes them distinct, since one system never reaches two memories the same way. Swapped
-// or mismatched tiers refuse here, before any bytes are paired with them.
 fn split_tier_roles_refusal(device_tier: SystemMemoryComponent, host_tier: SystemMemoryComponent) -> NonEmptyStr? {
   let device_ok = match device_tier.addressability {
     GpuAddressesDirectly => true
@@ -625,14 +463,6 @@ fn tier_governed_by_engine_envelope(tier: SystemMemoryComponent) -> Bool {
   }
 }
 
-// ── THE PROOF SUBJECT, SEALED ────────────────────────────────────────────────────────────────────
-//
-// EVERYTHING THE VERDICT IS ABOUT IS A FIELD, and the seal keeps it that way: the two mints below
-// are the only constructors. `profile` is ALWAYS the intent's derivation (join enforced at mint);
-// `ranks` is minted one row per topology rank; `checkpoint_total` is the derived aggregate the
-// per-rank placement argument uses; `intent` is the priced workload. A receipt is one producer of
-// a bound, not a structural prerequisite: measured rank records enter through the second mint,
-// whose provenance checks bind them to this exact identity.
 type ArmMemoryFitSubject sole_constructor {
   checkpoint: ServingCheckpoint
   runtime: ServingRuntime
@@ -648,16 +478,6 @@ type ArmMemorySubjectMint
   = ArmMemorySubjectReady { subject: ArmMemoryFitSubject }
   | ArmMemorySubjectRefused { cause: NonEmptyStr }
 
-// THE VERIFIED JOIN: the executable profile must be the intent's derivation. The launch wall
-// reaches the intent as the profile's maximum admitted behavior (intent_for_launch_profile:
-// every admitted sequence at the full window, cold); a future request-admission authority may
-// record a smaller authored intent, and then this same check is the wall that keeps the launch
-// honest. Policy fields (utilization, KV dtype, port, alias, prefix caching) travel with the
-// requested profile and are not part of the join.
-// THE JOIN IS ON THE GUARANTEED FLOOR, NOT THE CEILING (gunbc.spark.serving_capacity_intent
-// SchedulerEnvelope): the intent is the cold population, and the profile's max_num_seqs may exceed it
-// only by best-effort seats the engine's own KV gate admits. At the floor envelope the two counts are
-// equal and this is the check it always was.
 fn profile_joins_intent(intent: ServingCapacityIntent, p: ServingLaunchProfile) -> Bool {
   token_count_value(t: p.max_model_len) == token_count_value(t: intent_max_single_sequence_tokens(i: intent))
     && p.guaranteed_cold_seqs == intent_max_active_sequences(i: intent)
@@ -665,9 +485,6 @@ fn profile_joins_intent(intent: ServingCapacityIntent, p: ServingLaunchProfile) 
     && token_count_value(t: p.max_num_batched_tokens) == token_count_value(t: intent.max_batched_tokens)
 }
 
-// RANK ROSTER VALIDATION, refusing what a count-only check would miss: the right NUMBER of rows
-// with a duplicated index, or an absent one, is refused. Exactly one row per rank index 0..n-1. Each
-// row places every component across the host's tiers, so per-tier rows are derived, not authored.
 fn rank_index_count(ranks: List<ArmRankDemand>, index: Nat) -> Nat {
   count(filter(ranks, r => r.rank == index))
 }
@@ -692,17 +509,10 @@ fn rank_roster_refusal(ranks: List<ArmRankDemand>, rank_count: Nat) -> NonEmptyS
   }
 }
 
-// THE TIER SET IS AN IDENTITY JOIN against the host's catalog memory components. Every memory the
-// host's GPU can reach must have exactly one supply row, and no row may name a memory the host does
-// not have. A subject that priced a superchip's device memory and left its host memory out would
-// otherwise prove a fit over half the machine.
 fn tier_supply_count(tiers: List<ArmTierSupply>, component: SystemMemoryComponent) -> Nat {
   count(filter(tiers, t => system_memory_component_same(a: t.tier, b: component)))
 }
 
-// THE HOST IS NAMED BY ITS CATALOG ROW, never by a list of memories. The mints derive the memory list
-// from the row's own projection, so a caller cannot leave a memory out by passing a shorter list.
-// The tier join then has an independent referent.
 type ArmHostClass
   = ArmHostIntegratedSystem { row: IntegratedComputeSystemCatalogRow }
   | ArmHostCoherentSuperchip { row: CoherentSuperchipCatalogRow }
@@ -714,13 +524,6 @@ fn arm_host_memory(host: ArmHostClass) -> List<SystemMemoryComponent> {
   }
 }
 
-// ── THE FACTS INSIDE EACH TIER ARE BOUND TO THAT TIER ────────────────────────────────────────────
-//
-// The tier-set join establishes which tiers exist. Two more walls bind what each tier carries:
-// - every share of every placement names one of the host's memories, and no placement names one
-//   memory twice. This is an identity join on the share's typed tier, never on prose.
-// - a tier's pool never reads above its catalog memory's capacity, so a larger memory's pool cannot
-//   stand on a smaller tier.
 fn placement_refusal(rd: ArmRankDemand, c: ArmMemoryComponent, tiers: List<ArmTierSupply>) -> NonEmptyStr? {
   let shares = placement_shares(p: rank_component_placement(rd: rd, c: c))
   let where_ = join(["rank ", to_string(rd.rank), " ", arm_memory_component_wire(c: c)], "")
@@ -805,10 +608,6 @@ fn tier_set_refusal(host_memory: List<SystemMemoryComponent>, tiers: List<ArmTie
   }
 }
 
-// PROVENANCE: a non-open bound must name the identity it was derived or measured on, so a receipt
-// minted for one checkpoint, runtime or topology cannot be carried onto another. The check is a
-// containment test on the receipt/how text -- the typed identity ride-along lands with the
-// receipt-roster join (the dissolution frontier below), and until then the wires are spelled.
 fn bound_names_identity(b: ArmComponentBound, ckpt: ServingCheckpoint, rt: ServingRuntime, tp: ServingTopology) -> Bool {
   let ckpt_wire = serving_checkpoint_wire(c: ckpt) as String
   let rt_wire = serving_runtime_wire(r: rt) as String
@@ -833,10 +632,6 @@ fn roster_names_identity(ranks: List<ArmRankDemand>, ckpt: ServingCheckpoint, rt
     all(all_rank_bounds(rd: r), b => bound_names_identity(b: b, ckpt: ckpt, rt: rt, tp: tp)))
 }
 
-// THE DERIVED CHECKPOINT AGGREGATE. The checkpoint row's ceil-GiB figure bounds the TRUE total
-// bytes in ((g-1) GiB, g GiB]; an even per-rank split is NOT assumed anywhere -- per-rank
-// placement is open until measured -- and this aggregate is what the pigeonhole impossibility
-// argument and the rank-sum conservation law read.
 fn checkpoint_total_span(crow_weight_gib: Gibibyte) -> ArmComponentBoundMint {
   let g = gibibyte_count(g: crow_weight_gib)
   if g == 0 {
@@ -860,8 +655,6 @@ fn open_checkpoint_placement_obligation() -> NonEmptyStr {
   "per-rank checkpoint placement is unread: an even tensor-parallel split is an assumption, not a measurement, and the true per-rank residency follows from the loader's placement decisions; a CheckpointRankResidencyBound measurement per rank bounds it" as NonEmptyStr
 }
 
-// ONE OPEN RANK ROW: every mechanism carried open in EVERY tier of the host, the checkpoint with the
-// placement obligation. Unknown placement is unknown everywhere, not assumed to sit in one memory.
 fn open_placement(held: SystemMemoryComponent, others: List<SystemMemoryComponent>, bound: ArmComponentBound) -> ArmComponentPlacement {
   ArmComponentPlacement { held: ArmTierShare { tier: held, bound: bound }, also: map(others, t => ArmTierShare { tier: t, bound: bound }) }
 }
@@ -889,10 +682,6 @@ fn open_rank_demand(rank: Nat, held: SystemMemoryComponent, others: List<SystemM
   }
 }
 
-// THE MINTS. The first builds the all-open subject the launch wall prices; the second admits
-// rank records whose measured bounds name this exact identity. BOTH enforce the intent/profile
-// join and the roster law; only the second takes measured rows, so an all-open subject with the
-// right rank count but fabricated terms has no constructor at all.
 fn arm_memory_fit_subject(
   checkpoint: ServingCheckpoint,
   runtime: ServingRuntime,
@@ -1011,9 +800,6 @@ fn arm_memory_fit_subject_with_rank_demands(
   }
 }
 
-// THE GB10 POOL AS THIS FLEET CURRENTLY READS IT: the rounded `free -g` figure carried by
-// gunbc.spark.serving_arm, widened by its rounding unit. The obligation names the byte-exact
-// producer (the engine prints the device total at every launch).
 fn gb10_pool_bound() -> ArmPoolBound {
   let gib = gb10_unified_pool_gib
   let pool_lower = gibibyte_to_byte_size(g: gibibyte(count: gib))
@@ -1029,10 +815,6 @@ fn gb10_pool_bound() -> ArmPoolBound {
   }
 }
 
-// THE GB10 HOST'S MEMORY, FROM THE CATALOG: the DGX Spark row the fleet procures
-// (gunbc.spark.dgx_procurement reads the same row) projects one component, the SoC's unified pool. A
-// Spark subject is therefore the one-tier case of the tier law: one supply row and one rank row per
-// rank, with the same figures it carried before the law existed.
 fn gb10_memory_tier() -> SystemMemoryComponent {
   integrated_system_unified_memory(row: nvidia_dgx_spark_4tb_catalog)
 }
@@ -1049,11 +831,6 @@ fn gb10_tier_supplies(deductions: ArmSupplyDeductions) -> List<ArmTierSupply> {
   map(gb10_host_memory(), c => ArmTierSupply { tier: c, pool: gb10_pool_bound(), deductions: deductions })
 }
 
-// THE SUBJECT THE LAUNCH WALL PRICES: the profile's maximum admitted behavior as the intent
-// (every admitted sequence at the full window, cold -- the largest workload the launch can be
-// asked for, since no request-admission authority is modelled), the all-open rank roster, the
-// rounded pool, both deductions open. Absent means unmodelled (no checkpoint row or no
-// derivable intent), unreachable behind serving_arm_admits.
 fn arm_memory_fit_subject_for_launch(
   runtime: ServingRuntime,
   topology: ServingTopology,
@@ -1080,11 +857,6 @@ fn arm_memory_fit_subject_for_launch(
   }
 }
 
-// ── THE PER-PHASE DEMAND FOLD ────────────────────────────────────────────────────────────────────
-//
-// THE FOLD READS THE RECORD FIELDS BY NAME through the exhaustive accessor, so every component is
-// charged in every phase query and none can disappear through a list projection. upper is ABSENT
-// when any resident term is open; lower accumulates only what is defensible.
 type ArmPhaseDemand {
   lower: ByteSize
   upper: ByteSize?
@@ -1100,8 +872,6 @@ fn demand_term_lower(bound: ArmComponentBound) -> ByteSize {
   bound_lower(b: bound)
 }
 
-// A component with no share in the row's tier is not resident there, so it is not a term of this
-// row at all: row_bound answers Absent, and each fold skips it. It is never read as a zero term.
 fn demand_for_phase(rv: ArmRowView, phase: ArmMemoryFitPhase) -> ArmPhaseDemand {
   let resident_components = filter(arm_memory_components, c => component_resident_in_phase(c: c, p: phase) && row_has_share(rv: rv, c: c))
   let lower = fold(resident_components, init: byte_size(count: 0), f: (acc, c) =>
@@ -1139,13 +909,6 @@ fn demand_for_phase(rv: ArmRowView, phase: ArmMemoryFitPhase) -> ArmPhaseDemand 
   ArmPhaseDemand { lower: lower, upper: upper, open_components: open_components, lower_components: lower_components }
 }
 
-// ── THE SUPPLY FOLDS ─────────────────────────────────────────────────────────────────────────────
-//
-// UPPER IS THE FAVORABLE READING, LOWER THE CONSERVATIVE ONE, and EITHER MAY BE UNKNOWN. The
-// favorable reading (refusal test) takes the pool at its upper endpoint and deductions at their
-// lowers; the conservative reading (proof test) takes the pool at its lower endpoint and the
-// deductions at their uppers. An UNMODELED pool makes BOTH unknown -- and unknown supply refuses
-// nothing, because "not modeled" is not "impossible".
 fn deduction_list(d: ArmSupplyDeductions) -> List<ArmComponentBound> {
   [d.host_os_control_reserve, d.foreign_residency]
 }
@@ -1194,11 +957,6 @@ fn supply_lower_opt(pool: ArmPoolBound, deductions: ArmSupplyDeductions) -> Byte
   }
 }
 
-// ── THE DECIDED ENVELOPE ─────────────────────────────────────────────────────────────────────────
-//
-// DERIVED FROM THE POOL SPAN, never stored beside it
-// (extdeps.vllm.runtime_defaults vllm_requested_envelope_bytes owns the arithmetic). Unknown when
-// the pool is unmodeled, and then it constrains nothing.
 type ArmEnvelopeSpan {
   lower: ByteSize
   upper: ByteSize
@@ -1215,13 +973,6 @@ fn decided_envelope_span(profile: ServingLaunchProfile, pool: ArmPoolBound) -> A
   }
 }
 
-// ── THE VERDICT ──────────────────────────────────────────────────────────────────────────────────
-//
-// THE THREE ARMS. Proved carries the WORST rank and phase; Refused carries the rank, phase and
-// both numbers with the cause naming the carrying terms; Unestablished carries the obligations.
-// Both decided arms name the memory tier or tiers whose supply decided them. A per-rank wall names
-// that row's one tier. The aggregate pigeonhole names every tier, because it prices the rank's
-// supply summed across all of them.
 type ArmMemoryFitVerdict
   = ArmMemoryFitProved { rank: Nat, tier: SystemMemoryComponent, phase: ArmMemoryFitPhase, headroom_bytes: ByteSize }
   | ArmMemoryFitRefused {
@@ -1234,12 +985,6 @@ type ArmMemoryFitVerdict
     }
   | ArmMemoryFitUnestablished { obligations: List<NonEmptyStr> }
 
-// ── SUPPLY READ PER ROW ──────────────────────────────────────────────────────────────────────────
-//
-// A rank row is walled by the supply of ITS tier. The tier-set join at the mint guarantees exactly
-// one supply row per tier, so the lookup's absent arm is reachable only by a subject the mints never
-// construct. It is carried as unknown supply, which refuses nothing and leaves the verdict
-// unestablished. It does not read as zero.
 fn subject_rows(subject: ArmMemoryFitSubject) -> List<ArmRowView> {
   flat_map(subject.ranks, rd => map(subject.tiers, t => ArmRowView { rank_demand: rd, tier: t.tier }))
 }
@@ -1276,14 +1021,10 @@ fn row_envelope(subject: ArmMemoryFitSubject, rv: ArmRowView) -> ArmEnvelopeSpan
   }
 }
 
-// A row's envelope is "not governed" when its tier is outside the device allocator. That is
-// different from "governed but unknown", and the obligation pass must tell them apart.
 fn row_envelope_governed(rv: ArmRowView) -> Bool {
   tier_governed_by_engine_envelope(tier: rv.tier)
 }
 
-// THE MOST FAVORABLE SUPPLY ONE RANK COULD HAVE, summed over every tier it reaches. Unknown if any
-// tier's supply is unknown.
 fn rank_supply_upper_all_tiers(subject: ArmMemoryFitSubject) -> ByteSize? {
   fold(subject.tiers, init: Present { value: byte_size(count: 0) }, f: (acc, ts) =>
     match acc {
@@ -1300,8 +1041,6 @@ fn subject_tier_list(subject: ArmMemoryFitSubject) -> List<SystemMemoryComponent
   map(subject.tiers, t => t.tier)
 }
 
-// Obligation and refusal text names the tier only when the host has more than one. A one-pool
-// subject reads exactly as it did before the tier law.
 fn tier_label(subject: ArmMemoryFitSubject, tier: SystemMemoryComponent) -> String {
   match count(subject.tiers) > 1 {
     true => join([" tier ", system_memory_component_wire(c: tier) as String], "")
@@ -1309,14 +1048,6 @@ fn tier_label(subject: ArmMemoryFitSubject, tier: SystemMemoryComponent) -> Stri
   }
 }
 
-// THE AGGREGATE IMPOSSIBILITY ARGUMENT, carried separately from the per-rank scan so the proof
-// never fabricates WHICH rank. Pigeonhole: some rank must hold at least
-// ceil(checkpoint_total_lower / rank_count); if that minimum-possible maximum exceeds the most
-// favorable supply, the shape is impossible no matter how the placement falls out. With more than
-// one tier, the favorable supply is the rank's supply summed over every tier it reaches: the
-// checkpoint may be split across tiers, so only the sum bounds where its bytes can go. The refusal's
-// rank field carries the rank COUNT, which is not a valid rank index -- the sentinel for "at
-// least one rank, unnamed".
 fn aggregate_checkpoint_refusal(subject: ArmMemoryFitSubject) -> ArmMemoryFitVerdict? {
   match rank_supply_upper_all_tiers(subject: subject) {
     Absent => none
@@ -1348,10 +1079,6 @@ fn aggregate_checkpoint_refusal(subject: ArmMemoryFitSubject) -> ArmMemoryFitVer
   }
 }
 
-// THE RANK-SUM CONSERVATION LAW: measured per-rank upper bounds must be able to hold the
-// checkpoint aggregate between them. A roster whose ceiling receipts sum to less than the
-// checkpoint's total bytes claims ranks that cannot hold the checkpoint however the receipts were
-// minted -- a conservation violation, carried as an obligation when it does not itself refuse.
 fn checkpoint_rank_sum(subject: ArmMemoryFitSubject) -> ByteSize? {
   fold(flat_map(subject.ranks, r => placement_shares(p: r.checkpoint_residency)), init: Present { value: byte_size(count: 0) }, f: (acc, sh) =>
     match acc {
@@ -1380,10 +1107,6 @@ fn checkpoint_sum_obligation(subject: ArmMemoryFitSubject) -> List<NonEmptyStr> 
   }
 }
 
-// A REFUSAL IS FOUND BEFORE ANYTHING ELSE, because it is the one verdict open terms cannot
-// block. The pool wall and the envelope wall are checked independently; EITHER deciding against
-// the mandatory demand refuses, and unknown supply skips its wall rather than reading absence as
-// zero.
 fn refusal_for_rank(
   subject: ArmMemoryFitSubject,
   rv: ArmRowView,
@@ -1470,10 +1193,6 @@ fn refusal_scan(subject: ArmMemoryFitSubject) -> ArmMemoryFitVerdict? {
   })
 }
 
-// CONSERVATION REFUSED IS THE SECOND REFUSAL, per tier the engine envelope governs: the decided
-// envelope at its most generous reading plus that tier's deductions at their least cannot fit that
-// tier's pool at its most generous reading. A tier outside the device allocator has no envelope, so
-// there is nothing to conserve against.
 fn tier_conservation_refusal(subject: ArmMemoryFitSubject, ts: ArmTierSupply) -> ArmMemoryFitVerdict? {
   match ts.pool {
     ArmPoolUnbounded { obligation: _ } => none
@@ -1514,7 +1233,6 @@ fn conservation_refusal(subject: ArmMemoryFitSubject) -> ArmMemoryFitVerdict? {
   })
 }
 
-// OPEN TERMS ARE NAMED, ONE OBLIGATION EACH, at the rank and component that carry them.
 fn open_term_obligations(subject: ArmMemoryFitSubject) -> List<NonEmptyStr> {
   concat(
     flat_map(subject_rows(subject: subject), rb =>
@@ -1550,8 +1268,6 @@ fn tier_deduction_obligations(subject: ArmMemoryFitSubject, ts: ArmTierSupply) -
       })
 }
 
-// INDETERMINATE COMPARISONS ARE NAMED AS OBLIGATIONS TOO, with the conservation law for the
-// checkpoint aggregate folded in.
 fn ceiling_terms_resident_in_phase(rv: ArmRowView, phase: ArmMemoryFitPhase) -> List<ArmMemoryComponent> {
   filter(filter(arm_memory_components, c => component_resident_in_phase(c: c, p: phase)), c =>
     match row_bound_or_closed(rv: rv, c: c) {
@@ -1641,8 +1357,6 @@ fn tier_conservation_obligations(subject: ArmMemoryFitSubject, ts: ArmTierSupply
   }
 }
 
-// THE BINDING CEILING FOR ONE PHASE: the conservative supply everywhere, and the tighter of
-// supply and decided envelope on the engine-admitted phases of a tier the envelope governs.
 fn phase_binding(supply_low: ByteSize, envelope_lower: ByteSize?, phase: ArmMemoryFitPhase) -> ByteSize {
   match envelope_lower {
     Absent => supply_low
@@ -1658,9 +1372,6 @@ fn phase_binding(supply_low: ByteSize, envelope_lower: ByteSize?, phase: ArmMemo
   }
 }
 
-// WHAT THE PROVED CORNER NEEDS OF ONE ROW: its tier's conservative supply, and that tier's envelope
-// when the envelope governs it. An empty obligation pass implies both computed. A row where either
-// did not compute makes the proof unreachable, and the verdict says so rather than proving over it.
 type ArmRowBinding {
   supply_low: ByteSize
   envelope_lower: ByteSize?
@@ -1720,14 +1431,6 @@ fn every_row_bindable(subject: ArmMemoryFitSubject) -> Bool {
   })
 }
 
-// ── THE VERDICT FOLD ─────────────────────────────────────────────────────────────────────────────
-//
-// THE ORDER IS THE SEMANTICS. (1) the aggregate impossibility argument, which never names a rank;
-// (2) the per-(rank, tier) refusal scan; (3) the per-tier conservation refusal; (4) the obligation
-// pass -- open terms, the pool obligation of each unmodeled tier, indeterminate comparisons, the
-// rank-sum conservation law -- whose EMPTINESS is the definition of "every bound is defensible and
-// decides"; (5) Proved, with the worst corner across every rank, tier and phase. Unknown supply and
-// unknown envelope skip their walls: an unmodeled pool is an obligation, not a refusal.
 fn arm_memory_fit_verdict(subject: ArmMemoryFitSubject) -> ArmMemoryFitVerdict {
   let rank_count = serving_topology_rank_count(t: subject.topology)
   if !rank_roster_valid(ranks: subject.ranks, rank_count: rank_count) {
@@ -1774,22 +1477,10 @@ fn arm_memory_fit_verdict(subject: ArmMemoryFitSubject) -> ArmMemoryFitVerdict {
   }
 }
 
-// THE TYPED OPEN-COMPONENT LISTING the experiment plan consumes: a component is open when ANY
-// rank carries it open, read through the same exhaustive accessor the folds use.
 fn arm_memory_subject_open_components(subject: ArmMemoryFitSubject) -> List<ArmMemoryComponent> {
   filter(arm_memory_components, c => any(subject.ranks, r => any(placement_shares(p: rank_component_placement(rd: r, c: c)), sh => bound_is_open(b: sh.bound))))
 }
 
-// ── THE MEASUREMENT CONTRACT ─────────────────────────────────────────────────────────────────────
-//
-// A MEASUREMENT IS NOT A BOUND. The review finding this closes: promoting one observed sample
-// into a ceiling made "the process once used N bytes" into "the process will never exceed N
-// bytes", which nothing about one sample establishes. THE CLASSIFICATION NAMES WHAT THE
-// OBSERVATION ESTABLISHES: only MeasuredUpperBound and MeasuredInterval discharge an open
-// obligation, and only when the measurement names the exact subject axes -- component, rank,
-// phase, workload, lifetime -- and its protocol is a bounding protocol. A single sample is
-// ObservationOnly; a measurement for a phase where the component is not resident, or for an
-// empty workload, or that does not cover the serving lifetime it would bound, refuses.
 type ArmMeasurementProtocol
   = ProtocolPeakOverRuns { runs: Nat }
   | ProtocolEngineReportedMaximum
@@ -1844,9 +1535,6 @@ fn arm_classify_measurement(m: ArmMeasurement) -> ArmMeasurementClass {
   }
 }
 
-// DISCHARGE IS THE ONLY ROUTE FROM OBSERVATION TO BOUND. ObservationOnly and MeasurementRefused
-// return the current bound UNCHANGED -- an observation that does not establish a bound changes no
-// bound, which is the whole point of the contract.
 fn arm_apply_measurement(current: ArmComponentBound, class: ArmMeasurementClass) -> ArmComponentBound {
   match class {
     MeasuredUpperBound { measurement: m } => ComponentBoundCeiling { bytes: m.observed, receipt: m.receipt }
@@ -1860,12 +1548,6 @@ fn arm_apply_measurement(current: ArmComponentBound, class: ArmMeasurementClass)
   }
 }
 
-// READBACK AGAINST AN EXISTING PREDICTION. An observation OUTSIDE a predicted interval falsifies
-// the model; INSIDE it is consistent -- a derived pair is a range claim, and the world landing
-// within the range is the range being right, not the world being wrong. Against an Exact figure
-// the observation must equal it; against a ceiling it must not exceed it; against an open term
-// there is no prediction, so anything observed is consistent (and the measurement contract, not
-// this fold, decides whether it may discharge).
 type ArmObservationVerdict
   = ArmObservationConsistent { component: ArmMemoryComponent, predicted_bound: ArmComponentBound, observed: ByteSize, receipt: NonEmptyStr }
   | ArmMemoryModelFalsified { component: ArmMemoryComponent, predicted_bound: ArmComponentBound, observed: ByteSize, receipt: NonEmptyStr }
@@ -1892,15 +1574,6 @@ fn arm_readback_observation(component: ArmMemoryComponent, predicted: ArmCompone
   }
 }
 
-// ── THE EXPERIMENT CONTRACT ──────────────────────────────────────────────────────────────────────
-//
-// FitRefused refuses the experiment too -- a known-impossible shape measures nothing a service
-// could use. FitUnestablished admits an experiment ONLY through a typed plan, and the plan is the
-// smallest configuration that measures the named unknowns: the workload is the subject's own
-// (the engine config priced and the engine config run are one, by the join), the envelope is no
-// larger than the normal-serving decision, the runtime is finite, the receipts the run must mint
-// are named, and the stop/cleanup contract plus the route-enrollment prohibition are carried as
-// typed fields the realization renders.
 type ArmAllRanksStopped
   = ArmEveryRankStopped { witness: NonEmptyStr }
 
@@ -1931,31 +1604,6 @@ type ArmMemoryExperimentAdmission
   = ArmMemoryExperimentAdmitted { plan: ArmMemoryExperimentPlan }
   | ArmMemoryExperimentRefused { cause: NonEmptyStr }
 
-// THE ADMITTED MAXIMUM RUNTIME for one experiment rank unit — the WHOLE admitted sequence, not
-// the startup bound alone (2026-09-28 steering: the execution budget must cover startup +
-// profiling/readback + the admitted seat cohort + the churn window + the sampler's tail
-// backstop + settlement, or a client/unit deadline mid-sequence masquerades as an engine
-// failure — the q closing run's 14:42:37 RuntimeMaxSec expiry under the churn phase is the
-// named incident).
-//
-// EVERY TERM IS A NAMED ROW AND THE TAIL IS DERIVED (review 74098, 2026-10-02). The bound used to be
-// the literal sum ready + seats*400 + 1200 + 4405 + 375, beside a paragraph deriving a different total
-// (12476, from a churn window of 848 = 10180/12 left over from the previous bound); and 4405 was below
-// what its own definition requires at the current total. Now:
-//   startup        the LAUNCH's engine ready timeout (its environment, or upstream's default)
-//   seat cohort    the profile's sequence ceiling x the per-seat cold price (~323s observed, 400 bound)
-//   churn window   the window the churn driver opens is a twelfth of the admitted runtime
-//                  (retired gunbc.spark.native_experiment_apply (deleted #13779) spark_churn_window_seconds), and the runtime
-//                  contains the window twice (once as the window, once inside the tail), so the
-//                  allowance W must satisfy W >= T/12 with T = R + 2W + K; solving, W = ceil((R + K)/10),
-//                  where R is startup + seat cohort and K is the churn request timeout + cadence +
-//                  settlement. A FIXED allowance held at eight seats and failed at sixteen, which the
-//                  witness caught -- so it is derived, at every ceiling.
-//   sampler tail   the allowance + the largest churn request timeout + one sampler cadence, so a churn
-//                  request admitted at the window's last instant can finish and be sampled
-//   settlement     a fixed margin
-// Uniform across variants -- a larger bound for a smaller variant costs nothing because the stall
-// watchdog, not the lifetime, is the hang detector.
 data arm_experiment_seat_cold_price: Second = second(count: 400)
 data arm_experiment_churn_request_timeout: Second = second(count: 3600)
 data arm_experiment_sampler_cadence: Second = second(count: 5)
@@ -1980,8 +1628,6 @@ fn arm_experiment_sampler_tail(ready_timeout: Second, max_num_seqs: Nat) -> Seco
     + second_count(s: arm_experiment_sampler_cadence))
 }
 
-// THE READY TERM IS THE LAUNCH'S OWN and the seat term its sequence ceiling, so the same derivation
-// bounds a GLM and a DeepSeek V4.1 experiment.
 fn arm_memory_experiment_runtime(ready_timeout: Second, max_num_seqs: Nat) -> Second {
   second(count: arm_experiment_startup_and_cohort(ready_timeout: ready_timeout, max_num_seqs: max_num_seqs)
     + second_count(s: arm_experiment_churn_window_allowance(ready_timeout: ready_timeout, max_num_seqs: max_num_seqs))
@@ -1993,9 +1639,6 @@ type EngineReadyTimeout
   = EngineReadyTimeoutResolved { timeout: Second }
   | EngineReadyTimeoutUnreadable { cause: NonEmptyStr }
 
-// THE ENGINE WAITS WHAT ITS ENVIRONMENT SAYS. Set once with an integer: that value; unset: upstream's
-// default; set twice or to a non-integer: unreadable, because the engine's own parse would fail or pick
-// one, and a runtime bound built on a guess is the fabricated default this wall exists to refuse.
 fn engine_ready_timeout_for(env: List<DockerEnvAssignment>) -> EngineReadyTimeout {
   let name = vllm_environment_variable_name(v: VllmEngineReadyTimeoutSeconds) as String
   let set = filter(env, e => (e.name as String) == name)
@@ -2030,10 +1673,6 @@ fn experiment_receipt_kind(component: ArmMemoryComponent) -> NonEmptyStr {
   }
 }
 
-// THE PLAN MINT. The workload joins the requested profile's policy fields into the derived
-// executable (same join as the subject); targets must be open in the subject these identities
-// mint -- an experiment targeting an already-bounded component measures nothing unknown; the
-// envelope must not exceed the normal-serving decision -- conservative means no larger.
 fn arm_memory_fit_experiment_plan(
   checkpoint: ServingCheckpoint,
   runtime: ServingRuntime,
@@ -2108,16 +1747,6 @@ fn arm_memory_fit_experiment_plan_at(
   }
 }
 
-// ── THE LAUNCH GATE ──────────────────────────────────────────────────────────────────────────────
-//
-// INTENT DECIDES WHAT THE VERDICT MUST SHOW, and the experiment arm is verdict-aware. Normal
-// serving requires FitProved, refused on either other arm with the obligations or numbers carried
-// into the cause. A bounded experiment on FitRefused is refused too: a shape that cannot fit
-// under any reading has nothing a measurement can rescue. A bounded experiment on
-// FitUnestablished is admissible ONLY with a typed experiment plan -- the gate takes it as a
-// parameter, and the wall builds it through the plan mint -- because the plan is what makes the
-// experiment the smallest measuring configuration rather than an unbounded service wearing an
-// experiment's name.
 fn arm_memory_launch_gate(
   intent: ArmIntent,
   verdict: ArmMemoryFitVerdict,
@@ -2152,18 +1781,6 @@ fn arm_memory_launch_gate(
   }
 }
 
-// ── THE RECEIPT JOIN ─────────────────────────────────────────────────────────────────────────────
-//
-// THE FRONTIER'S DISCHARGE, landed: a typed receipt roster on the fit subject. A receipt is a
-// CLASSIFIED measurement bound to exactly one term of one rank; the measurement contract above
-// governs what discharges -- MeasuredUpperBound and MeasuredInterval replace the open obligation
-// they name, ObservationOnly and MeasurementRefused change nothing, because an observation that
-// does not establish a bound changes no bound. ONE TERM PER RECEIPT, ONE RECEIPT PER TERM: a
-// second receipt for an already-discharged term is refused (two measurements of one term need a
-// peak-over-runs protocol at capture time, not a roster fold), and a receipt whose rank or
-// component does not exist in this roster is refused rather than dropped -- a receipt that
-// vanished in the join would be the count-only conservation defect this module exists to close,
-// re-entering through the receipts door.
 type ArmComponentReceipt {
   rank: Nat
   tier: SystemMemoryComponent
@@ -2190,8 +1807,6 @@ fn receipt_measurement(class: ArmMeasurementClass) -> ArmMeasurement {
   }
 }
 
-// THE FIELD SETTER, exhaustive over the component coproduct -- the join's route back into the
-// record, so a receipt can replace exactly the field it names and no other.
 fn share_with_measurement(sh: ArmTierShare, tier: SystemMemoryComponent, measured: ArmMeasurementClass) -> ArmTierShare {
   if system_memory_component_same(a: sh.tier, b: tier) {
     ArmTierShare { tier: sh.tier, bound: arm_apply_measurement(current: sh.bound, class: measured) }
@@ -2207,8 +1822,6 @@ fn placement_with_measurement(p: ArmComponentPlacement, tier: SystemMemoryCompon
   }
 }
 
-// The comparison sits inside a call so the brace after it opens the branch, not a record literal of
-// the variant.
 fn component_is(c: ArmMemoryComponent, d: ArmMemoryComponent) -> Bool {
   c == d
 }
@@ -2250,8 +1863,6 @@ fn receipt_pair_count(receipts: FreeMonoid<ArmComponentReceipt>, rank: Nat, tier
   count(filter(receipts, r => r.rank == rank && system_memory_component_same(a: r.tier, b: tier) && r.component == component))
 }
 
-// A receipt lands on one share: the (rank, component) placement's share in the receipt's tier. A
-// receipt for a tier the component has no share in does not land, and the mint refuses it.
 fn roster_has_share(ranks: List<ArmRankDemand>, rank: Nat, component: ArmMemoryComponent, tier: SystemMemoryComponent) -> Bool {
   any(ranks, r => r.rank == rank && any(placement_shares(p: rank_component_placement(rd: r, c: component)), sh => system_memory_component_same(a: sh.tier, b: tier)))
 }
@@ -2265,11 +1876,6 @@ fn apply_receipt_to_ranks(ranks: List<ArmRankDemand>, r: ArmComponentReceipt) ->
     })
 }
 
-// THE ROSTER MINT. Validates the join, the roster law, and provenance on every receipt, folds the
-// receipts over the all-open rank records through the measurement contract, and returns the
-// sealed subject the verdict fold prices. A roster of single-run observations returns a subject
-// IDENTICAL in bounds to the all-open one -- the honest outcome of one experiment run, and the
-// reason FitProved waits for protocoled measurements rather than for one wet afternoon.
 fn arm_memory_fit_subject_with_receipts(
   checkpoint: ServingCheckpoint,
   runtime: ServingRuntime,
@@ -2332,32 +1938,6 @@ fn arm_memory_fit_subject_with_receipts(
   }
 }
 
-// ── THE UNIFIED PROOF SUBJECT (THE MoA DOCTRINE'S SEVEN AXES) ────────────────────────────────────
-//
-// EVERY TERM BINDS TO ONE EXACT SUBJECT, and the subject is the seven axes the owner directive
-// names (docs/plans/moa-memory-modeling.md): model, runtime, topology, parallelism, allocator,
-// workload, generation. The axes are not a string this module invents per call -- they are FIELDS,
-// and the wire projection below is the single spelling of what each axis is derived from:
-//
-//   model       the checkpoint axis (which bytes, which loader).
-//   runtime     the serving runtime axis (which engine build).
-//   topology    the fleet topology axis (which rank population).
-//   parallelism derived from the topology degree; pp/ep/dcp are NOT modeled on this arm and the
-//               wire says so rather than inventing values for them.
-//   allocator   the launch decision axis that sizes the carve: decided utilization basis points
-//               and the KV cache dtype wire, both fields of the executable profile.
-//   workload    the capacity intent the launch prices (seats x per-seat length, batch ceiling).
-//   generation  the launch generation the receipt binds to, carried as a wire from the observing
-//               layer (a generation is a cohort identity, gunbc.spark.execution_cell, not a fact
-//               this module authors).
-//
-// THE RECEIPT-SUBJECT COMPATIBILITY LAW is the doctrine's admission rule: a receipt discharges a
-// term only on subjects the term's scaling law is invariant across. A 64Kx1 receipt discharges
-// only terms invariant to the move to 262Kx6; the workload-sensitive terms (per-token growth,
-// phase transients) refuse across that move, and the workload-invariant ones (static residency,
-// at equal seat count the per-sequence-fixed ones) may discharge. THE LAW IS A PROPERTY OF THE
-// SCALING LAW, not of the receipt's prose: it is computed from the term's law below, and a receipt
-// text claiming invariance it cannot show has no spelling here.
 type MemoryProofSubject {
   checkpoint: ServingCheckpoint
   runtime: ServingRuntime
@@ -2371,9 +1951,6 @@ type MemoryProofSubjectMint
   = MemoryProofSubjectReady { subject: MemoryProofSubject }
   | MemoryProofSubjectRefused { cause: NonEmptyStr }
 
-// THE MINT. The workload axis must be the profile's own maximum admitted behavior (the same
-// intent_for_launch_profile derivation the fit subject mint uses): a subject whose workload axis
-// is a workload the executable cannot be asked for is a subject about another arm.
 fn memory_proof_subject_for_launch(
   runtime: ServingRuntime,
   topology: ServingTopology,
@@ -2404,9 +1981,6 @@ fn memory_proof_subject_workload_wire(s: MemoryProofSubject) -> String {
   ], "")
 }
 
-// THE SEVEN-AXIS WIRE. One spelling, naming what is modeled and what is not; a consumer comparing
-// two subjects compares the record, and the wire exists for receipts and obligations that must
-// NAME their subject.
 fn memory_proof_subject_wire(s: MemoryProofSubject) -> String {
   join([
     "model:", serving_checkpoint_wire(c: s.checkpoint) as String,
@@ -2419,16 +1993,6 @@ fn memory_proof_subject_wire(s: MemoryProofSubject) -> String {
   ], "")
 }
 
-// CONFIG EQUALITY is the model/runtime/topology/allocator half of the subject: the axes a term's
-// placement law is sensitive to. THE PARALLELISM AXIS IS TOPOLOGY-DERIVED, so a TP4 receipt on a
-// TP2 subject fails here for every scaling law -- placement across a different degree is a
-// different shape, which the measured 77.0-81.6 GiB per-rank spread already evidences. THE
-// GENERATION AXIS IS DELIBERATELY NOT PART OF CONFIG: the 262Kx6 launch is a FUTURE GENERATION of
-// this arm's configuration, and a discharge law that required generation equality would refuse
-// every receipt in exactly the direction the doctrine permits -- a 64Kx1 receipt discharges the
-// terms invariant to the move to 262Kx6, and invariance is a property of the configuration, not
-// of which launch produced the reading. The generation wire names provenance; it does not gate
-// discharge.
 fn memory_proof_subject_config_equal(a: MemoryProofSubject, b: MemoryProofSubject) -> Bool {
   (serving_checkpoint_wire(c: a.checkpoint) as String) == (serving_checkpoint_wire(c: b.checkpoint) as String)
     && (serving_runtime_wire(r: a.runtime) as String) == (serving_runtime_wire(r: b.runtime) as String)
@@ -2437,11 +2001,6 @@ fn memory_proof_subject_config_equal(a: MemoryProofSubject, b: MemoryProofSubjec
     && (vllm_kv_cache_dtype_wire(request: a.profile.kv_cache_dtype) as String) == (vllm_kv_cache_dtype_wire(request: b.profile.kv_cache_dtype) as String)
 }
 
-// WORKLOAD EQUALITY is seats, per-seat length and batch ceiling together: a larger seat population
-// or a longer window is a different workload for every growth-sensitive term, and a different
-// batch ceiling is a different activation peak. AND THE SEQUENCE CEILING: the engine sizes static
-// per-request state and its captured graphs from max_num_seqs, so a receipt read at 8/8 says nothing
-// about the same eight cold seats under a ceiling of 14 -- each ceiling owes its own evidence.
 fn memory_proof_subject_workload_equal(a: MemoryProofSubject, b: MemoryProofSubject) -> Bool {
   intent_max_active_sequences(i: a.intent) == intent_max_active_sequences(i: b.intent)
     && a.profile.max_num_seqs == b.profile.max_num_seqs
@@ -2453,15 +2012,6 @@ fn memory_proof_subject_equal(a: MemoryProofSubject, b: MemoryProofSubject) -> B
   memory_proof_subject_config_equal(a: a, b: b) && memory_proof_subject_workload_equal(a: a, b: b)
 }
 
-// ── THE MECHANISM-NAMED TERMS: WHAT ALLOCATES EACH BYTE, HOW IT SCALES ───────────────────────────
-//
-// THE MoA DECOMPOSITION IS THE AUTHORITY (docs/plans/moa-memory-modeling.md): every memory term
-// names its mechanism -- which feature allocates the bytes (placement_law), how the quantity
-// scales (scaling_law), which phase it exists in (phase), how long it lives (lifetime), what bound
-// is admitted (bound), and the derivation or receipt that vouches for the bound. MEASUREMENTS
-// SERVE ONLY THREE PURPOSES against these terms: validate a derived bound, fill a narrowly named
-// underivable term, or falsify the model. A point sample never becomes a bound by being the
-// largest seen once.
 type MemoryScalingLaw
   = MemoryScalingStaticResidency
   | MemoryScalingPerSequenceFixed
@@ -2511,10 +2061,6 @@ fn memory_lifetime_wire(l: MemoryLifetime) -> String {
   }
 }
 
-// ONE MECHANISM-NAMED TERM. `bound` is the admitted bound for the quantity the term names (for a
-// growth term, the per-unit cost the derivation names; for a static term, the whole quantity);
-// `derivation` names the mechanism and the authority, and is where a measured bound's receipt or
-// a derived bound's construction is spelled.
 type MemoryTerm {
   component: ArmMemoryComponent
   placement_law: MemoryPlacementLaw
@@ -2525,15 +2071,6 @@ type MemoryTerm {
   derivation: NonEmptyStr
 }
 
-// THE CENSUS AS MECHANISM-NAMED TERMS, one per component. THIS PROJECTION IS THE SINGLE AUTHORITY
-// FOR WHICH SCALING LAW EACH COMPONENT CARRIES: the wet-receipt admission below binds receipts to
-// terms, and a receipt claiming a law the census does not carry for that component is refused at
-// the binding. The KV-cache term names the demand-side growth law; the carved-pool SUPPLY
-// observation binds its own term (allocator-carve, static at a fixed allocator decision) beside
-// it, and the two never share a spelling.
-// The MoA census reads each component's HELD share. On the one-pool hosts this census serves, that
-// is the component's only share. A multi-tier census, one term per share, arrives with the first
-// multi-tier receipt binding (the GH200 lane's first launch).
 fn memory_terms_for_rank(rd: ArmRankDemand) -> List<MemoryTerm> {
   [
     MemoryTerm {
@@ -2611,12 +2148,6 @@ fn memory_terms_for_rank(rd: ArmRankDemand) -> List<MemoryTerm> {
   ]
 }
 
-// THE RECEIPT-SUBJECT COMPATIBILITY LAW, computed from the scaling law. Static residency survives
-// a workload move (weights do not grow with the window); per-sequence-fixed survives only at equal
-// seat count (KDA state doubles when the seat population doubles); every workload-sensitive law
-// requires the full workload. ALL LAWS require config equality: a receipt carried across a
-// checkpoint, runtime, topology, allocator decision or generation is evidence about a subject that
-// is not this one.
 fn memory_scaling_law_discharges_on(law: MemoryScalingLaw, measured_on: MemoryProofSubject, target: MemoryProofSubject) -> Bool {
   match law {
     MemoryScalingStaticResidency =>
@@ -2632,20 +2163,6 @@ fn memory_scaling_law_discharges_on(law: MemoryScalingLaw, measured_on: MemoryPr
   }
 }
 
-// ── THE MEASUREMENT-STANDING VOCABULARY ──────────────────────────────────────────────────────────
-//
-// THE STANDINGS NAME WHAT AN OBSERVATION ESTABLISHES, and nothing more. DerivedExact is a genuine
-// derivation; DerivedConservativeInterval is a derived pair whose lower is the conservative
-// contribution; MeasuredUpperBound is a bound from a bounding protocol (peak-over-runs or the
-// engine's own reported maximum); ObservedInterval and ObservationOnly preserve readings without
-// bounding them -- a reading at a stated reporter precision is an interval, a point sample is a
-// point, and neither discharges an open term by itself; CompositeObservation is a profile term
-// that does not separate its mechanisms (weights+nontorch is the instance); GraphAttribution
-// Unestablished is a NEGATIVE resident-demand reading whose interval the profiler cannot attribute
-// -- it is preserved raw and admitted as lower bound 0, upper open, NEVER a credit; ModelFalsified
-// is an observation outside its predicted interval, which breaks the bound rather than tightening
-// it. THE CREDIT LAW BELOW IS THE WHOLE POINT: weaker evidence cannot improve admission, so only
-// the three bounding standings contribute anything to supply or headroom.
 type ArmWetStanding
   = ArmWetDerivedExact { bytes: ByteSize, derivation: NonEmptyStr }
   | ArmWetDerivedConservativeInterval { lower: ByteSize, upper: ByteSize, derivation: NonEmptyStr }
@@ -2669,12 +2186,6 @@ fn arm_wet_standing_wire(s: ArmWetStanding) -> String {
   }
 }
 
-// THE CREDIT A STANDING CONTRIBUTES TO SUPPLY OR HEADROOM. Bounding standings contribute their
-// conservative content; every observation-class standing contributes ZERO -- preserving a reading
-// is not bounding with it. The negative graph figure's raw value rides in its standing for the
-// record, and its credit is exactly zero: a component observation that cannot be attributed can
-// never improve headroom, which is the doctrine's weaker-evidence-cannot-improve-admission rule as
-// one function.
 fn arm_wet_standing_credit_bytes(s: ArmWetStanding) -> ByteSize {
   match s {
     ArmWetDerivedExact { bytes: b, derivation: _ } => b
@@ -2688,9 +2199,6 @@ fn arm_wet_standing_credit_bytes(s: ArmWetStanding) -> ByteSize {
   }
 }
 
-// A RECEIPT BINDING: one observed standing claimed against ONE mechanism-named term of one rank,
-// with the subject it was measured on carried beside it. ONE BINDING ONE TERM: combining several
-// readings of one term is the peak-over-runs protocol's job at capture time, not a fold here.
 type ArmWetReceiptBinding {
   term: MemoryTerm
   rank: Nat
@@ -2703,17 +2211,6 @@ type ArmWetBindingAdmission
   = ArmWetBindingAdmitted { binding: ArmWetReceiptBinding }
   | ArmWetBindingRefused { binding: ArmWetReceiptBinding, cause: NonEmptyStr }
 
-// THE BINDING ADMISSION, two walls:
-//   1. AN ATTRIBUTION REFUSAL TRAVELS ONLY WITH ITS MECHANISM. The negative graph figure binds to
-//      graph-capture and nothing else.
-//   2. THE RECEIPT-SUBJECT COMPATIBILITY LAW. The term's scaling law must be invariant across the
-//      move from the receipt's subject to the target; a TP4 receipt applied to TP2, or a 64Kx1
-//      activation reading applied to a 262Kx6 subject, refuses naming the axis.
-// WHAT ADMISSION DOES NOT SETTLE: an admitted binding is evidence bound to the right subject and
-// mechanism, not yet a bound. A composite observation is ADMITTED like any other reading (it
-// transfers to any subject at an equal configuration -- weights do not move with the workload);
-// what it can never do is DISCHARGE an open obligation, and that is the discharge wall below, a
-// separate question answered by the standing's class, not by where the reading was taken.
 fn arm_admit_wet_binding(binding: ArmWetReceiptBinding, target: MemoryProofSubject) -> ArmWetBindingAdmission {
   match binding.standing {
     ArmWetGraphAttributionUnestablished { raw_hundredths_gib: _, receipt: _ } =>
@@ -2735,15 +2232,6 @@ fn arm_admit_wet_binding(binding: ArmWetReceiptBinding, target: MemoryProofSubje
   }
 }
 
-// THE DISCHARGE WALL: may this standing replace an open obligation of the term it binds to? ONLY
-// THE BOUNDING STANDINGS DISCHARGE. weights+nontorch is the standing this wall exists for: a
-// COMPOSITE observation of rank residency does not separate checkpoint tensors from runtime-fixed,
-// allocator, communication or other non-Torch allocations, so it is admitted as evidence but can
-// never discharge the checkpoint-placement obligation -- no matter how large, how precise, or how
-// faithfully transferred from another generation of the same configuration. The doctrine's rule is
-// weaker-evidence-cannot-improve-admission, and the negative graph figure's zero credit above is
-// the same rule at the headroom side: an observation that cannot attribute its own interval can
-// neither bound a term nor improve a verdict.
 fn arm_wet_standing_discharges_open(standing: ArmWetStanding, open: ArmComponentBound) -> Bool {
   match open {
     ComponentBoundOpen { obligation: _ } =>
@@ -2779,44 +2267,6 @@ fn arm_admit_wet_binding_subject_wall(binding: ArmWetReceiptBinding, target: Mem
   }
 }
 
-// ── THE CACHE SUBPROOF ───────────────────────────────────────────────────────────────────────────
-//
-// THE RESULT VOCABULARY SPLITS (docs/plans/moa-memory-modeling.md): the cache subclaim decides
-// separately from the whole arm, because the cache is the one component whose six-seat cost at
-// 262144 was on its way to FitProved by dividing the printed token figure. THAT MOVE IS WITHDRAWN
-// and this subproof replaces it: six seats at 262144 is a CacheCapacityCandidate until the exact
-// group roster folds directly against every rank's allocator evidence. THE PROOF IS THE DIRECT
-// FOLD and nothing else:
-//
-//     seats x cold_admission_blocks(roster, 262144) <= allocator_blocks on EVERY rank
-//
-// THE SHARED-POOL BYTE CORRECTION (docs/plans/shared-pool-byte-correction.md, owner directive
-// 2026-09-26) makes the block wall the capacity authority and demotes bytes to a conservation
-// check on the pool's construction: the old second clause (seats x per-group page bytes <=
-// admitted arena) priced the group spec's pages as if they were the shared pool's block cost and
-// underpriced the request ~106x — group-spec page bytes are the LOGICAL group charge, and the
-// physical pool block (vLLM's _get_kv_cache_bytes_per_block; one backing tensor, groups
-// overlaying it, a block ID owned by one group at a time) is a different, larger figure that only
-// the allocation plan's v2 emission carries. So NO fold here compares demand bytes against an
-// arena: the byte-level controls are pool-CONSTRUCTION controls (PoolConstructionProved — the
-// carve conserves, fits every rank's arena, and the arena slack is under one block modulo named
-// reservations/rounding), a demand's only byte spelling is block_equivalent_bytes (blocks x the
-// physical pool block size), and a v1 (blocks-only) plan proves at the block wall with no byte
-// conservation claimed. cold_admission_blocks/bytes (extdeps.vllm.kv_layout) charge each group
-// its own growth law — KDA state fixed per sequence, sparse MLA per token, KPool per pooled
-// token, the sparse-indexer tail per sequence, and the grouping/padding is the per-group
-// ceil-to-block charge, inside the fold rather than beside it. THE ROSTER BINDS THE EXACT MODEL:
-// a roster with a different KDA count, a different pool interval, or a missing tail group is a
-// different capacity, and a proof at one roster says nothing at another. THE TOKEN DIVISION IS
-// NOT A PROOF: the printed "GPU KV cache size: N tokens" is a full-context-equivalent
-// projection, and the floor of it divided by the context is carried as a candidate sizing hint
-// with no path into any verdict.
-//
-// THE VERDICT SHAPE IS THE CORRECTION'S: Proved carries the evidence-bound limiting rank, the
-// seat population, the length, the per-seat block cost, the used and reserved block counts, the
-// hard ceiling, and — only when the plan carries the v2 pool figures — the demand spelled as
-// block_equivalent_bytes. Any byte figure anywhere in this vocabulary is named
-// block_equivalent_bytes, never demand bytes, ordinary memory demand, or physical headroom.
 type CacheFitVerdict
   = CacheFitProved {
       limiting_rank: Nat
@@ -2839,34 +2289,12 @@ type CacheFitVerdict
     }
   | CacheFitUnestablished { obligations: List<NonEmptyStr> }
 
-// THE PER-RANK SUPPLY THE FOLD DECIDES AGAINST: the observed allocator inventory and the observed
-// admitted-KV-arena carve, both observations of the SAME launch the demand names (the wet-admission
-// layer below is where that binding is enforced; a bare fold trusts its caller, and the only
-// callers are that layer and claims supplying the binding themselves).
 type ArmRankCacheSupply {
   rank: Nat
   allocator_blocks: AllocatorBlockCount
   admitted_kv_arena_bytes: ByteSize
 }
 
-// THE ROSTER'S REQUIRED SHAPES FOR THIS MODEL, one obligation per missing member. The roster must
-// carry: the KDA state group for exactly the model's recurrent layer count; the sparse-MLA group
-// for exactly the sparse layer count; the KPool group at exactly the model's index_kpool; and the
-// sparse-indexer tail as a per-sequence state distinct from the KDA group. A roster missing any of
-// them prices a different cache than the engine allocates, and the fold says which rather than
-// charging the omission as zero.
-// ── THE EXPECTED KV ROSTER IS THE CHECKPOINT'S, NOT GLM'S (deforking cut 4b) ─────────────────────
-//
-// The roster checks below bound the engine's resolved layout and allocation plan to the model's own
-// shape. They took Glm53FlashHybridShape directly, so no other checkpoint could be checked at all. Now
-// a checkpoint's expected roster is a value: which layout groups (by kind and layer count, KPool
-// interval, minimum group count) and which plan-entry populations (recurrent entries, full-attention
-// identities by suffix, sliding-window entries) the engine must allocate, each with the message that
-// names it. The folds take the roster from their caller; GLM-5.3-Flash's is derived from its hybrid
-// shape (glm_5_3_flash_expected_kv_roster: the same counts as before; the full-attention census message now names the suffixes it counts). DeepSeek V4.1 has
-// no derived roster yet: its allocation plan has never been read (retired gunbc.spark.vllm_allocation_plan_observe (deleted #13779)
-// captures GLM's), so there is nothing for a V4.1 roster to be checked against until one is -- that
-// capture is the trigger for writing its roster from its own shape (extdeps.deepseek).
 type ExpectedGroupKind = ExpectMambaKind | ExpectFullAttentionKind | ExpectSlidingWindowKind { window: TokenCount }
 
 type ExpectedLayoutGroup
@@ -2886,8 +2314,6 @@ type ExpectedKvRoster sole_constructor {
   plan: List<ExpectedPlanCensus>
 }
 
-// AN INCONSISTENT SHAPE DERIVES NO ROSTER (review 74218): the constructor refuses, so no ExpectedKvRoster exists
-// that a consumer would have to remember to test, and no roster author can assert consistency by writing a flag.
 type ExpectedKvRosterStanding
   = ExpectedKvRosterDerived { roster: ExpectedKvRoster }
   | ExpectedKvRosterUnderivable { model: NonEmptyStr, cause: NonEmptyStr }
@@ -2947,8 +2373,6 @@ fn expected_group_kind_matches(kind: ExpectedGroupKind, g: KvGroupKind) -> Bool 
   }
 }
 
-// THE KPOOL INTERVAL OF A GROUP, IF IT IS ONE: spelled over every kind so a new kind is a compile-time
-// decision here rather than a silent non-match.
 fn kv_group_kpool_interval(k: KvGroupKind) -> TokenCount? {
   match k {
     KPoolIndex { pool_every: p } => Present { value: p }
@@ -2991,8 +2415,6 @@ fn cache_roster_obligations_derived(layout: ResolvedKvLayout, roster: ExpectedKv
   }
 }
 
-// THE SUPPLY-SIDE OBLIGATIONS: exactly one supply row per topology rank, and no zero readings (a
-// zero observation bounds nothing; it is an obligation, not a free supply).
 fn cache_supply_obligations(supplies: List<ArmRankCacheSupply>, rank_count: Nat) -> List<NonEmptyStr> {
   concat(
     match count(supplies) == rank_count {
@@ -3003,14 +2425,6 @@ fn cache_supply_obligations(supplies: List<ArmRankCacheSupply>, rank_count: Nat)
       join(["rank ", to_string(s.rank), " carries a zero allocator inventory or KV-arena observation: a zero reading bounds nothing and the supply side stays open on that rank"], "") as NonEmptyStr))
 }
 
-// THE DIRECT (LAYOUT) FOLD. Order: roster obligations, then supply obligations, then the per-rank
-// BLOCK decision (ranks in roster order, first refusal carries). The layout has no pool-byte
-// figures — byte conservation is the allocation plan's construction vocabulary, never this fold's
-// — so a Proved here is blocks-only: block_equivalent_bytes rides Absent, blocks_reserved is zero
-// (the reserve policy is the plan fold's vocabulary), and the limiting rank is the first supply
-// rank, because the layout fold holds no per-rank evidence that separates a uniform-inventory
-// tie. A refusal that fires only because the roster padded a missing group as zero is impossible
-// by construction, because the obligations above already refused.
 fn cache_fit_verdict(
   layout: ResolvedKvLayout,
   roster: ExpectedKvRosterStanding,
@@ -3043,10 +2457,6 @@ fn cache_fit_verdict(
   }
 }
 
-// ONE REFUSAL OR NONE: the first rank whose inventory cannot hold the block demand — the block
-// wall is the only capacity wall, so the scan is a single comparison per rank. (The byte wall the
-// scan used to run was the withdrawn move: it compared the sum of group-spec page bytes against
-// arenas, and that sum is not the shared pool's block cost.)
 fn cache_fit_rank_scan(
   supplies: List<ArmRankCacheSupply>,
   blocks_per_seat: AllocatorBlockCount,
@@ -3072,10 +2482,6 @@ fn cache_fit_rank_scan(
     }))
 }
 
-// THE PROVED CORNER, reached only when no rank refused. The worst (least) BLOCK headroom across
-// the ranks names the limiting rank; under a uniform engine-derived inventory the tie is real
-// (the engine already applied the min across ranks when it computed the inventory) and the first
-// supply rank is named, said so rather than hidden.
 fn cache_fit_proved_corner(supplies: List<ArmRankCacheSupply>, blocks_per_seat: AllocatorBlockCount, demand_blocks: AllocatorBlockCount, seats: Nat, length: TokenCount) -> CacheFitVerdict {
   let headrooms = map(supplies, s => ArmRankCacheSupply {
     rank: s.rank,
@@ -3105,50 +2511,6 @@ fn cache_fit_proved_corner(supplies: List<ArmRankCacheSupply>, blocks_per_seat: 
   }
 }
 
-// ── THE PLAN ROSTER FOLD: THE ALLOCATION PLAN IS THE EXACT GROUP ROSTER ──────────────────────────
-//
-// THE DIRECT FOLD'S PLAN-SHAPED SIBLING. The fold above prices a ResolvedKvLayout whose groups are
-// per-mechanism rows charged by the growth taxonomy — the roster the doctrine required while no
-// engine vouched for its figures. THE ALLOCATION PLAN IS THAT ROSTER, READ OFF THE ENGINE: the
-// patched emission's groups ARE the allocator's units, and blocks_at_requested_length IS the
-// engine's own per-group charge at the requested length — the exact arithmetic of
-// get_max_concurrency_for_kv_cache_config, which the plan control reproduces against the printed
-// line before any consumer may cite the plan. So this fold does NOT re-derive blocks from kind
-// and block size (that is the layout projection's job, and on the plan's allocation grouping it
-// would double-count: group-0 rosters both the indexer.k_cache and the attn entries of each
-// sparse layer, and the mamba groups are charged per group, not per layer identity). IT PRICES
-// THE PLAN'S OWN VOUCHED FIGURES: per-seat blocks are the sum of blocks_at_requested_length — one
-// shared-pool block per figure, because a block ID owned by any group consumes one block of the
-// engine's single backing tensor. The group rows' group_spec_page_size_bytes are the LOGICAL
-// per-group page charge (blocks_at x spec page = max_memory_usage_bytes, the charge that
-// reproduces the printed capacity); they are NEVER summed into a byte demand — that sum was the
-// withdrawn 125,010,432-byte figure, ~106x under the block-equivalent spelling. The exact-model
-// bind is the roster census below, computed from the plan's own layer identities: a roster with
-// a different KDA population, a different sparse coverage, or a missing tail prices a different
-// cache, exactly as the layout fold refuses the foreign roster.
-//
-// THE FOLD PRICES AT THE PLAN'S OWN REQUESTED LENGTH and nowhere else: blocks_at_requested_length
-// is vouched at that length alone. A consumer pricing another length uses the plan's growth
-// re-derivation (extdeps.vllm.kv_layout plan_admission_blocks_at_length), a different (weaker)
-// claim, and does not reach this verdict vocabulary.
-//
-// THE CORRECTED DEMAND, per the shared-pool byte correction: the block wall decides capacity
-// (blocks_used <= inventory on every rank); the ONLY byte figure the verdict carries is
-// block_equivalent_bytes = blocks_used x physical_pool_bytes_per_block, present only when the
-// plan carries the v2 pool fields, and named so it is never read as ordinary memory demand or
-// physical headroom. A v1 plan proves with block_equivalent_bytes Absent — blocks proven, no byte
-// conservation claimed. The limiting rank and the reserve policy are EVIDENCE INPUTS: the
-// bundle's observations name the rank that set the engine's min-across-ranks inventory (the
-// engine applied that min when it computed allocator_blocks, uniform across the ranks), and the
-// policy names how many blocks stand reserved behind the proven seats.
-
-// THE CENSUS, from the plan's own layer identities. The GLM-5.3-Flash allocation grouping rosters
-// each recurrent layer once across the mamba groups; each sparse layer twice in the mla_attention
-// group (its indexer.k_cache and its attn entries) plus once in the sliding-window tail group
-// (its tail_cache entry). The suffixes are the emission's own spelling (the patched engine emits
-// list(group.layer_names)), and the counts bind the model: 34 KDA entries, 11 k_cache + 11 attn
-// entries, 11 tail entries — 67 identities over the 45 hidden layers, the engine's own
-// grouping_padding note.
 fn cache_plan_mamba_entries(plan: ResolvedKvAllocationPlan) -> Nat {
   fold(plan.groups, init: 0, f: (acc, g) => match g.kind {
     MambaState => acc + length(g.layer_identities)
@@ -3219,22 +2581,12 @@ fn cache_plan_roster_obligations_derived(plan: ResolvedKvAllocationPlan, roster:
   }
 }
 
-// THE RESERVE POLICY, the doctrine's explicit split of hard ceiling from guaranteed service
-// (docs/plans/shared-pool-byte-correction.md): the hard ceiling is a property of the inventory
-// alone (floor(inventory / blocks_per_seat)); how many of those seats are GUARANTEED full-context
-// service is a policy decision, not a cache fact. NoOperationalReserve guarantees to the wall;
-// ReserveBlocks holds an explicit block count back; ReserveFullLengthSeats holds back whole seats
-// (the first production candidate, one seat, selects 7 of the 8 ceiling seats at 123 blocks per
-// seat over the 1035-block inventory); ReserveBasisPoints holds back a share of the inventory.
 type CacheReservePolicy
   = NoOperationalReserve
   | ReserveBlocks { blocks: AllocatorBlockCount }
   | ReserveFullLengthSeats { seats: Nat }
   | ReserveBasisPoints { basis_points: Nat }
 
-// THE POLICY'S BLOCK RESERVE, evaluated against the plan's per-seat cost. Basis points ride Nat
-// (0..=10000); a policy spelling outside that range is the malformed question the frontier fold's
-// walls refuse, not something this projection clamps.
 fn cache_reserve_blocks(policy: CacheReservePolicy, blocks_per_seat: AllocatorBlockCount, inventory: AllocatorBlockCount) -> AllocatorBlockCount {
   match policy {
     NoOperationalReserve => allocator_block_count(count: 0)
@@ -3244,16 +2596,6 @@ fn cache_reserve_blocks(policy: CacheReservePolicy, blocks_per_seat: AllocatorBl
   }
 }
 
-// THE PLAN FOLD. Order mirrors the layout fold: roster obligations, then supply obligations, then
-// the malformed-question wall (zero seats names no admission), then the per-rank BLOCK decision —
-// ranks in roster order, first refusal carries. The demand is the plan's own per-seat block
-// figure times the seat count, and the only byte figure minted is block_equivalent_bytes from
-// the v2 pool carve. PROVED carries the evidence-bound limiting rank, the policy's block reserve,
-// the hard ceiling, and the demand's block-equivalent spelling; the reserve is a standing, not a
-// refusal gate — the block wall alone decides capacity, and the reserve says how much of the
-// inventory stands behind the proven seats (a reserve at or above the inventory simply leaves no
-// guaranteed seats in the frontier fold's spelling). The length the verdict carries is the plan's
-// requested length, the only length the plan vouches.
 fn cache_fit_verdict_from_plan(
   plan: ResolvedKvAllocationPlan,
   roster: ExpectedKvRosterStanding,
@@ -3320,20 +2662,10 @@ fn cache_fit_verdict_from_plan(
   }
 }
 
-// ── THE REQUEST-COST AND ADMISSION VERDICTS: THE DOCTRINE'S THREE-PART BYTE/ BLOCK SPLIT ────────
-//
-// PoolConstructionProved (extdeps.vllm.kv_layout pool_construction_verdict) verifies the pool's
-// CONSTRUCTION in bytes; RequestBlockCostProved and CacheAdmissionProved are the two block-side
-// companions this module owns: the exact roster's per-request cost, and the promised population
-// against the usable inventory. Together they spell the correction's rule — bytes verify pool
-// construction, blocks mint capacity, and the two never stand in for each other.
 type RequestBlockCostVerdict
   = RequestBlockCostProved { group_roster: List<KvAllocationPlanGroup>, blocks_per_request: AllocatorBlockCount }
   | RequestBlockCostRefused { cause: NonEmptyStr }
 
-// THE EXACT ROSTER'S PER-REQUEST COST: the group rows the engine vouched for, and the sum of
-// their blocks_at_requested_length — the KvAdmissionDemand of one full-context request. An empty
-// roster prices no request (the census obligations refuse foreign rosters upstream in the fold).
 fn request_block_cost(plan: ResolvedKvAllocationPlan) -> RequestBlockCostVerdict {
   let blocks = fold(plan.groups, init: 0, f: (acc, g) => acc + allocator_block_count_value(c: g.blocks_at_requested_length))
   match blocks == 0 {
@@ -3349,10 +2681,6 @@ type CacheAdmissionVerdict
   = CacheAdmissionProved { request_blocks: AllocatorBlockCount, usable_allocator_blocks: AllocatorBlockCount }
   | CacheAdmissionRefused { request_blocks: AllocatorBlockCount, usable_allocator_blocks: AllocatorBlockCount, cause: NonEmptyStr }
 
-// THE POPULATION AGAINST THE USABLE INVENTORY: usable = inventory − the policy's reserve
-// (saturating — a reserve at or above the inventory leaves zero usable blocks, and the admission
-// refuses there rather than wrapping). This is the per-question form of the frontier fold's rung
-// decision, for callers that ask about one population rather than the whole ladder.
 fn cache_admission_verdict(population_blocks: AllocatorBlockCount, inventory: AllocatorBlockCount, reserve_blocks: AllocatorBlockCount) -> CacheAdmissionVerdict {
   let usable = match allocator_block_count_value(c: reserve_blocks) >= allocator_block_count_value(c: inventory) {
     true => allocator_block_count(count: 0)
@@ -3373,18 +2701,6 @@ fn cache_admission_verdict(population_blocks: AllocatorBlockCount, inventory: Al
   }
 }
 
-// ── THE POOL-CONSTRUCTION CONTROLS PER RANK, AND THE CONSERVATION RED ────────────────────────────
-//
-// THE TWO REMAINING CONSTRUCTION CONTROLS the doctrine lists beside the mint-level conservation
-// (allocated_pool_bytes == allocator_blocks x physical_pool_bytes_per_block, which the plan mint's
-// conservation wall checks): allocated_pool_bytes <= EVERY rank's admitted KV arena, and the arena
-// slack under one physical block — MODULO NAMED RESERVATIONS/ROUNDING, which the caller spells as
-// an explicit byte allowance with its reason (the block override, the null-block reservation, the
-// profile reporter's rounding unit), because an unnamed fudge factor would be a license to mint
-// anything. A reading that is not THIS pool's arena fails the second control loudly: today's
-// per-rank profile figures are the workers' pre-clamp local pool projections, not the min-clamped
-// 1035-block allocation's arena, so claiming construction against them refuses rather than
-// agreeing by accident.
 fn pool_construction_per_rank(carve: KvAllocatorCarve, supplies: List<ArmRankCacheSupply>, allowance_bytes: ByteSize, allowance_reason: NonEmptyStr) -> PoolConstructionVerdict {
   match pool_construction_rank_scan(carve: carve, supplies: supplies, allowance_bytes: allowance_bytes, allowance_reason: allowance_reason) {
     Present { value: refused } => refused
@@ -3435,24 +2751,6 @@ fn pool_construction_rank_scan(carve: KvAllocatorCarve, supplies: List<ArmRankCa
     }))
 }
 
-// ── THE SLACK STANDING: THE CONSTRUCTION CONTROL'S TWO HALVES, REPORTED SEPARATELY ───────────────
-//
-// pool_construction_per_rank above mints ONE verdict and refuses when either half fails — the
-// doctrine's conservation sentence as a single gate. THE 2026-09-26 V2 EVIDENCE PASSES ONE HALF
-// AND FAILS THE OTHER, and a two-arm vocabulary cannot say that honestly: the allocated pool
-// (13,766,049,792 bytes over 1012 blocks of 13,602,816) is admitted at EVERY rank's arena — the
-// <= half PASSES on all four ranks — while the limiting rank's arena exceeds the pool by ~3.81 GB,
-// ~280 physical blocks, where the doctrine's tight-construction shape asks for under one block. A
-// single Refused would falsely read as "the pool does not fit"; a single Proved is exactly the
-// papering-over the arena-slack control exists to refuse. So this fold reports the two halves
-// apart: WHICH RANK LIMITS (the least arena slack, the same min-across-ranks spirit the engine's
-// inventory decision embodies), the slack in bytes and in physical pool blocks, and — when the
-// slack exceeds one physical block plus the caller's NAMED allowance — an Unestablished arm
-// carrying the slack figure and the caller-named CANDIDATE mechanism (a candidate, never an
-// established one: the day a mechanism is pinned against the engine source, the caller names it as
-// an allowance with its reason and the tight half closes that way instead). THE EXISTING CONTROL
-// IS NOT WEAKENED BY THIS FOLD: it still refuses the same evidence, and the suite pins both
-// answers side by side.
 type PoolConstructionSlackStanding
   = PoolConstructionSlackProved {
       physical_pool_block_bytes: ByteSize
@@ -3520,9 +2818,6 @@ fn pool_construction_slack_standing(carve: KvAllocatorCarve, supplies: List<ArmR
   }
 }
 
-// THE FIT HALF'S REFUSAL SCAN, the existing control's two causes carried verbatim: a zero arena
-// bounds nothing, and an allocated pool above the arena plus the named allowance does not fit —
-// the <= half failed, and no slack question arises.
 fn pool_construction_slack_refusal_scan(carve: KvAllocatorCarve, supplies: List<ArmRankCacheSupply>, allowance_bytes: ByteSize, allowance_reason: NonEmptyStr) -> PoolConstructionSlackStanding? {
   first(map(filter(supplies, s =>
       byte_size_count(b: s.admitted_kv_arena_bytes) == 0
@@ -3546,10 +2841,6 @@ fn pool_construction_slack_refusal_scan(carve: KvAllocatorCarve, supplies: List<
     }))
 }
 
-// THE LIMITING RANK OF THE SLACK QUESTION: the supply row whose arena leaves the least over the
-// allocated pool — the tightest reading, the rank whose arena the pool most nearly fills. Saturating
-// subtraction keeps the comparison total even where a named allowance let a slightly-smaller arena
-// through the fit scan.
 fn pool_construction_slack_of(carve: KvAllocatorCarve, s: ArmRankCacheSupply) -> ByteSize {
   subtract_saturating(minuend: s.admitted_kv_arena_bytes, subtrahend: carve.allocated_pool_bytes)
 }
@@ -3565,11 +2856,6 @@ fn pool_construction_min_slack_supply(carve: KvAllocatorCarve, supplies: List<Ar
   })
 }
 
-// THE VERDICT BESIDE THE CONSTRUCTION STANDING: a capacity question that prices this plan against
-// these arenas takes home both facts in one join — the cache verdict the block wall mints, and the
-// pool-construction standing the byte conservation reports — so a Proved cache beside an
-// Unestablished tight-construction travels as exactly that, never as a silently completed
-// construction.
 type CacheFitWithPoolConstruction {
   cache_verdict: CacheFitVerdict
   pool_construction: PoolConstructionSlackStanding
@@ -3599,17 +2885,6 @@ fn cache_fit_with_pool_construction(
 }
 
 
-// THE CONSERVATION RED: ONE CLAIM, CHECKED AGAINST THE POOL IT CLAIMS TO SIT IN. The block wall
-// owns capacity; this control owns the byte claims a consumer tries to attach to a block
-// population. The exact byte spelling of a block population against this pool is
-// block_equivalent_bytes = request_blocks x physical_pool_bytes_per_block; a claim below it is
-// underpricing the shared pool (reading group-spec page bytes as pool block bytes — the withdrawn
-// move), and a claim below one percent of the SAME pool's allocated bytes is the doctrine's RED
-// sentence verbatim: N blocks of a pool cannot occupy less than 1% of that pool, because
-// allocated_pool_bytes is exactly allocator_blocks x physical_pool_bytes_per_block and N blocks
-// is at least N / allocator_blocks of the product. The withdrawn 125,010,432-byte figure for the
-// 262144x6 population (738 blocks) is the pinned failing case: it must mint Refused here, never
-// anything a capacity question could read as proved.
 type SharedPoolByteClaimVerdict
   = SharedPoolByteClaimConsistent { request_blocks: AllocatorBlockCount, block_equivalent_bytes: ByteSize }
   | SharedPoolByteClaimRefused { cause: NonEmptyStr }
@@ -3666,10 +2941,6 @@ fn shared_pool_byte_claim_red(plan: ResolvedKvAllocationPlan, request_blocks: Al
 }
 
 
-// THE WITHDRAWN MOVE, CARRIED AS A NAMED CANDIDATE. floor(printed_pool_tokens / context) is how the
-// six-seat figure arrived; it is a full-context-equivalent projection divided by a context, not a
-// fold over the roster, and NO function consumes this candidate into any verdict -- the only way
-// to hold it is as what it is. The standing string says so wherever the candidate travels.
 type CacheCapacityCandidate {
   printed_pool_tokens: TokenCount
   division_length: TokenCount
@@ -3690,14 +2961,6 @@ fn cache_capacity_candidate(printed_pool_tokens: TokenCount, division_length: To
   }
 }
 
-// ── THE WHOLE-ARM STANDING ───────────────────────────────────────────────────────────────────────
-//
-// THE WHOLE VERDICT IS THE CONJUNCTION OF SUBPROOFS (docs/plans/moa-memory-modeling.md):
-// StaticResidencyFit, CacheCapacityFit, PrefillTransientFit, DecodeTransientFit, LoadTransientFit,
-// SupplyReserveFit. FitProved only when every applicable rank x phase proves. The standing below
-// carries the arm verdict and the cache subproof verdict side by side and names every open
-// obligation with its subproof, which is the honest current state: a proved cache with an open
-// prefill transient is CacheFitProved beside ArmMemoryFitUnestablished, never a whole-arm fit.
 fn cache_verdict_obligations(v: CacheFitVerdict) -> List<NonEmptyStr> {
   match v {
     CacheFitProved { limiting_rank: _, seats: _, length: _, blocks_per_seat: _, blocks_used: _, blocks_reserved: _, hard_ceiling: _, block_equivalent_bytes: _ } => [] as List<NonEmptyStr>
@@ -3714,31 +2977,10 @@ fn arm_verdict_obligations(v: ArmMemoryFitVerdict) -> List<NonEmptyStr> {
   }
 }
 
-// THE SPARSE-INDEXER PREFILL BUFFER, as a CANDIDATE: the owner directive cites the upstream formula
-// (40 index entries per model token, 132 bytes per entry -- the 128-dim FP8 vector plus its scale,
-// ~1.29 GiB per applicable rank at 262144 tokens). THE CITATION HAS LANDED (extdeps.vllm.
-// sparse_prefill_transient): the formula IS the pinned get_max_prefill_buffer_size at vllm@8d09804c8
-// -- max_model_len x 40 entries x 132 bytes, an exact match at this length -- with the buffer's real
-// lifecycle named there (sized by max_model_len not request length, launch-persistent through the
-// workspace manager, identical on every rank). The candidate stays as the owner-directive carrier;
-// the DERIVED terms and the subproof fold below are the authority that discharges the obligation.
 fn sparse_indexer_prefill_buffer_candidate(length: TokenCount) -> ByteSize {
   byte_size(count: 40 * 132 * token_count_value(t: length))
 }
 
-// ── THE PREFILL TRANSIENT SUBPROOF ───────────────────────────────────────────────────────────────
-//
-// THE OBLIGATION THIS CLOSES (docs/plans/shared-pool-byte-correction.md, operational sequence step
-// 4): the whole-arm verdict for 262144x6 stood Unestablished on the prefill transient. THE DEMAND
-// RECORD IS COMPLETE, one entry per mechanism, and every entry is either the engine's own reported
-// peak at THIS subject or an exact derivation for a mechanism the profiling pass demonstrably does
-// not run (extdeps.vllm.sparse_prefill_transient's coverage fact). NO DOUBLE CHARGE, said where the
-// sum is built: the printed peak activation CONTAINS the CUDA-graph estimate and the estimate
-// exceeds the actual captured pool (1.82 vs 0.1 GiB at the v2 launch, the engine's own two lines),
-// so the activation print upper-bounds true-activation-plus-actual-graph together and the graph term
-// is absorbed, never charged a second time; and the indexer workspace plus the logits-ceiling
-// reservation are inside the profiled pass by construction, so they VALIDATE the measurement's
-// coverage instead of adding to the sum.
 type PrefillTransientShape {
   length: TokenCount
   seats: Nat
@@ -3751,11 +2993,6 @@ type PrefillTransientShape {
   indexer_max_logits: Mebibyte
 }
 
-// THE DERIVED TERMS at one shape: exact formulas, no measured content. The logits cap is the
-// launch's VLLM_SPARSE_INDEXER_MAX_LOGITS_MB, carried on the shape because it is a deployment
-// decision (retired gunbc.spark.glm_group_b_launch (deleted #13779) glm_group_b_sparse_indexer_max_logits = 64 MiB for
-// Group B) and that module sits above this one in the import graph; the flashinfer
-// workspace imports the pinned default (the fleet launch carries no override).
 type PrefillTransientDemandTerms {
   indexer_k_gather_workspace: ByteSize
   indexer_prefill_logits_cap: ByteSize
@@ -3776,20 +3013,12 @@ fn prefill_transient_demand_terms(shape: PrefillTransientShape) -> PrefillTransi
   }
 }
 
-// WHAT THE MEASURED PEAK MUST COVER for the demand sum to be honest: the two terms the profiling
-// forward reserves (the workspace and the logits ceiling) must fit under the measured peak's LOWER
-// endpoint -- the reservation happens inside the profiled pass, so a measured peak below the
-// derived reservation says the reading and the derivation describe different launches.
 fn prefill_reservation_within_measurement(terms: PrefillTransientDemandTerms, activation_lower: ByteSize) -> Bool {
   measure_le(
     a: measure_add(a: terms.indexer_k_gather_workspace, b: terms.indexer_prefill_logits_cap),
     b: activation_lower)
 }
 
-// THE EXTRAS SUM, the demand beyond the measured peak: the four mechanisms the profiling pass does
-// not run (flashinfer workspace, attention output, per-forward top-k conversion, per-chunk
-// temporaries). Each is exact or an upper construction at the batch ceiling; none is length-
-// proportional (extdeps.vllm.sparse_prefill_transient terms 3 and 4).
 fn prefill_transient_extras_upper(terms: PrefillTransientDemandTerms) -> ByteSize {
   measure_add(
     a: terms.flashinfer_sparse_workspace,
@@ -3798,9 +3027,6 @@ fn prefill_transient_extras_upper(terms: PrefillTransientDemandTerms) -> ByteSiz
       b: measure_add(a: terms.sparse_topk_physical_upper, b: terms.sparse_chunk_temporaries_upper)))
 }
 
-// ONE RANK'S SUPPLY EVIDENCE, all at conservative endpoints: the envelope and the composite at
-// their floors, the measured peak at its interval upper (the reporter's rounding unit). Zero
-// readings bound nothing -- the same law the cache supply side carries.
 type PrefillTransientRankInput {
   rank: Nat
   envelope_floor: ByteSize
@@ -3829,12 +3055,6 @@ type PrefillTransientFitVerdict
     }
   | PrefillTransientFitUnestablished { obligations: List<NonEmptyStr> }
 
-// THE FOLD. Order: input obligations (zero readings, missing pool), the coverage validation on
-// every rank, then the per-rank decision -- supply = envelope floor - composite floor - the pool
-// carve (saturating), demand = measured peak upper + the extras upper; first rank whose demand
-// exceeds supply refuses with both numbers, otherwise Proved at the least headroom. THE POOL CARVE
-// IS THE LAUNCH-LEVEL 13,766,049,792-BYTE v2 FIGURE or whatever carve the caller prices: it is
-// persistent residency inside the envelope, deducted from supply like the composite.
 fn prefill_transient_fit_verdict(
   shape: PrefillTransientShape,
   ranks: List<PrefillTransientRankInput>,
@@ -3896,9 +3116,6 @@ fn prefill_transient_rank_refusal(shape: PrefillTransientShape, terms: PrefillTr
     }))
 }
 
-// THE PROVED CORNER, reached only when no rank refused: the least headroom across the ranks names
-// the limiting rank, and the verdict reports that rank's own demand and supply figures beside the
-// derived terms.
 type PrefillTransientCorner {
   rank: Nat
   demand_upper: ByteSize
@@ -3935,9 +3152,6 @@ fn prefill_transient_proved_corner(shape: PrefillTransientShape, terms: PrefillT
   }
 }
 
-// THE STAND-IN OBLIGATION, for callers assembling a standing before the subproof has been priced
-// (the cache-fold witness is one): the citation has landed, so what is open is never the formula
-// but the fold -- the derived terms exist and await pricing against a subject's own evidence.
 fn arm_prefill_transient_obligation(length: TokenCount) -> NonEmptyStr {
   join([
     "prefill-transient-fit is unestablished at ", to_string(token_count_value(t: length)),
@@ -3955,21 +3169,6 @@ fn prefill_transient_obligations(v: PrefillTransientFitVerdict) -> List<NonEmpty
   }
 }
 
-// ── THE SERVING-LIVENESS SUBPROOF (THE CONJUNCTION'S FOURTH MEMBER) ──────────────────────────────
-//
-// THE CACHE FITTING IS NOT THE ENGINE SERVING. THE 2026-09-27 CHURN RUN at this subject passed the
-// readiness gate, served token-exact construction (no 400s), completed FIVE of six concurrent
-// ~262144-token prefills 200 OK -- and the SIXTH HUNG INDEFINITELY (engine 'Running: 1 reqs,
-// Waiting: 0' at 0.0 tokens/s; KV cache usage peaked 6.1%, no memory pressure) until the client's
-// 1800-second timeout. THAT IS A SCHEDULER/LIVENESS DEFECT CLASS, not a memory term: it names a
-// subproof the memory census never priced -- under FULL OCCUPANCY the engine's behavior is
-// unestablished even where every memory term closes. THE THREE-ARMED VOCABULARY stands beside the
-// memory verdicts, and the standing carries it with its own prefix; the whole-arm fit waits on it
-// exactly as on a memory obligation. THE PROVED ARM'S protocol field is where the full
-// SLO/preemption/failure vocabulary of docs/plans/shared-pool-byte-correction.md step 4 lands --
-// a declared frontier, not modeled here; until a bounding protocol exists, the honest arms are
-// Unestablished (the obligation names what would bound it) and, for a repeated/defended hang,
-// Refused.
 type ArmServingLivenessVerdict
   = ArmServingLivenessProved { seats: Nat, length: TokenCount, protocol: NonEmptyStr }
   | ArmServingLivenessRefused { seats: Nat, length: TokenCount, cause: NonEmptyStr }
@@ -3991,14 +3190,6 @@ type ArmMemoryWholeStanding {
   open_obligations: List<NonEmptyStr>
 }
 
-// THE STANDING ASSEMBLY: the subproof verdicts side by side, and the open obligations named
-// with their subproof -- cache obligations as they stand, prefill obligations as the fold mints
-// them, arm obligations as they stand, serving-liveness obligations as the liveness verdict
-// carries them. A proved cache beside a proved prefill transient beside an arm verdict still
-// carrying open terms is exactly that: the conjunction reports each subproof's own state, and
-// the whole-arm fit waits for every obligation to close, never promoted early -- and a fully
-// proved memory arm beside an Unestablished liveness verdict is still Unestablished, because the
-// cache fitting was never the engine serving.
 fn arm_memory_fit_whole_standing(cache: CacheFitVerdict, prefill: PrefillTransientFitVerdict, arm: ArmMemoryFitVerdict, serving_liveness: ArmServingLivenessVerdict, subject_length: TokenCount) -> ArmMemoryWholeStanding {
   ArmMemoryWholeStanding {
     cache_verdict: cache,
@@ -4017,17 +3208,6 @@ fn arm_memory_fit_whole_standing(cache: CacheFitVerdict, prefill: PrefillTransie
 
 data arm_memory_fit_receipt_join_frontier: DissolutionCondition = unbound_dissolution(description: "DISCHARGED 2026-09-24: the typed receipt join (ArmComponentReceipt, arm_memory_fit_subject_with_receipts) replaced the wire-containment provenance check with a construction-level join -- receipts name their term by (rank, component) and the measurement contract governs discharge. WHAT REMAINS: the receipt TEXT still carries the identity wires for provenance; the typed identity ride-along (a receipt record carrying checkpoint/runtime/topology as fields, compared by equality) is the remaining rung, landed when the bounded-experiment observer's capture leg mints receipts from live captures instead of witness fixtures. THE MoA RUNG (owner directive 2026-09-25): MemoryProofSubject and the MemoryTerm census bind every term to the seven-axis subject, and the wet-receipt admission (arm_admit_wet_binding) enforces the receipt-subject compatibility law -- the typed identity ride-along lands with the same observer work, at which point the measured_on wires become subject equality rather than containment." as NonEmptyStr)
 
-// ── THE CACHE FRONTIER: ONE FOLD, THE WHOLE SEAT LADDER ──────────────────────────────────────────
-//
-// THE FRONTIER IS THE DELIVERABLE'S SHAPE, not only a verdict (docs/plans/shared-pool-byte-
-// correction.md): one fold evaluates the seat ladder at the plan's requested length and returns
-// every rung — the doctrine's table, computed. Rungs prove at the BLOCK WALL against the raw
-// inventory (a rung is a capacity fact), while the reserve policy selects the GUARANTEED seat
-// count below the ceiling (a service standing): hard ceiling = floor(inventory / blocks_per_seat)
-// is a property of the inventory alone; guaranteed seats = the most seats the inventory admits
-// with the policy's reserve held back. Eight of 1035/123 is therefore provable at the wall AND not
-// guaranteed under ReserveFullLengthSeats{1} at once — the ceiling is burst/cache-only capacity,
-// and no rung's proof is a promise of persistent service (the whole-arm standing keeps that gate).
 type CacheFrontierRung
   = CacheFrontierRungProved { seats: Nat, blocks_used: AllocatorBlockCount, blocks_left: AllocatorBlockCount }
   | CacheFrontierRungRefused { seats: Nat, blocks_used: AllocatorBlockCount, cause: NonEmptyStr }
@@ -4047,9 +3227,6 @@ type CacheFrontierVerdict
     }
   | CacheFrontierUnestablished { obligations: List<NonEmptyStr> }
 
-// THE LADDER'S RUNGS: the ceiling's two seats below through the first seat above it — the
-// doctrine's table row count, derived from the inventory alone (clipped at one seat for tiny
-// inventories, where the ladder degenerates rather than pricing negative seats).
 fn cache_frontier_rung_seats(hard_ceiling: Nat) -> List<Nat> {
   let lo = match hard_ceiling > 2 {
     true => hard_ceiling - 2

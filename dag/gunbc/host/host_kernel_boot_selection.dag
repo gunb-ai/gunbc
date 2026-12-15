@@ -4,9 +4,6 @@ import std.types { Bool, String }
 import std.algebra { trim }
 import extdeps.bootloader.grub { grub_first_command_operand }
 
-// srv1's observed Ubuntu GRUB realization uses literal default 0 and the next_entry
-// override. Refuse a different realization or a pending override instead of guessing its
-// boot selection. This changes no boot policy and retains the old kernels for BMC recovery.
 fn kernel_maintenance_grub_selects(config: String, environment: String, target: String) -> Bool {
   let defaults = filter(map(split(s: config, delimiter: "\n"), line => trim(s: line)), line => starts_with(s: line, prefix: "set default="))
   let overrides = ["next_entry", "prev_entry", "prev_saved_entry", "initrdfail"]

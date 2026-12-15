@@ -3,10 +3,6 @@ module gunbc.self_compile_blocking_disposition
 import std.types { Bool, Int, String, NonEmptyStr, CommitSha, List }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-// A self-compile refusal is not automatically a defect.  The subject is the diagnostic identity,
-// not the total printed beside the run: two diagnostics with the same spelling in one declaration
-// remain distinct through occurrence.  Occurrence is local to (module, site, diagnostic), so adding
-// an unrelated diagnostic cannot rename the enrolled member.
 type SelfCompileDiagnosticIdentity {
   module_path: NonEmptyStr
   site: NonEmptyStr
@@ -36,10 +32,6 @@ type SelfCompileDispositionJoin {
   observed: List<ObservedSelfCompileDisposition>
 }
 
-// DECLARED DROP FOR THE RECEIPT ITSELF.  The join was fresh only at source_revision.  It cannot
-// reject a later tree because neither population is a live observation, so its present rung is a
-// revision-pinned historical receipt and never current-tree coverage.  The distance is an observed
-// lower bound (8bfae78d78..39fc622636), not a counter claimed to follow main after this row lands.
 type SelfCompileReceiptStanding {
   previous_rung: NonEmptyStr
   temporary_rung: NonEmptyStr
@@ -99,9 +91,6 @@ fn observed_match_count(o: ObservedSelfCompileDisposition, declared: List<Declar
   declared |> filter(d => observed_matches_declared(o: o, d: d)) |> count
 }
 
-// Both directions and exact multiplicity are load-bearing.  The first half catches loss and a
-// changed disposition; the second catches additions.  Requiring one match makes duplicate rows
-// loud instead of silently treating these lists as sets.
 fn self_compile_disposition_join_holds(j: SelfCompileDispositionJoin) -> Bool {
   count(j.declared) > 0
     && count(j.observed) > 0
@@ -158,8 +147,6 @@ fn declared_current_self_compile_dispositions() -> List<DeclaredSelfCompileDispo
     |> map(i => DeclaredSelfCompileDisposition { identity: i, expected: RefusesWithThisDiagnostic })
 }
 
-// Written independently of the declared roster: deriving both sides from one list would let a
-// deletion or substitution change the alleged expectation and observation in lockstep.
 fn observed_current_self_compile_dispositions() -> List<ObservedSelfCompileDisposition> {
   [
     ObservedRefusal { identity: ownership(site: "<module-import>", diagnostic: "unresolved import: module 'v1.compiler.ownership' not found", occurrence: 1) },
@@ -185,10 +172,6 @@ fn observed_current_self_compile_dispositions() -> List<ObservedSelfCompileDispo
   ]
 }
 
-// Receipt of the local, bound-cgroup run.  This is deliberately a receipt rather than an
-// executing compiler gate: no .dag consumer currently launches a whole-root compile, and calling
-// a copied observation live would be the specification-without-execution error.  The join still
-// makes the corrected terminal explicit and executable over its two populations.
 data current_self_compile_disposition_join: SelfCompileDispositionJoin = SelfCompileDispositionJoin {
   source_revision: "8bfae78d7819eb895a0fa260073f852132a82f5f",
   primary_root: "src/v2" as NonEmptyStr,

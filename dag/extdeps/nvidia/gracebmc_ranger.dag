@@ -10,15 +10,6 @@ import extdeps.bmc.aspeed_ast2600 {
   PortB, PortF, PortI, PortN, PortO, PortP, PortQ, PortR, PortV, PortW,
 }
 
-// NVIDIA'S OPENBMC BUILD FOR THE RANGER TRAY'S CONTROLLER: "GraceBMC-23.06-2-rc1", machine "ranger", model
-// string "AST2600 Ranger BMC". It runs on the management module of a Ranger tray
-// (extdeps.nvidia.ranger_tray) and starts, watches and stops the tray's P4261 baseboard. Modelled: the lines
-// its pin table names with the controller pin each is on, and what its start-up scripts do with them.
-//
-// No NVIDIA source for this build has been read. Every row is cited to one owner's account of November
-// 2026, read on that owner's controller and committed with their permission, without naming them
-// (docs/extdeps/nvidia_ranger_tray/owner_account_2026-11.md). It is one build's behaviour. The pin table stops at the controller's pins: which baseboard contact carries a line,
-// and at what voltage, is wiring this module does not have.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: File
@@ -54,9 +45,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// ── THE LINES ───────────────────────────────────────────────────────────────────────────────────────
-
-// The twenty-six lines the pin table names. A signal is one of these and nothing else.
 type RangerSignal
   = StbyPowerEn | BmcErotFpgaSpiMuxSel | FpgaErotRecoveryL | PwrBrakeL | ShdnReqL | ShdnForceL | SysRstInL
   | ErotFpgaRstL | FpgaRstL | BmcReady | BmcEpPerstEn | LocalRunPwrEn | RunPowerEn | IomPwrEn | GlobalWp
@@ -80,16 +68,10 @@ fn same_signal(a: RangerSignal, b: RangerSignal) -> Bool {
   signal_name(s: a) == signal_name(s: b)
 }
 
-// Which way a line goes: the controller drives the board, or the board answers the controller.
 type LineDirection
   = ControllerDrives
   | BoardAnswers
 
-// One row of the pin table: the line, its direction, the controller pin and ball, and the line number the
-// table gives (the pin's offset on the controller's main GPIO chip). The table lists the board's lines in
-// two groups, those "the sequence waits on" and those "the controller only watches"; `listed_as_awaited`
-// keeps which group a row was in. What a script or a watch rule actually does with a line is read from them
-// (is_awaited, is_watched), since one line can be both: RUN_POWER_PG is waited on at start and watched after.
 type SignalBinding {
   signal: RangerSignal
   direction: LineDirection
@@ -140,10 +122,6 @@ data ranger_signal_bindings: List<SignalBinding> = [
   watched(signal: FpgaErotFatalErrorL, pin: ast2600_pin(port: PortR, bit: 7), ball: "U26", reported_offset: 143),
 ]
 
-// THE NUMBERING IS THE FIRMWARE'S, DERIVED HERE: a line's offset on the main GPIO chip is eight per port
-// with port A at 0, and this build's sysfs number is that offset plus 816. The pin table's own numbers are
-// kept beside the pins so the two can be checked against each other; the owner read gpio-928, gpio-931 and
-// gpio-860 for O0, O3 and F4.
 data gracebmc_ranger_sysfs_base: Nat = 816
 
 fn gpio_offset(pin: Ast2600GpioPin) -> Nat {
@@ -162,41 +140,29 @@ fn is_driven(s: RangerSignal) -> Bool {
   any(binding_of(s: s), b => match b.direction { ControllerDrives => true, BoardAnswers => false })
 }
 
-// Rows whose reported number is not the one the pin gives.
 fn bindings_with_wrong_offset(bs: List<SignalBinding>) -> List<SignalBinding> {
   filter(bs, b => gpio_offset(pin: b.pin) != b.reported_offset)
 }
 
-// Rows that share a pin offset or a ball with another row: two lines cannot be on one pin.
 fn bindings_sharing_a_pin(bs: List<SignalBinding>) -> List<SignalBinding> {
   filter(bs, b => count(filter(bs, o => gpio_offset(pin: o.pin) == gpio_offset(pin: b.pin))) != 1 || count(filter(bs, o => (o.ball as String) == (b.ball as String))) != 1)
 }
-
-// ── WHAT THE SCRIPTS DO ─────────────────────────────────────────────────────────────────────────────
 
 type LogicLevel
   = Low
   | High
 
-// How long a wait may last, as the account gave it: not stated, a stated limit, an approximate one ("about
-// 60 s"), or an upper bound ("up to 40 s").
 type WaitLimit
   = LimitNotStated
   | LimitSeconds { seconds: Nat }
   | LimitAboutSeconds { seconds: Nat }
   | LimitUpToSeconds { seconds: Nat }
 
-// What happens when a wait is missed.
 type OnMiss
   = MissNotStated
   | MissSetsBack { signal: RangerSignal, level: LogicLevel }
   | MissForcesShutdown
 
-// ── THE BUS WORK BEFORE BMC_READY ───────────────────────────────────────────────────────────────────
-
-// All of it is in the script that runs up to BMC_READY, after FPGA_READY has read 1, and all of it is on one
-// I2C bus of the controller. The account gives the devices, the target and what the script's own comments say
-// the writes are for; it does not give the register numbers or the bytes written.
 type ControllerI2cBus {
   number: Nat
   adapter: NonEmptyStr
@@ -206,8 +172,6 @@ data ranger_board_i2c_bus: ControllerI2cBus = ControllerI2cBus { number: 2, adap
 
 type EepromKind = At24c02 | At24c64
 
-// An EEPROM the script declares to the kernel at a seven-bit address. By the script's comment they sit behind
-// the board's FPGA and do not answer on a cold start until the FPGA is ready.
 type DeclaredEeprom {
   kind: EepromKind
   address: Nat
@@ -221,7 +185,6 @@ data ranger_declared_eeproms: List<DeclaredEeprom> = [
   DeclaredEeprom { kind: At24c64, address: 83 },
 ]
 
-// The device tree also declares a 24c02 at 0x67 on that bus; no driver is bound to it and no script reads it.
 data ranger_undriven_eeprom: DeclaredEeprom = DeclaredEeprom { kind: At24c02, address: 103 }
 
 type BusWork
@@ -229,9 +192,6 @@ type BusWork
   | EepromsDeclared { bus: ControllerI2cBus, devices: List<DeclaredEeprom> }
   | RegisterPairWrites { bus: ControllerI2cBus, target: Nat, pairs: Nat, each_pair: NonEmptyStr, stated_purpose: NonEmptyStr, celsius: Nat, modules: Nat }
 
-// Just before BMC_READY: four pairs of writes to target 0x60, each a data register and then a command
-// register. The script's comments call them SMBPBI registers of the FPGA and say they set a thermal alert
-// threshold of 105 C for four modules. That purpose is the comments' word, not a decoded message.
 data ranger_threshold_writes: BusWork = RegisterPairWrites {
   bus: ranger_board_i2c_bus, target: 96, pairs: 4,
   each_pair: "a data register, then a command register",
@@ -239,10 +199,7 @@ data ranger_threshold_writes: BusWork = RegisterPairWrites {
   celsius: 105, modules: 4,
 }
 
-// Whether the board starts without the EEPROM declarations or the threshold writes was not tested there.
 data ranger_bus_work_necessity_tested: Bool = false
-
-// ── WHERE THE SEQUENCE AND THE PIN TABLE LIVE ON THE CONTROLLER ─────────────────────────────────────
 
 type ScriptFileRole
   = SequenceUpToBmcReady
@@ -253,7 +210,6 @@ type ScriptFileRole
   | FpgaReadyMonitor
   | ShutdownOkMonitor
 
-// The two main scripts are given with their directory; the others are named as small scripts beside them.
 type ScriptFile {
   role: ScriptFileRole
   file_name: NonEmptyStr
@@ -270,10 +226,6 @@ data ranger_script_files: List<ScriptFile> = [
   ScriptFile { role: ShutdownOkMonitor, file_name: "shutdown_ok_monitor.sh", directory: Absent },
 ]
 
-// The pin table is not a file. The names are the gpio-line-names of the main GPIO controller in the device
-// tree the firmware boots with, read on the running controller with gpioinfo and /sys/kernel/debug/gpio; the
-// ball of each comes from the pin controller's pin list in debugfs. /usr/share/gpio-config.json holds only
-// two alert lines for a monitor and is not the table.
 type GpioControllerNode {
   node: NonEmptyStr
   chip: Nat
@@ -282,13 +234,10 @@ type GpioControllerNode {
 
 data ranger_gpio_controller: GpioControllerNode = GpioControllerNode { node: "gpio@1e780000", chip: 0, line_count: 208 }
 
-// A reported line number at or past the controller's line count: none may exist.
 fn bindings_past_the_controller(bs: List<SignalBinding>) -> List<SignalBinding> {
   filter(bs, b => b.reported_offset >= ranger_gpio_controller.line_count)
 }
 
-// One thing a script does. Where the account lists several lines in one step without an order, they are one
-// SetTogether and no order among them is claimed; where it gives an order, SetInOrder keeps it.
 type ScriptAction
   = OnlyWhenReads { signal: RangerSignal, level: LogicLevel }
   | SetLine { signal: RangerSignal, level: LogicLevel }
@@ -320,9 +269,6 @@ type Script {
   actions: List<ScriptAction>
 }
 
-// At its own boot the controller zeroes its outputs only when FPGA_READY reads 0 at that moment (the board
-// is not already up), then requires the board present. It checks nothing else before standby or run power:
-// no voltage, part number or FRU.
 data script_controller_boot: Script = Script { name: ControllerBoot, actions: [
   OnlyWhenReads { signal: FpgaReady, level: Low },
   SetTogether { signals: [BmcReady, RunPowerEn, LocalRunPwrEn, IomPwrEn, ErotFpgaRstL, FpgaRstL, BmcEpPerstEn, PwrBrakeL, ShdnReqL, ShdnForceL, SysRstInL, GlobalWp], level: Low },
@@ -384,10 +330,6 @@ data script_standby_off: Script = Script { name: StandbyOff, actions: [
 
 data ranger_scripts: List<Script> = [script_controller_boot, script_standby, script_run_power, script_graceful_off, script_forced_off, script_host_reset, script_standby_off]
 
-// ── WHAT THE CONTROLLER WATCHES, AND DOES WHEN A LINE FALLS ─────────────────────────────────────────
-
-// The watched lines are active low and rest at 1 on the running tray. A fall is answered by actions, by a
-// hard power-off, or only by a log entry.
 type FallReaction
   = ReactsWith { actions: List<ScriptAction> }
   | HardPowerOff
@@ -408,9 +350,6 @@ data ranger_watch_rules: List<WatchRule> = [
   WatchRule { signal: RunPowerPg, reaction: ReactsWith { actions: [SetLine { signal: SysRstInL, level: Low }] } },
 ]
 
-// ── READING THE SCRIPTS ─────────────────────────────────────────────────────────────────────────────
-
-// The lines an action sets, as the controller driving them.
 fn signals_set(a: ScriptAction) -> List<RangerSignal> {
   match a {
     OnlyWhenReads { signal: _, level: _ } => []
@@ -431,7 +370,6 @@ fn signals_set(a: ScriptAction) -> List<RangerSignal> {
   }
 }
 
-// The lines an action reads from the board.
 fn signals_read(a: ScriptAction) -> List<RangerSignal> {
   match a {
     OnlyWhenReads { signal, level: _ } => [signal]
@@ -467,18 +405,14 @@ fn script_reads(s: Script) -> List<RangerSignal> {
   flat_map(s.actions, a => signals_read(a: a))
 }
 
-// Lines a script sets that the pin table does not give the controller to drive, and lines it reads that the
-// controller drives: either would be a transcription slip.
 fn script_direction_slips(s: Script) -> List<RangerSignal> {
   concat(filter(script_sets(s: s), x => !is_driven(s: x)), filter(script_reads(s: s), x => is_driven(s: x)))
 }
 
-// A line some script waits on or must read.
 fn is_awaited(s: RangerSignal) -> Bool {
   any(ranger_scripts, sc => any(script_reads(s: sc), x => same_signal(a: x, b: s)))
 }
 
-// A line a watch rule is on.
 fn is_watched(s: RangerSignal) -> Bool {
   any(ranger_watch_rules, r => same_signal(a: r.signal, b: s))
 }

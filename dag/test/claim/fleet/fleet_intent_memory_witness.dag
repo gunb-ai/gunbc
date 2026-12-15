@@ -66,17 +66,6 @@ data srv3_bmc_observed_total_gib: Gibibyte = gibibyte(512)
 
 data srv4_bmc_observed_total_gib: Gibibyte = gibibyte(512)
 
-// srv1 HAS NO BMC READ, SO THIS ROW IS NOT ONE AND NO LONGER PRETENDS TO BE. It was authored as
-// srv1_bmc_observed_total_gib, which named a Redfish observation that does not exist: srv1's
-// upgrade is operator-relayed at the population grain, as gunbc.fleet.fleet_intent says in the row's own
-// note. Feeding that figure through redfish_memory_summary_from_gib and asserting the population
-// matched it proved 512 == 512 -- the answer under test retyped as a receipt, which is the
-// fabricated-evidence failure gunbc.design_argument::fail_closed forbids, committed inside the witness that exists to catch it.
-//
-// WHAT THE VALUE HONESTLY IS: the total the operator reported, against which the population row was
-// transcribed. Checking the population against it is a TRANSCRIPTION check -- it catches a
-// mis-authored row, and it establishes nothing about what is in srv1's slots. That is worth having
-// and it is not independent evidence; the name now says which.
 data srv1_operator_relayed_total_gib: Gibibyte = gibibyte(512)
 
 data srv2_bmc_observed_total_gib: Gibibyte = gibibyte(128)
@@ -91,8 +80,6 @@ test fn srv3_population_matches_bmc_memory_summary() -> Bool {
 
 test fn srv3_host_memory_derives_from_cited_population() -> Bool {
   let nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv3_memory_population))
-  // The read answers a STANDING, so the claim matches it: folding the refusal into a number here would let this
-  // pass on a host whose census nobody read.
   match compute_host_ram_bytes_total(host: srv3_host) {
     HostRamCensusUnread { host: _ } => false
     HostRamMeasured { bytes: host_ram } => byte_size_count(b: host_ram) == nominal && length(xs: srv3_host.memory) == 1
@@ -123,9 +110,6 @@ test fn red_wrong_stick_count_changes_nominal_total() -> Bool {
   wrong_total != observed_total
 }
 
-// srv2 alone in this claim, because srv2 alone has a BMC read. It carries the 2026-07-16 Redfish
-// observation of the Hynix population it was reverted to, so reconciling its authored population
-// against a Redfish-shaped summary compares two independently sourced facts.
 test fn srv2_population_matches_bmc_memory_summary() -> Bool {
   let srv2_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv2_memory_population))
   let srv2_bmc = byte_size_count(
@@ -134,13 +118,6 @@ test fn srv2_population_matches_bmc_memory_summary() -> Bool {
   srv2_nominal == srv2_bmc
 }
 
-// srv1's is a TRANSCRIPTION check and is named as one. It compares the authored population against
-// the total the operator relayed; both trace to the same report, so a matching pair proves the row
-// was transcribed faithfully and proves NOTHING about srv1's slots. It is deliberately NOT routed
-// through redfish_memory_summary_from_gib: that function shapes a Redfish answer, and passing an
-// operator-relayed number through it is what made the previous version read as a BMC receipt.
-// DISSOLVE-ON: an authenticated srv1 BMC read, at which point this becomes a real reconcile beside
-// srv2's and this comment goes.
 test fn srv1_population_matches_the_operator_relayed_total() -> Bool {
   let srv1_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv1_memory_population))
   let relayed = byte_size_count(gibibyte_to_byte_size(g: srv1_operator_relayed_total_gib))
@@ -162,15 +139,10 @@ test fn srv1_srv2_host_memory_derives_from_cited_population() -> Bool {
   }
 }
 
-// THE STANDING, NOT A NUMBER, IS WHAT THE CLAIMS BELOW MATCH. Named so each claim states which arm it accepted.
 fn measured_host_ram(host: ComputeHost) -> HostRamRead {
   compute_host_ram_bytes_total(host: host)
 }
 
-// SEVEN OF THE CURRENT MODULE, NOT SEVEN OF THE OLD ONE. This control previously constructed seven
-// SK Hynix sticks against srv1's now-Samsung eight, so it varied part identity AND count at once and
-// could pass on either difference -- it no longer isolated stick count, which is the one thing it
-// claims to discriminate. Holding the module fixed makes the count the only variable.
 test fn red_srv1_seven_stick_population_differs_from_observed() -> Bool {
   let wrong = HostMemoryPopulation {
     rows: [
@@ -206,15 +178,6 @@ test fn srv3_observation_note_records_raw_redfish_fields() -> Bool {
     && string_contains(s: srv3_memory_population_observation_2026_08_22_note, pattern: "OperatingSpeedMhz=2133")
 }
 
-// THE FLEET IS HETEROGENEOUS AND THIS IS THE CONTROL THAT SAYS SO. Until 2026-08-22 every host
-// carried the same population, so a test asserting srv1 == srv3 would have passed for the wrong
-// reason and kept passing through the upgrade. This one goes red if anyone re-uniformizes the
-// rows -- in either direction -- without an observation to justify it.
-// THE PARTITION IS PINNED AT ALL FOUR HOSTS, because the claim being made about this fleet is
-// three-upgraded-one-reverted and a check that omits srv1 does not state it. The previous version
-// compared only srv2, srv3 and srv4, so srv1 could have drifted to any total -- including back to
-// its pre-upgrade 128 GiB -- with this claim still green. That is the exact drift review 54843
-// caught by hand on srv1's expectation row, left undetectable in the witness beside it.
 test fn upgraded_and_legacy_hosts_carry_different_populations() -> Bool {
   let srv1_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv1_memory_population))
   let srv2_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv2_memory_population))
@@ -231,8 +194,6 @@ test fn srv4_population_matches_bmc_memory_summary() -> Bool {
   nominal == bmc && host_ram_equals(host: srv4_host, expected: nominal)
 }
 
-// A HOST RAM READ THAT ONLY MATCHES A MEASURED CENSUS: the equality fails on the unread arm rather than reading
-// the refusal as zero.
 fn host_ram_equals(host: ComputeHost, expected: Nat) -> Bool {
   match compute_host_ram_bytes_total(host: host) {
     HostRamCensusUnread { host: _ } => false
@@ -245,12 +206,6 @@ test fn srv4_observation_note_records_the_read_that_retired_the_deferral() -> Bo
     && string_contains(s: srv4_memory_population_observation_note, pattern: "TotalSystemMemoryGiB=512")
 }
 
-// RED CONTROL -- THE STANDING IS WHAT PROTECTS THE NUMBER (review 96379). supermicro_h11ssl_unit3_host is ken: his
-// ComputeHost row was written from the operator's hand-installed report. His PROCESSOR axis has been read
-// (supermicro_h11ssl_unit3_cpu, 2026-12-12); his MEMORY axis has not -- the in-band dmidecode -t 17 named on his
-// intake rows is still owed. His memory list is empty because NOBODY READ IT. A fold would answer byte_size(0), and
-// no consumer of this read -- a placement, a budget, a capacity plan -- could tell that zero from a board with no
-// memory fitted. This claim goes red the moment the fold comes back.
 test fn unsurveyed_census_refuses_the_host_ram_read() -> Bool {
   match compute_host_ram_bytes_total(host: supermicro_h11ssl_unit3_host) {
     HostRamCensusUnread { host: unread_host } => host_identity_eq(a: unread_host, b: operator_host_e2d4b7)
@@ -258,12 +213,6 @@ test fn unsurveyed_census_refuses_the_host_ram_read() -> Bool {
   }
 }
 
-// ONE RULE PER AXIS, FOUR CONSUMERS (gunbc.design_argument::root_generalization). The thread fold and the primary-CPU
-// read used to be two more sibling leaves testing emptiness themselves; they now answer the processor axis of the same
-// standing, and the refusal the fleet reports for an unread board says "no census has been read", not "this board has
-// no CPU". The unread row is SUPPLIED here (witness_one_interface): ken's own row as it stood before his processor
-// read, every field his except the empty processor list. No committed host has an unread processor axis today, so
-// the refusal is held by the value, and the read row is pinned green just below.
 fn processor_axis_unread_host() -> ComputeHost {
   ComputeHost {
     identity: supermicro_h11ssl_unit3_host.identity,
@@ -292,9 +241,6 @@ test fn unsurveyed_census_refuses_threads_and_primary_cpu() -> Bool {
   }
 }
 
-// THE GREEN HALF, ON THE REAL ROW: ken's processor axis is read and answers one EPYC 7702P -- the primary CPU is the
-// extdeps.cpu.amd catalog row and the thread fold equals that upstream part's own thread count (one populated
-// socket) -- while his memory axis stays unread (unsurveyed_census_refuses_the_host_ram_read, above).
 test fn ken_processor_axis_reads_one_epyc_7702p_while_memory_stays_unread() -> Bool {
   match compute_host_primary_cpu(host: supermicro_h11ssl_unit3_host) {
     PrimaryCpuMeasured { cpu: c } =>
@@ -312,10 +258,6 @@ test fn ken_processor_axis_reads_one_epyc_7702p_while_memory_stays_unread() -> B
   }
 }
 
-// THE AXIS GRAIN, THE RED HALF. mtcollins1's row lists a CPU and NO DIMM row: its processor axis is read, its memory
-// axis is not. Nobody measured zero DIMMs on that board -- its nominal DRAM is catalogued on the Redfish population
-// its witness reads and was never admitted as a memory axis of the supply facts. So the RAM read refuses here too,
-// and the zero it used to answer is the fabricated measurement review 96379 objected to, one axis over.
 test fn mtcollins1_memory_axis_is_unread_and_its_ram_read_refuses() -> Bool {
   let census = host_hardware_census_of(host: mtcollins1_runner_host)
   match census.memory {
@@ -332,9 +274,6 @@ test fn mtcollins1_memory_axis_is_unread_and_its_ram_read_refuses() -> Bool {
   }
 }
 
-// THE AXIS GRAIN, THE GREEN HALF: a read memory axis still measures. srv1's memory axis comes from the cited Redfish
-// population, so its RAM total is a measurement and the refusal must NOT fire -- the fence is not a blanket refusal
-// of every host that happens to be named in this file.
 test fn srv1_memory_axis_is_surveyed_and_answers_a_measured_total() -> Bool {
   let nominal = byte_size_count(b: host_memory_population_nominal_bytes(pop: srv1_memory_population))
   let census = host_hardware_census_of(host: srv1_host)

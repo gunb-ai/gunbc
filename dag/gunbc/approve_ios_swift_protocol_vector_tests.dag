@@ -3,8 +3,6 @@ module gunbc.approve_ios_swift_protocol_vector_tests
 import std.types { String, List, Bool }
 import std.algebra { length }
 import std.optional { Present }
-// The carrier reads the artifact row that names its own emitted file, so it declares that dependency
-// rather than relying on whichever closure the entry file happens to pull in.
 import gunbc.generated_artifact { ApprovalDeviceVectorsArtifact, artifact_location }
 import gunbc.auth.approval_device_redemption_fixtures {surface_vectors, SurfaceVector, EnvelopeVector, escape_specimens, fx_env_enrollment_path, fx_env_enrolment_grant, fx_env_enrolment_readback, fx_env_fetched_request, fx_env_pending_list, fx_env_push_update, fx_env_push_update_client_data, fx_env_push_update_request, fx_env_read_authentication, fx_env_redemption_response_enrollment_revoked, fx_env_redemption_response_enrollment_unknown, fx_env_request_path, fx_env_signed_redemption, fx_env_enrolment_request}
 import v2.extdeps.languages.swift.syntax {
@@ -24,47 +22,18 @@ import v2.extdeps.languages.swift.rows { SwiftRowEmission, SwiftRowEmitted, Swif
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { ApproveIosProtocolVectorTestsSwiftArtifact }
 
-// apps/approve-ios/ApproveTests/ProtocolVectorTests.swift AS A SWIFT SYNTAX TREE
-// (v2.extdeps.languages.swift.syntax), emitted through the Swift grammar rows (v2.extdeps.languages.swift.rows) into the
-// committed file (gunbc.generated_artifact ApproveIosProtocolVectorTestsSwiftArtifact).
-//
-// THE ONE DERIVED PART, and the defect it retires: testSurfaceMatchesTheFixture joins the fixture's
-// surface rows to the set of names the app spells. The hand-written set went stale when #12000
-// removed the three X-Approval-* header rows and added method_every_device_operation, so the
-// operator's Mac run failed that test (18/19). The set is now built from surface_vectors, the same
-// rows gunbc.auth.approval_device_redemption_fixtures emits into vectors.json, so the two cannot
-// disagree about which names exist. What the join still discriminates is the other side: each
-// row's VALUE is compared to the app's own Route constant above it.
-
-// ── Local constructors ───────────────────────────────────────────────────────────────────────
 fn at_s() -> SwiftType { sw_t(n: "String") }
 
 fn at_assert(n: String, a: List<SwiftExpr>) -> SwiftStmt { sw_expr(e: sw_calln(f: n, a: map(a, x => sw_pos(v: x)))) }
 
-// Data(<e>.utf8)
 fn at_data_utf8(e: SwiftExpr) -> SwiftExpr { sw_calln(f: "Data", a: [sw_pos(v: sw_mem(b: e, m: "utf8"))]) }
 
-// try load()
 fn at_load() -> SwiftExpr { sw_try(e: sw_calln(f: "load", a: [])) }
 
-// try envelope("<the row's name>")
-// The envelope a test pulls out of the decoded vectors.json is named by the fixture ROW the test
-// exercises, and the fixture owns that name as a declaration: gunbc.auth.approval_device_redemption_fixtures
-// spells each row once as `data fx_env_<name>: EnvelopeVector`, and that same row is what enters
-// data envelope_vectors_fixed. The fixture is the only module in the repo that spells an envelope name at
-// all (the wire module spells none), so this module holds no spelling of its own — a test passes the row
-// and the string rendered into Swift is read off the value, v.name (gunbc.design_argument::fail_closed: making the wrong state
-// unwritable beats checking for it, and gunbc.design_argument::fail_closed also refuses a typecheck-plus-.contains() grep as a consumer).
-// Previously this took a String and looked it up in the fixture list, which left all 15 call sites typing
-// the name a second time and needed an `Absent => ""` sentinel plus a text scan to notice a bad lookup: a
-// rename then moved one file only, and the check that should have caught the drift runs in a lane no CI
-// executes (approve_ios_vector_check_unenrolled_frontier). A wrong row reference is now a resolve failure
-// at compile time, so the function is total — no Absent arm to fabricate a default in.
 fn at_envelope(v: EnvelopeVector) -> SwiftExpr {
   sw_try(e: sw_calln(f: "envelope", a: [sw_pos(v: sw_str(s: v.name as String))]))
 }
 
-// v.input.<f>
 fn at_vin(f: String) -> SwiftExpr { sw_mem(b: sw_path(b: "v", m: "input"), m: f) }
 
 fn at_test(doc: List<String>, n: String, th: Bool, b: List<SwiftStmt>) -> SwiftDecl {
@@ -74,7 +43,6 @@ fn at_test(doc: List<String>, n: String, th: Bool, b: List<SwiftStmt>) -> SwiftD
 
 fn at_decode(decoder: String, e: SwiftExpr) -> SwiftExpr { sw_try(e: sw_call(f: sw_path(b: "WireDecode", m: decoder), a: [sw_pos(v: e)])) }
 
-// ── struct Vectors ───────────────────────────────────────────────────────────────────────────
 fn at_decodable(n: String, m: List<SwiftDecl>) -> SwiftDecl { sw_struct(n: n, i: [sw_t(n: "Decodable")], m: m) }
 
 fn at_string_fields(names: List<String>) -> List<SwiftDecl> { map(names, x => sw_field(n: x, t: at_s())) }
@@ -128,7 +96,6 @@ fn at_vectors() -> SwiftDecl {
   ])
 }
 
-// ── The test case ────────────────────────────────────────────────────────────────────────────
 fn at_nonempty(section: String, message: String) -> SwiftStmt {
   at_assert(n: "XCTAssertFalse", a: [sw_mem(b: sw_path(b: "v", m: section), m: "isEmpty"), sw_str(s: message)])
 }
@@ -156,19 +123,14 @@ fn at_framed(fields: List<String>) -> SwiftExpr { sw_call(f: sw_path(b: "Protoco
 
 fn at_signing_input(values: List<SwiftArgument>) -> SwiftExpr { sw_calln(f: "DeviceRedemptionSigningInput", a: values) }
 
-// for v in try load().<section> { <body> }
 fn at_each(section: String, b: List<SwiftStmt>) -> SwiftStmt { sw_for(n: "v", e: sw_mem(b: at_load(), m: section), s: b) }
 
-// XCTAssertThrowsError(try WireDecode.<decoder>(<e>))
 fn at_throws(decoder: String, e: SwiftExpr) -> SwiftStmt { at_assert(n: "XCTAssertThrowsError", a: [at_decode(decoder: decoder, e: e)]) }
 
-// ["name_a", "name_b", ...]: the surface rows the fixture carries, by name, in the fixture's order.
 fn at_surface_names() -> SwiftExpr {
   sw_arr(e: map(surface_vectors, v => sw_str(s: v.name as String)))
 }
 
-// `let spelled: Set<String> = [...]`: the declaration testSurfaceMatchesTheFixture joins the fixture's
-// rows against, exposed so its witness reads it at this interface rather than printing the file.
 fn approve_ios_surface_spelled_decl() -> SwiftDecl {
   SwiftVariableDecl { attributes: [], modifiers: [], keyword: SwiftLet, pattern: SwiftIdentifierPattern { name: "spelled" }, annotation: Present { value: sw_tg(n: "Set", a: [at_s()]) }, initializer: Present { value: at_surface_names() } }
 }
@@ -454,11 +416,6 @@ fn at_tests(parts: ResourceParts) -> List<SwiftDecl> {
         )]),
       ]
     ),
-    // The escaping contract, driven by the fixture. Both the character and the bytes it must become
-    // come out of vectors.json's escape section, whose expectations the .dag serializer itself produced
-    // (see escape_vector_json in the fixture). Nothing here spells a character or an expected escape:
-    // the old version hand-typed one input and hand-typed its expected "\u00XX", so it proved nothing
-    // about the escape table and survived any change to it.
     at_test(doc: ["The emitter's escaping is serialize_json's, over every specimen the fixture carries."], n: "testEmitterEscapesLikeSerializeJson", th: true, b: [
       sw_let(n: "vectors", e: sw_try(e: sw_calln(f: "XCTUnwrap", a: [
         sw_pos(v: sw_mem(b: at_load(), m: "escape")),
@@ -481,7 +438,6 @@ fn at_tests(parts: ResourceParts) -> List<SwiftDecl> {
   ]
 }
 
-// XCTAssertEqual(WireEncode.<codec>(try WireDecode.<codec>(Data(body.utf8))), body)
 fn at_round_trip(doc: List<String>, n: String, v: EnvelopeVector, codec: String) -> SwiftDecl {
   at_test(doc: doc, n: n, th: true, b: [
     sw_let(n: "body", e: at_envelope(v: v)),
@@ -496,24 +452,10 @@ data approve_ios_tests_header: List<String> = [
   "GENERATED from gunbc.approve_ios_swift_protocol_vector_tests from the Swift grammar rows (v2.extdeps.languages.swift.rows); do not edit.",
 ]
 
-// The test bundle's resource name is DERIVED, never re-spelled (gunbc.design_argument::fail_closed: the fact lives in exactly
-// one .dag declaration). Bundle(for:).url(forResource:withExtension:) takes the stem and extension
-// apart, and the only authority for the file's name is gunbc.generated_artifact's location row for
-// ApprovalDeviceVectorsArtifact — artifact_location(ApprovalDeviceVectorsArtifact).name — so the stem and
-// extension below are that row's `name` split on its dot. A hand-typed "vectors"/"json" was a second
-// authority: renaming the emitted fixture left load() looking for a file that no longer existed, and
-// nothing but the MacBook-only XCTest noticed.
 fn approve_ios_vectors_artifact_name() -> String {
   artifact_location(a: ApprovalDeviceVectorsArtifact).name
 }
 
-// The name load() asks Bundle for is THIS row's, not a hand-typed pair:
-// artifact_location(ApprovalDeviceVectorsArtifact) from gunbc.generated_artifact. Splitting is done once, as a total match that
-// yields a ResourceParts or nothing at all, and the boundary below refuses when it yields nothing — so
-// the emitted Swift cannot be built from a half-name. There is no "" sentinel and no scan of the
-// rendered text: a malformed artifact row produces a typed refusal with a located reason (gunbc.design_argument::fail_closed,
-// unwritable not checked, no fabricated default). The stem/extension the file does contain are read off
-// the matched value, so no second spelling of them exists in this module.
 type ResourceParts {
   stem: String
   extension: String
@@ -544,9 +486,6 @@ fn approve_ios_vectors_artifact_resource_parts() -> ResourceParts? {
   approve_ios_vectors_resource_parts(name: approve_ios_vectors_artifact_name())
 }
 
-// The no-parts case, named so the boundary can be driven from a claim without a type application at the
-// call site (the dialect has no precedent for calling optional_absent<T>() explicitly). Same value the
-// match above produces for a malformed row.
 fn approve_ios_vectors_no_resource_parts() -> ResourceParts? {
   Absent
 }
@@ -562,27 +501,14 @@ fn approve_ios_protocol_vector_tests_swift_file(parts: ResourceParts) -> SwiftSo
   }
 }
 
-// One name shared by the refusal and the positive witness, so the two cannot disagree about what was
-// refused. Carried as a value, not baked into the emitted bytes: no Swift text is produced on this arm.
 data approve_ios_vectors_resource_refusal_reason: Symbol = "approve-ios-vectors-resource-name-not-a-stem-and-extension"
 
-// The escape section is assembled from other rows, so a row set emptied at the source would leave the
-// escaping test looping over nothing and passing. That is the failure this file already refuses for
-// load() ("a green run with no vectors would establish nothing"), and it is reachable here from one
-// direction load() has not. Refuse the emission instead.
 fn approve_ios_vectors_escape_specimens_present() -> Bool {
   count(escape_specimens) > 0
 }
 
 data approve_ios_vectors_escape_refusal_reason: Symbol = "approve-ios-vectors-escape-section-has-no-specimens"
 
-// Two guards remain, and both are guards over VALUES, not scans of rendered text: an artifact row whose
-// name is not <stem>.<extension>, and an escape row set with nothing in it. The envelope case has no
-// guard at all any more — at_envelope takes the fixture's EnvelopeVector row, so there is no name here
-// that could fail to match a row. What used to detect that fault (a .contains("envelope(\"\")") grep over
-// the emitted Swift, plus the Absent => "" that made the grep necessary) is deleted: gunbc.design_argument::fail_closed counts a
-// typecheck-plus-grep as no consumer at all. Driveable so the witness can assert the refusals themselves
-// return true, rather than committing a claim that is red at head.
 fn approve_ios_vectors_emission(parts: ResourceParts?, escape_present: Bool) -> SwiftRowEmission {
   match parts {
     Absent => SwiftRowEmissionRefused { reason: approve_ios_vectors_resource_refusal_reason }

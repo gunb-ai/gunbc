@@ -28,13 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// A FAN IS ITS OWN UPSTREAM SUBJECT, not a field on the cooler that ships it. The Dynatron W1
-// and the Noctua NH-D9 AMP-4926 4U are separately governed products, and so are the fans inside
-// them - DF126025BU-PWMH and NF-A9 HS-PWM are separately specified parts with their own
-// published tables. Modelling the fan as a cooler attribute would fuse two independently
-// versioned authorities and leave nowhere to put a chassis fan, which belongs to no cooler at
-// all.
-
 type FanBearing
   = SleeveBearing
   | DoubleBallBearing
@@ -42,99 +35,34 @@ type FanBearing
   | SelfStabilisingOilPressure
   | FanBearingUnpublished
 
-// ONE ROW OF A VENDOR'S PUBLISHED TABLE. Vendors publish a handful of duty points, not a curve,
-// and every field here is something a datasheet actually prints. sound_pressure is optional
-// because publishing speed without noise is common - the Noctua states 600 rpm at 20% PWM and
-// no dBA figure to go with it.
 type FanPublishedOperatingPoint {
   duty: Percent
   speed: RevolutionsPerMinute
   sound_pressure: AWeightedSoundPressureLevel?
 }
 
-// HOW STRONGLY A LEVEL IS KNOWN AT A GIVEN SPEED. The distinction this type exists to keep is
-// between a number the manufacturer printed and a number someone computed - and, separately,
-// between either of those and what a person would actually hear in another room.
-//
-// PublishedAnchor is the vendor's own figure at the vendor's own test point.
-// InterpolatedFromAnchors would be a value derived between two anchors - NOT offered here,
-//   because deriving it needs a logarithm and no log builtin exists in this substrate. A fan
-//   whose level someone wants at an unpublished speed gets a refusal, not an estimate.
-// NEITHER is a receiver-position observation. Ducting, grilles, panels, the wall and the room
-//   all sit between a fan's rated level and what is audible elsewhere, so no arm here may ever
-//   be read as "what you would hear". That claim requires a measurement at the listening
-//   position and has no representation in this module by design.
 type FanSoundPressureResult
   = FanSoundPressurePublished { level: AWeightedSoundPressureLevel }
   | FanSoundPressureNotPublishedAtSpeed { speed: RevolutionsPerMinute }
   | FanSoundPressureUnderdetermined { published_level_count: PublishedLevelCount }
 
-// THE FAIL-CLOSED GATE, AT THREE ARMS RATHER THAN TWO. Anchor count decides not just whether a
-// law can be APPLIED but whether it can be TESTED, and those are different states with different
-// owners:
-//
-//   <= 1 anchor  fixes no slope at all               -> Underdetermined
-//   == 2 anchors fix a two-parameter law EXACTLY,    -> TwoPointLawAssumed
-//                leaving zero residual, so the law
-//                is ASSUMED and never validated
-//   >= 3 anchors leave residual to test the law      -> LawFittable
-//                against
-//
-// Collapsing the middle two would be the state-space conflation DESIGN names: a level derived
-// under an assumed law and one derived under a law the evidence could have refuted are not the
-// same claim, and the remedy differs - the first needs a second independent source, the second
-// needs only a residual bound. The Dynatron publishes three levels and the Noctua exactly one,
-// so both outer arms are live fleet states today and the middle one is not yet inhabited.
-//
-// This is why the W1's fitted noise law must never be reused for the Noctua. Whoever adds a log
-// builtin later inherits this gate rather than having to remember the rule.
 type FanAcousticEvidence
   = FanAcousticLawFittable { published_level_count: PublishedLevelCount }
   | FanAcousticTwoPointLawAssumed { published_level_count: PublishedLevelCount }
   | FanAcousticUnderdetermined { published_level_count: PublishedLevelCount }
 
-// A SPEED RANGE IS NOT TWO OPERATING POINTS, and this arm exists because writing it as two was
-// the defect that produced this type. A vendor that prints "200-3000 rpm" has stated the ends of
-// the controllable range and has NOT stated which duty produces either end. Spelling that as a
-// FanPublishedOperatingPoint forces a duty field the datasheet never printed, so the author
-// invents one - percent(0) and percent(100) - and every consumer downstream then reads a
-// fabricated duty as a published anchor. A 4-pin fan is not required to reach its minimum at 0%
-// duty; many hold a floor and some stop entirely.
-//
-// The two shapes are therefore separate fields rather than one list, and a row may carry either,
-// both, or neither. That is a construction wall, not a check: with no duty field on this arm
-// there is no place for the invented number to go.
-// THE MINIMUM IS THE NONZERO FLOOR, NOT THE SLOWEST ATTAINABLE SPEED, and the field is named for
-// that because the two readings differ by exactly the stop behavior below. ARCTIC prints
-// "200-3000 rpm (0 rpm below 5 % PWM)": 200 is where the fan settles while it is still turning,
-// and 0 rpm is reachable. A field called `minimum` invites the reading that this fan never turns
-// slower than 200, which the same sentence refutes.
 type FanPublishedSpeedRange
   = FanSpeedRangePublished { nonzero_minimum: RevolutionsPerMinute, maximum: RevolutionsPerMinute }
   | FanSpeedRangeUnpublished
 
-// WHETHER THE FAN STOPS, AND WHERE. A PWM fan that stops below a duty threshold and one that
-// holds a floor all the way down are different machines to a controller: the first has a duty
-// band in which its tach reads zero for a healthy fan, so a zero reading there is not a fault.
-// Modelling this as absent would leave a consumer unable to tell a stopped P8 from a failed one.
 type FanPublishedStopBehavior
   = FanStopsBelowPwm { threshold: Percent }
   | FanStopBehaviorUnpublished
 
-// THE MAXIMUM IS A REFUSAL AND NOT A ZERO. Folding an empty published set to rpm(0) reports
-// "this fan does not spin" where the honest answer is "the vendor published no speed" - the
-// empty-observation narrow DESIGN names, with ARCTIC as the live specimen the moment its
-// fabricated points are removed.
 type FanMaximumSpeed
   = FanMaximumSpeedKnown { speed: RevolutionsPerMinute }
   | FanMaximumSpeedUnpublished
 
-// THE FREE-AIR FLOW A VENDOR PUBLISHES: the flow at zero back-pressure, which is the most a fan delivers
-// and never what it delivers through a duct and a fin stack. A row that has not read it says what to read,
-// rather than carrying no field and letting a consumer assume one. Free air is the figure every vendor
-// prints; an installed flow needs the fan's pressure curve against the system's impedance, and the
-// consumer that has neither states the fraction it assumes (product.printed_chassis.exhaust_thermal
-// free_air_fraction) instead of reading this figure as delivered.
 type FanFreeAirFlow
   = FreeAirFlowPublished { flow: MillilitrePerSecond, standing: CitedFigureStanding }
   | FreeAirFlowUnread { read_obligation: NonEmptyStr }
@@ -158,15 +86,6 @@ fn fan_point_has_level(point: FanPublishedOperatingPoint) -> Bool {
   }
 }
 
-// THE SIZE OF THE EVIDENCE IS A COUNTED QUANTITY AND NOW SAYS SO. It carried a bare Int with the
-// unit spelled into the field name until gunbc#11623 minted std.measure PublishedLevelCount and
-// found it would have forked one concept across two carriers to leave this one behind.
-//
-// THIS IS THE ONLY FOLD THAT ANSWERS "how many published points carry a level". That PR first
-// unified the carrier and left its own copy of the fold standing in product.acoustic_ceiling,
-// which is the same fork one layer down: two definitions that agree today and diverge the first
-// time either is corrected. The consumer now calls this one, so a change to what counts as a
-// published level reaches every reader of the count.
 fn fan_published_level_count(row: FanCatalogRow) -> PublishedLevelCount {
   published_level_count(count: fold(
     row.published_points,
@@ -207,9 +126,6 @@ fn fan_maximum_speed_over(acc: FanMaximumSpeed, candidate: RevolutionsPerMinute)
   }
 }
 
-// BOTH SOURCES ARE CONSULTED because a row may carry either and neither dominates: the Dynatron
-// publishes duty-paired points and no range, ARCTIC publishes a range and no points. Reading only
-// one field would answer Unpublished for half the catalogue.
 fn fan_max_speed(row: FanCatalogRow) -> FanMaximumSpeed {
   fold(
     row.published_points,
@@ -238,10 +154,6 @@ fn fan_level_at_published_speed_rec(
   )
 }
 
-// THE ONLY WAY TO GET A LEVEL OUT OF THIS MODULE. It answers at a published anchor and refuses
-// everywhere else. FanSoundPressureNotPublishedAtSpeed is the arm that fires for every real
-// operating speed the fleet actually runs at, which is the honest result: the fleet's fans sit
-// between the vendor's test points almost all of the time.
 fn fan_sound_pressure_at(
   row: FanCatalogRow,
   speed: RevolutionsPerMinute,
@@ -270,25 +182,6 @@ fn fan_evidence_is_anchored(evidence: FanAcousticEvidence) -> Bool {
   }
 }
 
-// THE FAN'S MECHANICAL INTERFACE, WHICH THIS MODULE DID NOT MODEL AND A CHASSIS CANNOT DO WITHOUT.
-//
-// Everything above is acoustic and electrical -- speed, noise, bearing, duty points. That was the
-// right scope while the only consumer was a cooling-qualification verdict. A printed chassis has to
-// bolt a fan to a plate, and the facts that decides are the frame footprint, the square mounting
-// pattern, and the screw clearance. None of them were declared: the Arctic P8 row records its
-// 80 x 80 x 25 mm frame only inside an annotation, which gunbc.design_argument::source_annotations names as program data in
-// the wrong place -- a measurement stated in prose, mechanically indistinguishable from commentary
-// and unreadable by any consumer.
-//
-// THE PATTERN IS A SQUARE AND IS MODELLED AS ONE. Axial fan mounting holes sit on the corners of a
-// square centred on the bore, so ONE pitch fixes all four positions. Carrying four independent
-// centres would be four chances to disagree about a fact that has one degree of freedom, and the
-// first typo would be a plate whose holes do not line up with anything.
-// MICROMETRES, NOT MILLIMETRES, and the first draft of this row proved why. It was written as
-// Millimeter with a pitch of 71, because millimeter(count:) takes a whole number -- and the real
-// 80 mm axial pitch is 71.5. Rounding it put every one of the four holes half a millimetre out of
-// position while the row still read like a derived fact. Micrometer is the unit the coupon geometry
-// already uses for exactly this reason.
 type FanMountingPattern sole_constructor {
   frame_edge: Micrometer
   hole_pitch: Micrometer
@@ -296,27 +189,12 @@ type FanMountingPattern sole_constructor {
   evidence: FanMechanicalEvidence
 }
 
-// WHERE A MECHANICAL FIGURE CAME FROM, KEPT BESIDE IT RATHER THAN ASSUMED.
-//
-// The 80 mm axial pattern is an industry de-facto convention rather than a standard this repository
-// holds a copy of, and no vendor drawing has been read first-hand here. That is a real difference in
-// grade from the acoustic rows above, which are relayed from a product listing, and from the
-// micro-ATX coordinates, which are relayed from a named specification. Recording it as convention
-// says the number is expected to be right and has not been verified against this operator's fan.
-//
-// THE RETIREMENT TRIGGER IS A CALIPER, NOT A DOCUMENT. The operator holds the fans. A measured pitch
-// promotes the row to MeasuredFromHeldPart and needs no other evidence, and a printed mount that
-// bolts up is itself the discriminating test -- which is why the first fan mount is worth printing
-// before anything is designed around it.
 type FanMechanicalEvidence
   = ConventionUnverified { convention: NonEmptyStr }
   | ReadFromVendorDrawing { authority: ExternalAuthority }
   | RelayedFromVendorDocument { document: NonEmptyStr }
   | MeasuredFromHeldPart { measured_by: NonEmptyStr }
 
-// THE CONSTRUCTOR BESIDE THE SEALED TYPE, which is the shape extdeps.standards.micro_atx already
-// uses for mounting_location. The seal keeps a pattern from being assembled by a caller that skipped
-// the evidence field; the constructor is what lets a product module declare its own row.
 fn fan_mounting_pattern(
   frame_edge: Micrometer,
   hole_pitch: Micrometer,
@@ -340,15 +218,6 @@ fn fan_mounting_pattern_is_verified(p: FanMountingPattern) -> Bool {
   }
 }
 
-// A RADIAL (CENTRIFUGAL) BLOWER'S HOUSING, as a part designed around it needs it: the housing's
-// BOUNDING RECTANGLE, its thickness tolerance, and the mounting holes' count and size. The housing itself
-// is not a box: it is a scroll (volute) that curls around the impeller to the outlet, with rounded sides.
-// `housing_length` and `housing_depth` are its overall extents as a vendor drawing dimensions them, so a
-// conclusion drawn from them is a conclusion about the bounding rectangle; the scroll curve is not carried
-// here, and a vendor drawing that does not dimension it gives no figure for it. The housing lies with its broad face in
-// a plane and its thickness across it; air enters through the broad face and leaves through an outlet
-// on one edge, so a part may enclose an edge but must leave that face open. The figures' standing is a
-// sibling row in the product's own module.
 type RadialBlowerEnvelope {
   vendor: Vendor<Hardware>
   model: NonEmptyStr
@@ -360,11 +229,6 @@ type RadialBlowerEnvelope {
   mounting_hole_diameter: Micrometer
 }
 
-// THE OUTLET IS A SEPARATE ROW BECAUSE ITS STANDING IS SEPARATE: a sheet can print the housing in its
-// text while the outlet is dimensioned only on the drawing. The outlet lies on ONE housing edge -- the
-// length edge (housing_length long) or the depth edge (housing_depth long) -- and runs from the corner
-// that edge shares with the other edge. Its opening is measured along that edge and across the
-// thickness; the frame around it along the edge is the outer extent a socket has to take.
 type RadialBlowerHousingEdge = BlowerLengthEdge | BlowerDepthEdge
 
 type RadialBlowerOutlet {
@@ -375,18 +239,12 @@ type RadialBlowerOutlet {
   frame_along_edge_tolerance: Micrometer
 }
 
-// A MOUNTING HOLE, located from the outlet: its centre's distance from the outlet edge (into the housing) and
-// from the corner the outlet runs from, measured along the outlet edge. A drawing that dimensions a hole from
-// the impeller centre is carried here after adding the centre's own offsets.
 type RadialBlowerMountingHole {
   from_outlet_edge: Micrometer
   from_outlet_corner: Micrometer
   position_tolerance: Micrometer
 }
 
-// THE PUBLISHED RATING, each figure on its std.measure carrier. Flow and pressure are carried at the
-// grain the axial fan rows already use (millilitres per second, pascals), converted from the sheet's
-// own unit by floor; the row that declares a figure states the sheet's figure beside it.
 type RadialBlowerRating {
   rated_voltage: Millivolt
   operating_voltage_low: Millivolt

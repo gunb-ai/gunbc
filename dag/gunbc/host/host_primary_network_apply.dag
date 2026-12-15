@@ -52,50 +52,11 @@ import gunbc.host.host_primary_network {
   plan_primary_network, primary_network_plan_wire,
 }
 
-// CONVERGING A HOST'S PRIMARY NETWORK WITHOUT LOSING ITS ONLY UPLINK, AS TYPED LEGS ONLY.
-//
-// Every step below is one argv leg or one typed file write, run from an observer host over the fleet
-// SSH edge as the administrator; nothing is a shell program on the target. The ordering is the
-// whole safety argument:
-//
-//  1. STAGE IN /run/netplan, NOT /etc/netplan. netplan reads /run/netplan beside /etc/netplan and a
-//     /run file shadows a same-named /etc file (extdeps.netplan.netplan netplan_empty_document_rendering),
-//     so the owned file plus an empty shadow for every foreign file make the merged configuration the
-//     row's while /etc/netplan is untouched. /run is wiped at boot, so a reboot or power loss inside
-//     the try window boots the configuration the host had before.
-//  2. TRY. A transient unit runs `netplan try` with its stdin connected to a FIFO and its stdout to a
-//     file. systemd opens a StandardInput=file: FIFO read-only (systemd v255 src/core/exec-invoke.c
-//     setup_input: O_RDWR only when stdout or stderr names the same path), which blocks until a
-//     writer exists, so a second transient unit holds the FIFO's write end for longer than the try
-//     can run: the try's stdin then blocks without data, as netplan's confirmation loop needs
-//     (netplan_try_confirmation_line).
-//  3. READ BACK FROM THE OBSERVER. After the ready stamp the running network is judged against the
-//     row (gunbc.host.host_primary_network primary_effective_verdict), read again on a bounded poll
-//     while the verdict is one a reconfigure passes through (primary_effective_settling) and taken
-//     as soon as it is not. No renderer online wait stands in for it: `wait-online --any` returned
-//     on srv1's IPv6 address two seconds before the IPv4 lease the readback judges. Every administrator leg is a password session with ControlPath none
-//     (gunbc.fleet.fleet_known_hosts_anchor fleet_ssh_password_client_options), so a leg that answers
-//     after the try applied is a fresh connection across the new network. And the observer is not
-//     the target (PrimaryReadbackVantage): a leg from the target to itself is delivered locally and
-//     succeeds with the uplink dead.
-//  4. PERSIST, THEN CONFIRM. Only a holding readback writes the population into /etc/netplan (the
-//     owned file first, through the host-file core, then the foreign files removed), which is inert
-//     until the next generate, and only then writes the confirmation line into the FIFO.
-//  5. READ THE VERDICT AND CLEAN UP. The outcome is netplan's own (netplan_try_outcome over the
-//     unit's stdout); the /run shadows are removed and the FIFO holder stopped, whatever happened.
-//
-// A try that is never confirmed reverts by its own timeout; netplan restores the running network,
-// the old network carries the observer's legs again, and the same cleanup removes the /run shadows.
-// A confirmation that arrives after the timeout leaves /etc/netplan holding the population whose
-// effect the readback had just held, with the running network reverted to an equal effect.
-
 data primary_network_run_dir: NonEmptyStr = "/run/gunbc-primary-network" as NonEmptyStr
 data primary_network_netplan_run_dir: NonEmptyStr = "/run/netplan" as NonEmptyStr
 data primary_network_try_unit: NonEmptyStr = "gunbc-primary-network-try" as NonEmptyStr
 data primary_network_try_stdin_unit: NonEmptyStr = "gunbc-primary-network-try-stdin" as NonEmptyStr
 
-// Long enough for the ready poll and the settling readback below plus the persist and confirmation
-// legs; the FIFO holder outlives it by a minute.
 data primary_network_try_timeout: Second = second(count: 300)
 
 fn primary_network_try_stdin_hold() -> Second {
@@ -115,15 +76,11 @@ fn netplan_run_path(name: String) -> String {
 
 data primary_network_netplan_run_scope: FileTreeScope = FileTreeScope { root_path: "/run/netplan" as NonEmptyStr }
 
-// ── The staged population ────────────────────────────────────────────────────────────────────────
-
 type StagedNetplanFile {
   name: NonEmptyStr
   content: String
 }
 
-// The owned file under its own name, and an empty document under each foreign name it shadows; the
-// empty document is the emitter's too, so a refusal there refuses the staging.
 type StagedNetplanPopulation
   = StagedNetplanReady { files: List<StagedNetplanFile> }
   | StagedNetplanRefused { cause: NonEmptyStr }
@@ -138,8 +95,6 @@ fn primary_network_staged_population(r: PrimaryNetworkRow, foreign: List<String>
       ) }
   }
 }
-
-// ── The two transient units ──────────────────────────────────────────────────────────────────────
 
 type PrimaryTryLaunch
   = PrimaryTryLaunchArgv { argv: List<String> }
@@ -171,9 +126,6 @@ fn primary_network_try_launch() -> PrimaryTryLaunch {
   )
 }
 
-// Bounded polls, one leg each: thirty two-second waits for the ready stamp, twelve five-second
-// readbacks for the running network to settle (the minute the online wait it replaces allowed), and
-// forty ten-second waits for the verdict, which outlast the try's timeout.
 data primary_network_ready_polls: List<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
 data primary_network_ready_poll_wait: Second = second(count: 2)
 data primary_network_settle_polls: List<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
@@ -181,9 +133,6 @@ data primary_network_settle_poll_wait: Second = second(count: 5)
 data primary_network_verdict_polls: List<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 data primary_network_verdict_poll_wait: Second = second(count: 10)
 
-// THE WORST-CASE WALL TIME OF ONE APPLY, as the phases it can spend: the try's own timeout, and
-// every bounded poll at its wait plus one leg's connect deadline. A step that hosts the apply is
-// given at least this, so a run is never cancelled with a try in flight and its shadows unremoved.
 data primary_network_leg_allowance: Second = second(count: 10)
 
 fn primary_network_apply_phase_budgets() -> List<Second> {
@@ -195,13 +144,6 @@ fn primary_network_apply_phase_budgets() -> List<Second> {
   ]
 }
 
-// ── Legs ─────────────────────────────────────────────────────────────────────────────────────────
-
-// THE EXECUTOR IS NEVER THE SUBJECT, by gunbc.fleet.fleet_converge_executor_subject_split's one
-// predicate (the runner identity, slot names included, against the named subject). The host-file
-// modes refuse a self-subject because their drain would wait on its own slot; this mode refuses it
-// because a readback from the subject to itself is delivered locally and passes with the uplink dead.
-// One predicate, and this mode's own reason in its refusal.
 fn primary_network_split_refusal(reason: SplitRefusalReason) -> String {
   match reason {
     SelfSubject { executor_runner_name: n, subject_host: h } =>
@@ -238,7 +180,6 @@ fn primary_leg_cause(read: PrimaryLegRead, what: String) -> String {
   }
 }
 
-// A leg whose only answer is its exit status: none when it held, the cause when it did not.
 fn primary_step(subject: FleetHostFileSubject, context: FleetSshExecutionContext, what: String, command: List<String>) -> String?
 {
   let read = primary_leg(subject: subject, context: context, command: command)
@@ -282,9 +223,6 @@ fn observe_primary_effective(subject: FleetHostFileSubject, context: FleetSshExe
   }
 }
 
-// The readback during a try: read until the verdict is not one a reconfigure passes through, or the
-// polls run out, and answer the last verdict read. Each read is three fresh legs (link, address,
-// route), hence the three leg allowances per poll in the phase budget.
 fn settle_primary_effective(subject: FleetHostFileSubject, context: FleetSshExecutionContext, d: HostPrimaryNetworkDesired) -> PrimaryEffectiveVerdict
 {
   fold(primary_network_settle_polls, init: PrimaryEffectiveUnjudged { cause: "the running network was not read" as NonEmptyStr }, f: (acc, _n) =>
@@ -355,7 +293,6 @@ fn write_through_host_file_core(subject: FleetHostFileSubject, context: FleetSsh
   )
 }
 
-// The first poll that answers wins; a poll that does not answer waits and polls again.
 fn poll_until(subject: FleetHostFileSubject, context: FleetSshExecutionContext, polls: List<Int>, wait: Second, command: List<String>) -> String?
 {
   fold(polls, init: none, f: (acc, _n) =>
@@ -408,11 +345,6 @@ fn netplan_try_outcome_wire(o: NetplanTryOutcome) -> String {
   }
 }
 
-// A TRY IS SETTLED ONLY ON netplan's OWN TERMINAL LINE. Until the unit's stdout carries accepted,
-// reverted or refused, netplan may still be waiting on its stdin or running its revert, and removing
-// the /run shadows or stopping the FIFO holder under it would change what that revert does: a holder
-// stopped early hands the try an end-of-file stdin, which reverts at once rather than at its timeout.
-// So nothing is cleaned up on an unsettled try; the run reports the try undecided instead.
 type PrimaryTrySettlement
   = TrySettled { outcome: NetplanTryOutcome }
   | TryUnsettled
@@ -426,7 +358,6 @@ fn primary_try_settlement(o: NetplanTryOutcome) -> PrimaryTrySettlement {
   }
 }
 
-// The cleanup a settlement admits: the shadows and the holder after a terminal outcome, nothing before.
 fn primary_network_cleanup_plan(settlement: PrimaryTrySettlement, staged: List<StagedNetplanFile>) -> List<PrimaryStepArgv> {
   match settlement {
     TryUnsettled => []
@@ -434,8 +365,6 @@ fn primary_network_cleanup_plan(settlement: PrimaryTrySettlement, staged: List<S
   }
 }
 
-// THE CONFIRMATION IS WRITTEN ONLY WHEN THE WRITE SAYS SO. A leg that ran is not a newline delivered:
-// timeout's 124, dd's own failure or sudo's refusal each mean the try never heard it.
 type PrimaryConfirmWrite
   = ConfirmWritten
   | ConfirmWriteFailed { cause: NonEmptyStr }
@@ -452,8 +381,6 @@ fn primary_network_cleanup_steps(staged: List<StagedNetplanFile>) -> List<Primar
     PrimaryStepArgv { what: "stop the stdin holder", argv: systemctl_stop_argv(unit: primary_network_try_stdin_unit) },
   ]
 }
-
-// ── The apply ────────────────────────────────────────────────────────────────────────────────────
 
 type PrimaryApplyRollback
   = RollbackNothingLaunched
@@ -504,8 +431,6 @@ fn stopped_before_launch(step: String, cause: String) -> PrimaryNetworkApplyOutc
   PrimaryApplyStopped { step: step as NonEmptyStr, cause: cause as NonEmptyStr, rollback: RollbackNothingLaunched }
 }
 
-// A try that will not be confirmed is left to its own timeout; the verdict is read once the old
-// network carries the legs again, and the shadows are removed only once that verdict is terminal.
 type PrimaryTryEnd
   = TryEndSettled { outcome: NetplanTryOutcome, cleanup: String? }
   | TryEndUndecided
@@ -531,7 +456,6 @@ fn stopped_in_try(subject: FleetHostFileSubject, context: FleetSshExecutionConte
   PrimaryApplyStopped { step: step as NonEmptyStr, cause: cause as NonEmptyStr, rollback: rollback_of_try_end(e: settle_try(subject: subject, context: context, staged: staged)) }
 }
 
-// The owned file is written first, so a removal that fails leaves extra files beside it, never none.
 fn remove_foreign_netplan_files(subject: FleetHostFileSubject, context: FleetSshExecutionContext, foreign: List<String>) -> String?
 {
   if length(foreign) == 0 { none } else {
@@ -644,12 +568,8 @@ fn apply_primary_network(subject: FleetHostFileSubject, context: FleetSshExecuti
   }
 }
 
-// ── The CI entry ─────────────────────────────────────────────────────────────────────────────────
-
 data host_primary_network_attempt_raw: String = "host-primary-network-converge-ci"
 
-// ONE SUBJECT PER RUN, NAMED BY THE DISPATCH, and never the host the run executes on. A host without a
-// row refuses with its standing; the apply mode is the operator's to choose.
 fn host_primary_network_ci_wet(mode: FleetHostFileConvergeMode) -> ProcessExit
 {
   match fleet_converge_split_read() {
@@ -699,6 +619,4 @@ fn host_primary_network_converge_ci_wet() -> ProcessExit
   host_primary_network_ci_wet(mode: FleetHostFilesApply)
 }
 
-// THE PRIMARY NETWORK CONVERGE RUNS ON AN OBSERVER AND ACTS ON A TARGET (gunbc.host.host_primary_network_apply):
-// a readback taken from the target itself never crosses the uplink it judges.
 data host_primary_network_receipt_path: String = "target/host-primary-network-receipt.txt"

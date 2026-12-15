@@ -1,16 +1,5 @@
 module test.claim.roadmap.attempt_append_log_srv1_host_shape_witness
 
-// A WET FIXTURE SHAPED LIKE THE REAL srv1 ATTEMPT-STATE HOST (stern, srv1 read-only): 16 attempts share a root
-// whose per-attempt directory is a SHARED PARENT -- worker/, review/, audit/ sit beside a large population of
-// entries that are NOT log members (job-<pid>.out/.err, harness-request*, handin, *-stdout.log, the
-// provider-events.jsonl.wire/ directory, and *-current symlinks). This witness proves the sealed append-log store
-// opens over that real shape: (a) a foreign non-member file never makes the store Unready, (b) a present member
-// mints Ready and its old bytes read back regardless of mode, (c) a member missing from a POSITIVELY-LISTED
-// directory is typed ABSENT (the store is Ready, the member is simply not there -- never a refusal), and (d) a
-// member directory that is absent from the attempt-root listing (there is no supervisor/ anywhere on srv1) is a
-// typed Absent whose store mints Ready, NOT Unready. Names-only scoping means the store judges only its own
-// member namespace; it never counts a plain member's file, or another store's file, as foreign.
-
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, Int, NonEmptyStr, String, FilePath }
 import std.optional { Present, Absent }
@@ -49,8 +38,6 @@ fn instance_service_at(root: String) -> HostDashboardInstance {
   )
 }
 
-// Build a per-attempt directory the way srv1 has one: worker/ and review/ present, supervisor/ NOT present, with
-// the worker events member plus foreign non-member files. `with_events` selects whether the worker member exists.
 fn build_attempt_tree(instance: HostDashboardInstance, with_events: Bool) -> Bool {
   let prov = attempt_state_provision(instance: instance, node: "wet-node", attempt_key: "wet-key")
   let rootp = attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryRoot)
@@ -69,8 +56,6 @@ fn build_attempt_tree(instance: HostDashboardInstance, with_events: Bool) -> Boo
   made_root && made_worker && made_review && foreign_out.success && foreign_err.success && events
 }
 
-// (a) + (b): worker events member present, foreign job-*.out/.err in the shared dir -> store Ready, foreign files
-// ignored (NOT Unready), and the member's old bytes read back (mode is never a read gate).
 test fn the_worker_events_store_is_ready_over_the_shared_parent_with_foreign_files() -> Bool {
   let root = fresh_root()
   let inst = instance_service_at(root: root)
@@ -86,8 +71,6 @@ test fn the_worker_events_store_is_ready_over_the_shared_parent_with_foreign_fil
   ok && removed.success
 }
 
-// (c): a member missing from a POSITIVELY-LISTED directory is typed ABSENT -- the store mints Ready (the directory
-// was listed and the member is simply not among its entries), never a refusal, and the member file is absent.
 test fn a_missing_member_in_a_listed_directory_is_typed_absent_not_refused() -> Bool {
   let root = fresh_root()
   let inst = instance_service_at(root: root)
@@ -103,9 +86,6 @@ test fn a_missing_member_in_a_listed_directory_is_typed_absent_not_refused() -> 
   ok && removed.success
 }
 
-// (d): a member directory absent from the attempt-root listing (there is NO supervisor/ anywhere on srv1) is a
-// typed Absent whose store mints Ready, NOT Unready -- presence decided by the positive parent listing, never by a
-// failed member-directory read. This is the (A) shared-parent gate.
 test fn an_absent_member_directory_is_typed_absent_ready_not_unready() -> Bool {
   let root = fresh_root()
   let inst = instance_service_at(root: root)
@@ -119,13 +99,6 @@ test fn an_absent_member_directory_is_typed_absent_ready_not_unready() -> Bool {
   ok && removed.success
 }
 
-// REGRESSION CONTROL for a defect observed on THIS branch before merge (never on main): the lookup as first
-// written in ce1f67aee8dd recursed on the whole census instead of advancing over its tail, so only the FIRST
-// member was ever found and any other lookup diverged. These look up a MIDDLE member and the LAST member; the
-// fixed recursion over rest is green here, and the pre-fix divergence is cited from the diff at 4f8a849f3d5e
-// (its run log was not retained). The lookup is now a total match over the variant (review 90246), so no row can
-// be missing; what these assert is the ON-DISK NAME the slot carries -- the census key named the ROW, the slot
-// carries the file name (review 90137), and a slot that carried the key is RED here.
 test fn a_middle_census_member_is_found_not_only_the_first() -> Bool {
   attempt_append_log_member_slot(member: AttemptAuditEvents { head_sha: "test" }).member
     == ("test.provider-events.jsonl" as NonEmptyStr)
@@ -136,12 +109,6 @@ test fn the_last_census_member_is_found_not_only_the_first() -> Bool {
     == ("auditor-stdout.log" as NonEmptyStr)
 }
 
-// OLD-BYTES READBACK (Done item): a provider-events.jsonl that ALREADY EXISTS on the host (written by the
-// dispatcher (codex provider) under the pre-migration layout, here the REAL captured bytes from
-// test/fixture/codex_provider_events/agent_message_turn_2026-07-29.jsonl (the old code wrote them) must read back BYTE-INTACT through the store.
-// The bytes are written before the store is ever opened; the store mints Ready over the pre-existing member (mode
-// is never a read gate) and the exact bytes return. A refusal or a reformat here would silently lose live-host
-// history, so the assertion is byte equality, not "some records".
 test fn an_existing_multirecord_worker_log_reads_back_its_bytes_intact() -> Bool {
   let root = fresh_root()
   let inst = instance_service_at(root: root)
