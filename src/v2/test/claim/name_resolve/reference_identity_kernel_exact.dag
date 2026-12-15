@@ -1,17 +1,5 @@
 module v2.test.claim.name_resolve.reference_identity_kernel_exact
 
-// KERNEL IDENTITY IS EXACT: a path is the kernel exactly when the kernel-spelling roster lists
-// THAT PATH (its DeclarationRef containment path), and a bare name is the kernel only as a single
-// segment in the closed language-model set. Matching only the LAST SEGMENT of a path never makes
-// it a kernel name: other.m.String names a path and is never the kernel String. A field and a
-// variant sharing one name stay different because the carrier holds containment paths, never the
-// leaf. The roster is read through v2.extdeps.languages.dag.dag_kernel_type_declaration_binding_optional
-// -- the same KernelSpelling rows (dag/std/kernel_spelling.dag) the declaration-side refusal reads:
-// one authority per concept, no second roster, no by-spelling binder added here.
-//
-// FIXTURE SHAPE (operator rule b): these cells REFERENCE paths; none declares a member spelled
-// like a kernel name, so the declaration-side refusal never fires on this file and every name
-// that binds does so by its full path to a declaration identity.
 
 data ri_subject: String = "v2.test.ri.subject"
 
@@ -23,10 +11,6 @@ fn ri_qn(dotted: String) -> v2.std.qualified_name.QualifiedName {
   v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)
 }
 
-// A namespace whose canonical set carries the fixture spellings. This is the fixture's stand-in
-// for a language model that owns those names; the cells that depend on bare membership use ONLY
-// this fixture, never production membership, so no cell's verdict moves when a language model's
-// set changes. Multi-segment cells do not consult it at all after the cut.
 fn ri_fixture_power() -> std.algebra.PointwisePower<v2.std.node.Symbol> {
   std.algebra.PointwisePower {
     member: fn(s) {
@@ -82,8 +66,6 @@ fn ri_verdict(ok: Bool) -> std.process.ProcessExit {
   }
 }
 
-// A REFERENCE path other.m.String where nothing declares it is a corpus declaration reference
-// to that path, never the kernel: matching the last segment of a path never makes it a kernel name.
 fn other_m_string_is_never_kernel_string_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.String"))
   let ok = match ri_declared_path(i: i) {
@@ -93,8 +75,6 @@ fn other_m_string_is_never_kernel_string_holds() -> std.process.ProcessExit {
   ri_verdict(ok: ok)
 }
 
-// Same shape for List, and the FOREIGN HOMONYM: a List in an unrelated module referenced by its
-// full path keeps its own representation and is refused the container lowering.
 fn other_m_list_is_never_kernel_list_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.List"))
   let ok = match ri_declared_path(i: i) {
@@ -109,11 +89,6 @@ fn std_other_list_homonym_is_never_kernel_holds() -> std.process.ProcessExit {
   ri_verdict(ok: ri_is_kernel(i: i) == false)
 }
 
-// The roster's OWN paths are read BY PATH, not by suffix, and the carrier keeps the path intact.
-// A generic-head roster row (std.types.List) is a corpus DECLARATION the resolver carries by path
-// -- its kernel judgment is the declaration-side rule over the same rows, never a synthesized
-// kernel symbol here; the atom-binding rows (Int, Bool, the String host text) bind kernel
-// symbols, exercised by the roster_string_declaration_path cell below and, for a path, by:
 fn roster_declared_path_keeps_its_path_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "std.types.List"))
   let ok = match ri_declared_path(i: i) {
@@ -128,14 +103,11 @@ fn roster_string_declaration_path_is_kernel_holds() -> std.process.ProcessExit {
   ri_verdict(ok: ri_is_kernel(i: i))
 }
 
-// The bare arm keeps today's population: a single-segment name in the closed set is kernel.
 fn bare_fixture_member_still_kernel_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "String"))
   ri_verdict(ok: ri_is_kernel(i: i))
 }
 
-// A field and a variant with one name stay different: the carrier distinguishes them by their
-// containment paths, so two same-leaf paths never collapse to one identity.
 fn same_leaf_two_paths_stay_different_holds() -> std.process.ProcessExit {
   let a = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.test.ri.record.Tag"))
   let b = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.test.ri.coproduct.Tag"))
@@ -150,9 +122,6 @@ fn same_leaf_two_paths_stay_different_holds() -> std.process.ProcessExit {
   ri_verdict(ok: ok)
 }
 
-// PROBES, not assertions: membership questions of the PRODUCTION dag language model set -- the
-// set the deleted leaf arm consulted for every path. They measure how wide that arm's population
-// was; no mechanism cell above depends on these answers.
 fn ri_production_namespace() -> v2.compiler.resolve.Namespace {
   let empty = v2.compiler.resolve.empty_namespace()
   v2.compiler.resolve.Namespace {
@@ -187,11 +156,6 @@ fn probe_production_set_tag_true() -> std.process.ProcessExit {
   ri_verdict(ok: ri_probe(name: "Tag"))
 }
 
-// R4: THE GENERATED ARM MINTS THROUGH THE ONE CARRIER. A compiler-generated reference's binding
-// entry carries exactly resolved_reference_identity over the path it names -- a roster path binds
-// the kernel symbol, any other path is carried as the declaration -- never a hard-coded arm. One
-// derivation for the census key and the identity: the record's target equals the carrier's census
-// target read through v2.compiler.occurrence_resolution_census.resolved_identity_target.
 
 fn ri_minted_id(value: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
   std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: value } }
@@ -236,10 +200,6 @@ fn generated_entry_on_synthetic_occurrence_is_empty_holds() -> std.process.Proce
   ri_verdict(ok: std.algebra.length(xs: entries) == 0)
 }
 
-// R5: CONSUMER PARITY ON THE GENERATED KIND. The one consumer projection of a binding's declaration
-// dependency (v2.compiler.resolve.resolved_declaration_path) reads the CARRIER: a kernel-carried
-// generated reference carries no declaration dependency, a declaration-carried one carries exactly
-// the path named -- no consumer re-derives the identity from the spelling.
 
 fn ri_generated_binding(dotted: String) -> v2.compiler.resolve.OccurrenceResolution {
   v2.compiler.resolve.BoundByGeneratedReference {
