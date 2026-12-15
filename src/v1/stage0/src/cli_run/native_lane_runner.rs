@@ -298,22 +298,23 @@ pub enum NativeProductConsumer {
     SelfHostCalibration,
 }
 
-impl NativeProductConsumer {
-    /// The consumer's name in a refusal.
-    fn word(self) -> &'static str {
-        match self {
-            NativeProductConsumer::CliProduct => "cli_product",
-            NativeProductConsumer::SelfHostCalibration => "self_host_calibration",
-        }
+/// The consumer's name in a refusal. An ordinary helper function, not an inherent method: the seed-growth
+/// host observation (`rust_item_host_observation.dag`) classifies inherent `impl` methods as uncitable
+/// declarations, so the words the controls assert are named by citable free functions (P2).
+fn native_product_consumer_word(consumer: NativeProductConsumer) -> &'static str {
+    match consumer {
+        NativeProductConsumer::CliProduct => "cli_product",
+        NativeProductConsumer::SelfHostCalibration => "self_host_calibration",
     }
+}
 
-    /// The cause word this entry's refusal carries. The CLI entry's refusal is new; the self-host entry
-    /// keeps the cause word the seam and the runtime-calibration seed-growth receipt already name.
-    fn refusal_cause(self) -> &'static str {
-        match self {
-            NativeProductConsumer::CliProduct => "NativeProductHitLacksEvidence",
-            NativeProductConsumer::SelfHostCalibration => "RuntimeCalibrationSuiteNotRun",
-        }
+/// The cause word this entry's refusal carries. The CLI entry's refusal is new; the self-host entry keeps
+/// the cause word the seam and the runtime-calibration seed-growth receipt already name. An ordinary helper
+/// function, not an inherent method (see `native_product_consumer_word`).
+fn native_product_consumer_refusal_cause(consumer: NativeProductConsumer) -> &'static str {
+    match consumer {
+        NativeProductConsumer::CliProduct => "NativeProductHitLacksEvidence",
+        NativeProductConsumer::SelfHostCalibration => "RuntimeCalibrationSuiteNotRun",
     }
 }
 
@@ -383,7 +384,14 @@ fn native_hit_missing_evidence(
             }
         }
         NativeProductConsumer::SelfHostCalibration => {
-            if !product.calibration_workspace_present {
+            if !product.binary_present {
+                Some(NATIVE_HIT_MISSING_BINARY)
+            } else if !product.original_identity_bound_to_binary {
+                // The calibration record must be bound to THIS product's binary; a record carried over
+                // from another product, or a binary replaced under a kept record, is not evidence this
+                // product produced its calibration workspace.
+                Some(NATIVE_HIT_MISSING_IDENTITY_UNBOUND)
+            } else if !product.calibration_workspace_present {
                 Some(NATIVE_HIT_MISSING_CALIBRATION_WORKSPACE)
             } else if !product.calibration_input_present {
                 Some(NATIVE_HIT_MISSING_CALIBRATION_INPUT)
@@ -435,10 +443,10 @@ fn native_hit_fresh_production_refusal(consumer: NativeProductConsumer, missing:
          by unbinding GUNBC_NATIVE_CACHE_ROOT — where THIS run emits and builds {PRODUCT_REUSE_FRESH_VALUE} \
          itself ({PRODUCT_REUSE_ENV}={PRODUCT_REUSE_FRESH_VALUE} is the cold path only when no store root is \
          bound; with a root bound the preparation refuses that combination) rather than a restored hit",
-        consumer.refusal_cause(),
-        consumer.word(),
+        native_product_consumer_refusal_cause(consumer),
+        native_product_consumer_word(consumer),
         missing,
-        consumer.word(),
+        native_product_consumer_word(consumer),
         native_hit_live_check_remains(consumer),
     )
 }
@@ -463,30 +471,44 @@ fn native_hit_consumer_refusal(
     }
 }
 
-// THE ON-DISK BINDING AND CALIBRATION RECORDS, and their one reader and one writer (named again in the
+// THE ONE ON-DISK RECORD PER PRODUCT, and its single reader and single writer (named again in the
 // seed-growth row `gunbc.native_hit_evidence_seed_growth`).
 //
-// WHY A RECORD AT ALL, AND WHY A DIGEST AND NOT A PATH. Presence is not verified evidence: a non-empty
-// parse identity that belongs to a different binary passes a presence check, and a workspace whose
-// calibration source was deleted passes a `Cargo.toml` exists check. Both are the substitution refusals the
-// ticket's red control requires, so they must be REACHABLE in production, which means the adapter must
-// verify against CONTENT. The build (the WRITER) records, at the moment it produces each artefact, a digest
-// of the bytes it is about to expose; the guard (the READER) re-derives the digest over the bytes actually
-// on disk and requires the record to agree. A foreign identity, a swapped binary, or a calibration input
-// removed from the produced workspace each break an equality and are refused. This verifies the artefacts;
-// it does not derive a parse identity from a binary, so it stays inside the ticket's scope.
+// WHY A RECORD AT ALL, AND WHY BOUND TO THE PRODUCT'S BINARY. Presence is not verified evidence: a
+// non-empty parse identity that belongs to a different binary passes a presence check, and a workspace
+// whose calibration source was deleted passes a `Cargo.toml` exists check. Both are the substitution
+// refusals the ticket's red control requires, so they must be REACHABLE in production, which means the
+// adapter must verify against CONTENT. The build (the WRITER) records, at the moment it produces each
+// artefact, a digest of the bytes it is about to expose; the guard (the READER) re-derives the digest
+// over the bytes actually on disk and requires the record to agree. A foreign identity, a swapped binary,
+// a calibration input removed from the produced workspace, or a WHOLE FOREIGN WORKSPACE each break an
+// equality and are refused. This verifies the artefacts; it does not derive a parse identity from a
+// binary, so it stays inside the ticket's scope.
 //
-// WRITER: `write_native_hit_binding_record` and `write_native_hit_calibration_inputs_record`, both called
-// from the production build in `prepare_emitted_compiler_for_entry` immediately after the binary is built
-// and the parse identity derived, and after the calibration workspace is produced. READER:
-// `native_hit_product_from_evidence`, reached only through `native_hit_consumer_refusal`. A restored HIT
-// writes NEITHER record and carries an empty identity and no workspace, so it stays cold on both axes.
+// WHY THE CALIBRATION DIGEST LIVES BESIDE THE BINARY, NOT BESIDE THE WORKSPACE. A record written beside
+// the workspace travels WITH it: handing product A product B's intact workspace plus B's record satisfies
+// every equality (P1, calibration evidence transferable). So the expected calibration population digest is
+// recorded in the SAME record the binary carries — the one keyed by, and digested over, the binary's own
+// bytes. Product A's record names the workspace A produced; judging A against any other workspace fails the
+// equality. The binary digest line also binds that record to the binary, so it cannot be moved onto a
+// different binary without breaking the content equality.
+//
+// WHAT EACH CONSUMER COMPUTES, ONCE. The record carries, per product, `digest=` (binary content), an
+// optional `identity=` (the parse identity, only for the CLI product), and an optional `calibration_digest=`
+// (the produced workspace population, only for the self-host product). No consumer reads the other's field,
+// so neither is written for the other's entry and each is hashed or walked exactly once per observation —
+// there is no second digest implementation and no double read of the binary or the workspace.
+//
+// WRITER: `write_native_hit_binding_record`, called from the production build in
+// `prepare_emitted_compiler_for_entry` on the FRESH path only (a restored HIT returns earlier and writes
+// nothing). READER: `native_hit_product_from_evidence`, reached only through `native_hit_consumer_refusal`.
+// A restored HIT carries an empty identity and no workspace and wrote no record, so it stays cold on both
+// axes.
 const NATIVE_HIT_BINDING_RECORD_SUFFIX: &str = ".native_hit_binding";
-const NATIVE_HIT_CALIBRATION_RECORD_SUFFIX: &str = ".calibration_inputs";
 
 /// The digest every native-hit record uses: SHA-256 over the sorted `relpath NUL len LE bytes` of each
-/// file in a population. One definition so the writer's record and the reader's re-derivation agree by
-/// construction rather than by two hand-copied loops.
+/// file in a population. The ONE population-digest definition — the writer's record and the reader's
+/// re-derivation agree by construction, not by two hand-copied loops.
 fn native_hit_inputs_digest(entries: &[(String, Vec<u8>)]) -> String {
     use sha2::Digest;
     let mut ordered: Vec<&(String, Vec<u8>)> = entries.iter().collect();
@@ -520,14 +542,6 @@ fn native_hit_workspace_files(root: &Path) -> Result<Vec<(String, Vec<u8>)>, Str
             if file_type.is_dir() {
                 stack.push(path);
             } else if file_type.is_file() {
-                // The record must describe the CONSUMED workspace, so it excludes the record file itself
-                // (written beside it) — otherwise the digest would cover its own absence on a re-write.
-                if path.file_name().is_some_and(|n| {
-                    n.to_string_lossy()
-                        .ends_with(NATIVE_HIT_CALIBRATION_RECORD_SUFFIX)
-                }) {
-                    continue;
-                }
                 let bytes = std::fs::read(&path)
                     .map_err(|e| format!("could not read {}: {e}", path.display()))?;
                 let relative = path
@@ -554,95 +568,98 @@ fn native_hit_binding_record_path(binary_path: &Path) -> PathBuf {
     binary_path.with_file_name(name)
 }
 
-fn native_hit_calibration_record_path(crate_dir: &Path) -> PathBuf {
-    let name = format!(
-        "{}{}",
-        crate_dir
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default(),
-        NATIVE_HIT_CALIBRATION_RECORD_SUFFIX
-    );
-    crate_dir.with_file_name(name)
-}
-
-/// WRITER: record, beside the binary, the SHA-256 of the binary's CONTENT and the parse identity derived
-/// for it at build. Verification re-hashes the binary actually on disk, so keeping the record while
-/// replacing the binary file breaks the digest equality and is refused.
+/// WRITER: record, beside the binary, the SHA-256 of the binary's CONTENT plus whatever evidence THIS
+/// entry's consumer will verify — the parse `identity` (only the CLI product carries one) and the
+/// `calibration_digest` of the produced workspace population (only the self-host product records one).
+/// Both live in the ONE record the binary carries, keyed by and digested over the binary's own bytes, so
+/// neither the identity nor the expected workspace travels with a file that could be swapped out from
+/// under it. Verification re-hashes the binary actually on disk and re-walks the workspace actually
+/// consumed, so keeping the record while replacing the binary, or judging the binary against a foreign or
+/// truncated workspace, breaks an equality and is refused.
 fn write_native_hit_binding_record(
     binary_path: &Path,
     binary_content_sha256: &str,
-    parse_identity: &str,
+    parse_identity: Option<&str>,
+    calibration_digest: Option<&str>,
 ) -> Result<(), String> {
     let record = native_hit_binding_record_path(binary_path);
-    let body = format!("digest={binary_content_sha256}\nidentity={parse_identity}\n");
+    let mut body = format!("digest={binary_content_sha256}\n");
+    if let Some(identity) = parse_identity {
+        body.push_str(&format!("identity={identity}\n"));
+    }
+    if let Some(calibration) = calibration_digest {
+        body.push_str(&format!("calibration_digest={calibration}\n"));
+    }
     std::fs::write(&record, body.as_bytes())
         .map_err(|e| format!("V2-NATIVE REFUSAL cause=BindingRecordUnwritable — {e}"))
 }
 
-/// WRITER: record the digest of the produced calibration workspace's file population, so the guard can
-/// confirm the workspace being CONSUMED is byte-identical to what the build produced. Removing any file the
-/// suite compiles (its Cargo.toml or any source) changes the population and is refused.
-fn write_native_hit_calibration_inputs_record(crate_dir: &Path) -> Result<(), String> {
-    let digest = native_hit_inputs_digest(&native_hit_workspace_files(crate_dir)?);
-    let record = native_hit_calibration_record_path(crate_dir);
-    std::fs::write(&record, format!("digest={digest}\n").as_bytes())
-        .map_err(|e| format!("V2-NATIVE REFUSAL cause=CalibrationRecordUnwritable — {e}"))
-}
-
-/// The verified usable-hit evidence, read off the artefacts actually on disk and checked against the
-/// records the build wrote. Every field is the RESULT of a verification, never the presence of a field:
+/// The verified usable-hit evidence for ONE consumer, read off the artefacts actually on disk and checked
+/// against the ONE record that sits beside the binary being judged. Every field is the RESULT of a
+/// verification, never the presence of a field. Each value the consumer demands is computed exactly ONCE per
+/// observation — the binary is hashed at most once and the workspace walked at most once — and the other
+/// consumer's field is never computed. Unreadable evidence is unverifiable, and unverifiable evidence reads
+/// ABSENT (the consumer then requests fresh production), never present.
 ///
-///   * `binary_present` — the binary is a file that exists and can be hashed.
-///   * `parse_compiler_identity_present` — the preparation carries a non-empty parse identity.
-///   * `original_identity_bound_to_binary` — the binding record exists, its `digest` equals the SHA-256 of
-///     the binary actually on disk, AND its `identity` equals the carried identity. A foreign identity on
-///     this binary, or a binary replaced while its record was kept, fails one equality and reads unbound.
-///   * `calibration_workspace_present` — the consumed crate dir is a directory that can be walked.
-///   * `calibration_input_present` — the calibration record exists and its `digest` equals the SHA-256 of
-///     the file population actually under the consumed workspace. A removed calibration source fails it.
-///
-/// An unreadable artefact is unverifiable, and unverifiable evidence reads ABSENT (the consumer then
-/// requests fresh production), never present.
+///   * CLI product: `binary_present` (hashed once); `original_identity_bound_to_binary` — the record's
+///     `digest` equals the SHA-256 of the binary on disk AND its `identity` equals the carried identity. A
+///     foreign identity on this binary, or a binary replaced while its record was kept, fails one equality.
+///     The workspace is not touched — the CLI consumer owes no calibration evidence.
+///   * Self-host calibration: `original_identity_bound_to_binary` — the record's `digest` equals the SHA-256
+///     of the binary on disk, so the calibration evidence is bound to THIS product's binary and cannot be
+///     carried over from another; `calibration_workspace_present` (walked once); `calibration_input_present`
+///     — the record's `calibration_digest` equals the digest of the file population actually consumed. A
+///     removed calibration source, or a whole foreign workspace, changes the population and fails it. The
+///     carried parse identity is not consulted — the self-host entry derives none.
 fn native_hit_product_from_evidence(
+    consumer: NativeProductConsumer,
     binary_path: &Path,
     parse_compiler_identity: &str,
     emitted_crate_dir: Option<&Path>,
 ) -> NativeHitProduct {
-    let binary_present = native_hit_binary_digest(binary_path).is_some();
-    let parse_compiler_identity_present = !parse_compiler_identity.is_empty();
-    let original_identity_bound_to_binary = {
-        let on_disk = native_hit_binary_digest(binary_path);
-        match (on_disk, native_hit_read_binding_record(binary_path)) {
-            (Some(on_disk), Some((record_digest, record_identity))) => {
-                record_digest == on_disk && record_identity == parse_compiler_identity
-            }
-            _ => false,
-        }
-    };
-    let calibration_workspace_present =
-        emitted_crate_dir.is_some_and(|d| native_hit_workspace_files(d).is_ok());
-    let calibration_input_present = match (
-        emitted_crate_dir,
-        emitted_crate_dir.map(native_hit_calibration_record_path),
-    ) {
-        (Some(dir), Some(record)) => match (
-            native_hit_workspace_files(dir)
-                .ok()
-                .map(|f| native_hit_inputs_digest(&f)),
-            native_hit_read_calibration_record(&record),
-        ) {
-            (Some(consumed), Some(record_digest)) => consumed == record_digest,
-            _ => false,
-        },
+    // One read of the product-bound record, shared by both consumers; one hash of the binary, shared by
+    // the presence and binding checks. Neither is repeated.
+    let on_disk = native_hit_binary_digest(binary_path);
+    let record = native_hit_read_binding_record(binary_path);
+    let bound_to_this_binary = match (&on_disk, &record) {
+        (Some(on_disk), Some(rec)) => rec.digest == *on_disk,
         _ => false,
     };
-    NativeHitProduct {
-        binary_present,
-        parse_compiler_identity_present,
-        original_identity_bound_to_binary,
-        calibration_workspace_present,
-        calibration_input_present,
+    match consumer {
+        NativeProductConsumer::CliProduct => NativeHitProduct {
+            binary_present: on_disk.is_some(),
+            parse_compiler_identity_present: !parse_compiler_identity.is_empty(),
+            original_identity_bound_to_binary: bound_to_this_binary
+                && record
+                    .as_ref()
+                    .is_some_and(|rec| rec.identity.as_deref() == Some(parse_compiler_identity)),
+            // The CLI consumer verifies no calibration evidence; it is never computed here.
+            calibration_workspace_present: false,
+            calibration_input_present: false,
+        },
+        NativeProductConsumer::SelfHostCalibration => {
+            let files = emitted_crate_dir.map(native_hit_workspace_files);
+            let calibration_input_present = match (&files, &record) {
+                (Some(Ok(files)), Some(rec)) => {
+                    rec.calibration_digest.as_deref()
+                        == Some(native_hit_inputs_digest(files).as_str())
+                }
+                _ => false,
+            };
+            NativeHitProduct {
+                // The self-host entry derives no parse identity, so presence is judged on the workspace.
+                binary_present: on_disk.is_some(),
+                parse_compiler_identity_present: true,
+                // The calibration record is bound to this product's binary by its content digest; a record
+                // carried over from another product, or a binary replaced under a kept record, reads unbound.
+                original_identity_bound_to_binary: bound_to_this_binary
+                    && record
+                        .as_ref()
+                        .is_some_and(|rec| rec.calibration_digest.is_some()),
+                calibration_workspace_present: files.as_ref().is_some_and(|f| f.is_ok()),
+                calibration_input_present,
+            }
+        }
     }
 }
 
@@ -650,31 +667,39 @@ fn native_hit_binary_digest(binary_path: &Path) -> Option<String> {
     sha256_file(binary_path).ok()
 }
 
-fn native_hit_read_binding_record(binary_path: &Path) -> Option<(String, String)> {
+/// The product-bound record: the binary-content `digest`, and the optional `identity` (CLI product) and
+/// `calibration_digest` (self-host product) fields the relevant consumer verifies. A missing line reads
+/// `None` for that field, so a record that does not carry the evidence the judging consumer needs cannot
+/// satisfy its verification.
+struct NativeHitRecord {
+    digest: String,
+    identity: Option<String>,
+    calibration_digest: Option<String>,
+}
+
+fn native_hit_read_binding_record(binary_path: &Path) -> Option<NativeHitRecord> {
     let body = std::fs::read_to_string(native_hit_binding_record_path(binary_path)).ok()?;
-    let digest = body
-        .lines()
-        .find_map(|l| l.strip_prefix("digest="))
-        .map(|s| s.trim().to_string())?;
-    let identity = body
-        .lines()
-        .find_map(|l| l.strip_prefix("identity="))
-        .map(|s| s.trim().to_string())?;
-    Some((digest, identity))
+    let field = |prefix: &str| {
+        body.lines()
+            .find_map(|l| l.strip_prefix(prefix))
+            .map(|s| s.trim().to_string())
+    };
+    Some(NativeHitRecord {
+        digest: field("digest=")?,
+        identity: field("identity="),
+        calibration_digest: field("calibration_digest="),
+    })
 }
 
-fn native_hit_read_calibration_record(record: &Path) -> Option<String> {
-    let body = std::fs::read_to_string(record).ok()?;
-    body.lines()
-        .find_map(|l| l.strip_prefix("digest="))
-        .map(|s| s.trim().to_string())
-}
-
-/// The evidence a preparation carries, delegated to the verified adapter over the artefacts it names. This
-/// is the one bridge from a preparation to the decision; the controls build the same evidence from real
-/// on-disk artefacts and drive the very same `native_hit_consumer_refusal`.
-fn native_hit_product_from_preparation(prepared: &EmittedPreparation) -> NativeHitProduct {
+/// The evidence a preparation carries for the named consumer, delegated to the verified adapter over the
+/// artefacts it names. This is the one bridge from a preparation to the decision; the controls build the
+/// same evidence from real on-disk artefacts and drive the very same `native_hit_consumer_refusal`.
+fn native_hit_product_from_preparation(
+    prepared: &EmittedPreparation,
+    consumer: NativeProductConsumer,
+) -> NativeHitProduct {
     native_hit_product_from_evidence(
+        consumer,
         &prepared.binary_path,
         &prepared.parse_compiler_identity,
         prepared.emitted_crate_dir.as_deref(),
@@ -1307,15 +1332,32 @@ fn prepare_emitted_compiler_for_entry(
     } else {
         String::new()
     };
-    // THE WRITER RECORDS THE VERIFIED EVIDENCE at the moment this run holds the bytes it produced: the
-    // binary's content digest bound to the parse identity (only when one was derived, i.e. the CLI entry),
-    // and the calibration workspace's file population. The guard later re-derives both against the artefacts
-    // actually on disk; a restored HIT writes neither. `binary_identity` is `sha256_file` of this binary, so
-    // the binding record binds the identity to the binary's CONTENT, not to its name.
+    // THE WRITER RECORDS, once, only the evidence THIS entry's consumer will verify, in the ONE record
+    // bound to the product's binary. `binary_identity` is `sha256_file` of this binary, so the record binds
+    // whatever it names to the binary's CONTENT, not its name. A restored HIT returns before this point and
+    // writes nothing, so it stays cold on both axes.
+    //   * The CLI product (V2_NATIVE_CLI_ENTRY, the only entry that derives a parse identity) owes its
+    //     identity bound to the binary content; it never runs the calibration suite, so it does not pay to
+    //     walk the workspace for a calibration digest.
+    //   * The self-host product (NATIVE_COMPILE_ENTRY, the only entry that runs the calibration suite) owes
+    //     its produced workspace population bound to the binary; it derives no parse identity, so no identity
+    //     line is written and a CLI consumer judging this binary refuses it.
     if !parse_compiler_identity.is_empty() {
-        write_native_hit_binding_record(&binary_path, &binary_identity, &parse_compiler_identity)?;
+        write_native_hit_binding_record(
+            &binary_path,
+            &binary_identity,
+            Some(&parse_compiler_identity),
+            None,
+        )?;
+    } else if entry == NATIVE_COMPILE_ENTRY {
+        let calibration_digest = native_hit_inputs_digest(&native_hit_workspace_files(&crate_dir)?);
+        write_native_hit_binding_record(
+            &binary_path,
+            &binary_identity,
+            None,
+            Some(&calibration_digest),
+        )?;
     }
-    write_native_hit_calibration_inputs_record(&crate_dir)?;
     Ok(EmittedPreparation {
         binary_path,
         binary_identity,
@@ -2409,7 +2451,8 @@ fn run_runtime_calibration(prepared: &EmittedPreparation) -> Result<(), String> 
     // calibration is the consumer that owes an emitted WORKSPACE it can run the suite against; a restored
     // hit has none, so the guard requests fresh production here rather than reporting calibration it did
     // not run. On a fresh run the guard returns None and this proceeds to the suite exactly as before.
-    let self_host_product = native_hit_product_from_preparation(prepared);
+    let self_host_product =
+        native_hit_product_from_preparation(prepared, NativeProductConsumer::SelfHostCalibration);
     if let Some(refusal) = native_hit_consumer_refusal(
         NativeProductConsumer::SelfHostCalibration,
         &self_host_product,
@@ -4384,7 +4427,8 @@ pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, Str
     // walking the door and then keeping/publishing a product whose identity proves nothing about the
     // binary that ran. A matching (fresh) product falls through and runs the live door below, which a
     // hit never stands in for.
-    let cli_hit_product = native_hit_product_from_preparation(&prepared);
+    let cli_hit_product =
+        native_hit_product_from_preparation(&prepared, NativeProductConsumer::CliProduct);
     if let Some(refusal) =
         native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &cli_hit_product)
     {
@@ -6618,19 +6662,38 @@ mod native_hit_evidence_tests {
         std::fs::write(path, bytes).expect("write fixture file");
     }
 
-    /// A binary as the BUILD produces it: the bytes on disk plus the binding record the writer emits —
-    /// the SHA-256 of the binary's content and the parse identity derived for it.
+    /// A CLI product as the BUILD produces it: the bytes on disk plus the record the writer emits — the
+    /// SHA-256 of the binary's content and the parse identity derived for it (no calibration digest; the
+    /// CLI consumer owes none). This drives the production WRITER, so the witnesses exercise the same bytes
+    /// the reader later re-derives against.
     fn produced_binary(dir: &Path, name: &str, content: &[u8], identity: &str) -> PathBuf {
         let bin = dir.join(name);
         write_file(&bin, content);
         let digest = sha256_file(&bin).expect("hash fixture binary");
-        write_native_hit_binding_record(&bin, &digest, identity).expect("write binding record");
+        write_native_hit_binding_record(&bin, &digest, Some(identity), None)
+            .expect("write binding record");
+        bin
+    }
+
+    /// A self-host product as the BUILD produces it: the binary plus the record bound to it carrying the
+    /// calibration population digest over `ws` (no identity line; the self-host entry derives none). Drives
+    /// the same production WRITER the self-host fresh path uses.
+    fn produced_self_host_product(dir: &Path, name: &str, content: &[u8], ws: &Path) -> PathBuf {
+        let bin = dir.join(name);
+        write_file(&bin, content);
+        let digest = sha256_file(&bin).expect("hash fixture binary");
+        let calibration = native_hit_inputs_digest(
+            &native_hit_workspace_files(ws).expect("walk fixture workspace"),
+        );
+        write_native_hit_binding_record(&bin, &digest, None, Some(&calibration))
+            .expect("write calibration evidence into the product-bound record");
         bin
     }
 
     /// A calibration workspace as the BUILD produces it: a Cargo.toml plus a NON-Cargo calibration source
-    /// (the module carrying `counting_allocator_tests`), then the calibration-inputs record over that
-    /// population. Removing the source — not the Cargo.toml — is what the red control must catch.
+    /// (the module carrying `counting_allocator_tests`). No record is written beside it — the expected
+    /// population digest lives in the record bound to the product's binary, so it cannot travel with the
+    /// workspace. Removing a source, or substituting the whole workspace, is what the red control catches.
     fn produced_workspace(dir: &Path) -> PathBuf {
         let ws = dir.join("emitted-crate");
         write_file(
@@ -6641,7 +6704,6 @@ mod native_hit_evidence_tests {
             &ws.join("src/lib.rs"),
             b"#[cfg(test)] mod counting_allocator_tests {}\n",
         );
-        write_native_hit_calibration_inputs_record(&ws).expect("write calibration record");
         ws
     }
 
@@ -6651,32 +6713,52 @@ mod native_hit_evidence_tests {
         identity: &str,
         crate_dir: Option<&Path>,
     ) -> Option<String> {
-        let product = native_hit_product_from_evidence(binary_path, identity, crate_dir);
+        let product = native_hit_product_from_evidence(consumer, binary_path, identity, crate_dir);
         native_hit_consumer_refusal(consumer, &product)
     }
 
     // ---- REAL-EVIDENCE WITNESSES (drive the production adapter) ---------------------
 
-    // GREEN: a binary whose binding record agrees with its content and carried identity, over a workspace
-    // whose calibration record agrees with the files on disk — takes NO guard branch for either consumer, so
-    // the caller proceeds to its live gate / calibration. This is the fresh / matching product path.
+    // GREEN: a binary whose record agrees with its content, carries its identity, and carries the produced
+    // workspace population — takes NO guard branch for either consumer, so the caller proceeds to its live
+    // gate / calibration. This is the fresh / matching product path. The record is written by the production
+    // writer with both fields so each consumer finds the evidence it alone verifies.
     #[test]
     fn a_matching_product_reaches_its_live_checks_for_both_consumers() {
         let dir = temp_fixture("match");
-        let bin = produced_binary(&dir, "bin_a", b"the-emitted-compiler-A", "identity-A");
+        let bin = dir.join("bin_a");
+        write_file(&bin, b"the-emitted-compiler-A");
         let ws = produced_workspace(&dir);
-        let product = native_hit_product_from_evidence(&bin, "identity-A", Some(&ws));
-        assert!(product.binary_present);
-        assert!(product.original_identity_bound_to_binary);
-        assert!(product.calibration_workspace_present);
-        assert!(product.calibration_input_present);
+        let digest = sha256_file(&bin).expect("hash fixture binary");
+        let calibration = native_hit_inputs_digest(
+            &native_hit_workspace_files(&ws).expect("walk fixture workspace"),
+        );
+        write_native_hit_binding_record(&bin, &digest, Some("identity-A"), Some(&calibration))
+            .expect("write fully-evidenced record");
+        let cli = native_hit_product_from_evidence(
+            NativeProductConsumer::CliProduct,
+            &bin,
+            "identity-A",
+            Some(&ws),
+        );
+        assert!(cli.binary_present);
+        assert!(cli.original_identity_bound_to_binary);
         assert_eq!(
-            native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &product),
+            native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &cli),
             None,
             "a matching product must reach the live CLI gate, not be refused"
         );
+        let self_host = native_hit_product_from_evidence(
+            NativeProductConsumer::SelfHostCalibration,
+            &bin,
+            "",
+            Some(&ws),
+        );
+        assert!(self_host.original_identity_bound_to_binary);
+        assert!(self_host.calibration_workspace_present);
+        assert!(self_host.calibration_input_present);
         assert_eq!(
-            native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &product),
+            native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &self_host),
             None,
             "a matching product must reach the calibration suite, not be refused"
         );
@@ -6725,23 +6807,63 @@ mod native_hit_evidence_tests {
     }
 
     // RED (removed calibration input): the produced workspace loses its NON-Cargo calibration source. The
-    // consumed file population no longer matches the calibration record, so self-host refuses — proving the
-    // check is over what the suite consumes, not over Cargo.toml existing.
+    // consumed file population no longer matches the calibration digest bound to the binary, so self-host
+    // refuses — proving the check is over what the suite consumes, not over Cargo.toml existing.
     #[test]
     fn a_removed_calibration_source_is_refused_by_self_host() {
         let dir = temp_fixture("rminput");
-        let bin = produced_binary(&dir, "bin_a", b"the-emitted-compiler-A", "identity-A");
         let ws = produced_workspace(&dir);
+        let bin = produced_self_host_product(&dir, "bin_a", b"the-emitted-compiler-A", &ws);
         // Remove the calibration source (NOT Cargo.toml). Cargo.toml still exists — a presence check would
-        // pass — but the consumed population differs from the record.
+        // pass — but the consumed population differs from the recorded digest.
         std::fs::remove_file(ws.join("src/lib.rs")).expect("remove calibration source");
         let r = refusal_on_evidence(
             NativeProductConsumer::SelfHostCalibration,
             &bin,
-            "identity-A",
+            "",
             Some(&ws),
         )
         .expect("self-host must refuse a workspace missing a calibration source");
+        assert!(r.contains(NATIVE_HIT_MISSING_CALIBRATION_INPUT));
+        assert!(r.contains(NATIVE_HIT_LIVE_CHECK_SELF_HOST));
+    }
+
+    // RED (whole-workspace substitution): product A's binary, judged against product B's ENTIRE intact
+    // workspace. Because the expected calibration digest is bound to the binary (not carried beside the
+    // workspace), B's intact population does not match A's recorded digest and self-host refuses — the exact
+    // case where handing A a foreign, internally-consistent workspace plus its own record would otherwise
+    // pass (P1, calibration evidence transferable).
+    #[test]
+    fn a_whole_foreign_workspace_is_refused_by_self_host() {
+        let dir = temp_fixture("wswap");
+        // Product A produces its own workspace and its record binds that population to A's binary.
+        let ws_a = dir.join("ws_a");
+        write_file(
+            &ws_a.join("Cargo.toml"),
+            b"[package]\nname = \"v2-emitted-runtime\"\n",
+        );
+        write_file(
+            &ws_a.join("src/lib.rs"),
+            b"#[cfg(test)] mod counting_allocator_tests {}\n",
+        );
+        let bin_a = produced_self_host_product(&dir, "bin_a", b"the-emitted-compiler-A", &ws_a);
+        // Product B's intact, self-consistent workspace is then handed to A's binary.
+        let ws_b = dir.join("ws_b");
+        write_file(
+            &ws_b.join("Cargo.toml"),
+            b"[package]\nname = \"v2-emitted-runtime-other\"\n",
+        );
+        write_file(
+            &ws_b.join("src/lib.rs"),
+            b"#[cfg(test)] mod counting_allocator_tests {}\n#[cfg(test)] mod extra {}\n",
+        );
+        let r = refusal_on_evidence(
+            NativeProductConsumer::SelfHostCalibration,
+            &bin_a,
+            "",
+            Some(&ws_b),
+        )
+        .expect("self-host must refuse a foreign workspace, even intact and self-consistent");
         assert!(r.contains(NATIVE_HIT_MISSING_CALIBRATION_INPUT));
         assert!(r.contains(NATIVE_HIT_LIVE_CHECK_SELF_HOST));
     }
@@ -6777,7 +6899,9 @@ mod native_hit_evidence_tests {
         let self_host =
             refusal_on_evidence(NativeProductConsumer::SelfHostCalibration, &bin, "", None)
                 .expect("a binary-only hit cannot discharge self-host calibration");
-        assert!(self_host.contains(NATIVE_HIT_MISSING_CALIBRATION_WORKSPACE));
+        // The record is the calibration evidence's anchor: a binary with no product-bound record carries no
+        // calibration digest, so the binding check (record bound to this binary) is the first gap named.
+        assert!(self_host.contains(NATIVE_HIT_MISSING_IDENTITY_UNBOUND));
     }
 
     // P2: the cold fallback names the path the preparation ACTUALLY implements (a store MISS / refused
@@ -6852,19 +6976,22 @@ mod native_hit_evidence_tests {
         assert!(r.contains(NATIVE_HIT_LIVE_CHECK_CLI));
     }
 
-    // GREEN (per-consumer): the same hit the CLI refuses is still usable for self-host
+    // GREEN (per-consumer): a product that carries its binary-bound record and workspace but NO parse
+    // identity is refused by the CLI (which owes the identity) yet is still usable for self-host (which owes
+    // the workspace, not the parse identity). The binding to the binary — not the parse identity — is what
+    // both consumers share.
     #[test]
     fn a_missing_cli_identity_leaves_self_host_usable() {
         let p = NativeHitProduct {
             parse_compiler_identity_present: false,
-            original_identity_bound_to_binary: false,
+            original_identity_bound_to_binary: true,
             ..intact()
         };
         assert!(refusal_for(NativeProductConsumer::CliProduct, &p).is_some());
         assert_eq!(
             refusal_for(NativeProductConsumer::SelfHostCalibration, &p),
             None,
-            "self-host calibration owes a workspace, not the parse identity, so it stays usable"
+            "self-host calibration owes a workspace and a binary-bound record, not the parse identity"
         );
     }
 
