@@ -163,11 +163,14 @@ fn ambiguous_candidate_projection_count(node: Node) -> Int {
   )
 }
 
+// THE POOL ROW'S IDENTITY IS THE CARRIER, NOTHING ELSE (manager rulings msg_928d6c59 Q2 and
+// msg_c5f0e860 a): the record holds the qualified name the resolver's one producer minted, read off
+// the row's own declaration_identity edge. The former text tuple (qualified_name/name/module_path/
+// rel_path strings) is GONE: it was a second representation of the same identity, and a dotted
+// string is not a name. Nothing here re-splits a rendering; renderings live only in refusal and
+// diagnostic text, never in a lookup or an identity comparison.
 type PoolDeclarationIdentity {
-  qualified_name: String
-  name: String
-  module_path: String
-  rel_path: String
+  declaration_identity: v2.std.qualified_name.QualifiedName
 }
 
 type ResolvedDeclarationLocator {
@@ -177,39 +180,27 @@ type ResolvedDeclarationLocator {
   rel_path: String
 }
 
-fn resolved_declaration_locators_equal(
-  a: ResolvedDeclarationLocator,
-  b: ResolvedDeclarationLocator
-) -> Bool {
-  a.qualified_name == b.qualified_name
-    && a.name == b.name
-    && a.module_path == b.module_path
-    && a.rel_path == b.rel_path
-}
+// resolved_declaration_locators_equal retired with R2/R3 (msg_c5f0e860 a): it compared four TEXT
+// fields — a second by-spelling identity comparison with no consumer. The locator type remains as
+// marshal-side rendering data (diagnostics); identity comparisons answer on the carrier only.
 
 type DeclFactLookup
   = DeclFactMissing
   | DeclFactUnique { fact: DeclFact }
   | DeclFactAmbiguous { candidates: List<DeclFact> }
 
-fn decl_fact_module_path_from_qualified_name(fact: DeclFact) -> String {
-  let suffix = concat(".", fact.name)
-  let qn_len = string_length(s: fact.qualified_name)
-  let suffix_len = string_length(s: suffix)
-  if qn_len >= suffix_len
-    && substring(s: fact.qualified_name, start: qn_len - suffix_len, end: qn_len) == suffix {
-    substring(s: fact.qualified_name, start: 0, end: qn_len - suffix_len)
-  } else {
-    ""
-  }
-}
+// R1 retired (msg_c5f0e860 a): the module path is no longer re-derived from a dotted rendering by
+// substring arithmetic. There is no live reader of a split module path; a future need reads SEGMENTS
+// from the carrier, never the rendering.
 
-fn pool_declaration_identity_from_fact(fact: DeclFact) -> PoolDeclarationIdentity {
-  PoolDeclarationIdentity {
-    qualified_name: fact.qualified_name,
-    name: fact.name,
-    module_path: decl_fact_module_path_from_qualified_name(fact: fact),
-    rel_path: fact.rel_path,
+// R2/R3 switched to the carrier (msg_c5f0e860 a): a row's identity IS the qualified name its
+// declaration_identity edge carries. A row with no such edge answers absent from
+// decl_fact_qualified_path_optional and is NEVER matched by name as a fallback (msg_1d4c42ab): the
+// rendering string stays for refusals and diagnostics only.
+fn pool_declaration_identity_from_fact(fact: DeclFact) -> Optional<PoolDeclarationIdentity> {
+  match decl_fact_qualified_path_optional(fact: fact) {
+    Absent => optional_absent()
+    Present { value: carrier } => optional_present(value: PoolDeclarationIdentity { declaration_identity: carrier })
   }
 }
 
@@ -217,20 +208,17 @@ fn pool_declaration_identities_equal(
   a: PoolDeclarationIdentity,
   b: PoolDeclarationIdentity
 ) -> Bool {
-  a.qualified_name == b.qualified_name
-    && a.name == b.name
-    && a.module_path == b.module_path
-    && a.rel_path == b.rel_path
+  a.declaration_identity == b.declaration_identity
 }
 
 fn decl_fact_matches_pool_declaration_identity(
   fact: DeclFact,
   identity: PoolDeclarationIdentity
 ) -> Bool {
-  pool_declaration_identities_equal(
-    a: pool_declaration_identity_from_fact(fact: fact),
-    b: identity
-  )
+  match decl_fact_qualified_path_optional(fact: fact) {
+    Absent => false
+    Present { value: held } => held == identity.declaration_identity
+  }
 }
 
 // THE ROW'S OWN DECLARATION PATH, READ AS IDENTITY. The producer mints the row's reference to its own
@@ -321,6 +309,30 @@ fn decl_fact_lookup_candidate_count(lookup: DeclFactLookup) -> Int {
     DeclFactAmbiguous { candidates: cands } => length(xs: cands)
     DeclFactMissing => 0
     DeclFactUnique { fact: _ } => 0
+  }
+}
+
+// The answer-carrier for cross-module readers (claims, lenses): the unique fact as an Optional, so
+// no consumer needs a cross-module variant pattern on DeclFactLookup.
+fn decl_fact_lookup_unique_optional(lookup: DeclFactLookup) -> Optional<DeclFact> {
+  match lookup {
+    DeclFactUnique { fact: fact } => optional_present(value: fact)
+    DeclFactMissing => optional_absent()
+    DeclFactAmbiguous { candidates: _ } => optional_absent()
+  }
+}
+
+// The first Ambiguous candidate, for cross-module readers that must inspect WHICH rows fused
+// without a cross-module variant pattern.
+fn decl_fact_lookup_first_candidate(lookup: DeclFactLookup) -> Optional<DeclFact> {
+  match lookup {
+    DeclFactAmbiguous { candidates: cands } =>
+      match list_head(xs: cands) {
+        Present { value: first } => optional_present(value: first)
+        Absent => optional_absent()
+      }
+    DeclFactMissing => optional_absent()
+    DeclFactUnique { fact: _ } => optional_absent()
   }
 }
 

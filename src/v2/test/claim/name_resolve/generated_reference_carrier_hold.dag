@@ -143,40 +143,7 @@ fn gc_producer_mints_the_carrier_v() -> Bool {
 // (data_initializer_identity.rs mint_introduction_reference), so host-marshalled copies are NOT this
 // shape; an atom-keyed copy is refused, located at the read.
 fn gc_atom_keyed_identity_is_refused_v() -> Bool {
-  let seam_row = v2.std.decl_index.DeclFact {
-    qualified_name: "host.seam.row",
-    name: "seam",
-    kind: v2.std.decl_index.DataItem,
-    node: v2.std.node.node_synthetic(
-      kind: v2.std.node.TypeNode {
-        connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
-      },
-      children: [
-        v2.std.node.Edge {
-          label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "declaration_identity") },
-          target: v2.std.node.node_synthetic(
-            kind: v2.std.node.TypeNode {
-              connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "DeclarationIdentityProjection") }
-            },
-            children: [
-              v2.std.node.Edge {
-                label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "qualified_name") },
-                target: v2.std.node.node_synthetic(
-                  kind: v2.std.node.TypeNode {
-                    connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "host.seam.row") }
-                  },
-                  children: []
-                ),
-                declaration: v2.std.node.NotADeclaration
-              }
-            ]
-          ),
-          declaration: v2.std.node.NotADeclaration
-        }
-      ]
-    ),
-    rel_path: "host/read.at"
-  }
+  let seam_row = gc_atom_keyed_seam_row()
   // The path read refuses...
   match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: seam_row) {
     Absent =>
@@ -213,6 +180,121 @@ fn gc_foreign_homonym_keeps_its_own_row_v() -> Bool {
         Absent => false
       }
     Absent => false
+  }
+}
+
+// CELL GC6 (R3 TWIN, TEXT-COLLISION OVER THE POOL-IDENTITY LOOKUP, manager msg_c5f0e860 a): the
+// same two same-rendering rows ("probe.a.b.c" from ["probe","a","b","c"] and from
+// ["probe","a","b.c"]) read APART through decl_fact_lookup_by_pool_declaration_identity: an identity
+// carrying one path answers THAT row uniquely; an identity no row carries answers Missing; and the
+// answers' carriers are the two distinct paths -- proof the key is the carrier, since a text key
+// would answer the mirror-image way (fusing the renderings, missing neither).
+fn gc_pool_identity_follows_the_carrier_v() -> Bool {
+  let rows = gc_rows_populate()
+  let p1 = gc_path(["probe", "a", "b", "c"])
+  let p2 = gc_path(["probe", "a", "b.c"])
+  let nobody = gc_path(["probe", "nobody", "writes", "this"])
+  let identity1 = v2.std.data_initializer_identity.PoolDeclarationIdentity { declaration_identity: p1 }
+  let identity2 = v2.std.data_initializer_identity.PoolDeclarationIdentity { declaration_identity: p2 }
+  let identity_nobody = v2.std.data_initializer_identity.PoolDeclarationIdentity { declaration_identity: nobody }
+  let look1 = v2.std.data_initializer_identity.decl_fact_lookup_by_pool_declaration_identity(identity: identity1, facts: rows)
+  let look2 = v2.std.data_initializer_identity.decl_fact_lookup_by_pool_declaration_identity(identity: identity2, facts: rows)
+  let look_nobody = v2.std.data_initializer_identity.decl_fact_lookup_by_pool_declaration_identity(identity: identity_nobody, facts: rows)
+  match v2.std.data_initializer_identity.decl_fact_lookup_unique_optional(lookup: look1) {
+    Present { value: r1 } =>
+      match v2.std.data_initializer_identity.decl_fact_lookup_unique_optional(lookup: look2) {
+        Present { value: r2 } =>
+          v2.std.data_initializer_identity.decl_fact_lookup_is_missing(lookup: look_nobody)
+            && match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: r1) {
+                 Present { value: held1 } =>
+                   match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: r2) {
+                     Present { value: held2 } => held1 == p1 && held2 == p2 && held1 != held2
+                     Absent => false
+                   }
+                 Absent => false
+               }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+// CELL GC7 (R3 NO-FALLBACK PINNED, plus carrier-fusion and absent-carrier arms): two rows carrying
+// the SAME carrier path answer Ambiguous with count 2 (the lookup keys on identity alone -- a text
+// key would answer count 1 here, fusing the renderings); a row whose identity child is a text atom
+// is refused -- the factory answers absent and the lookup never finds it, never falls back to its
+// rendering text (manager ruling msg_1d4c42ab).
+fn gc_pool_identity_no_fallback_v() -> Bool {
+  let p1 = gc_path(["probe", "a", "b", "c"])
+  let rows = gc_rows_populate()
+  let twin = gc_row(path: p1, rendering: "probe.a.b.c")
+  let identity1 = v2.std.data_initializer_identity.PoolDeclarationIdentity { declaration_identity: p1 }
+  let fused = v2.std.data_initializer_identity.decl_fact_lookup_by_pool_declaration_identity(
+    identity: identity1,
+    facts: list_snoc_item(xs: rows, item: twin)
+  )
+  let seam = gc_atom_keyed_seam_row()
+  let seam_path = v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: seam)
+  let seam_lookup = v2.std.data_initializer_identity.decl_fact_lookup_by_pool_declaration_identity(
+    identity: identity1,
+    facts: [seam]
+  )
+  let seam_factory = v2.std.data_initializer_identity.pool_declaration_identity_from_fact(fact: seam)
+  let seam_matches = v2.std.data_initializer_identity.decl_fact_matches_pool_declaration_identity(
+    fact: seam,
+    identity: identity1
+  )
+  v2.std.data_initializer_identity.decl_fact_lookup_is_ambiguous(lookup: fused)
+    && v2.std.data_initializer_identity.decl_fact_lookup_candidate_count(lookup: fused) == 2
+    && match v2.std.data_initializer_identity.decl_fact_lookup_first_candidate(lookup: fused) {
+         Present { value: first } =>
+           match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: first) {
+             Present { value: held } => held == p1
+             Absent => false
+           }
+         Absent => false
+       }
+    && match seam_path { Absent => true Present { value: _ } => false }
+    && v2.std.data_initializer_identity.decl_fact_lookup_is_missing(lookup: seam_lookup)
+    && match seam_factory { Absent => true Present { value: _ } => false }
+    && !seam_matches
+}
+
+// The GC3 seam row, factored so GC7 re-uses the identical atom-keyed shape.
+fn gc_atom_keyed_seam_row() -> v2.std.decl_index.DeclFact {
+  v2.std.decl_index.DeclFact {
+    qualified_name: "host.seam.row",
+    name: "seam",
+    kind: v2.std.decl_index.DataItem,
+    node: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode {
+        connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
+      },
+      children: [
+        v2.std.node.Edge {
+          label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "declaration_identity") },
+          target: v2.std.node.node_synthetic(
+            kind: v2.std.node.TypeNode {
+              connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "DeclarationIdentityProjection") }
+            },
+            children: [
+              v2.std.node.Edge {
+                label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "qualified_name") },
+                target: v2.std.node.node_synthetic(
+                  kind: v2.std.node.TypeNode {
+                    connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "host.seam.row") }
+                  },
+                  children: []
+                ),
+                declaration: v2.std.node.NotADeclaration
+              }
+            ]
+          ),
+          declaration: v2.std.node.NotADeclaration
+        }
+      ]
+    ),
+    rel_path: "host/read.at"
   }
 }
 
@@ -260,11 +342,29 @@ fn gc_foreign_homonym_keeps_its_own_row_leg() -> std.process.ProcessExit {
   }
 }
 
-// CLAIMS: the five cells, adjudicated by the claim route; each delegates to the same _v() checker the
-// run-route legs execute.
+fn gc_pool_identity_follows_the_carrier_leg() -> std.process.ProcessExit {
+  if gc_pool_identity_follows_the_carrier_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gc: cell gc_pool_identity_follows_the_carrier did not hold")
+  }
+}
+
+fn gc_pool_identity_no_fallback_leg() -> std.process.ProcessExit {
+  if gc_pool_identity_no_fallback_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gc: cell gc_pool_identity_no_fallback did not hold")
+  }
+}
+
+// CLAIMS: the eight cells, adjudicated by the claim route; each delegates to the same _v() checker
+// the run-route legs execute.
 
 test fn gc_distinct_paths_sharing_a_rendering_read_apart() -> Bool { gc_distinct_paths_sharing_a_rendering_read_apart_v() }
 test fn gc_identity_child_is_the_resolvers_carrier() -> Bool { gc_identity_child_is_the_resolvers_carrier_v() }
 test fn gc_producer_mints_the_carrier() -> Bool { gc_producer_mints_the_carrier_v() }
 test fn gc_atom_keyed_identity_is_refused() -> Bool { gc_atom_keyed_identity_is_refused_v() }
 test fn gc_foreign_homonym_keeps_its_own_row() -> Bool { gc_foreign_homonym_keeps_its_own_row_v() }
+test fn gc_pool_identity_follows_the_carrier() -> Bool { gc_pool_identity_follows_the_carrier_v() }
+test fn gc_pool_identity_no_fallback() -> Bool { gc_pool_identity_no_fallback_v() }
