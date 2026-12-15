@@ -53,7 +53,7 @@ import v1.compiler.infer_types {
 import v1.compiler.infer_env {
   TypeEnv, TypeBinding, authored_name, census_declaration_type_env, declared_module_owner, declaration_substitution_basis,
   is_recursive_type, lookup_type, lookup_type_for,
-  GlobalBareLookupState, GlobalBareCandidate, borrowed_generic_param_names, global_bare_policy_candidate, global_bare_chain_candidates, global_bare_declarer_in_scope, lookup_binding_by_name, lookup_binding_by_name_local, qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup,
+  GlobalBareLookupState, GlobalBareCandidate, borrowed_generic_param_names, global_bare_policy_candidate, global_bare_declarer_in_scope, lookup_binding_by_name, lookup_binding_by_name_local, qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup,
   listed_import_required_bare_call_blocked, import_visible_name,
   OwnerImportRead, OwnerImportFound, OwnerImportAbsent, OwnerImportAmbiguous, census_owner_import_decl, declaration_ref_of_declaration_node, SymbolIndex
 }
@@ -352,100 +352,6 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
   }
   }
 }
-
-// THE SIBLING THAT NAMES THE DATA, FOR THE CALL SITE THAT MUST REFUSE IT WHERE `census_declaration_identity`
-// DECLINES TO SERVE IT. The kind gate above refuses a DataItem by silence: it answers Absent, and the ExprCall
-// arm's later routes cannot tell that silence from "no declaration exists" — so a bare application of a data
-// value fell through to `global_bare_callable_node`, which types ANY global entry as a nullary callable, and
-// the #18021 fleet crash read a data value as the callee's return. The application occurrence is where the
-// refusal belongs (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence),
-// and the refusal needs the kind fact the gate threw away. This reads the SAME borrowed_census_decl authority
-// — no new census, no new callable authority (gunbc.design_ruling::imports_are_the_terminal_name_mechanism):
-// it answers Present exactly when the gate's DataItem arm was the one that spoke. The method-template gate is
-// mirrored with the same import-visible carve-out, so a receiver-dispatched kernel name stays with the bridge.
-fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensusDecl? {
-  if algebra_method_template_name(name: func_name) && !import_visible_name(env: type_env, name: func_name) {
-    Absent
-  } else {
-  match borrowed_census_decl(type_env: type_env, name: func_name) {
-    BorrowedCensusDeclFound { declaration: bd } =>
-      // The authority is the DECLARED kind field, not `item_kind`: item_kind reads
-      // FnItem off the presence of a BODY, and a data declaration's value IS its
-      // body -- so the kind gate would read every data item as a function and this
-      // census answer would stay silent exactly where it must speak (the trap the
-      // comment above `census_declaration_identity` names). ModuleItemDataValue is
-      // what the parser wrote at the declaration; the arms name every kind.
-      match bd.node.module_item_kind {
-        ModuleItemDataValue => Present { value: bd }
-        ModuleItemTypeDeclaration => Absent
-        ModuleItemFunction => Absent
-        ModuleItemService => Absent
-        ModuleItemResource => Absent
-        ModuleItemUnrecognized => Absent
-        NotAModuleItem => Absent
-      }
-    // READING THROUGH THE SELF-AMBIGUITY (gunb-ai/gunbc#18071, until the index fix lands at
-    // the insert site): the corpus-census pass stores a body-stripped signature projection and
-    // the realized pass stores the realized node, and symbol_index_track_global_bare dedupes by
-    // NODE, not by declaration identity -- so the module's OWN data declaration arrives as an
-    // ambiguity of two index entries for ONE declaration. The application occurrence must still
-    // refuse (the #18021 motivating same-file shape), so this census reads through the ambiguity
-    // under ALL THREE conditions -- one (module_path, declared name); every candidate carries the
-    // ModuleItemDataValue stamp; no candidate declares a function type -- and answers Absent
-    // otherwise, including when a candidate is a genuinely different declaration (two providers
-    // of one spelling stay the strict-ambiguity seam's case; an unimported same-spelling sibling
-    // is off the chain and cannot defeat the refusal, while an imported second provider stays
-    // on the candidate list and makes the one-declaration test answer no).
-    BorrowedCensusDeclAmbiguous { candidates: cands } =>
-      // THE OCCURRENCE SELECTED POPULATION, NOT THE RAW LIST (#18063 handover, control (b)):
-      // borrowed_census_decl hands the Ambiguous arm the ORIGINAL candidates after chain
-      // selection failed; examining every candidate lets an UNIMPORTED same-spelled sibling from
-      // another module defeat the one-declaration test and lose the required refusal. The
-      // population a bare name may bind is the referencing module ancestor chain
-      // (global_bare_chain_candidates -- the same authority chain selection itself uses), so the
-      // read-through asks the three questions OF THE CHAIN POPULATION ONLY. Zero on-chain
-      // candidates -- two off-chain providers, the genuine two-provider ambiguity -- answers
-      // Absent: that case belongs to the strict-ambiguity seam, not here.
-      let chain = global_bare_chain_candidates(env_module_path: type_env.module_path, candidates: cands)
-      if (chain |> count) == 0 {
-        Absent
-      } else {
-        let first_owner = match chain |> first {
-          Present { value: c0 } => c0.module_path
-          Absent => ""
-        }
-        let one_owner = !(chain |> any(c => c.module_path != first_owner))
-        let all_data = !(chain |> any(c => match c.binding.resolved.module_item_kind {
-          ModuleItemDataValue => false
-          ModuleItemTypeDeclaration => true
-          ModuleItemFunction => true
-          ModuleItemService => true
-          ModuleItemResource => true
-          ModuleItemUnrecognized => true
-          NotAModuleItem => true
-        }))
-        let none_declares_fn = !(chain |> any(c => match c.binding.resolved.type_annotation {
-          Present { value: ann } => ann.connective == Arrow
-          Absent => false
-        }))
-        if one_owner && all_data && none_declares_fn {
-          match chain |> first {
-            Present { value: c0 } => Present { value: BorrowedCensusDecl {
-              owner_module_path: c0.module_path,
-              node: c0.binding.resolved
-            } }
-            Absent => Absent
-          }
-        } else {
-          Absent
-        }
-      }
-    BorrowedCensusDeclNotFound => Absent
-  }
-  }
-}
-
-
 
 
 // THE ONE ADMIT-LIST BOTH CALL POPULATIONS ANSWER THROUGH.

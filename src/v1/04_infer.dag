@@ -188,7 +188,7 @@ import std.termination {
   proportional_divisor_from_int_at_least_two,
   OneStep
 }
-import std.algebra { list_snoc_item, AlgebraProfile, FreeMonoidCollectionProfile, FinitelySupportedFunctionProfile, FinitePowerSetProfile, algebra_carriers, carrier_spelling_row_present, FreeSemigroup, CollectionSizeEffect, ShrinkEffect, FreeMonoid, Empty, Cons, carrier_container_equality_rows, kernel_carrier_admits_numeral, NamedTemplate, ReceiverSelf, algebra_method_template_name }
+import std.algebra { list_snoc_item, AlgebraProfile, FreeMonoidCollectionProfile, FinitelySupportedFunctionProfile, FinitePowerSetProfile, algebra_carriers, carrier_spelling_row_present, FreeSemigroup, CollectionSizeEffect, ShrinkEffect, FreeMonoid, Empty, Cons, carrier_container_equality_rows, kernel_carrier_admits_numeral, NamedTemplate, ReceiverSelf }
 import v1.compiler.infer_resolve {
   node_with_declaration, resolve_node, resolve_node_bounded, resolve_item_types, reference_with_declaration, fn_type_param_names, expand_nominal_alias_rhs, preserve_nominal_brand_on_resolve,
   resolve_generic_use_decl, generic_declaration_application,
@@ -258,7 +258,6 @@ import v1.compiler.infer_lookup {
   map_value_type_in_env, map_key_type_in_env, set_element_type_in_env,
   lookup_in_scope, lookup_func_sig, func_env_declared_func_sig, func_sig_from_global_bare,
   resolved_plain_call_target_for_outcome, resolved_declaration_call_target, census_declaration_identity,
-  census_data_item_decl,
   global_bare_callable_node, constructor_declaration_for_admission,
   ConstructorDeclarationLookup, ExactConstructorDeclaration,
   NotAdmissionBearingReference, AdmissionBearingDeclarationUnavailable,
@@ -753,19 +752,6 @@ fn ok_infer(texpr: Node) -> InferResult {
 
 fn semantic_expr_error_node(message: String, span: SourceSpan) -> Node {
   make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: SemanticExprError, message: message, span: span)
-}
-
-// THE CASCADE MARKER: a located semantic refusal already fired below this argument, so the node
-// carries SemanticExprError and an enclosing call must not claim a name is missing because of it.
-fn arg_is_semantic_expr_error(n: Node) -> Bool {
-  match n.expr_data {
-    ExprError { kind: kind, message: _ } =>
-      match kind {
-        SemanticExprError => true
-        _ => false
-      }
-    _ => false
-  }
 }
 
 fn internal_expr_error_node(message: String, span: SourceSpan) -> Node {
@@ -12425,98 +12411,54 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
               // consults the same global_bare map and will return that function NODE as a
               // type (Named(exit_failure)), so the call is typed as the name instead of the
               // return (ProcessExit vs Named(exit_failure) at srv3_boot_once_cd).
-              // THE DATA-NAME GATE, set on the route that mistook a value for a callee. The kind gate of
-              // `census_declaration_identity` refuses a data declaration by SILENCE (Absent), so every route
-              // below cannot tell 'this name is a data value' from 'this name is missing' -- and
-              // `global_bare_callable_node` types any global entry as a nullary callable, which is how a data
-              // value reached the emit boundary as a callee (gunb-ai/gunbc#18021). The application occurrence
-              // is where the refusal belongs (gunbc.plans.interpreter_back_doors::
-              // applying-a-non-callable-data-value-refuses-at-its-own-occurrence), and the census answers the
-              // data fact from the SAME borrowed_census_decl authority (census_data_item_decl): no new callable
-              // authority, no ambient lookup (gunbc.design_ruling::imports_are_the_terminal_name_mechanism).
-              // THE DATA-NAME GATE, set on the route that mistook a value for a callee. The gate
-              // SPEAKS ONLY TO REFUSE: when the census names the callee a data value and the value's
-              // declared type is not callable, the application occurrence refuses, located. A data
-              // value whose declared type IS callable says nothing here -- the application takes the
-              // pre-existing route, byte-identical to main (the #7519 direct-call wall rows are that
-              // route's business, not this node's: gunbc.plans.interpreter_back_doors::
-              // applying-a-non-callable-data-value-refuses-at-its-own-occurrence restates the stored-
-              // callable row as ABSENCE of misclassification, per manager msg_4be6512e).
-              // Callability is judged on the RESOLVED type (alias expanded in the DECLARING
-              // environment, Arrow demanded) -- see data_declared_callability; the authored connective
-              // and type_node_is_callable's params disjunct both misjudge aliases and parameterized
-              // type names.
-              let data_value_decl = census_data_item_decl(type_env: scope.type_env, func_name: func_name)
-              let data_value_gate = match data_value_decl {
-                Present { value: dvd } =>
-                  let data_callable = data_declared_callability(type_env: scope.type_env, dvd: dvd)
-                  match data_callable {
-                    Present { value: _ } => none
-                    Absent => Present { value: true }
-                  }
-                Absent => none
+              let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target, typed_arg_nodes: typed_arg_nodes, scope: scope)
+              let global_bare_callable = match type_match {
+                Present { value: _ } => none
+                Absent => match call_target {
+                  DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: bn } => Present { value: bn }
+                  _ => global_bare_callable_node(type_env: scope.type_env, name: func_name)
+                }
               }
-              match data_value_gate {
-                Present { value: _ } => {
-                  // REFUSE, AT THIS OCCURRENCE: the name is a data declaration and its declared type
-                  // is not callable, so () is not a call here. The typed node is the seed's own
-                  // semantic-error carrier, so the effect join adds no second edge for this call, and
-                  // the enclosing call sees an argument whose typing was refused -- not a missing name.
-                  InferResult {
-                    typed: semantic_expr_error_node(message: concat("non-callable data value applied: '", func_name, "'"), span: span),
-                    emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, span: span }, module_name: scope.module_name)]))
-                  }
+              let resolved_type = match type_match {
+                Present { value: tn } => tn
+                Absent => match global_bare_callable {
+                  Present { value: gnode } =>
+                    if (gnode.params |> count) > 0 { borrowed_callable_call_type(gnode: gnode, typed_args: typed_arg_nodes, scope: scope) }
+                    else { callable_return_type(n: gnode) }
+                  Absent => error_type
                 }
-                Absent =>
-                let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target, typed_arg_nodes: typed_arg_nodes, scope: scope)
-                let global_bare_callable = match type_match {
-                  Present { value: _ } => none
-                  Absent => match call_target {
-                    DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: bn } => Present { value: bn }
-                    _ => global_bare_callable_node(type_env: scope.type_env, name: func_name)
-                  }
-                }
-                let resolved_type = match type_match {
-                  Present { value: tn } => tn
-                  Absent => match global_bare_callable {
-                    Present { value: gnode } =>
-                      if (gnode.params |> count) > 0 { borrowed_callable_call_type(gnode: gnode, typed_args: typed_arg_nodes, scope: scope) }
-                      else { callable_return_type(n: gnode) }
-                    Absent => error_type
-                  }
-                }
-                let call_diags = match type_match {
+              }
+              let call_diags = match type_match {
+                Present { value: _ } => []
+                Absent => match global_bare_callable {
                   Present { value: _ } => []
-                  Absent => match global_bare_callable {
-                    Present { value: _ } => []
-                    Absent =>
-                      let call_ambiguity_cands = global_bare_strict_ambiguity_candidates(env: scope.type_env, name: func_name)
-                      if (call_ambiguity_cands |> count) > 0 {
-                        [make_error_node(diagnostic: AmbiguousReference { name: func_name, candidates: call_ambiguity_cands, span: span }, module_name: scope.module_name)]
+                  Absent =>
+                    let call_ambiguity_cands = global_bare_strict_ambiguity_candidates(env: scope.type_env, name: func_name)
+                    if (call_ambiguity_cands |> count) > 0 {
+                      [make_error_node(diagnostic: AmbiguousReference { name: func_name, candidates: call_ambiguity_cands, span: span }, module_name: scope.module_name)]
+                    } else {
+                      let method_blocking_diags = method_resolution.diagnostics |> filter(d => is_interpreter_blocking_diagnostic(d.diagnostic))
+                      if method_blocking_diags |> count > 0 {
+                        method_blocking_diags
                       } else {
-                        let method_blocking_diags = method_resolution.diagnostics |> filter(d => is_interpreter_blocking_diagnostic(d.diagnostic))
-                        if method_blocking_diags |> count > 0 {
-                          method_blocking_diags
-                        } else {
-                          [inference_error(
-                            message: concat("function '", func_name, "' not found in scope"),
-                            span: span,
-                            module_name: scope.module_name
-                          )]
-                        }
+                        [inference_error(
+                          message: concat("function '", func_name, "' not found in scope"),
+                          span: span,
+                          module_name: scope.module_name
+                        )]
                       }
-                  }
+                    }
                 }
-                InferResult {
-                  typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                    name: func_name, expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
-                    children: typed_arg_nodes,
-                    inferred: Present { value: Resolved { node: resolved_type } },
-                    span: span,
-                    name_span: node_name_span(n: texpr)
-                  ),
-                  emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: call_diags))
-                }
+              }
+              InferResult {
+                typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+                  name: func_name, expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
+                  children: typed_arg_nodes,
+                  inferred: Present { value: Resolved { node: resolved_type } },
+                  span: span,
+                  name_span: node_name_span(n: texpr)
+                ),
+                emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: call_diags))
               }
           }
         }
@@ -19044,20 +18986,8 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
       FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
       FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
       FuncSigUnresolved =>
-        // THE CALL-TARGET VETO ON DATA. A data declaration is not a callee: no call target
-        // may be resolved from its signature, or the direct-call fold below would type the
-        // application through a zero-parameter callee built over the VALUE (the #18021
-        // admission). The census answer for the data fact is `census_data_item_decl`; when it
-        // speaks, the outcome stays unresolved and the ExprCall arm's data-name gate decides
-        // at the application occurrence. Bare references keep their route: this is the only
-        // consumer that admits CALLEES (gunbc.plans.interpreter_back_doors::
-        // applying-a-non-callable-data-value-refuses-at-its-own-occurrence).
         match func_sig_from_global_bare(type_env: scope.type_env, name: func_name) {
-          FuncSigResolved { sig: s, declared: d } =>
-            match census_data_item_decl(type_env: scope.type_env, func_name: func_name) {
-              Present { value: _ } => CallableUnresolved { name: func_name }
-              Absent => DeclaredCallableResolved { sig: s, declared: d }
-            }
+          FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
           FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
           FuncSigUnresolved => CallableUnresolved { name: func_name }
         }
@@ -19106,13 +19036,7 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
               match census_declaration_identity(type_env: scope.type_env, func_name: func_name) {
                 Present { value: bd } =>
                   match func_sig_from_global_bare(type_env: scope.type_env, name: func_name) {
-                    FuncSigResolved { sig: s, declared: d } =>
-                      match census_data_item_decl(type_env: scope.type_env, func_name: func_name) {
-                        // CALL-TARGET VETO ON DATA (see the other site in this function): the
-                        // DeclarationOnly arm must not admit a data declaration as a callee.
-                        Present { value: _ } => CallableUnresolved { name: func_name }
-                        Absent => DeclaredCallableResolved { sig: s, declared: d }
-                      }
+                    FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
                     FuncSigUnresolved => DeclaredCallableIdentityResolved {
                       declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: func_name) },
                       borrowed_declaration: bd.node
@@ -21467,20 +21391,8 @@ fn build_item_info(item: Node, source_indices: Map<String, NewlineIndex>, module
 fn analyze_item(item: Node, env: TypeEnv, module_name: String) -> ItemContribution {
   let resolved = resolve_item_types(item: item, env: env, module_name: module_name)
   let ritem = resolved.item
-  // A DATA ITEM IS NOT A ZERO-ARGUMENT FUNCTION. Its value sits in `body` and its
-  // annotation resolves `inferred`, so the old test read every annotated data
-  // declaration as a callable with capacity 0 -- handing `data_name()` a callee
-  // signature over the VALUE (silent admission) and `data_fn(1)` the refusal
-  // '0 positional parameter(s) declared' instead of its declared function type
-  // (gunbc.plans.interpreter_back_doors::
-  // applying-a-non-callable-data-value-refuses-at-its-own-occurrence; the misattribution
-  // of gunb-ai/gunbc#18021 lived downstream of exactly this step). The item's
-  // declared kind is the authority: a data value contributes no signature, the
-  // call target stays unresolved, and the ExprCall data-name gate decides at the
-  // application occurrence.
-  let is_data_value = ritem.module_item_kind == ModuleItemDataValue
-  let is_func = !is_data_value && ritem.params |> count > 0
-  let is_zero_arg_func = !is_data_value && ritem.params |> count == 0 && ritem.inferred != none && ritem.body != none
+  let is_func = ritem.params |> count > 0
+  let is_zero_arg_func = ritem.params |> count == 0 && ritem.inferred != none && ritem.body != none
   let func_sig = if is_func || is_zero_arg_func {
     let declared_rt = if ritem.inferred != none {
       Present { value: resolved_type(n: ritem) }
@@ -25805,35 +25717,5 @@ fn discriminant_waiver_eligible(target: CallTargetIdentity?) -> Bool {
     // A resolved discriminant admits by IDENTITY; otherwise ONLY the bounded legacy ambient-bare spelling arm may.
     Present { value: y } => v1.compiler.infer.callee_is_std_reflection_discriminant(target: y) || v1.compiler.infer.discriminant_bare_legacy_exception(target: y)
     Absent => false
-  }
-}
-
-// Callability of a data declaration's declared type, judged on the RESOLVED type: expand an
-// Ident-named annotation through the nominal alias in the environment of the module that DECLARED
-// the value (the declaring environment owns alias resolution; a caller-local homonym of the alias
-// name must not retype it), then demand an Arrow connective. Present carries the EXPANDED callable
-// type, which is what the application types through; Absent means the value is not callable and
-// the occurrence refuses. A direct Arrow annotation needs no expansion.
-// (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence)
-fn data_declared_callability(type_env: TypeEnv, dvd: BorrowedCensusDecl) -> Node? {
-  match dvd.node.type_annotation {
-    Absent => Absent
-    Present { value: ann } =>
-      if ann.connective == Arrow {
-        Present { value: ann }
-      } else {
-        let declaration_env = census_declaration_type_env(
-          census: type_env.symbol_index,
-          module_path: dvd.owner_module_path,
-          tp_names: [],
-          source_indices: type_env.source_indices
-        )
-        let expanded = expand_nominal_alias_rhs(n: ann, env: declaration_env, module_name: dvd.owner_module_path)
-        if expanded.connective == Arrow {
-          Present { value: expanded }
-        } else {
-          Absent
-        }
-      }
   }
 }
