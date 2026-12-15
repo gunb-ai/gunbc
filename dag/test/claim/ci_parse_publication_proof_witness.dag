@@ -58,9 +58,20 @@ module test.claim.ci_parse_publication_proof_witness
 // a module the masked-incomplete receipts never sealed is a typed miss, never a verdict. The controls
 // the_complete_population_reuses_by_content,
 // w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step and the_digest_step_masks_a_failed_root_lookup
-// EXECUTE this. Routed repair (it belongs to ci-parse-publication-guard): FIRST remove the `|| 'true'` mask so a
-// failed root lookup FAILS the digest step -- which makes the digest step's outcome meaningful -- THEN gate the save
-// on BOTH the walk's outcome AND the digest step's outcome, as the operator ruling has the save state both.
+// EXECUTE this. The EFFECTIVE save eligibility (does the save step actually RUN) is EXECUTED, not asserted, by the
+// SAVE-ELIGIBILITY controls at the foot of this file: they fold over the ASSEMBLED audit bound-steps
+// (compiler_gate_parse_verdict_audit_bound_steps) with bound prior-step outcomes and model the prepended success()
+// the evaluator cannot (it refuses the Steps context and the success() function). Those rows show what WRONGLY SAVES
+// TODAY (a skipped walk; a skipped identity producer; an incomplete population under the masked digest step) and the
+// PROPOSED named-outcome refusals. Routed repair (it belongs to ci-parse-publication-guard): FIRST remove the
+// `|| 'true'` mask so a failed root lookup FAILS the digest step -- which makes the digest step's outcome meaningful --
+// THEN gate the save on BOTH the walk's outcome AND the digest step's outcome, as the operator ruling has the save
+// state both. CAVEAT on the mask: the digest SCRIPT builder parse_verdict_population_digest_statements is SHARED by
+// the audit save path AND the pull-request restore path (compiler_gate_parse_verdict_restore_bound_steps), where the
+// fail-soft is DELIBERATE (a missing root there costs a cache miss, never a red pull request). So the mask removal
+// must be SCOPED to the audit path, not the shared builder. AND the mask change is a SEPARATE operator decision: the
+// merged authorization (parse_verdict_save_states_its_walk_and_digest_trust_2026_12_14) covers only the walk's stable
+// id and the save's stated condition, NOT the digest mask -- so it is raised on its own, not folded into that change.
 //
 // WHAT THE KEY CANNOT DO. A partial/unwalked unit is NOT made safe by the key: #18007 restores
 // by the compiler-identity PREFIX, so an empty digest gives <prefix><identity>- and the exact
@@ -113,6 +124,7 @@ import gunbc.witness.compiler_gate_workflow {
   CompilerGateBoundStep, compiler_gate_parse_verdict_audit_bound_steps,
   compiler_gate_build_step_name,
 }
+import gunbc.workflow_capability_closure { capability_neutral }
 import v2.std.diagnostic { outcome_accepted_value }
 import std.algebra { string_contains, list_head, empty_map, map_insert, fold_list, list_append }
 import gunbc.parse_verdict_schema {
@@ -339,7 +351,7 @@ fn own_if_runs(b: CompilerGateBoundStep, walk_runs: Bool) -> Bool {
 
 // The running success() over every step BEFORE the save, with the walk's run dial. `[]` means reached-from-start.
 // The running success() over a PREBUILT slice of steps before the save, with the walk's run dial. Built
-// once per test (audit_steps_before_save()) and threaded in, so the assembled job is built once per claim.
+// once per test (audit_trust_prefix()) and threaded in, so the heavy assembly is built only by the binding control.
 fn success_so_far_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, walk_runs: Bool) -> Bool {
   fold_list(
     xs: pre,
@@ -358,29 +370,119 @@ fn success_so_far_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenar
   )
 }
 
-// The ASSEMBLED audit job's steps before the save: built once from the real assembly, sliced up to (exclusive)
-// the save step by name. The notice step runs after the save and is excluded.
+// --------------------------------------------------------------------------
+// TWO PREFIX SOURCES, one heavy build. The simulator runs over a CHEAP faithful prefix
+// (audit_trust_prefix) -- inline steps carrying the REAL step names/ids/continue-on-error, in the
+// SHIPPED order, so the prior-step-outcome fold is cheap. A SINGLE control (the_simulated_trust_prefix_
+// matches_the_assembled_audit) pays the one heavy build of the real assembly and binds the cheap prefix to
+// it: the SAME ordered sequence of trust steps (each step's identity = id | name | continue-on-error), every
+// trust step present BEFORE the save, the save step's OWN `if:` text, and the save step itself. A reorder, a
+// renamed step, a dropped prerequisite, or a save `if:` that is no longer the shipped guard turns that control
+// red. (This is the witness_one_interface discipline: the cheap prefix is the supplied input; the binding
+// control is the ONE inhabitance control that executes the real assembly so the two cannot drift.)
+// --------------------------------------------------------------------------
+
+// One cheap bound step. continue-on-error ABSENT (none) -- the shipped trust/required steps carry none; the
+// binding control asserts the REAL steps carry none, so this faithful default cannot silently diverge.
+fn light_bound_step(step_name: String, id: String) -> CompilerGateBoundStep {
+  CompilerGateBoundStep {
+    step: RunStep {
+      name: Present { value: step_name },
+      id: if id == "" { Absent } else { Present { value: id } },
+      run: "", shell: none, env: none, working_directory: none,
+      if_condition: none, continue_on_error: none, timeout_minutes: none
+    },
+    role: capability_neutral,
+    step_name: step_name,
+  }
+}
+
+// The SHIPPED ORDER of the trust-relevant preceding steps (subjects before walk before digest before save);
+// the unconditioned setup steps (toolchain, cargo cache, judged head, homes) are NOT trust steps (they carry
+// no continue-on-error and never redden success()) and are bound by name where they matter.
+fn audit_trust_prefix() -> List<CompilerGateBoundStep> {
+  [
+    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),                       // required prerequisite (NOT read by the key)
+    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id), // the OTHER entry (NOT read by the key)
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id), // the key's compiler-identity half
+    light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),                     // the walk
+    light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),          // the population digest
+  ]
+}
+
+// The identity of a step for binding purposes: (id if present else step_name) | continue-on-error state. A step
+// with a present id is identified by that id (the row-derived name is a label, not identity); an id-less step
+// (the walk, the seed build) is identified by its step_name. Two steps match iff BOTH agree -- a rename of an
+// id-less step, a re-id, a newly-added continue-on-error, or a drop changes the fingerprint.
+fn step_fingerprint(b: CompilerGateBoundStep) -> String {
+  let coe = if step_continue_on_error_absent(step: b.step) { "coe:absent" } else { "coe:present" }
+  let id = step_id_of(step: b.step)
+  let key = if id == "" { b.step_name } else { id }
+  join([key, "|", coe], "")
+}
+
+// The trust steps that the SAVE's condition/key READ, plus the untrusted OTHER entry and the required
+// prerequisite: the steps whose identity or position the binding control must pin. Filtered by name/id.
+fn is_trust_step(b: CompilerGateBoundStep) -> Bool {
+  let id = step_id_of(step: b.step)
+  (id == emitted_subject_v2_native_cli_step_id)
+    || (id == emitted_subject_self_host_step_id)
+    || (id == parse_verdict_digest_step_id)
+    || (b.step_name == parse_verdict_publish_step_name)
+    || (b.step_name == compiler_gate_build_step_name)
+}
+
+// The ORDERED fingerprint of the trust steps in a prefix (cheap or real): each trust step's identity, in the
+// order it appears. Order is part of the value -- a reorder changes the string.
+fn trust_fingerprint(pre: List<CompilerGateBoundStep>) -> String {
+  fold_list(
+    xs: pre,
+    empty: "",
+    cons: fn(acc, b) {
+      if !is_trust_step(b: b) { acc }
+      else { if acc == "" { step_fingerprint(b: b) } else { join([acc, " ; ", step_fingerprint(b: b)], "") } }
+    }
+  )
+}
+
+// The one heavy build: the REAL assembled audit list. Used ONLY by the binding control (and its helpers), so
+// the toolchain + both subject scripts + the digest script fold are built exactly once per module.
+fn audit_assembled_list() -> List<CompilerGateBoundStep> {
+  match outcome_accepted_value(compiler_gate_parse_verdict_audit_bound_steps()) {
+    Present { value: v } => v
+    Absent => []
+  }
+}
+
 type AuditSlice {
   seen: Bool,
   acc: List<CompilerGateBoundStep>,
 }
 
-fn audit_steps_before_save() -> List<CompilerGateBoundStep> {
-  let bs = match outcome_accepted_value(compiler_gate_parse_verdict_audit_bound_steps()) {
-    Present { value: v } => v
-    Absent => []
-  }
+// Slice the REAL list up to (exclusive) the save step, and capture whether the save was seen.
+fn audit_assembled_before_save() -> AuditSlice {
   fold_list(
-    xs: bs,
+    xs: audit_assembled_list(),
     empty: AuditSlice { seen: false, acc: [] },
     cons: fn(st, b) {
-      if st.seen { st }   // already past the save: the notice and anything after is excluded
+      if st.seen { st }   // past the save: notice + anything after excluded
       else {
         if b.step_name == parse_verdict_save_step_name() { AuditSlice { seen: true, acc: st.acc } }
         else { AuditSlice { seen: false, acc: list_append(left: st.acc, right: [b]) } }
       }
     }
-  ).acc
+  )
+}
+
+// The save step's OWN `if:` text, read from the REAL assembled list (the same value the shipped builder feeds).
+fn assembled_save_if_text() -> String {
+  fold_list(
+    xs: audit_assembled_list(),
+    empty: "",
+    cons: fn(acc, b) {
+      if b.step_name == parse_verdict_save_step_name() { step_if_of(step: b.step) } else { acc }
+    }
+  )
 }
 
 // EFFECTIVE SAVE ELIGIBILITY under the SHIPPED (positional) model: the save runs iff its OWN guard is
@@ -650,7 +752,7 @@ test fn w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step()
 // the case that WRONGLY SAVES today; the proposed named-outcome gate refuses it for the walk/digest, which
 // are the trusted producers -- and is immune to the untrusted prerequisite's position. Executed on the simulator.
 test fn w_RED_a_failed_required_calibration_never_authorizes_the_save() -> Bool {
-  let pre = audit_steps_before_save()
+  let pre = audit_trust_prefix()
   let seed_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "failure" }
   // (1) The shipped positional model SKIPS the save when a required prerequisite fails (no continue-on-error).
   (shipped_save_runs_over(pre: pre, scenario: seed_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
@@ -698,7 +800,7 @@ test fn w_RED_the_consumer_trust_is_content_not_ordering() -> Bool {
 // today. The proposed gate NAMES steps.<walk-id>.outcome == 'success', so a skipped walk (not 'success')
 // REFUSES the save. This is the positional-vs-stated asymmetry, executed through the assembled job.
 test fn w_RED_a_skipped_walk_saves_an_unwalked_unit_through_the_assembled_job() -> Bool {
-  let pre = audit_steps_before_save()
+  let pre = audit_trust_prefix()
   let walk_skipped = SaveRunScenario { walk: "skipped", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
   (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
     && (proposed_save_runs(scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
@@ -709,7 +811,7 @@ test fn w_RED_a_skipped_walk_saves_an_unwalked_unit_through_the_assembled_job() 
 // row above is read as the SPECIFIC hazard (skipped, not failed), and a future edit that adds continue-on-error to
 // the walk (which would let a failed walk wrongly save) trips w_RED_a_failed_required_calibration_never_authorizes_the_save.
 test fn the_failed_walk_skips_the_save_under_both_models() -> Bool {
-  let pre = audit_steps_before_save()
+  let pre = audit_trust_prefix()
   let walk_failed = SaveRunScenario { walk: "failure", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
   (shipped_save_runs_over(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
     && (proposed_save_runs(scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
@@ -721,7 +823,7 @@ test fn the_failed_walk_skips_the_save_under_both_models() -> Bool {
 // NOT refuse a missing identity. The REFUSAL is CONSUMER-side (the consumer's standing treats a foreign/empty
 // identity as a miss). This row proves where the trust lives -- the save itself never checked the identity.
 test fn w_RED_a_skipped_identity_producer_saves_an_identity_less_key() -> Bool {
-  let pre = audit_steps_before_save()
+  let pre = audit_trust_prefix()
   let identity_skipped = SaveRunScenario { walk: "success", identity_producer: "skipped", other_entry: "success", digest: "success", seed_build: "success" }
   // The save RUNS (the hole: the save never checked that the produce step actually emitted an identity).
   (shipped_save_runs_over(pre: pre, scenario: identity_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
@@ -742,7 +844,7 @@ test fn w_RED_a_skipped_identity_producer_saves_an_identity_less_key() -> Bool {
 // remove the mask (on the AUDIT path; the pull-request restore path keeps its deliberate fail-soft, since the digest
 // builder parse_verdict_population_digest_statements is SHARED) THEN gate the save on BOTH the walk and digest outcomes.
 test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> Bool {
-  let pre = audit_steps_before_save()
+  let pre = audit_trust_prefix()
   let masked = digest_outcome_of(population_complete: false, mask_present: true)
   let unmasked = digest_outcome_of(population_complete: false, mask_present: false)
   let sc_masked = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: masked, seed_build: "success" }
@@ -764,7 +866,7 @@ test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> B
 // (c) The proposed named-outcome gate is IMMUNE: it names only the trusted producers (walk + digest), so an untrusted
 // entry's failure cannot strand the save NOR its absence let it run unwalked. Executed through the assembled job.
 test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
-  let pre = audit_steps_before_save()
+  let pre = audit_trust_prefix()
   let self_host_skipped = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "skipped", digest: "success", seed_build: "success" }
   let self_host_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "failure", digest: "success", seed_build: "success" }
   // (a) Delaying/skipping the other entry does NOT change save eligibility (the baseline still saves).
@@ -776,4 +878,79 @@ test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
     && (proposed_save_runs(scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     // ...and the other entry NEVER enters the key: its outcome cannot change the published key.
     && (modelled_save_key(scenario: self_host_failed) == modelled_save_key(scenario: all_steps_succeeded))
+}
+
+// THE CHEAP TRUST PREFIX IS BOUND TO THE REAL ASSEMBLY (the witness_one_interface inhabitance control). This
+// is the ONE control that pays the heavy build of the real assembled audit list, and it pins the cheap prefix the
+// save-eligibility controls run on, so the two cannot silently drift:
+//   (1) the SAME ordered trust-step fingerprint -- each trust step's identity is (id if present else step_name) +
+//       continue-on-error state. A REORDER, a RENAME of an id-less step (the walk or the seed build), a re-id, or a
+//       newly-added continue-on-error on a trust step makes this diverge (the plants below assert each such change
+//       is DISTINCT from the real fingerprint, so the binding has teeth -- it is not an a == a echo);
+//   (2) every trust step sits BEFORE the save (the slice stopped at the save, so `seen` is true and the notice is excluded);
+//   (3) the save step's OWN `if:` text, read from the real assembled list, equals the shipped guard -- and is NOT a
+//       wrong guard (a plant asserts the negated-ref mutant differs).
+// A reorder / renamed step / dropped prerequisite in the real workflow turns THIS control red.
+fn plant_wrong_order() -> List<CompilerGateBoundStep> {
+  [
+    light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),                  // walk BEFORE the identity producer: wrong
+    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),
+    light_bound_step(step_name: "row", id: emitted_subject_self_host_step_id),
+    light_bound_step(step_name: "row", id: emitted_subject_v2_native_cli_step_id),
+    light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),
+  ]
+}
+
+fn plant_renamed_walk() -> List<CompilerGateBoundStep> {
+  [
+    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),
+    light_bound_step(step_name: "row", id: emitted_subject_self_host_step_id),
+    light_bound_step(step_name: "row", id: emitted_subject_v2_native_cli_step_id),
+    light_bound_step(step_name: "Walk parse-population RENAMED", id: ""),                  // the id-less walk renamed -> identity drifts
+    light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),
+  ]
+}
+
+fn plant_dropped_digest() -> List<CompilerGateBoundStep> {
+  [
+    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),
+    light_bound_step(step_name: "row", id: emitted_subject_self_host_step_id),
+    light_bound_step(step_name: "row", id: emitted_subject_v2_native_cli_step_id),
+    light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),                  // the digest step DROPPED
+  ]
+}
+
+fn plant_continue_on_error_added() -> List<CompilerGateBoundStep> {
+  [
+    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),
+    light_bound_step(step_name: "row", id: emitted_subject_self_host_step_id),
+    light_bound_step(step_name: "row", id: emitted_subject_v2_native_cli_step_id),
+    CompilerGateBoundStep {
+      step: RunStep { name: Present { value: parse_verdict_publish_step_name }, id: Absent, run: "", shell: none, env: none, working_directory: none, if_condition: none, continue_on_error: Present { value: true }, timeout_minutes: none },
+      role: capability_neutral,
+      step_name: parse_verdict_publish_step_name,
+    },
+    light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),
+  ]
+}
+
+test fn the_simulated_trust_prefix_matches_the_assembled_audit() -> Bool {
+  let real_slice = audit_assembled_before_save()
+  let real_fp = trust_fingerprint(pre: real_slice.acc)
+  (
+    // (1) the cheap prefix IS the real assembly's trust sequence, in order.
+    real_fp == trust_fingerprint(pre: audit_trust_prefix())
+    // (2) the slice stopped at the save (so the save was seen and the notice excluded): the save is after the trust steps.
+    && real_slice.seen
+    // (3) the save step's OWN `if:` from the real list is exactly the shipped guard...
+    && (assembled_save_if_text() == materialization_audit_publish_if())
+    && (assembled_save_if_text() == save_guard())
+    // ...and is NOT the negated-ref mutant (the real save would authorize the wrong branch).
+    && (assembled_save_if_text() != serialize_expression(expression: audit_guard_mutant_tree()))
+    // TEETH (plants): each wrong sequence is DISTINCT from the real one -> a real reorder/rename/drop/coe-add goes red.
+    && (real_fp != trust_fingerprint(pre: plant_wrong_order()))
+    && (real_fp != trust_fingerprint(pre: plant_renamed_walk()))
+    && (real_fp != trust_fingerprint(pre: plant_dropped_digest()))
+    && (real_fp != trust_fingerprint(pre: plant_continue_on_error_added()))
+  )
 }
