@@ -46,18 +46,21 @@ data reader_method_form: String = "module ncfx_method\n\nimport ncfx_home { data
 // FORM 4 (admit): the value passed directly through the existing known-method bridge, zero blocking rows.
 data reader_bridge_form: String = "module ncfx_bridge\n\nimport ncfx_home { data_list }\n\nfn bridge_selection() -> Bool {\n  any(data_list, x => x > 0)\n}\n"
 
-// FORM 5 (admit): a callable value stored in data, applied. Before the repair this was refused by arity
-// read off the DATA node ("0 positional parameter(s) declared"); now it types through its own declared
-// function type. Function-value call semantics make the effects advisory, never a blocking row.
+// FORM 5 (absence control): a callable value stored in data, applied. Before the repair this was
+// refused by arity read off the DATA node ("0 positional parameter(s) declared") -- a row of THIS
+// family misnaming a callable value. The repair speaks only to refuse non-callables; this control
+// pins that no row of the class names the callable value, on either revision.
 data reader_stored_callable: String = "module ncfx_stored\n\nimport ncfx_home { data_fn }\n\nfn stored_callable() -> Bool {\n  data_fn(1)\n}\n"
 
 // FORM 6 (admit, unchanged): a genuine nullary function, applied.
 data reader_nullary_fn: String = "module ncfx_nullary\n\nimport ncfx_home { nullary_true }\n\nfn real_nullary() -> Bool {\n  nullary_true()\n}\n"
 
-// P1b controls on the stored-callable admission: the gate admits the stored callable through
-// its OWN declared type, so the argument census of that type must hold. Each control below
-// applies the stored callable with arguments its declared fn(Int) -> Bool does not accept, or
-// shadows the imported data name with a non-callable local, and asks what the compiler says.
+// Controls beside the stored-callable route (manager msg_c7f9f77f P1b, restated per msg_4be6512e):
+// each applies the stored callable with arguments its declared fn(Int) -> Bool does not accept, or
+// shadows the imported data name with a non-callable local. The callable-value forms are absence
+// controls -- no row of THIS class may name them; their pre-existing wall rows stay byte-identical
+// to main. The non-callable local shadow is the positive control: the refusal belongs at the
+// occurrence and the census gate must respect the selected lexical binding.
 data reader_stored_surplus: String = "module ncfx_surplus\n\nimport ncfx_home { data_fn }\n\nfn stored_surplus() -> Bool {\n  data_fn(1, 2)\n}\n"
 
 data reader_stored_named: String = "module ncfx_named\n\nimport ncfx_home { data_fn }\n\nfn stored_named() -> Bool {\n  data_fn(i: 1)\n}\n"
@@ -212,43 +215,48 @@ test data a_data_value_through_the_known_method_bridge_is_admitted: CompileFixtu
     selector: selector_all_blocking(),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// FORM 5, admit: the stored callable applies through its own declared type, zero blocking rows.
-test data a_stored_callable_in_data_applied_is_admitted: CompileFixtureRow =
+// FORM 5, absence of misclassification: a callable value stored in data is NOT named by this
+// class. It is not a green program on any revision -- the #7519 direct-call wall rows are main's
+// route's business (byte-identical; manager msg_4be6512e) -- what this node guarantees is that no
+// row of NonCallableDataValueApplied names it.
+test data a_stored_callable_data_application_is_not_named_by_this_class: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_stored.dag", reader: reader_stored_callable),
-    selector: selector_all_blocking(),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking())
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// FORM 6, admit: the genuine nullary function still applies, zero blocking rows.
+// FORM 6, admit: the genuine nullary function still applies, zero blocking rows (a genuine fn,
+// not a data value -- the kind gate must not demand proof of callability from the callable side).
 test data a_genuine_nullary_function_applied_is_admitted: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_nullary.dag", reader: reader_nullary_fn),
     selector: selector_all_blocking(),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// CONTROL C1 (probe: assertion tuned after observation): surplus arguments to the stored callable.
-test data surplus_arguments_to_a_stored_callable_are_refused: CompileFixtureRow =
+// CONTROL C1: surplus arguments to the stored callable -- absence of misclassification.
+test data surplus_arguments_to_a_stored_callable_are_not_named_by_this_class: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_surplus.dag", reader: reader_stored_surplus),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking())
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// CONTROL C2 (probe): a named argument against the stored callable's anonymous parameter.
-test data a_named_argument_to_a_stored_callable_is_refused: CompileFixtureRow =
+// CONTROL C2: a named argument against the stored callable's anonymous parameter -- absence.
+test data a_named_argument_to_a_stored_callable_is_not_named_by_this_class: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_named.dag", reader: reader_stored_named),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking())
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// CONTROL C3 (probe): an argument of incompatible type to the stored callable.
-test data an_incompatible_argument_to_a_stored_callable_is_refused: CompileFixtureRow =
+// CONTROL C3: an argument of incompatible type to the stored callable -- absence.
+test data an_incompatible_argument_to_a_stored_callable_is_not_named_by_this_class: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_incompat.dag", reader: reader_stored_incompat),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking())
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// CONTROL C4 (probe): a non-callable LOCAL shadows the imported callable data decl; the gate
-// must respect the selected lexical binding, not the module census.
+// CONTROL C4 (probe, positive): a non-callable LOCAL shadows the imported callable data decl.
+// Observation decides the honest assertion: the refusal must be located at the occurrence, and the
+// census gate must respect the selected lexical binding rather than the module census.
 test data a_non_callable_local_shadow_is_refused_at_its_occurrence: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_shadow.dag", reader: reader_shadow_local),
@@ -279,18 +287,19 @@ test data an_unimported_sibling_data_value_still_refuses: CompileFixtureRow =
     selector: selector_all_blocking(),
     cmp: cmp_eq(), k: 99, measure: measure_occurrences())
 
-// HANDOVER CONTROL H-C1: alias-typed data applied directly is admitted (callability on the resolved type).
-test data an_alias_typed_data_value_applied_is_admitted: CompileFixtureRow =
+// HANDOVER CONTROL H-C1: alias-typed data applied directly -- the class must not name it; callability
+// is decided on the RESOLVED type (alias expanded in the declaring environment).
+test data an_alias_typed_data_value_application_is_not_named_by_this_class: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_aliasd.dag", reader: reader_alias_direct),
-    selector: selector_all_blocking(),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "h", severity: severity_blocking())
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// HANDOVER CONTROL H-C2: the caller-local alias binding stays callable.
-test data a_caller_local_alias_callable_applied_is_admitted: CompileFixtureRow =
+// HANDOVER CONTROL H-C2: the caller-local alias binding -- the class must not name it.
+test data a_caller_local_alias_application_is_not_named_by_this_class: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_aliasl.dag", reader: reader_alias_local),
-    selector: selector_all_blocking(),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "h", severity: severity_blocking())
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 // HANDOVER CONTROL H-A2 (P1-1 verbatim shape): the marker let beside the call gives a

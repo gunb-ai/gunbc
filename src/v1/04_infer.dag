@@ -12466,47 +12466,39 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
               // applying-a-non-callable-data-value-refuses-at-its-own-occurrence), and the census answers the
               // data fact from the SAME borrowed_census_decl authority (census_data_item_decl): no new callable
               // authority, no ambient lookup (gunbc.design_ruling::imports_are_the_terminal_name_mechanism).
+              // THE DATA-NAME GATE, set on the route that mistook a value for a callee. The gate
+              // SPEAKS ONLY TO REFUSE: when the census names the callee a data value and the value's
+              // declared type is not callable, the application occurrence refuses, located. A data
+              // value whose declared type IS callable says nothing here -- the application takes the
+              // pre-existing route, byte-identical to main (the #7519 direct-call wall rows are that
+              // route's business, not this node's: gunbc.plans.interpreter_back_doors::
+              // applying-a-non-callable-data-value-refuses-at-its-own-occurrence restates the stored-
+              // callable row as ABSENCE of misclassification, per manager msg_4be6512e).
+              // Callability is judged on the RESOLVED type (alias expanded in the DECLARING
+              // environment, Arrow demanded) -- see data_declared_callability; the authored connective
+              // and type_node_is_callable's params disjunct both misjudge aliases and parameterized
+              // type names.
               let data_value_decl = census_data_item_decl(type_env: scope.type_env, func_name: func_name)
-              match data_value_decl {
+              let data_value_gate = match data_value_decl {
                 Present { value: dvd } =>
-                  // Callability is judged on the RESOLVED type (alias expanded in the DECLARING
-                  // environment, Arrow demanded) -- see data_declared_callability; the authored
-                  // connective and type_node_is_callable's params disjunct both misjudge aliases
-                  // and parameterized type names.
-                  match data_declared_callability(type_env: scope.type_env, dvd: dvd) {
-                    Present { value: data_applied_type } => {
-                    // ADMIT, THE TABLE'S STORED-CALLABLE ROW: a data declaration whose declared type IS a
-                    // callable is applied through that type's own signature -- the same typing the borrowed
-                    // callable route gives, grounded on the annotation the author wrote. The call applies a
-                    // VALUE, so it carries function-value call semantics: effects are a lower bound (the
-                    // advisory arm), never an established callee identity the product did not acquire.
-                    let data_resolved_type = if (data_applied_type.params |> count) > 0 {
-                      borrowed_callable_call_type(gnode: data_applied_type, typed_args: typed_arg_nodes, scope: scope)
-                    } else {
-                      callable_return_type(n: data_applied_type)
-                    }
-                    InferResult {
-                      typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                        name: func_name, expr_data: ExprCall { call_semantics: Present { value: FunctionValueCallSemantics }, descent_evidence: none },
-                        children: typed_arg_nodes,
-                        inferred: Present { value: Resolved { node: data_resolved_type } },
-                        span: span,
-                        name_span: node_name_span(n: texpr)
-                      ),
-                      emissions: arg_emissions
-                    }
-                    }
-                    Absent => {
-                    // REFUSE, AT THIS OCCURRENCE: the declared type is not callable, so () is not a call
-                    // here. The typed node is the seed's own semantic-error carrier, so the effect join adds
-                    // no second edge for this call, and the enclosing call sees an argument whose typing was
-                    // refused -- not a missing name (the terminal fallback stays silent for exactly that).
-                    InferResult {
-                      typed: semantic_expr_error_node(message: concat("non-callable data value applied: '", func_name, "'"), span: span),
-                      emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, span: span }, module_name: scope.module_name)]))
-                    }
-                    }
+                  let data_callable = data_declared_callability(type_env: scope.type_env, dvd: dvd)
+                  match data_callable {
+                    Present { value: _ } => none
+                    Absent => Present { value: true }
                   }
+                Absent => none
+              }
+              match data_value_gate {
+                Present { value: _ } => {
+                  // REFUSE, AT THIS OCCURRENCE: the name is a data declaration and its declared type
+                  // is not callable, so () is not a call here. The typed node is the seed's own
+                  // semantic-error carrier, so the effect join adds no second edge for this call, and
+                  // the enclosing call sees an argument whose typing was refused -- not a missing name.
+                  InferResult {
+                    typed: semantic_expr_error_node(message: concat("non-callable data value applied: '", func_name, "'"), span: span),
+                    emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, span: span }, module_name: scope.module_name)]))
+                  }
+                }
                 Absent =>
                 let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target)
                 let global_bare_callable = match type_match {
