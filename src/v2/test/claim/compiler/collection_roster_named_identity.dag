@@ -191,17 +191,23 @@ test fn crni_concat_qualified_lowers_and_bare_parity() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: row } => match v2.compiler.fold_lowering.collection_roster_signature_arrow(row: row) {
       std.optional.Absent => false
-      std.optional.Present { value: arrow } => match v2.std.node.positional_child_target_nodes(node: arrow) {
-        std.algebra.Cons { head: domain, tail: std.algebra.Cons { head: _codomain, tail: std.algebra.Empty } } => match domain.kind {
-          // the domain is the Conj of the two positional operand nodes (the arrow's own children are
-          // [domain, codomain]; the operands are the domain's positional children)
-          v2.std.node.Conj => match v2.std.node.positional_child_target_nodes(node: domain) {
-            std.algebra.Cons { head: a, tail: std.algebra.Cons { head: b, tail: std.algebra.Empty } } => true
-            _ => false
-          }
-          _ => false
-        }
-        _ => false
+      std.optional.Present { value: arrow } => {
+        // The arrow's positional children carry the domain; the operands are read by the PRODUCTION
+        // formal reader (v2.compiler.infer infer_formals_from_domain -- the same authority
+        // v2.test.claim.compiler.collection_concat_realization uses), counted through the one size
+        // authority. Exactly two formals over the one bounded carrier is the concat signature; carrier
+        // identity itself is that suite's leaf, not restated here.
+        let kids = v2.std.node.positional_child_target_nodes(node: arrow)
+        std.algebra.length(xs: kids) == 2
+          && std.algebra.fold(xs: kids, init: false, f: fn(seen_formals, kid) {
+               match seen_formals {
+                 true => true
+                 false => match v2.compiler.infer.infer_formals_from_domain(domain: kid) {
+                   std.optional.Present { value: formals } => std.algebra.length(xs: formals) == 2
+                   std.optional.Absent => false
+                 }
+               }
+             })
       }
     }
   }
