@@ -16,8 +16,10 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // left the application of a non-callable data value refused only at the ENCLOSING call -- "'any' not found
 // in scope" beside data_name() -- because the ExprCall fall-through could not see that the name was a data
 // declaration (the census kind gate declines DataItem by silence). The repair names the data fact at the
-// application occurrence: a located NonCallableDataValueApplied refusal at the data name's own span, the
-// kernel-template fallback silent beside a refused argument, the stored-callable row typed through the
+// application occurrence: a located NonCallableDataValueApplied refusal at the data name's own span, an
+// enclosing declared call that stays out of the blocking census beside a refused argument (its callee
+// identity is established, and the error-typed argument is answered by the inhabitance ADVISORY, which
+// severity excludes from the blocking rows), and the stored-callable row typed through the
 // value's own declared function type. The subjects are inline fixture modules (the sanctioned runner-route
 // shape of this family -- see kernel_method_free_call_census_skip_witness), so no real home is read and no
 // keyed read is spent: one home declares every subject, and each reader spells exactly one table form.
@@ -29,11 +31,14 @@ data subject_home: String = "module ncfx_home\n\ndata data_name: String = \"rows
 // same-module, carried only an effects message. Now: one blocking row, exactly the located refusal.
 data reader_bare: String = "module ncfx_bare\n\nimport ncfx_home { data_name }\n\nfn bare_string_data() -> String {\n  data_name()\n}\n"
 
-// FORM 2 (refuse at the INNER application): the same application inside the kernel-template call. Before
-// the repair the run refused with 'function any not found in scope' AT THE ENCLOSING call (the #18021
-// misattribution). Now: exactly one blocking row -- the inner located refusal; the enclosing call
-// contributes no blocking diagnostic, so any second row (not-found, effect join) holds this red.
-data reader_nested: String = "module ncfx_nested\n\nimport ncfx_home { data_name }\n\nfn nested_string_data() -> Bool {\n  any(data_name(), x => x != \"\")\n}\n"
+// FORM 2 (refuse at the INNER application): the same application as the argument of a declared
+// module function. The wrapper resolves through the ordinary declared-function route (callee identity
+// established, effects joinable), so it contributes NO blocking row of its own: the error-typed argument
+// leaves only the inhabitance ADVISORY at the parameter (advisories are outside the blocking census by
+// severity), and the single blocking row is the inner located refusal. Before the repair this fixture
+// compiled CLEAN -- global_bare_callable_node typed data_name() as a nullary callable of the wrapper
+// parameter type -- so any second blocking row (not-found, effect join, type mismatch) holds this red.
+data reader_nested: String = "module ncfx_nested\n\nimport ncfx_home { data_name }\n\nfn wrap(s: String) -> Int {\n  if s == \"\" { 0 } else { 1 }\n}\n\nfn nested_ok() -> Int {\n  wrap(data_name())\n}\n"
 
 // FORM 3 (admit): the method selector on the data value resolves to the known method, zero blocking rows.
 data reader_method_form: String = "module ncfx_method\n\nimport ncfx_home { data_list }\n\nfn method_selection() -> Bool {\n  data_list.any(x => x > 0)\n}\n"
@@ -77,14 +82,16 @@ test data a_nested_application_refuses_at_the_inner_application: CompileFixtureR
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
-// FORM 2, not-the-enclosing-call: THE NODE'S RED, stated as a row key. Before the repair this very
-// row existed: the terminal fallback emitted InternalError "function 'any' not found in scope", whose
-// census key is (InternalError, function:any). With the inner refusal located, that key must hold
-// ZERO blocking occurrences: the enclosing call contributes no diagnostic of its own.
+// FORM 2, not-the-enclosing-call: the enclosing declared function contributes no blocking row of
+// its own beside the refused argument. The wrapper has an established callee identity, so no
+// effect-join row can ride along, and the error-typed argument is answered by the inhabitance
+// ADVISORY (never a blocking row); the remaining candidate class is a type mismatch blamed on the
+// wrapper parameter -- that key must hold ZERO blocking occurrences: the refusal belongs to the
+// occurrence, not the enclosing call.
 test data the_enclosing_call_stays_out_of_the_blocking_census: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
-    selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:any", severity: severity_blocking()),
+    selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "wrap", severity: severity_blocking()),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 // FORM 2, census completeness: with the inner refusal located it is the ONLY blocking row -- no
