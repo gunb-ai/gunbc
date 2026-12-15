@@ -17,7 +17,7 @@ import gunbc.compute.durable_attempt_controller {
   ControllerCapacityReleased, controller_next_obligation, ControllerAwaitCapacity, ControllerRequestGrant,
   ControllerRequestTermination, ControllerObserveQuiescence, controller_receipt_for_attempt,
   ControllerReceiptBindingMissing, ControllerReceiptWrongAttempt, ControllerReceiptFenceRefused,
-  controller_attempt_wire, controller_attempt_decode, ControllerDelegationRefused,
+  controller_attempt_wire, controller_attempt_decode, controller_wait_wire, ControllerDelegationRefused,
 }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, DirectInvocation, AttemptReserved, AttemptLaunching, AttemptAdvanced, AttemptLostRace,
@@ -26,8 +26,14 @@ import gunbc.compute.attempt_lifecycle {
   attempt_claim_lease, AttemptPayloadAbsent, AttemptPayloadUnreadable, AttemptFenceUnreadable,
   AttemptFenceWrongSubject, AttemptClaimRecover, AttemptFenceRecoveryRefused,
   AttemptTerminal, AttemptRecovered, AttemptWorkEnded, AttemptFenceStateRefused, attempt_verdict_wire,
-  attempt_record_initial, attempt_record_with_lineage, attempt_record_reference,
+  attempt_record_initial, attempt_record_with_lineage, attempt_record_reference, attempt_record_wire,
 }
+import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int, serialize_json }
+import std.measure { hardware_thread_count }
+import product.fabric.work { WorkContract, ExecutionRequirements, MaterializedProgram, WorkStep, ReceiptSatisfiable, ControlPlaneCapacity, Shape, HardRequirements, WarmResidencyRequired, declared_terminal_obligations, work_for }
+import product.fabric.envelope { memory_envelope }
+import product.fabric.isolation { shared_kernel_sandbox_profile }
+import product.fabric.work_restore { work_persist, WorkPersistence, WorkPersisted, WorkPersistRefused }
 import gunbc.compute.work_request { WorkEndedFailed }
 import test.claim.fabric.work_restore_witness { base_wire }
 import product.fabric.work_restore { work_restore, WorkRestoration, WorkRestored, WorkRestoreRefused }
@@ -502,7 +508,7 @@ test fn a_proposal_naming_a_different_work_is_refused() -> Bool {
   match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
     HostRequestAccepted { request } => {
-      let mismatched = attempt_record_initial(principal: "gunbc" as NonEmptyStr, work_key: "a-different-work" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "different work" })
+      let mismatched = attempt_record_initial(principal: "gunbc" as NonEmptyStr, work_key: "x" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "different work" })
       match controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: mismatched) {
         ControllerDelegationRefused { detail: _ } => true
         ControllerDelegated { delegation: _ } => false
@@ -537,7 +543,7 @@ test fn the_controller_route_refuses_a_non_citing_retry_and_a_lawful_retry_still
         let unbound = attempt_record_with_lineage(
           principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr,
           lineage: InfrastructureRetry { prior_attempt: prior, cause_receipt: "not-the-prior-key#lost" as NonEmptyStr },
-          unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
+          unit: "u", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
           state: AttemptReserved, owner: DirectInvocation { why: "non-citing retry" })
         let refused = match controller_delegate(store: store, request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: unbound) {
           ControllerDelegationRefused { detail: _ } => true
@@ -557,5 +563,107 @@ test fn the_controller_route_refuses_a_non_citing_retry_and_a_lawful_retry_still
       WorkRestoreRefused { cause: _ } => false
     }
     _ => false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// P1-1 ROUND 4 (execution-attempt-one-record): THE ONE WORK BINDING LAW GUARDS EVERY ADMISSION
+// PATH, RELOAD INCLUDED. The envelope stores the accepted Work's wire and the delegated record
+// SEPARATELY and the decoder restores them independently, so a retained or tampered envelope
+// whose embedded attempt names another Work must be refused where the envelope is ADMITTED --
+// the decode every later read consumes, including the repeated-delegation path that replays a
+// stored envelope unchanged. Splice real-writer parts only: the accepted carrier fields come
+// from the lawful delegation and the embedded member is the real writer's record wire for a
+// foreign Work (foreign key, and foreign principal); both are refused at decode, while the
+// lawful envelope still round-trips through the same decoder.
+// ---------------------------------------------------------------------------
+// A SLIMMER Work WIRE FROM THE REAL WRITER (work_persist), so the envelope's double escaping stays well
+// under the witness step budget. Values are supplied at the constructor interface; the wire the decoder
+// restores is the writer's own canonical bytes, exactly as a stored envelope would hold them.
+fn slim_wire() -> String {
+  let contract = WorkContract {
+    execution: MaterializedProgram { program: "p", source: "src", runtime_closure: "rc" },
+    steps: [WorkStep { step_id: "s1", resumability: ReceiptSatisfiable }],
+    inputs: "in",
+    effect_contract: "ef",
+    output_contract: "oc",
+    output_obligations: declared_terminal_obligations(ids: ["oc"]),
+  }
+  let requirements = ExecutionRequirements {
+    capacity_class: ControlPlaneCapacity,
+    shape: Shape { hard: HardRequirements { threads: hardware_thread_count(1) }, envelope: memory_envelope(min_bytes: byte_size(count: 1)) },
+    capabilities: "ca",
+    trust_domain: "td",
+    isolation: shared_kernel_sandbox_profile(),
+    revocation: WarmResidencyRequired,
+  }
+  match work_persist(work: work_for(principal: "gunbc" as NonEmptyStr, contract: contract, requirements: requirements)) {
+    WorkPersisted { wire } => wire
+    WorkPersistRefused { axes: _ } => ""
+  }
+}
+
+fn spliced_envelope(request: String, attempt_key: String, work_wire: String, attempt_wire: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "schema", value: json_string(s: "gunbc.controller_attempt/1")),
+    json_kv(key: "request", value: json_string(s: request)),
+    json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
+    json_kv(key: "work", value: json_string(s: work_wire)),
+    json_kv(key: "attempt", value: json_string(s: attempt_wire)),
+    json_kv(key: "claim_kind", value: json_string(s: "free")),
+    json_kv(key: "claim_hold", value: json_string(s: "")),
+    json_kv(key: "claim_owner", value: json_string(s: "")),
+    json_kv(key: "claim_epoch", value: json_int(n: 0)),
+    json_kv(key: "waiting", value: json_string(s: controller_wait_wire(waiting: none))),
+    json_kv(key: "cancellation", value: json_string(s: "")),
+  ]))
+}
+
+test fn a_stored_envelope_naming_a_foreign_work_key_is_refused_at_decode() -> Bool {
+  match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestoreRefused { cause: _ } => false
+    WorkRestored { work } => {
+      let foreign_key = attempt_record_initial(principal: work.id.principal, work_key: "x" as NonEmptyStr,
+        attempt_key: "execution-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024),
+        opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "fk" })
+      match controller_attempt_decode(text: spliced_envelope(request: "r", attempt_key: "e", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: foreign_key)), principal: "gunbc" as NonEmptyStr) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    }
+  }
+}
+
+test fn a_stored_envelope_naming_a_foreign_work_principal_is_refused_at_decode() -> Bool {
+  match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestoreRefused { cause: _ } => false
+    WorkRestored { work } => {
+      let foreign_principal = attempt_record_initial(principal: "other-principal" as NonEmptyStr, work_key: "k" as NonEmptyStr,
+        attempt_key: "execution-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024),
+        opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "fp" })
+      match controller_attempt_decode(text: spliced_envelope(request: "r", attempt_key: "e", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: foreign_principal)), principal: "gunbc" as NonEmptyStr) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    }
+  }
+}
+
+// POSITIVE for both refusal labels and for the round-4 decode-only red: the SAME splicer with the
+// record naming the SAME Work the carrier restores decodes, and the read-back identity agrees with
+// the independently restored Work on both components.
+test fn a_stored_envelope_naming_the_accepted_work_still_decodes_and_round_trips() -> Bool {
+  match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestoreRefused { cause: _ } => false
+    WorkRestored { work } => {
+      let lawful_record = attempt_record_initial(principal: work.id.principal, work_key: work.id.key as NonEmptyStr,
+        attempt_key: "execution-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024),
+        opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "ok" })
+      match controller_attempt_decode(text: spliced_envelope(request: "r", attempt_key: "e", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record)), principal: "gunbc" as NonEmptyStr) {
+        Absent => false
+        Present { value: restored } => (restored.request as String) == "r" && (restored.attempt_key as String) == "e"
+          && restored.record.attempt.work.principal == work.id.principal && restored.record.attempt.work.key == work.id.key
+      }
+    }
   }
 }

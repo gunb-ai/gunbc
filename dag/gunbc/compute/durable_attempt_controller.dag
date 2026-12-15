@@ -2,7 +2,7 @@ module gunbc.compute.durable_attempt_controller
 
 import std.types { String, NonEmptyStr, Bool, EpochSecs }
 import std.algebra { FreeSemigroup }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, fabric_identity_eq }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, fabric_identity_eq }
 import product.fabric.execution {
   ExecutionGrant, Receipt, ReceiptAdmission, ReceiptAdmissible, admit_receipt_for_grant, ExecutionReceipt,
 }
@@ -92,6 +92,18 @@ fn controller_attempt_wire(r: ControllerAttempt) -> String {
   ]))
 }
 
+// THE ONE WORK BINDING LAW (execution-attempt-one-record P1-1; gunbc.design_argument::single_authority).
+// The Work identity an accepted request carries and the Work identity its delegated attempt
+// record names are one fact in two spellings: the envelope stores both and the decoder restores
+// them independently, so the disagreement must be refused wherever an envelope is ADMITTED --
+// the controller's own delegation guard AND every later reload through this decoder, including
+// the repeated-delegation path that replays a stored envelope unchanged. The law compares the
+// complete identity (principal AND key, through fabric_identity_eq) and invents neither side;
+// a violating envelope is never admitted as current.
+fn controller_work_binding_broken(work_id: FabricIdentity<NonEmptyStr, WorkKey>, attempt_work: FabricIdentity<NonEmptyStr, WorkKey>) -> Bool {
+  !fabric_identity_eq(left: work_id, right: attempt_work)
+}
+
 fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> ControllerAttempt? {
   let undecodable: ControllerAttempt? = none
   let no_cancellation: NonEmptyStr? = none
@@ -138,6 +150,10 @@ fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> Controller
           WorkRestored { work } => match attempt_record_decode(text: attempt) {
             Absent => undecodable
             Present { value: record } =>
+              // P1-1 (gunbc#17664): the one Work binding law guards EVERY admission
+              // path, reload included, so a stored envelope whose embedded attempt
+              // names another Work is refused, never admitted as current.
+              if controller_work_binding_broken(work_id: work.id, attempt_work: record.attempt.work) { undecodable } else
               if kind == "free" && hold == "" && owner == "" && epoch == 0 {
                 Present { value: ControllerAttempt { request: request as NonEmptyStr, attempt_key: attempt_key as ExecutionAttemptKey, work_wire: wire as NonEmptyStr, record: record, waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } }, claim: none } }
               } else if kind == "held" && hold != "" && owner != "" {
@@ -221,12 +237,11 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
   } else { match work_restore(wire: request.payload as String, expected_principal: store.principal) {
     WorkRestoreRefused { cause: _ } => ControllerDelegationRefused { detail: "accepted payload is not a canonical supported Work" }
     WorkRestored { work } => {
-      // THE DELEGATED ATTEMPT MUST NAME THE SAME WORK THE ACCEPTED REQUEST CARRIES. The nested record's attempt
-      // is copied from the proposal, while work_wire is the accepted payload and the decoder restores them
-      // independently -- so a proposal could persist Work A's wire beside an Attempt.work naming Work B. Refuse
-      // the disagreement on the full FabricIdentity (principal AND key), never invent one side (gunbc.design_argument::single_authority).
-      if (proposed.attempt.work.principal as String) != (work.id.principal as String)
-        || (proposed.attempt.work.key as String) != (work.id.key as String) {
+      // THE DELEGATED ATTEMPT MUST NAME THE SAME WORK THE ACCEPTED REQUEST CARRIES --
+      // through the ONE Work binding law below, the same law controller_attempt_decode
+      // consumes on every later reload, so the accepted Work binding is one fact with
+      // one comparison (execution-attempt-one-record P1-1; gunbc.design_argument::single_authority).
+      if controller_work_binding_broken(work_id: work.id, attempt_work: proposed.attempt.work) {
         ControllerDelegationRefused { detail: "the proposed attempt names a different Work than the accepted request carries" }
       } else {
       // THE SAME LINEAGE ADMISSION AUTHORITY AS THE DIRECT attempt_open, BEFORE ANY DURABLE PUBLICATION: a
