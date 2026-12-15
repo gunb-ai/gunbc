@@ -161,12 +161,16 @@ type PreReceiptAdmittedRow
 // and be charged as a connectivity failure. Stated once, carried on their rows.
 data host_key_login_unavailable_reason: NonEmptyStr = "host key login unavailable; located reach refusal while siblings continue"
 
-// dan's refusal, which is not the generic one: dan's administrator account exists (placed by the ruled hand
-// step gunbc.design_ruling::dan_administrator_hand_bootstrap_operator_approved_2026_12_11), but no host-key
-// anchor row names dan yet, so no fleet route can resolve a target to read it, and no fleet read has grounded
-// its access. The anchor comes from a fleet_host_key_scan run over this enrollment; the grounding from an
-// administrator_access_observe run over that anchor.
-data dan_host_key_login_unanchored_reason: NonEmptyStr = "no host-key anchor row and no fleet access read yet; located reach refusal while siblings continue"
+// dan's (host-6ce85c) administrator-access read, the evidence its row is admitted on: fleet-converge run 49154183938
+// (2026-12-13, main f963ff5369f, the landing of dan's administrator allocation row), verdict grounded, and the sha256 of
+// the administrator-access-read-receipt artifact that run uploaded. The first read (run 49109745910, main d201926c575)
+// reached the same account and key population and refused as account-not-grounded, because no allocation row named
+// dan's account then (gunbc.fleet.fleet_posix_accounts host_administrator_allocations).
+data dan_administrator_access_read_receipt: AdministratorAccessReadReceipt = AdministratorAccessReadReceipt {
+  control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
+  run: GitHubWorkflowRunId { value: 49154183938 },
+  artifact_sha256: "45b758b657a0da42ce3d21f52bf769b869e26fd3f753d276eb55a5bfcdf4987a",
+}
 
 // ken's (host-e2d4b7) administrator-access read, the evidence its row is admitted on: fleet-converge run 49108904214
 // (2026-12-13, main d201926c575), verdict grounded, and the sha256 of the administrator-access-read-receipt artifact
@@ -350,10 +354,12 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // decision D3, 2026-12-11) -- it runs no CI runner, so it is enrolled for serving only and never appears among
   // the runner executors. Its OS was installed from the Ubuntu installer over the BMC's virtual media, the same
   // route as ken (operator decision D6, 2026-12-11, stated in this change). The apply mode is a quiescent reload:
-  // the serving units it carries today are not torn down by enrolling it.
+  // the serving units it carries today are not torn down by enrolling it. Reach is admitted on the receipt arm
+  // (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13), by the fleet's own read of
+  // the account the ruled hand bootstrap created (gunbc.design_ruling::dan_administrator_hand_bootstrap_operator_approved_2026_12_11).
   HostEnrollmentIntent { host: operator_host_6ce85c, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_6ce85c) },
     apply_mode: ExistingHostQuiescentReload,
-    reach_policy: HostKeyLoginRefused { reason: dan_host_key_login_unanchored_reason },
+    reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: dan_administrator_access_read_receipt } },
     run_scoped_federation: NoRunScopedFederation },
   // mtcollins1 boots a RAM image over its BMC: controlled (Bmc), never installed (RamImageBoot). Every
   // owned row's unit is read from the one physical-binding admission (gunbc.fleet.fleet_machine_unit_binding,
