@@ -115,10 +115,14 @@ test fn gc_identity_child_is_the_resolvers_carrier() -> Bool {
   }
 }
 
-// CELL GC3 (HOST SEAM, DOCUMENTED): a row whose node predates the carrier mint at this grain (the
-// stage0 host bridge's marshalled copies) still reads through the EXISTING dotted path authority --
-// behavior pinned so the seam is visible, not silent. Dissolve-on: the host marshal minting the carrier.
-test fn gc_host_shaped_row_reads_through_the_seam() -> Bool {
+// CELL GC3 (NO FALLBACK, PINNED): an identity keyed on a SPELLING -- the old host shape, whose
+// qualified_name child was a text atom -- is REFUSED the carrier reads: the row's path is absent
+// and lookups never find it. There is no dotted-string authority beside the carrier (manager
+// ruling msg_1d4c42ab: a fallback would be a two-authority chain that answers by name whenever the
+// carrier is absent). The stage0 host bridge mints the SAME carrier through the SAME producer
+// (data_initializer_identity.rs mint_introduction_reference), so host-marshalled copies are NOT this
+// shape; an atom-keyed copy is refused, located at the read.
+test fn gc_atom_keyed_identity_is_refused() -> Bool {
   let seam_row = v2.std.decl_index.DeclFact {
     qualified_name: "host.seam.row",
     name: "seam",
@@ -127,13 +131,44 @@ test fn gc_host_shaped_row_reads_through_the_seam() -> Bool {
       kind: v2.std.node.TypeNode {
         connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
       },
-      children: []
+      children: [
+        v2.std.node.Edge {
+          label: v2.std.node.Authored { name: symbol_intern_lexeme(lexeme: "declaration_identity") },
+          target: v2.std.node.node_synthetic(
+            kind: v2.std.node.TypeNode {
+              connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DeclarationIdentityProjection") }
+            },
+            children: [
+              v2.std.node.Edge {
+                label: v2.std.node.Authored { name: symbol_intern_lexeme(lexeme: "qualified_name") },
+                target: v2.std.node.node_synthetic(
+                  kind: v2.std.node.TypeNode {
+                    connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "host.seam.row") }
+                  },
+                  children: []
+                ),
+                declaration: v2.std.node.NotADeclaration
+              }
+            ]
+          ),
+          declaration: v2.std.node.NotADeclaration
+        }
+      ]
     ),
     rel_path: "host/read.at"
   }
+  // The path read refuses...
   match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: seam_row) {
-    Present { value: held } => held == gc_path(["host", "seam", "row"])
-    Absent => false
+    Absent =>
+      // ...and no path finds the row: an atom-keyed identity is never admitted to the carrier lookup.
+      match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+        facts: [seam_row],
+        path: gc_path(["host", "seam", "row"])
+      ) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    Present { value: _ } => false
   }
 }
 

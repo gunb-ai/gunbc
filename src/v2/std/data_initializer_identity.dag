@@ -57,28 +57,16 @@ fn projection_named_child_atom_lexeme(node: Node, label: String) -> Optional<Str
   }
 }
 
-// THE GENERATED REFERENCE READS AS ITS PATH OR AS NOTHING. A reference the compiler synthesizes
+// THE GENERATED REFERENCE READS AS ITS CARRIER OR AS NOTHING. A reference the compiler synthesizes
 // carries the marked declaration reference the resolver writes on a reference node (minted by the one
-// producer, v2.std.qualified_name.canonical_introduction_reference); the read keys on that marker
-// first and never on a spelling (manager rulings msg_928d6c59 Q1/Q2). The atom fallback below is the
-// DOCUMENTED HOST SEAM ONLY: the stage0 host bridge (marshal_declaration_identity_node) still
-// marshals these projection children from string locators, so until the host marshal moves to the
-// same producer its copies are read through the EXISTING path authority, never a new by-spelling
-// binder. Dissolve-on: the host marshal minting the carrier.
+// producer, v2.std.qualified_name.canonical_introduction_reference); the read keys on that marker and
+// NEVER answers by a spelling (manager rulings msg_928d6c59 Q1/Q2, msg_1d4c42ab: no two-authority
+// chain). A node whose carrier is absent is refused, located at the read -- the stage0 host bridge
+// mints the SAME carrier through the SAME producer (data_initializer_identity.rs
+// mint_introduction_reference calls canonical_introduction_reference), so host-marshalled copies read
+// identically; nothing falls back to a dotted string.
 fn projection_reference_path_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
-  match v2.std.qualified_name.declaration_reference_path_optional(node: node) {
-    Present { value: path } => optional_present(value: path)
-    Absent =>
-      match projection_atom_lexeme_optional(node: node) {
-        Present { value: text } =>
-          if v2.std.qualified_name.qualified_name_from_dotted_string(dotted: text) == std.algebra.Empty {
-            optional_absent()
-          } else {
-            optional_present(value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: text))
-          }
-        Absent => optional_absent()
-      }
-  }
+  v2.std.qualified_name.declaration_reference_path_optional(node: node)
 }
 
 fn projection_named_child_reference_path_optional(node: Node, label: String) -> Optional<v2.std.qualified_name.QualifiedName> {
@@ -247,19 +235,13 @@ fn decl_fact_matches_pool_declaration_identity(
 
 // THE ROW'S OWN DECLARATION PATH, READ AS IDENTITY. The producer mints the row's reference to its own
 // declaration as the marked carrier (v2.compiler.data_initializer_projection dip_row_identity_add);
-// reads key on it. A row whose node carries no such edge is a HOST-MARSHALLED copy (the stage0 host
-// bridge predates the carrier mint at this grain): it is read through the EXISTING dotted path
-// authority, documented as the host seam, never a new binder. Dissolve-on: the host marshal minting
-// the carrier.
+// reads key on it and NOTHING else. A row whose node carries no such edge answers absent: lookups and
+// identity comparisons refuse it at the read (manager ruling msg_1d4c42ab -- no fallback to the
+// rendering string, which stays for refusals and diagnostics only).
 fn decl_fact_qualified_path_optional(fact: DeclFact) -> Optional<v2.std.qualified_name.QualifiedName> {
   match projection_named_child_optional(node: fact.node, label: "declaration_identity") {
     Present { value: ident } => declaration_identity_qualified_name_optional(node: ident)
-    Absent =>
-      if v2.std.qualified_name.qualified_name_from_dotted_string(dotted: fact.qualified_name) == std.algebra.Empty {
-        optional_absent()
-      } else {
-        optional_present(value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: fact.qualified_name))
-      }
+    Absent => optional_absent()
   }
 }
 
