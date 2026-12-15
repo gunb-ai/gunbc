@@ -27,21 +27,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WHAT THIS FILE ESTABLISHES, AND NO MORE. v2.compiler.reference_closure reference_closure_ownership,
-// with the member's resolution supplied by the real resolver over the inline corpus below, answers
-// that a closure holding every module the entry's resolved references and import rows point into owns
-// them, and answers the located ownerless target where a module is missing. That is a SUPPLIED-INPUT
-// claim at the check's interface (gunbc.design_argument::single_authority): which modules a closure holds is the acquirer's
-// fact (v2.compiler.module_acquisition), and the claim that the acquirer's closure and the resolver's
-// references agree over the real corpus is the route's, held by the emission of the two native entries
-// (gunbc test //gunbc/instruments:self-host and //gunbc/instruments:v2-native-cli), where every member
-// is checked against the closure the acquirer read.
-//
-// THE CORPUS HAS ONE MEMBER PER EDGE KIND: an import no body mentions (rc_imported), and a fully
-// qualified reference with no import (rc_dotted, the shape of a member the import graph does not
-// name). The discriminating half is the missing module: a check that answered "owned" for every
-// closure would pass the full-closure row and fail both rows that withhold one.
-
 data rc_entry_source: String = "module v2.test.rc_entry\n\nimport std.types { Bool }\nimport v2.test.rc_imported { rc_imported_fn }\n\nfn rc_entry_fn(p: Bool) -> Bool { v2.test.rc_dotted.rc_dotted_fn(p: p) }\n\ndata rc_entry_literal: Int = 606060\n"
 
 data rc_imported_source: String = "module v2.test.rc_imported\n\nimport std.types { Bool }\n\nfn rc_imported_fn(p: Bool) -> Bool { p }\n"
@@ -69,13 +54,6 @@ data rc_ingest: SourceRootIngest = [
   rc_read(source: rc_transitive_source, id: ^rc_transitive_read, path: "src/v2/test/fixture/reference_closure/transitive.dag")
 ]
 
-// THE SHARE POINTS ARE THE STAGES NO CLAIM HERE IS ABOUT: the parse-and-normalize of the inline
-// corpus, and the resolution of the entry. Both are NULLARY PRODUCERS enrolled in
-// v2.workflow.floor_pure_producer_share, the shape v2.test.claim.namespace_xl0
-// cross_module_reference_resolution already inhabits and for the same measured reason: resolving
-// even a one-fn subject costs more than a new witness may spend. The real path still runs -- the
-// floor's preparation executes each producer once and refuses loudly if it cannot -- and every claim
-// below executes the ownership check itself, which is what each claim is about.
 fn rc_fixture_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
   module_roots_from_source_root_ingest(ingest: rc_ingest, lm: dag_language_model())
 }
@@ -108,7 +86,6 @@ fn rc_entry_import_targets(roots: FreeMonoid<NormalizedTree>) -> FreeMonoid<Qual
   })
 }
 
-// The entry's ownership over a closure of the named modules.
 fn rc_ownership_over(members: FreeMonoid<String>) -> Optional<ReferenceOwnership> {
   match rc_fixture_normalized() {
     Rejected { diagnostics: _ } => Absent
@@ -142,7 +119,6 @@ fn rc_ownership_target(ownership: ReferenceOwnership) -> String {
   }
 }
 
-// The ownerless target's dotted spelling, or the empty text when every reference is owned.
 fn rc_ownerless_target(members: FreeMonoid<String>) -> String {
   match rc_ownership_over(members: members) {
     Absent => "unresolved"
@@ -150,28 +126,18 @@ fn rc_ownerless_target(members: FreeMonoid<String>) -> String {
   }
 }
 
-// The entry also declares an integer literal. Its lowering is a cons list of digit atoms, the same
-// shape as a declaration-reference spine. The resolver marks the references it mints
-// (v2.std.qualified_name declaration_reference_path_optional reads the marker, gunbc#12220), so the
-// literal is no reference, and this row reds if it is ever misread again (as it was on the native
-// CLI door's fixture at gunbc#12218): a literal read as a path would be ownerless.
 test fn a_closure_holding_every_module_the_entry_reaches_owns_its_references_holds() -> Bool {
   rc_ownerless_target(members: rc_every_module()) == ""
 }
 
-// The seed-closure shape the import graph misses: a qualified reference with no import.
 test fn a_qualified_reference_with_no_import_needs_its_module_in_the_closure_holds() -> Bool {
   starts_with(s: rc_ownerless_target(members: rc_without(name: "v2.test.rc_dotted")), prefix: "v2.test.rc_dotted")
 }
 
-// An import no body mentions leaves no reference in the resolved tree; its row is checked anyway.
 test fn an_import_no_body_mentions_needs_its_module_in_the_closure_holds() -> Bool {
   starts_with(s: rc_ownerless_target(members: rc_without(name: "v2.test.rc_imported")), prefix: "v2.test.rc_imported")
 }
 
-// THE DISCRIMINATING RED: a check that answered "owned" for every closure would pass the full-closure
-// row and fail here, where the entry's own references point into a closure that lacks the language's
-// Bool.
 test fn a_closure_lacking_the_module_a_type_resolves_into_refuses_holds() -> Bool {
   rc_ownerless_target(members: rc_without(name: "v2.std.logic")) != ""
 }

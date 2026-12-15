@@ -97,6 +97,12 @@ pub struct Token {
     pub shape: TokenShape,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ModuleTokens {
+    pub tokens: Rc<Vec<Rc<Token>>>,
+    pub first_comment_at: Option<Rc<SourceSpan>>,
+}
+
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -635,10 +641,6 @@ pub enum CompilerDiagnostic {
         receiver_type: String,
         span: Rc<SourceSpan>,
     },
-    NonCallableDataValueApplied {
-        name: String,
-        span: Rc<SourceSpan>,
-    },
     MethodExistenceUndecided {
         method: String,
         receiver_type: String,
@@ -1109,9 +1111,6 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         crate::v1_std_core::CompilerDiagnostic::VariantNotFound { span: s, .. } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::FieldNotFound { span: s, .. } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::MethodNotFound { span: s, .. } => s.clone(),
-        crate::v1_std_core::CompilerDiagnostic::NonCallableDataValueApplied { span: s, .. } => {
-            s.clone()
-        }
         crate::v1_std_core::CompilerDiagnostic::MethodExistenceUndecided { span: s, .. } => {
             s.clone()
         }
@@ -1327,7 +1326,6 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::VariantNotFound { variant: v, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant '".to_string(), v.clone()), "' not found in type '".to_string()), t.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::FieldNotFound { field: f, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("field '".to_string(), f.clone()), "' not found in type '".to_string()), t.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::MethodNotFound { method: m, receiver_type: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' not found on receiver type '".to_string()), t.clone()), "'".to_string()),
-    crate::v1_std_core::CompilerDiagnostic::NonCallableDataValueApplied { name: n, .. } => v1_rt::concat(v1_rt::concat("non-callable data value applied: '".to_string(), n.clone()), "' is a data declaration, so applying it with () is not a call at this occurrence — pass the value itself, or select the method on it".to_string()),
     crate::v1_std_core::CompilerDiagnostic::MethodExistenceUndecided { method: m, receiver_type: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' cannot be resolved: receiver type '".to_string()), t.clone()), "' establishes no method surface, so the method's existence is not established and no declared frontier row admits it".to_string()),
     crate::v1_std_core::CompilerDiagnostic::MethodExistenceFrontierAdmitted { method: m, receiver_type: t, trigger: tr, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' on receiver type '".to_string()), t.clone()), "' is admitted by a declared unresolved-method frontier row; dissolves on: ".to_string()), tr.clone()),
     crate::v1_std_core::CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { receiver_type: t, argument_index: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("algebra receiver application evidence unavailable for '".to_string(), t.clone()), "' at argument ".to_string()), (i.clone()).to_string()), ": structural members are not type arguments".to_string()),
@@ -1495,10 +1493,6 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     crate::v1_std_core::CompilerDiagnostic::MethodNotFound { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::NonCallableDataValueApplied { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),

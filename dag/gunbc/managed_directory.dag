@@ -13,80 +13,6 @@ import std.effect_grant { Verb, Read, Write, Execute, verb_eq }
 import gunbc.ownership { Ownership, Owned }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user }
 
-// A host directory the fleet owns, carried as WHO NEEDS WHAT rather than as a mode. The mode is
-// DERIVED (managed_directory_permissions below), which is the whole point: gunbc.live_deploy.emit's
-// install_d_shared_mode hard-codes 0755 for every owned directory, so /opt/gunbc/attempt-state
-// converged world-readable while the per-attempt directories beneath it are 0700 — the leaf could
-// state its requirement and the root could not. Replacing that constant with a tighter constant
-// would have moved the same undeclared number; a member whose dependents genuinely need traversal
-// would then break with no statement of why. So a member declares its dependents and the permission
-// is computed from them (operator direction 2026-07-30: precise, and derived from the
-// needs/dependents).\n\nNOTHING HERE IS NEW VOCABULARY, deliberately. The verbs are
-// std.effect_grant.Verb — the same Read/Write/Execute the deploy-preflight already admits against,
-// read here to CONSTRUCT a permission instead of to authorize an action, which is the same relation
-// emit and ingest have to one grammar. The permission carrier is
-// extdeps.access.posix.FilePermissions, cited to Open Group sys/stat.h, which until now was
-// defined, self-tested, and consumed by nothing — it was named on the inert-carrier roster
-// (v2.lens.inert_carrier, deleted 2026-12-01) for exactly that reason, and this module is the live consumer that takes
-// it off, the same way RbacPolicy came off when extdeps/bmc/access.dag started using it. Principals
-// are PosixUser rows from the closed gunbc.fleet.fleet_posix_accounts roster. Lifecycle is
-// gunbc.ownership.Ownership. The only thing this module adds is the JOIN.\n\nCLASS ASSIGNMENT IS
-// DERIVED, NOT DECLARED, which is what stops the dependent list from being the answer written
-// twice: a dependent lands in the owner, group, or other class by comparing its uid and gid against
-// the owner's, so a row cannot claim 'group' for a principal that shares no gid. Declaring the
-// class directly would let the mode be whatever the author wanted while still looking
-// computed.\n\nSCOPE (a counted frontier, not a sweep): only the attempt-state root consumes this
-// today. The other owned directories keep the shared constant until each one's dependents are
-// established by evidence rather than by assumption — /opt/gunbc/gunbc is written by the tree-sync
-// unit AS the service user and read by the serve process, and getting that wrong tightens a live
-// host out of service on the next deploy. A blanket re-derivation is a host-behaviour change
-// disguised as a refactor. dissolve-on = every member in gunbc.live_deploy.spec
-// deployment_owned_steps carries a ManagedDirectory, at which point install_d_shared_mode loses
-// its mode argument entirely and this frontier note is deleted.
-
-// ── THE DIRECTORIES WHOSE DEPENDENTS ARE NOT YET ESTABLISHED ────────────────────────────────────
-//
-// THIS IS THE "SHARED CONSTANT" THE SCOPE NOTE ABOVE ALREADY ADMITS, GIVEN A HOME AND A TYPE. That
-// note says the other owned directories keep a shared constant until each one's dependents are
-// established by evidence rather than by assumption, and that a blanket re-derivation is a host
-// behaviour change disguised as a refactor. What it did not do is say WHERE the constant lives, so
-// each directory kept its own: the ntfy converge (gunbc.auth.approval_ntfy_converge, since retired
-// along with the server it converged) declared the octal "0750" for the ntfy state and config
-// directories, and gunbc.fleet.host_credential_custody_converge declared "0750" and "0700" again for
-// the custody rows -- one of which ensured THE SAME DIRECTORY as the ntfy config member, until the
-// retirement of 2026-10-30 removed that member (gunbc.fleet.approval_ntfy_retirement). Two converges asserting a mode on one directory would flap it on every run, and the
-// repair reached for was a witness holding the two strings equal, which is gunbc.design_argument::fail_closed's validation standing
-// where construction was available.
-//
-// SO THE ARM IS CLOSED AND THE OCTAL IS DERIVED. A named arm, never a caller-supplied octal, so no
-// consumer can spell a group- or world-writable directory; and the octal is rendered by
-// file_mode_octal over a constructed FileMode, the same Open Group serialization
-// managed_directory_mode_octal uses, so this module still mints no permission literal. It is the
-// INTERIM shape, not a rival to the derivation above: a directory here has a mode because someone
-// chose one, and a directory above has a mode because its dependents require one.
-//
-// DISSOLUTION: an arm-holding directory becomes a ManagedDirectory with its dependents declared,
-// at which point its consumers take managed_directory_mode_octal and the arm is deleted. That is
-// the same trigger the scope note already carries, and it was blocked for the ntfy directories by a
-// modelled gap worth naming rather than working around: ManagedDirectory derives owner/group/other
-// class membership from the OWNER's uid and gid (dependent_class_of), so it cannot yet express a
-// root-owned directory whose GROUP is another principal's -- root:gunbc-ntfy, which is what both ntfy
-// directories were until the retirement took them. Extending it to carry an owning group distinct from the owner's
-// primary group is the capability that retires these arms.
-//
-// THE THIRD ARM IS THE SHARED 0755 ITSELF, given this home rather than left as
-// gunbc.live_deploy.emit install_d_shared_mode beside it. The dashboard instance's owned directories
-// that are not attempt state, auth state or fabric storage were installed at that constant, and the
-// owned-directory provider (gunbc.owned_directory) must state their mode as a target rather than
-// inherit a literal; preserving it is deliberate -- tightening a live directory is a host-behaviour
-// change this arm refuses to hide inside a migration. It dissolves with the other two arms, directory
-// by directory, as each one's dependents are declared.
-//
-// THE SETGID TRAVERSE ARM (2750) is the directory a group may enter but not write, whose children must
-// still land in that group. An explicit 0750 strips the setgid bit a parent handed down, so a child made
-// inside it takes its creator's primary group instead of the shared one; a dispatch attempt directory
-// that a dedicated worker account only traverses, holding the worker's group-writable scratch child, is
-// the first such directory (gunbc.roadmap.roadmap_dispatch_actuator attempt_state_prepare_argvs_for_instance).
 type DeclaredDirectoryMode
   = DirectoryOwnerOnly
   | DirectoryOwnerAllGroupTraverse
@@ -131,10 +57,6 @@ fn declared_directory_mode(m: DeclaredDirectoryMode) -> FileMode {
       setgid: false,
       sticky: false,
     }
-    // THE SETGID FORMS OF THE OWNER-ONLY (2700) AND EVERYONE-TRAVERSE (2755) ARMS. They exist so that a
-    // child of a setgid parent has a DERIVED mode (declared_directory_mode_inheriting_setgid): the
-    // kernel hands the setgid bit to a directory made inside a setgid one, so the mode a child is
-    // observed at is its declared mode plus that bit, and the bit is never re-declared per child.
     DirectoryOwnerOnlySetgid => FileMode {
       owner: PermissionBits { read: true, write: true, execute: true },
       group: PermissionBits { read: false, write: false, execute: false },
@@ -151,12 +73,6 @@ fn declared_directory_mode(m: DeclaredDirectoryMode) -> FileMode {
       setgid: true,
       sticky: false,
     }
-    // THE WORKER-SHARED DIRECTORY (2770): the owner and one named group read, write and traverse, nobody
-    // else does, and a child inherits the group. It exists for a directory a dedicated worker account
-    // (gunbc.fleet.fleet_posix_accounts fleet_posix_worker_user) writes while the instance's service
-    // user keeps owning it. Group-writability is spelled here once, as a named arm, because the
-    // module's rule is that no consumer spells a group-writable directory. DISSOLUTION: with the
-    // ManagedDirectory route's owning-group capability named above, this arm becomes a derived mode.
     DirectoryOwnerGroupWritableSetgid => FileMode {
       owner: PermissionBits { read: true, write: true, execute: true },
       group: PermissionBits { read: true, write: true, execute: true },
@@ -165,20 +81,6 @@ fn declared_directory_mode(m: DeclaredDirectoryMode) -> FileMode {
       setgid: true,
       sticky: false,
     }
-    // THE SHARED, GROUP-WRITABLE DIRECTORY THAT HOLDS OTHER PRINCIPALS' FILES (03770): 2770 plus the
-    // sticky bit. WHY THE STICKY IS NEEDED HERE AND NOT AT 2770 -- stated at its measured truth, not
-    // as a git requirement (git sets no +t under core.sharedRepository and asks for none; this is
-    // not what git mandates, it is what a group-writable directory holding two principals' files
-    // requires of its own). rename(2) and unlink(2) take their permission from the CONTAINING
-    // directory, not from the entry: in a group-writable objects/ without +t, any member of the
-    // attempt group may mv the OWNER's objects/pack aside and plant a symlink at that path, which
-    // the owner's next repack then follows and writes THROUGH -- the group member thereby writes
-    // through the owner's identity. Under +t, rename/unlink of an entry the caller does not own is
-    // EPERM, which is the refusal the wet arms measured. THE MEASURED STICKY-BOUNDARY FALSIFICATION
-    // pins both sides: unlink of the owner's file by a group peer returns EPERM under +t and
-    // succeeds WITHOUT it. This is the companion of the directory's group-writability (the same
-    // companion chmod spells as the a+t word, extdeps.tools.chmod chmod_directory_sticky_mode), so
-    // the arm that grants group writes and the arm that fences them stay one fact per directory.
     DirectoryOwnerGroupWritableSetgidSticky => FileMode {
       owner: PermissionBits { read: true, write: true, execute: true },
       group: PermissionBits { read: true, write: true, execute: true },
@@ -194,8 +96,6 @@ fn declared_directory_mode_octal(m: DeclaredDirectoryMode) -> String {
   file_mode_octal(mode: declared_directory_mode(m: m))
 }
 
-// THE MODE A CHILD OF A SETGID PARENT IS OBSERVED AT: its declared mode with the setgid bit the kernel
-// hands down. Total over the closed arms; an arm already setgid is its own inheriting form.
 fn declared_directory_mode_inheriting_setgid(m: DeclaredDirectoryMode) -> DeclaredDirectoryMode {
   match m {
     DirectoryOwnerOnly => DirectoryOwnerOnlySetgid
@@ -209,9 +109,6 @@ fn declared_directory_mode_inheriting_setgid(m: DeclaredDirectoryMode) -> Declar
   }
 }
 
-// THE GROUP LEG READ OFF THE SAME ARM, so a consumer asking whether a group may traverse a
-// directory asks the mode rather than re-deciding it. The custody admission gate needs exactly this
-// to refuse a group-readable file under a directory the group cannot enter.
 fn declared_directory_grants_group_traverse(m: DeclaredDirectoryMode) -> Bool {
   declared_directory_mode(m: m).group.execute
 }
@@ -221,12 +118,6 @@ type DirectoryDependent {
   needs: List<Verb>
 }
 
-// THE DIRECTORY'S GROUP IS A PRINCIPAL'S PRIMARY GROUP, NAMED BY THAT PRINCIPAL. It is the capability
-// the frontier note above names as missing -- a group distinct from the owner's -- and it is carried
-// as a PosixUser rather than a group name because PosixUser is where the roster already states a gid,
-// and srv1's primary groups share their user's name (the coincidence install_d_managed_command
-// records). For every directory whose group is its owner's, group_principal IS the owner and the
-// derivation is unchanged byte for byte.
 type ManagedDirectory {
   member: NonEmptyStr
   path: FilePath
@@ -237,13 +128,6 @@ type ManagedDirectory {
   entries: ManagedDirectoryEntries
 }
 
-// WHETHER THE DIRECTORY'S ENTRIES ARE PART OF WHAT IS MANAGED. Most managed directories are a mode on
-// a path and nothing more, and for them the entries are the writer's business. A directory whose
-// dependents READ EACH OTHER'S ENTRIES is different: an entry at a mode its declared readers cannot
-// open is the directory failing its dependents exactly as a wrong directory mode would, so the entry
-// mode is derived from the same dependents (managed_directory_entry_mode) and the ensure repairs the
-// entries it can. `repaired_by` is the principal the ensure runs as; it can chmod only the entries it
-// owns, so the repair touches exactly those and needs no elevation.
 type ManagedDirectoryEntries
   = EntriesUnmanaged
   | EntriesReadableByDependents { repaired_by: PosixUser }
@@ -304,12 +188,6 @@ fn class_bits(
   }
 }
 
-// SETGID IS DERIVED FROM THE GROUP, NOT CHOSEN: it is set exactly when the directory's group is not
-// its owner's. Such a directory exists because a second principal writes into it, and without setgid
-// every entry the OWNER creates would land in the owner's group while the other writer's entries land
-// in theirs -- two groups inside one directory, so any later tightening of the other-class bits would
-// silently cut one writer off from the other's entries. With setgid every entry carries the
-// directory's group, and the group is what both writers share.
 fn managed_directory_permissions(d: ManagedDirectory) -> FilePermissions {
   let g = d.group_principal.gid
   FilePermissions {
@@ -325,22 +203,6 @@ fn managed_directory_permissions(d: ManagedDirectory) -> FilePermissions {
   }
 }
 
-// ── THE ENTRIES' MODE, DERIVED FROM THE SAME DEPENDENTS ──────────────────────────────────────────
-//
-// An entry is owned by the dependent that CREATED it, not by the directory's owner, and its group is
-// the directory's group when setgid is set (managed_directory_permissions) and the creator's own
-// group otherwise. So a reader's class is decided per (writer, reader) pair: the entry's owner when
-// it is the writer, its group when its gid is the entry's group, and OTHER otherwise -- which is
-// where a directory OWNER lands when another writer created the entry and the owner is not in that
-// writer's group. Each class gets Read exactly when some such pair puts a declared reader in it.
-// Nothing gets Write or Execute: these entries are create-only, never rewritten or run.
-//
-// OTHER-READ IS ADMITTED ONLY BEHIND A DIRECTORY THAT DENIES OTHER TRAVERSAL. A derived o+r reaches
-// every account on the host that can reach the entry, and the entry's own directory is on every
-// path to it, so when that directory grants no other-execute the o+r reaches exactly the declared
-// reader that needed it (the directory's owner) and nobody else. If the directory ever granted o+x
-// the same bit would publish the entries to every account; the derivation REFUSES rather than
-// either widening or quietly tightening away a declared reader's access.
 type ManagedEntryMode
   = ManagedEntryModeDerived { mode: FileMode }
   | ManagedEntryModeRefused { member: NonEmptyStr, path: FilePath, reason: NonEmptyStr }
@@ -380,8 +242,6 @@ fn managed_directory_entry_mode(d: ManagedDirectory) -> ManagedEntryMode {
   }
 }
 
-// chmod(1)'s additive symbolic spelling of the read bits: `u+r,g+r,o+r` for the classes that read.
-// Additive, so a repair never removes a bit anyone set, and idempotent.
 fn entry_mode_add_read_symbolic(mode: FileMode) -> String {
   join(concat(concat(
     if mode.owner.read { ["u+r"] } else { [] },
@@ -389,15 +249,6 @@ fn entry_mode_add_read_symbolic(mode: FileMode) -> String {
     if mode.other.read { ["o+r"] } else { [] }), ",")
 }
 
-// ── ADMISSION: A WRITER THE OWNER AND GROUP DO NOT COVER REFUSES ─────────────────────────────────
-//
-// The derivation above is total: a dependent in the other class that needs Write gets o+w, because
-// that is what it asked for. For a directory the fleet ensures that is the wrong answer -- a
-// world-writable store is not a way to admit one more writer -- so a consumer that emits an ensure
-// takes the directory through this admission, and a writer outside the owner and the group REFUSES
-// with its name rather than widening the mode. The remedy the refusal points at is the model:
-// make that writer the owner, or the directory's group principal, or (for a third writer with its
-// own gid) a shared group, which this module does not model yet and so refuses rather than fakes.
 type ManagedDirectoryAdmission
   = ManagedDirectoryAdmitted { dir: ManagedDirectory }
   | ManagedDirectoryRefused { member: NonEmptyStr, path: FilePath, writer: NonEmptyStr }
@@ -428,37 +279,9 @@ fn managed_directory_mode_octal(d: ManagedDirectory) -> String {
   file_mode_octal(mode: managed_directory_permissions(d: d).mode)
 }
 
-// The attempt-state root's dependents are the whole evidence base for its mode, so they are stated
-// with their reasons rather than assumed. The service user needs all three verbs: WRITE because
-// belt_attempt_state_initialize_for_instance writes attempt-key, the admission receipt, and the
-// initial provider-events file; EXECUTE because creating and traversing the per-attempt
-// subdirectory requires the directory search bit (which is why belt_footprint_root_verdict probes
-// search separately from write); READ because belt_workflow_progress_for_attempt_ref reads back
-// <node>-current/attempt-key on every dashboard poll. NOBODY ELSE APPEARS, and that absence is the
-// claim being made: the CI-runner principal never touches this tree (the deploy creates the
-// directory through sudo and hands it to the service user), and no other account on srv1 has a
-// reason to read attempt evidence. Deriving from exactly that list gives 0700 — a tightening from
-// the inherited 0755, and the tightening is the consequence rather than the goal. If a future
-// consumer genuinely needs to read attempt evidence (a metrics reader, a second service account),
-// it is added HERE as a dependent with the verbs it needs, and the mode widens by derivation with
-// the reason recorded — never by editing a number.
-
 fn srv1_dashboard_service_principal() -> PosixUser {
   fleet_posix_operator_user
 }
-
-// THE DIRECTORY'S REQUIREMENTS ARE THE SAME EVERYWHERE; ITS LOCATION IS NOT. This arrived as a
-// nullary srv1 singleton — the same nullary shape #7456 removed from deployment_owned_steps — and
-// merging the two lanes made the mismatch live: the owned MEMBER path became instance-derived while
-// the apply command still built its directory at srv1's literal, so a twin deployment's apply would
-// have created and chmodded PRODUCTION's attempt-state root. That is review 45197's defect on a new
-// member: an instance-derived path beside a hardcoded one that used to agree because only one
-// instance existed.\n\nOwner and dependents genuinely do not vary — every instance's attempt state
-// is written and read by that instance's own service user, so the derivation of the mode is
-// unchanged and this is not a loosening. Only the placement moves to a parameter, which is the axis
-// #7456 established as the one that varies.\n\nsrv1_attempt_state_directory (gunbc.host.host_layout) is
-// the production placement of the general row rather than a second definition, so there is still
-// exactly one statement of what the directory requires.
 
 fn attempt_state_directory_at(path: FilePath) -> ManagedDirectory {
   let service = srv1_dashboard_service_principal()

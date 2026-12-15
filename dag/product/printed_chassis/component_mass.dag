@@ -15,9 +15,6 @@ import extdeps.fans.arctic {arctic_p8_mass}
 import product.printed_chassis.assembly_geometry {AssemblyPart,Printed,Purchased,Metal,Clearance,placed}
 import product.printed_chassis.stack_geometry {cassette_parts,part_bounds}
 
-// Each component has its own mass and position evidence. This roster replaces the
-// legacy BOARD/RAM slab-only mass approximation. Missing mass never folds as zero.
-// Positions inherited from review CAD are envelope centres, NOT measured centres of mass.
 type MassEvidence
  = VendorNominal {mass:Gram}
  | BoundedMass {lower:Gram,upper:Gram,basis:NonEmptyStr}
@@ -55,9 +52,6 @@ fn geometry_component(p:AssemblyPart) -> MassComponent {
 }
 fn dimm_count(population:HostMemoryPopulation) -> Int {fold(population.rows,init:0,f:(n,r)=>n+r.stick_count)}
 
-// RAM bank slab geometry is not another mass. The population supplies the count.
-// Until surveyed, all DIMMs share a central placement placeholder: the ledger reports
-// that fact, so its mass completeness is never confused with stability qualification.
 fn node_components(population:HostMemoryPopulation) -> List<MassComponent> {
  let geometry=map(filter(cassette_parts(),p=>match p.kind {Printed=>true Purchased=>p.id=="CPU" || p.id=="F1" || p.id=="F2" || p.id=="F3" Metal=>p.id=="CPU" || p.id=="F1" || p.id=="F2" || p.id=="F3" Clearance=>p.id=="CPU" || p.id=="F1" || p.id=="F2" || p.id=="F3"}),p=>geometry_component(p:p))
  concat(geometry,[
@@ -110,9 +104,6 @@ fn mass_ledger(components:List<MassComponent>,measurements:List<MassMeasurement>
  }
 }
 
-// Operator direction: research online and use explicit planning ranges; do not
-// request weighing or disassembly. These are scenario assumptions, not vendor
-// tolerances or certified bounds. A complete estimated ledger is still only a screen.
 data board_planning_mass: MassEvidence = PlanningMassRange {
  lower:gram(count:910),upper:gram(count:1700),
  basis:"Operator-supplied 0.91-1.70 kg planning bracket. Published store weights conflict and may include packaging; ASRock's reviewed specification gives geometry, not a verified bare-board mass. Do not treat either endpoint as a certified bound.",
@@ -122,7 +113,6 @@ data dimm_planning_mass: MassEvidence = PlanningMassRange {
  basis:"Engineering sensitivity allowance, 20-100 g per bare Samsung M393A8G40D40-CRB-family DIMM. Samsung Rev1.3 section18 specifies a 133.35 x 31.25 x 3.9 mm maximum envelope, not mass. No supplier shipping weight is promoted to component weight; endpoints are assumed, not certified.",
 }
 
-// Swap the cooler assembly once; its two fans are already included in vendor mass.
 fn node_components_for_cooler(population:HostMemoryPopulation,cooler:CoolerConfiguration,contact_plane_um:Micrometer) -> List<MassComponent> {
  map(node_components(population:population),r=>if r.id=="COOLER" {match cooler {
   DynatronW1=>r

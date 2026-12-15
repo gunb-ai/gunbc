@@ -13,30 +13,21 @@ import gunbc.output_policy { OutcomeIsData }
 import gunbc.host.memory_configuration { MemoryConfiguration, MemoryPosition }
 import gunbc.host.host_memory_qualification { HostMemoryStanding, PlatformTrainingFailure }
 
-// An identity binding for a token actually printed by this captured firmware.
-// An observed unsuffixed identity is not an exact manufacturer-catalog join.
-// This is observing evidence, not a vendor promise about output formatting.
 type MemoryPrintedPartBinding {
   part: DeclarationRef
   printed: NonEmptyStr
   required_descriptors: List<NonEmptyStr>
 }
 
-// Coordinate tokens are supplied by the capture's observing producer. The
-// generic inventory join does not define any firmware's print convention.
 type MemoryPrintedPositionBinding {
   position: MemoryPosition
   printed: NonEmptyStr
 }
 
-// An interval receipt and captured complete stimulus cycles establish different
-// coverage. The latter does not assert uninterrupted attachment between cycles.
 type MemoryCaptureCoverage
   = MemoryCaptureInterval { required_start: Seconds, required_end: Seconds, collector_start: Seconds, collector_end: Seconds }
   | MemoryCaptureCycles { required_cycles: Nat, start_token: NonEmptyStr, completion_token: NonEmptyStr }
 
-// Transcript ingestion boundary, not a hardware actuator. Identical hashes
-// are suspicion alongside stimulus, process and payload evidence, never proof.
 type MemoryCollectorReceipt {
   source: DeclarationRef
   printed_parts: List<MemoryPrintedPartBinding>
@@ -56,8 +47,6 @@ fn memory_capture_coverage_refusal(c: MemoryCollectorReceipt) -> NonEmptyStr? {
   memory_cycle_coverage_refusal(coverage: c.coverage, payload: c.payload)
 }
 
-// Inventory reads do not manufacture a process exit receipt for archived chunks.
-// Both the collector and archive paths consume the same coverage authority.
 fn memory_cycle_coverage_refusal(coverage: MemoryCaptureCoverage, payload: String) -> NonEmptyStr? {
   match coverage {
     MemoryCaptureInterval { required_start, required_end, collector_start, collector_end } =>
@@ -108,8 +97,6 @@ fn memory_capture_repetition_suspected(c: MemoryCollectorReceipt) -> Bool {
   }
 }
 
-// Require the positioned inventory in addition to a syndrome. A header or a
-// partial table cannot bind this finding to a whole captured configuration.
 fn memory_payload_covers_population(configuration: MemoryConfiguration, collector: MemoryCollectorReceipt, payload: String) -> Bool {
   memory_inventory_in_payload(configuration: configuration, printed_parts: collector.printed_parts,
     printed_positions: collector.printed_positions, expected_payload_token: collector.expected_payload_token, payload: payload)
@@ -145,9 +132,6 @@ fn memory_inventory_in_capture(configuration: MemoryConfiguration, printed_parts
   }
 }
 
-// This row records a comparison observed in one attempt. The group is a
-// socket, explicitly named, and only the observed pair is a rejection fact.
-// Scope expansion to another firmware, board, setting or socket is not implicit.
 type MemoryMixtureFinding {
   attempt: NonEmptyStr
   configuration: MemoryConfiguration
@@ -158,9 +142,6 @@ type MemoryMixtureFinding {
   actual_byte: UInt8
 }
 
-// Standings remain four independent facts. This binding makes a receipt about
-// a whole configuration; neither a simulated initialization nor a passed
-// mixture check can construct an observed standing.
 type ConfigurationQualificationReceipt {
   configuration: MemoryConfiguration
   collector: MemoryCollectorReceipt
@@ -174,16 +155,12 @@ type MemoryEvaluationEvidence {
   training_failures: List<PlatformTrainingFailure>
 }
 
-// Recognition receives only the value whose digest was checked; the path is
-// read once, and every capture producer uses the same content verifier.
 fn read_verified_memory_capture(path: NonEmptyStr, expected_sha256: NonEmptyStr) -> ObservationAttempt<String, NonEmptyStr> {
   let read = Filesystem.Read(path: path as String)
   if read.success { verify_memory_capture_content(content: read.content, expected_sha256: expected_sha256) }
   else { ObservationRefused { cause: concat("capture could not be read: ", path as String) as NonEmptyStr } }
 }
 
-// Hash the same captured value returned to the recognizer. A later path read
-// cannot certify these bytes, even when it observes the expected digest.
 fn verify_memory_capture_content(content: String, expected_sha256: NonEmptyStr) -> ObservationAttempt<String, NonEmptyStr> {
   let hash = sha256sum.Sha256.DigestStdin(content: content, expect: OutcomeIsData)
   if !hash.success { ObservationRefused { cause: "capture digest process failed" } }

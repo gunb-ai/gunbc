@@ -80,7 +80,6 @@ test fn witness_dashboard_receipt_not_converged_round_trips_its_reason() -> Bool
   }
 }
 
-// RED: a tampered candidate revision fails the identity check.
 test fn witness_dashboard_receipt_with_tampered_candidate_refuses() -> Bool {
   let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
   let tampered = std.host_text.replace(wire, join(["\"candidate_revision\": \"", apply_receipt_fixture_r, "\""], ""), "\"candidate_revision\": \"89abcdef0123456789abcdef0123456789abcdef\"")
@@ -100,13 +99,6 @@ test fn witness_dashboard_receipt_without_completed_at_refuses() -> Bool {
   }
 }
 
-// THE TWO target_decision LABEL WITNESSES WERE DELETED 2026-09-07 WITH THEIR SUBJECT. They were
-// real evidence -- a round trip over all three labels, and a tampered wire value refusing as a
-// typed Unreadable rather than being absorbed -- but the field they tested no longer exists, and a
-// witness kept over a deleted subject is the decoration gunbc.design_argument::guarantee_ladder names: permanently green
-// by construction, carrying no information, and worse than absent because it reads as coverage.
-
-// RED: a substituted predecessor receipt identity fails the identity check (review 5061891290 P1-4).
 test fn witness_dashboard_receipt_with_tampered_plan_receipt_identity_refuses() -> Bool {
   let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
   let tampered = std.host_text.replace(wire, "1111111111111111", "9999999999999999")
@@ -148,13 +140,6 @@ test fn witness_v3_apply_receipt_schema_is_unreadable() -> Bool {
           && std.algebra.string_contains(s: r, pattern: "live-deploy-apply-receipt/v3")
     })
 }
-
-// THE TRANSACTION REFUSAL RECEIPT. Every refusal arm of the CI transaction writes this document
-// (gunbc.live_deploy.apply live_deploy_transaction_refused), so the job's failure is readable from
-// an artifact instead of an empty receipt directory and a generic upload error. These witnesses pin
-// the record itself: it round-trips, it is tamper-evident, it refuses a foreign schema, and it
-// shares the receipt DIRECTORY with the apply receipt while remaining a distinct FILE -- the
-// rollback readback reads only the apply-receipt filename and must never mistake one for the other.
 
 fn fixture_transaction_refusal() -> gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
   gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
@@ -236,12 +221,6 @@ fn string_has_prefix(text: String, prefix: String) -> Bool {
   text.length() >= prefix.length() && text.substring(start: 0, end: prefix.length()) == prefix
 }
 
-// ═════ THE JOB'S EXACTLY-ONE-RECEIPT RULE, WITNESSED (fleet_converge_dashboard_receipt_assert_step) ═════
-// The rule admits exactly one decodable document, apply XOR refusal; zero never passes (on either
-// conclusion); two never pass; a document neither decoder accepts never passes; and the document must
-// pair with the deploy step's conclusion. These witnesses pin every name, and the classify paths run
-// against real files written into a scratch dir so the decoders, not the listing, decide.
-
 data receipt_assert_scratch_dir: String = "target/live-deploy-receipt-assert-witness"
 
 fn receipt_assert_verdict_tag(verdict: gunbc.live_deploy.apply_receipt.DashboardReceiptAssertVerdict) -> String {
@@ -269,7 +248,6 @@ test fn witness_receipt_assert_listing_failure_is_named() -> Bool {
 }
 
 test fn witness_receipt_assert_non_json_files_do_not_count() -> Bool {
-  // The zero rule counts .json documents; a stray notes file is not a receipt and does not rescue an empty directory.
   receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "notes.txt\n", conclusion: "success")) == "zero"
 }
 
@@ -303,33 +281,6 @@ test fn witness_receipt_assert_garbage_refuses_naming_both_decoders() -> Bool {
     }
 }
 
-// ═════ THE LOST-RUNNER DEPLOY RECONCILIATION, WITNESSED (deploy-reconcile-lost-runner-receipt) ═════
-// THE RED PAIR (subject gunbc.live_deploy.apply_receipt). These witnesses pin the controls the node's
-// red_control names for the PURE MODEL that this head lands: (1) an EMPTY receipt directory with the
-// deploy step concluded 'cancelled'/'failure' and a serve reporting the deployed revision STILL refuses
-// as AssertZeroReceipts -- unknown-admitting, NOT an apply failure -- while a SEPARATE observation record
-// names that revision and the poll count; (2) the observation type carries no cause, so a constructed
-// attempt to attribute a cause refuses at the record site; (3) a mutant that drops the observation
-// document INTO the receipt directory refuses as AssertUnreadableReceipt through BOTH schema decoders,
-// NOT AssertMultipleReceipts.
-//
-// WHAT THE EXECUTED DISCRIMINATION IS. These witnesses reference new production symbols, so at a tree
-// without them the module fails to RESOLVE -- that non-resolution is UNOBSERVED (no verdict ran), NOT an
-// executed DID-NOT-HOLD. The executed discrimination comes only from the production-only probe plant on
-// red-control/deploy-reconcile-lost-runner-receipt, which (a) drops the no-cause guard so
-// witness_lost_runner_cause_refuses_at_the_record_site flips, (b) perturbs the misplaced-document
-// classification so the misplacement claim flips, and (c) drops the 'failure' trigger spelling so the
-// trigger claim flips; everything else stays HELD at both arms. Nothing here touches the network:
-// observe_lost_runner_target consumes a SUPPLIED HealthzEffectiveRead (the very shape the readiness
-// reader produces) at the modeled poll bound.
-//
-// THIS HEAD IS AN EXPLICITLY PARTIAL MODEL. It supplies the pure reconciliation model, the no-cause
-// typed observation and its codec, and the outside-the-receipt-directory record path -- but it does NOT
-// yet run a named outside observer that reads a real run record, performs the target read through the
-// readiness reader and poll policy, and WRITES the observation document. That composition is still OWED
-// on this node and is gated on the operator approving a concrete standing-runner proposal; until then
-// this must NOT be credited as a completed reconciliation.
-
 data lost_runner_instance: String = "srv1-live"
 data lost_runner_reported_revision: String = apply_receipt_fixture_r
 
@@ -337,24 +288,17 @@ fn lost_runner_healthz_body(reporting: String) -> String {
   join(["{\"revision\": \"", reporting, "\", \"surface_bundle_identity\": \"0011223344556677\"}"], "")
 }
 
-// CONTROL (1). Empty receipt directory + 'cancelled' conclusion + a serve reporting the deployed
-// revision. The receipt assertion still refuses as AssertZeroReceipts, and a separate observation
-// record names that revision and the poll count -- while the trigger names the lost runner.
 test fn witness_lost_runner_empty_dir_still_zero_and_record_names_revision_and_poll() -> Bool {
   let read = gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: lost_runner_healthz_body(reporting: lost_runner_reported_revision) }
   let observation = gunbc.live_deploy.apply_receipt.observe_lost_runner_target(read: read, poll_count: 3)
-  // the read reports what the serve reports, and stays honest about answering
   observation.observed_revision == lost_runner_reported_revision
     && observation.healthz_answered
     && observation.poll_count == 3
-    // the trigger over the lost-runner run record (zero docs, cancelled, no post steps) says lost-runner
     && (match gunbc.live_deploy.apply_receipt.reconcile_lost_runner_deploy_receipt(record: gunbc.live_deploy.apply_receipt.LostRunnerRunRecord { receipt_document_count: 0, deploy_step_conclusion: "cancelled", job_shows_post_steps: false }) {
           gunbc.live_deploy.apply_receipt.LostRunnerReconcile => true
           _ => false
         })
-    // the EMPTY receipt directory STILL refuses as AssertZeroReceipts -- unknown-admitting, not an apply outcome
     && receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "cancelled")) == "zero"
-    // a SEPARATE observation record exists, naming the revision and the poll count, and lives OUTSIDE the receipt directory
     && (match gunbc.live_deploy.apply_receipt.mint_lost_runner_observation_record(target: "srv1", instance_id: lost_runner_instance, observation: observation, completed_at: "2026-11-04T12:00:00Z") {
           gunbc.live_deploy.apply_receipt.LostRunnerObservationMinted { record: rec } =>
             rec.observed_revision == lost_runner_reported_revision
@@ -369,8 +313,6 @@ test fn witness_lost_runner_empty_dir_still_zero_and_record_names_revision_and_p
         })
 }
 
-// CONTROL (2). The observation type declares no cause field, so a constructed attempt to attribute a
-// cause REFUSES at the record site -- decode names 'cause' and refuses rather than absorbing it.
 test fn witness_lost_runner_cause_refuses_at_the_record_site() -> Bool {
   let observation = gunbc.live_deploy.apply_receipt.LostRunnerTargetObservation { observed_revision: lost_runner_reported_revision, healthz_answered: true, poll_count: 2 }
   match gunbc.live_deploy.apply_receipt.mint_lost_runner_observation_record(target: "srv1", instance_id: lost_runner_instance, observation: observation, completed_at: "2026-11-04T12:00:00Z") {
@@ -390,12 +332,6 @@ test fn witness_lost_runner_cause_refuses_at_the_record_site() -> Bool {
   }
 }
 
-// CONTROL (3). Misplacement: a mutant that drops the observation document INTO the receipt directory
-// refuses as AssertUnreadableReceipt -- and the reason MUST name BOTH schema decoders' refusals, which
-// is the readable-but-undecodable path, NOT the file-not-readable path that returns the same tag without
-// ever running a decoder. So this control is sensitive to a regression that loses the schema rejection and
-// keeps only a read refusal. It is not AssertMultipleReceipts, which needs two documents there -- the
-// proof that the record's correct site is outside the receipt directory.
 test fn witness_lost_runner_misplaced_into_receipt_dir_is_unreadable_not_multiple() -> Bool {
   let observation = gunbc.live_deploy.apply_receipt.LostRunnerTargetObservation { observed_revision: lost_runner_reported_revision, healthz_answered: true, poll_count: 1 }
   match gunbc.live_deploy.apply_receipt.mint_lost_runner_observation_record(target: "srv1", instance_id: lost_runner_instance, observation: observation, completed_at: "2026-11-04T12:00:00Z") {
@@ -414,17 +350,11 @@ test fn witness_lost_runner_misplaced_into_receipt_dir_is_unreadable_not_multipl
   }
 }
 
-// THE TRIGGER SPLITS SURVIVING-OBSERVER FROM NOT-THIS-CASE, and never claims an apply outcome. A zero
-// document with the post steps present under a cancelled conclusion is the surviving observer (the
-// always() assertion already reported it inside); a document present is not this case.
 test fn witness_lost_runner_trigger_distinguishes_surviving_and_not_this_case() -> Bool {
   (match gunbc.live_deploy.apply_receipt.reconcile_lost_runner_deploy_receipt(record: gunbc.live_deploy.apply_receipt.LostRunnerRunRecord { receipt_document_count: 0, deploy_step_conclusion: "cancelled", job_shows_post_steps: true }) {
        gunbc.live_deploy.apply_receipt.SurvivingObserverRecords => true
        _ => false
      })
-    // the workflow supplies steps.dashboard_deploy.conclusion, whose failure value is the GitHub
-    // Actions spelling 'failure' (NOT 'failed'); a zero-document run with post steps present under it
-    // is the surviving observer, exactly like 'cancelled'.
     && (match gunbc.live_deploy.apply_receipt.reconcile_lost_runner_deploy_receipt(record: gunbc.live_deploy.apply_receipt.LostRunnerRunRecord { receipt_document_count: 0, deploy_step_conclusion: "failure", job_shows_post_steps: true }) {
           gunbc.live_deploy.apply_receipt.SurvivingObserverRecords => true
           _ => false
@@ -439,8 +369,6 @@ test fn witness_lost_runner_trigger_distinguishes_surviving_and_not_this_case() 
         })
 }
 
-// THE READ NEVER TURNS AN UNANSWERED PROBE INTO A REVISION, and the mint refuses a poll the bound
-// disadmits -- the single consumer of live_deploy_service_ready_poll_max_attempts.
 test fn witness_lost_runner_read_reports_honest_absence_and_mint_respects_poll_bound() -> Bool {
   let unanswered = gunbc.live_deploy.apply_receipt.observe_lost_runner_target(read: gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: "connection refused within the probe deadline" }, poll_count: 5)
   unanswered.observed_revision == ""

@@ -1,24 +1,5 @@
 module test.claim.roadmap.roadmap_served_provenance_witness
 
-// node://served-roadmap-surfaces-say-what-they-read, leaf L1 (provenance).
-//
-// WHAT THESE CLAIMS HOLD. Every served roadmap surface must state the snapshot AGE, the SOURCE it read
-// and the ACCEPTANCE LOG it folded — stated as a typed field, at the read — and the age it states must
-// be the age AT THE READ, while the page body states only what the tick printed when it rendered. The
-// controls below are the ticket's red list for this leaf: a surface served from a snapshot older than
-// the declared freshness says so; the 409 from served_observation_apply_freshness names WHICH law
-// refused (the #17829 finding); a source the tick did not read is a refusal, never an empty field; and
-// a response that cannot state what it read is not served as if it could.
-//
-// NO HOST IS READ HERE. The clock is a supplied instant (ClockUnixMillisRead), the plan is supplied, and
-// the index is a fixture: these twenty-six claims discriminate at one interface each, per
-// gunbc.design_argument::witness_one_interface. THE ROUTE ITSELF is claimed once, by
-// test.claim.roadmap.roadmap_served_provenance_route_wet_witness, which is WET because the served route
-// reads the stored snapshot directory (a Filesystem.List the hermetic boundary refuses, as it must) and
-// the fact under test is an account of that read. It runs on the local-repo wet lane with one label, and
-// this module deliberately holds no second version of it: two claims of one fact, one of them supplied,
-// is how a route goes unclaimed while its module looks covered.
-
 import std.types { String, Int, Bool, List, NonEmptyStr }
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
@@ -81,9 +62,6 @@ import gunbc.roadmap.roadmap_served_observation {
   ObservationCurrent, ObservationStale, ObservationStaleByAge, ObservationUnparseable, ObservationFreshnessUnread,
 }
 
-// ── FIXTURES ────────────────────────────────────────────────────────────────────────────────────
-// The instant the tick of this fixture observed, and the source it read. Every one of these is a
-// SUPPLIED value: the claims pin the clock, never read one (gunbc.design_argument::witness_one_interface).
 data fixture_observed_at: String = "2026-12-01T12:00:00Z"
 data fixture_observed_at_secs: Int = 1796126400
 data fixture_source_head: String = "0123456789abcdef0123456789abcdef01234567"
@@ -140,7 +118,6 @@ fn horizon_secs() -> Int {
   second_count(s: belt_standings_refresh_staleness_horizon)
 }
 
-// The stated value of one field of one surface's account, by header name.
 fn stated(fields: List<ServedProvenanceField>, name: String) -> String {
   fold(fields, init: "", f: (acc, field) =>
     if field.field == name && acc == "" { field.value } else { acc })
@@ -157,10 +134,6 @@ fn marked_header_value(mark: ServedProvenanceMark, name: String) -> String {
   }
 }
 
-// The value one field carries on the WIRE, or the empty string when the response states no such field.
-// Every value the provenance fold emits is non-empty by construction (served_provenance_field_safe
-// trims and the words are located), so "" here means "the surface did not state it" — which is exactly
-// what a red that drops a field must be caught by.
 fn wire_header_value(headers: List<ServeWireHeader>, name: String) -> String {
   fold(headers, init: "", f: (acc, h) => if acc == "" && h.name == name { h.value } else { acc })
 }
@@ -178,12 +151,6 @@ fn fixture_plan() -> RoadmapAuthorityProjection {
   }
 }
 
-// ── THE AGE AT THE READ, ON THE SURFACES ITS STATUS LAW APPLIES TO ────────────────────────────────
-
-// RED CONTROL (the ticket's first): a surface served from a snapshot older than its declared freshness
-// SAYS SO — in the field, not only in the status. The supplied now is one second past the horizon the
-// belt declares, so the applied verdict is stale-by-age, the stated age is that age, and the stated
-// horizon is the value read from gunbc.live_deploy.belt_cadence rather than one this module repeats.
 test fn an_over_age_snapshot_says_so_in_its_own_fields() -> Bool {
   let read = fixture_read()
   let now = fixture_clock_at(fixture_observed_at_secs + horizon_secs() + 1)
@@ -197,8 +164,6 @@ test fn an_over_age_snapshot_says_so_in_its_own_fields() -> Bool {
     && stated(fields: fields, name: served_provenance_standing_field) == "present"
 }
 
-// POSITIVE CONTROL on the same route: the same bytes read one second after the tick are current, and
-// say so — the fields are not a refusal costume, they answer differently when the facts differ.
 test fn a_snapshot_within_the_horizon_says_current_and_gives_its_age() -> Bool {
   let read = fixture_read()
   let now = fixture_clock_at(fixture_observed_at_secs + 1)
@@ -210,11 +175,6 @@ test fn a_snapshot_within_the_horizon_says_current_and_gives_its_age() -> Bool {
     && stated(fields: fields, name: served_provenance_verdict_cause_field) == "none"
 }
 
-// THE PAGE SURFACE STATES THE AGE WITHOUT ITS STATUS LAW CHANGING. `/` answers from the same stored
-// snapshot; the age gate is not part of its status law, so the applied verdict stays current while the
-// age law's OWN stated verdict says the bytes are over age. This is how `/` "says so" — and it is
-// discriminating in both directions: applying the gate to the page would fail the applied-verdict
-// assertion, and stating nothing would fail the age-verdict assertion.
 test fn the_daily_page_states_the_age_without_borrowing_the_admitted_surfaces_status_law() -> Bool {
   let read = fixture_read()
   let now = fixture_clock_at(fixture_observed_at_secs + horizon_secs() + 1)
@@ -226,21 +186,12 @@ test fn the_daily_page_states_the_age_without_borrowing_the_admitted_surfaces_st
     && stated(fields: fields, name: served_provenance_horizon_field) == to_string(horizon_secs())
 }
 
-// THE DECLARED HORIZON IS READ FROM ITS AUTHORITY, ON EVERY SURFACE. The field is the value
-// belt_standings_refresh_staleness_horizon declares; a surface that restated its own horizon would
-// drift from the law that judges it, and this assertion is the drift detector.
 test fn the_stated_horizon_is_the_value_belt_cadence_declares() -> Bool {
   let read = fixture_read()
   let now = fixture_clock_at(fixture_observed_at_secs)
   let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: now)
   stated(fields: fields, name: served_provenance_horizon_field) == to_string(second_count(s: belt_standings_refresh_staleness_horizon))
 }
-
-// ── WHICH LAW ANSWERED (#17829) ───────────────────────────────────────────────────────────────────
-// `/projection.json` answered 409 from served_observation_apply_freshness and the response named
-// neither arm. These two claims are the half of that finding this leaf closes: the answer names the
-// law, and two different laws answer DIFFERENTLY — an operator, or ctrl, can tell "a newer event is
-// recorded" from "observed_at is not a canonical instant" without reading source.
 
 test fn a_stale_by_event_409_names_the_event_it_losts_to() -> Bool {
   let read = fixture_read()
@@ -251,8 +202,6 @@ test fn a_stale_by_event_409_names_the_event_it_losts_to() -> Bool {
     && string_contains(s: stated(fields: fields, name: served_provenance_verdict_cause_field), pattern: "2026-12-01T12:05:00Z")
 }
 
-// RED CONTROL: the unparseable arm. Same 409 status, different law, different words — a response that
-// collapsed the two would make this claim and the one above agree on the cause, and they must not.
 test fn an_unparseable_observed_at_is_named_apart_from_a_newer_event() -> Bool {
   let read = fixture_read()
   let stale = ObservationStale { observed_at: fixture_observed_at, newest_event_at: "2026-12-01T12:05:00Z" }
@@ -265,8 +214,6 @@ test fn an_unparseable_observed_at_is_named_apart_from_a_newer_event() -> Bool {
     && stated(fields: broken_fields, name: served_provenance_verdict_cause_field) != stated(fields: stale_fields, name: served_provenance_verdict_cause_field)
 }
 
-// An unreadable clock is a refusal, never a silent current: the age law refuses, and it names the clock
-// as the cause. Fail closed with the reason stated (gunbc.design_argument::fail_closed).
 test fn a_refused_clock_refuses_the_age_law_and_says_who_refused() -> Bool {
   let read = fixture_read()
   let detail = "clock unix millis reading is not an integer"
@@ -274,26 +221,15 @@ test fn a_refused_clock_refuses_the_age_law_and_says_who_refused() -> Bool {
   let verdict = served_observation_verdict(read: read, freshness: ObservationCurrent, kind: StandingsJson, now: refused)
   let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: refused)
   let stated_age = stated(fields: fields, name: served_provenance_age_field)
-  // THE SAME WORD IN BOTH FORMS: ONE formatter (served_provenance_age_word) answers the marked headers
-  // AND /observation.json, so the two can never disagree about whether a clock was read.
   let json_text = serialize_json(v: served_observation_standing_json_value(read: read, freshness: ObservationCurrent, now: refused))
   (match verdict { ObservationFreshnessUnread { reason } => string_contains(s: reason, pattern: "the refresh-age clock could not be read") _ => false })
     && string_contains(s: served_provenance_age_verdict_word(read: read, now: fixture_clock_refused("clock unavailable")), pattern: "unread")
-    // THE STATED AGE FIELD, not only the verdict word (the gunb-ai/gunbc#17910 side-chat verdict,
-    // finding 3). The age is computed only from an OBSERVED instant, and the refusal keeps the refuser's
-    // own detail. Before this, ClockUnixMillisRefused became the instant 0 and the age field told the
-    // reader the observation was "dated after the supplied clock" -- a reading that never happened
-    // presented as a measurement, while a snapshot dated at the epoch could have acquired the numeric
-    // age 0.
     && stated_age == join(["unlocatable: the refresh-age clock refused the reading: ", detail], "")
     && string_contains(s: json_text, pattern: "unlocatable: the refresh-age clock refused the reading: clock unix millis reading is not an integer")
     && !string_contains(s: stated_age, pattern: "dated after the supplied clock")
     && !string_contains(s: json_text, pattern: "dated after the supplied clock")
 }
 
-// ── THE SOURCE THE TICK READ ──────────────────────────────────────────────────────────────────────
-
-// A present snapshot states the three source facts it was rendered under, verbatim.
 test fn a_present_surface_names_its_source_its_release_and_the_log_it_folded() -> Bool {
   let read = fixture_read()
   let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
@@ -303,16 +239,12 @@ test fn a_present_surface_names_its_source_its_release_and_the_log_it_folded() -
     && stated(fields: fields, name: served_provenance_identity_field) == served_observation_identity_hex(index: served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: fixture_source())))
 }
 
-// The log read refused: the surface states the located refusal rather than a blank. A reader must be
-// able to tell "the log's head is this" from "the fold could not read the log, here is why".
 test fn a_surface_whose_log_read_refused_states_the_refusal_rather_than_a_blank() -> Bool {
   let read = fixture_read_under(source: fixture_log_refusal_source())
   let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
   string_contains(s: stated(fields: fields, name: served_provenance_acceptance_log_field), pattern: "unobserved at head: exit 128")
 }
 
-// RED CONTROL: no snapshot, no claims. An absent index states `unrecorded` for every source fact and an
-// unstated verdict — never the value of a snapshot it does not have.
 test fn an_absent_snapshot_states_unrecorded_and_never_a_value() -> Bool {
   let fields = served_provenance_fields(read: ServedObservationAbsent, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
   stated(fields: fields, name: served_provenance_standing_field) == "unrecorded"
@@ -323,8 +255,6 @@ test fn an_absent_snapshot_states_unrecorded_and_never_a_value() -> Bool {
     && stated(fields: fields, name: served_provenance_age_field) == "unrecorded"
 }
 
-// An unreadable index says what it could not read, in the standing word and in the age word, and still
-// does not name a source.
 test fn an_unreadable_index_carries_its_reason_and_names_no_source() -> Bool {
   let read = ServedObservationUnreadable { reason: "served observation schema is unknown" }
   let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
@@ -333,8 +263,6 @@ test fn an_unreadable_index_carries_its_reason_and_names_no_source() -> Bool {
     && stated(fields: fields, name: served_provenance_source_head_field) == "unrecorded"
 }
 
-// A future-dated observation is not freshness: the age is unlocatable with its reason, and the age law
-// refuses it (the silent-stale hole the age gate exists to close).
 test fn a_future_dated_snapshot_states_its_age_as_unlocatable() -> Bool {
   let read = fixture_read()
   let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs - 60))
@@ -342,13 +270,7 @@ test fn a_future_dated_snapshot_states_its_age_as_unlocatable() -> Bool {
     && string_contains(s: served_provenance_age_word(read: read, now: fixture_clock_at(fixture_observed_at_secs - 60)), pattern: "dated after the supplied clock")
 }
 
-// ── THE INDEX CANNOT SAY LESS THAN THE SURFACE DOES ───────────────────────────────────────────────
-// The fields a surface states come off the index, so an index that cannot name its source is not
-// servable. These are the decode reds: both facts, or neither, or the whole index is unreadable.
 
-
-// POSITIVE CONTROL: the producer's own bytes, decoded by the reader, keep the source it was written
-// with — the round trip the surface's claims rest on.
 test fn the_source_survives_the_index_wire() -> Bool {
   let index = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: fixture_source()))
   match served_observation_decode(raw: served_observation_index_wire(index: index)) {
@@ -361,8 +283,6 @@ test fn the_source_survives_the_index_wire() -> Bool {
   }
 }
 
-// RED CONTROL: a source edited after the identity was taken is refused. The identity folds the source
-// members, so an index repainted to name a release it never built does not decode.
 test fn a_forged_source_is_refused_by_the_snapshot_identity() -> Bool {
   let honest = served_observation_index_wire(index: served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: fixture_source())))
   let forged_wire = replace(honest, from: fixture_source_head, to: "ffffffffffffffffffffffffffffffffffffffff")
@@ -372,8 +292,6 @@ test fn a_forged_source_is_refused_by_the_snapshot_identity() -> Bool {
   }
 }
 
-// RED CONTROL: an index spelled without the source members — the v2 wire — is unreadable, not served
-// with an empty source. A surface that cannot say what it read has nothing honest to answer with.
 test fn an_index_that_names_no_source_is_unreadable() -> Bool {
   let without = join([
     "{\"schema\":\"", served_observation_schema, "\",",
@@ -387,14 +305,6 @@ test fn an_index_that_names_no_source_is_unreadable() -> Bool {
   }
 }
 
-// RED CONTROL (the gunb-ai/gunbc#17910 side-chat verdict, finding 2): TWO ADMITTED SOURCE RECORDS, ONE
-// IDENTITY. With the identity text a "|" join of four free strings, the pair the verdict names printed
-// the same text and so hashed to the same snapshot_identity, while the record each names is different:
-// the release identity swallowed part of the refusal (or the refusal swallowed part of the release
-// identity), and nothing in the members says which. Both records pass admission -- the release identity
-// is non-empty and exactly one of the log head and its refusal is set -- so the reader had to accept one
-// identity standing for two accounts. Length-framed members make the text a function of the members
-// alone, and each record stays verifiable against its OWN members.
 test fn two_admitted_sources_that_only_move_a_delimiter_do_not_share_one_identity() -> Bool {
   let source_a = ServedObservationSource {
     source_head: fixture_source_head,
@@ -410,12 +320,10 @@ test fn two_admitted_sources_that_only_move_a_delimiter_do_not_share_one_identit
   }
   let index_a = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: source_a))
   let index_b = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: source_b))
-  // The pair, stated here so the control cannot drift away from the records it is about.
   source_a.acceptance_log_refusal == "read: alpha||omega"
     && source_b.release_identity == join([fixture_release_identity, "||read: alpha"], "")
     && source_b.acceptance_log_refusal == "omega"
     && served_observation_identity_hex(index: index_a) != served_observation_identity_hex(index: index_b)
-    // ... and neither is merely unreadable: each still verifies against its own members.
     && (match served_observation_decode(raw: served_observation_index_wire(index: index_a)) {
          ServedObservationPresent { index: d } => d.source.acceptance_log_refusal == "read: alpha||omega"
            && d.source.release_identity == fixture_release_identity
@@ -428,14 +336,6 @@ test fn two_admitted_sources_that_only_move_a_delimiter_do_not_share_one_identit
        })
 }
 
-// RED CONTROL (the gunb-ai/gunbc#17910 side-chat verdict, finding 1): TWO READS THAT DISAGREE MUST NOT
-// LEAVE A SURFACE CARRYING THE OTHER READ'S ACCOUNT. The tick recorded the acceptance-log head of ONE
-// read while the daily page, the issue-query rows and the projection opened snapshots of their own: the
-// first read observed H1, a release landed, a surface's own read observed H2 (or refused), and the bytes
-// served carried H1 -- an account of bytes the surface never read. Every one of those facts now comes
-// out of served_observation_account_of, from ONE read value, so the record beside the bytes, the
-// standings the surfaces render and the envelopes the projection folds can only ever agree about which
-// read they came from. The two reads supplied here disagree ON PURPOSE: a head against a refusal.
 test fn two_disagreeing_reads_never_leave_a_surface_carrying_the_others_account() -> Bool {
   match git_object_id_from_untagged_hex(hex: fixture_source_head) {
     Absent => false
@@ -453,15 +353,11 @@ test fn two_disagreeing_reads_never_leave_a_surface_carrying_the_others_account(
       }
       let observed = served_observation_account_of(identity: identity, read: read_h2)
       let refused_account = served_observation_account_of(identity: identity, read: read_refused)
-      // THE READ THAT OBSERVED: the record beside the bytes names the head those rows came from and
-      // states no refusal, and the standings and envelopes handed to the surfaces are that same read's.
       observed.source.acceptance_log_head == head_h2 as String
         && observed.source.acceptance_log_refusal == ""
         && observed.source.source_head == fixture_source_head
         && (match observed.standings { StandingsObserved { rows } => count(rows) == 0  _ => false })
         && (match observed.events { AllEventsRead { envelopes } => count(envelopes) == 0  _ => false })
-      // THE READ THAT REFUSED: every member says the SAME refusal, with the step that failed. No member
-      // may stand while another refuses, and no head is named that nobody read.
         && refused_account.source.acceptance_log_head == ""
         && refused_account.source.acceptance_log_refusal == join(["head: ", refusal], "")
         && (match refused_account.standings {
@@ -472,9 +368,6 @@ test fn two_disagreeing_reads_never_leave_a_surface_carrying_the_others_account(
              AllEventsReadRefused { step, reason } => step == "head" && reason == refusal
              _ => false
            })
-      // AND THE ACCOUNT THE PAGE PRINTS IS THE ACCOUNT BESIDE THE BYTES: the render-time stamp the daily
-      // footer prints names the head of the read its standings came from, and the refused account states
-      // its refusal instead -- never the other read's words.
         && (match served_observation_render_source(observed_at: fixture_observed_at, source: observed.source) {
              RenderSourceRecorded { acceptance_log } =>
                string_contains(s: acceptance_log, pattern: head_h2 as String)
@@ -491,7 +384,6 @@ test fn two_disagreeing_reads_never_leave_a_surface_carrying_the_others_account(
   }
 }
 
-// RED CONTROL: both log members set is a producer claiming a head AND a refusal at once.
 test fn an_index_naming_both_the_log_head_and_its_refusal_is_unreadable() -> Bool {
   let both = join([
     "{\"schema\":\"", served_observation_schema, "\",",
@@ -509,7 +401,6 @@ test fn an_index_naming_both_the_log_head_and_its_refusal_is_unreadable() -> Boo
   }
 }
 
-// RED CONTROL: neither set is the same lie from the other side.
 test fn an_index_naming_neither_the_log_head_nor_a_refusal_is_unreadable() -> Bool {
   let neither = join([
     "{\"schema\":\"", served_observation_schema, "\",",
@@ -527,22 +418,6 @@ test fn an_index_naming_neither_the_log_head_nor_a_refusal_is_unreadable() -> Bo
   }
 }
 
-// ── THE FIELDS REACH THE WIRE, OR THE SURFACE REFUSES ─────────────────────────────────────────────
-
-// THE FIELD SET IS THE DECLARED TWELVE, IN ORDER, AND NOTHING ELSE. Stated by comparing the names the
-// fold emits against the same declared constants -- one spelling on each side, no literal restating a
-// name -- so a renamed, duplicated or dropped field is caught here, where the failure is legible,
-// rather than at the reader.
-//
-// WHY THIS CLAIM DOES NOT ALSO CALL THE EXTENSION-FIELD GATE TWELVE TIMES. The gate is a boundary fold
-// over the RFC 9110 token alphabet plus the seed's own vocabularies, and it costs ~29k eval steps a
-// NAME: twelve calls measured 350,741 steps, nearly five times the envelope a new witness is held to.
-// Admission is not left untested -- it is tested where it can be, once each, by claims that own it:
-// served_provenance_headers refuses the WHOLE mark when a name the seed owns appears
-// (a_refused_field_name_refuses_the_mark_rather_than_dropping_a_field, one gate call), and the real-route
-// claim asserts all twelve lines present on a served /standings.json, which cannot happen if any name
-// failed the gate -- the mark would have refused and the answer would be the located 503. So the
-// population is scoped by what each claim owns, not by re-running one boundary twelve times.
 test fn the_provenance_field_set_is_the_declared_twelve_in_order() -> Bool {
   let fields = served_provenance_fields(
     read: fixture_read(),
@@ -558,8 +433,6 @@ test fn the_provenance_field_set_is_the_declared_twelve_in_order() -> Bool {
   ], ",")
 }
 
-// RED CONTROL: a name the gate refuses refuses the WHOLE mark rather than dropping the field and
-// answering as if the account were complete. This is what makes the set closed.
 test fn a_refused_field_name_refuses_the_mark_rather_than_dropping_a_field() -> Bool {
   let fields = [ServedProvenanceField { field: "Content-Length", value: "12" }]
   match served_provenance_headers(fields: fields) {
@@ -568,8 +441,6 @@ test fn a_refused_field_name_refuses_the_mark_rather_than_dropping_a_field() -> 
   }
 }
 
-// The refusal is a located 503 that names itself, not a silent omission: attach carries the mark's
-// refusal through to a surface an operator can diagnose.
 test fn attaching_a_refused_mark_answers_a_located_503() -> Bool {
   let r = served_provenance_attach(
     response: served_provenance_attach_response_fixture(),
@@ -586,16 +457,6 @@ fn served_provenance_attach_response_fixture() -> ServeHttpResponse {
   }
 }
 
-// THE MARK RIDES THE RESPONSE WITHOUT TOUCHING ITS ANSWER. The two fields are SUPPLIED
-// (gunbc.design_argument::witness_one_interface): what this claim discriminates is attach's own
-// contract -- a marked response keeps the status and body it was handed and gains exactly the mark's
-// lines -- while the twelve names, the horizon value and the account's contents are pinned by the
-// claims that own them: the field-set claim above for the names, and the wet real-route claim of
-// test.claim.roadmap.roadmap_served_provenance_route_wet_witness, which reads all twelve off the served
-// answer. The second field was dropped when the cost was measured at 80,374 steps for two: the wire gate
-// (extdeps.http.server http_extension_field_name) charges about 29,000 steps per name, so this claim now
-// pays it once. TWELVE RIDING TOGETHER is not lost — the real-route claim is where twelve ride, and it
-// is the claim that must pay for it because there the numbers are the fact, not a re-derivation.
 test fn the_fields_ride_the_served_response_and_keep_its_status() -> Bool {
   let mark = served_provenance_headers(fields: [
     ServedProvenanceField { field: served_provenance_age_field, value: "120" },
@@ -611,8 +472,6 @@ test fn the_fields_ride_the_served_response_and_keep_its_status() -> Bool {
   }
 }
 
-// A stated value is one line: a located reason carried from a carrier read cannot forge a header, so
-// the fold folds CR, LF and NUL to spaces rather than letting the wire boundary refuse the response.
 test fn a_reason_carrying_newlines_is_stated_as_one_line() -> Bool {
   let read = ServedObservationUnreadable { reason: "line one\nline two\r\nline three" }
   let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
@@ -620,16 +479,6 @@ test fn a_reason_carrying_newlines_is_stated_as_one_line() -> Bool {
   !string_contains(s: value, pattern: "\n") && !string_contains(s: value, pattern: "\r")
 }
 
-// ── THE RENDER-TIME HALF, ON THE PAGE BODY ────────────────────────────────────────────────────────
-// The page states what the TICK printed when it rendered, and nothing more. It is never an age: an age
-// is measured against the reader's clock and lives in the read-time fields. These two claims are the
-// half of the operator's ruling 2026-12-12 that lands on the surface a human opens.
-
-// THE FOOTER THE PAGE PRINTS, taken at the fold the page's own markup calls
-// (gunbc.roadmap.roadmap_page roadmap_daily_workspace_footer) instead of rendering the whole workspace.
-// The page's footer IS this fold, so what an operator reads at / is stated here rather than searched
-// for in a render that measured 127,444 eval steps to produce one sentence -- and a page that dropped
-// the footer could not keep the sentence.
 fn daily_page_footer_html(source: RoadmapRenderSource) -> String {
   match try_serialize_html_source(node: roadmap_daily_workspace_footer(source: source)) {
     EmitOk { html } => html
@@ -652,11 +501,8 @@ test fn the_daily_page_prints_the_ticks_source_and_no_age() -> Bool {
     && !string_contains(s: html, pattern: "seconds old")
 }
 
-// A caller that recorded nothing is VISIBLE on the page rather than silently stamping bytes with
-// identities it never read.
 test fn a_daily_page_rendered_without_a_recorded_source_says_so() -> Bool {
   let html = daily_page_footer_html(source: roadmap_render_source_unrecorded())
   string_contains(s: html, pattern: "rendered with no recorded source")
     && string_contains(s: roadmap_render_source_text(source: RenderSourceUnrecorded { reason: "the caller supplied no render source" }), pattern: "no recorded source")
 }
-

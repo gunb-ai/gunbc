@@ -36,21 +36,6 @@ import gunbc.durable_cas_file_store { cas_file_slot_path }
 import std.cache_identity { native_module_verdict_bundle_artifact_kind, typed_module_artifact_kind }
 import std.measure { byte_size }
 
-// PARTIAL RECLAIM MUST NOT RE-AUTHORIZE A LEAKED HOLD. Independent deletes could remove G+1 while
-// G survived, so named verify would treat leaked G as head. Pin G against unlink, run another
-// acquire/release (the reclaim that used to punch that hole), then reuse G. commit_under observes
-// the hold first: named verify must answer NamedWindowHeadMoved (G present, G+1 still there).
-//
-// DECLARED NO-CI-WET-LANE DEBT. ioctl-set IMMUTABLE needs CAP_LINUX_IMMUTABLE; no required wet
-// lane grants it. This file is BinWitnessWet in gunbc.ci.ci_layer_roots and named in
-// gunbc.rung_drop.edited_bin_witness_wet_rows_not_executed_by_ci_population, so a changed
-// identity is DeclinedNoCiWetLane rather than PlannedAsChangedWitness without a terminal.
-// Restoration: a wet lane that grants CAP_LINUX_IMMUTABLE, or an unlink-refusal construction
-// that needs none. Floor wall for the invariant:
-// reclaim_stops_before_a_later_generation_when_an_earlier_delete_fails_by_real_execution.
-// Integration evidence (not CI): invocation bbdf835a-b6fa-4a51-a93b-26b140398306, FAIL then PASS
-// with reclaim-stop reverted.
-
 data witness_family_budgets: List<LocalStoreFamilyBudget> = [
   LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: native_module_verdict_bundle_artifact_kind, budget: byte_size(count: 4096) },
   LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: typed_module_artifact_kind, budget: byte_size(count: 4096) },
@@ -60,10 +45,6 @@ fn h(v: String) -> Fnv1a64Structural {
   content_hash_atom(value: v as NonEmptyStr)
 }
 
-// A FIXTURE DIGEST OF THE ADMITTED FAMILY, SUPPLIED RATHER THAN COMPUTED: the label's structural
-// fingerprint written four times. Distinct labels give distinct digests, which is all a fixture
-// input needs, and the value is never offered as the SHA-256 of anything. The store ADDRESS of a
-// request built from these is still derived for real by every operation in this file.
 fn fixture_digest(v: String) -> ContentHash {
   let seed = content_hash_atom(value: v as NonEmptyStr)
   let quad = join([seed.digest as String, seed.digest as String, seed.digest as String, seed.digest as String], "")

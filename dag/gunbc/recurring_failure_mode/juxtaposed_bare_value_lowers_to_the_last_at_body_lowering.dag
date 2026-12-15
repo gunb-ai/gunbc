@@ -5,25 +5,6 @@ import std.types { NonEmptyStr }
 import gunbc.guarantee_rung { StructurallyGuaranteed }
 import gunbc.recurring_failure_mode { AtCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
 
-// THE CLASS, ACROSS ITS IN-SCOPE PATHS (gunbc.design_argument::guarantee_ladder: a class rung is the
-// MINIMUM across its in-scope paths). The invalid state is a function body whose statement sequence
-// leaves a non-final bare value -- the observed instance being two juxtaposed bracketed list literals --
-// silently lowering to the LAST value and dropping the earlier one, with no diagnostic. Two lowering
-// paths can carry it and BOTH now refuse it, so the class stands at the ceiling its kind can reach:
-//   - the v2 body lowering STRUCTURALLY REFUSES it (at the ceiling for that path): the statement
-//     authority reads the body and answers a statement that precedes another with the typed located cause
-//     body_lowering_reason_statement_precedes_without_binding. Pinned green by the standing control
-//     v2.test.claim.body_lowering.juxtaposed_bare_value.
-//   - the v1 SEED fold (the frontend that compiles and RUNS dag/gunbc/harness today) is the path that
-//     inflicted the harm: it kept the last literal silently. It now refuses at its own fold
-//     (`v1.compiler.infer::infer_block_stmts`, fail-closed admitted set in `v1.compiler.infer::stmt_is_bare_value`,
-//     same cause name, located blocking diagnostic; standing control
-//     `test.claim.juxtaposed_bare_value_seed_refusal_witness` — 5 controls remain standing (the 5 refusal cells); its 2 accepted controls were retired as L1 drop members by the L2-pre port in #17896, pending a runner claim-scope-construction row; the historical receipts below predate that port and record the original 7-cell witness), and the
-//     guarantee sits in the BUILT seed, not merely in the authored source: heal-publish regenerated the stage0
-//     mirror (`src/v1/stage0/src/v1_compiler_infer.rs`) onto this head as bot commit
-//     198eff69bfdf3c1e45a7ec97e61dfecf2944d6b0, and the paired claim run on that commit is red at base and green
-//     at head. The seed miscompiled what it lowered, so a silent last-wins there could miscompile v2 sources
-//     too -- which is why this path, not the v2 path, set the class rung.
 data juxtaposed_bare_value_lowers_to_the_last_at_body_lowering: RecurringFailureMode = RecurringFailureMode {
   identity: "juxtaposed_bare_value_lowers_to_the_last_at_body_lowering" as NonEmptyStr,
 
@@ -52,11 +33,6 @@ data juxtaposed_bare_value_lowers_to_the_last_at_body_lowering: RecurringFailure
     DeclarationRef { module_path: "test.claim.juxtaposed_bare_value_seed_refusal_witness", decl_name: "juxtaposed_bracketed_list_literals_refuse_at_the_seed_fold_holds", field: WholeDeclaration },
     DeclarationRef { module_path: "test.claim.juxtaposed_bare_value_seed_refusal_witness", decl_name: "juxtaposed_bare_name_statements_refuse_at_the_seed_fold_holds", field: WholeDeclaration },
     DeclarationRef { module_path: "test.claim.juxtaposed_bare_value_seed_refusal_witness", decl_name: "juxtaposed_binop_statement_refuses_at_the_seed_fold_holds", field: WholeDeclaration },
-    // RETIRED AT THE L2-PRE RUNNER-ROW PORT (merry-bat batch 2, #17896): the two positive controls
-    // `a_single_bare_value_body_is_still_accepted_holds` and `a_let_bound_statement_then_its_tail_is_still_
-    // accepted_holds` read the seed fold's Completed arm at CLAIM SCOPE; the runner route has no row for
-    // claim-scope construction. They are L1 drop members naming the capability 'runner claim-scope
-    // construction row' (sharp-cat recompute ledger); the citations are dropped with them.
     DeclarationRef { module_path: "test.claim.juxtaposed_bare_value_seed_refusal_witness", decl_name: "juxtaposed_unary_statement_refuses_at_the_seed_fold_holds", field: WholeDeclaration },
   ],
 }

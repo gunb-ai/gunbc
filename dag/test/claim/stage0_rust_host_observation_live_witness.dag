@@ -50,32 +50,6 @@ test fn scaffold_host_observation_is_live_and_observed() -> Bool {
   }
 }
 
-// One authority for "the live verdict is the classification frontier", consumed by both
-// witnesses below so they cannot drift into disagreeing about what they are measuring.
-//
-// WHAT THIS REPLACED, AND WHY IT WAS NOT A CONSERVATIVE READING. The prior arm list accepted
-// DerivedUnclassifiedTracked{count>0} OR CargoTargetMissingLifecycleDisposition OR
-// ManifestStateScaffoldOk. Those are three mutually contradictory states -- a nonempty frontier, a
-// Cargo target nobody dispositioned, and total classification -- so the witness was green whatever
-// the tree said. Measured at 026a709a71 under claim_batch --wet it passed with 137 paths
-// unclassified, and it would have passed identically at zero. A disjunction over contradictory
-// states is a green that asserts nothing (gunbc.design_argument::fail_closed: no fabricated plausible output), and
-// the two arms dropped here are the ones that made it vacuous: Ok is a DIFFERENT finish line, not
-// a pass for this one, and a missing Cargo disposition is a defect rather than an alternative
-// success.
-//
-// Both unclassified arms are admitted because which one fires is a property of the DIFF, not of
-// the frontier: a PR that adds an unclassified .rs reaches the newly arm, one that does not
-// reaches the standing arm. Refusing either would make this flap on the shape of the branch. The
-// hermetic pair in stage0_rust_source_lifecycle_scaffold_witness.dag is what separates the
-// two arms, on a fixture, where separating them is decidable.
-//
-// HONEST BOUNDARY, because this repair must not be read as a climb: this file declares
-// ReadsLiveTree and the required floor declines it, and bin_witness_wet_entries -- named by its
-// exclusion row as its real executing consumer -- lost that consumer when the ci.yml wet job was
-// deleted at 611fd02770. So these witnesses still execute nowhere. What changed is that they no
-// longer report a green they did not earn; the rung is unchanged and is declared at
-// gunbc.stage0.stage0_rust_source_lifecycle_scaffold unclassified_axis_rung_note.
 fn live_verdict_is_unclassified_frontier() -> Bool {
   match rust_source_manifest_state_verdict(observation: current_stage0_rust_source_observation()) {
     ManifestStateScaffoldRefused { cause: DerivedUnclassifiedTracked { count: count } } => count > 0
@@ -88,10 +62,6 @@ test fn scaffold_host_observation_reaches_path_derived_verdict() -> Bool {
   live_verdict_is_unclassified_frontier()
 }
 
-// The two Bools are false FOR THE CLASSIFICATION REASON. Asserting only that they are false was
-// satisfied by any refusal at all -- a git outage, an unreadable manifest, a Cargo parse failure --
-// so it could not distinguish a 137-file frontier from the host being unavailable, which is the
-// state-space conflation DESIGN's failure-mode list names.
 test fn scaffold_mechanical_checks_reflect_live_classification() -> Bool {
   !stage0_rust_lifecycle_scaffold_mechanical_checks_holds()
     && !manifest_state_verdict_scaffold_holds()

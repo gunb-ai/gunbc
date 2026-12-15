@@ -30,11 +30,6 @@ import gunbc.roadmap.roadmap_site_surface_render {
   healthz_body_from_surface_artifacts,
 }
 
-// THE SOLE AUTHORITY for roadmap served-surface materialization. roadmap_site_tree_surface_bundle (below) is the
-// one bundle every party renders; downstream consumers evaluate gunbc.roadmap.roadmap_site_surface_expect
-// predicates over it.
-
-// producer_identity names the observe/render implementation that produced a bundle, distinct from subject_identity (which roadmap snapshot) and bundle_identity (which rendered artifact population).
 fn roadmap_site_surface_producer_identity() -> Fnv1a64Structural {
   content_hash_atom(value: "gunbc.roadmap_site_surface_observe/v1" as NonEmptyStr)
 }
@@ -48,8 +43,6 @@ fn acceptance_identity_from_accepted(accepted: List<RoadmapNodeId>) -> Fnv1a64St
   )
 }
 
-// The dispatch body is SUPPLIED by the one render that also serves it (render_roadmap_site_surface_bundle_for_projection),
-// rather than rendered a second time here over the same projection.
 fn subject_identity_for_projection(proj: RoadmapAuthorityProjection, dispatch_body: String) -> Fnv1a64Structural {
   match proj {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
@@ -129,27 +122,6 @@ fn render_roadmap_site_surface_bundle_for_projection(proj: RoadmapAuthorityProje
   }
 }
 
-// THE SURFACE IDENTITY IS A FACT OF (interpreter, tree), NOT OF THE EVENT LOG (operator ruling 2026-11-26,
-// approved on gunbc#17128's proposal). gunbc.live_deploy.release_binding states what the surface digest is FOR:
-// "a joint fact of the interpreter that is actually executing and the tree it is actually interpreting". The
-// event log was a third input to it that bought nothing toward that purpose and cost a carrier read on BOTH sides
-// of every comparison: the serving process read its carrier per /healthz probe (a snapshot, fold and render that
-// overran the 30 s serve budget, incident 2026-11-26), the expectation read the log again at a different instant
-// (so an event landing between the two was a spurious mismatch), and a principal that could not open the carrier
-// had to be refused by a typed arm because a render over a refused read would fabricate an identity.
-//
-// So the surface is rendered over the CARRIER-FREE PROJECTION: the declared roadmap rows folded by the one
-// projection fold (gunbc.roadmap.roadmap_authority roadmap_authority_projection_with) with an empty acceptance
-// history, no runtime tasks and an empty retired set. Nothing here reads a carrier, so every party that renders it
-// -- the serving process (/healthz), the belt pair gate, the deploy candidate, the readiness gate and the launch
-// receipt -- computes the same value from the same tree, and the arms that existed only because a carrier read
-// could refuse (RoadmapSiteSurfaceBundleReadRefused, gunbc.live_deploy.candidate CandidateRosterReadRefused,
-// gunbc.live_deploy.readiness ServiceSurfaceUnobserved) have no constructor: they were deleted with this change.
-//
-// WHAT IS GIVEN UP, stated where the value is minted: the dispatch digest the surface publishes is the digest of
-// the dispatch document over the DECLARED rows, not of the bytes /target/roadmap-dispatch.json serves at that
-// instant (which also folds the live acceptance history). The daily-page digest was already not the served `/`
-// body (it renders with no attempts, standings or launch facts).
 fn roadmap_site_tree_projection() -> RoadmapAuthorityProjection {
   roadmap_authority_projection_with(
     history: RoadmapAcceptanceEventHistoryLoaded { events: [] },
@@ -158,8 +130,6 @@ fn roadmap_site_tree_projection() -> RoadmapAuthorityProjection {
   )
 }
 
-// THE ONE SURFACE BUNDLE, a pure function of the tree this process interprets. Every comparison site renders it
-// and the serving process publishes it (gunbc.roadmap.roadmap_static_site roadmap_site_healthz_body_for_release).
 fn roadmap_site_tree_surface_bundle() -> RoadmapSiteSurfaceBundle {
   render_roadmap_site_surface_bundle_for_projection(proj: roadmap_site_tree_projection())
 }

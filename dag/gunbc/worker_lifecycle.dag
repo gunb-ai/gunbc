@@ -70,12 +70,6 @@ type WorkerProcessEvidence
   | WorkerProcessExited { exit_code: Int, last_command: String }
   | WorkerProcessSignaled { signal: Int, last_command: String }
 
-// The observed command, or a refusal: std's Optional carrier applied to this
-// coproduct's inhabitance (A3/A6 house shape). Only WorkerProcessRunning
-// inhabits a command; Unobserved, Absent, and Exited all refuse one (Exited
-// keeps a LAST command as exit evidence, not the fingerprint of a live pane).
-// The consumer folds over the carrier (Present/none) instead of carrying a
-// wildcard over the variant list.
 fn worker_process_observed_command(process: WorkerProcessEvidence) -> NonEmptyStr? {
   match process {
     WorkerProcessRunning { command } => Present { value: command }
@@ -125,27 +119,6 @@ fn worker_process_evidence_detail(evidence: WorkerProcessEvidence) -> String {
   }
 }
 
-// THE ATTEMPT'S RECORDED OUTCOME, AS THE LAB'S PER-ATTEMPT RECORDS SAY IT. The four standings are what
-// the lab WRITES while an attempt runs: the commit step's outcome record (whether the worker changed
-// anything), the post-work goal audit's verdict, each reviewer's verdict, and the publication receipt.
-// None of them is observable from a branch name -- a branch exists whether or not any of it happened --
-// so a report that cannot ask the records must say UNRECORDED and mean it, never fill the field with a
-// constant that reads like an answer.
-// THE ARMS ARE NOT INTERCHANGEABLE (gunbc.design_argument::fail_closed). OutcomeUnrecorded is established
-// only by a read that positively found no record (a listing that names none, a directory that is itself
-// absent); a read that could not be made is OutcomeUnreadable, which is a different fact with a different
-// remedy (fix the read, do not report an absence). Minting Unrecorded from a refusal is the fail-open this
-// seam exists to prevent, so the minting half lives in the one reader that holds the listing authorities
-// (gunbc.roadmap.roadmap_belt_actuate belt_attempt_recorded_outcome_for_instance).
-// THE RECORDED ARM CARRIES THE WORD ITS OWN RECORD'S AUTHORITY RENDERS (review_verdict_key for a verdict,
-// belt_commit_outcome_kind_key for a commit outcome), so no consumer re-spells a verdict vocabulary here.
-// THE FOURTH ARM IS NOT A SYNONYM FOR EITHER OF THE OTHER TWO (gunbc.roadmap.roadmap_publish
-// publication_receipt_subject_match, whose note states the same distinction one layer down). OutcomeRefused
-// is a record that was READ, decoded cleanly and turns out to be about a different subject -- a receipt for
-// another node, another attempt, another repository. Absent means nothing was established; unreadable means
-// a read could not be made; refused means an answer arrived to the wrong question. Collapsing refusal into
-// either neighbour is how a copied document comes to answer for an attempt: as unrecorded it hides a fact
-// somebody wrote, and as recorded it reports a publication this attempt never had.
 type AttemptOutcomeStanding
   = OutcomeRecorded { standing: NonEmptyStr, detail: String }
   | OutcomeUnrecorded { reason: NonEmptyStr }
@@ -171,9 +144,6 @@ fn attempt_outcome_standing_detail(standing: AttemptOutcomeStanding) -> String {
   }
 }
 
-// THE FOUR OUTCOME STANDINGS OF ONE ATTEMPT, as read from its records. Its branch, worktree, provider,
-// process and transcript standings are the BRANCH LISTING's own observations and stay separate above;
-// these four are the LAB's records, and they are what the attempt report must show.
 type AttemptRecordedOutcome {
   change: AttemptOutcomeStanding
   audit: AttemptOutcomeStanding
@@ -284,14 +254,6 @@ fn worker_observation_without_provider_probe_for_process(
     },
   }
 }
-
-// spawned != session present != process running != provider ready != agent executing != work
-// completed. WorkerObservation keeps pane/process evidence separate from the configured provider,
-// observed ProviderEvidence, provider readiness, sandbox readiness, and worker phase. A retained
-// tmux session can therefore carry WorkerProcessExited while provider phase or terminal outcome
-// remains refused; a tmux name can report configured_provider=Codex while provider_instance remains
-// Unobserved. AttemptEvidence binds only evidence actually observed at attempt grain; an unobserved
-// process, transcript, or terminal outcome remains a named refusal-to-infer.
 
 fn worker_observation_without_provider_probe(instance: ProviderInstance) -> WorkerObservation {
   worker_observation_without_provider_probe_for_process(

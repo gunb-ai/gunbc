@@ -49,13 +49,6 @@ import std.algebra { trim }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE TRANSITION IS A COMPARE-AND-SET ON A REAL PARTITION HEAD, by real execution against a
-// file-backed fabric DB in a temporary directory -- the same store test.claim.fabric.fabric_event_log_wet_witness
-// exercises for the seat ledger, because it is the same log. What is established here and nowhere
-// hermetic: an empty partition folds to the resting row; one admitted transition is read back as
-// the current authority at generation 1; a second transition decided against the state the first
-// one LEFT is stale, carries the state now current, and appends nothing.
-
 fn alr_with_temp_dir(scenario: fn(FabricStorageBinding, FilePath) -> Bool) -> Bool {
   let dir = shell.Mktemp.Dir()
   let observed = match alr_witness_store(dir: dir.path) {
@@ -66,18 +59,10 @@ fn alr_with_temp_dir(scenario: fn(FabricStorageBinding, FilePath) -> Bool) -> Bo
   dir.success && observed && cleaned.success
 }
 
-// THE SCENARIO'S STORE IS OPENED THROUGH THE ONE MINT over the declared chain and an isolated instance of
-// the temporary directory (test.claim.fabric.fabric_storage_fixture fabric_wet_store /
-// fabric_fixture_instance, the recorded witness route). It is resolved ONCE, in alr_with_temp_dir, and the
-// scenario receives a standing store: a scenario whose store will not stand fails, and no scenario can
-// name a store directory.
 fn alr_witness_store(dir: FilePath) -> FabricWetStore {
   fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir as String))
 }
 
-// THE RESTING ROW IS SUPPLIED, not read from the source roster: the roster claims no group, and
-// what these claims establish is the log's behaviour over an established Active row, which holds
-// for any group. The establishment itself still runs for real.
 fn alr_resting() -> PairServingGroupAuthority {
   PairServingActive { group: FabricGroupB {}, exact_realization: PairRealizationUnestablished { obligation: "witness" as NonEmptyStr } }
 }
@@ -86,8 +71,6 @@ fn alr_witness_root_ready(dir: FilePath) -> Bool {
   match alr_witness_store(dir: dir) { FabricWetStoreReady { store: _ } => true  FabricWetStoreUnready { area: _, detail: _ } => false }
 }
 
-// A ready remote has group B's supplied resting row ESTABLISHED on its partition (the durable
-// genesis the fold reads from), at 990, before any scenario event.
 fn alr_witness_remote_ready(store: FabricStorageBinding, dir: FilePath) -> Bool {
   alr_witness_root_ready(dir: dir)
     && (match pair_serving_authority_establish(store: store, group: FabricGroupB {}, authority: alr_resting(), actor: "witness" as NonEmptyStr, at: 990) { AuthorityEstablishedAt { id: _ } => true  AuthorityEstablishmentRefused { group: _, step: _, reason: _ } => false })
@@ -107,11 +90,6 @@ fn alr_w_pending(h: ContentHash) -> PairServingGroupAuthority {
   }
 }
 
-// THE GRANT IS MINTED FROM THE ADMITTING WRITE, as a suspending transaction mints it: reference = the
-// transaction, fence = (the event that landed the pending state, the pending generation), a
-// 1000-second term from 1000 -- so a read at 1000 sees the lease running and a read at 2500
-// sees it stale. A grant whose fence names another event, or another transaction, is refused
-// BEFORE anything is appended.
 fn alr_w_grant(admitting: EventId, reference: NonEmptyStr, generation: Int) -> LeaseGrant {
   lease_grant(reference: reference, fence: lease_fence_of(admitting_event: admitting, generation: match cas_generation(n: generation) { Present { value: g } => g  Absent => cas_generation_first() }), granted_at: 1000, policy: LeasePolicy { maximum_duration_seconds: 1000, release_law: QuiescenceRequired })
 }
@@ -138,11 +116,6 @@ fn alr_current_may_launch(c: CurrentAuthority) -> Bool {
   }
 }
 
-// The whole route: empty log reads the resting row at 0; the pending transition appends without a
-// grant and reads back at 1; the settling transition carries the grant minted from that admitting
-// write and reads back at 2 with the lease running, and stale after its expiry; a grant fenced on
-// another event, or naming another transaction, is refused before any append; a transition still
-// expecting the resting row is stale and names the current.
 test fn a_transition_is_read_back_and_a_stale_one_names_the_current_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
@@ -179,8 +152,6 @@ test fn a_transition_is_read_back_and_a_stale_one_names_the_current_by_real_exec
   })
 }
 
-// RED -- an unclaimed group has no authority to read or move: both refuse at the claim, and the
-// log is never touched.
 test fn an_unclaimed_group_is_refused_at_the_claim_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
@@ -197,13 +168,6 @@ test fn an_unclaimed_group_is_refused_at_the_claim_by_real_execution() -> Bool {
   })
 }
 
-// ── THE HOST-EFFECT CLAIM IS A FENCE, BY REAL EXECUTION ────────────────────────────────────────
-//
-// Group B (supplied resting row) is released to the fleet (generation 1). The production effect admission over the
-// current authority (admit_unplaced_host_over, the fold admit_unplaced_host_live runs on the
-// executor's store) admits one of its hosts and lands a CLAIM on the group's partition; the operator's
-// re-claim (Released → Active) is then REFUSED at the head -- the same head lease the claim
-// landed under -- until the claim is released; after the release it lands.
 fn alr_srv(s: String) -> HostIdentity {
   s as HostIdentity
 }
@@ -212,8 +176,6 @@ fn alr_residue(pattern: String) -> HostEffectResidueSpec {
   HostEffectResidueSpec { process_pattern: pattern as NonEmptyStr, container: none }
 }
 
-// THE QUIET LEG: answers "no match" to pgrep. The only route to evidence is the observer, so a
-// witness that wants to release mints its evidence through it over a supplied leg.
 fn alr_quiet_leg(argv: List<String>) -> ArgvRun {
   ArgvRan { exit_code: 1, stdout: "", stderr: "" }
 }
@@ -225,9 +187,6 @@ fn alr_evidence_for(claim: EventId, host: HostIdentity, spec: HostEffectResidueS
   }
 }
 
-// THE LOCAL LEG, REAL: the argv runs on this host with no shell in between (so pgrep cannot match
-// the leg that runs it), and its exit code, stdout and stderr are handed to the observer as they
-// came.
 fn alr_local_leg(argv: List<String>) -> ArgvRun {
   match get(xs: argv, index: 0) {
     Absent => ArgvRan { exit_code: 2, stdout: "", stderr: "empty argv" }
@@ -238,9 +197,6 @@ fn alr_local_leg(argv: List<String>) -> ArgvRun {
   }
 }
 
-// The live unit roster is empty (every procured unit is sold), so a host's standing over the real
-// store is read with the host SUPPLIED as a unit; the_live_rosters_hold_no_spark_unit_and_admission_refuses_by_real_execution pairs this
-// with the route over the live rosters.
 fn alr_occupied(store: FabricStorageBinding, host: HostIdentity, at: Int) -> Bool {
   match spark_host_standings_over_roster(store: store, at: at, units: [host], arm_claims: [] as List<ServingArmHostClaim>) {
     CurrentStandingsUnread { cause: _ } => false
@@ -252,7 +208,6 @@ fn alr_occupied(store: FabricStorageBinding, host: HostIdentity, at: Int) -> Boo
   }
 }
 
-// The witness's intent for `cur → released` under `operation` at `head`.
 fn alr_intent(head: HeadExpectation, cur: PairServingGroupAuthority, released: PairServingGroupAuthority, operation: String) -> AuthorityWriteIntent {
   authority_write_intent(group: FabricGroupB {}, head: head, actor: "witness" as NonEmptyStr, previous: Present { value: cur }, next: released, operation: operation as NonEmptyStr, lifecycle: none, grant: none, entry_state: none)
 }
@@ -268,10 +223,6 @@ fn alr_release_with_quiet(handle: HostEffectHandle, store: FabricStorageBinding,
   }
 }
 
-// AN OVERDUE CLAIM STILL FENCES. A term-10 claim at 1001 refuses the re-claim at 1005 AND at 1012
-// (the claim is old, the effect is not known gone); a release with quiescence evidence lands the
-// re-claim; a claim on a host the Active state commits refuses at `committed`; a second claim on a
-// host another live claim holds refuses at `held`.
 test fn an_overdue_host_effect_claim_fences_until_released_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
@@ -295,10 +246,6 @@ test fn an_overdue_host_effect_claim_fences_until_released_by_real_execution() -
   })
 }
 
-// A HOST OF NO FABRIC GROUP CLAIMS ON THE SAME PLACEMENT PARTITION AS EVERY OTHER HOST. Every
-// production unit is in a group, so this is driven with a fixture identity: the first claim
-// lands, a second is refused as held, the release lands, a second release of the same claim is
-// refused at `evidence` (it is not live), and a third claim is admitted again.
 test fn an_ungrouped_host_is_claimed_on_the_placement_partition_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
@@ -318,12 +265,6 @@ test fn an_ungrouped_host_is_claimed_on_the_placement_partition_by_real_executio
   })
 }
 
-// AN UNESTABLISHED GROUP'S HOST: a claim on a group-B host lands on the placement partition while
-// group B has no authority; the standings read it as OccupiedByHostEffect; establishing an
-// Active(B) over it refuses at `host-effects` (its commitment cannot land); a non-committing
-// ReleasedToFleet(B) is established at generation 0; the committing transition refuses under the
-// claim; the claim's own release lands; the same transition then succeeds at generation 1 and the
-// placement partition shows group B's live commitment naming the host.
 test fn a_claim_on_an_unestablished_groups_host_fences_its_establishment_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
   alr_with_temp_dir(scenario: fn(store, dir) {
@@ -353,11 +294,6 @@ test fn a_claim_on_an_unestablished_groups_host_fences_its_establishment_by_real
   })
 }
 
-// THE RELEASE NEEDS THE HOST OBSERVED QUIET, BY REAL EXECUTION: with a process still carrying the
-// claim's residue pattern on its command line (a daemonized sleeper under the temp dir), the
-// settlement over the real local leg reports the host still held and the re-claim stays fenced;
-// after the process is gone the same settlement observes quiet, the release lands, and the
-// re-claim proceeds. No arm of this route takes text or an exit code as a receipt.
 data alr_sleeper_fixture: String = "import os, sys, time\npid = os.fork()\nif pid:\n    sys.stdout.write('%d\\n' % pid)\n    sys.stdout.flush()\n    os._exit(0)\nos.setsid()\nnull = os.open(os.devnull, os.O_RDWR)\nos.dup2(null, 0)\nos.dup2(null, 1)\nos.dup2(null, 2)\ntime.sleep(float(sys.argv[1]))\nos._exit(0)\n"
 
 test fn a_release_needs_the_host_observed_quiet_by_real_execution() -> Bool {
@@ -422,12 +358,6 @@ fn alr_authority_read_then_claim_is_stale(store: FabricStorageBinding, srv: Host
     
 }
 
-// THE PLACEMENT HEAD IS THE FENCE, NOT THE READ: an effect that read the partition quiet, then
-// an authority transition committed its host, appends against the head it read -- STALE, nothing
-// placed; and an authority that read the partition quiet, then a claim lands, prepares against
-// the head it read -- STALE, and its fresh re-decision refuses at `host-effects`. A preparation
-// whose group append never happens fences the host until it is aborted; the abort of a
-// preparation no authority event consumed lands, and the host is claimable again.
 test fn a_stale_placement_read_cannot_place_or_commit_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
@@ -444,21 +374,6 @@ test fn a_stale_placement_read_cannot_place_or_commit_by_real_execution() -> Boo
   })
 }
 
-// THE SAGA NEVER FREES A HOST EARLY, ABORT AND APPEND CONTEND ON ONE HEAD (the placement head
-// while the preparation is Prepared; the GROUP head once its append is claimed -- a recovery
-// abort of a claimed preparation first lands a cancellation at the head the claim named, so the
-// claimed append can never land: driven both ways below), AND A CONSUMED PREPARATION CANNOT BE
-// ABORTED. Group B is Active over its four hosts. (1) A release (Active →
-// ReleasedToFleet) that dies after its preparation: the old hosts stay fenced -- an effect cannot
-// claim one -- the authority still reads Active, a second
-// preparation for B refuses (one saga at a time), and the operator's abort (a recovery naming the
-// preparation; the group is the record's, there is no group to supply wrongly) lands and frees
-// nothing wrongly (the live commitment is still Active's). (2) The abort/append race: an abort
-// that read the preparation Prepared, then the writer's append claim landed, appends STALE --
-// and once claimed, an abort by anyone but the claimant refuses at the fold unless it is a
-// recovery. (3) A release that dies after its group append, before finalization: the authority
-// reads Released, the old hosts are STILL fenced, the abort REFUSES because the join finds the
-// consuming authority event, and the finalization from that join lands and frees them.
 test fn a_saga_never_frees_a_host_early_and_a_consumed_preparation_cannot_be_aborted_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
@@ -515,11 +430,6 @@ test fn a_saga_never_frees_a_host_early_and_a_consumed_preparation_cannot_be_abo
   })
 }
 
-// THE ARM-COMMITMENT ROUTE OF admit_unplaced_host_over, which the image-build entries and the V4.1
-// runtime-image probe reach through admit_unplaced_host_live: the live unit and arm rosters are empty
-// (every Spark is sold), so over a real temp store a unit (srv9) carrying a SUPPLIED arm claim is refused for that real serving-arm commitment, and the
-// refusal appends nothing -- the placement partition reads back with no host-effect record. RED: an
-// admission that ignored the arm commitment would claim the host and append a host effect.
 test fn a_serving_arm_host_is_refused_by_the_real_commitment_and_nothing_is_appended_by_real_execution() -> Bool {
   alr_with_temp_dir(scenario: fn(store, dir) {
     alr_witness_root_ready(dir: dir)
@@ -534,11 +444,6 @@ test fn a_serving_arm_host_is_refused_by_the_real_commitment_and_nothing_is_appe
   })
 }
 
-// THE LIVE ROUTE, UNSUPPLIED: the two claims above supply a unit roster and an arm claim to
-// admit_unplaced_host_over_roster / spark_host_standings_over_roster, so this is the one execution of
-// the delegations that apply the LIVE rosters. Every Spark is sold, so the real store reads with no
-// standing at all and admission refuses srv9 as not a unit, appending nothing. RED: deleting the
-// live delegation, or supplying a roster on it, changes this verdict.
 test fn the_live_rosters_hold_no_spark_unit_and_admission_refuses_by_real_execution() -> Bool {
   alr_with_temp_dir(scenario: fn(store, dir) {
     alr_witness_root_ready(dir: dir)

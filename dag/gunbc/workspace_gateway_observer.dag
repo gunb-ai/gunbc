@@ -21,9 +21,6 @@ import gunbc.workspace_gateway_admission { WorkspaceGatewayEvidence, workspace_g
 import gunbc.clock_read { clock_now_probed_at }
 import gunbc.command_runner { run_shell_command_observe }
 
-// Execute in the existing operator context with its explicitly selected agent. The selector is
-// PUBLIC key material. No private key is copied, and the root controller never invokes this path.
-// Its caller publishes the returned observation into the protected state store for the runtime.
 type WorkspaceGatewayObservation
   = WorkspaceGatewayObserved { evidence: WorkspaceGatewayEvidence }
   | WorkspaceGatewayUnobserved { reason: NonEmptyStr }
@@ -39,8 +36,6 @@ fn workspace_observe_gateway_wet(slot: RunnerSlotIdentity, trust: FleetOpenSshTr
   }
 }
 
-// Repeated refreshes own and remove their temporary public selector. Neither a failed mktemp
-// nor a failed cleanup is hidden behind an apparently successful access observation.
 fn workspace_observe_gateway_subject_wet(subject: ForwardingAdmissionSubject,
   enrolled_host_key: NonEmptyStr, trust: FleetOpenSshTrustPolicy, agent_socket: NonEmptyStr) -> WorkspaceGatewayObservation {
   let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_workspace_gateway.XXXXXX")

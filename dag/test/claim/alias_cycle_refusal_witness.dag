@@ -14,21 +14,6 @@ fn alias_cycle_selector() -> CensusSelector {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// A TRANSPARENT TYPE ALIAS THAT REACHES ITSELF MUST REFUSE, AND AN ACYCLIC CHAIN OF ANY LENGTH MUST
-// BE ACCEPTED. The class is `gunbc.recurring_failure_mode.cyclic_alias_head_is_accepted`; the wall
-// is `TypeAliasCycle`, raised once per alias declaration at `v1.compiler.resolve` `resolve_item_types`
-// (the one declaration-resolution boundary), not as fuel in each alias walk.
-//
-// THE SUBJECTS ARE SOURCE STRINGS: a cycle written inline would stop this module compiling the day
-// the wall lands (gunbc.design_argument::guarantee_ladder, the duplicate_record_field_refusal_witness argument).
-//
-// REVERT SENSITIVITY. Removing the `alias_cycle_diags` arm in `resolve_item_types` makes every red
-// below count 0 and fail, while every control stays green; the controls are what say a refusal is
-// about the cycle and not about an unparseable fixture. The 21-declaration chain exceeds the former
-// fixed chase fuel of 16, so it also discriminates a fuel-bounded walk from a bounded-by-chain one.
-// NOT-RUNNABLE IS NOT ZERO: a census that never ran is CensusUnobserved, which satisfies neither a
-// red nor a control.
-
 
 data red_direct_source: String = "module probe_alias_cycle_direct\ntype CycA = CycB\ntype CycB = CycA\n"
 

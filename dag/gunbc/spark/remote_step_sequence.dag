@@ -32,10 +32,6 @@ import gunbc.typed_remote_file_write { NoValidation,
   converge_typed_remote_file,
 }
 
-// ONE REMOTE OPERATION, RUN OVER THE TRANSPORT IT WAS PLANNED FOR. An argv runs through the typed
-// argv transport; a file write needs an anchored FleetSsh session and refuses, typed, on any other
-// transport rather than landing bytes through an unverified channel. Rehomed here from the retired
-// Ollama-era serving tree because the grant installer is its consumer and the sequence is generic.
 fn run_remote_operation(
   operation: RemoteOperation,
   transport: HostEffectTransport,
@@ -87,11 +83,6 @@ fn run_remote_operation(
   }
 }
 
-// ORDERED, HALT ON FIRST FAILURE, AND THE TAIL IS RECORDED RATHER THAN DROPPED. Each step lands as
-// its own standing and the tail after a failure is explicitly Unattempted, so a receipt can say
-// which ran, which failed, and which were never reached. `halted` is carried rather than re-derived
-// from the standings: "nothing ran yet" and "everything ran and none failed" are both an empty
-// failure scan.
 type RemoteStepSequenceAcc {
   standings: List<RemoteStepStanding>
   halted: Bool
@@ -154,9 +145,6 @@ fn remote_step_sequence_wire(standings: List<RemoteStepStanding>) -> String {
   join(map(standings, st => remote_step_standing_wire(standing: st)), " ")
 }
 
-// THE HALT NAMES ITS CAUSE, NOT ONLY ITS STEP: the failed standing carries the execution, and the
-// refusal is read out of it in the vocabulary the execution answered in, so the analysis the factory
-// model requires before a restart has what it needs on the receipt.
 fn remote_step_failure_causes_wire(standings: List<RemoteStepStanding>) -> String {
   join(
     flat_map(standings, st =>

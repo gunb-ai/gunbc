@@ -25,40 +25,8 @@ import gunbc.fabric.workspace_source {
   CredentialExclusion, TranscriptExclusion,
 }
 
-// HOW FAST THE OPERATOR'S AGENT TRANSCRIPTS ACTUALLY GROW, OBSERVED ON THE HOST THAT HOLDS THEM, FROM
-// SIZES AND MODIFICATION TIMES ALONE (step 3 of the workspace stage-0 sequence, operator decision
-// via warm-badger-442, 2026-10-05). The stage-0 pack (gunbc.fabric.workspace_source) carries every
-// transcript as a same-size synthetic placeholder of a static tree, so its checkpoint-lag figures
-// say nothing about a tree being written to; the 10 s / 60 s verdicts stay withheld until a churn
-// phase appends to those placeholders at a realistic rate. This module produces that rate. On srv1
-// it samples, once per declared interval over a declared window, the byte size and mtime of every
-// file the pack's own TranscriptExclusion rows match under the pinned agent-state roots, and
-// records per interval what grew, what appeared, what shrank and how many bytes were appended.
-//
-// CONTENT IS NEVER READ. The only reader is extdeps.tools.findutils
-// find_regular_file_size_mtime_command, whose -printf directives are answered from the inode and
-// whose expression runs no other program; the witness checks the second fact on the command value.
-// Transcript content is exactly what the operator ruled is not carried, and a rate instrument has no
-// need of it.
-//
-// WHAT ONE RUN IS: one window, on one host, during whatever agent activity happened to be live. It
-// is ONE SAMPLE OF THE WORKLOAD, NOT THE WORKLOAD, and every receipt says so (gunbc.design_argument::epistemic_humility: the figure
-// is a typed reading of one occasion, and a consumer that quotes it as the operator's rate is the
-// defect).
-
-// ── WHAT IS OBSERVED, AND FOR HOW LONG ─────────────────────────────────────────────────────────
-
-// THE ROOTS ARE THE PACK'S OWN: the Claude agent-state root is the one the pack's slot admission
-// (gunbc.fabric.workspace_source workspace_agent_state_slot_observe) admits from the same
-// agent_state_slot input -- the active slot moves with the operator's credential swaps, so it is a
-// declared input with no default, never a pinned path -- and the Codex home is the pack's fixed row,
-// selected by its label. The gunbc clone is not observed: no transcript lives in it, and walking a
-// build tree each interval would cost the window its resolution.
 data workspace_transcript_rate_fixed_root_labels: List<NonEmptyStr> = ["codex-state"]
 
-// TEN MINUTES AT TEN SECONDS, declared and printed in every receipt. The interval matches the
-// stage-0 checkpoint-lag target, so one row is one target-length of appends; the window spans
-// sixty of them, which is the smallest population whose 95th percentile is not its maximum.
 data workspace_transcript_rate_window: Second = second(count: 600)
 data workspace_transcript_rate_sample_interval: Second = second(count: 10)
 
@@ -71,8 +39,6 @@ type TranscriptRateRootSelection
   | TranscriptRateRootUndeclared { label: NonEmptyStr }
   | TranscriptRateSlotRefused { slot: WorkspaceAgentStateSlot }
 
-// The admitted slot's root first, then the fixed rows; a refused slot refuses the selection, carrying
-// the admission so the receipt prints the pack's own words for it.
 fn workspace_transcript_rate_roots(slot: WorkspaceAgentStateSlot, fixed: TranscriptRateRootSelection) -> TranscriptRateRootSelection {
   match slot {
     AgentStateSlotAbsent { observed: _ } => TranscriptRateSlotRefused { slot: slot }
@@ -102,12 +68,6 @@ fn workspace_transcript_rate_select_roots(labels: List<NonEmptyStr>, declared: L
   }
 }
 
-// ── ONE READING OF ONE ROOT: SIZE AND MTIME, NEVER CONTENT ─────────────────────────────────────
-
-// A FILE'S MODIFICATION TIME IS THE FILESYSTEM'S CLOCK, NOT THIS PROCESS'S: st_mtime counted from
-// the epoch, as find's %T@ prints it. It has its own carrier so it can never stand where a sample
-// instant (an ObservationInstant on this process's monotonic clock) is expected, and the two are
-// never subtracted from each other; an mtime is only ever compared with another mtime.
 type TranscriptFileMtime {
   since_epoch: Nanosecond
 }
@@ -118,9 +78,6 @@ type TranscriptFileStat {
   mtime: TranscriptFileMtime
 }
 
-// A ROOT THAT COULD NOT BE READ REFUSES, and so does a line that is not a record: a partial listing
-// is not a smaller transcript population, it is a reading that did not happen, and an interval
-// computed against it would report every unlisted file as removed.
 type TranscriptRootReading
   = TranscriptRootRead { files: List<TranscriptFileStat> }
   | TranscriptRootRefused { root: WorkspaceSourceRoot, detail: String }
@@ -141,10 +98,6 @@ fn workspace_transcript_rate_root_reading(root: WorkspaceSourceRoot, run: Proces
   }
 }
 
-// Each line is classified by the pack's own matcher over its member path, so this module restates
-// no rule: a path the pack excludes as a transcript is observed, a credential-class match (counted
-// first, as the pack counts it) or an unmatched path is not. Kept files accumulate in reverse and
-// the order is irrelevant to every consumer, which keys them by member.
 fn workspace_transcript_rate_lines(root: WorkspaceSourceRoot, lines: List<String>, files: List<TranscriptFileStat>) -> TranscriptRootReading {
   match lines {
     Empty => TranscriptRootRead { files: files }
@@ -197,9 +150,6 @@ fn workspace_transcript_rate_classify(stat: TranscriptFileStat) -> TranscriptLin
   }
 }
 
-// %T@ PRINTS SECONDS, A POINT AND A FRACTION (GNU find prints ten fractional digits; a filesystem
-// with coarser timestamps prints zeros there). Nanoseconds are the first nine fractional digits,
-// right-padded, so a shorter fraction reads as the value it spells rather than a smaller one.
 fn workspace_transcript_rate_mtime(text: String) -> TranscriptFileMtime? {
   match split(text, separator: ".") {
     Cons { head: whole, tail: Empty } =>
@@ -223,11 +173,6 @@ fn workspace_transcript_rate_mtime(text: String) -> TranscriptFileMtime? {
   }
 }
 
-// ── ONE SAMPLE: EVERY ROOT, AT ONE INSTANT ─────────────────────────────────────────────────────
-//
-// The instant is read on this process's monotonic clock immediately before the first root is
-// walked, so an interval's span is the time between the starts of two walks; a walk's own duration
-// is inside the span it opens, never subtracted from it.
 type TranscriptRateSample
   = TranscriptRateSampled { at: ObservationInstant, files: List<TranscriptFileStat> }
   | TranscriptRateSampleRefused { refusals: List<String> }
@@ -246,8 +191,6 @@ fn workspace_transcript_rate_sample_of(at: ObservationInstant, readings: List<Tr
   }
 }
 
-// ONE CLOCK DOMAIN FOR EVERY SAMPLE OF A WINDOW: this process's monotonic clock, wall basis -- the
-// shape gunbc.fabric.workspace_source workspace_source_instant gives the pack's spans.
 fn workspace_transcript_rate_instant(label: String) -> ObservationInstant {
   ObservationInstant { domain: ProcessMonotonic { process: "workspace-transcript-rate" }, basis: WallClock, since_origin: nanosecond(count: observed_monotonic_nanos(label)) }
 }
@@ -257,16 +200,6 @@ fn workspace_transcript_rate_sample_wet(roots: List<WorkspaceSourceRoot>, label:
   workspace_transcript_rate_sample_of(at: at, readings: map(roots, r => workspace_transcript_rate_root_reading(root: r, run: run_shell_command_observe_outcome(command: workspace_transcript_rate_root_command(root: r), transport: LocalExec))))
 }
 
-// ── ONE INTERVAL: THE DIFFERENCE OF TWO SAMPLES ────────────────────────────────────────────────
-//
-// A FILE THAT SHRANK IS A TRUNCATION, REPORTED AS ONE, never a negative append: its delta is not
-// subtracted from the bytes appended, because a rewrite that shortens a file appends nothing and
-// would otherwise cancel real appends elsewhere in the interval. A CREATED file contributes its
-// whole size, all of it written since the previous sample. A file whose mtime advanced at the same
-// size was rewritten in place and appended nothing. The ACTIVE-WRITER COUNT is the number of
-// distinct files written in the interval -- created, grown, shrunk or mtime-advanced. It counts
-// FILES, not processes: one agent session appends to its own transcript and a subagent to its own,
-// so it tracks live writers without being a process count, and stat cannot see the processes.
 type TranscriptTruncation {
   member: NonEmptyStr
   from: ByteSize
@@ -313,8 +246,6 @@ fn workspace_transcript_rate_index(files: List<TranscriptFileStat>) -> Map<Strin
   fold(files, init: empty_map(), f: (m, s) => map_insert(m: m, key: s.member as String, value: s))
 }
 
-// Every file of the later sample is looked up once in the earlier one, so an interval costs one
-// pass over each sample; a removed file is counted as the earlier files the later one did not keep.
 fn workspace_transcript_rate_interval(before: List<TranscriptFileStat>, after: List<TranscriptFileStat>, span: Nanosecond) -> TranscriptAppendInterval {
   let index = workspace_transcript_rate_index(files: before)
   let changes = map(after, s => workspace_transcript_file_change(before: map_lookup(m: index, key: s.member as String), after: s))
@@ -365,21 +296,6 @@ fn workspace_transcript_rate_interval(before: List<TranscriptFileStat>, after: L
   }
 }
 
-// ── THE OBSERVED RATE: THE CARRIER THE CHURN PHASE CONSUMES ────────────────────────────────────
-//
-// THE RATE IS CARRIED AS ITS EXACT QUOTIENT PAIR -- bytes appended over a measured span, per
-// interval -- because std.measure has no bytes-per-time type to carry it as one figure: its only
-// rate of information is Bandwidth (DataRate, bits per second, a Nat count at One scale), which
-// would floor every interval to whole bits per second and lose a quiet interval to zero. That gap
-// is stated, not filled here: the receipt's rates are DERIVED from these pairs as Bandwidth (see
-// workspace_transcript_rate_bandwidth), and a consumer derives what it needs from the pairs.
-//
-// THE CONSUMER IS A DECLARED FRONTIER (gunbc.design_argument::consumption): the stage-0 churn phase (step 2 of the
-// workspace stage-0 sequence, a later change under still-dove-673) appends to the synthetic
-// transcript placeholders of gunbc.fabric.workspace_source at this observed rate, and the 10 s /
-// 60 s checkpoint-lag verdicts are quotable only over a run that carries that churn. Its trigger is
-// that change landing; until it does, the receipt renderer below is this carrier's executing
-// consumer, and the receipt is the dispatch input the churn phase is parameterized from.
 type TranscriptAppendRate {
   host: NonEmptyStr
   window: Second
@@ -388,22 +304,11 @@ type TranscriptAppendRate {
   caveat: NonEmptyStr
 }
 
-// A WINDOW EITHER COMPLETES OR REFUSES. A root that becomes unreadable mid-window, or a sleep that
-// fails, ends the observation; the rows already taken are printed in the receipt beside the
-// refusal, never summarized as if the window had finished.
 type TranscriptRateObservation
   = TranscriptRateObserved { rate: TranscriptAppendRate }
   | TranscriptRateRefused { reason: String, rows: List<TranscriptAppendInterval> }
   | TranscriptRateClockUndefined { from: ObservationInstant, to: ObservationInstant, order: InstantOrder, rows: List<TranscriptAppendInterval> }
 
-// THE SPAN IS DERIVED, NEVER SUBTRACTED: std.checkpointed_workspace workspace_age_between orders two
-// consecutive sample instants first, so a later sample that does not follow the earlier one
-// (InstantAfter) or one on another clock (InstantIncomparable) ends the window as its own typed
-// refusal, TranscriptRateClockUndefined, instead of standing in a span.
-//
-// THE PURE WINDOW: a baseline sample and one sample per interval, each interval the difference of
-// consecutive samples. The sampler and the pause are supplied, so the wet entry passes the real
-// walk and the real sleep and a witness passes recorded samples; the fold itself is one function.
 fn workspace_transcript_rate_window_of(baseline: TranscriptRateSample, remaining: Int, next: fn(Int) -> TranscriptRateSample, pause: fn(Int) -> Bool, rows: List<TranscriptAppendInterval>) -> TranscriptRateObservation {
   match baseline {
     TranscriptRateSampleRefused { refusals: rs } => TranscriptRateRefused { reason: concat("a transcript root could not be read; no permission is widened here: ", join(rs, "; ")), rows: reverse(rows) }
@@ -436,13 +341,6 @@ fn workspace_transcript_rate_interval_count() -> Int {
   second_count(s: workspace_transcript_rate_window) / second_count(s: workspace_transcript_rate_sample_interval)
 }
 
-// ── THE SUMMARY, DERIVED FOR THE RECEIPT ───────────────────────────────────────────────────────
-
-// A RATE IS A std.measure Bandwidth -- DataRate, bits per second -- derived from the exact quotient
-// pair, never a bare number. Bits rather than bytes because Bandwidth is the one information-rate
-// carrier std.measure has; eight bits to the octet (bits_per_byte) makes the conversion exact, and the
-// floor is taken once, on bits. The receipt prints the carrier's own bits/s beside the bytes/s it
-// implies (bits / 8, floored), which is the figure the churn phase is quoted in.
 fn workspace_transcript_rate_bandwidth(bytes: ByteSize, span: Nanosecond) -> Bandwidth? {
   let ns = nanosecond_count(n: span)
   if ns <= 0 { none } else { Present { value: bandwidth(count: (measure_count(m: bytes) * bits_per_byte() * 1000000000) / ns) } }
@@ -537,8 +435,6 @@ fn workspace_transcript_rate_receipt(head: String, observation: TranscriptRateOb
   }
 }
 
-// ── THE OBSERVATION, ON THE HOST THAT HOLDS THE TRANSCRIPTS ────────────────────────────────────
-
 fn workspace_transcript_rate_finish(receipt: String, outcome: ProcessExit) -> ProcessExit {
   let w = Filesystem.Write(path: workspace_transcript_rate_receipt_path, content: receipt)
   if w.success == false {
@@ -548,11 +444,6 @@ fn workspace_transcript_rate_finish(receipt: String, outcome: ProcessExit) -> Pr
   }
 }
 
-// THE TRANSCRIPTS LIVE ON ONE HOST, AND BOTH SIDES OF THAT CLAIM ARE NAMES
-// (gunbc.hostname_allocation::observed_host_selector_join; gunbc.plans.fleet_machine_authority
-// section 4.4 (b*)). The kernel's answer and the hand-selected pack host each resolve through the
-// allocation's selector, and the observation runs only when they name the SAME HostIdentity; the
-// RESOLVED identity is what the receipt records, never the kernel's spelling.
 fn workspace_transcript_rate_observe_wet() -> ProcessExit {
   let host = match hostname_short_read(transport: LocalShell) {
     HostnameShortCaptured { value: v } => v

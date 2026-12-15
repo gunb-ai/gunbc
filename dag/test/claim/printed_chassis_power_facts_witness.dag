@@ -21,22 +21,18 @@ import extdeps.cooling.dynatron { dynatron_w1_mass_active, dynatron_w1_mass_pass
 import extdeps.connector.molex_mini_fit_jr { mini_fit_jr_standard_terminal_rating, mini_fit_jr_hcs_terminal_rating }
 import extdeps.physics.dry_air { dry_air_at_20c }
 
-// The manual's 2.8 table, cell by cell: DC-IN needs the 8-pin and not the 4-pin; ATX needs both,
-// the 4-pin through the bundled converter.
 test fn dc_in_uses_the_8_pin_and_not_the_4_pin_signal() -> Bool {
   (match asrock_altrad8ud_power_input_requirement(mode: DcIn12V, kind: Atx12V8Pin) { InputRequired => true InputRequiredViaBundledConverter => false InputNotUsed => false })
   && (match asrock_altrad8ud_power_input_requirement(mode: DcIn12V, kind: MicroFitAtx4PinSignal) { InputRequired => false InputRequiredViaBundledConverter => false InputNotUsed => true })
   && (match asrock_altrad8ud_power_input_requirement(mode: AtxPsu, kind: MicroFitAtx4PinSignal) { InputRequired => false InputRequiredViaBundledConverter => true InputNotUsed => false })
 }
 
-// Four 12 V contacts per 8-pin input, pins 5-8; PSON# is pin 4 and pin 5 is not a signal pin.
 test fn eight_pin_carries_four_twelve_volt_contacts_and_the_signal_pinout_is_total() -> Bool {
   count(asrock_altrad8ud_atx12v_twelve_volt_pins) == 4
   && (match asrock_altrad8ud_atx4pin_signal(pin: 4) { Present { value: v } => match v { PsOnActiveLow => true AtxPwrOk => false SignalGround => false Atx5Vsb => false } Absent => false })
   && (match asrock_altrad8ud_atx4pin_signal(pin: 5) { Present { value: _ } => false Absent => true })
 }
 
-// The fact the harness inherits: power and fan headers are on the FRONT edge, PANEL1 is not.
 test fn power_and_fan_headers_sit_on_the_front_edge() -> Bool {
   let front = fn(d) { match asrock_altrad8ud_connector_edge(designator: d) { Present { value: e } => match e { FrontEdge => true RearIoEdge => false SideEdgeNearDimmBankA => false SideEdgeNearPcieSlots => false } Absent => false } }
   front("ATX12V1") && front("ATX12V2") && front("ATX12V3") && front("FAN1") && front("FAN5")

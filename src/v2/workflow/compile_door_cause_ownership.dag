@@ -6,26 +6,6 @@ import std.algebra { list_find_first }
 import std.types { String, List }
 import v2.std.integer { Int }
 
-// THE CAUSE-OWNERSHIP AUTHORITY FOR THE v2 FRONT-END FRONTIER, HOMED BELOW ITS CONSUMERS.
-//
-// The table and its lookup were declared inside v2.workflow.compile_door_ledger, whose
-// own imports reach v2.compiler.compile and v2.workflow.floor_diff_observe — a closure of ~846
-// modules. Its second consumer, v2.workflow.v2_native_route, is evaluated INSIDE the emitted
-// native compiler (the required-v2-native lane's admission), whose entry is v2.compiler.compile
-// itself: importing the ledger there would have been a cycle, and carrying the ledger's closure
-// would have made the emitted crate the whole corpus. Ownership is one fact with two readers, so
-// the fact moves to a module both can import (gunbc.design_argument::single_authority: a fact's home is its LAYER, not
-// its file) rather than being forked. The ledger imports this.
-
-// ONE OWNERSHIP AUTHORITY, KEYED BY CAUSE (advisories steps 3+4). A rejection is a LIST whose
-// LAST element is the cause that actually refused (v2.std.diagnostic diagnostics_fatal); the
-// elements before it are advisories that rejected_with_pending prepended. Every cause reader reads
-// the fatal element (advisories step 2), so a row here owns a cause in the one position that
-// refuses. Advisories are COUNTED, not owned: an accepted file's advisories are carried by the
-// accepted-file advisory instrument (advisories step 1). The head-grain dimension this key used to
-// carry (review on #10882) is deleted with its last reader; a second grain would be the same cause
-// owned twice.
-
 type CauseLane
   = ThisLaneCalibration
   | SharedSelfHostCriticalPath
@@ -36,12 +16,6 @@ type CauseOwnership {
   lane: CauseLane
   flip_trigger: String
 }
-
-// ONE ROW PER CAUSE (cause_ownership_lookup returns the first match, so a duplicate would be
-// silent; v2.test.claim.compile_door_ledger_ownership asserts there is none). The rows were
-// measured 2026-09-09 onward by the v2.workflow.v2_native_route census and the door ledger as
-// the LAST diagnostic -- the cause that actually refused -- at the per-row scope each flip_trigger
-// states.
 
 data known_frontier_causes: List<CauseOwnership> = [
   CauseOwnership {
@@ -364,19 +338,11 @@ data known_frontier_causes: List<CauseOwnership> = [
 ]
 
 
-// A FRONTIER'S RETIREMENT CONDITION, TYPED. A frontier observed under several causes (one per stage
-// that meets it) retires when EVERY one of its causes counts zero over the route's
-// population. Each cause must also be owned by a row of known_frontier_causes, because a
-// retirement over a cause nobody counts would read as retired at zero forever.
-// v2.workflow.v2_native_route native_route_frontier_retirement_standing joins this condition to
-// the route's derived tally, and admission refuses a retirement whose causes are unowned.
 type FrontierRetirement {
   frontier: Symbol
   causes: List<Symbol>
 }
 
-// The node grounding frontier: v2.compiler.inferred_tree NodeGrounding's GroundingNotDerived arm,
-// counted by infer's own advisory and by each stage that refuses an underived node.
 data node_grounding_frontier_retirement: FrontierRetirement = FrontierRetirement {
   frontier: ^node_grounding_frontier,
   causes: [
@@ -398,8 +364,6 @@ fn cause_ownership_lookup(cause: Symbol) -> Optional<CauseOwnership> {
   )
 }
 
-// A cause with no ownership row is an UNATTRIBUTED deficit, never silently bucketed. Moved here
-// from the deleted v2.workflow.compile_door_ledger, which was its only other consumer.
 fn cause_is_attributed(cause: Symbol) -> Bool {
   match cause_ownership_lookup(cause: cause) {
     Present { value: _ } => true
@@ -407,24 +371,6 @@ fn cause_is_attributed(cause: Symbol) -> Bool {
   }
 }
 
-// A CAUSE WHOSE GROWTH IS A CORRECTNESS FLIP, DECLARED BY ITS OWNER. Some causes grow the refused
-// population because the change that introduced them made a silent wrong acceptance refuse at a
-// located site (gunbc.design_argument::fail_closed): the identities were never correct, they were only accepted. The
-// native frontier ratchet (v2.workflow.native_frontier_ratchet) reads a new refusal under such a cause as
-// owned baseline debt rather than as a frontier loss, and it reads nothing else that way.
-//
-// WHY A DECLARATION BESIDE THE ROW AND NOT A FIELD ON IT. Ownership (who counts the cause, what
-// retires it) and the flip (the pull request that made the cause start firing, and why that is a
-// correction) are two facts with different lifetimes: the flip matters only while a roster minted
-// before it is being reconciled, and the ownership outlives it. A declaration counts only when its
-// cause is OWNED (cause_correctness_flip_lookup_over joins the two), so an orphan
-// declaration grants nothing and the unowned increase stays a loss.
-//
-// THE LIFETIME IS A FIELD, NOT A PROMISE (review 71692). `reconciles_tested_tree` names the tested
-// tree of the committed roster the flip lands against. A consumer admits growth under the
-// declaration only while the roster it judges against carries that same tree; the first re-mint
-// changes the tree and the grant lapses, so a later refusal under the same cause is a loss again,
-// not a correction relabelled.
 type CorrectnessFlipDeclaration {
   cause: Symbol
   pull_request: Int
@@ -432,7 +378,6 @@ type CorrectnessFlipDeclaration {
   why: String
 }
 
-// THE OWNING ROW AND THE DECLARATION, JOINED. This is what a ratchet disposition carries.
 type CauseCorrectnessFlip {
   owner: CauseOwnership
   pull_request: Int
@@ -440,8 +385,6 @@ type CauseCorrectnessFlip {
   why: String
 }
 
-// Empty on purpose: a row lands in the same pull request that makes its cause start firing, never
-// in a later hand edit, and never as a pattern over causes.
 data known_correctness_flips: List<CorrectnessFlipDeclaration> = []
 
 fn cause_correctness_flip_lookup_over(

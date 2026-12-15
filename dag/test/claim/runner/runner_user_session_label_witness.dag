@@ -1,58 +1,5 @@
 module test.claim.runner.runner_user_session_label_witness
 
-// THE CLAIM: the user-session label is granted by a PARSED CONVERGE RECEIPT about that host, and by
-// nothing else.
-//
-// gunbc.runner.runner_host_deploy runner_job_user_session_hosts is the ROSTER (the converge's input
-// population), and gunbc.runner.runner_user_session_receipt RunnerUserSessionConvergeReceipt is the
-// EVIDENCE -- the three readings a converge run reported for one host, parsed from the document that run
-// wrote. The composition (gunbc.runner.runner_registration_labels
-// runner_evidence_gated_registration_labels) grants the label only when the host is rostered
-// AND the supplied receipt parses, is ABOUT that host, and every reading in it holds. There is no receipt
-// data in-tree (reviews 87051/87054/87126/87136/87155: hand-copied rows are gunbc.design_argument::how_to_work's transcribed
-// output, and a row cannot re-read a host): production supplies ReceiptAbsent until the follow-up named
-// in the PR body of gunbc#15253 wires the fleet-converge leg to run the receipt read
-// (runner_user_session_converge_receipt_read_argv) and parse the bytes. THE LABEL IS OFF IN PRODUCTION
-// WHILE THAT IS TRUE, and the controls below prove the grant turns it on ONLY from a parsed receipt --
-// every receipt a control uses is a document the control PARSER-READY BUILT by writing the bytes through
-// parse_runner_user_session_converge_receipt, so no control hands the grant a receipt the reader could
-// not produce.
-//
-// The controls drive each channel a label could reach the registration through, rather than restating
-// the grant:
-//   1. THE GRANT'S TYPED STATES -- rostered+parsed+holding Granted; rostered+absent,
-//      rostered+unparsable-bytes, rostered+holding-a-named-reading-failure, and a receipt about another
-//      host all RosteredUnconverged with the CAUSE carried; unrostered+receipt ReceiptedUnrostered;
-//      unrostered+nothing Unadmitted. A forged roster and a forged receipt are both parameters.
-//   2. THE PARSER ITSELF -- the bytes a converge run writes parse to the readings the converge took;
-//      bytes that are not the document do not parse to a guess. This is the control that makes "the gate
-//      reads the receipt" mean something: the grant consumes the parser's output, so a parser that
-//      fabricated readings from garbage would put the label on the host.
-//   3. THE GATE IN PRODUCTION SHAPE -- the production entry passes no receipt, so srv4 is
-//      RosteredUnconverged and carries NO label; only the receipt-parameterized composition entry puts
-//      the label on srv4's registration. (The fleet read is the follow-up; the label being off at the
-//      production entry is the honest state, so the control asserts exactly that.)
-//   4. THE CLASS-ARGUMENT CHANNEL -- runner_registration_labels_of_class takes class_labels from its
-//      caller, so a forged argument must not be able to grant the label.
-//   5. THE HOST-SPELLABLE PLATFORM HALF -- the composition strips the label from the offer-derived half
-//      before re-adding it from the gate.
-//   6. THE SLOT GRAIN -- the CI slot follows its host's evidence, and the deploy slot (a different
-//      principal) does not inherit the host's capability even when a receipt is handed to the entry.
-//   7. THE CONSUMER -- the label's consumer is the runs-on selector of the jobs that run a command under
-//      the job account's user manager: gunbc#14972's credential-acquisition rows, the pool the roster is
-//      waiting on (gunbc.design_argument::consumption: the frontier is recorded beside the row, in gunbc.runner.runner_host_deploy
-//      runner_job_user_session_hosts). The control builds the selector the way the emitter builds a
-//      host-pinned CI spec and checks satisfaction against what each registration advertises, with and
-//      without a receipt.
-//   8. THE READ SPEC -- the reader runs cat of a path; a spec that runs another program or drops the path
-//      is a different document.
-//
-// A REFUSAL IS NOT AN ABSENCE, AND NO HELPER HIDES ONE. There is no labels_of with a Refused => []
-// default: every control matches the RunnerRegistrationLabelsResolution directly, so a host whose facts
-// stopped resolving makes that control FALSE rather than vacuously green (reviews 86935 and 87051;
-// gunbc.design_argument::fail_closed: "no plausible output is fabricated" -- a folded-in empty list is exactly the fabricated
-// default a later control would inherit).
-
 import std.types { String, Bool, Int, NonEmptyStr, List }
 import std.list { first_where }
 import std.decl_ref { decl_ref }
@@ -122,17 +69,6 @@ fn label_count(labels: List<String>) -> Int {
   length(xs: filter(labels, l => l == gunbc_user_session_label))
 }
 
-// A CONVERGE RECEIPT DOCUMENT, AS THE CONVERGE WRITES IT (gunbc.runner.runner_user_session
-// user_session_receipt_then): the header line, then the three reading lines. Controls build BYTES --
-// never a constructed RunnerUserSessionConvergeReceipt value -- and hand them to the parser, so every
-// receipt a control reasons about is one the production reader could actually have produced. The bytes
-// for the negative cases are equally honest: a truncated file, a failed reading, a header naming a
-// different host -- each is text a run really could leave behind.
-// THE FIXTURE BYTES ARE RENDERED, NOT TYPED OUT: the receipt fields of the document a control feeds the
-// parser come from the receipt module's own renderer (review 88438 -- the same move that made the live
-// writer and the parser share one vocabulary), and the context line the live converge leg puts ahead of
-// the fields is kept, so the fixture still exercises "a document with a line that is not a receipt field".
-// A control cannot accidentally test a document shape the writer stopped producing.
 fn receipt_bytes_probed_at(host: String, probed_at: String, enable_linger: String, linger: String, bus: String) -> String {
   join(
     [
@@ -152,11 +88,6 @@ fn receipt_bytes_probed_at(host: String, probed_at: String, enable_linger: Strin
   )
 }
 
-// THE PROBE INSTANT the fixtures stamp into every receipt document, and THE READ INSTANT the controls age
-// it against: 28 days apart on purpose is NOT what this pair is -- they are the SAME instant (the fresh
-// case), so no control's GREEN depends on the wall clock, and the STALE cases below forge an older stamp
-// while the read stays here. A control that hardcoded "fresh" against today's date would rot; this pair
-// is age 0 by construction.
 fn receipt_probe_instant() -> String {
   "2026-10-28T00:00:00Z"
 }
@@ -173,7 +104,6 @@ fn srv4_holding_input() -> RunnerUserSessionReceiptInput {
   runner_user_session_receipt_input_of_text(text: srv4_holding_bytes(), read_at: receipt_probe_instant())
 }
 
-// THE SAME DOCUMENT READ A YEAR LATER: past the receipt's max age, so the grant refuses.
 fn srv4_stale_input() -> RunnerUserSessionReceiptInput {
   runner_user_session_receipt_input_of_text(text: srv4_holding_bytes(), read_at: "2027-10-28T00:00:00Z")
 }
@@ -186,16 +116,6 @@ fn srv4_ci_slot() -> RunnerSlotIdentity {
   RunnerSlotIdentity { host: operator_host_srv4, slot_index: 1 }
 }
 
-// THE GRANT, FROM EVERY SIDE, AS TYPED STATE WITH ITS CAUSE. srv4 rostered + a parsed holding receipt:
-// Granted. The mismatch states are asserted BY NAME and their CAUSES BY CONTENT (review 87126): rostered
-// + Absent names "no converge receipt"; rostered + bytes that are not the document names "did not parse";
-// rostered + a receipt whose bus never answered names the reading that failed -- so "enable-linger
-// errored" and "the bus never answered" cannot collapse into one anonymous no-label; a receipt written
-// about srv1 and handed in for srv4 names the host mismatch (the parser is what ties a document to the
-// host its own header names -- a caller cannot wish a receipt about). srv4 dropped FROM the roster but
-// still holding its read is ReceiptedUnrostered; srv1 on the real roster is Unadmitted. If the grant ever
-// goes back to the roster alone, or to a bare [], these arms go red. The Granted arm is no decoration: a
-// gate that always refused would fail it, and the label renders ONLY from it.
 test fn the_grant_states_who_holds_the_label_and_why_the_others_do_not() -> Bool {
   match grant_srv4_with_own_receipt() {
     RunnerUserSessionGranted { receipt: r } =>
@@ -257,15 +177,6 @@ test fn the_grant_states_who_holds_the_label_and_why_the_others_do_not() -> Bool
   }
 }
 
-// THE PARSER IS THE GATE'S MOUTHPIECE, SO IT GETS ITS OWN CONTROL. The bytes a converge run leaves at its
-// receipt path parse to EXACTLY the readings the converge took -- the document's own header names the
-// host (a parser that took the host from anywhere else would let one srv4 file be handed to srv1), and
-// the enable-linger, linger and user_manager lines become the three typed readings (the vocabularies the
-// live leg itself uses, so writer and reader cannot drift apart silently). Bytes that are not the document
-// answer Absent -- a truncated file does not parse to "no linger", and the grant treats Absent as no
-// evidence, never as evidence of absence.
-// RED control: mutate a parse arm (e.g. map any enable_linger value to Ok, or read the host from a caller
-// argument) and this goes red.
 test fn the_parser_reads_the_document_and_refuses_to_guess() -> Bool {
   match parse_runner_user_session_converge_receipt(text: srv4_holding_bytes()) {
     Present { value: r } =>
@@ -295,22 +206,6 @@ test fn the_parser_reads_the_document_and_refuses_to_guess() -> Bool {
   }
 }
 
-// THE READ SPEC FETCHES THE PRODUCER'S ARTIFACT, IT DOES NOT CAT A HOST PATH (review 87218). The converge
-// writes the receipt document in the WORKFLOW WORKSPACE on a Linux runner and
-// actions/upload-artifact ships it to the GitHub artifact store; the path the writer used is a path inside
-// that workspace, and NO fleet host has it. So the words the follow-up leg must run are gh run download of
-// the artifact, by name, from the producer's repository and run -- pinned here word for word, including
-// the artifact name the upload step publishes under
-// (runner_user_session_converge_receipt_artifact_name: one row, read by the workflow's upload step AND
-// these words, so a rename that misses one goes red HERE). producer_run is the fleet-converge run the
-// gate evidence cites (40270496735); the follow-up passes whatever run it read, typed as
-// GitHubWorkflowRunId. Consumers: this control (the shape) and the follow-up carried on
-// gunbc.runner.runner_user_session_receipt_observed (the production one).
-// RED control: turn the route back into cat of a path, drop --name/--repo/--dir, or rename the artifact
-// on one side only, and this goes red.
-// RED: each field is read only when it occurs exactly once (std.list sole_where). A holding document with a
-// second linger line saying "no" appended does not parse to the first ("yes"); it does not parse at all. The
-// same holding bytes without the extra line parse, so the refusal is caused by the repeat and nothing else.
 test fn a_document_stating_a_field_twice_does_not_parse_to_the_first() -> Bool {
   (match parse_runner_user_session_converge_receipt(text: srv4_holding_bytes()) { Present { value: _ } => true  Absent => false })
     && (match parse_runner_user_session_converge_receipt(text: concat(srv4_holding_bytes(), "linger=no\n")) { Absent => true  Present { value: _ } => false })
@@ -335,13 +230,6 @@ test fn the_consumer_reads_this_spec() -> Bool {
     && string_contains(s: join(words, " "), pattern: runner_user_session_converge_receipt_artifact_name)
 }
 
-// THE PARSER KEEPS THE PROBED_AT WORD; THE GRANT IS WHAT AGES IT (review 87218: the parser dropped the
-// header's probed_at, so any document on disk granted forever -- the stale-grant defect the rows were
-// deleted for, back through the reader). The parser's job is SHAPE: an instant is kept VERBATIM, canonical
-// or not, because WHETHER it can be aged is a question with a located answer at the gate that spends the
-// evidence (gunbc.design_argument::fail_closed), not a reason to throw the document away at the mouth. This control pins the
-// preservation and drives the age function on both sides of the declared bound.
-// RED control: drop probed_at from the receipt type, or age at the parse instead of the grant.
 test fn the_parser_keeps_the_instant_and_the_grant_ages_it() -> Bool {
   match parse_runner_user_session_converge_receipt(text: receipt_bytes_probed_at(host: "srv4", probed_at: "2026-09-01T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered")) {
     Present { value: r } =>
@@ -352,7 +240,6 @@ test fn the_parser_keeps_the_instant_and_the_grant_ages_it() -> Bool {
               Absent =>
                 match runner_user_session_converge_receipt_staleness(receipt: r, read_at: "2026-09-04T00:00:00Z") {
                   Absent =>
-                    // exactly the declared bound is still evidence; one second past it is not
                     match runner_user_session_converge_receipt_staleness(receipt: r, read_at: "2026-09-04T00:00:01Z") {
                       Present { value: _ } => true
                       Absent => false
@@ -367,16 +254,6 @@ test fn the_parser_keeps_the_instant_and_the_grant_ages_it() -> Bool {
   }
 }
 
-// A STALE, UNDATABLE, OR CLOCK-SKEWED RECEIPT GRANTS NOTHING, AND SAYS WHY. Same bytes as the granting
-// document, same roster -- only the document's own probed_at (or the read instant) moved. Each refusal is
-// a TYPED RosteredUnconverged with the located reason (the age against the declared bound; a probed_at
-// that is not a canonical instant -- the "clock-unreadable" word gunbc.clock_read probed_at_word renders
-// when no clock can be read; a read instant that is not canonical; a document dated after the read, which
-// is two clocks disagreeing, not freshness). This is the control that makes "the label cannot outlive the
-// host's user manager" true even after piece 3 wires the live read: a fossil document in the artifact
-// store answers a refusal, not a grant.
-// RED control: delete the staleness gate in runner_user_session_grant_of_roster, or let staleness pass as
-// a grant, and every arm here goes red.
 test fn the_grant_refuses_a_stale_undatable_or_skewed_receipt() -> Bool {
   match runner_user_session_grant_of_roster(host: operator_host_srv4, roster: runner_job_user_session_hosts, receipt: runner_user_session_receipt_input_of_text(text: receipt_bytes_probed_at(host: "srv4", probed_at: "2026-09-01T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: receipt_probe_instant())) {
     RunnerUserSessionRosteredUnconverged { host: _, cause: stale } =>
@@ -408,9 +285,6 @@ test fn the_grant_refuses_a_stale_undatable_or_skewed_receipt() -> Bool {
   }
 }
 
-// READING EQUALITY, written per vocabulary because these are the readings the label is granted on: the
-// round-trip control below compares what came BACK from the parser against what went INTO the renderer,
-// reading by reading, cause text included.
 fn enable_readings_match(a: UserSessionLingerEnable, b: UserSessionLingerEnable) -> Bool {
   match a {
     UserSessionLingerEnableOk => match b {
@@ -465,19 +339,6 @@ fn receipts_match(a: RunnerUserSessionConvergeReceipt, b: RunnerUserSessionConve
     && bus_answers_match(a: a.bus, b: b.bus)
 }
 
-// THE DOCUMENT ROUND-TRIPS THROUGH THE SHARED VOCABULARY (review 88438: the receipt's wire format had TWO
-// sources -- the writer spelled the header, probed_at, enable_linger and linger fields as its own literals
-// in gunbc.runner.runner_user_session while the parser declared prefixes here; someone renaming one side
-// would make every real receipt unparseable and the label would silently stay off, with nothing in the
-// tree tying the two together). One module now owns BOTH directions: the converge leg renders through
-// these functions and the parser reads the same rows. This control renders a receipt and parses the
-// document back, reading by reading, for the HOLDING receipt, the STALE one (the instant must survive
-// verbatim -- it is what the age gate reads), and a FAILED one (a cause must come back as the cause, not
-// as a cause that has swallowed its own marker). It is the check that makes a one-sided edit to the wire
-// vocabulary impossible to keep green: change a spelling on one side and the round trip stops returning
-// the same receipt. The header line's exact spelling is pinned too, so the shared rows cannot be renamed
-// out from under the live leg's document.
-// RED control: fork the vocabulary again -- spell a field differently in the renderer than in the parser.
 test fn the_document_round_trips_through_the_shared_vocabulary() -> Bool {
   let holding = RunnerUserSessionConvergeReceipt {
     host: "srv4",
@@ -529,14 +390,6 @@ fn header_line_is_the_document_head() -> Bool {
     == "runner_user_session_converge host=srv4 job_user=ghrunner probed_at=2026-10-28T00:00:00Z"
 }
 
-// THE FRONTIER THIS WITNESS ONCE CARRIED IS DISSOLVED, AND ITS RED STAYS (gunbc.design_argument::guarantee_ladder, dissolution on climb:
-// the production machinery goes, the discriminating control remains). The two FrontierRows that named the
-// receipt-read leg as their dissolution were deleted when gunbc.runner.runner_user_session_receipt_observed
-// landed, so (1) no enrolled frontier subject names an entry of gunbc.runner.runner_registration_labels, and
-// (2) the checker that made such a row admissible still refuses a row with no reason, so a re-added frontier
-// that states none goes red here.
-// RED control: re-enroll a row naming one of those entries, or let the checker accept a row with an empty
-// reason, and this goes red.
 test fn the_wiring_frontier_is_dissolved_and_its_red_remains() -> Bool {
   !frontier_rows_well_formed(rows: [
     frontier_row_decl(
@@ -547,11 +400,6 @@ test fn the_wiring_frontier_is_dissolved_and_its_red_remains() -> Bool {
   ])
 }
 
-// A DECLARED-LABELS RESOLUTION NEVER CARRIES THE LABEL, AND ReceiptAbsent GRANTS NOTHING. The declaration-only
-// entry (the one the emit-time floor pool reads) has no evidence parameter, so no receipt can reach it; the
-// evidence entry handed ReceiptAbsent answers label-off for the rostered srv4 with the cause named, and a host
-// outside the roster is Unadmitted. srv1's and srv3's absence is credited only when each host RESOLVED.
-// RED control: let the declared entry read a receipt, or default the evidence entry to a holding one.
 test fn declared_labels_and_an_absent_receipt_advertise_the_label_to_nobody() -> Bool {
   match runner_declared_registration_labels(host: operator_host_srv4) {
     RegistrationLabelsResolved { labels: declared } =>
@@ -580,13 +428,6 @@ test fn declared_labels_and_an_absent_receipt_advertise_the_label_to_nobody() ->
   }
 }
 
-// THE ONLY COMPOSITION THAT PUTS THE LABEL ON A REGISTRATION IS THE EVIDENCE ENTRY: srv4 with its parsed
-// receipt resolves WITH the label, exactly once; srv1 -- even forged into the roster, even handed a
-// holding receipt about itself -- never resolves with it, because it is not on the fleet's roster. And
-// each absence is credited only on a RESOLVED registration: srv1 refusing is false, never vacuous green.
-// RED controls: grant on the roster alone (srv1's forged-roster arm goes red); grant on a receipt without
-// the roster (srv1's receipted arm goes red); a refusal slipping past as an absence (either Refused arm
-// goes red).
 test fn the_evidence_entry_grants_the_label_exactly_once_and_only_to_a_rostered_host() -> Bool {
   match runner_evidence_gated_registration_labels(host: operator_host_srv4, receipt: srv4_holding_input()) {
     RegistrationLabelsResolved { labels: srv4 } =>
@@ -604,10 +445,6 @@ test fn the_evidence_entry_grants_the_label_exactly_once_and_only_to_a_rostered_
   }
 }
 
-// THE GRANT IS EXACTLY ONCE, NOT ACCUMULATED, AND THE STRIP DOES NOT DISABLE IT: the evidence entry's
-// srv4 set carries the label one time (so the composition and a host spelling it for itself cannot stack
-// it), and stripping a host-spelled copy before re-granting still yields the label -- the guard closes
-// the forge without disabling the grant.
 test fn the_grant_adds_the_label_exactly_once_and_the_strip_composes_with_it() -> Bool {
   match runner_evidence_gated_registration_labels(host: operator_host_srv4, receipt: srv4_holding_input()) {
     RegistrationLabelsResolved { labels: ls } =>
@@ -618,11 +455,6 @@ test fn the_grant_adds_the_label_exactly_once_and_the_strip_composes_with_it() -
   }
 }
 
-// THE HOST-SPELLABLE PLATFORM HALF REFUSES THE LABEL, AND THE STRIP TARGETS ONLY IT. The composition
-// strips the label from the union of the offer-derived platform half and the class half, then re-adds it
-// only from the gate. With the label present in the host-spelled input, the stripped output must not carry
-// it, and stripping must leave the ordinary labels alone (the strip is targeted, not a ban).
-// RED control: a strip that filtered nothing (or dropped every label) fails one arm here.
 test fn the_platform_half_cannot_carry_the_label_but_keeps_its_own_labels() -> Bool {
   let forged = ["self-hosted", "linux", "arm64", gunbc_user_session_label]
   let stripped = runner_user_session_label_stripped(labels: forged)
@@ -631,19 +463,6 @@ test fn the_platform_half_cannot_carry_the_label_but_keeps_its_own_labels() -> B
     && any(stripped, l => l == "arm64")
 }
 
-// THE READBACK EXPECTS THE LABEL EXACTLY WHEN THE RECEIPT THE LEG READ GRANTS IT. The expected set of a CI slot is
-// runner_evidence_gated_registration_labels of the slot's host under the SAME receipt registration used, so:
-//   - a fresh holding receipt + the label present conforms (the control);
-//   - the label present with no fresh receipt (absent, or a receipt that has aged out) diverges (the RED:
-//     a registration whose grant lapsed is not healthy on roster membership alone);
-//   - a fresh holding receipt + the label missing diverges (the grant is owed and not carried);
-//   - no receipt + no label conforms (the label is off for the typed reason the grant states);
-//   - an UNREADABLE receipt leaves the grant undecided: Unjudged, never a divergence that would replace slots on
-//     a transient read failure;
-//   - the deploy slot on srv1 carrying the label diverges under any receipt (the deploy principal never
-//     inherits the host's capability).
-// RED controls: tolerate the label on roster alone and the absent-receipt and stale arms go red; compare against
-// the declared set only and the control arm goes red; treat Unreadable as Diverge and the Unjudged arm goes red.
 test fn the_slot_readback_expects_the_label_exactly_when_the_receipt_grants_it() -> Bool {
   match runner_evidence_gated_registration_labels(host: operator_host_srv4, receipt: srv4_holding_input()) {
     RegistrationLabelsResolved { labels: with_label } =>
@@ -686,18 +505,6 @@ fn unjudged(verdict: RegistrationLabelsConformance) -> Bool {
   }
 }
 
-// THE CONSUMER'S runs-on SELECTS ON THE CONSTANT, AND ONLY A RECEIPT-BACKED REGISTRATION SATISFIES IT.
-// The consumer is the runs-on selector of the jobs that run a command under the job account's user
-// manager (gunbc#14972's credential-acquisition rows -- not yet switched over, the frontier recorded
-// beside the roster; each one's runs-on is a SelfHosted label list the emitter renders from a RunnerSpec).
-// The selector is built the way the emitter builds a host-pinned CI spec -- the offer's platform labels
-// plus the label the job must select on -- and satisfaction is GitHub's rule: every named label must be
-// held (gunbc.runner.runner_slot_allocation runner_labels_satisfy_selector models it). srv4's
-// receipt-backed registration satisfies it and its production registration does not (the label is off
-// until the fleet read lands); srv1's satisfies it under NO entry, receipted or not -- and only while
-// srv1 RESOLVES, never vacuously (review 87051's arm, guarded by matching the resolutions directly).
-// RED controls: a wrong label on srv4's grant (or a second spelling) breaks the first arm; a label
-// granted to a host the roster does not admit breaks the second.
 test fn the_consumer_selector_is_satisfied_by_the_evidence_and_by_nothing_else() -> Bool {
   match runner_spec_from_offer(offer: srv4_offer) {
     SelfHosted { labels: platform } =>
@@ -722,8 +529,6 @@ test fn the_consumer_selector_is_satisfied_by_the_evidence_and_by_nothing_else()
   }
 }
 
-// THE PRODUCER-RUN FIXTURES: a run is data the listing returns, supplied at the boundary the selection fold
-// reads; title, status, conclusion and created_at are the only fields the fold judges.
 fn producer_run(id: Int, title: String, completed: Bool, conclusion: Optional<Bool>, created_at: String) -> WorkflowRun {
   producer_run_on(id: id, title: title, completed: completed, conclusion: conclusion, created_at: created_at, branch: "main")
 }
@@ -758,10 +563,6 @@ fn user_session_title(host: String, nonce: String) -> String {
   fleet_converge_run_title(mode: fleet_converge_workflow_mode_wire(mode: RunnerUserSessionConverge), host: host, nonce: nonce)
 }
 
-// NO QUALIFYING RUN IS A TYPED REFUSAL, AND IT NEVER SELECTS A NEAR MISS: a failed run, a run still in
-// progress, a successful run of another mode and a successful run for another host are each in the listing, and
-// the selection is ProducerRunNone naming the mode and host -- which the read maps to ReceiptAbsent (label off).
-// RED control: let the fold accept any conclusion, any status, any mode or any host and an arm goes red.
 test fn no_successful_run_for_this_mode_and_host_refuses() -> Bool {
   let other_mode = fleet_converge_run_title(mode: fleet_converge_workflow_mode_wire(mode: RunnerBrowserToolchainConverge), host: "srv4", nonce: "n3")
   match fleet_converge_producer_run_select(
@@ -779,11 +580,6 @@ test fn no_successful_run_for_this_mode_and_host_refuses() -> Bool {
   }
 }
 
-// THE NEWEST QUALIFYING RUN IS THE ONE READ, AND WHEN ITS RECEIPT IS STALE THE GRANT REFUSES -- the fold does not
-// fall back to an older, fresher-looking run. Two successful srv4 runs are listed out of order; the later
-// created_at wins; the receipt that run uploaded is parsed from bytes probed 2026-09-01 and read 2026-10-28, so
-// the grant is RosteredUnconverged naming the age, never Granted.
-// RED control: pick the first listed run (the older id wins) or drop the staleness gate and an arm goes red.
 test fn the_newest_run_is_read_and_a_stale_newest_receipt_refuses() -> Bool {
   match fleet_converge_producer_run_select(
     runs: [
@@ -809,19 +605,8 @@ test fn the_newest_run_is_read_and_a_stale_newest_receipt_refuses() -> Bool {
   }
 }
 
-// THE INHABITANCE CLAIM ON THE REAL PRODUCER ROUTE (gunbc.design_argument::witness_one_interface: supplying inputs above may not remove the last
-// execution of the real path). The producer is the fleet-converge workflow: its run_name is the title the
-// listing returns for a dispatch, and fleet_converge_workflow_mode_wire is the mode word its input carries. The
-// title the PRODUCER's run_name renders -- read from the workflow data, its three placeholders resolved to the
-// roster host, the mode wire and a nonce -- is a title the selection fold qualifies; a run titled by a drifted
-// run_name (any other head, separator or word order) does not. The placeholders are resolved by rendering
-// fleet_converge_run_title with the same words, and the workflow's own value must be that rendering over the
-// placeholder words, so deleting the shared title function from the workflow makes this go red.
-// RED control: change the workflow's run_name to a literal of another shape and the first arm goes red.
 test fn the_producer_run_name_is_a_title_the_selection_qualifies() -> Bool {
   let placeholder = fleet_converge_run_title(mode: "${{ inputs.mode }}", host: "${{ inputs.host }}", nonce: "${{ inputs.transaction_nonce }}")
-  // The committed fleet-converge workflow is emitted through the retyped run-step family, so its value is now an
-  // Outcome<Workflow>. Fail-closed: a refused emission makes this claim RED rather than silently true.
   match outcome_accepted_value(fleet_converge_workflow_of()) {
     Absent => false
     Present { value: wfcw } => match wfcw.run_name {
@@ -852,11 +637,6 @@ fn none_token() -> Secret? {
   Absent
 }
 
-// THE READ ROUTE, EXECUTED BELOW THE NETWORK: a rostered host with no credential is a LOCATED ReceiptUnreadable
-// naming the step and the variable (never Absent, never a grant), and an unrostered host is ReceiptAbsent
-// without touching a credential. This runs the real production route up to its first effect.
-// RED control: replace the read with ReceiptAbsent, drop the roster gate, or default a missing token and an arm
-// goes red.
 test fn the_read_route_refuses_a_rostered_host_without_a_credential_and_skips_an_outsider() -> Bool {
   match runner_user_session_receipt_observed_with(host: operator_host_srv4, token: none_token()) {
     ReceiptUnreadable { why: w } => string_contains(s: w, pattern: "token") && string_contains(s: w, pattern: "GITHUB_TOKEN")
@@ -870,12 +650,6 @@ test fn the_read_route_refuses_a_rostered_host_without_a_credential_and_skips_an
     }
 }
 
-// ABSENCE IS ESTABLISHED, NOT ASSUMED FROM AN INCOMPLETE LISTING (gunbc.design_argument::fail_closed; the side chat, PR 15431). The user
-// session's producer is found by the shared creation-window walk (gunbc.fleet.fleet_converge_producer_run; its own
-// witness, test.claim.fleet.fleet_converge_producer_run_witness, holds the >1,000-run history). Here the window read
-// is supplied: the newest window refuses, so the walk is unreadable even though an older window holds a qualifying
-// run, and that cause, handed to this reader, is ReceiptUnreadable -- readback Unjudged, no replace action.
-// RED control: let the walk skip a refused window and the first arm selects run 4 instead of refusing.
 test fn a_full_page_without_a_qualifying_run_does_not_establish_absence() -> Bool {
   let older_qualifying = producer_run(id: 4, title: user_session_title(host: "srv4", nonce: "n8"), completed: true, conclusion: Present { value: true }, created_at: "2026-10-27T01:00:00Z")
   let start = producer_run_walk_from(now: 1761699600, width: fleet_converge_producer_run_window, horizon: fleet_converge_producer_run_horizon())
@@ -898,10 +672,6 @@ fn capped_is_unjudged_with_no_replace(cause: String) -> Bool {
   }
 }
 
-// A RUN FROM A BRANCH IS NOT PROVENANCE (review 89001): an otherwise-qualifying run (right title, completed, success,
-// newest) on a non-default branch -- or with no branch recorded -- is never selected, so an older default-branch run wins
-// and, with none, the selection is ProducerRunNone. RED control: drop the default-branch qualification and the
-// branch arms go red.
 test fn a_branch_dispatched_run_is_never_the_producer() -> Bool {
   let title = user_session_title(host: "srv4", nonce: "nb")
   let branch_run = producer_run_on(id: 7, title: title, completed: true, conclusion: Present { value: true }, created_at: "2026-10-28T05:00:00Z", branch: "evil-branch")
@@ -916,13 +686,6 @@ test fn a_branch_dispatched_run_is_never_the_producer() -> Bool {
     }
 }
 
-// THE CONTROL CENSUS, IN THE ORDER THE FOLD READS THEM. Each control above answers Bool (the claim lane's
-// shape); this vocabulary names them so the fold below can carry the FIRST failing control's name into
-// the refusal -- gunbc.design_argument::fail_closed: every path fails with a typed, located diagnostic, so a red receipt says where
-// to look instead of listing every possible cause. A named-step sum type folded through a dispatch fn,
-// not a List<thunk>: the interpreter runs folded zero-argument thunks but the Rust emission refuses them
-// (extdeps.apple.app_attest records that around gunbc#11989), and this witness must emit as cleanly as it
-// runs.
 type WitnessControl
   = GrantTypedStateStep
   | ParserIsGateMouthpieceStep
@@ -996,9 +759,6 @@ fn witness_control_holds(step: WitnessControl) -> Bool {
   }
 }
 
-// THE FIRST CONTROL THAT DID NOT HOLD. The fold keeps the leftmost refusal, so witness_control_order() is
-// the order a reader is pointed through. An earlier refusal buys no later evaluation, so a control whose
-// host refuses is reported by name, never papered over.
 fn first_failing_control() -> Optional<String> {
   fold(witness_control_order(), init: Absent, f: (acc, step) => match acc {
     Present { value: _ } => acc
@@ -1006,9 +766,6 @@ fn first_failing_control() -> Optional<String> {
   })
 }
 
-// THE RECEIPT ENTRY. This folds the controls into a process result so a single `gunbc run` of this
-// function is the receipt for the whole file -- the run refuses to map a Bool to an exit code, so without
-// this there is no single green mark to paste. The refusal carries the first failing control's name.
 fn runner_user_session_label_witness_main() -> ProcessExit {
   match first_failing_control() {
     Absent => ExitSuccess {}

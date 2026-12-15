@@ -56,39 +56,6 @@ import v2.std.node { symbol_intern_lexeme, symbol_lexeme, node_subtree_nodes, no
 import v2.std.resolution_policy { ImportScoped }
 import v2.std.text { String }
 
-// `check-references`: EVERY MARKED DECLARATION REFERENCE IN THE BOUND TREES' ANNOTATIONS RESOLVES.
-//
-// THE SOURCE POPULATION is every module the declared namespace rows store under the bound trees
-// (`enumerate_bound_modules`, the population `parse-population` walks). Each is read, and a module
-// whose text contains the marker spelling is LEXED -- not parsed: an annotation is a lexical capture
-// (DESIGN 4c), so the check needs the comment channel and nothing the parser adds. Each capture's raw
-// lexeme goes through the one extractor, std.annotation_reference annotation_references. Only the
-// extracted sites are kept, so memory follows the citations and not the population.
-//
-// THE SPELLING TEST IS EXACT, NOT A HEURISTIC. Every marker -- resolving, broken or escaped -- is a
-// substring of its file's text, so a module whose text does not contain the marker spelling has no
-// marker in any of its annotations, and not lexing it loses no finding. It is what keeps the cost at
-// one read per module plus one lex per CITING module, instead of a second lex of the whole population
-// beside parse-population's. What it does not do is judge whether a non-citing module lexes: that is
-// parse-population's question, walked over the same population.
-//
-// THE TARGET UNIVERSE is the modules the citations name, read under the same storage rule over the
-// same bound trees, plus one re-export hop (v2.compiler.live_resolution_context). It is built from the
-// cited modules only, never by resolving the corpus: a citation is not an import, so citing a module
-// adds nothing to any compilation and a comment can cite above its own module's layer without
-// creating an edge. Resolution is the native resolver, v2.std.decl_ref_resolution
-// resolve_declaration_ref, the arm decided by that context.
-//
-// EVERY CITATION THAT CANNOT BE JUDGED FAILS THE CHECK, and its line says why: a cited module that
-// does not read (absent file, unbound tree, unreadable) carries the reader's own cause; one that
-// reads but does not normalize says so; neither is relabelled "does not exist". A population member
-// that cannot be read or lexed fails the check too, because a population that silently lost a
-// member would certify fewer comments than it names. Type-parameter citations parse but are not
-// resolved by this version: they report UnsupportedTarget rather than reading as a missing field.
-//
-// WHAT RESOLVING ESTABLISHES is existence: the cited declaration (and field) is there and unique.
-// It says nothing about the prose around the marker, which stays best-effort and deletable.
-
 type ReferenceSite {
   file: String
   site: AnnotationReference
@@ -146,25 +113,6 @@ fn reference_walk_counted(walk: ReferenceWalk) -> ReferenceWalk {
   ReferenceWalk { members: walk.members + 1, lexed: walk.lexed, annotations: walk.annotations, sites: walk.sites, target_sites: walk.target_sites, malformed: walk.malformed, unread: walk.unread }
 }
 
-// A module is worth tokenizing if it could hold a marked reference OR a run-step-target constructor
-// IDENTIFIER (a run-time entry to resolve). The hashtag marker needs a two-part prefilter: `#` alone
-// would admit nearly every module (issue numbers, colours), but a span is a marker only if it
-// reaches `::`, so `#` AND `::` both appearing is EXACT for "could hold a marker" -- a real marker
-// contains both, and a substring cannot false-negative. The target prefilter keys on the bare
-// identifier `gunbc_run_step_target`, NOT the identifier plus `(`: a call written
-// `gunbc_run_step_target (` or with a newline before the paren must still be queued, or its
-// misspelled entry would reach CI run time unchecked (the gunbc#8377 class). Every spelling here is
-// an EXACT substring pre-filter -- never a pattern, never a regex, never a heuristic
-// (v2.compiler::the_cost_of_a_grammars_lexical_rulesets_bound_binds_its_lexers_admission): a module
-// none of them hits contains nothing to extract.
-//
-// The two prefilter halves settle DIFFERENT questions and each is used for only its own. has_target is the SOURCE-text
-// spelling of any enrolled constructor; the token scan in reference_walk_target_sites asks the SAME question of the
-// artifact's semantic tokens -- and a token's lexeme is a substring of the source, so text-absence (has_target false)
-// already settles token-absence: reference_walk_target_sites can only append nothing. So a candidate admitted for a
-// MARKER alone (has_marker true, has_target false) returns its annotation walk directly and never pays for that token
-// scan; only a module whose text could spell a constructor goes on to the token and AST checks, which use the existing
-// roster. The split is behaviour-preserving: the skipped call was a proof no-op on that input.
 fn reference_walk_read(env: AcquisitionEnv, caller: String, file: String, content: String, walk: ReferenceWalk) -> ReferenceWalk {
   let has_marker = string_contains(s: content, pattern: annotation_reference_marker) && string_contains(s: content, pattern: "::")
   let has_target = run_step_target_text_contains_constructor(text: content)
@@ -187,35 +135,6 @@ fn reference_walk_go(env: AcquisitionEnv, pending: List<String>, walk: Reference
   }
 }
 
-// ---- run-step-target sites ---------------------------------------------------------------------
-//
-// A run-step target is a GunbcRunStepTarget built by the ONE constructor
-// gunbc.ci.ci_run_step_target gunbc_run_step_target(module:, function:). The (module, function) pair names a
-// declaration a workflow step runs at CI time; a typo there is invisible to the compiler (the step file does
-// not import the target module, so import resolution never sees the name) and only fails when the step RUNS.
-// The module half is already checked at emit by gunbc.source_layout layout_module_storage_path; the entry half
-// was unchecked. Enrolling it here resolves the pair through the SAME target universe and native resolver the
-// marked references use, so a bad entry refuses in the required job (rung 2, mechanically preventable -- DESIGN
-// "A rung is a mechanism's job, and the only way up the ladder is to build it").
-//
-// A call is a SITE only when its callee IS that one constructor's declaring home -- not any call lexically named
-// the same (DESIGN closed_grounded_substrate: a heuristic is never necessary; identity, not spelling). A qualified
-// callee names its full path, which is compared with the constructor's; a bare callee is resolved, in this
-// check's OWN ResolutionContext, through the caller's imports. The symbol index binds an imported name at the
-// importing module's position and a local declaration at the module itself, so a same-named local fn, or a
-// same-named fn imported from elsewhere, resolves to a DIFFERENT declaring home and is not a site; only the real
-// constructor resolves here. Both arguments must be string literals: a non-literal
-// entry is exactly the un-checkable route this check exists to close, so it refuses typed rather than being
-// skipped (never-skip is why the mint subject now carries a typed mint_target rather than two loose strings).
-// The run-step-target constructor row: each row names a constructor that builds a LATER RUN-TIME ROUTE from
-// literal (module, declaration) strings -- the class this check must resolve so a typo refuses in the required
-// job, not at CI run time. Enrolment is DATA: a new run-time-entry constructor is a new row here, not a new
-// branch in the extractor and not a second extractor (DESIGN root_generalization: "a new ordinary case is data
-// rather than control flow"). The row is deliberately NOT "every DeclarationRef literal": an integration_concern
-// or recurring_failure_mode row legitimately cites a declaration that existed at the recorded revision, so
-// resolving those corpus-wide would refuse CORRECT history -- they are provenance records, not run-time routes.
-// The terminal rung-3 form (a typed declaration reference resolved at compile time, DESIGN guarantee_ladder)
-// retires this row entirely; until then its one member is the run-step target constructor.
 type RunStepTargetConstructor {
   home_module: String
   constructor_name: String
@@ -232,8 +151,6 @@ data run_step_target_constructors: List<RunStepTargetConstructor> = [
   },
 ]
 
-// The enrolled constructor whose declared name is `name`, if any row names it (identity from the row, not a
-// hand-written constant). Consulted by the AST walk so a call's head matches the ROW, not one spelling.
 fn run_step_target_row_named(name: String) -> Optional<RunStepTargetConstructor> {
   fold_list(xs: run_step_target_constructors, empty: Absent, cons: fn(acc, row) {
     match acc {
@@ -243,17 +160,12 @@ fn run_step_target_row_named(name: String) -> Optional<RunStepTargetConstructor>
   })
 }
 
-// Does any token spell an enrolled constructor's name? The prefilter keys on the bare IDENTIFIER (not the
-// identifier plus `(`), so a call written `gunbc_run_step_target (` is still a candidate; the decision is AST-only.
-// File-level prefilter: does the source text spell any enrolled constructor's name?
 fn run_step_target_text_contains_constructor(text: String) -> Bool {
   fold_list(xs: run_step_target_constructors, empty: false, cons: fn(acc, row) {
     if acc { true } else { string_contains(s: text, pattern: row.constructor_name) }
   })
 }
 
-// Seed `base` with every enrolled constructor's declaring home, so the context loader pulls in each home the
-// callee-identity check resolves against (the set of checked constructors is the row, not a hard-coded module).
 fn run_step_target_home_seeded(base: Map<String, Bool>) -> Map<String, Bool> {
   fold_list(xs: run_step_target_constructors, empty: base, cons: fn(acc, row) {
     map_insert(m: acc, key: row.home_module, value: true)
@@ -264,8 +176,6 @@ type RunStepTargetArg
   = RunStepTargetLiteral { value: String }
   | RunStepTargetNotLiteral { text: String }
 
-// How a call names its callee: a bare name, bound through the caller's imports, or a qualified path, which is
-// the callee's containment path and so its identity without any import.
 type RunStepTargetCallee
   = RunStepTargetBareCallee { name: String }
   | RunStepTargetQualifiedCallee { path: QualifiedName }
@@ -280,9 +190,6 @@ type RunStepTargetSite {
   function_arg: RunStepTargetArg
 }
 
-// A module whose text spells the constructor, queued for the AST walk. The check reads call STRUCTURE from
-// the module's already-normalized AST (`NormalizedTree.root`, the corpus's one grammar) -- never a second
-// token matcher. This queue only records WHICH modules to walk; the decision is made from the AST.
 type ReferenceWalkCaller {
   caller: String
   file: String
@@ -301,8 +208,6 @@ fn reference_walk_target_sites(walk: ReferenceWalk, file: String, caller: String
   }
 }
 
-// The prefilter keys on the constructor IDENTIFIER, not the identifier plus `(`, so a call written
-// `gunbc_run_step_target (` (a space before the paren) is still a candidate. The decision itself is AST-only.
 fn run_step_target_text_spells_constructor(tokens: List<Token>) -> Bool {
   fold_list(xs: run_step_target_constructors, empty: false, cons: fn(a, row) {
     if a { true } else {
@@ -311,9 +216,6 @@ fn run_step_target_text_spells_constructor(tokens: List<Token>) -> Bool {
   })
 }
 
-// A labeled child of an already-parsed call node, read by the label's LEXEME (so a keyword label matches
-// whatever token class it interned as). Read, never skipped: zero, one, or many are all accounted for --
-// zero (absent label) and many (repeated label) both become typed refusals at the site, never a silent pass.
 fn run_step_target_named_child_nodes(node: Node, label: String) -> List<Node> {
   fold_list(xs: node.children, empty: [], cons: fn(acc, e) {
     match e.label {
@@ -323,10 +225,6 @@ fn run_step_target_named_child_nodes(node: Node, label: String) -> List<Node> {
   })
 }
 
-// Read one argument of a constructor call. A string-literal node yields its literal; anything else -- a
-// variable, a concat, a parameter, an absent label, a repeated label -- is a NOT-LITERAL that refuses, never
-// a skip. Literalness is the corpus's declared string-literal node test (the inverse of the literal builder),
-// never a shape heuristic: the corpus warns a reference and a literal can share a shape.
 fn run_step_target_arg_of_label(node: Node, label: String) -> RunStepTargetArg {
   match run_step_target_named_child_nodes(node: node, label: label) {
     Empty => RunStepTargetNotLiteral { text: concat("<", label, " absent>") }
@@ -342,9 +240,6 @@ fn run_step_target_arg_of_label(node: Node, label: String) -> RunStepTargetArg {
   }
 }
 
-// The callee of one call node. A bare head is an atom. A qualified head `m.f(..)` is a qualified-name spine,
-// which the head layer refuses as not a callee, so it is read from the call's first positional child through
-// v2.std.qualified_name, the spine's one reader.
 fn run_step_target_callee_of_call(node: Node) -> Optional<RunStepTargetCallee> {
   match application_head_read(site: node) {
     ApplicationHeadFound { head: _, head_identity: AtomHead { identity: id }, operands: _ } =>
@@ -378,10 +273,6 @@ fn run_step_target_callee_leaf(callee: RunStepTargetCallee) -> Optional<String> 
   }
 }
 
-// One call node becomes a site iff its callee, bare or qualified, ends in an enrolled constructor's name; the
-// (module, function) pair is then read from the call's labeled children. Whether that callee IS the constructor
-// is the verdict's question. A call naming no enrolled constructor, or a node that is not an application,
-// contributes nothing (the fold continues).
 fn run_step_target_site_of_call(caller: String, file: String, node: Node) -> Optional<RunStepTargetSite> {
   match run_step_target_callee_of_call(node: node) {
     Absent => Absent
@@ -417,21 +308,11 @@ fn run_step_target_sites_in_root(caller: String, file: String, root: Node) -> Li
   })
 }
 
-// A QUEUED CALLER THAT YIELDS NO SITE IS NEVER SILENTLY DROPPED. The AST walk reads a queued caller's
-// already-normalized root from a load the CALLER supplies (built once in reference_verdicts), so it reads call
-// syntax through the corpus's one grammar and never a second token matcher. A caller that spells the constructor
-// identifier but whose module never normalized into the load's roots (an unreadable file, a refused read) yields
-// no root -- and that is a TARGET NOBODY CHECKED, the exact fail-open this check exists to close, so it records a
-// typed, located refusal instead of contributing nothing (DESIGN fail_closed: every path succeeds fully or fails
-// with a typed, located diagnostic; a silent widen is a hard reject).
 type RunStepTargetExtraction {
   sites: List<RunStepTargetSite>
   lines: List<String>
 }
 
-// Correlate each queued caller to its normalized root by the root's OWN qualified name (the same projection
-// validate_module_roots uses to key the context's roots), so a caller present in the load is walked and one
-// absent is refused. No whole-corpus AST parse: only the queued callers and their roots are touched.
 fn run_step_target_extract_from_load(load: LiveContextLoad, callers: List<ReferenceWalkCaller>) -> RunStepTargetExtraction {
   let by_name = fold_list(xs: normalized_tree_roots_to_nodes(load.roots), empty: empty_map(), cons: fn(acc, node) {
     match qualified_name_from_module_node(root: node) {
@@ -453,8 +334,6 @@ fn run_step_target_extract_from_load(load: LiveContextLoad, callers: List<Refere
 }
 
 
-// ---- the target universe -----------------------------------------------------------------------
-
 fn reference_module_name(reference: DeclarationRef) -> String {
   reference.module_path as String
 }
@@ -463,7 +342,6 @@ fn reference_site_supported(site: ReferenceSite) -> Bool {
   !declaration_ref_is_type_parameter(ref: site.site.reference)
 }
 
-// One module's standing as a citation target: the read that declares it, or the reader's cause.
 type CitedModule
   = CitedModuleRead { read: DagSourceReadWitness }
   | CitedModuleUnread { cause: String }
@@ -494,9 +372,6 @@ fn cited_targets_empty() -> CitedTargets {
   CitedTargets { standing: empty_map(), readable: [], by_name: empty_map(), ingest: Empty }
 }
 
-// THE READS ARE PLAIN RECURSION, never a closure: a read is a host effect, and the emitted program
-// realizes an effectful call only where a function, not a lambda, makes it (the shape
-// v2.cli.population_verbs population_parse_go keeps for the same reason).
 fn cited_targets_read(env: AcquisitionEnv, pending: List<String>, acc: CitedTargets) -> CitedTargets {
   match pending {
     Empty => acc
@@ -521,8 +396,6 @@ fn cited_targets_with(acc: CitedTargets, name: String, standing: CitedModule) ->
       CitedTargets { standing: map_insert(acc.standing, name, standing), readable: acc.readable, by_name: acc.by_name, ingest: acc.ingest }
   }
 }
-
-// ---- judging -----------------------------------------------------------------------------------
 
 fn site_head(site: ReferenceSite) -> String {
   concat(site.file, "@", int_to_decimal_string(value: site.site.start), ": ", annotation_reference_marker, declaration_ref_display_key(ref: site.site.reference))
@@ -556,9 +429,6 @@ fn reference_verdicts_push(acc: ReferenceVerdicts, line: Optional<String>) -> Re
   }
 }
 
-// A CITED MODULE THAT READ IS A TARGET, so the resolver answering ModuleAbsent for it means its read
-// did not normalize (live_resolution_context leaves a refused read out of the roots). That is a module
-// that could not be indexed, not one that does not exist, and the line says which.
 fn reference_site_judged(site: ReferenceSite, targets: CitedTargets, resolution: DeclarationRefResolution) -> Optional<String> {
   match map_lookup(m: targets.standing, key: reference_module_name(reference: site.site.reference)) {
     Present { value: CitedModuleUnread { cause: cause } } => Present { value: concat(site_head(site: site), ": cited module not read: ", cause) }
@@ -571,9 +441,6 @@ fn reference_site_judged(site: ReferenceSite, targets: CitedTargets, resolution:
   }
 }
 
-// The modules a run-step-target site pulls into the target universe: the caller (so the callee's identity can
-// be resolved through ITS imports), the named target module when the argument is a literal, and always the
-// constructor's home (so a caller's import of the constructor has a loaded home to resolve to).
 fn run_step_target_cited_module_names(target_sites: List<RunStepTargetSite>) -> Map<String, Bool> {
   fold_list(xs: target_sites, empty: run_step_target_home_seeded(base: empty_map()), cons: fn(acc, s) {
     let with_caller = map_insert(m: acc, key: s.caller, value: true)
@@ -584,8 +451,6 @@ fn run_step_target_cited_module_names(target_sites: List<RunStepTargetSite>) -> 
   })
 }
 
-// The declaration names whose re-export homes the context loader must pull in: every targeted entry name, plus
-// the constructor name itself (so a caller that IMPORTS the constructor resolves that import to its home).
 fn run_step_target_decl_names(target_sites: List<RunStepTargetSite>) -> List<String> {
   let with_constructor: List<String> =
     fold_list(xs: run_step_target_constructors, empty: [], cons: fn(a, row) { list_snoc_item(xs: a, item: row.constructor_name) })
@@ -613,15 +478,6 @@ fn run_step_target_site_head(site: RunStepTargetSite) -> String {
   )
 }
 
-// Judge one run-step-target site. First the callee must resolve, through the caller's imports in THIS context,
-// to the one constructor's declaring home -- otherwise the call lexically names the constructor but is not it
-// (a same-named local, or imported from elsewhere) and is not a site at all (condition 1, closed_grounded_substrate).
-// THE VERDICT AND THE TARGET MODULE'S ENTRY SCAN ARE READ FROM CACHES built over the same site list
-// (run_step_target_callee_cache, run_step_target_entry_scans): each was derived per SITE from inputs that do not
-// vary per site, so k sites asking one question paid k derivations of it. A cache is keyed by everything its value
-// is a function of, so a read is the same value the derivation would have returned; the arms, the reason texts and
-// the loop order are untouched. An absent key is a bookkeeping slip and refuses at the site, never certifies it
-// (gunbc.design_argument::fail_closed).
 fn run_step_target_site_line(site: RunStepTargetSite, callees: Map<String, RunStepTargetCalleeVerdict>, scans: Map<String, RunStepTargetEntryScan>) -> Optional<String> {
   match map_lookup(m: callees, key: run_step_target_callee_key(site: site)) {
     Absent =>
@@ -636,16 +492,6 @@ fn run_step_target_site_line(site: RunStepTargetSite, callees: Map<String, RunSt
   }
 }
 
-// Whether a call lexically spelling the constructor IS the constructor is THREE-valued, not boolean (fail_closed).
-// CONFIRMED when the callee's identity is the constructor's declaring identity in its own home -- a qualified
-// callee's full path equals it, or a bare callee resolved through the caller's imports yields it -- grounded on
-// declaration identity, not spelling (condition 1, closed_grounded_substrate). NOT-A-SITE ONLY when the callee is
-// POSITIVELY a DIFFERENT declaration (another full path, a same-named local fn, or one imported from elsewhere) --
-// the one case that is evidence it is not the constructor. UNCONFIRMED when the check itself cannot be made: the
-// constructor's home did not normalize into the context, OR a bare caller could not be resolved at all
-// (ModuleAbsent / DeclarationAbsent / contested). Any of those is an
-// environment failure and REFUSES the site rather than letting a token the scan did see report "held" unchecked --
-// the gunbc#8377 escape hatch a silent NotConstructor would open (DESIGN gunbc.design_argument::fail_closed).
 type RunStepTargetCalleeVerdict
   = RunStepTargetIsConstructor
   | RunStepTargetNotConstructor
@@ -668,7 +514,6 @@ fn run_step_target_callee_verdict(caller: String, callee: RunStepTargetCallee, c
   }
 }
 
-// A bare callee carries no path of its own: its identity is what the caller's binding of the name resolves to.
 fn run_step_target_bare_callee_verdict(caller: String, constructor: RunStepTargetConstructor, canon: DeclarationIdentity, context: ResolutionContext) -> RunStepTargetCalleeVerdict {
   match resolve_declaration_ref(ref: decl_ref(module_path: caller, decl_name: constructor.constructor_name), context: context) {
     DeclarationRefResolved { declaration_identity: site_id } =>
@@ -688,24 +533,6 @@ fn run_step_target_bare_callee_verdict(caller: String, constructor: RunStepTarge
   }
 }
 
-// ---- the per-demand derivations, keyed so each is paid once -----------------------------------------
-//
-// TWO VALUES used to be derived INSIDE the per-site loop from inputs that do not vary per site: the callee
-// verdict (a function of the caller, the enrolled row and how the call names its callee) and the target
-// module's top-level entry set (a function of the standing read, the prepared lex rules and the prepared
-// grammar). N sites over k distinct callee questions and j distinct target modules paid N of each -- k <= N
-// and j <= N, and the corpus is k ~ one per calling module and j ~ one per named target module. Both are
-// now derived once per KEY by named recursion, the same shape the read path uses (cited_targets_read), and
-// the site loop reads them by lookup. A cached value IS the value the derivation returned for that key:
-// every input of each is fixed for the whole loop (the context is finished once, the standing map is built
-// once, and `run_step_target_callee_verdict` and the parse touch nothing that varies per site).
-
-// Everything the callee verdict is a function of: whose imports bind the name (the caller), WHICH ENROLLED ROW is
-// spelled -- the row's home module AND its constructor name, because that pair is the decl_ref the verdict resolves
-// (two enrolled rows could share a constructor name while resolving in different homes, and the verdicts would then
-// differ), and how the call names its callee (a qualified callee carries its own identity in the path, so the path
-// is part of the question; a bare callee's identity comes from the caller, so the bare arm's question is the pair).
-// Two sites with the same key ask the same question, and no two sites that could get different answers share a key.
 fn run_step_target_callee_key(site: RunStepTargetSite) -> String {
   concat(
     concat(concat(concat(site.caller, " "), site.constructor.home_module), "."),
@@ -722,9 +549,6 @@ fn run_step_target_callee_cache_empty() -> Map<String, RunStepTargetCalleeVerdic
   empty_map()
 }
 
-// THE CALLEE VERDICTS OF THE SITES, one derivation per distinct question. Plain recursion with the memo in
-// the accumulator: the verdict is a read of the finished context, and the recursion keeps the shape the
-// read path keeps (a read-shaped walk is never a closure).
 fn run_step_target_callee_cache(sites: List<RunStepTargetSite>, context: ResolutionContext, acc: Map<String, RunStepTargetCalleeVerdict>) -> Map<String, RunStepTargetCalleeVerdict> {
   match sites {
     Empty => acc
@@ -741,19 +565,6 @@ fn run_step_target_callee_cache(sites: List<RunStepTargetSite>, context: Resolut
   }
 }
 
-// WHAT ONE TARGET MODULE'S PARSE SAYS ABOUT ITS TOP-LEVEL ENTRIES, read by every site that names it.
-// The causes stay distinct -- never read (absent from the standing population), read-then-refused
-// (with the reader's cause), read but does not tokenize, tokenizes but does not parse, parses with its
-// set of top-level fn names, and the fail-closed sixth: a read whose first parse kept no projection.
-// WHAT THIS USED TO DO IS GONE: it took the standing read and ran the lexer and the parser over it
-// again, once per demanded module, to answer a question the load's own parse had already settled
-// (gunbc.recurring_failure_mode::a_stage_discards_a_fact_its_consumer_must_recover, receipt
-// "Preserve raw function names and the lex or parse failure at the first parse, before
-// normalization"). The four states that come from the PARSE are now reads of the load's retained
-// LiveContextRawEntry, and the two that come from ACQUISITION still come from the standing map -- the
-// acquisition, normalization and callee verdicts stay separate authorities, each read from its own
-// carrier. What the SITE adds over the module is only the function name it asks about, which is a
-// lookup in the retained set.
 type RunStepTargetEntryScan
   = EntryScanAbsent
   | EntryScanUnread { cause: String }
@@ -766,21 +577,12 @@ fn run_step_target_scan_cache_empty() -> Map<String, RunStepTargetEntryScan> {
   empty_map()
 }
 
-// The scan of one named target module: its STANDING decides whether there is a read to scan at all
-// (and carries the reader's cause when there is not), and the load's RETAINED PROJECTION decides what
-// that read's parse said. THE FUNCTION HOLDS NO LEXER AND NO GRAMMAR, which is the structural half of
-// the handback: a second lex or parse of a loaded target is not merely avoided here, it cannot be
-// written here.
 fn run_step_target_entry_scan_of(standing: Map<String, CitedModule>, raw: Map<String, LiveContextRawEntry>, module_name: String) -> RunStepTargetEntryScan {
   match map_lookup(m: standing, key: module_name) {
     Absent => EntryScanAbsent
     Present { value: CitedModuleUnread { cause: cause } } => EntryScanUnread { cause: cause }
     Present { value: CitedModuleRead { read: _ } } =>
       match map_lookup(m: raw, key: module_name) {
-        // The load attempts every module its caller names, and every demanded target module was named
-        // to it (run_step_target_cited_module_names joins each site's literal module argument), so this
-        // arm is unreachable by construction -- it refuses, as the never-read arm does, so a bookkeeping
-        // slip can only ever red a site, never certify one (gunbc.design_argument::fail_closed).
         Absent => EntryScanUnretained
         Present { value: RawEntryUnlexable } => EntryScanUnlexable
         Present { value: RawEntryUnparseable } => EntryScanUnparseable
@@ -790,10 +592,6 @@ fn run_step_target_entry_scan_of(standing: Map<String, CitedModule>, raw: Map<St
 }
 
 
-// WHICH MODULE A SITE DEMANDS a scan for: the module argument must be a literal AND the callee must be
-// confirmed to BE the constructor -- the only shape whose verdict reads the target module. A site that is not
-// a site (a same-named local, or imported from elsewhere), or whose module argument is not a literal, demands
-// no scan, exactly as it demanded no read before this was a cache.
 fn run_step_target_demanded_entry_module(site: RunStepTargetSite, callees: Map<String, RunStepTargetCalleeVerdict>) -> Optional<String> {
   match map_lookup(m: callees, key: run_step_target_callee_key(site: site)) {
     Present { value: RunStepTargetIsConstructor } =>
@@ -805,12 +603,6 @@ fn run_step_target_demanded_entry_module(site: RunStepTargetSite, callees: Map<S
   }
 }
 
-// THE DISTINCT ENTRY DEMANDS of the sites: every target module some site's verdict will read, deduped by module
-// name. This is the census the scan cache is built from, and it is what makes the bound checkable: the number of
-// PARSES of target modules is the number of DISTINCT MODULES THE LOAD WAS ASKED TO READ, and the entry route
-// itself adds none (run_step_target_entry_scans maps this roster to one READ of the load's retained projection,
-// and nothing else). Before the load kept the projection this roster was mapped to one lexer-and-parser run per
-// key, and before the caches above it was one per SITE naming the module.
 fn run_step_target_demand_set_empty() -> Map<String, Bool> {
   empty_map()
 }
@@ -826,9 +618,6 @@ fn run_step_target_demanded_entry_modules(sites: List<RunStepTargetSite>, callee
   }
 }
 
-// THE ENTRY SCANS, ONE PER DEMANDED MODULE: the roster above mapped to a read of the load's retained
-// projection each. A module appearing in ten sites appears here once, and reading it ten times would
-// still be ten lookups -- the parse behind the value ran once, in the load that already had the read.
 fn run_step_target_entry_scans(demanded: List<String>, standing: Map<String, CitedModule>, raw: Map<String, LiveContextRawEntry>, acc: Map<String, RunStepTargetEntryScan>) -> Map<String, RunStepTargetEntryScan> {
   match demanded {
     Empty => acc
@@ -837,18 +626,6 @@ fn run_step_target_entry_scans(demanded: List<String>, standing: Map<String, Cit
   }
 }
 
-// With the callee confirmed to be the constructor, the (module, function) pair must name a real declaration.
-// A non-literal argument refuses typed at the site (never skipped -- it is the un-checkable route). Existence is
-// read from the RAW (pre-normalize) declaration projection the load kept when it first parsed the target module
-// (v2.compiler.live_resolution_context::LiveContextRawEntry) -- NOT by normalizing the target in the bounded
-// resolution context, and NOT by parsing the standing read a second time. A run-step target is a run-time ENTRY,
-// typically a capability-using `fn e() -> ProcessExit uses ...`. ImportScoped finish PRUNES such entries from the
-// ACTIVE roots (resolver answers ModuleAbsent for real entries), and normalize_scoped DROPS the whole fn whose
-// `uses` capability is out of scope -- both downstream of the parse, which is why the retained fact is the parse's
-// and not the root's (gunbc.integration_concern::normalize_drops_fn_with_out_of_scope_capability: 27 real entries
-// answered DeclarationAbsent when read off the normalized roots). The retained set is keyed on the fn-declaration
-// PRODUCTION, not a spelling, so a same-named data or type -- or a string literal spelling the name -- does not
-// satisfy it.
 fn run_step_target_entry_line(site: RunStepTargetSite, scans: Map<String, RunStepTargetEntryScan>) -> Optional<String> {
   match site.module_arg {
     RunStepTargetNotLiteral { text: mt } =>
@@ -862,24 +639,8 @@ fn run_step_target_entry_line(site: RunStepTargetSite, scans: Map<String, RunSte
   }
 }
 
-// Existence of the (module, function) entry, fail-closed on distinct causes, each located at the site:
-//  - the module was never read (absent from the standing population, or read-then-Unread) ->
-//    RunStepTargetModuleAbsent, carrying the acquisition cause;
-//  - the module was read but its source no longer tokenizes, or tokenizes and does not parse ->
-//    RunStepTargetModuleUnreadable, ONE cause phrase per stage ("did not tokenize" / "did not parse"): a
-//    different failure needing a different remedy than a missing module or a missing name, which is why it is
-//    not folded into either -- gunbc.design_argument::single_authority;
-//  - the module was read and the load kept no projection for it -> RunStepTargetEntryUnretained, a
-//    bookkeeping slip, located and refused, never certified;
-//  - the module parses but declares no top-level fn of that name -> RunStepTargetDeclarationAbsent.
-// The read/unread cause comes from the SAME standing map the marker path builds (cited_targets_read), so both kinds
-// of demand agree on whether a module is even in the population; the entry fact comes from the same load that
-// resolved the callee, so both kinds of demand agree on what the module declares.
 fn run_step_target_existence_refusal(site: RunStepTargetSite, module_name: String, function_name: String, scans: Map<String, RunStepTargetEntryScan>) -> Optional<String> {
   match map_lookup(m: scans, key: module_name) {
-    // Every demanded module was scanned before this loop ran (run_step_target_entry_scans walks the same
-    // sites with the same callee verdicts), so this arm is unreachable by construction; it refuses as the
-    // never-read arm does, so a bookkeeping slip can only ever red a site, never certify one.
     Absent =>
       Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleAbsent: no registered storage root contains ", module_name, ", so it was never a run-time entry") }
     Present { value: EntryScanAbsent } =>
@@ -901,29 +662,11 @@ fn run_step_target_existence_refusal(site: RunStepTargetSite, module_name: Strin
   }
 }
 
-// THE TOP-LEVEL fn NAMES one module's raw parse declares now live with the stage that holds the parse:
-// v2.compiler.live_resolution_context live_context_declared_fn_names, called once per read at the parse
-// (LiveContextRawEntry). The entry check reads that retained projection through
-// run_step_target_entry_scan_of; it no longer holds a lexer, a grammar or a subtree walk.
-
 fn supported_sites(sites: List<ReferenceSite>) -> List<ReferenceSite> {
   let kept: List<ReferenceSite> = []
   fold_list(xs: sites, empty: kept, cons: fn(acc, s) { if reference_site_supported(site: s) { list_snoc_item(xs: acc, item: s) } else { acc } })
 }
 
-// THE RETENTION BOUND OF ONE CHECK: a raw declaration projection is kept only where the entry check could
-// actually be the asker, and the arms are exhaustive -- there is no way to ask for the projection of
-// everything. Two sources, both bounded by this check's own demand:
-//  - the modules the sites DEMAND: the literal `module:` each site names, which is the question the entry
-//    check will answer (run_step_target_cited_module_names is the census of those, the same census the scan
-//    cache is built over); and
-//  - the FIRST BATCH the caller is about to read: before it exists no site has been read, so a module that
-//    turns out to be demanded could already have joined that batch -- as a queued caller (a target module
-//    that itself spells the constructor is queued by the walk) or as the home of a cited name. Bounded by
-//    what this check's walk queued and its citations named, never by a transitive closure.
-// Everything else that joins -- a re-export hop home, a relay the resolver needed for some other name -- is
-// asked about by nobody and keeps nothing. With no queued caller there is no site, no demand and no
-// projection at all, so the marker-only run pays what it paid before this existed.
 fn run_step_target_entry_retention(target_callers: List<ReferenceWalkCaller>, first_batch: List<String>) -> RawEntryRetention {
   if is_empty(xs: target_callers) {
     DiscardRawEntries
@@ -932,26 +675,10 @@ fn run_step_target_entry_retention(target_callers: List<ReferenceWalkCaller>, fi
   }
 }
 
-// A DEMAND SET from names: a demand is a name, never a count or a shape, so the bound is inspectable by any
-// caller -- including the claim that pins it.
 fn run_step_target_name_set(names: List<String>) -> Map<String, Bool> {
   fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
 }
 
-// The target universe is built ONCE -- ONE resolution context, finished a single time -- from the union of every
-// module any site names: the marker-cited modules, and for the run-step-target sites their caller module (to walk
-// their ASTs and to resolve the callee through their imports) and the constructor home. The run-step sites are
-// EXTRACTED from the load's roots BEFORE the finish (their ASTs need only normalized roots), which is what lets
-// their named target modules then join the same load, so both site kinds resolve against the SAME native context
-// and there is no second ingest or context to fail open. Cost follows the demands (the cited modules + the run-step
-// callers and targets), never the corpus: no whole-corpus scan (the fast-lane constraint, gunbc.ci.ci_run_step_target).
-// EVERY queued run-step caller is accounted for: one whose module never normalized yields a typed, located refusal
-// (run_step_target_extract_from_load), and a home that will not resolve makes every site an unconfirmed refusal
-// (run_step_target_callee_verdict) -- never a silent "0 targets, held".
-// NAMED-FUNCTION RECURSION over the run-step target sites, mirroring the marker read path (cited_targets_read) so
-// the whole verdict build is one uniform named-function shape rather than a mix of recursion and closures.
-// The two per-demand derivations are built over the site list FIRST, each once per key, and the loop below reads
-// them; the loop itself, its order and its push shape are exactly as they were.
 fn run_step_target_verdicts(context: ResolutionContext, raw: Map<String, LiveContextRawEntry>, standing: Map<String, CitedModule>, pending: List<RunStepTargetSite>, acc: ReferenceVerdicts) -> ReferenceVerdicts {
   let callees = run_step_target_callee_cache(sites: pending, context: context, acc: run_step_target_callee_cache_empty())
   let demanded = run_step_target_demanded_entry_modules(sites: pending, callees: callees, acc: run_step_target_demand_set_empty())
@@ -973,8 +700,6 @@ fn reference_verdicts(env: AcquisitionEnv, sites: List<ReferenceSite>, target_ca
     }
   })
   let supported = supported_sites(sites: sites)
-  // The queued run-step callers and the constructor home must be in the load so their roots are walkable and the
-  // callee identity resolvable; only pulled in when there ARE callers, so a marker-only run pays nothing for targets.
   let caller_set = fold_list(xs: target_callers, empty: cited_module_names(sites: supported), cons: fn(acc, c) { map_insert(m: acc, key: c.caller, value: true) })
   let module_set = if is_empty(xs: target_callers) { caller_set } else { run_step_target_home_seeded(base: caller_set) }
   let pending = map_support_keys(m: module_set)
@@ -983,55 +708,21 @@ fn reference_verdicts(env: AcquisitionEnv, sites: List<ReferenceSite>, target_ca
   } else {
     let targets = cited_targets_read(env: env, pending: pending, acc: cited_targets_empty())
     match program_assembly_ingest_scope_outcome(ingest: targets.ingest) {
-      // The whole batch could not even form an ingest scope: refuse every marked site AND every queued run-step
-      // caller, located, so no caller is certified by an empty scan.
       Rejected { diagnostics: _ } =>
         fold_list(xs: supported, empty: fold_list(xs: target_callers, empty: unsupported, cons: fn(acc, c) { reference_verdicts_push(acc: acc, line: Present { value: concat(c.file, ": RunStepTargetUnread: the cited modules' ingest scope could not be formed, so its run-step target was not checked") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules' ingest scope could not be formed") }) })
       Accepted { value: scope, diagnostics: _ } => {
         let lm = dag_language_model()
-        // THE LOAD KEEPS a raw declaration projection only where the entry check below could be the one
-        // that asks -- see run_step_target_entry_retention for the bound and its reason. No queued run-step
-        // caller means no site means no demand, so a marker-only run pays no projection walk, exactly as it
-        // pays nothing else for targets (the home seeding above is gated on the same test).
         let named = live_context_load_modules(load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: run_step_target_entry_retention(target_callers: target_callers, first_batch: targets.readable)), by_name: targets.by_name, modules: targets.readable, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
-        // How many roots the load held BEFORE the target modules joined. The second load appends each root it
-        // normalizes and appends nothing for a module that refused, so the roots the growth owns are exactly the
-        // tail past this count -- the second hop pass runs over those, and only those (see below).
         let named_root_count = length(xs: named.roots)
-        // Extract run-step sites from the load's roots (one grammar, no token matcher, no separate context). A
-        // caller that spelled the constructor but never normalized arrives as a located refusal line here.
         let extracted = run_step_target_extract_from_load(load: named, callers: target_callers)
         let target_sites = extracted.sites
         let target_seed = ReferenceVerdicts { resolved: unsupported.resolved, targets: length(xs: target_sites), lines: list_append(left: unsupported.lines, right: extracted.lines) }
         let names = fold_list(xs: run_step_target_decl_names(target_sites: target_sites), empty: cited_decl_names(sites: supported), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
-        // The named target modules (from the extracted literals) and the re-export hop homes join the SAME load,
-        // so their entries resolve against the one context this function then finishes.
         let demanded_targets = run_step_target_cited_module_names(target_sites: target_sites)
         let extra = list_append(left: live_context_hop_homes(load: named, names: names), right: map_support_keys(m: demanded_targets))
-        // THE DEMAND IS NAMED BEFORE THE ROUND THAT READS IT (RawEntryRetention): every module a site's
-        // literal `module:` names is now a demand, so the round below keeps a projection for exactly those --
-        // and for nothing else. The hop homes riding in on `extra`, and the relay homes of the round after
-        // it, were never asked about by anyone: they join so the resolver can reach a name, and they keep no
-        // projection. A demanded target that had ALREADY joined (it spells the constructor itself, so the
-        // walk queued it as a caller) was in the first batch, which is why that batch was named up front.
         let named_demanding = live_context_load_demands(load: named, demanded: demanded_targets)
         let with_homes = cited_targets_read(env: env, pending: extra, acc: targets)
         let loaded = live_context_load_modules(load: named_demanding, by_name: with_homes.by_name, modules: extra, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
-        // ONE HOP OVER THE LOADED TARGET MODULES. The marker path reaches a cited name's home through the same
-        // live_context_hop_homes, but only for modules already in the load when it runs; a run-step target module
-        // joins the load after that pass, so any name it imports (a re-export, or the home of an entry the target
-        // module itself only re-binds) never had its home loaded. Running the identical one-hop pass now that the
-        // target modules are present pulls those homes into the SAME single context -- one hop, not transitive,
-        // exactly as marked references do; anything further is a module absent from the roots the resolver already answers
-        // ModuleAbsent for, so no widening loop.
-        // THE PASS RUNS OVER THE GROWTH, NOT OVER THE WHOLE LOAD. It is a pure function of (root, names): over the
-        // roots the first pass already examined it returns the homes that pass already returned, and every one of
-        // those is already read and loaded (cited_targets_read dedups by standing, live_context_load_target by
-        // `attempted`). So the homes of the growth are the whole set the wider pass could still contribute: the load
-        // that follows is the same set of roots, the finished context indexes the same roots, and no verdict can
-        // differ. What is removed is the re-derivation, per root already examined, of its imports' roster and of each
-        // binding's home lookup -- live_context_hop_home scans that roster per binding row, so the duplicate pass was
-        // quadratic in each such module's import count, paid twice for every module the first pass had covered.
         let extra_homes = live_context_hop_homes_over(roots: live_context_roots_after(load: loaded, already: named_root_count), names: names)
         let with_target_homes = cited_targets_read(env: env, pending: extra_homes, acc: with_homes)
         let loaded_final = live_context_load_modules(load: loaded, by_name: with_target_homes.by_name, modules: extra_homes, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
@@ -1040,14 +731,6 @@ fn reference_verdicts(env: AcquisitionEnv, sites: List<ReferenceSite>, target_ca
           Rejected { diagnostics: _ } =>
             fold_list(xs: supported, empty: fold_list(xs: target_sites, empty: target_seed, cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(run_step_target_site_head(site: s), ": the cited modules did not form a resolution context") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules did not form a resolution context") }) })
           Accepted { value: context, diagnostics: _ } =>
-            // The run-step target entries are verified against the declaration projections the LOAD kept at
-            // each module's first parse (loaded_final.raw_entries -- present before finish, and upstream of the
-            // normalize that can drop a capability entry and of the ImportScoped finish that prunes it from the
-            // ACTIVE roots the resolver sees). No host builtin, no second lex, no second parse: the verdict
-            // loop holds a context for the callee question and the retained map for the entry question, and
-            // nothing with which to re-run a front end. The per-site verdict still runs by named recursion
-            // (run_step_target_verdicts) so the shape matches the marker read path; the maps are built once
-            // here, in a named-function position.
             fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: loaded_final.raw_entries, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
               reference_verdicts_push(acc: acc, line: reference_site_judged(site: s, targets: targets, resolution: resolve_declaration_ref(ref: s.site.reference, context: context)))
             })
@@ -1056,8 +739,6 @@ fn reference_verdicts(env: AcquisitionEnv, sites: List<ReferenceSite>, target_ca
     }
   }
 }
-
-// ---- the report --------------------------------------------------------------------------------
 
 data reference_check_holds_head: String = "references resolve:"
 data reference_check_refused_head: String = "references refused:"

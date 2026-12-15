@@ -15,13 +15,6 @@ import v2.std.dependency {
 import v2.std.node { node_same_occurrence, Node }
 import v2.std.witness { Holds, Violates, Witness, optional_present_witness }
 
-// THE SCHEDULING CARRIERS ARE PARAMETRIC IN THEIR SUBJECT.
-//
-// Frontier, layering, completion and blocked-evidence are facts about a prerequisite graph, not
-// about program structure, so they are stated once over a subject parameter. The compiler binds the
-// subject to Node; host convergence binds it to a planned operation identity. Neither is privileged
-// and there is exactly one implementation, so cycle refusal and readiness cannot drift apart between
-// them -- which is the whole reason this is a parameterization rather than a second scheduler.
 type RunnableFrontier<Subject> {
   ready: List<Subject>
 }
@@ -296,10 +289,6 @@ fn scheduler_step_plan_from_relations<S>(
   )
 }
 
-// THE FIXED POINT IS BOUNDED BY THE SUBJECT COUNT, which is why this is a fold over the subjects
-// rather than a loop with its own termination argument: each step schedules at least one subject or
-// the frontier is empty and the state stops changing, so one pass per subject reaches the fixed
-// point for any acyclic graph and a cyclic one lands in the blocked arm rather than spinning.
 fn scheduler_run_to_fixed_point<S>(
   subjects: List<S>,
   relations: List<DependencyRelation<S>>,
@@ -383,9 +372,6 @@ fn scheduler_plan(graph_node: Node) -> SchedulerPlan<Node> {
   )
 }
 
-// THE NODE-SUBJECT WRAPPERS. The kernel above is subject-generic; the compiler's own consumers
-// schedule `Node` and supply structural identity, so the binding of `S = Node` with `node_eq`
-// lives here once rather than at each call site.
 fn scheduler_node_eq(left: Node, right: Node) -> Bool {
   node_same_occurrence(a: left, b: right)
 }
@@ -411,9 +397,6 @@ fn scheduler_append_node_once(nodes: List<Node>, node: Node) -> List<Node> {
   scheduler_append_subject_once(xs: nodes, item: node, eq: scheduler_node_eq)
 }
 
-// The Node-subject view filter, kept at its established name and signature. Consumers ask which
-// dependencies order execution and get DependencyViews back, because that is what they hold and what
-// carries their usage_site; the generic kernel answers the same question over relations.
 fn scheduler_execution_dependencies(dependencies: List<DependencyView>) -> List<DependencyView> {
   filter(xs: dependencies, predicate: d => scheduler_dependency_orders_execution(d))
 }

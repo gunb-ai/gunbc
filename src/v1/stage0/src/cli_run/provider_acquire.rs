@@ -859,7 +859,7 @@ pub(super) mod tests {
         si.insert(path.to_string(), nl);
         let si = Rc::new(si);
         let parsed = crate::v1_compiler_parse::parse_with_table(
-            artifact.tokens.clone(),
+            crate::v1_compiler_tokenize::module_tokens(artifact),
             si.clone(),
             crate::v1_std_core::empty_intern_table(),
         );

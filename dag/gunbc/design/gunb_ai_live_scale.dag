@@ -9,19 +9,11 @@ import std.optional { Optional, Absent, Present }
 import std.error_primitives { pure_dag_seam_unreachable_string, pure_dag_seam_unreachable_int }
 import gunbc.design.scale { ScaleToken, ScaleValue, LengthValue, FontStackValue, named_length_token, measure_prose }
 
-// THE LIVE MEASURES AND TYPE FAMILIES, AS THE SERVED SHEET STATES THEM. Single authority for the
-// gunb.ai measure, gap and family values (review 82669 on gunbc#14448, the same ruling as
-// gunbc.design.gunb_ai_hues for colour): the served :root spells each once, in rem/ch, and the
-// stylesheet wire (gunbc.site.gunb_ai_css) and the site tokens (gunbc.site.gunb_ai_tokens) both read
-// these rows. A token that is meant to differ from its live source is a LiveScaleDeparture row with
-// its reason; no site token may differ silently. These rows are the source of the served :root block.
-
 type LiveMeasure {
   name: String
   length: CssDecimalLength
 }
 
-// The browser-default root font size (css-fonts-4 'medium' = 16px), the px a rem denotes.
 data css_default_root_font_size: CssDecimalLength = CssDecimalLength { milli: 16000, unit: Px }
 
 data live_measure_page: LiveMeasure = LiveMeasure { name: "measure-page", length: CssDecimalLength { milli: 56000, unit: Rem } }
@@ -48,10 +40,6 @@ data live_font_sans: CssFontStack = CssFontStack {
   families: [NamedFamily { name: "Noto Sans" }, GenericFamily { kind: GenericSystemUi }, GenericFamily { kind: GenericSansSerif }],
 }
 
-// The whole-pixel / whole-character length a live measure denotes, for the integer ScaleToken grain.
-// Every unit is matched: rem is read at the browser-default root size, and a magnitude that is not a
-// whole count of its target unit (0.4rem = 6.4px) or a unit with no pixel/character count (percent)
-// is Absent, never a rounded value.
 fn whole_count_length(thousandths: Int, unit: CssLengthUnit) -> CssLength? {
   if thousandths % 1000 != 0 {
     Absent
@@ -78,11 +66,6 @@ fn live_measure_scale_length(m: LiveMeasure) -> CssLength? {
   }
 }
 
-// A site token that is meant to differ from its live source is a row here carrying the TOKEN itself and
-// the reason. live_scale_token reads this roster for every token it builds: a token either matches a
-// departure row or derives from its live value, and a token that is neither (a fractional pixel with
-// no row) refuses at the divergent seam instead of rounding.
-// Why a token departs from its live value: the cause is a variant, not prose.
 type LiveDepartureCause
   = FractionalPixelRoundedToWhole
   | SharedWorkspaceScaleRow

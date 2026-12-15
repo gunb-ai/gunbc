@@ -21,22 +21,6 @@ import gunbc.auth.gcp_iam_bootstrap_model {
   iam_bootstrap_capability_bindings, iam_bootstrap_resource_key, delta_owned,
 }
 
-// ── WHICH ROSTERED BOOTSTRAP CELLS THE OBSERVER CANNOT SEE IN PLACE ──────────────────────────
-// The GCP IAM converge cannot grant itself rights over a subject it has never been bound on: its roles
-// are resource-local (gunbc.auth.gcp_iam_converge iam_converge_bindings) and the project deny policy
-// blocks self-escalation. Every subject in the bootstrap roster
-// (gunbc.auth.gcp_iam_bootstrap_model iam_bootstrap_capability_bindings) therefore needs its cells
-// bound by a stronger identity before the converge can act on it. This module answers, for the WHOLE
-// roster at once, which cells are not established. It is the one classification of "not yet
-// bootstrapped": the delta is the roster minus what the observer reads, so nothing here lists a subject.
-//
-// WHAT THE OBSERVER CAN TELL is a consequence of where it is bound, read from its own roles rather than
-// restated: iam-observe holds getIamPolicy on pools, accounts and secrets (resource-local, bound by the
-// delta on a target and by the root ceremony on its own identities), and nothing on the project. An absent resource answers NOT_FOUND only to a caller that can read its parent's
-// children (extdeps.cloud.gcp.errors gcp_absent_resource_answer, google.aip.dev/211), and
-// iam-observe holds nothing on the project, so a PERMISSION_DENIED it sees is "absent OR unbound": a
-// typed cannot-tell, never a raw 403 and never a guess at either.
-
 type ObserverReach
   = ObserverReadsPolicy
   | ObserverReadsSubjectOnly
@@ -60,7 +44,6 @@ fn observer_reach(subject: IamBootstrapResource) -> ObserverReach {
   }
 }
 
-// THE OBSERVER'S STANDING ON THE PROJECT, the parent of every rostered subject, read from its reach there.
 fn observer_project_standing() -> GcpParentReadStanding {
   match observer_reach(subject: BootstrapProject) {
     ObserverHoldsNothing => GcpCallerCannotReadParent
@@ -69,7 +52,6 @@ fn observer_project_standing() -> GcpParentReadStanding {
   }
 }
 
-// ONE SUBJECT AS THE OBSERVER READ IT.
 type BootstrapSubjectReading
   = SubjectPolicyRead { policy: GcpPolicy }
   | SubjectPolicyUnpublished
@@ -90,20 +72,12 @@ type BootstrapSubjectStanding
   | SubjectAbsent
   | SubjectAbsentOrUnboundCannotTell { cause: String }
 
-// THE CLASSIFICATION, with exactly the cells it is missing: every roster cell on the subject that the
-// observer did not read in place. For a cannot-tell or an absent subject that is all of them.
 type SubjectNotBootstrapped {
   subject: IamBootstrapResource
   standing: BootstrapSubjectStanding
   missing: List<IamBootstrapBinding>
 }
 
-// NO CELL IS DROPPED AS "NOTHING TO DO". Every delta cell is read in place or classified missing; the
-// observer reads every pool, account and secret policy it is asked about. The one subject it holds
-// nothing on is the project, whose cells are all the root ceremony's (gunbc.auth.gcp_iam_bootstrap_model
-// iam_bootstrap_cell_owner): they are carried as a typed root residual, never as converged and never as
-// requestable. An unread subject carrying a DELTA cell refuses the whole delta (section 5: no absorbing
-// fallback).
 type BootstrapDelta
   = BootstrapObserved { root_residual: List<IamBootstrapBinding> }
   | BootstrapDeltaRequired { subjects: List<SubjectNotBootstrapped>, root_residual: List<IamBootstrapBinding> }
@@ -139,10 +113,6 @@ fn classify_bootstrap_subject(roster: List<IamBootstrapBinding>, o: BootstrapSub
     }
     SubjectAnswered => SubjectRefused { reason: concat(key, ": answered without its policy, so its cells are unverifiable; refusing rather than counting them converged") }
     SubjectUnobservable => match observer_reach(subject: o.subject) {
-      // Unreachable by construction today: the only subject the observer holds nothing on is the project,
-      // and iam_bootstrap_cell_owner makes every project cell root-owned, so this guard's RED is not
-      // authorable over the real owner relation. It becomes reachable, and owes a RED, when a delta-owned
-      // cell is rostered on a subject iam-observe holds nothing on (a new resource kind or reach change).
       ObserverHoldsNothing => if all(cells, b => !delta_owned(b: b)) { SubjectRootResidual { cells: cells } }
         else { SubjectRefused { reason: concat(key, ": unobservable, yet it carries a delta cell; refusing rather than dropping it") } }
       ObserverReadsSubjectOnly => SubjectRefused { reason: concat(key, ": not observed, though the observer is bound on it") }
@@ -158,9 +128,6 @@ fn classify_bootstrap_subject(roster: List<IamBootstrapBinding>, o: BootstrapSub
   }
 }
 
-// THE PURE DELTA OVER A SUPPLIED ROSTER. The observations must cover exactly the roster's subjects, by
-// identity: a missing or extra one refuses, because a delta over part of the roster shown as the whole
-// would let a subject stay unbound with nothing reporting it.
 fn bootstrap_delta_over(roster: List<IamBootstrapBinding>, observations: List<BootstrapSubjectObservation>) -> BootstrapDelta {
   let declared = map(roster_subjects(roster: roster), s => iam_bootstrap_resource_key(resource: s))
   let observed = map(observations, o => iam_bootstrap_resource_key(resource: o.subject))
@@ -195,10 +162,6 @@ fn subject_not_bootstrapped_text(s: SubjectNotBootstrapped) -> String {
     to_string(count(s.missing)), " missing cell(s): ", join(map(s.missing, b => concat(b.cell.role, concat(" to ", b.cell.member))), "; ")], "")
 }
 
-// A POOL'S POLICY AS READ: a revisioned policy is read in place; a pool whose policy was never published
-// answers with no etag and no bindings (its first write is the journaled first publication,
-// gunbc.auth.gcp_iam_bootstrap iam_bootstrap_publish_initial_pool_policy); no etag beside bindings is
-// outside the representation and refuses.
 fn pool_policy_reading(bindings: List<GcpBinding>?, etag: String?) -> BootstrapSubjectReading {
   match etag {
     Present { value: e } => if e != "" { SubjectPolicyRead { policy: gcp_policy_from_wire(bindings: bindings, etag: e, version: none) } }
@@ -214,7 +177,6 @@ fn unpublished_or_unreadable(bindings: List<GcpBinding>?) -> BootstrapSubjectRea
   }
 }
 
-// ── Observation (effectful; the delta above is the pure half) ────────────────────────────────
 fn subject_reading_of_refusal(refusal: RestRefusal) -> BootstrapSubjectReading {
   if outcome_is_not_found(o: refusal) { SubjectNotFound }
   else if outcome_is_forbidden(o: refusal) { SubjectPermissionDenied { cause: rest_refusal_text(o: refusal) } }

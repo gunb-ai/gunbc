@@ -1,7 +1,5 @@
 module std.integer_interval
 
-// The integer interval authority shared by literal admission, crossings and width domains.
-// Exact decimal bounds moved from v2.std.integer; node codecs remain in v2.
 import std.types { Int, Bool, List, String }
 import std.algebra { Cons, Empty, FreeMonoid, Ordering, Less, Equal, Greater, list_snoc_item, fold_list, length, list_map, list_at_optional, list_head }
 import std.optional { Absent, Present }
@@ -171,13 +169,6 @@ fn decimal_nonzero_sub_one(m: DecimalNonZeroMagnitude) -> DecimalMagnitude {
   }
 }
 
-// THE LADDER IS ONE COMPUTATION, CARRIED. Every power of two up to the widest standard machine
-// width is a prefix of one doubling chain, so the ten interval specs (and every other demand
-// for 2^n at n <= 128) share the chain's prefix rather than each climbing it from 2^0. Authored
-// as a recursion alone, integer_pow2_magnitude(127) and integer_pow2_magnitude(63) were two
-// independent ladders whose shared prefix only a result memo could serve; the table below is
-// the std.materialization_ladder Share for that prefix -- built once per frame by the same
-// doubling the recursion performs, so index n holds exactly what the recursion returns for n.
 fn integer_pow2_ladder_loop(acc: List<DecimalNonZeroMagnitude>, last: DecimalNonZeroMagnitude, remaining: Int) -> List<DecimalNonZeroMagnitude> {
   if remaining <= 0 {
     acc
@@ -195,10 +186,6 @@ data integer_pow2_magnitudes_carried: List<DecimalNonZeroMagnitude> = integer_po
   remaining: integer_pow2_magnitude_widest_carried_exponent
 )
 
-// Walk the carried ladder by structure: the nth Cons holds 2^n, so reaching the target index is
-// the answer and running off the end means the exponent lies beyond what is carried, in which
-// case the chain continues from the last carried power by the same doubling. There is no index
-// lookup and therefore no miss arm inside the carried range: the table's length IS the range.
 fn integer_pow2_from_ladder(ladder: List<DecimalNonZeroMagnitude>, last: DecimalNonZeroMagnitude, exponent: Int) -> DecimalNonZeroMagnitude {
   match ladder {
     Cons { head: carried, tail: rest } =>
@@ -322,11 +309,6 @@ fn integer_magnitude_upper_bound(magnitude: DecimalMagnitude) -> IntegerInterval
   }
 }
 
-// Both signed bounds are the SAME 2^(width-1), read once as a magnitude and once
-// decremented -- one computation identity with two demands whose least common ancestor is
-// the Signed arm, so it is carried rather than re-derived. The re-derivation was not free:
-// integer_pow2_magnitude is a linear recursion of width-1 decimal doublings, so the
-// duplicate paid a whole second ladder for every machine width.
 fn integer_machine_interval_spec(signedness: Signedness, width: BitWidth) -> IntegerExtent {
   let width_bits: Int = bit_width_count(b: width)
   if width_bits < 0 || (width_bits == 0 && signedness == Signed) {
@@ -356,15 +338,6 @@ fn integer_machine_interval_spec(signedness: Signedness, width: BitWidth) -> Int
 }
 }
 
-// READS THE MODULE'S OWN DATA ROWS, NEVER RE-DERIVES. This used to call
-// integer_machine_interval_spec directly, which made it a second way to compute a bound beside
-// the rows below (int8_interval_spec .. uint128_interval_spec) and, being a fn, paid the
-// decimal-doubling ladder on EVERY demand: the node decoder folds it over all ten standard
-// types per decode, so one integer-node decode re-derived 2^127 and its nine siblings. The
-// instrument that ranks it is the required floor's own demand census
-// (required_floor_cross_claim_demand.tsv, within-claim repeats = evals - claims per producer),
-// re-derived by any required-floor run rather than transcribed here. The rows carry each spec
-// once per frame; this match is the projection from the type to its row.
 fn integer_standard_integer_type_interval_spec(standard_integer_type: StandardIntegerType) -> IntegerExtent {
   match standard_integer_type {
     Int128 => int128_interval_spec
@@ -384,9 +357,6 @@ data integer_standard_integer_type_roster: List<StandardIntegerType> = [
   Int128, Int64, Int32, Int16, Int8,
   UInt128, UInt64, UInt32, UInt16, UInt8
 ]
-
-// One standard integer type beside the interval node its spec projects to: the decoder's
-// comparison table, built once per frame rather than once per candidate per decode.
 
 fn integer_pointer_width_bound_compare(
   left_signedness: Signedness,
@@ -556,8 +526,6 @@ fn integer_interval_spec_is_concrete(spec: IntegerExtent) -> Bool {
   }
 }
 
-// Inclusion is the same predicate for bounded widths and unbounded algebra carriers.
-// Pointer-relative bounds retain their existing refusal to compare with concrete bounds.
 fn integer_interval_spec_contains(container: IntegerExtent, contained: IntegerExtent) -> Bool {
   match contained {
     EmptyIntegerExtent => true
@@ -585,8 +553,6 @@ fn integer_interval_spec_contains(container: IntegerExtent, contained: IntegerEx
 }
 }
 
-// Divide the signed value rather than negating it: the minimum host Int has no
-// representable positive counterpart. Decimal digits preserve its exact magnitude.
 fn integer_host_value_digits(value: Int) -> FreeMonoid<DecimalDigit> {
   let rest = value / 10
   let digit = decimal_digit_of_units(value: value - rest * 10)
@@ -654,14 +620,6 @@ fn integer_pointer_width_bound(
   IntegerPointerWidthBound { signedness: signedness, endpoint: endpoint }
 }
 
-// The machine and pointer-width intervals are CONSTANTS, not computations: each is a
-// closed application of the derivation above to one declared width, and nothing about the answer
-// varies. Authored as `fn`s they were re-derived once per witness, and a signed 128-bit derivation
-// is 127 decimal doublings over a growing digit list -- the quadratic ladder that made every
-// witness reaching a language target model pay for 2^127 again. A `data` row is not a cache: the
-// value has ONE demand identity whose least common ancestor is the module, so it is carried there
-// rather than materialized per consumer. `integer_machine_interval_spec` remains the single
-// derivation authority; these rows are its applications, never a second way to compute a bound.
 data int8_interval_spec: IntegerExtent = integer_machine_interval_spec(signedness: Signed, width: bit_width(count: 8))
 
 data int16_interval_spec: IntegerExtent = integer_machine_interval_spec(signedness: Signed, width: bit_width(count: 16))
@@ -708,8 +666,6 @@ fn integer_nonzero_decimal_digit_widen(digit: NonZeroDecimalDigit) -> DecimalDig
 }
 
 
-// Consume the signedness and static width read by v2.compiler.infer.infer_machine_width_of.
-// There is no source alias roster here: the resolver has already read the declaration.
 fn integer_standard_type_from_width(signedness: Signedness, bits: BitWidth) -> StandardIntegerType? {
   let matches = filter(integer_standard_integer_type_roster, width =>
     integer_standard_integer_type_signedness(standard_integer_type: width) == signedness
@@ -717,9 +673,6 @@ fn integer_standard_type_from_width(signedness: Signedness, bits: BitWidth) -> S
   if count(matches) == 1 { list_head(xs: matches) } else { Absent }
 }
 
-// Canonical decimal spelling of an exact concrete bound. This does not pass through
-// a host Int, including for the full u64/i128/u128 endpoints. Pointer-relative
-// bounds have no exact spelling before target-width resolution and refuse.
 fn integer_bound_decimal_spelling(bound: IntegerIntervalBound) -> String? {
   match bound {
     IntegerConcreteZero => Present { value: "0" }
@@ -735,8 +688,6 @@ fn integer_bound_decimal_spelling(bound: IntegerIntervalBound) -> String? {
   }
 }
 
-// Explicit model refusal until a wider exact runtime carrier is realized. Bounds
-// retain their sign and decimal magnitude, but must never be truncated to Int.
 type IntegerWidthHostRealization
   = WidthValueFitsHostInt
   | WidthValueNeedsExactRealization

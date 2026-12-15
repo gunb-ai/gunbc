@@ -5,16 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { StructurallyGuaranteed, MechanicallyPreventable }
 
-// DECLARED DIVERGENCE (gunbc.design_argument::conformance, gunbc.design_argument::guarantee_ladder (no silent regression)) for reviews 90138 and 90139. `BootDeliveryPlan` stores
-// `delivery`, `boot_control`, `boot_control_route`, `eligibility` and the target as independent
-// fields, so six incoherent combinations are writable and `admit_boot_delivery_plan` refuses them
-// after the fact: a rung-2 validator standing where construction (rung 3) is available. The ceiling
-// is a plan type indexed by delivery family, with boot_control and eligibility derived from the
-// delivery value and the seed holding one delivery value instead of a second copy of its architecture.
-// NOT NOW because that change touches the solver, every consumer, the fixtures and the seed across
-// the three stacked PRs; landing it inside the stack would re-open all three for review at once.
-// The trigger is the capability, not the PR: no live boot consumes `ProvisioningArm` until the
-// construction lands, and it is the next PR after the stack, owned by sleek-deer-601.
 data boot_delivery_plan_coherence_is_admitted_not_constructed: RungDrop = RungDrop {
   identity: "boot_delivery_plan_coherence_is_admitted_not_constructed" as NonEmptyStr,
 

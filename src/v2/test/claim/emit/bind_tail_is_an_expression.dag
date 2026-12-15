@@ -38,14 +38,6 @@ import v2.std.node_query { binder_edge }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A BIND TAIL IS AN EXPRESSION. v2.compiler.body_lowering_fold lowers a statement-let block to
-// lower_bind(key, value, <rest of the block>), so `let a = x; let b = x; b` is a Bind whose tail is a
-// Bind. target_project_bind_let read that tail as a binding atom and refused every other shape with
-// transform_shape_invalid -- the gen-two refusal of dag/std/key_relation.dag, whose
-// key_relation_scoped_key and keyed_resource_subject_value_eq each end two lets in a non-name tail.
-// The inputs are supplied at that one interface; the gen-two emit of std.key_relation is the
-// inhabitance check that the real route reaches it.
-
 fn probe_atom(id: Symbol) -> Node {
   node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
 }
@@ -128,15 +120,12 @@ fn probe_projects(bind: Node) -> Bool {
   }
 }
 
-// The positive control: a let ending in a name projected before this change and still does.
 test fn a_bind_with_a_name_tail_projects() -> Bool {
   probe_projects(
     bind: probe_bind(key: ^bind_tail_probe_a, value: bind_tail_probe_param, tail: probe_atom(id: ^bind_tail_probe_a))
   )
 }
 
-// The discriminating red: two lets. The outer tail is the inner Bind, which the atom-only read
-// refused with transform_shape_invalid located at the inner Bind.
 test fn a_bind_whose_tail_is_a_bind_projects() -> Bool {
   probe_projects(
     bind: probe_bind(
@@ -147,11 +136,6 @@ test fn a_bind_whose_tail_is_a_bind_projects() -> Bool {
   )
 }
 
-// THE ROUTE, NOT ONLY THE ANSWER. A function value ending a function's lets is that function's
-// returned closure, so it must reach target_project_realized_closure at the item-return position
-// (the FunctionValueBody path). This probe's target wires no function-type rows, so that path
-// refuses function_type_position_unrealized AT THE CLOSURE -- a refusal only the returned-closure
-// route produces; the atom-only read refused transform_shape_invalid there instead.
 data bind_tail_probe_closure: Node = probe_fn(param: ^bind_tail_probe_y, body: probe_atom(id: ^bind_tail_probe_y))
 
 test fn a_function_value_tail_reaches_the_returned_closure_route() -> Bool {

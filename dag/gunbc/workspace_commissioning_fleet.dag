@@ -47,8 +47,6 @@ import gunbc.host.host_kernel_dependency { HostKernelDependencyPlan, HostKernelC
 import gunbc.host.host_kernel_dependency_observe { host_tun_kernel_dependency_observe }
 import gunbc.host.host_kernel_dependency_wire { host_kernel_dependency_row_prefix, host_kernel_dependency_from_text }
 
-// This is a read-only fleet subject, never a readiness permit or supply offer. The constructor
-// is available only here, after actual host and protected-store observations, not fixture input.
 type WorkspaceCommissioningFleetBasis sole_constructor {
   provenance: WorkspaceCommissioningProvenance
   release_dir: NonEmptyStr
@@ -68,8 +66,6 @@ fn workspace_commissioning_basis_rows(basis: WorkspaceCommissioningFleetBasis) -
     concat("commissioning-already-committed:", to_string(basis.already_committed))], "\n")
 }
 
-// The exact installed revision is an input to planning. All remaining provenance is derived
-// from the shared slot policy, pinned image, installed receipt/digest and fresh sanitation.
 fn workspace_commissioning_candidate(host: NonEmptyStr, revision: CommitSha) -> WorkspaceCommissioningFleetObservation {
   let slots: List<RunnerSlotIdentity> = filter(workspace_execution_slot_identities(), slot => (slot.host as String) == (host as String))
   if slots.count() != 1 { WorkspaceCommissioningFleetRefused { reason: "commissioning requires one designated workspace slot on this host" } }
@@ -139,10 +135,6 @@ fn workspace_commissioning_capable_candidate_slot(slot: RunnerSlotIdentity, revi
   }
 }
 
-// Before a submission journal exists, no controller can pass its invocation fence. A
-// same-plan guard left by interruption is therefore normalized to the reviewed absent guard
-// in the baseline, while retaining its actual generation for arm. Foreign/free guards refuse.
-// After commit, the release must match the executor's recorded generation exactly.
 fn workspace_commissioning_basis_observe(provenance: WorkspaceCommissioningProvenance) -> WorkspaceCommissioningFleetObservation {
   let slot = provenance.slot
   let key = runner_slot_instance_name(slot: slot)
@@ -231,8 +223,6 @@ fn workspace_commissioning_basis_observe(provenance: WorkspaceCommissioningProve
   }
 }
 
-// Only the adapter that just captured the exact installed privileged observer may decode its
-// response into a basis. This is not a fixture/text constructor exposed to planner consumers.
 fn workspace_commissioning_basis_from_privileged(text: String, host: NonEmptyStr, revision: CommitSha) -> WorkspaceCommissioningFleetObservation
   admit_callers: [
     decl_ref(module_path: "gunbc.workspace_commissioning_dispatch_transport", decl_name: "workspace_dispatch_observe"),

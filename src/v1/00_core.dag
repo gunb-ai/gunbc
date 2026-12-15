@@ -42,6 +42,11 @@ type Token {
   shape: TokenShape
 }
 
+type ModuleTokens {
+  tokens: List<Token>
+  first_comment_at: SourceSpan?
+}
+
 type TokenShape
   = ShKeyword
   | ShLBrace | ShRBrace | ShLParen | ShRParen | ShLBracket | ShRBracket
@@ -72,28 +77,12 @@ type FieldSummary {
   value_shape: FieldValueShape
 }
 
-// Divergent is the fourth answer to what inference knows about a node, and it is
-// deliberately NOT a shape of Resolved: an expression that never produces a value
-// has no type to resolve, and an expression whose type the walk could not establish
-// has one it failed to find. Collapsing them -- which a nameless Resolved node does,
-// since the only feature distinguishing it is an absent name -- makes every consumer
-// that declines on a missing name decline on both, and the second is a state that
-// must still be judged. review 5085499375 (D1).
 type InferredNode
   = Resolved { node: Node }
   | CompilerError { message: String, span: SourceSpan }
   | TypeVariable { id: String }
   | Divergent
 
-// The type of an expression that never produces a value. The divergence is carried
-// as an EXPLICIT FACT in `inferred` (InferredNode Divergent), not inferred from the
-// absent name: namelessness is shared with a type the walk merely failed to resolve,
-// so a consumer keyed on it cannot tell the two apart and silences the second.
-// review 58406: the divergence fact has to survive independently of whether a
-// contextual expected type happens to exist -- an ordinary non-tail `let` initializer
-// passes `expected: none`, so a fallback to the arms return payloads fabricates a
-// type for unreachable code. The name stays empty because there is genuinely no type
-// to name; what consumers match on is the fact, via type_is_divergent.
 fn divergent_type() -> Node {
   Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "", span: no_span(), ident_span: Present { value: no_span() }, children: [], connective: NoConnective, params: [], inferred: Present { value: Divergent }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
 }
@@ -120,26 +109,6 @@ fn has_inferred(n: Node) -> Bool {
   n.inferred != none
 }
 
-// ServiceValueBinding IS THE ANSWER TO "IS THIS A SERVICE", DECIDED WHERE THE REGISTRY IS AND
-// CARRIED, and it exists for exactly the reason the note below this type gives for
-// CallTargetIdentity: resolution holds the answer, and every mechanism that re-derives it later is
-// answering at a grain where the facts that decided it are gone.
-//
-// Two producers, one authority: both consult the service registry, after every binding that may
-// shadow the name. service_spine_projection resolves a whole dotted occurrence (`shell.Exec`), and
-// v1.compiler.infer infer_var_binding_kind recognizes a bare service name, which arrives as the
-// service's own namespace-root local (a service imported by name, such as `Filesystem`), so a
-// consumer asks the resolution rather than the spelling. Before the bare arm
-// existed, every call through a bare-imported service was invisible to derived service demand. The emitters need it because they cannot reach the registry: 371 functions
-// across the emit files thread `source_indices`, and adding a parallel `services` parameter beside
-// it would duplicate that plumbing rather than remove the guess.
-//
-// THREE SHAPES WERE TRIED HERE BEFORE THIS ONE AND EACH GUESSED. A field access rooted in a
-// variable with an uppercase leaf admitted `x.inner.User`. Any name equal to its own resolved type
-// name admitted single-segment `Filesystem`, deleting the fail-closed "unrealized host seam"
-// refusal that a service op in a pure fn is supposed to produce, and admitted bare namespace roots
-// like `cargo` besides. Requiring a dot reproduced the prior behaviour exactly but still inferred a
-// semantic fact from a character. A carried decision cannot be wrong about a name it did not read.
 type VarBindingKind
   = LocalValueBinding
   | FunctionValueBinding
@@ -147,75 +116,17 @@ type VarBindingKind
   | MatchBoundBinding
   | ServiceValueBinding
 
-// WHAT A CALL ACTUALLY TARGETS, DECIDED ONCE WHERE THE LEXICAL SCOPE IS AVAILABLE.
-//
-// Emission used to re-decide a call's target from the authored leaf spelling: a bare `contains`
-// reaching 05_emit_rust was matched against the v1_rt bridge roster by NAME, so an explicitly
-// imported v2 declaration could be emitted as an unrelated same-named runtime primitive. That
-// is the authority-substitution class -- resolution held the answer and a second mechanism
-// answered for it at a grain where the imports that decided it are gone.
-//
-// RuntimePrimitiveCall is produced by builtin resolution, or when std.primitive_projection says
-// THIS EXACT declaration is a HostRealizedSeam or ModeledProjection of the primitive.
-// SourceDeclarationCall is retained for every ordinary declaration and for DivergentProjection,
-// where the declaration and the primitive genuinely disagree and the declaration is what was
-// called. CallableTargetUndetermined is a refusal-bearing residue -- it is not permission for
-// emission to fall back to a name lookup, and emission refuses on it.
-// THE DECLARED HALF OF AN IDENTITY, HOISTED SO THE RESOLVED ARM CAN CARRY IT WITHOUT
-// CARRYING THE BUILTIN ARM.
-//
-// `decide_callable_candidates` proves a builtin never answers -- it can make a population
-// ambiguous and on its own hands the call back to the known-builtin bridge -- so the owner a
-// resolution binds is ALWAYS a declared one. Spelling FuncSigResolved's owner as
-// CallableIdentity would therefore admit a state the decision already ruled out, and spelling
-// it as a loose owner/decl String pair beside DeclaredCallable would be a second representation
-// of the pair v1.compiler.sigs already owns (gunbc.design_argument::single_authority). One record, two consumers.
-//
-// It is declared HERE rather than in v1.compiler.sigs, its former home, because
-// CallTargetIdentity below carries one and this module sits under that one. Re-spelling the pair
-// in either direction to avoid the import would fork it.
 type DeclaredCallableIdentity {
   owner_module_path: String
   decl_name: String
 }
 
-// A PRIMITIVE'S IDENTITY AND ITS PER-TARGET REALIZATION ARE TWO FACTS, AND `projected_from`
-// IS WHAT KEEPS THEM APART.
-//
-// The resolver knows both halves at once: that this call resolved to declaration D, and that
-// std.primitive_projection says D projects primitive P. It used to record only P, and every
-// emitter then had to assume P has a bridge in ITS runtime. That assumption is false and was
-// fabricating: std.algebra length is a ModeledProjection of the `length` primitive, the Rust
-// registry has no `length` row (its list realization is `count`, its string realization is
-// `string_length`), and 05_emit_rust rendered `v1_rt::length` -- a symbol that does not exist in
-// the seed -- at 73 sites. That is gunbc.design_argument::fail_closed fabricated-plausible-output: the emitter
-// produced a well-formed call to nothing and only rustc refused, downstream of every gate we own.
-//
-// Which realization a target has is a REALIZATION fact and belongs peripheral to the target
-// (gunbc.design_argument::single_authority: the dispatch that selects a realization is itself realization), so the
-// resolver states only what it knows and carries the declaration alongside. An emitter routes to
-// the bridge when its own registry has the primitive, falls back to the declaration when one was
-// projected, and REFUSES otherwise -- it never invents a runtime symbol from a name.
-//
-// `projected_from` is Absent exactly when the target came from builtin resolution, where no
-// declaration answered and there is nothing to fall back to.
 type CallTargetIdentity
   = RuntimePrimitiveCall { primitive_name: String, projected_from: DeclaredCallableIdentity? }
   | SourceDeclarationCall { owner_module_path: String, decl_name: String }
   | LocallyBoundCall { name: String }
   | CallableTargetUndetermined
 
-// WHO OWNS A LEAF SPELLING, WITH AMBIGUITY AS AN ARM RATHER THAN AS A VALUE THE OWNER FIELD CANNOT
-// HOLD. The reverse of the item registry's key -- registry rows answer "what is THIS declaration",
-// and emission repeatedly asks "which module declares this spelling". The first encoding of that
-// index answered a contested leaf with the empty string, on the argument that an empty string is not
-// a legal module path so every consumer would miss and refuse. That argument is the one this
-// compiler already retired once, under `__DUPLICATE_ITEM_IDENTITY__`: the illegal state stayed
-// representable, and safety depended on every producer remembering to mint the sentinel and every
-// reader remembering to test for it. Four readers had to remember. As a coproduct the test is an
-// exhaustiveness arm the compiler demands, the producer cannot forget to mark ambiguity because
-// there is no other way to write it, and a reader that would have widened has to write the widening
-// down where a reviewer can see it. gunbc.design_argument::fail_closed: correctness by construction, not validation.
 type LeafOwner
   = SingleOwner { module: String }
   | LeafAmbiguous
@@ -226,28 +137,6 @@ type CallSemantics
   | LookupCallSemantics { target: CallTargetIdentity }
   | FunctionValueCallSemantics
 
-// THE RESOLVED CALLEE IDENTITY, PROJECTED WHERE THE TYPE IS DECLARED RATHER THAN AT ONE CONSUMER.
-//
-// This answers "which declaration does this call reach", and it is asked by two consumers that sit
-// on opposite sides of the pipeline: Rust emission, which needs the identity to name a symbol, and
-// transitive effect analysis, which needs it to key one summary per callable. It lived next to the
-// first consumer, so the second either had to depend on the Rust emitter -- inference importing an
-// emitter is a layer inversion -- or re-derive the answer from the authored spelling, which is the
-// owner-discarding join that made two modules' same-named declarations share one effect summary.
-//
-// A function value has no callable declaration to name, and a call carrying no recorded semantics
-// predates the carrier; both are Undetermined, which refuses at the seam that must produce an
-// identifier rather than silently reverting to name matching.
-// THE REGISTRY-KEY PROJECTION OF AN IDENTITY THAT ALREADY HAS A CARRIER.
-//
-// `DeclaredCallableIdentity` is the identity; this is only its spelling as a map key, and it takes
-// the RECORD rather than two loose strings for two reasons. It cannot be called with an authored
-// name that happens to contain a dot, which is the join this repair exists to remove. And it keeps
-// one spelling of the key: effect analysis and emission would otherwise agree by coincidence until
-// one of them changed its separator.
-//
-// Consumers carry the identity and project only at the map boundary. Projecting earlier throws
-// away the distinction the record exists to hold.
 fn callable_identity(id: DeclaredCallableIdentity) -> String {
   concat(id.owner_module_path, ".", id.decl_name)
 }
@@ -262,9 +151,6 @@ fn call_semantics_target(cs: CallSemantics?) -> CallTargetIdentity {
   }
 }
 
-// One declaration-produced fact, carried intact through application. These fields are not
-// independently recoverable at the call site: parameter identity orders named arguments,
-// conformance drives judgments, and substitution_basis drives generic and emitted type args.
 type ResolvedFormal {
   parameter_identity: String
   declared_type: Node
@@ -316,14 +202,6 @@ type MatchPattern
   | VariantPattern { name: String, parent_enum: String?, field_bindings: List<Node>, parent_identity: VariantParentIdentity }
   | Wildcard
 
-// IRREFUTABILITY IS A FACT ABOUT `MatchPattern`, SO IT LIVES WITH THE TYPE. It was previously
-// answered twice -- once for emission and once for exhaustiveness -- and two authorities for one
-// classification drift apart as the type grows, which is the parallel authority gunbc.design_argument::single_authority
-// forbids. Consumers import this; neither re-derives it.
-//
-// THE MATCH IS EXHAUSTIVE ON PURPOSE, with no `_` arm. A catch-all would answer `false` for any
-// constructor added to `MatchPattern` later, silently classifying a new irrefutable form as
-// refutable; without one, adding a constructor refuses here and the author is made to decide.
 fn match_pattern_is_irrefutable(pattern: MatchPattern) -> Bool {
   match pattern {
     Wildcard => true
@@ -341,11 +219,6 @@ type StringPart
 
 type OperationModifier = Idempotent | Readonly | Hermetic
 
-// The closed transport roster. Before this, the roster was implicit and re-derived in four
-// places at once -- emit_unified_transport_dispatch's if-chain, the Rust emit_transport_call's
-// copy of it, is_file_transport_after_dispatch_precedence's private copy of the ordering, and
-// is_undeclared_transport's definition-by-exclusion -- so four carriers agreed about which arm claims
-// a multi-key transport by coincidence rather than by construction (gunbc.design_argument::single_authority).
 type TransportKind = RestTransport | ShellTransport | FileTransport | UndeclaredTransport
 
 type CompileResult {
@@ -358,17 +231,6 @@ type TextFile {
   content: String
 }
 
-// UnlistedVariantValueUse EXISTS SEPARATELY FROM UnlistedImportUse ON PURPOSE. The situation is the
-// same one UnlistedImportUse reports for a TYPE -- a name used without an import -- and reusing that
-// constructor for the bare nullary VARIANT case was tried and withdrawn: v1.compiler.emit_rust
-// group_unlisted_type_names folds every diagnostic in typed.diagnostics selecting UnlistedImportUse by
-// constructor alone, and hands the result to reference_derived_use_lines, which SYNTHESIZES use-lines
-// from it. That selector is total over the diagnostic type and blind to the stage that minted it -- an
-// ErrorNode carries a module name and a diagnostic and nothing that says which stage produced it -- so
-// any stage emitting UnlistedImportUse is silently wired into production emission, which no author
-// would see from the code they were editing. A distinct constructor is therefore not a naming
-// preference: it is what makes the standing prohibition on adding bare variants to synthesis output
-// hold BY CONSTRUCTION rather than by a byte-diff that can only report 'not on this subject today'.
 type CompilerDiagnostic
   = UnresolvedImport   { module_path: String, importing_module: String, span: SourceSpan }
   | MissingExport      { name: String, module_path: String, importing_module: String, span: SourceSpan }
@@ -432,11 +294,6 @@ type CompilerDiagnostic
   | ReferenceDerivedImportExportUnproven { name: String, referencing_module: String, provider_module: String, span: SourceSpan }
   | UnlistedVariantValueUse { name: String, span: SourceSpan }
   | AmbiguousReference { name: String, candidates: List<String>, span: SourceSpan }
-  // A leaf the shared/Rc decision serves as shared through the residual spelling route, but whose two
-  // declarations DISAGREE on that answer (one marked shared by the one marking rule, one not). This is
-  // NOT a name-resolution ambiguity -- qualifying a reference cannot fix it, and AmbiguousReference's
-  // "qualify by containment path" text would send an author the wrong way -- so it is refused under its
-  // own message. Located at a declaration of the leaf (build_shared_types (1b) guard).
   | SharedTypeSharingDisagreement { name: String, declarers: List<String>, span: SourceSpan }
   | AmbiguousAnonymousRecordLiteral { candidates: List<String>, span: SourceSpan }
   | EffectfulSelfRecursionUnrealized { name: String, span: SourceSpan }
@@ -455,16 +312,7 @@ type CompilerDiagnostic
   | EqualityMemberUnjudgeable { type_name: String, member: String, span: SourceSpan }
   | EqualityOnInadmissibleType { type_name: String, span: SourceSpan }
   | EqualityOptionalityMismatch { optional_side: String, span: SourceSpan }
-  // TYPED CENSUS ROWS FOR gunbc.rung_drop derived_equality_residual_field_equality, never a verdict
-  // (advisory; an accepted program stays accepted with either present). Each carries the declaration it
-  // sits in ("<module> <declaration>") and its locus, so the census label
-  // //gunbc/instruments:compile-clean-diagnostic-census joins them at identity grain. Both dissolve with
-  // that drop: the derive-eligibility fixpoint over the emitted type graph deletes them.
-  // A generic `==` the equality walk admits instantiation-blind: its operand type is a type variable, so
-  // no plan is computed and an instantiation at a Node-reaching type compares derived fields.
   | EqualityInstantiationBlindGenericSite { operand_type: String, declaration: String, span: SourceSpan }
-  // A Map/Set key type the equality walk finds reaching a routed declaration: membership uses the emitted
-  // derived equality, not the plan.
   | CollectionKeyReachesEqualityRoute { key_type: String, declaration: String, span: SourceSpan }
   | TypeArgumentArityMismatch { type_name: String, supplied: Int, declared: Int, span: SourceSpan }
   | TypeArgumentKindMismatch { type_name: String, param_name: String, kind_name: String, supplied: String, span: SourceSpan }
@@ -486,59 +334,27 @@ type CompilerDiagnostic
       missing_realization_fact: String,
       span: SourceSpan
     }
-  // AN ACCEPTED CAST THE TARGET CANNOT REALIZE, refused at the cast before any artifact is written
-  // (v1.compiler.emit cast_realization_diagnostics). It used to be emitted as a runtime abort.
   | CastRealizationRefused {
       target: String,
       missing_realization_fact: String,
       span: SourceSpan
     }
-  // AN INT/NAT-KERNEL VALUE CAST INTO A DIFFERENT RANGE-REFINED Int carrier, which the checker must
-  // refuse because the v1 evaluator's eval_cast refuses it: the value reaches the refined carrier only
-  // through a checked constructor, or the author writes a bare literal in the refined position (needs no
-  // cast; the refinement wall checks it). It is a re-typing demand the AUTHOR must answer, not a compiler
-  // fault, so it is NOT an InternalError -- DESIGN fail_closed: a refusal names its own typed reason, and
-  // a crash class reserved for "the checker itself broke" must not be shared with "your cast is illegal"
-  // (gunbc.design_argument::fail_closed; gunbc.recurring_failure_mode.the_checker_admits_a_cast_the_evaluator_refuses).
-  // Emitted from v1.compiler.infer validate_cast's int_refinement_cast_domain arm; the refusal pair is the
-  // (source, target) carriers.
   | RefinementCastRefused {
       source: String,
       target: String,
       span: SourceSpan
     }
-  // A RECORD LITERAL NAMING A COPRODUCT TYPE IS NOT A CONSTRUCTION OF ANY OF ITS ARMS. The name
-  // after `Record {` resolved to a declaration whose connective is Disj -- a union, which declares
-  // no record constructor of its own -- so the shape the author wrote inhabits no type the name
-  // can carry. Named at the literal's NAME span, before any field walk, so the refusal does not
-  // depend on whether the supplied fields happen to fit some arm: `U { property: ..., value: ... }`
-  // and `U { not_a_field: 1 }` refuse for the same reason, and the refusal lists the arms the
-  // author could have meant (gunbc.design_argument::guarantee_ladder: a value inhabits its declared type; gunbc.design_argument::fail_closed: a refusal names
-  // its own reason). The specimen is extdeps.systemd systemd_run SystemdRunProperty, which #13942
-  // changed from a record to NamedUnitSetting | EmptyCapabilityBoundingSet while its call sites
-  // kept constructing the old record shape -- accepted at authoring and refused only at eval
-  // (gunbc.recurring_failure_mode.a_record_literal_naming_a_union_type_is_accepted_at_typecheck).
   | TypeNameCarriesNoRecordConstructor {
       type_name: String,
       declared_variants: List<String>,
       span: SourceSpan
     }
-  // A READ OUTSIDE THE REALIZED SET (v1.compiler.infer declaration-grain realization). A reading
-  // check asked for the row of a declaration that no demanded declaration names, transitively: the
-  // declaration IS in the import closure, the run just never realized it. It refuses rather than
-  // answering 'no such declaration', because absence and unreality are different facts and reporting
-  // the first for the second is a silent miss (gunbc.design_argument::fail_closed). `reader` names
-  // the reading check that asked; `target_module` is where the row would have been realized.
   | DeclarationRealizationGap {
       reader: String,
       target_module: String,
       name: String,
       span: SourceSpan
     }
-  // WHAT DECLARATION-GRAIN REALIZATION DID ON THIS RUN: how many of the closure's modules and
-  // declarations were realized, and how many reads fell outside it. Advisory and non-blocking; the
-  // measurement channel that tells 'the entry does not need it' from 'the checker was never told to
-  // look' -- the second is a missing declared edge, and the count going up is how one is noticed.
   | DeclarationRealizationProfile {
       grain: String,
       modules: Int,
@@ -550,24 +366,6 @@ type CompilerDiagnostic
       span: SourceSpan
     }
 
-// SEVERITY AND GATE DISPOSITION ARE TWO FACTS ABOUT A DIAGNOSTIC, NOT ONE.
-// They were three hand-maintained allowlists -- is_error_diagnostic, is_interpreter_blocking_diagnostic
-// and is_discovery_corpus_advisory_typecheck_diagnostic -- each a separate wildcard match over this
-// coproduct, kept in agreement by an author remembering to touch all three. That is one concept with
-// three names, and the fork it predicts had already happened: ComplexityUnknown sat in the
-// blocking-false list and in NO advisory list, so it was rendered while counted by neither total.
-// A witness that the three lists agree would be validation standing where construction was available;
-// it can be satisfied by editing one declaration while the others still lie.
-//
-// WHY A PRODUCT AND NOT A THREE-ARM SUM. Severity does not follow from gate disposition. Measured over
-// all 55 variants, the (error, blocking, advisory) space has FOUR occupied points, and two of them share
-// a gate answer while disagreeing on severity: six advisory members are non-error, and
-// ServiceConfigReferenceJudgmentDeferred and DeclaredTypeInhabitanceUndecided are advisory AND error.
-// A single disposition sum cannot answer is_error without flipping those two.
-//
-// THE THIRD GATE ARM IS NAMED FOR THE STATE, NOT FOR ITS ONE OCCUPANT. Rendered and counted by neither
-// total is a real coordinate, not a quirk of ComplexityUnknown, and a second member must be forced to
-// name its own reason rather than inherit one.
 type DiagnosticSeverity
   = SeverityError
   | SeverityNonError
@@ -590,32 +388,6 @@ type ErrorNode {
 type ErrorDAG {
   errors: List<ErrorNode>
 }
-
-// Span absence for OccurrenceTransportRefusal is decided HERE, by a total wildcard-free match, and
-// rendered by diagnostic_to_span as no_span() -- the corpus's single authority for 'no authored
-// location' (review 45364).
-//
-// WHY THERE IS NO SPAN TO CARRY: UnknownOccurrenceIdentity is raised when an OccurrenceId is in
-// neither entries_by_id nor references_by_id (std.occurrence_binding_resolve
-// resolve_reference_occurrence_binding_validated). resolve_reference_occurrence_binding takes ONLY
-// an OccurrenceId (review 45106) precisely so caller-supplied span facts cannot bypass the
-// validated carrier, so at that point no authored span exists to report. This is absence by
-// construction, not a failure to compute one.
-//
-// WHAT WAS DELETED AND WHY: this arm previously minted two placeholder SourceSpans -- file
-// '<unknown-occurrence:N>' and a wildcard '<occurrence-transport-refusal>'. Both are removed. The
-// wildcard was the gunbc.design_argument::fail_closed absorbing arm: a future spanless variant would have been
-// absorbed into an anonymous placeholder instead of stopping the line. It is now
-// unreachable-by-construction rather than merely unused, because adding a variant reds the total
-// match below AND the total match in occurrence_transport_refusal_diagnostic_message. The
-// '<unknown-occurrence:N>' file name was additionally a gunbc.design_argument::minimize_redundancy duplicate: the occurrence id is
-// already carried by occurrence_transport_refusal_diagnostic_message, so the span restated a fact
-// the message owns, and a bespoke pseudo-file was a gunbc.design_argument::single_authority nickname for no_span().
-//
-// BOUND, STATED HONESTLY: diagnostic_to_span returns SourceSpan, not SourceSpan?, so span-absence
-// is rendered rather than typed at that boundary. Making it typed changes a load-bearing v1 seed
-// signature with 3 dag and 24 Rust call sites and is a separate corpus-wide change, not this node's
-// scope. Until then no_span() is the honest rendering and the message carries the identity.
 
 fn occurrence_transport_refusal_diagnostic_span(
   refusal: OccurrenceTransportRefusal
@@ -963,27 +735,6 @@ fn diagnostic_frontier_occurrence_key(d: CompilerDiagnostic) -> FrontierOccurren
   }
 }
 
-// The canonical accessor for 'which declared unresolved-method frontier row does this diagnostic
-// count against', held HERE beside diagnostic_to_span and diagnostic_to_message rather than in the
-// consumer. The occurrence-budget fold first hand-rolled this match in v1.compiler.infer, which put
-// a second reader of the CompilerDiagnostic coproduct outside the coproduct's own authority — so
-// adding a variant could leave the budget silently blind to it, and the coproduct would have two
-// places that decide what a diagnostic means (codex review 45476). Only two variants carry an
-// occurrence against a row: MethodExistenceFrontierAdmitted names its receiver shape directly, and
-// ReceiverTypeUnestablished always arises from a receiver with NO authored name, whose shape
-// renders as Primitive() — which is why that literal is the key here rather than a field on the
-// variant. Everything else counts against no row. A new variant that should be budgeted is added in
-// this fn, next to the variants it joins.
-
-// THE SINGLE AUTHORITY for a diagnostic's severity and its gate disposition. Every predicate below
-// derives from this one total function, so the three allowlists that used to answer independently no
-// longer exist and cannot disagree.
-//
-// EXHAUSTIVE BY CONSTRUCTION -- there is no wildcard. A new variant does not compile until an author
-// states its disposition, which is what makes the omission unwritable rather than merely detectable:
-// v1.compiler.patterns refuses a closed-coproduct match missing a constructor with NonExhaustiveMatch,
-// naming the missing member. diagnostic_to_span and diagnostic_to_message already read this coproduct
-// exhaustively, so this is the established form in this module and not a new burden.
 fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
   match d {
     UnresolvedImport { module_path: _, importing_module: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
@@ -1080,10 +831,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     RefinementCastRefused { source: _, target: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     CastRealizationRefused { target: _, missing_realization_fact: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    // The refusal of a read the run did not realize: blocking by construction, so a missing declared
-    // edge can never present as a green run (v1.compiler.infer declaration-grain realization).
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    // The measurement row for the same change: rendered, counted, never blocking.
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
   }
 }
@@ -1095,174 +843,6 @@ fn is_error_diagnostic(d: CompilerDiagnostic) -> Bool {
   }
 }
 
-// owner: v1.compiler.emit_rust (reference_derived_use_line_plan's per-candidate disposition). TWO
-// DIAGNOSTICS, ONE WIRED AND BLOCKING, ONE DECLARED AND PRODUCED BY NOTHING -- and which is which
-// was decided by measurement, not by preference. ReferenceDerivedImportExportUnproven is emitted
-// from CandidateExportProofFailed: the provider is present in the closure and its export could not
-// be established, and the remedy is NOT an import -- the provider is already here -- but making the
-// emitter able to prove an export it may already hold. IT IS ADVISORY, AND IT WAS BLOCKING FOR ONE
-// CI RUN -- THE FLIP WAS APPROVED, EXECUTED, AND REFUTED BY ITS OWN FIRST EXECUTION OVER A SECOND
-// CLOSURE, recorded here rather than repointed because a trigger that survives its own
-// falsification inherits credibility a dead prediction no longer has. THE FLIP CONDITION WAS: an
-// arm flips when its population over a NAMED CLOSURE is zero AND a discriminating RED is
-// authorable. Both halves held and the conclusion was still wrong, which is the finding. The named
-// closure was the regen seed closure (SeedV1 + DagCorpus), where the population is zero. The
-// required build lane ALSO runs a v2-emission phase over a DIFFERENT closure --
-// entry:src/v2/compiler/compile.dag, 169 modules -- and there the population is EIGHTY-SEVEN,
-// measured on run 33111325404 at b331e24cf7d, which refused the phase and reddened the required
-// check. So the zero was a property of THE CLOSURE and not of the arm, and flipping globally on a
-// single-closure measurement is the denominator error this very carrier already names one clause
-// down for the sibling arm (registry-absent is ENTRY-RELATIVE rather than a fixed target). The same
-// reasoning was available for this arm and was not applied to it. THE CORRECTED CONDITION, which is
-// what the flip should have required: the population must be zero over EVERY closure a required
-// phase compiles, not over one named closure -- a per-closure zero is a fact about that entry and
-// licenses nothing about another. AND THE CLOSURES MUST BE NAMED HERE RATHER THAN DESCRIBED,
-// because the phrase every-closure-a-required-phase-compiles names a set that MOVES: it grew when
-// #9035 added the v2-emission phase and again when that phase's subject was widened from
-// dag/std/abi.dag to the v2 pipeline root, and it grows whenever a phase is added or an entry
-// roster widens. A described set leaves that to whoever remembers; a named one makes a phase
-// addition visibly re-open this question. AS OF 2026-08-27 THE SET IS THREE, each with its own
-// authority: the regen seed closure (v1.compiler.cli_run regen_source_roots, SeedV1 + DagCorpus),
-// the v2-emission entries (gunbc.ci.ci_layer_roots required_v2_emission_entries), and the emit-compile
-// entries (gunbc.ci.ci_layer_roots required_emit_compile_entries). Only the first two have been
-// measured for this arm -- 0 and 87 -- and the third is UNMEASURED, so even the corrected condition
-// is not currently evaluable and any future flip must measure it rather than assume it follows the
-// seed. This warning was delivered before the flip rather than after it: deep-ant-102 stated that
-// the zero was 0 over that closure and not over all closures, and that with every provider selected
-// in the proof gate is the easy case; it was acknowledged in writing and not carried into the
-// condition. It is recorded as a dropped warning rather than as a missing insight, because the two
-// have different remedies. The bounded sequence ruled for this work said count == 0 flips and count
-// > 0 IS THE BURNDOWN ROSTER AT IDENTITY GRAIN; the terminal event has now fired with the second
-// answer, so the 87 is that roster and the arm stays advisory until it burns down. The population
-// is NOT a stable number and must not be quoted as one: it is 0 over the seed closure and 87 over
-// the v2 compiler entry, and no closure has been enumerated beyond those two. THE DIAGNOSTIC IS
-// STILL TYPED, LOCATED AND COUNTED, which is the whole of what the brief asked -- the silent
-// omission is closed either way; severity decides whether the line stops, not whether the omission
-// is visible. A sample of what it reports, and the reason 87 is a real roster rather than noise:
-// std.determinism references std.perturbation.PerturbationVerdict whose provider is in the closure
-// with its export unestablished, and v2.lens.complexity_accumulator_copy.analyze accounts for a
-// large share of the rest against providers that are likewise present. Under the previous
-// condition: an arm flips when its population over a NAMED CLOSURE is zero AND A DISCRIMINATING RED
-// IS AUTHORABLE. A zero alone is never sufficient, because an observation of zero on an arm that
-// has never fired is indistinguishable in a count from an arm that CANNOT fire, and flipping the
-// latter yields a permanently-green check cited as coverage, which 4b rates worse than absent. BOTH
-// HALVES HELD AT THE TIME: the population is zero over the regen seed closure (claim_executor
-// --required-regen --source-root dag --source-root src/v2, whose subject is regen_input_sources
-// grown to a joint fixpoint over import, dotted-reference and bare-reference edges), and the RED is
-// authorable and AUTHORED at the fixture boundary in
-// v1.tests.claim.reference_derived_disposition_census_witness_test, which builds a
-// CandidateExportProofFailed row and asserts the diagnostic. The emission still produces its files
-// beside the diagnostic rather than returning none: production precedes adjudication, so the
-// candidate tree survives the refusal and the refusal is what stops the line.
-// ReferenceDerivedImportProviderUnknown is DECLARED HERE AND PRODUCED BY NOTHING. Its arm,
-// CandidateRegistryAbsent, was instrumented and measured over the same closure and returned 473
-// rows over 63 names across 110 modules. THAT POPULATION IS MIXED, AND AN EARLIER REVISION OF THIS
-// NOTE CALLED IT ALL TARGET VOCABULARY -- corrected 2026-08-27 after deep-ant-102 pushed back on
-// the census SCOPE. Two classes are conflated inside it. (a) EXTINGUISHED -- Vec 88, bool 73, i64
-// 48, BTreeSet: no .dag declaration exists anywhere and none can, because the PRODUCER is
-// collect_item_realized_surface_names, which is rust_identifier_tokens over render_rust_type and so
-// emits target-language SPELLINGS by construction (attribution corrected by clever-boar-140, who
-// owns the coproduct: the candidate filter's emitted-source disjunct is an admission GATE over an
-// already-proposed list and cannot itself propose anything, so narrowing it would delete genuine
-// emitter-attested candidates and leave the real source untouched).
-// reference_is_host_realized_builtin misses these because it is keyed on .dag vocabulary --
-// is_container_type reads std.types container_type_arity -- so Vec and BTreeSet, the RUST spellings
-// of List and Set, pass a filter that exists precisely to remove host-realized names. (b)
-// OUT-OF-CLOSURE -- empty_map 33 (v2.std.collection), Optional 25 (v2.std.optional), and its
-// VARIANTS Present 47 and Absent 13: REAL .dag names whose providers exist and were not selected
-// in. The variant half is not a detail: a consumer key that reads a declaration index's `declared`
-// field alone reports no-provider-anywhere for every variant name in the corpus, because a variant
-// is not a top-level declaration and such an index holds variants in a separate field -- so the key
-// must read declared UNION variants, and two of these four names are the instance that proves it
-// (clever-boar-140, who then settled it STRUCTURALLY rather than from this sample: build_item_info
-// in v1.compiler.infer produces one ItemInfo per TOP-LEVEL ITEM and no arm descends into a
-// coproduct's children, and the single item_registry insert is keyed on that name, so a variant
-// name is absent from the registry under EVERY closure -- verified here against both sites). THAT
-// FACT AND THIS ARM'S ORDERING COMPOSE, and the composition is why these two names appear under (b)
-// rather than under (a): CandidateVariantDelegatedToParent is tested BEFORE the registry lookup, so
-// a variant whose parent is IN closure is delegated and never reaches the registry at all, and the
-// registry's structural inability to hold variants surfaces only when the parent is OUT of closure
-// and type_summaries therefore cannot recognise the name as a variant. So Present and Absent are
-// registry-absent HERE because Optional was out of closure, and would be delegated with it in --
-// which is exactly why this sample cannot discriminate the two readings, and why the structural
-// argument above was needed instead. THE PROPORTION IS UNMEASURED IN BOTH DIRECTIONS, and the two
-// ways of counting point OPPOSITE ways, which is the whole reason this population was misread
-// twice. BY ROW the immovable names dominate: Vec 88 + bool 73 + Option 50 + i64 48 out of 473,
-// each verified to have no .dag declaration anywhere. BY DISTINCT NAME the examined sample is 4 of
-// 63 and ALL FOUR ARE MOVABLE. High-count immovable names at the head, movable names in the tail
-// with small counts -- which is exactly the structure that hid the signal, and exactly why reading
-// a sorted head answered the wrong question: empty_map's 33 rows were the third-largest count and
-// were still classified as target vocabulary on the first pass. FIFTY-NINE NAMES ARE UNEXAMINED BY
-// ANYONE. Neither the row-dominance nor the 4-of-4 may be quoted as a proportion; both are
-// directional facts about different denominators. WHY (b) IS THERE AT ALL is a trap worth carrying:
-// the census invocation passes --source-root dag --source-root src/v2, but the SUBJECT is
-// regen_input_sources, whose roots are SeedV1 and DagCorpus and exclude src/v2 entirely -- stage0
-// IS the v1 seed, and a seed reaching into src/v2 would depend on the successor it bootstraps
-// toward. The source-root FLAGS and the regen SUBJECT are not the same thing. So class (b) is
-// precisely the closure-conditioned population this change exists to make visible, sitting inside
-// the rows that had been written off, and registry-absent is ENTRY-RELATIVE rather than a fixed
-// target: a reader who takes the number as stable has made the denominator error. THE 473 IS NOT A
-// ROSTER OF UNFIXABLE ROWS. Wiring a diagnostic to it would still print a permanently-false report
-// on every class-(a) row -- which is why the arm stays unwired even though part of the population
-// is movable -- and the reason that is worse than shipping nothing is that IT TRAINS READERS TO
-// IGNORE THE CHANNEL: a diagnostic nobody reads is worth less than an absent one, because the
-// absent one is honest about its coverage. The variant stays declared because the class is real and
-// its shape is settled; the trigger for wiring it is that class (a) leave the arm -- the candidate
-// walk ceasing to propose target-language vocabulary -- after which the residue is class (b) and is
-// exactly the closure-conditioned population worth reporting. A witness asserts zero diagnostics
-// from that arm and fails the moment anyone wires it. THE TWO ARE SEPARATE DIAGNOSTICS RATHER THAN
-// ONE WITH A CAUSE FIELD, because the question is upstream of severity: registry-absent is fixed by
-// authoring an import, export-proof-failed by proving an export that already exists -- opposite
-// remedies, different owners, different populations, different reachability -- and 4b files one row
-// per class. That the two turned out to need different TREATMENT rather than merely different
-// severity is the strongest evidence the split was right. A REFUTED PREDICTION, recorded rather
-// than quietly repointed. Registry-absent was predicted to overlap heavily with UnlistedImportUse,
-// both being described as 'referenced but never imported', and the prediction was made because
-// closure membership is driven by imports. Measured on one run: 63 registry-absent names, 36
-// UnlistedImportUse names, INTERSECTION ZERO. UnlistedImportUse names .dag types masked at RESOLVE
-// time; registry-absent is dominated by Rust tokens that never reached the resolver. The reasoning
-// was wrong at the MECHANISM, not merely the magnitude. ProviderUnknown's trigger therefore does
-// NOT point at the family-closure-SVN burndown as this carrier previously stated, and the
-// falsification is recorded here rather than the trigger being silently repointed -- a repointed
-// trigger would inherit the credibility of a prediction that just died, so whatever that trigger
-// eventually becomes is argued fresh.
-
-// THE SCAFFOLD STATE BEHIND THE TRIGGER BELOW, held here as an annotation because it is rationale
-// rather than program data. owner: v1.compiler.infer, the 00_core diagnostic partition. lane:
-// where-refinement literal-wall enforcement. interim: WhereRefinementUnenforced.reason is a
-// closed-string sum, and any unlisted reason fails closed to blocking. bound: the deferral strings
-// 04_infer emits today; classifier, eval and equivalence arms must change together until the
-// authority lands.
-//
-// WHY THE TRIGGER WAS RENAMED, recorded because a meaning fork that is silently corrected leaves
-// the next reader unable to tell two capabilities were ever confused. This row formerly cited
-// feature:where-refinement-predicate-coproduct, a name that was carried at seven sites for THREE
-// different capabilities: this one, the predicate declaration authority in
-// gunbc.where_refinement_predicate_vocabulary, and refinement evidence at non-literal positions in
-// std.content_hash and std.decimal. gunbc.design_argument::guarantee_ladder (no silent regression) retires a drop by its trigger and by nothing else,
-// so satisfying the shared name here would have retired the predicate row while every string
-// classifier it names still stood.
-//
-// THIS PROSE WAS PROGRAM DATA UNTIL codex review 60718. It sat inside the String declaration below,
-// which is mirrored verbatim into the stage0 seed, so the rename roughly DOUBLED a commentary row
-// that ships in the compiler. gunbc.design_argument::source_annotations names that shape exactly: rationale belongs in an annotation,
-// and 4c's own history is the receipt -- making `//` a parse error did not make commentary
-// unwritable, it made the corpus hoist comments into `data ...: String` rows, and the first cleanup
-// swept 215 of them. This was very nearly the 216th. Moving it here removes it from the emitted seed
-// entirely, because annotations are captured on a lexical channel disjoint from semantic occurrence
-// allocation and reach no target bytes.
-//
-// THE CARRIER BELOW IS TYPED, AND WHICH TYPE IT IS WAS THE CONTESTED PART. gunbc.rung_drop was
-// proposed as the terminal and is the WRONG one: its RungDropReason is a closed coproduct of
-// LostAsPassenger, DeletedWithoutReplacement and ReplacementStaged -- three ways a guarantee FELL --
-// and nothing fell here. This row declares that an interim construction exists and names what ends
-// it, so forcing it into rung_drop would require lying about which arm applied. gunbc.design_argument::fail_closed says a
-// dissolution condition describes how admitted debt ends, and std.dissolution DissolutionCondition
-// is the type for exactly that, used by gunbc.compile_diagnostic_census
-// compile_diagnostic_census_hand_rust_dissolve_trigger and by
-// gunbc.where_refinement_predicate_vocabulary where_refinement_unenrolled_predicate_dissolve_trigger.
-// The scaffold CONTEXT -- owner, lane, interim, bound -- stays above as rationale, because it is not
-// the condition; only the condition is data.
 data where_refinement_deferral_reason_scaffold_note: DissolutionCondition = unbound_dissolution(description: "feature:where-refinement-deferral-reason-authority -- the where-refinement deferral reason has a SINGLE DECLARED AUTHORITY for its identity and its severity, so an unclassified reason cannot be written. Named as the capability and not as a mechanism: a coproduct on the diagnostic carrier is one route to it and this trigger does not require that one.")
 
 fn is_interpreter_blocking_diagnostic(d: CompilerDiagnostic) -> Bool {
@@ -1297,17 +877,6 @@ type DeclaredFuncEnv {
   signatures: Map<String, DeclaredFuncSig>
 }
 
-// The module-item kind a node was CONSTRUCTED as, carried from the parse constructor that already
-// knew it. It is a positive authority: no consumer re-derives an item's kind from the ABSENCE of
-// body / transport / children / properties, because a discriminator built from absence fails
-// silently toward whichever bucket absence defines -- v1.compiler.parse parsed_module_item_kind
-// records the two fail-opens that rule was ruled from. `NotAModuleItem` is what every expression,
-// type-expression, field, variant, param and synthetic node carries: it says this node was never
-// constructed as a module item, which is a DIFFERENT statement from `ModuleItemUnrecognized`, the
-// value the parser's own item-error constructor stamps when the leading keyword was not one of the
-// item keywords it recognises. Constructions that rebuild an existing node propagate the field from
-// the node they rebuild, so an item keeps the kind its constructor gave it across resolve,
-// inference and emission.
 type ParsedModuleItemKind
   = ModuleItemTypeDeclaration
   | ModuleItemFunction
@@ -1317,14 +886,6 @@ type ParsedModuleItemKind
   | ModuleItemUnrecognized
   | NotAModuleItem
 
-// Whether a declaration carries the authored `test` marker. The marker is sugar on an ordinary
-// fn or data item: it does not change what the item IS (module_item_kind), it segregates test
-// code from serving code. Every node the parser did not construct from a marked item carries
-// Unmarked; constructions that rebuild a node propagate the marker from the node they rebuild.
-//
-// ITS CONSUMER IS v1.compiler.compile test_reference_diagnostics, which refuses any reference to
-// a TestMarked declaration and any dependency of serving code on test code. The text scanners that
-// read `test fn` from source are not its consumer: the v2 one is blocked on v2's grammar, not on v1.
 type DeclarationMarker = Unmarked | TestMarked
 
 type Node {
@@ -1637,24 +1198,6 @@ fn field_node_default_value(n: Node) -> Node? {
   } else { none }
 }
 
-// THE ONE SPELLING OF THE OUTPUT-CHANNEL PROPERTY, read by the parser that mints
-// it and by every reader that looks for it.
-//
-// It existed as TWO spellings and the readers silently diverged. The parser minted
-// the property with the stored name "from_key" while its `name_span` covers the
-// source token `from`; every reader goes through `field_init_node_name_at`, which
-// is span-derived, so every comparison against "from_key" was Absent FOR EVERY
-// PROGRAM -- four dead readers, and the emitter answering declared `from` keys
-// with a default it should never have needed. The interpreter's own reader
-// accepted BOTH spellings, which is why the two directions of one procedure
-// disagreed without anything going red (gunbc.design_argument::single_authority -- a nickname duplicates
-// work at the meaning layer; gunbc.design_argument::fail_closed -- the emitter fabricated where it should
-// have read).
-//
-// Converging them on the LENIENT side -- teaching the emitter to accept both --
-// would have given the nickname a second permanent home. The stored name is now
-// the authored token, so stored and span-derived agree by construction and there
-// is one spelling to compare against.
 data field_from_key_property_name: String = "from"
 
 fn field_node_from_key(n: Node, source_indices: Map<String, NewlineIndex>) -> String? {
@@ -1932,21 +1475,6 @@ fn decl_ref_coords_from_call_expr(
   }
 }
 
-// TOTALITY IS THE REPAIR, not a check beside it. This was a flat_map whose Absent arm
-// returned [], so an entry that could not be interpreted was DROPPED: N authored entries
-// collected to fewer than N, and in the all-malformed case to zero — at which point
-// fn_admit_callers returned Present-and-empty and the admission wall refused every caller
-// while the diagnostic named the CALL SITE, the one place with nothing wrong. The parser's
-// admit_callers_property_nonempty guard does not catch this: it counts list CHILDREN before
-// interpretation, so it refuses a syntactically empty list and cannot see a list that
-// EMPTIES during collection.
-//
-// Mapping to a total per-entry outcome makes the shrink unrepresentable at this seam rather
-// than detected after it: the result length equals the authored length by construction, so
-// "the roster is smaller than the author wrote" has no spelling here. A post-collection
-// count check would not have been equivalent — three entries with one malformed still
-// collect to a nonempty list and pass any threshold, while silently dropping a caller the
-// author explicitly admitted.
 fn admit_callers_entries_from_list(
   exprs: List<Node>,
   source_indices: Map<String, NewlineIndex>
@@ -2096,10 +1624,6 @@ data transport_query_key: String = "query"
 data transport_body_key: String = "body"
 data transport_stdin_key: String = "stdin"
 data transport_stdin_file_key: String = "stdin_file"
-// A shell transport MAY declare a per-leg wall-clock ceiling, naming the call's value. It is a
-// field of the transport declaration, exactly like `stdin`: what arms the kill is the transport
-// saying so, never a parameter spelled a particular way in the caller (review 96999). A transport
-// that does not declare it keeps main's behavior byte for byte -- no group, no kill, no overrun.
 data transport_wall_deadline_key: String = "wall_deadline"
 data transport_verb_key: String = "verb"
 data transport_response_format_key: String = "response_format"
@@ -2182,10 +1706,6 @@ fn file_transport_node(occurrence_identity: NodeOccurrenceIdentity, base_path: N
   make_transport_node(occurrence_identity: occurrence_identity, properties: props, children: [], body: none, span: span)
 }
 
-// The property channel a type parameter's KIND annotation rides on. Named once here because the
-// parser writes it (v1.compiler.parse collect_type_param_names) and the resolver reads it
-// (v1.compiler.resolve), and a property key spelled at both ends is the same literal standing in
-// two authorities -- gunbc.design_argument::single_authority.
 fn type_param_kind_property_name() -> String {
   "__param_kind"
 }
@@ -2295,46 +1815,10 @@ fn transport_verb(t: Node, source_indices: Map<String, NewlineIndex>) -> Node? {
 fn is_rest_transport(t: Node, source_indices: Map<String, NewlineIndex>) -> Bool { transport_base_url(t: t, source_indices: source_indices) != none }
 fn is_shell_transport(t: Node) -> Bool { t.body != none }
 fn is_file_transport(t: Node, source_indices: Map<String, NewlineIndex>) -> Bool { transport_base_path(t: t, source_indices: source_indices) != none }
-// A bare transport is the one undeclared_transport_node builds: no properties, no argv, no body. It
-// declares no realization, so it binds UnboundOperation and refuses; it is not a local transport.
 fn is_bare_transport(t: Node) -> Bool {
   t.properties |> count == 0 && t.children |> count == 0 && t.body == none
 }
 
-// The precedence is declared ONCE here and every consumer reads it. Absent = the transport
-// matches no roster member.
-//
-// WHAT THIS CHANGES AND WHAT IT DOES NOT, because the two are easy to conflate. Local used to be
-// defined as "not rest, not shell, not file", which made it ABSORB every transport the other
-// three predicates declined -- so the dispatch's `unrecognized transport kind` arm could not be
-// reached by any input whatsoever, and a check whose red is unreachable is a decoration:
-// permanently green and cited as coverage (DESIGN, the reachability-read-as-occupancy class).
-// Local is now a POSITIVE test, so that arm is reachable and an unrecognized transport is refused
-// instead of silently emitting as a direct function call. (Local was later renamed
-// UndeclaredTransport: the bare node only ever meant that no transport was declared, and that arm
-// now binds to UnboundOperation, which refuses too -- see v1.compiler.emit
-// emit_unbound_operation_refusal.)
-//
-// IT DOES NOT MAKE THE ARM FIRE ON ANY SOURCE SPELLING TODAY, and this PR does not claim it does.
-// A REACHABLE WALL AND A WALL THAT FIRES ARE DIFFERENT PROPERTIES. Both parse_file_fields and
-// parse_rest_fields substitute an empty string literal when their key is omitted, rather than
-// producing a transport node carrying no recognized key, so every transport the PARSER builds
-// still lands in a roster member. The arm's occupancy is therefore zero and its reachability is
-// bounded by the parser, not by this predicate -- which is the honest statement of what moved:
-// the absorbing arm is gone, the fabricated default that keeps it unoccupied is the open next
-// step and belongs to the parser, not here.
-//
-// AND THE FABRICATED DEFAULT IS LOAD-BEARING IN THE OTHER DIRECTION TOO, which is sharper than
-// "unoccupied arm" and is recorded here so the next reader does not discover it mid-cut
-// (crisp-crane-201 via deep-ant-102, 2026-08-23). Kind is discriminated by MARKER-FIELD PRESENCE:
-// rest is "carries base_url", and the parser's substituted empty string literal IS that marker.
-// Making base_url refuse when absent therefore does not merely tighten a value -- it deletes the
-// rest tag, and every rest transport in the corpus reclassifies as LOCAL. So the parser repair is
-// not a parser repair alone: whoever makes the marker refusable owes an explicit kind tag in the
-// same change. It is deliberately NOT taken here -- this cut binds meaning, it does not move the
-// discrimination -- and it is the reason no arm of bind_operation_transport requires a base_url
-// value: a binding that demanded one would move the classifier while its oracle watched only the
-// emitted bytes, which report THAT output moved and never that the CLASSIFIER moved.
 fn classify_transport(t: Node, source_indices: Map<String, NewlineIndex>) -> TransportKind? {
   if is_rest_transport(t: t, source_indices: source_indices) { Present { value: RestTransport } }
   else if is_shell_transport(t: t) { Present { value: ShellTransport } }
@@ -2409,7 +1893,6 @@ fn transport_stdin_file(t: Node, source_indices: Map<String, NewlineIndex>) -> N
   find_property(props: t.properties, prop_name: transport_stdin_file_key, source_indices: source_indices)
 }
 
-// THE ONLY WAY A SHELL LEG GETS A CEILING: the transport declares the field, and this reads it.
 fn transport_wall_deadline(t: Node, source_indices: Map<String, NewlineIndex>) -> Node? {
   find_property(props: t.properties, prop_name: transport_wall_deadline_key, source_indices: source_indices)
 }
@@ -2531,21 +2014,6 @@ fn expr_has_non_tail_self_call(texpr: Node, fn_name: String, in_tail: Bool, sour
   }
 }
 
-// THE SERVICE-CONFIG FIELD SET IS ONE AUTHORITY, and it is a coproduct rather than a list of
-// string literals because the property spellings had THREE copies before this: minted here,
-// matched in `04_infer` `service_config_field_judgment`, and (in authored spelling) matched in
-// `02_parse` `parse_config_fields`. Review 55463 on gunbc#9028 caught the cost exactly: the
-// judgment claimed a new field would fail to compile, and it would not — it was an `if/else if`
-// chain over string literals whose else-arm classified any unrecognised property as carrying no
-// reference, so a field added to the parser without a matching arm routed silently to
-// `diagnostics: []`. That recreates the fail-open the change exists to close, one level up.
-//
-// With the spellings derived from this coproduct and the judgment matching it totally, a new
-// variant forces an arm in `service_config_field_property_name` AND in the judgment. The residue
-// is declared rather than papered over: `service_config_known_fields` is a hand-authored roster,
-// so a variant added without a row there is unreachable from the judgment and lands in the
-// carries-no-reference arm. Its next-rung trigger is a variant-enumeration primitive; until one
-// exists, the roster is the one place that must be edited and every other site refuses.
 type ServiceConfigField
   = SvcEndpoint
   | SvcAuth
@@ -2573,18 +2041,6 @@ fn service_config_field_for_property_name(name: String) -> ServiceConfigField? {
     |> first
 }
 
-// `retry` WAS A FIELD HERE AND IS DELETED AT THE ROOT, not left parsed-and-unread.
-// Measured before removal: `service_config_retry` had zero callers in the whole tree, and
-// NEITHER realization retries anything -- `05_emit_rust.dag` has no occurrence of retry or
-// backoff, and the interpreter's only match for either word is an unrelated doc comment. So
-// the field was declared policy with no consumer (gunbc.design_argument::fail_closed, specification without
-// execution). It was also in the wrong layer: `max_attempts: 3` is OUR policy authored
-// inside a cited upstream module, which is the literal-where-a-parameter-should-be-received
-// tell for the gunbc.design_argument::single_authority layer inversion. `rate_limit` is deliberately NOT deleted beside
-// it -- a published request ceiling is a fact ABOUT the dependency and belongs in extdeps;
-// a retry policy is a fact about how WE call it and belongs to the caller. When a retrying
-// realization exists, its policy arrives as a workflow-layer carrier parameterized per call
-// site, not as a literal frozen into a dependency's module.
 fn service_config_properties(endpoint: Node, auth: Node?, auth_input: Node?, auth_source: Node?, rate_limit: Node?) -> List<Node> {
   let zero_span = no_span()
   let ep_prop = [make_field_init_node(occurrence_identity: OccurrenceSynthetic, name: service_config_field_property_name(field: SvcEndpoint), value: endpoint, span: zero_span, name_span: zero_span)]
@@ -2672,43 +2128,6 @@ fn kernel_span(name: String) -> SourceSpan {
   SourceSpan { file: concat("<kernel:", name, ">"), start: 0, end: string_length(s: name) }
 }
 
-// THE RECOGNIZER, HOMED BESIDE ITS MINTER. kernel_span above is what synthesizes the pseudo-file a
-// kernel node carries, and every kernel construction in this seed sets
-// ident_span: kernel_span(name: <the node's own name>) beside name: <that same name>. So comparing
-// a span's file against kernel_span(name: name).file asks the CONSTRUCTOR whether it built this
-// node -- exact equality against the authority rather than a prefix test over its output.
-//
-// RELOCATED HERE FROM v1.compiler.infer_env, WHERE THE AUTHORITY SAT ABOVE ITS OWN SUBJECT. That
-// module declared this predicate and never called it: its three consumers were v1.compiler.infer,
-// v1.compiler.emit_rust and -- by re-derivation rather than by call -- declaration_provenance_of
-// below, which sits in THIS module and therefore could not import it at all without closing an
-// import cycle (v1.compiler.infer_env imports v1.std.core). So the one fact had two spellings for a
-// purely positional reason, and the second spelling was not the weaker one by accident: the
-// relocated body asked kernel_span, while the infer_env body inlined `concat("<kernel:", name, ">")`
-// as a literal. That made it a second authority for the SPAN FORMAT as well as for the identity
-// question -- the format is minted in exactly one place, and a reader of the old body could not see
-// that it was reproducing kernel_span's output by hand.
-//
-// WHAT THIS CLOSES, STATED AS THE STATE THAT IS NOW UNWRITABLE. Editing kernel_span's spelling used
-// to leave the infer_env literal answering the OLD format with no refusal anywhere -- the minter and
-// its recognizer disagreeing silently, which is the coincidence the previous note here recorded as
-// "no refusal fires if one is edited". There is now one format authority and one identity authority
-// and they are the same declaration, so that divergence has no constructor.
-//
-// CAVEAT THAT BOUNDS WHAT THIS MAY CLAIM, NARROWED BUT NOT DISCHARGED. There are still two
-// declarations of kernel_span in this seed -- this one and v1.compiler.infer's -- with
-// byte-identical bodies, and that module's own call sites bind its local twin by shadowing. Every
-// consumer of the identity question now routes through the one predicate below, so the surviving
-// exposure is exactly the two kernel_span bodies, not the four recognizers it used to be. That
-// consolidation is a separate change: it is a deletion in v1.compiler.infer, not an edit here.
-// WHICH QUESTION THIS ANSWERS: "is this node the KERNEL MINT for that spelling?" Exact equality of
-// ident_span.file against kernel_span(name).file -- the strict mint test. Two consumers REQUIRE it to
-// stay mint-only and must NOT be widened to the home question: declaration_provenance_of below (its
-// KernelMinted arm is exactly the no-corpus-declaration case) and v1.compiler.infer
-// declared_head_is_kernel_scalar_by_name (a structured corpus kernel such as std.types::Bool =
-// True | False, or HostText/FreeMonoid-String, must walk PAST the scalar arm unjudged --
-// gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel). The home
-// question is the SEPARATE predicate resolved_reference_is_kernel_name below.
 fn resolved_node_is_kernel_identity_for_name(node: Node, name: String) -> Bool {
   match node.ident_span {
     Present { value: sp } => sp.file == kernel_span(name: name).file
@@ -2716,14 +2135,6 @@ fn resolved_node_is_kernel_identity_for_name(node: Node, name: String) -> Bool {
   }
 }
 
-// WHICH QUESTION THIS ANSWERS: "is this a reference to the kernel's <name>?", by mint OR home -- the
-// kernel mint for that spelling, OR a corpus declaration at that spelling's std.kernel_spelling home
-// (kernel_spelling_holds_home on the node's declaring (module_path, decl_name)). It reproduces the
-// leaf-spelling behaviour the #17458 identity sites replaced (a leaf match accepted both the mint,
-// bare Bool, and its home, std.types.Bool) while still refusing a lookalike on no row
-// (v2.std.text::String = FreeMonoid<Char>). Used by those identity sites (equality_argument_by_target,
-// preserve_nominal_brand_on_resolve, expand_nominal_alias_rhs_by_name, resolve_node_bounded) and by
-// b1's host-text/checkpoint readers; NOT by the two mint-only consumers named above.
 fn resolved_reference_is_kernel_name(node: Node, name: String) -> Bool {
   let is_mint = match node.ident_span {
     Present { value: sp } => sp.file == kernel_span(name: name).file
@@ -2739,17 +2150,6 @@ fn resolved_reference_is_kernel_name(node: Node, name: String) -> Bool {
   }
 }
 
-// THE PROVENANCE MINT, WITH ITS KernelMinted ARM DERIVED RATHER THAN RE-SPELLED.
-// gunbc.type_reference_decl_file_occurrence_census's kernel-minted-provenance row (retired 2026-11-10) stated the
-// constraint this arm now satisfies: the KernelMinted arm must be DERIVED from the predicate that
-// already owns kernel identity by exact equality, because a further spelling test would add an
-// authority while claiming to remove one. The predicate is directly above; this reads it.
-//
-// THE ORDER OF THE ARMS IS LOAD-BEARING AND IS WHAT MAKES THE BAD STATE UNWRITABLE. A kernel mint
-// has no declaration in the corpus, so CorpusDeclared must be unreachable for one. It is reached
-// only in the else of the kernel arm, so there is no input on which this function hands a kernel
-// identity to a consumer that will read it as a declared file path -- the confusion
-// gunbc.recurring_failure_mode state_space_conflation's third form records.
 fn declaration_provenance_of(item: Node) -> TypeDeclarationProvenance {
   match item.ident_span {
     Absent => DeclarationIdentityAbsent
@@ -2764,16 +2164,6 @@ fn declaration_provenance_of(item: Node) -> TypeDeclarationProvenance {
   }
 }
 
-// The reference-site counterpart: project the resolved node bound to the reference, and fall back
-// to the node's own ident_span when the reference IS the declaration. The shape defect this
-// projection has always had is unchanged and is NOT repaired here -- it cannot tell `this node is
-// its own declaration` from `this reference was not resolved here`, and in the second case answers
-// about the file the REFERENCE sits in. What changes is that its answer is no longer a String a
-// consumer may re-interpret: it is a provenance, and the only thing downstream of it is a decision.
-// The two states are now told apart by type_reference_identity below. This read keeps its collapsed
-// answer on purpose until the renderer reroute is measured, and that mis-keying is declared as
-// gunbc.rung_drop type_reference_location_fallback_keys_production_realization rather than left
-// silent.
 fn type_reference_provenance(n: Node) -> TypeDeclarationProvenance {
   match n.inferred {
     Present { value: Resolved { node: rt } } => declaration_provenance_of(item: rt)
@@ -2781,13 +2171,6 @@ fn type_reference_provenance(n: Node) -> TypeDeclarationProvenance {
   }
 }
 
-// THE SPLIT OF THE ARM ABOVE, as a separate query so the production answer stays byte-identical
-// until the reroute is measured (std.coercion TypeReferenceIdentity says why each arm is decided
-// from structure). Kernel identity is read through declaration_provenance_of, which already owns
-// it by exact equality, so this adds no second kernel recognizer.
-// EVERY ParsedModuleItemKind ARM IS SPELLED, no wildcard. A kind that should key as a declaration
-// must be a compile-time decision here, never a silent `not a declaration` that reads as a refusal
-// (the positive-authority rule stated on ParsedModuleItemKind itself; review 67150).
 fn declaration_node_provenance(n: Node) -> TypeDeclarationProvenance? {
   match declaration_provenance_of(item: n) {
     KernelMinted { minted_name: nm } => Present { value: KernelMinted { minted_name: nm } }
@@ -2850,10 +2233,6 @@ fn type_reference_declaration_identity(n: Node) -> TypeReferenceIdentity {
   }
 }
 
-// FOR REPORTING ONLY -- an instrument or a diagnostic rendering a provenance as the path it stands
-// on. Nothing that DECIDES may consult this: reading a decision's input back out of a string is
-// precisely the round trip this construction removed, and the empty answer for an absent identity is
-// a rendering choice rather than an identity.
 fn provenance_reported_file(p: TypeDeclarationProvenance) -> String {
   match p {
     CorpusDeclared { decl_file: f } => f
@@ -2876,17 +2255,6 @@ fn make_file_span(file: String, start: Int, end: Int) -> SourceSpan {
   SourceSpan { file: file, start: start, end: end }
 }
 
-// The ONLY fileless SourceSpan constructor, and it takes no offsets. A span either
-// names the file it was authored in (make_file_span / kernel_span) or is the null span:
-// there is no third constructor that accepts real start/end offsets while fabricating
-// the file, because such a span asserts a located range inside a file that does not
-// exist. make_span(start:, end:) was exactly that constructor and is deleted; every one
-// of its call sites passed 0, 0, so the offset parameters only ever served to make the
-// fabrication look located.
-//
-// The "<synthetic>" file name itself is NOT this rule's subject -- it is the FilePath
-// non_empty sentinel tracked by std.types file_path_sentinel_scaffold_note and dissolves
-// with feature:optional-textfile-and-source-span.
 fn no_span() -> SourceSpan {
   SourceSpan { file: "<synthetic>", start: 0, end: 0 }
 }
@@ -2902,13 +2270,6 @@ type NewlineIndex {
   char_codes: List<Int>
 }
 
-// THE ONE NEWLINE-INDEX CONSTRUCTOR. It consumes CHARACTERS, never text: the offsets it folds and
-// the char_codes it carries are both read off the list it is handed, so nothing here converts. That
-// is what lets the ingest route build its index from the tokenizer's converted characters instead of
-// converting the same source a second time (roadmap row v1-source-chars-converted-once, whose
-// carrier v1.compiler.tokenize carries those characters out on `V1LexArtifact`). A caller holding
-// only text converts ONCE itself and passes the result: that is what the wrapper below does, and it
-// is the only place the conversion for an index happens.
 fn newline_index_from_chars(file: String, char_codes: List<Int>) -> NewlineIndex {
   let offsets = char_codes |> enumerate |> fold(init: [], f: (acc, pair) =>
     if pair.second == 10 { list_push(acc, pair.first) } else { acc }
@@ -2916,19 +2277,7 @@ fn newline_index_from_chars(file: String, char_codes: List<Int>) -> NewlineIndex
   NewlineIndex { file: file, offsets: offsets, char_codes: char_codes }
 }
 
-// The text-side wrapper over the ONE constructor above: it converts the source and hands the
-// characters down, doing no index work of its own. Correct for a caller that holds text and nothing
-// else -- v1.compiler.infer's synthetic kernel entries, and the claim fixtures that build a single
-// file's index. A caller on the ingest route must NOT reach for it: the tokenizer has already
-// converted those bytes, and converting them again is the repeated work
-// gunbc.roadmap::v1-source-chars-converted-once removes.
 fn build_newline_index(file: String, source: String) -> NewlineIndex {
-  // THE THIN TEXT-INPUT WRAPPER: it converts because it is handed text, then delegates to the one
-  // constructor. The ingest route does not go through here -- it hands the lex's own characters to
-  // newline_index_from_chars, which converts nothing (node://v1-source-chars-converted-once).
-  // Counted at the site: a caller that reaches for this wrapper on a source whose lex already
-  // converted it pays a second conversion, and that is what the ingest route must not do.
-  // Zero effect unless the seed is built with the text_lookup_work_counter feature.
   let _ = record_host_text_chars_conversion()
   newline_index_from_chars(file: file, char_codes: chars(source))
 }
@@ -2947,83 +2296,6 @@ fn byte_to_line_col(index: NewlineIndex, offset: Int) -> LineCol {
   LineCol { line: line, col: col }
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE ONE AUTHORITY FOR A REFUSAL'S LOCATION.
-//
-// A span carries two CHAR offsets into a file. Offsets are the compiler's own units; what an
-// author reads is a POSITION -- file, line, column -- the triple they can type into an editor.
-// A refusal whose location cannot be reproduced in an editor is not a location, however many
-// digits it carries, so the honest alternatives are exactly two: say where it is, or say in
-// words that it cannot be said. This block is the only thing in the seed that renders a POSITION or
-// an honest unlocated phrase; every site that still prints raw offsets is named below as a surviving
-// leaf, not quietly left out of the claim.
-//
-// WHY IT IS ONE PLACE AND NOT ONE PER CALL SITE (gunbc.design_argument::earliest_unjustified_boundary). Before this block there was no
-// authority at all: each producer formatted a location itself. The compile lane printed
-// `{file}:{start}-{end}`; the emitted CLI printed `{file}:{line}:{col}` from its own walk; and host
-// Rust formatted `{file}:{line}:{col}` again in Rust. One diagnostic therefore reached the same
-// author twice in different units -- measured at the pre-PR head, `(m.dag:133-134)` from the lane and
-// `error[m.dag:9:5]` from the CLI for the SAME call-shape refusal: the same place, two units, which
-// reads as a compiler that does not know where it is.
-//
-// WHAT THIS BLOCK GOVERNS AT THIS HEAD, site by site rather than as a slogan. In the SEED, every
-// reader-facing position now comes from `locate_span` and `render_span_location`: the emitted CLI's
-// diagnostic block and its caret (`05_emit_rust.dag` `render_one_diagnostic`), the emitted
-// `compile_error!` texts (`render_rust_optional_carrier_inner`'s Absent arm,
-// `emit_width_type_arg_identity_refusal`, `rust_type_arg_identity_spelling`'s
-// UnitVariantPhantomEvidenceUnavailable arm, `emit_shell_call`'s argv-element refusal,
-// `fm_located_refusal`), the parse lane (`02_parse.dag` `field_init_position`), and the compile lane's
-// self-compile refusal (`compile.dag` `stage0_self_compile_refusal_message`, via
-// `interpreter_blocking_diagnostic_messages_with_source_indices`).
-//
-// HOST RUST CALLS THIS, IT DOES NOT REIMPLEMENT IT. The breadth census, enumerated rather than
-// summarised: SEVEN host formatters used to compose `{file}:{line}:{col}` in Rust --
-// `module_path_index/index.rs` `ModuleBindingRefusal::rendered`, `cli_run.rs` `run_dag_parse_sweep`,
-// `declaration_index.rs` `render_finding`, `cli_run.rs` `format_error_loc` (the most-used one, 4
-// call sites), `cli_run/entry_resolve.rs`'s qualified-projection census line and its `parse-failed
-// at …` line, and `cli_run/test_marker.rs` `located_parse_refusal`. All seven now call the function
-// emitted from here: four call `render_span_location`, and `run_dag_parse_sweep` /
-// `render_finding` call `render_span_location_in_stream` in the tokeniser, because the caller that
-// holds the file's text can hold the stream -- and the stream is the only thing that can answer
-// 'this file produced no lexeme'. SIX lane calls went through the 1-arg name, which printed raw
-// offsets: five printing sites (`cli_run/emit_host.rs` x3, `target_invocation_host.rs` x2) and one
-// count-only site; all six now pass the `source_indices` they already held to
-// `interpreter_blocking_diagnostic_messages_with_source_indices`, and the 1-arg name is DELETED.
-// What the hand-written formats could not express is the point of the change, not a side effect: a
-// span with no index used to come back as the BARE PATH, which reads as a location with the position
-// missing, and now comes back as the typed `<file>: (no position: <cause>)` naming the file.
-//
-// NOT CONVERTED, named so the census is complete rather than convenient: `bin/diagnostics_witness.rs`
-// `diag_line_col` and `cli_run/required_floor_runner.rs`'s line scan read coordinates in order to
-// COMPARE them against asserted numbers -- they render nothing for a reader, so routing them through
-// a renderer would be the wrong dependency. `main.rs` `render_one_diagnostic` still shows a
-// `byte_to_line_col` + `format!` in the committed copy: `main.rs` is a declared member of
-// `EMITTER_PRODUCED_DIVERGENT_STAGE0_FILES` (`src/v1/05_emit_rust.dag`
-// `emit_main_rs`/`emit_main_diagnostic_fns`, note `emitter_produced_divergent_note`), the regenerator
-// rejects a hand edit to it, and the EMITTER already renders through `render_span_location`;
-// reconciling the committed copy with its emitter is the byte-equality leaf, not this change.
-//
-// WHY THIS COULD NOT LAND IN ONE COMMIT (stated because the ordering is not obvious, and a future
-// reader will otherwise "simplify" it). A host call to `crate::v1_std_core::render_span_location`
-// only compiles once the stage0 MIRROR emitted from this seed carries that function, and mirrors are
-// written by the regenerator, never by hand (gunbc.design_argument::fail_closed). So the seed edit and its hand-written
-// callers cannot be one commit: tried and measured, the regenerator's own verify fails (REGEN-EXIT=1)
-// because it compiles the emitted candidate against the hand-written files copied from the working
-// tree. The seed lands first, the heal job publishes the mirror, and this commit cuts the host over.
-//
-// The deletion test is
-// dag/test/claim/diagnostic_span_location_rendering_witness.dag: one row reads the lane line and
-// the CLI line for a single diagnostic, so a second formatter growing back makes them disagree.
-//
-// THE UNLOCATED ARM IS TYPED, AND IT KEEPS THE FILE. When a span cannot be placed the answer is
-// `Unlocated { cause: ... }` naming WHY, and `render_span_location` renders it in words that
-// cannot be mistaken for a position: never `byte 75`, never a bare `<synthetic>` where a path
-// belongs, and never an offset dressed as a location. The file is kept even when the position is
-// lost -- a refusal about `cfg/nolexemes.dag` must still say so.
-// ---------------------------------------------------------------------------------------------
-
-// A span that COULD be placed. 1-based line and column, the units an editor takes; the end is
-// carried so a range that straddles lines is not silently narrowed to its first position.
 type LocatedSpan {
   file: String
   start_line: Int
@@ -3032,9 +2304,6 @@ type LocatedSpan {
   end_col: Int
 }
 
-// WHY a span could not be placed. Named causes, not prose: a refusal can be routed by cause, a
-// claim can assert WHICH reason it got, and a caller that must not degrade (a build gate, say)
-// can match on the one it cares about instead of pattern-matching sentences.
 type UnlocatedCause
   = FileHasNoLexemes { file: String }
   | NoSourceIndex { file: String }
@@ -3045,36 +2314,14 @@ type SpanLocation
   = Located { at: LocatedSpan }
   | Unlocated { cause: UnlocatedCause }
 
-// The words that stand WHERE A POSITION WOULD STAND. Deliberately carries no digit run followed
-// by a colon, so neither a reader nor a test can mistake it for a location: the claim's
-// structural predicate accepts `m.dag:9:5` and refuses everything this arm can print. The file is
-// printed by `render_span_location` in front of it, because a refusal that loses which file it is
-// about is worse than one that loses the position.
 data unlocated_position_phrase: String = "(no position:"
 
-// THE FILE A SYNTHESIZED NODE CARRIES. `no_span()` stamps it, and it is NOT a path: printing it
-// where a path belongs tells an author to open a file that does not exist. It stays the marker for
-// nodes the compiler MADE; a real file whose position is lost is `FileHasNoLexemes`/`NoSourceIndex`
-// below, which keeps the real path -- a real file's position is not "synthetic".
 data synthetic_span_file: String = "<synthetic>"
 
 fn file_has_no_lexemes(file: String) -> SpanLocation {
   SpanLocation.Unlocated { cause: FileHasNoLexemes { file: file } }
 }
 
-// WHETHER a span can be placed, and where. Four refusals, each with its own cause and each
-// keeping the file it is about:
-//   * SynthesizedNode -- the compiler made this node; there is no source behind the span at all.
-//   * FileHasNoLexemes -- the file is real and named, but pure trivia (comments/whitespace/nothing)
-//     produced no lexeme, so there is no position to report. NOT produced here: only a caller that
-//     holds the token stream can know it, so it is decided in the tokeniser, by
-//     `token_stream_has_no_lexemes` (built from `is_trivia_shape`, the same predicate the EOF-span
-//     rule uses) and said by `render_span_location_in_stream`. A caller that has only a span gets
-//     NoSourceIndex or a Located answer, never a guess about lexemes.
-//   * NoSourceIndex -- the compiler has not indexed the source it is refusing in, so the line is
-//     genuinely not known. Printing the offsets instead is the original sin this block removes.
-//   * SpanOutsideIndexedSource -- the span disagrees with the file (negative, inverted, or past
-//     the end). Guessing a line from a span the file contradicts would be a second lie.
 fn locate_span(span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> SpanLocation {
   if span.file == synthetic_span_file {
     SpanLocation.Unlocated { cause: SynthesizedNode { authored_file: synthetic_span_file } }
@@ -3100,8 +2347,6 @@ fn locate_span(span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> S
   }
 }
 
-// WHY, in words, for each cause. One match, so a new cause cannot be added without saying what it
-// sounds like -- there is no default arm.
 fn unlocated_cause_phrase(cause: UnlocatedCause) -> String {
   match cause {
     FileHasNoLexemes { file: _ } => "file has no lexemes)"
@@ -3111,11 +2356,6 @@ fn unlocated_cause_phrase(cause: UnlocatedCause) -> String {
   }
 }
 
-// The file a refusal is ABOUT -- and the empty string when there is no file to name. A refusal
-// about a real file must always say which one, even when its position is lost; a SYNTHESIZED node
-// has no file behind it, and printing the sentinel `<synthetic>` in a file position would tell an
-// author to open something that does not exist. `render_span_location` omits the prefix here, so
-// the sentinel never appears where a path belongs.
 fn unlocated_cause_file(cause: UnlocatedCause) -> String {
   match cause {
     FileHasNoLexemes { file: file } => file
@@ -3125,24 +2365,10 @@ fn unlocated_cause_file(cause: UnlocatedCause) -> String {
   }
 }
 
-// THE ONLY THING THAT PUTS A LOCATION INTO WORDS.
-//
-// A refusal's LOCATION is where it starts -- `file:line:col`, the triple an editor accepts. The
-// EXTENT of a span is not part of a location: it is what the caret block under the refusal shows,
-// and a caller that needs it takes `located_span_of` rather than a string. Rendering the end here
-// would put a range where a position belongs and change every `error[file:line:col]:` the CLI
-// prints -- a second format for the same fact, which is the thing this block is here to remove.
-//
-// THE UNLOCATED ARM KEEPS THE FILE AND SAYS SO: `cfg/nolexemes.dag: (no position: file has no
-// lexemes)`. That line is deliberately not a location -- no editor accepts it -- which is the
-// point: the alternative was `byte 75`, a byte count wearing a location's clothes.
 fn render_span_location(span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> String {
   render_span_location_of(location: locate_span(span: span, source_indices: source_indices))
 }
 
-// THE ONE RENDERER: a decided location in, reader-facing text out. Every arm that says WHERE is
-// here, and nothing upstream of it formats a position -- `locate_span` decides, the stream entry
-// above decides, and this says it.
 fn render_span_location_of(location: SpanLocation) -> String {
   match location {
     Located { at: at } =>
@@ -3154,12 +2380,6 @@ fn render_span_location_of(location: SpanLocation) -> String {
   }
 }
 
-// The same question with only the located answer, for a caller that genuinely needs the triple
-// (a caret column, a slice) and has a fallback for its absence. The seed's optional
-// spelling is `T?` with Present/Absent, as at `Node`'s `ident_span` field in this module. Prefer
-// `render_span_location`:
-// a caller that reaches past this has to decide what to say when there is no position, and that
-// decision belongs here.
 fn located_span_of(span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> LocatedSpan? {
   match locate_span(span: span, source_indices: source_indices) {
     Located { at: at } => Present { value: at }
@@ -3311,42 +2531,11 @@ fn qualified_last_segment(name: String) -> String {
   }
 }
 
-// A container-table lookup has THREE answers, not two. container_expected_arity
-// returning Absent conflates "this name is not a container" -- String, Bool, and
-// every user record, which is the correct answer for the overwhelming majority of
-// type-position names -- with "this IS a container spelling, and it is one we do
-// not recognize", which is ignorance. Rendering the second as the first is the
-// empty-observation narrow of gunbc.design_argument::fail_closed: the arm answers "not under-
-// parameterized" / "not a keyed map" about a name it could not classify at all,
-// and the wrong answer produces no evidence of itself.
-//
-// The discriminator refuses; it never DECIDES. Matching on the leaf to pick a
-// container kind would collapse a qualified spelling onto the kernel row and
-// silently realize the wrong one (the std.nat.Nat collision class). Matching on
-// the leaf to REFUSE selects no kind and no template: its worst case is a located
-// diagnostic closed by declaring the row it names.
 type ContainerSpellingVerdict
   = ContainerSpellingDeclared { arity: Int }
   | NotAContainerSpelling
   | ContainerSpellingUnknown { container_leaf: String }
 
-// The known container leaves are read from container_type_arity itself -- the same
-// authority the Present arm consults -- so this is not a third roster (
-// gunbc.design_argument::single_authority). The lowercase alias spellings that container_template_alias_rows
-// additionally carries are deliberately NOT read here: "list", "map" and "set" are
-// ordinary identifier spellings, so a binder or field named `map` would be refused
-// as an unrecognized container. The wall is drawn where the refusal cannot be
-// wrong about what kind of name it is looking at.
-//
-// A DOTTED head is NOT decided here at all. A qualified name asked for a declaration
-// IDENTITY, so its container-ness and arity belong to the resolved declaration at the
-// emitter (v1.compiler.infer_types.container_head_is_lowerable / reground_dotted_container_head),
-// never to the leaf spelling read off the module path. Refusing a dotted head from this
-// leaf key was the bug: it refused std.types.List / Map / Set (which must lower exactly as
-// the bare spelling does) AND refused a List declared in an unrelated module (the foreign
-// homonym, which must keep its own representation). A dotted head that resolves to NO
-// declaration still refuses, located -- v1.compiler.infer 'unresolved type' -- with no
-// fallback to this leaf key. BARE heads keep the leaf path below (that population is PR5/6's).
 fn known_container_leaf(name: String) -> String? {
   if contains(name, ".") {
     none
@@ -3364,16 +2553,6 @@ fn container_spelling_verdict(name: String) -> ContainerSpellingVerdict {
     Present { value: arity } => ContainerSpellingDeclared { arity: arity }
     Absent =>
       if contains(name, ".") {
-        // A DOTTED head asks for a declaration IDENTITY, so its container-ness and
-        // arity are read through its resolved HOME -- never off the leaf spelling
-        // (matching on the leaf is what refused both std.types.List AND a foreign List).
-        // kernel_spelling_holds_home resolves the authored module path + leaf to a home
-        // and refuses a foreign declaration (ForeignDeclarationRefuses), so ONLY
-        // std.types::{List,Map,Set} reach the arity read below. container_expected_arity
-        // -- the pre-existing std.types authority, read ONLY AFTER that home check has
-        // passed -- is the HOME declaration's own arity, not the authored text. A foreign
-        // List/Map/Set (home is not std.types) is NOT a container spelling here: it keeps
-        // its own nominal representation and is governed by its own declaration's arity.
         let leaf = qualified_last_segment(name: name)
         let parent = join(std.algebra.list_init(xs: module_path_segments(path: name)), separator: ".")
         let is_trio = leaf == "List" || leaf == "Map" || leaf == "Set"
@@ -3394,18 +2573,6 @@ fn container_spelling_verdict(name: String) -> ContainerSpellingVerdict {
   }
 }
 
-// Only a name the compiler can read back out of real authored source may be
-// refused. A synthesized type node carries a <kernel:...> span whose file is in no
-// source index -- and the service path is exactly that: check_service_field_access_node
-// builds nominal_type_ref(name: "cron.Tab.List"), a LEAF TYPE NODE whose last
-// segment is a container name and which is not a container. Excluding it by
-// authorship rather than by an exception list is what keeps the five known
-// false-refusals (cron.Tab.List, Filesystem.List, github.Pulls.List,
-// tmux.Session.List, req.Header.Set) out by construction: a
-// sixth service operation named after a container needs no edit here.
-// (os.Hostname.Set left this list with the CLI-invocation migration: the op's
-// hand-authored transport row was deleted and the hostnamectl set-hostname
-// vertical realizes through hostnamectl.Process.Run.)
 fn type_node_name_is_authored(node: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   match node.ident_span {
     Present { value: span } =>

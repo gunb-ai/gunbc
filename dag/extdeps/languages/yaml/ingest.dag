@@ -20,35 +20,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// A BOUNDED SUBSET OF YAML 1.2.2, READ WITH ITS CORRECT MEANING OR REFUSED AT A LINE. Every document
-// this module accepts denotes, under the YAML 1.2.2 core schema, exactly the YamlValue it returns;
-// every construct outside the subset is refused with the 1-based line it sits on. Nothing outside
-// the subset is reinterpreted as a string and nothing is dropped. The subset, construct by construct:
-//
-//   ACCEPTED
-//   - one document whose root is a block mapping or a block sequence starting at column 0
-//   - block mappings with plain keys, or single- or double-quoted keys; plain keys must resolve to a
-//     string under the core schema and may not start with an indicator or a digit; duplicate keys refuse
-//   - block sequences, including compact `- key: value` items and compact nested `- - x` items, and a
-//     sequence under a key at the key's own indentation
-//   - any indentation that increases, spaces only
-//   - plain scalars, resolved by the core schema (section 10.3.2): null, bool, int (decimal, 0o, 0x),
-//     float (decimal, exponent, .inf, .nan), otherwise string
-//   - single-quoted scalars (`''` is a quote) and double-quoted scalars with every escape section 5.7
-//     names, each on one line with nothing after the closing quote
-//   - flow sequences of scalars on one line, and the empty flow mapping `{}`
-//   - literal block scalars `|`, `|-`, `|+` with auto-detected indentation
-//   - blank lines and full-line comments between nodes
-//
-//   REFUSED, each with its own reason
-//   - folded block scalars (`>`), block scalar indentation indicators, anchors, aliases, tags,
-//     directives, document markers, explicit `?` keys, flow mappings other than `{}`, nested flow
-//     collections, multi-line flow collections, multi-line plain or quoted scalars, and a comment
-//     after a value on the same line
-//   - tabs in indentation, CR line breaks, a line that ends in whitespace, and every character YAML
-//     does not allow in a stream or that this reader cannot tell from whitespace
-//     (yaml_refused_code_points)
-
 type YamlIngestResult
   = IngestedYaml { value: YamlValue }
   | YamlIngestRejected { line: Int, reason: String }
@@ -57,21 +28,8 @@ type YamlScalarResult
   = ReadYamlScalar { value: YamlValue }
   | YamlScalarRefused { reason: String }
 
-// ---------------------------------------------------------------------------------------------
-// CHARACTER REPERTOIRE
-// ---------------------------------------------------------------------------------------------
-
-// Code points refused anywhere in a document. C0 controls other than tab and line feed, DEL, and
-// the C1 block are outside YAML's printable set (section 5.1), and CR is a line break this reader
-// does not model. The rest -- NEL, no-break space, the Unicode space separators, the line and
-// paragraph separators, the byte-order mark and the two noncharacters -- are refused because the
-// host's trim treats them as whitespace (or, for the BOM, because it is only legal at the start of
-// a stream), so a reader that accepted them could not tell their content from indentation.
 data yaml_refused_text: String = "\u{0}\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\u{B}\u{C}\u{D}\u{E}\u{F}\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1A}\u{1B}\u{1C}\u{1D}\u{1E}\u{1F}\u{7F}\u{80}\u{81}\u{82}\u{83}\u{84}\u{85}\u{86}\u{87}\u{88}\u{89}\u{8A}\u{8B}\u{8C}\u{8D}\u{8E}\u{8F}\u{90}\u{91}\u{92}\u{93}\u{94}\u{95}\u{96}\u{97}\u{98}\u{99}\u{9A}\u{9B}\u{9C}\u{9D}\u{9E}\u{9F}\u{A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}\u{FFFE}\u{FFFF}"
 
-// Each refused character is spelled as the one-character slice of the literal above, so its text
-// and its code point come from the same unfold and no Int is asked to be a Char at run time
-// (gunbc.recurring_failure_mode char_brand_admits_any_int).
 type YamlRefusedCharacter { cp: Int, spelled: String }
 
 data yaml_refused_rows: List<YamlRefusedCharacter> = map(enumerate(chars(text: yaml_refused_text)), pair => YamlRefusedCharacter { cp: pair.second, spelled: substring(s: yaml_refused_text, start: pair.first, end: pair.first + 1) })
@@ -104,11 +62,6 @@ fn yaml_hex_text(n: Int, width: Int) -> String {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// PLAIN SCALARS AND THE CORE SCHEMA
-// ---------------------------------------------------------------------------------------------
-
-// Section 10.3.2: the exact spellings the core schema resolves to null, bool and the special floats.
 data yaml_core_schema_words: Map<String, YamlValue> = {
   "null": YamlNull, "Null": YamlNull, "NULL": YamlNull, "~": YamlNull,
   "true": YamlBool { value: true }, "True": YamlBool { value: true }, "TRUE": YamlBool { value: true },
@@ -154,7 +107,6 @@ fn yaml_is_core_int(s: String) -> Bool {
   }
 }
 
-// [-+]? ( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?
 fn yaml_is_core_float(s: String) -> Bool {
   let sign = yaml_sign_width(s: s)
   let whole_end = yaml_run_end(s: s, i: sign, alphabet: yaml_decimal_digits)
@@ -172,9 +124,6 @@ fn yaml_is_core_float(s: String) -> Bool {
   }
 }
 
-// The host's i64 parse accepts exactly [-+]?[0-9]+, the core schema's decimal int, so a value it
-// reads is an int in one step; anything it refuses (an overflow, 0o, 0x, a float, a string) is
-// decided by the full grammar below.
 fn yaml_resolve_numeric(s: String) -> YamlValue {
   match parse_int(s: s) {
     Present { value: _ } => YamlInt { lexeme: s }
@@ -182,9 +131,6 @@ fn yaml_resolve_numeric(s: String) -> YamlValue {
   }
 }
 
-// THE WORD MAP IS STILL THE AUTHORITY FOR `.inf` AND `.nan`: their spellings start with a numeric
-// character, so a reader that took the numeric route and never consulted it would read `.NaN` as a
-// string -- which is what this reader exists not to do.
 fn yaml_resolve_numeric_grammar(s: String) -> YamlValue {
   if yaml_is_core_int(s: s) {
     YamlInt { lexeme: s }
@@ -198,8 +144,6 @@ fn yaml_resolve_numeric_grammar(s: String) -> YamlValue {
   }
 }
 
-// THE CORE SCHEMA'S TAG RESOLUTION FOR A PLAIN SCALAR (section 10.3.2), for text already known to
-// be a well-formed plain scalar.
 fn yaml_resolve_plain(s: String) -> YamlValue {
   match map_get(yaml_core_schema_words, s) {
     Present { value: v } => v
@@ -209,9 +153,6 @@ fn yaml_resolve_plain(s: String) -> YamlValue {
 
 data yaml_inline_comment_reason: String = "inline YAML comments after values are not modeled"
 
-// Why `s` is not a well-formed single-line plain scalar in block context, or "" when it is.
-// `s` is trimmed and non-empty and does not start with an indicator (the caller dispatched those).
-// `: ` would make it a mapping and ` #` would start a comment, so neither can be content.
 fn yaml_plain_refusal(s: String) -> String {
   if !string_contains(s: s, pattern: ":") {
     yaml_plain_comment_refusal(s: s)
@@ -232,9 +173,6 @@ fn yaml_plain_comment_refusal(s: String) -> String {
   }
 }
 
-// A plain KEY is further restricted: it may not start with any indicator or a numeric start, and
-// it must resolve to a string, because YamlKeyValue.key is a string and the core schema would read
-// `true`, `null` or `1` as something else. The emitter quotes every key this refuses.
 data yaml_plain_key_refused_starts: String = "-?:,[]{}#&*!|>'\"%@`0123456789+.~ \t"
 
 fn yaml_plain_key_refusal(k: String) -> String {
@@ -247,8 +185,6 @@ fn yaml_plain_key_refusal(k: String) -> String {
   }
 }
 
-// Emit and ingest share one reading of plain text: a string may be written plain exactly when
-// reading it plain gives the same string back.
 fn yaml_string_reads_back_plain(s: String) -> Bool {
   if (s == "") || (trim(s) != s) || string_contains(s: s, pattern: "\n") {
     false
@@ -273,10 +209,6 @@ fn yaml_string_reads_back_as_plain_key(k: String) -> Bool {
   (trim(k) == k) && !string_contains(s: k, pattern: "\n") && (yaml_plain_key_refusal(k: k) == "") && !string_contains(s: k, pattern: ": ") && !ends_with(s: k, suffix: ":")
 }
 
-// ---------------------------------------------------------------------------------------------
-// QUOTED SCALARS
-// ---------------------------------------------------------------------------------------------
-
 fn yaml_single_quoted(v: String) -> YamlScalarResult {
   if (v.length() < 2) || !ends_with(s: v, suffix: "'") {
     YamlScalarRefused { reason: "a single-quoted scalar must close on its own line with nothing after the closing quote (multi-line quoted scalars and trailing comments are outside the supported subset)" }
@@ -290,8 +222,6 @@ fn yaml_single_quoted(v: String) -> YamlScalarResult {
   }
 }
 
-// Section 5.7. `\\`, `\x`, `\u` and `\U` are handled by the decoder; every other escape is one
-// character.
 data yaml_double_quoted_escapes: Map<String, Int> = {
   "0": 0, "a": 7, "b": 8, "t": 9, "\t": 9, "n": 10, "v": 11, "f": 12, "r": 13, "e": 27,
   " ": 32, "\"": 34, "/": 47, "N": 133, "_": 160, "L": 8232, "P": 8233
@@ -333,10 +263,6 @@ fn yaml_double_quoted(v: String) -> YamlScalarResult {
   }
 }
 
-// THE BODY SPLIT AT EVERY BACKSLASH. Piece 0 is literal. In escape position a piece's first
-// character is the escaped one; an EMPTY piece there means the escaped character was the next
-// backslash, so the piece after it is literal again. An empty last piece in escape position is a
-// backslash with nothing after it: the closing quote was escaped, so the scalar never closed.
 fn yaml_double_quoted_pieces(pieces: List<String>, index: Int, escape: Bool, acc: List<String>) -> YamlScalarResult {
   match get(xs: pieces, index: index) {
     Absent => ReadYamlScalar { value: YamlString { value: join(acc, "") } }
@@ -379,11 +305,6 @@ fn yaml_double_quoted_escape(pieces: List<String>, index: Int, p: String, acc: L
   }
 }
 
-// AN ESCAPE NAMES A UNICODE SCALAR OR THE SCALAR REFUSES. YAML 1.2.2 section 5.7 defines \x, \u and
-// \U as the escaped Unicode character, and section 5.1 restricts the character set to Unicode
-// scalars, so a surrogate or a value past U+10FFFF is not a YAML character. The one scalar
-// authority is std.unicode.scalar from_code_point; its NotUnicodeScalar arm becomes this parser's
-// own refusal, naming the escape and which way it failed.
 fn yaml_double_quoted_scalar(pieces: List<String>, index: Int, escape: String, cp: Int, rest: String, acc: List<String>) -> YamlScalarResult {
   match from_code_point(cp: cp) {
     Ok { value: text } => yaml_double_quoted_rest(pieces: pieces, index: index, rest: rest, acc: concat(acc, [text]))
@@ -402,8 +323,6 @@ fn yaml_double_quoted_rest(pieces: List<String>, index: Int, rest: String, acc: 
   }
 }
 
-// The index just past the quote that closes the quoted scalar opening at 0, or -1 if it does not
-// close on this line. Used only where a quoted scalar may be followed by more text: a quoted key.
 fn yaml_quoted_end(s: String, i: Int, quote: String) -> Int {
   if i >= s.length() {
     -1
@@ -425,12 +344,6 @@ fn yaml_quoted_scalar(v: String) -> YamlScalarResult {
   if starts_with(s: v, prefix: "'") { yaml_single_quoted(v: v) } else { yaml_double_quoted(v: v) }
 }
 
-// ---------------------------------------------------------------------------------------------
-// FLOW SEQUENCES
-// ---------------------------------------------------------------------------------------------
-
-// A flow entry is a quoted scalar or a plain scalar that, in flow context, also may not contain a
-// flow indicator (section 7.3.3).
 fn yaml_flow_entry(e: String) -> YamlScalarResult {
   if e == "" {
     YamlScalarRefused { reason: "an empty flow sequence entry (including a trailing comma) is outside the supported subset" }
@@ -457,11 +370,6 @@ fn yaml_flow_entries(entries: List<String>, index: Int, acc: List<YamlValue>) ->
   }
 }
 
-// Splits at the commas that are outside quotes. Quote state is tracked character by character; a
-// backslash inside double quotes skips the character after it. A quoted scalar can only OPEN where
-// an entry opens (section 7.3), so `at_entry_start` carries that position: a quote anywhere else is
-// ordinary plain content, and entering quote mode there would hide the following commas from the
-// splitter and read `[a'b,c]` as one entry instead of two.
 fn yaml_flow_split(s: String, i: Int, start: Int, quote: String, at_entry_start: Bool, acc: List<String>) -> List<String> {
   if i >= s.length() {
     concat(acc, [substring(s: s, start: start, end: s.length())])
@@ -502,11 +410,6 @@ fn yaml_flow_sequence(v: String) -> YamlScalarResult {
   }
 }
 
-// NO QUOTE, FLOW INDICATOR, `:` OR `#` ANYWHERE INSIDE THE BRACKETS: then no entry can hold a flow
-// indicator, a mapping indicator or a comment, and that is decided once for the sequence rather than
-// again for every entry. Each entry is then read by its first character alone, and its reading is
-// typed: an entry that cannot open a plain scalar here (an empty entry, an anchor, an alias, a tag)
-// is a refusal with its reason, never a value standing in for one.
 fn yaml_flow_inner_is_plain(inner: String) -> Bool {
   if string_contains(s: inner, pattern: "[") { false }
   else if string_contains(s: inner, pattern: "]") { false }
@@ -537,9 +440,6 @@ fn yaml_first_scalar_refusal(reads: List<YamlScalarResult>, index: Int) -> YamlS
   }
 }
 
-// One entry of a sequence already known to hold no quote, flow indicator, `:` or `#`: its first
-// character decides it. An entry that cannot open a plain scalar here is read by yaml_flow_entry,
-// which is the reading that makes that refusal and says why.
 fn yaml_flow_plain_entry(e: String) -> YamlScalarResult {
   if e == "" {
     yaml_flow_entry(e: e)
@@ -558,7 +458,6 @@ fn yaml_flow_plain_entry(e: String) -> YamlScalarResult {
   }
 }
 
-// Spaces only: a tab ends the count.
 fn yaml_indent_of(line: String) -> Int {
   if starts_with(s: line, prefix: "        ") {
     8 + yaml_indent_of(line: substring(s: line, start: 8, end: line.length()))
@@ -573,10 +472,6 @@ fn yaml_indent_of(line: String) -> Int {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// LITERAL BLOCK SCALARS
-// ---------------------------------------------------------------------------------------------
-
 data yaml_block_scalar_chomping: Map<String, String> = { "|": "clip", "|-": "strip", "|+": "keep" }
 
 data yaml_spaces: String = "                                                                "
@@ -590,8 +485,6 @@ fn yaml_first_nonempty(lines: List<String>, index: Int) -> Int {
   }
 }
 
-// The first line of a literal's continuation that is neither empty nor indented to the content
-// column: the literal's body ends there (section 8.1.2).
 fn yaml_literal_end(lines: List<String>, index: Int, prefix: String) -> Int {
   match get(xs: lines, index: index) {
     Absent => index
@@ -603,9 +496,6 @@ fn yaml_strip_final_newlines(s: String) -> String {
   if ends_with(s: s, suffix: "\n") { yaml_strip_final_newlines(s: substring(s: s, start: 0, end: s.length() - 1)) } else { s }
 }
 
-// Chomping (section 8.1.1.2): strip drops every final line break, clip keeps exactly one, keep
-// keeps them all. `text` is the body's lines joined, so its final line breaks are its trailing
-// empty lines.
 fn yaml_chomp(chomping: String, text: String) -> String {
   if chomping == "strip" {
     yaml_strip_final_newlines(s: text)
@@ -616,7 +506,6 @@ fn yaml_chomp(chomping: String, text: String) -> String {
   }
 }
 
-// The body with its content indentation removed from every line. Empty lines carry none.
 fn yaml_literal_text(body: String, prefix: String) -> String {
   let s = replace(concat("\n", body), concat("\n", prefix), "\n")
   substring(s: s, start: 1, end: s.length())
@@ -629,17 +518,10 @@ fn yaml_block_scalar(header: String, cont: String, col: Int) -> YamlBlockResult 
   }
 }
 
-// `cont` is every line after the header up to the next entry of the enclosing block; its first
-// non-empty line fixes the content indentation (section 8.1.1.1), which must exceed `col`.
-// The leading whitespace of a line, which the first content line of a literal repeats across a
-// document's scripts.
 fn yaml_line_lead(line: String) -> Int {
   line.length() - trim(line).length()
 }
 
-// The number of empty lines in `text`, by one marking rather than a test per line: every line start
-// is marked with U+0002 (refused anywhere in an accepted document, so it cannot already be there),
-// and an empty line is then exactly a mark followed directly by a line break.
 fn yaml_empty_line_count(text: String) -> Int {
   (split(s: replace(concat("\n", concat(text, "\n")), "\n", concat("\n", yaml_line_start_mark)), delimiter: concat(yaml_line_start_mark, "\n")) |> count) - 1
 }
@@ -663,8 +545,6 @@ fn yaml_literal_body(chomping: String, cont: String, col: Int) -> YamlBlockResul
   }
 }
 
-// Every literal the fast test above does not settle: leading empty lines, a first line whose
-// leading whitespace holds a tab, no content, or a body that ends before the chunk does.
 fn yaml_literal_general(chomping: String, cont: String, col: Int, lines: List<String>) -> YamlBlockResult {
   let first = match get(xs: lines, index: yaml_first_nonempty(lines: lines, index: 0)) { Present { value: l } => l  Absent => "" }
   let content_indent = yaml_indent_of(line: first)
@@ -687,39 +567,14 @@ fn yaml_literal_general(chomping: String, cont: String, col: Int, lines: List<St
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// BLOCK STRUCTURE
-// ---------------------------------------------------------------------------------------------
-//
-// A BLOCK IS SPLIT INTO ITS ENTRIES WITH ONE SPLIT, NOT READ LINE BY LINE. `text` is a block whose
-// first line starts at column `n` (with that indentation already removed) and whose later lines
-// keep theirs. Every line break followed by `n` spaces and a non-space is first marked with
-// yaml_line_join_mark, a character that cannot occur in the document's source text, so splitting at
-// the marks yields one chunk per line at column `n`, with the deeper lines left inside their chunk
-// exactly as written. A chunk that is an
-// empty line, a full-line comment, or (in a mapping) a sequence item at the mapping's own column is
-// joined back to the chunk before it: the first two carry no content there, and the third is the
-// value of the key before it. Everything else about a chunk is decided by reading that chunk.
-//
-// Every result's line is an offset from the first line of the text it was handed; callers add
-// their own offset, and ingest_yaml_source reports the 1-based document line.
-
 type YamlBlockResult
   = YamlBlockParsed { value: YamlValue }
   | YamlBlockRefused { line: Int, reason: String }
 
-// ONE ENTRY'S READING: the pair a mapping holds, or the refusal with its line (an offset from the
-// entry's first line) and reason. A refusal is an arm of its own and never a value: no key, string or
-// sentinel stands for "refused", so no accepted document can be mistaken for a refusing one or the
-// reverse.
 type YamlEntryRead
   = YamlEntryAccepted { entry: YamlKeyValue }
   | YamlEntryRefused { line: Int, reason: String }
 
-// THE MARK IS SOURCE-TEXT PUNCTUATION AND NOTHING ELSE. It is inserted into, and split out of, the
-// text of one block, and the document it came from cannot already hold it (ingest_yaml_source refuses
-// U+0001 anywhere). It never appears in a value, a key or a refusal: a decoded scalar may hold U+0001
-// (a double-quoted `\x01`), and that is ordinary content.
 data yaml_line_join_mark: String = "\u{1}"
 
 fn yaml_is_ignorable_line(l: String) -> Bool {
@@ -727,7 +582,6 @@ fn yaml_is_ignorable_line(l: String) -> Bool {
   (t == "") || starts_with(s: t, prefix: "#")
 }
 
-// The offset of the first line of `cont` that carries content, or -1 when none does.
 fn yaml_first_content_offset(lines: List<String>, index: Int) -> Int {
   match get(xs: lines, index: index) {
     Absent => -1
@@ -735,7 +589,6 @@ fn yaml_first_content_offset(lines: List<String>, index: Int) -> Int {
   }
 }
 
-// A scalar's entry is one line: whatever else its chunk holds must be empty lines or comments.
 fn yaml_scalar_with_cont(value: YamlValue, cont: String) -> YamlBlockResult {
   if cont == "" {
     YamlBlockParsed { value: value }
@@ -749,8 +602,6 @@ fn yaml_scalar_with_cont(value: YamlValue, cont: String) -> YamlBlockResult {
   }
 }
 
-// A chunk continues the one before it when its first line is empty (a blank line at column 0),
-// a comment, or -- in a mapping -- a sequence item at the mapping's own column.
 fn yaml_chunk_continues(c: String, seq: Bool) -> Bool {
   if starts_with(s: concat(c, "\n"), prefix: "\n") {
     true
@@ -780,16 +631,10 @@ fn yaml_starts_seq(text: String) -> Bool {
   starts_with(s: concat(text, " "), prefix: "- ") || starts_with(s: text, prefix: "-\n")
 }
 
-// Only the root block can hold an empty line at its own column (a deeper block's empty lines stay
-// inside the chunk above them), and only a mapping merges a sequence item at its own column.
 fn yaml_root_needs_merge(text: String, seq: Bool) -> Bool {
   string_contains(s: concat(text, "\n"), pattern: "\n\n") || (!seq && string_contains(s: text, pattern: "\n-"))
 }
 
-// THE MARKS OF A BLOCK AT INDENTATION `n` ARE A FUNCTION OF `n` ALONE, so they are built once per
-// indentation a document uses rather than once per block. `nl` is a line break followed by `n`
-// spaces; `marked` is the same break behind the line-join mark; `deeper`, `comment` and `item` are
-// the three things that can follow `nl` and still belong to the chunk above.
 type YamlIndentMarks {
   nl: String
   marked: String
@@ -805,9 +650,6 @@ fn yaml_indent_marks(n: Int) -> YamlIndentMarks {
   YamlIndentMarks { nl: nl, marked: marked, deeper: concat(nl, " "), marked_deeper: concat(marked, " "), comment: concat(nl, "#"), item: concat(nl, "-") }
 }
 
-// Deeper lines are joined to the line above by marking every line break at this block's own
-// indentation and unmarking the ones a deeper line follows, so the split lands only on this block's
-// own lines; with no deeper line the unmarking finds nothing and the split is the plain one.
 fn yaml_block(text: String, n: Int, seq: Bool, base: Int) -> YamlBlockResult {
   if n > yaml_max_indent {
     YamlBlockRefused { line: base, reason: "indentation past 64 columns is outside the supported subset" }
@@ -833,8 +675,6 @@ fn yaml_block(text: String, n: Int, seq: Bool, base: Int) -> YamlBlockResult {
   }
 }
 
-// No line break at this block's own indentation: the whole text is one entry (or one item), so it
-// needs neither the marking nor the split.
 fn yaml_one_chunk_block(text: String, n: Int, seq: Bool, base: Int) -> YamlBlockResult {
   if seq { yaml_seq_block(chunks: [text], n: n, base: base) } else { yaml_single_entry_block(c: text, n: n, base: base) }
 }
@@ -850,13 +690,6 @@ fn yaml_line_count(c: String) -> Int {
   split(s: c, delimiter: "\n") |> count
 }
 
-// A BLOCK'S READINGS ARE TYPED, AND A REFUSAL IS FOUND BY COUNTING THE ACCEPTED ONES. Each chunk's
-// reading is either accepted or refused; the accepted pairs are the mapping, and a block with fewer
-// pairs than chunks refused somewhere, which the walk below locates in the readings already made.
-//
-// WHETHER THE KEYS ARE ADMISSIBLE IS A QUESTION ABOUT THE KEY SEQUENCE AND NOTHING ELSE, so it is
-// asked of that sequence spelled as one string, and the sequences a document repeats -- every step
-// with the same fields, every `with:` of the same action -- are one question.
 fn yaml_map_block(chunks: List<String>, n: Int, base: Int) -> YamlBlockResult {
   let reads = map(chunks, c => yaml_entry(c: c, n: n))
   let entries = flat_map(reads, r => match r { YamlEntryAccepted { entry: e } => [e]  YamlEntryRefused { line: _, reason: _ } => [] })
@@ -869,12 +702,8 @@ fn yaml_map_block(chunks: List<String>, n: Int, base: Int) -> YamlBlockResult {
   }
 }
 
-// U+0003 separates the keys. A decoded key may itself hold it (a double-quoted `\x03`), and the
-// spelled sequence then splits into more keys than the block has; that block's keys are then read one
-// by one by yaml_map_block_keys rather than trusted to the spelling.
 data yaml_key_separator: String = "\u{3}"
 
-// True exactly when the spelled keys split back into `count` keys and no key repeats.
 fn yaml_key_sequence_is_clean(keys: String, expected_count: Int) -> Bool {
   let ks = split(s: keys, delimiter: yaml_key_separator)
   if (ks |> count) != expected_count {
@@ -893,10 +722,6 @@ fn yaml_map_block_keys(chunks: List<String>, entries: List<YamlKeyValue>, base: 
   }
 }
 
-// THE FIRST REFUSED READING, LOCATED. `line` accumulates the lines of the chunks before it, so the
-// refusal's own offset becomes an offset from the block's first line. The readings are the ones the
-// block already made -- nothing is read twice -- and a count that promised a refusal the walk does not
-// find refuses too, by name, rather than passing the block.
 fn yaml_first_entry_refusal(chunks: List<String>, reads: List<YamlEntryRead>, index: Int, line: Int) -> YamlBlockResult {
   match get(xs: reads, index: index) {
     Absent => YamlBlockRefused { line: line, reason: "a mapping counted fewer accepted entries than chunks but no entry reading refused; the block's reading is inconsistent and is refused rather than passed" }
@@ -924,8 +749,6 @@ fn yaml_duplicate_key_refusal(chunks: List<String>, entries: List<YamlKeyValue>,
   }
 }
 
-// A SEQUENCE THE SAME WAY: typed readings, the accepted values are the elements, and a shortfall is
-// located in the readings already made.
 fn yaml_seq_block(chunks: List<String>, n: Int, base: Int) -> YamlBlockResult {
   let reads = map(chunks, c => yaml_item_read(c: c, n: n))
   let elements = flat_map(reads, r => match r { YamlBlockParsed { value: v } => [v]  YamlBlockRefused { line: _, reason: _ } => [] })
@@ -947,10 +770,6 @@ fn yaml_first_item_refusal(chunks: List<String>, reads: List<YamlBlockResult>, i
   }
 }
 
-// THE COMMON ITEM, `- key: ...`, A COMPACT MAPPING. Whether an item is one is decided by its first
-// line up to the first `: ` -- `- name`, `- uses` -- and by whether a `: ` follows, and nothing
-// else, so that is the whole identity of the decision and the heads a sequence repeats are one
-// question. Every other item is read by yaml_item, which is the reading that also makes the refusals.
 fn yaml_item_read(c: String, n: Int) -> YamlBlockResult {
   let f = join(split(s: c, delimiter: "\n").take(n: 1), "")
   let head = join(split(s: f, delimiter: ": ").take(n: 1), "")
@@ -961,8 +780,6 @@ fn yaml_item_read(c: String, n: Int) -> YamlBlockResult {
   }
 }
 
-// `- ` then a character that opens neither an indicator nor whitespace, and either a `: ` later in
-// the line or a final `:`: yaml_item would find the same body at column 2 and read it as a mapping.
 fn yaml_item_head_opens_mapping(head: String, has_sep: Bool) -> Bool {
   if !starts_with(s: head, prefix: "- ") {
     false
@@ -979,9 +796,6 @@ fn yaml_item_head_opens_mapping(head: String, has_sep: Bool) -> Bool {
 
 data yaml_item_body_nonplain_starts: String = concat(yaml_value_special_starts, " \t")
 
-// First characters that do not open an ordinary plain scalar in block context: quotes, flow and
-// block-scalar indicators, anchors, aliases, tags, reserved indicators, a comment, and `-`, `?`,
-// `:`, which open a plain scalar only when a non-space follows (yaml_indicator_opens_plain).
 data yaml_value_special_starts: String = "\"'[]{},|>&*!%@`#-?:"
 
 fn yaml_indicator_opens_plain(v: String) -> Bool {
@@ -992,10 +806,6 @@ fn yaml_indicator_opens_plain(v: String) -> Bool {
   }
 }
 
-// 1: leaves the one-line fast path (an indicator or whitespace). 2: a plain scalar the core schema
-// may resolve to something other than a string. Absent: an ordinary start, always a string.
-// 3: a core-schema word can start here (null/true/false and their spellings, and `~`), so the word
-// map is consulted. 2: only a number can, so it is not.
 data yaml_value_start_class: Map<String, Int> = {
   "": 1, " ": 1, "\t": 1, "\"": 1, "'": 1, "[": 1, "]": 1, "{": 1, "}": 1, ",": 1, "|": 1, ">": 1,
   "&": 1, "*": 1, "!": 1, "%": 1, "@": 1, "`": 1, "#": 1, "-": 1, "?": 1, ":": 1,
@@ -1003,11 +813,6 @@ data yaml_value_start_class: Map<String, Int> = {
   "n": 3, "N": 3, "t": 3, "T": 3, "f": 3, "F": 3, "~": 3
 }
 
-// The key half of the one-line fast path, as ONE map lookup instead of a scan of the refused
-// starts plus an unconditional core-schema word lookup. Class 1 starts leave the path outright;
-// class 3 starts are the only ones a core-schema word can begin with, so only they consult the word
-// map; every other start is an ordinary key. A trailing space or tab is still a slow start, because
-// `uses : x` names the key `uses ` and only the general path decides what that means.
 data yaml_key_start_class: Map<String, Int> = {
   "": 1, " ": 1, "\t": 1, "-": 1, "?": 1, ":": 1, ",": 1, "[": 1, "]": 1, "\{": 1, "}": 1,
   "#": 1, "&": 1, "*": 1, "!": 1, "|": 1, ">": 1, "'": 1, "\"": 1, "%": 1, "@": 1, "`": 1,
@@ -1031,17 +836,6 @@ fn yaml_key_leaves_fast_path(k: String) -> Bool {
   }
 }
 
-// TWO READINGS OF AN ENTRY CHUNK, ONE OF THEM AN ACCELERATOR. yaml_entry_general is THE reading: it
-// decides every entry, refusal and line included. yaml_entry is the walk every mapping pays: it reads
-// the three shapes a workflow is made of -- `key: plain` on one line, `key:` over a nested block, and
-// `key: |` over a literal -- and hands every other chunk to the general reading. It decides no
-// refusal of its own: the one-line tests only route, and its nested and literal arms call the same
-// readers the general reading would call with the same arguments, so a refusal it returns is the one
-// the general reading makes, typed, with its line and reason.
-//
-// The one-line tests only route. Exactly one `: `, no continuation, no `#` anywhere (so no comment),
-// no final `:`, a key that starts ordinarily and is not a core-schema word, and a value that does
-// not start with an indicator.
 fn yaml_entry(c: String, n: Int) -> YamlEntryRead {
   if string_contains(s: c, pattern: "\n") {
     yaml_entry_lines(c: c, n: n, f: join(split(s: c, delimiter: "\n").take(n: 1), ""))
@@ -1073,11 +867,6 @@ fn yaml_entry(c: String, n: Int) -> YamlEntryRead {
   }
 }
 
-// A MULTI-LINE ENTRY IS ROUTED BY ITS FIRST LINE, `f`, AND BY NOTHING ELSE: the route reads `f`
-// alone, so `f` is the whole identity of that decision, and the first lines that open multi-line
-// entries -- `env:`, `with:`, `steps:`, `run: |-` -- repeat across a document. What the rest of the
-// chunk holds is read here, once, from the lines after `f`, which are passed down rather than found
-// again.
 fn yaml_entry_lines(c: String, n: Int, f: String) -> YamlEntryRead {
   let route = yaml_first_line_route(f: f)
   if route == 1 {
@@ -1090,9 +879,6 @@ fn yaml_entry_lines(c: String, n: Int, f: String) -> YamlEntryRead {
   }
 }
 
-// A one-line value that opens with an indicator -- a quoted scalar, a flow sequence, `{}` -- under a
-// key the tests above already admitted: the general reading would split the line again only to
-// reach the same value reader with the same key.
 fn yaml_entry_indicator_value(c: String, n: Int, k: String, v: String) -> YamlEntryRead {
   if starts_with(s: v, prefix: "|") {
     yaml_entry_general(c: c, n: n)
@@ -1101,12 +887,6 @@ fn yaml_entry_indicator_value(c: String, n: Int, k: String, v: String) -> YamlEn
   }
 }
 
-// 1: `key:` with its value on the following lines, where the key is plain, starts ordinarily, is not
-// a core-schema word and holds no `#`. 2: `key: |...`, a literal block scalar under a key the plain
-// key reading admits and that does not end in whitespace. 0: every other first line, which the
-// general reading decides. Nested rather than conjoined because `&&` and `||` evaluate both sides.
-// (gunbc.recurring_failure_mode realization_arms_diverge_on_whether_the_program_refuses owns the
-// eager-`&&` question itself; this module only declines to depend on short-circuiting.)
 fn yaml_first_line_route(f: String) -> Int {
   if !ends_with(s: f, suffix: ":") {
     yaml_first_line_literal_route(f: f)
@@ -1146,11 +926,6 @@ fn yaml_first_line_literal_route(f: String) -> Int {
 fn yaml_entry_refused(line: Int, reason: String) -> YamlEntryRead {
   YamlEntryRefused { line: line, reason: reason }
 }
-
-// THE FIRST ELEMENT OF A LIST IS READ AS `join(xs.take(n: 1), "")` THROUGHOUT: `first` returns an
-// optional, and unwrapping one per line costs more than the idiom, which yields that element or ""
-// -- and every reader below either knows its list is a split result (never empty) or reads "" as no
-// content and refuses it.
 
 fn yaml_first_line(c: String) -> String {
   join(split(s: c, delimiter: "\n").take(n: 1), "")
@@ -1231,9 +1006,6 @@ fn yaml_quoted_key_entry(f: String, cont: String, n: Int) -> YamlEntryRead {
   }
 }
 
-// A value that begins on its entry's (or item's) line, followed by `cont`. `col` is the column a
-// nested block or a literal's content must exceed; `same_col_seq` admits a block sequence at `col`
-// itself, which YAML allows for a mapping value and not for a sequence item.
 fn yaml_value(v: String, cont: String, col: Int, same_col_seq: Bool) -> YamlBlockResult {
   if v == "" {
     yaml_nested(cont: cont, col: col, same_col_seq: same_col_seq)
@@ -1297,8 +1069,6 @@ fn yaml_indicator_refusal(c: String) -> String {
   }
 }
 
-// A value on the lines after its key: a block deeper than `col`, a sequence at `col` where
-// admitted, or -- when the continuation holds only empty lines and comments -- null.
 fn yaml_nested(cont: String, col: Int, same_col_seq: Bool) -> YamlBlockResult {
   let first = yaml_first_line(c: cont)
   let m = yaml_content_indent(line: first)
@@ -1313,8 +1083,6 @@ fn yaml_nested(cont: String, col: Int, same_col_seq: Bool) -> YamlBlockResult {
   }
 }
 
-// A line's indentation when it carries content, or -1 when it is empty or a comment. A function of the
-// line alone, because the lines that open nested blocks repeat.
 fn yaml_content_indent(line: String) -> Int {
   let t = trim(line)
   if t == "" { -1 } else if starts_with(s: t, prefix: "#") { -1 } else { line.length() - t.length() }
@@ -1326,7 +1094,6 @@ fn yaml_line_opens_seq(line: String) -> Bool {
 
 data yaml_unexpected_indentation_reason: String = "unexpected indentation: this line continues a scalar or sits between block levels (multi-line plain scalars and irregular indentation are outside the supported subset)"
 
-// A nested value whose continuation starts with empty lines or comments, or holds nothing.
 fn yaml_nested_general(cont: String, col: Int, same_col_seq: Bool) -> YamlBlockResult {
   if cont == "" {
     YamlBlockParsed { value: YamlNull }
@@ -1368,7 +1135,6 @@ fn yaml_item(c: String, n: Int) -> YamlBlockResult {
   }
 }
 
-// Whether a sequence item's text is the first entry of a compact mapping rather than a scalar.
 fn yaml_opens_mapping_entry(t: String) -> Bool {
   if !string_contains(s: t, pattern: ": ") && !ends_with(s: t, suffix: ":") {
     false
@@ -1385,10 +1151,6 @@ fn yaml_quoted_key_opens_entry(t: String) -> Bool {
   let end = yaml_quoted_end(s: t, i: 1, quote: substring(s: t, start: 0, end: 1))
   (end > 0) && starts_with(s: concat(substring(s: t, start: end, end: t.length()), " "), prefix: ": ")
 }
-
-// ---------------------------------------------------------------------------------------------
-// DOCUMENT
-// ---------------------------------------------------------------------------------------------
 
 fn yaml_source_lines(src: String) -> List<String> {
   let raw = split(s: src, delimiter: "\n")

@@ -9,12 +9,6 @@ import gunbc.generated_artifact_merge_driver { generated_artifact_author_regen_c
 import gunbc.tier_o_artifact_emit { tier_o_productions, tier_o_artifact_body, TierOArtifactProduced, TierOArtifactRefused }
 import gunbc.generated_artifact_production { GeneratedArtifactProduction }
 
-// READ-ONLY: COMPARE EACH TIER O ARTIFACT'S COMMITTED BYTES WITH ITS AUTHORITY, WRITE NOTHING.
-// This judges no revision and gates no merge; it names where the tree has drifted from the .dag that
-// emits it so the drift is found on a schedule instead of by the next unrelated author. Every
-// artifact is examined (a finding does not stop the fold), and each finding is typed, located by
-// path, and names the remedy. The exit is non-zero when any finding exists, which is what the
-// scheduled run turns into a failed, visible run; nothing is pushed.
 fn tier_o_finding(production: GeneratedArtifactProduction) -> String? {
   let path = artifact_path(a: production.artifact)
   match tier_o_artifact_body(production: production) {

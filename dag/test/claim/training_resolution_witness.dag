@@ -29,13 +29,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE HEADLINE PROPERTY IS THAT EVERY SEMANTIC COORDINATE REACHES THE WORK KEY, and it is not
-// provable by reading the projection: the failure mode is a coordinate present in the manifest and
-// absent from the identity material, which compiles and looks complete. So each control below
-// varies exactly ONE coordinate and requires the key to move, and the negative controls vary things
-// that must NOT move it. A suite checking only the positive direction would pass equally against a
-// projection that hashed the whole manifest and against one that hashed a constant.
-
 fn h(s: NonEmptyStr) -> ContentHash {
   content_hash_of_value(value: s)
 }
@@ -44,9 +37,6 @@ fn axis_with_receipt<T>(v: T, r: NonEmptyStr) -> AxisResolution<T> {
   AxisResolved { resolved: ResolvedAxis { value: v, receipt: r } }
 }
 
-// The bound is real, so the fixture cannot assume it away: dp returns an Optional and every witness
-// that needs a dropout value matches it. A helper that fabricated a fallback on refusal would be
-// the witness quietly manufacturing the very value the mint exists to refuse.
 fn dp(n: Nat) -> DropoutPermille? {
   match dropout_permille(permille: n) {
     DropoutPermilleAdmitted { value: v } => Present { value: v }
@@ -160,13 +150,6 @@ fn baseline_obs(d_low: DropoutPermille) -> TrainingResolutionObservations {
   )
 }
 
-// ONE CONTROL PER COORDINATE. A mutation against a single representative field cannot establish
-// a hand-enumerated projection over twenty-three of them: the failure mode is a coordinate that
-// is present in the manifest and absent from the material, which compiles and looks complete,
-// and it is per-field. An earlier revision of this suite varied only the seed and the base
-// artifact while the PR claimed the wall covered every semantic coordinate -- the claim was
-// stronger than its evidence, which is the inflation this repository rates as worse than sitting
-// low, because an overclaimed wall never ranks for the work that would make it real.
 test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
   match dp(n: 50) {
     none => false
@@ -824,10 +807,6 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
   }
 }
 
-// THE NEGATIVE CONTROL, and it is what makes the positive population mean something. A receipt is
-// provenance: it records WHERE a value came from, not WHAT it is. If changing it moved the key the
-// projection would be hashing evidence rather than the resolved computation, and two identical runs
-// resolved through different observations would be incomparable.
 test fn a_different_resolution_receipt_derives_the_same_work_key() -> Bool {
   match dp(n: 50) {
     none => false
@@ -848,9 +827,6 @@ test fn a_different_resolution_receipt_derives_the_same_work_key() -> Bool {
   }
 }
 
-// THE BOUND IS A WALL, NOT A CONVENTION. A permille above one thousand is not a probability, and
-// Nat admits it; the mint refuses it. Both boundary admissions are asserted beside the refusal so
-// the wall cannot be satisfied by refusing everything.
 test fn dropout_admits_zero_and_one_thousand_and_refuses_above() -> Bool {
   let zero_ok = match dropout_permille(permille: 0) {
     DropoutPermilleAdmitted { value: v } => dropout_permille_value(d: v) == 0
@@ -867,7 +843,6 @@ test fn dropout_admits_zero_and_one_thousand_and_refuses_above() -> Bool {
   zero_ok && thousand_ok && above_refused
 }
 
-// GLOBAL BATCH IS DERIVED, so it cannot disagree with the coordinates it descends from.
 test fn global_batch_is_the_product_of_micro_batch_and_accumulation() -> Bool {
   match dp(n: 50) {
     none => false
@@ -918,10 +893,6 @@ test fn an_unresolved_coordinate_refuses_naming_its_axis() -> Bool {
   }
 }
 
-// THE CROSS-PRINCIPAL PAIR. Requester and accounting scope are different roles sharing a
-// representation, and an earlier revision derived the work under the REQUESTER, which refused every
-// legitimate delegated run. The positive arm is load-bearing: a suite with only same-principal
-// fixtures would pass against that collapse.
 fn demand_for(requester: NonEmptyStr, scope: NonEmptyStr, work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
   Demand {
     id: FabricIdentity { principal: requester, key: "demand-1" },

@@ -40,26 +40,6 @@ import gunbc.fleet.board_function_admission {
   fleet_board_function_plans,
 }
 
-// THE CONVERGE ROUTE FOR ONE HOST'S BOARD-FUNCTION PLANS (gunbc.fleet.board_function_admission
-// fleet_board_function_plans). It runs on the host at every boot, because every host-side removal is undone
-// by the next reset: the firmware enumerates the function and trains its link again before the OS starts.
-// For each plan it does exactly what the plan's arm licenses and nothing more:
-//
-// - NothingToRemove and RemovalUnmodeled are reported, never acted on.
-// - RemovedAtBoard is the operator's switch (a jumper or a setup item). A setup item with a readback route
-//   (extdeps.boards.asrock_altrad8ud_setup_varstore) is read from its UEFI variable: "set" when it reads as
-//   switched off, REFUSED with the observed value otherwise, so admission closes. A switch without a route (a
-//   jumper, another setup item, a BIOS version the layout is not grounded for) is reported and not claimed set.
-// - RemovedByHostAfterBoot is acted on through its route: the host reads the route's functions, decides,
-//   acts, and reads back. Every id on the route is checked before anything is written, so a host whose tree
-//   differs from the observed one refuses rather than having some other link disabled.
-//
-// The hand-installed srv1 unit this replaces also masked the root port's AER reporting before it removed the
-// device. That is not carried: hiding a function's errors while it runs is gunbc.design_argument::fail_closed's concealment, and once
-// the bridge is removed and the link disabled there is nothing left to report.
-
-// ── what the host reads ─────────────────────────────────────────────────────────────────────────
-
 type PcieFunctionReading
   = PcieFunctionEnumerated { vendor: String, device: String }
   | PcieFunctionNotEnumerated
@@ -69,24 +49,15 @@ type LinkControlReading
   = LinkControlRead { value: Int }
   | LinkControlUnread { cause: String }
 
-// Each function on the route is read at its own identity, so a reading cannot be paired with the wrong
-// function.
 type RouteFunctionReading {
   identity: PcieFunctionIdentity
   reading: PcieFunctionReading
 }
 
-// EVERYTHING ENUMERATED BELOW THE DETACHED FUNCTIONS STILL PRESENT, not only what the route names: each one's
-// child functions and each of theirs. Removing a function removes all of them, so the route may act only
-// when this set is exactly the functions the route names behind them; an unnamed function there would be
-// removed without ever being read.
 type BelowDetachedReading
   = BelowDetachedListed { functions: List<String> }
   | BelowDetachedUnread { cause: String }
 
-// WHAT THE ROOT PORT LEADS TO, read from the root port's own directory rather than from the route: each
-// detached function's parentage is established by it being listed there, and once they are gone, by the root
-// port leading to nothing. Remembered addresses being absent is not evidence of what the link now serves.
 type ChildFunctionsReading
   = ChildFunctionsListed { addresses: List<String> }
   | ChildFunctionsUnread { cause: String }
@@ -99,8 +70,6 @@ type PcieDetachObservation {
   below: BelowDetachedReading
   link: LinkControlReading
 }
-
-// ── what the host decides, from the readings alone ──────────────────────────────────────────────
 
 type PcieDetachDecision
   = DetachConverged
@@ -139,7 +108,6 @@ fn reading_unread_cause(r: PcieFunctionReading) -> String? {
   }
 }
 
-// The observation must read exactly the functions the route names, each once.
 fn readings_cover(named: List<PcieFunctionIdentity>, readings: List<RouteFunctionReading>) -> Bool {
   length(readings) == length(named)
     && all(named, f => length(filter(readings, r => r.identity == f)) == 1)
@@ -154,13 +122,6 @@ fn enumerated_identities(readings: List<RouteFunctionReading>) -> List<PcieFunct
   map(filter(readings, r => reading_enumerated(r: r.reading)), r => r.identity)
 }
 
-// THE DECISION. The root port must be the observed one, and so must anything found where the route's
-// functions should be: a different function at one of those addresses refuses, because acting on it would
-// remove or cut off something the route never named. The root port must lead to exactly the detached
-// functions still enumerated, and below them must be exactly the functions behind them that are still
-// enumerated; a function behind them while none of them is enumerated is a tree the route does not describe.
-// A detached function already gone -- a run stopped between two removals -- is not a refusal: the remaining
-// ones are removed and the link disabled.
 fn pcie_detach_decision(route: PcieDetachRoute, observation: PcieDetachObservation) -> PcieDetachDecision {
   let root = route.root_port
   match observation.root_port {
@@ -190,8 +151,6 @@ fn route_readings_refusal(route: PcieDetachRoute, observation: PcieDetachObserva
   }
 }
 
-// The root port's children must be exactly the detached functions still enumerated: all of them on a fresh
-// boot, nothing once they are gone.
 fn root_children_refusal(route: PcieDetachRoute, observation: PcieDetachObservation, present: List<PcieFunctionIdentity>) -> String? {
   match observation.root_children {
     ChildFunctionsUnread { cause } => Present { value: join(["the functions the root port ", function_ids_text(f: route.root_port), " leads to could not be listed: ", cause], "") }
@@ -235,8 +194,6 @@ fn pcie_detach_decision_below_root(route: PcieDetachRoute, observation: PcieDeta
       }
   }
 }
-
-// ── the host's readings and writes ──────────────────────────────────────────────────────────────
 
 fn read_sysfs_id(path: String) -> String? {
   let r = Filesystem.Read(path: path)
@@ -284,9 +241,6 @@ fn list_child_functions(directory: String) -> ChildFunctionsReading {
   }
 }
 
-// Two levels below each detached function still enumerated: its children, then each child's. A child that
-// is itself a bridge with functions below it shows up at the second level, and anything the route does not
-// name at either level refuses.
 fn list_below_function(f: PcieFunctionIdentity) -> List<ChildFunctionsReading> {
   let dir = sysfs_pci_function_dir(address: f.address)
   match list_child_functions(directory: dir) {
@@ -315,7 +269,6 @@ fn observe_pcie_detach(route: PcieDetachRoute) -> PcieDetachObservation {
   }
 }
 
-// One effect, then its own check: a write that failed refuses at once, naming what was not done.
 fn remove_detached_function(f: PcieFunctionIdentity) -> String? {
   let w = Filesystem.Write(path: sysfs_pci_remove_path(address: f.address), content: sysfs_pci_remove_value as String)
   if w.success { none } else { Present { value: join(["writing ", sysfs_pci_remove_path(address: f.address), " failed: ", w.error], "") } }
@@ -335,13 +288,6 @@ type PcieDetachOutcome
   | DetachConvergedAfterApply { removed: List<PcieFunctionIdentity>, disabled: Bool }
   | DetachNotConverged { cause: String }
 
-// THE ORCHESTRATION, OVER PORTS, so the sequence itself -- not only the decision -- is exercised against
-// supplied readings and writes. Remove first, each function in the route's order, then disable the link: the
-// kernel detaches each driver while the link is still up, and the link is taken down only once nothing is
-// bound behind it. A failed removal stops before any later write; a failed link write never reports
-// convergence; and the readback is a fresh observation decided by the same fold, so writes whose commands
-// succeeded but whose effect does not show refuse. `writes` records each write attempted, in order, so a
-// refusal can be shown to have written nothing.
 type PcieDetachPorts {
   observe: fn(Int) -> PcieDetachObservation
   remove: fn(PcieFunctionIdentity) -> String?
@@ -407,8 +353,6 @@ fn converge_pcie_detach(route: PcieDetachRoute) -> PcieDetachOutcome {
   converge_pcie_detach_over(route: route, ports: host_pcie_detach_ports(route: route)).outcome
 }
 
-// ── one host's plans ────────────────────────────────────────────────────────────────────────────
-
 type BoardFunctionConvergeLine {
   text: String
   refused: Bool
@@ -434,11 +378,6 @@ fn converge_line(plan: HostBoardFunctionPlan, word: String, detail: String, refu
   BoardFunctionConvergeLine { text: join(["board-function ", plan.host as String, " ", plan_label(plan: plan), ": ", word, " -- ", detail], ""), refused: refused }
 }
 
-// ── a setup switch read back from its UEFI variable ─────────────────────────────────────────────
-
-// PLAN POLICY: a setup item the plans use as a removal switch is switched off when its checkbox octet is
-// unchecked (0), which is what the catalog's off_meaning for PCIe AER Firmware First describes. A varstore row
-// is the route: a plan item with a row is read, one without stays unrouted.
 data setup_checkbox_switched_off_octet: Int = 0
 
 type SetupSwitchReadback
@@ -446,9 +385,6 @@ type SetupSwitchReadback
   | SetupSwitchSet { detail: String }
   | SetupSwitchWrong { detail: String }
 
-// THE DECISION over supplied readings: the board's BIOS version (as DMI reports it) and the variable.
-// The layout is grounded for one BIOS version and one variable size; anything else is unrouted rather than
-// decoded against offsets that may have moved.
 fn setup_switch_readback(menu: String, item: String, board_name: String?, bios_version: String?, reading: EfiVariableReading) -> SetupSwitchReadback {
   match ras_setup_checkbox_row(menu: menu, item: item) {
     Absent => SetupSwitchUnrouted { cause: "no readback route for this setup item" }
@@ -509,7 +445,6 @@ fn converge_setup_switch(plan: HostBoardFunctionPlan, menu: String, item: String
   }
 }
 
-// READ-ONLY ENTRY for a real-path receipt, invoked by name (`--function setup_switch_receipt_cli`) as root on a host, like board_function_converge_cli: prints the board, BIOS and the AER switch readback line, writes nothing.
 fn setup_switch_receipt_cli() -> CliWireResponse {
   let line = match setup_switch_readback(menu: ras_menu as String, item: ras_pcie_aer_firmware_first_item as String, board_name: read_dmi_board_name(), bios_version: read_bios_version(), reading: efivarfs_read(variable: ras_ifr_nv_data_variable)) {
     SetupSwitchSet { detail } => concat("set -- ", detail)
@@ -519,8 +454,6 @@ fn setup_switch_receipt_cli() -> CliWireResponse {
   CliWirePrintable { bytes: join(["board_name=", join(match read_dmi_board_name() { Absent => ["?"] Present { value: v } => [v] }, ""), " bios=", join(match read_bios_version() { Absent => ["?"] Present { value: v } => [v] }, ""), "\n", line, "\n"], ""), exit: ExitSuccess }
 }
 
-// ONE RUN PER DISTINCT ROUTE. Several plans can carry one route -- each port of an Ethernet controller the
-// host removes whole -- and the route is realized once, its outcome reported on every plan that carries it.
 type RouteOutcome {
   route: PcieDetachRoute
   outcome: PcieDetachOutcome
@@ -592,10 +525,6 @@ fn running_as_root() -> Bool {
   status.success && (match procfs_status_effective_uid(content: status.content) { Present { value: uid } => uid == 0 Absent => false })
 }
 
-// THE ADMISSION LATCH FOLLOWS THE RUN (gunbc.fleet.board_function_admission_marker). A converged run writes
-// it; a run with any refusal removes it, so a refusing re-run closes admission to the gated workloads even
-// though the converge unit stays active. The latch is never touched before the run finishes: a successful
-// re-run leaves admission open throughout, and only a result changes it.
 type AdmissionMarkerAction
   = WriteAdmissionMarker
   | RemoveAdmissionMarker
@@ -620,16 +549,10 @@ fn remove_admission_marker() -> String? {
   }
 }
 
-// THE ENTRY. `host` names a machine of the ADMITTED registry (gunbc.hostname_allocation resolve_host_selector); the deployment
-// that installs the unit passes its own target host. Exit 0 means every host-side removal the plans license
-// is in place and read back, and the admission latch is written; any refusal removes the latch and exits
-// non-zero with every plan's line printed.
 fn board_function_converge_cli(host: NonEmptyStr) -> CliWireResponse {
   board_function_converge_cli_over(resolution: resolve_host_selector(selector: host as String))
 }
 
-// The entry over an already-taken selector resolution, so a witness can hand it a refused registry and see the
-// effect refuse before anything is read or written.
 fn board_function_converge_cli_over(resolution: HostSelectorResolution) -> CliWireResponse {
   match resolution {
     HostSelectorResolved { host: identity } =>

@@ -4,9 +4,6 @@ import v2.compiler.normalize { normalize }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node { Node, Edge, Positional, ComputationNode, Value, node_synthetic, NotADeclaration }
 
-// THE 03_normalize ROW'S CONTRACT, STATED ONCE AND REALIZED TWICE. Read off the authority:
-// v2.compiler.normalize normalize accepts a well-formed tree and refuses one that is not; a Value
-// node carrying a child is not well formed (v2.std.node behavior_edges_conform).
 fn nmc_value_node() -> Node {
   node_synthetic(kind: ComputationNode { behavior: Value }, children: [])
 }
@@ -25,7 +22,6 @@ fn nmc_accepts(tree: Node) -> Bool {
   }
 }
 
-// The planted fault asserts ONLY the wrong acceptance: the malformed tree normalizing.
 fn normalize_emitted_contract_holds(inject_fault: Bool) -> Bool {
   let malformed_accepted = nmc_accepts(tree: nmc_value_with_child())
   if inject_fault {

@@ -1,27 +1,5 @@
 module test.claim.product.p4261_near_u4_converter_sheet_witness
 
-// ==================================================================================================
-// The near-U4 converter sheet, held to what a partial schematic built from readings may claim.
-//
-//   * No two nodes reach a common terminal, joined or proposed: SW and OUT, with the inductor's winding
-//     between them, stay two nodes.
-//   * A proposed connection is admissible only on evidence between exactly its counterpart terminals,
-//     unpowered, off the shorted E1-b, and of a display that could join. An unrelated reading, a nonzero
-//     reading, an energized reading and an E1-b reading are each refused.
-//   * Nothing promotes to membership without a baseline reading, established correspondences AND a copper
-//     claim on cited evidence: a reported zero, a proposed K1-a-to-E1-b correspondence or an unresolved
-//     series path leaves the anchor the node's only member. A path through a part -- across a winding, a
-//     fuse, a shunt -- never joins; a ThroughPart claim must name the part both ends belong to.
-//   * The sheet is drawn in a declared state (the K1-a intact); a reading outside it is refused.
-//   * export_sheet is the one validation result: a sheet with a refused connection is refused with the
-//     reason, and an established correspondence with no evidence establishes nothing.
-//   * Forced-current readings are candidates, never members, and an unrecorded probe place stays inferred.
-//   * Every read names a target the sheet carries, an observable and at least two outcomes.
-//   * The fault's candidate set reaches beyond the photograph.
-//   * The disputed 3.2 V record is cited where it stands.
-//   * The drawing is generated from the rows: a circuit view with every placed part, pin and continuation
-//     stub, then the report; a drawn terminal with no place refuses the drawing.
-// ==================================================================================================
 import std.types { Bool, List }
 import std.nat { Nat }
 import std.algebra { string_contains }
@@ -112,7 +90,6 @@ test fn no_two_nodes_reach_a_common_terminal() -> Bool {
   nodes_disjoint(ns: sheet_nodes)
 }
 
-// RED CONTROL: OUT proposing a connection to the inductor's converter pad, SW's anchor, is caught.
 data out_across_the_winding: SheetNode = SheetNode {
   key: "out", anchor: l_out_pad,
   connections: [ProposedConnection { key: "control-across-winding", first: Correspondence { sheet: l_out_pad, counterpart: sw_connection.first.counterpart, standing: CorrespondenceProposed { basis: "control" } }, second: Correspondence { sheet: l_converter_pad, counterpart: sw_connection.second.counterpart, standing: CorrespondenceProposed { basis: "control" } }, path: sw_connection.path, observed: sw_connection.observed }],
@@ -127,8 +104,6 @@ test fn every_sheet_connection_is_admissible_and_cited() -> Bool {
   all_connections_admissible(states: near_u4_converter_sheet.states, ns: sheet_nodes) && connection_admissible(states: near_u4_converter_sheet.states, c: sw_connection) && count(sw_connection.observed) > 0 && count(sheet_gnd_node.connections) == 5
 }
 
-// Reported zeros on the K1-a, with correspondences proposed by placement, promote nothing: the anchor is
-// each node's only member, while the proposals stay reachable on the sheet.
 test fn reported_zeros_and_proposed_correspondences_do_not_promote() -> Bool {
   !connection_joins(states: near_u4_converter_sheet.states, c: sw_connection)
     && count(node_members(states: near_u4_converter_sheet.states, n: sheet_sw_node)) == 1 && count(node_members(states: near_u4_converter_sheet.states, n: sheet_gnd_node)) == 1
@@ -140,7 +115,6 @@ fn with_observed(os: List<ResistanceObservation>) -> ProposedConnection {
   ProposedConnection { key: "control", first: sw_connection.first, second: sw_connection.second, path: sw_connection.path, observed: os }
 }
 
-// RED CONTROL: wrong endpoints -- the K1-a's GND lead reading cited for the SW connection -- is refused.
 test fn evidence_between_other_points_is_refused() -> Bool {
   !connection_admissible(states: near_u4_converter_sheet.states, c: with_observed(os: k1_near_converter_lead_resistances))
 }
@@ -161,17 +135,14 @@ fn control_reading(power_on: Bool, display_baseline: Bool, ohms: Nat) -> Resista
   }
 }
 
-// RED CONTROL: a nonzero reading between exactly the right points is not join evidence.
 test fn a_nonzero_reading_is_refused() -> Bool {
   !connection_admissible(states: near_u4_converter_sheet.states, c: with_observed(os: [control_reading(power_on: false, display_baseline: false, ohms: 8000)]))
 }
 
-// RED CONTROL: an energized reading is of another configuration and is refused.
 test fn an_energized_reading_is_refused() -> Bool {
   !connection_admissible(states: near_u4_converter_sheet.states, c: with_observed(os: [control_reading(power_on: true, display_baseline: true, ohms: 0)]))
 }
 
-// RED CONTROL: the E1-b's own SW-to-inductor zero, read after the short, places nothing.
 data e1_sw_zero: List<ResistanceObservation> = observed_between(os: e1_converter_pair_resistances, a: e1_converter_pin(number: 3, name: "SW"), b: l_converter_pad)
 
 test fn an_e1b_reading_is_refused() -> Bool {
@@ -184,9 +155,6 @@ test fn an_e1b_reading_is_refused() -> Bool {
   })
 }
 
-// CROSS-REVISION PROMOTION: a baseline reading on the counterpart with proposed correspondences does not
-// join; with both correspondences established it still does not while the series path is unresolved; with
-// a copper claim on cited evidence as well it does, and only then do the terminals become members.
 data baseline_proposed: ProposedConnection = with_observed(os: [control_reading(power_on: false, display_baseline: true, ohms: 0)])
 
 fn established_with(path: PathClaim) -> ProposedConnection {
@@ -210,13 +178,10 @@ test fn promotion_needs_baseline_established_correspondence_and_a_copper_claim()
     && member_of(ts: node_members(states: near_u4_converter_sheet.states, n: SheetNode { key: "sw", anchor: l_converter_pad, connections: [baseline_established_copper], by_datasheet: [], candidates: [], continuations: [] }), t: e1_pad(number: 3, name: "SW"))
 }
 
-// RED CONTROL: a copper claim with no evidence cited does not promote.
 test fn a_copper_claim_without_evidence_does_not_promote() -> Bool {
   !connection_joins(states: near_u4_converter_sheet.states, c: established_with(path: CopperClaimed { basis: "control", evidence: [] }))
 }
 
-// RED CONTROL: one connection across the inductor's two pads -- a baseline reading, both correspondences
-// established, copper claimed -- is refused on its own, with no second node needed to catch it.
 data k1_l_near_pad: ElectricalTerminalRef = terminal_ref(component: k1_l_4r7_near, terminal: inductor_pad_near_u4 as TerminalIdentity)
 
 fn pad_to_pad_reading() -> ResistanceObservation {
@@ -239,9 +204,6 @@ fn across_the_winding(path: PathClaim) -> ProposedConnection {
   }
 }
 
-// RED CONTROLS: a baseline reading across the inductor's two pads, both correspondences established, is
-// a path through the winding: claimed as such it is admissible and never joins; left series-unresolved it
-// never joins; a ThroughPart claim naming a part whose terminals these are not is refused.
 test fn a_path_through_a_winding_never_joins() -> Bool {
   let through = across_the_winding(path: ThroughPart { part: e1_l_4r7_near, why: "the reading is across the winding" })
   let open = across_the_winding(path: SeriesUnresolved { why: "control" })
@@ -251,7 +213,6 @@ test fn a_path_through_a_winding_never_joins() -> Bool {
     && !connection_admissible(states: near_u4_converter_sheet.states, c: misnamed)
 }
 
-// RED CONTROL: a correspondence marked established with no evidence cited establishes nothing.
 test fn an_established_correspondence_without_evidence_establishes_nothing() -> Bool {
   let hollow = ProposedConnection {
     key: "control-hollow",
@@ -263,8 +224,6 @@ test fn an_established_correspondence_without_evidence_establishes_nothing() -> 
   connection_admissible(states: near_u4_converter_sheet.states, c: hollow) && !connection_joins(states: near_u4_converter_sheet.states, c: hollow)
 }
 
-// RED CONTROL: a K1-a reading of the same points after that board's U10_P2 lift is of another state, and
-// the sheet refuses it.
 test fn a_reading_outside_the_declared_state_is_refused() -> Bool {
   let later = ResistanceObservation {
     asset: p4261_k1_a, first: k1_sw_pin, second: k1_l_far_pad, record: both_points_recorded,
@@ -281,7 +240,6 @@ test fn forced_current_ends_are_candidates_with_their_readings() -> Bool {
     && count(filter(cs, c => member_of(ts: concat(node_members(states: near_u4_converter_sheet.states, n: sheet_out_node), node_members(states: near_u4_converter_sheet.states, n: sheet_gnd_node)), t: c.terminal))) == 0
 }
 
-// The two 0.10 A readings keep the meter's black lead as inferred, not as G.
 test fn an_unrecorded_probe_place_stays_inferred() -> Bool {
   count(filter(e1_forced_current_readings, r => r.injected_milliamps == 100 && match r.record.second { PointInferred { basis: _ } => true, PointRecorded => false })) == 2
 }
@@ -310,7 +268,6 @@ fn with_asks(asks: List<BenchAsk>) -> PartialSheet {
   with_layout_and_asks(layout: near_u4_layout, asks: asks)
 }
 
-// RED CONTROLS: a read whose target the sheet does not carry, and one with a single possible outcome.
 test fn a_read_on_an_unnamed_target_or_with_one_outcome_is_refused() -> Bool {
   !asks_settle_named_targets(s: with_asks(asks: [BenchAsk { key: "stray", asset: p4261_e1_c, on: "control", procedure: "control", settles: [Settlement { target: "a-node-nobody-drew", observable: "control", outcomes: ["a", "b"] }] }]))
     && !asks_settle_named_targets(s: with_asks(asks: [BenchAsk { key: "one-way", asset: p4261_e1_c, on: "control", procedure: "control", settles: [Settlement { target: "sw", observable: "control", outcomes: ["only one"] }] }]))
@@ -341,8 +298,6 @@ test fn every_drawn_terminal_has_one_place() -> Bool {
   layout_complete(s: near_u4_converter_sheet) && count(unplaced_terminals(s: near_u4_converter_sheet)) == 0
 }
 
-// RED CONTROL: drop the OUT pad's place and the drawing is refused, naming that terminal, instead of
-// drawing the sheet without it.
 test fn a_drawn_terminal_with_no_place_refuses_the_drawing() -> Bool {
   let short = with_layout_and_asks(layout: SheetLayout {
     width: near_u4_layout.width, height: near_u4_layout.height, symbols: near_u4_layout.symbols,
@@ -351,8 +306,6 @@ test fn a_drawn_terminal_with_no_place_refuses_the_drawing() -> Bool {
   !layout_complete(s: short) && !sheet_drawable(s: short) && count(unplaced_terminals(s: short)) > 0
 }
 
-// The drawing shows cross-specimen proposals in their own style, the BST relation with the datasheet's
-// capacitor and resistor as hypothetical elements, and the state it is drawn in.
 test fn the_circuit_view_draws_parts_pins_and_stubs() -> Bool {
   let svg = near_u4_sheet_svg()
   string_contains(s: svg, pattern: "U10_P2 footprint") && string_contains(s: svg, pattern: "4R7 nearest U4")
@@ -370,8 +323,6 @@ test fn the_sheet_exports() -> Bool {
   }
 }
 
-// RED CONTROL at the export boundary: the same sheet with its SW connection citing the GND lead's reading
-// is refused, and the reason names the connection and the fault; nothing is drawn.
 test fn a_sheet_with_a_refused_connection_is_refused_at_export() -> Bool {
   let bad = PartialSheet {
     source: near_u4_converter_sheet.source, title: near_u4_converter_sheet.title, states: near_u4_converter_sheet.states,
@@ -395,7 +346,6 @@ test fn the_drawing_carries_every_node_continuation_dispute_and_alias() -> Bool 
     && count(filter(near_u4_converter_sheet.aliases, a => !string_contains(s: svg, pattern: join([a.label as String, " = "], "")))) == 0
 }
 
-// RED CONTROL: a text holding '&' or '<' is refused rather than drawn into broken SVG.
 test fn an_undrawable_text_is_refused() -> Bool {
   !drawable(t: "R & D") && !drawable(t: "a < b") && drawable(t: "plain text")
 }

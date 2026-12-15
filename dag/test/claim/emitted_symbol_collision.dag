@@ -10,19 +10,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Replaces src/v1/tests/src/emitted_symbol_collision_test.rs, the part the sibling test.claim.emitted_symbol_collision_witness does not pin by count: the authored collision is refused with EXACTLY ONE EmittedSymbolCollision row and emits no file (the compile is the Refused
-// outcome, which carries no emitted files), and the live shape compiles with no collision row and no
-// diagnostic of any severity. The emitted struct text, including the allow(non_camel_case_types)
-// attribute on Git__Worktree, is asserted by the_live_git_worktree_shape_emits_both_structs in that sibling and is not repeated here. Fixture sources carry no std.types import (see the sibling's note).
-//
-// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
-// hands the same bytes to the tested runner realization through a hermetic manifest (family B).
-// The seed counted rows of class EmittedSymbolCollision (any severity) on the Refused arm and
-// answered -1 on the Completed arm, so `== 1` maps to a census count of that class, Eq 1, either
-// severity: a completed compile counts zero class rows and cannot hold the row. The live-shape
-// control (Completed, zero diagnostics of any severity, emitted files) becomes
-// `row_completed_emission`, the same completed-emission bracket.
-
 data live_shape_source: String = "module esc.probe\n\ntype GitWorktree {\n  n: Int\n}\n\nservice git.Worktree {\n  operation Add {\n    input { n: Int }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
 data collide_source: String = "module esc.probe\n\ntype Git__Worktree {\n  n: Int\n}\n\nservice git.Worktree {\n  operation Add {\n    input { n: Int }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
 
@@ -42,8 +29,6 @@ test fn a_type_spelled_into_the_service_space_is_refused_with_exactly_one_collis
   measure: measure_occurrences())
 }
 
-// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
-// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
 test fn the_live_git_worktree_shape_has_no_collision_row_and_no_diagnostic() -> CompileFixtureRow {
   let fx = esc_manifest(content: live_shape_source)
   rows_all([

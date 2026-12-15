@@ -35,9 +35,6 @@ import extdeps.dhcp.v4 { StaticDhcpReservation, Active }
 import extdeps.network.ipv4 { Ipv4Address, ipv4_address }
 import extdeps.router.verizon_cr1000a { Cr1000aDhcpLeaseRow }
 
-// SPARK-0 (2026-08-05). Three deliberately separate fact classes: (1) the vendor catalog (extdeps.systems.nvidia) -- what NVIDIA documents the product to be; (2) operator procurement intent (this module) -- that two units were ordered and that srv5/srv6 are RESERVED identities for them; (3) deployment observation -- physical binding evidence that must never be fabricated. A reserved identity is explicitly NOT enrollment: srv5/srv6 do not appear in gunbc.fleet.fleet_intent_network's endpoint list, gunbc.fleet.fleet_intent's ComputeHost list, or any phase matrix/compute offer.
-// SPARK-LANE-A (2026-08-06) moved the identities to gunbc.fleet.fleet_intent_network, the single authority for a host's fleet identity (gunbc.design_argument::single_authority -- SPARK-0 forked them privately here only because that file was mid-refactor at the time).
-// SPARK-LANE-A revision (2026-08-07), operator review of #7952. Two identity defects and one staleness, repaired below and in gunbc.fleet.fleet_lifecycle_observation. The staleness: BOTH UNITS ARRIVED and hold Static, Active CR1000A reservations, so the earlier "not yet arrived / no MAC exists / no address chosen" rows were false. Arrival is DERIVED from the observed reservation rows (dgx_spark_arrival_standing) rather than asserted in prose that can drift. SPARK-ALLOC-LAND-0 (2026-08-07): the slot allocation was delegated by the operator ("the 5, 6 decision is arbitrary - just make it yourself") and decided on ascending address order; it is recorded as an OperatorAllocation receipt, never as an observation.
 type HardwareProcurementIntent {
   vendor_catalog: IntegratedComputeSystemCatalogRow
   unit_count: Int
@@ -45,47 +42,8 @@ type HardwareProcurementIntent {
   ordered_note: NonEmptyStr
 }
 
-// The ethernet MACs the rows above used to carry, kept because they are what the vendor labels are derived from and because the next reader will otherwise re-derive the label/MAC correspondence and conclude the rows are mistyped: spark-a3ee's RJ-45 is 4C:BB:47:E8:A3:EE and spark-3bd5's is 4C:BB:47:E8:3B:D5. THE LABEL NOW NAMES A DIFFERENT INTERFACE THAN THE ROW BINDS, and that is the strongest available statement of the point the paragraph above makes in the abstract: `spark-a3ee` is the tail of an ethernet MAC that no longer appears anywhere in this module's bound facts. A label was never identity; now it is not even a MAC the fleet uses. Both ports read NO-CARRIER as of 2026-08-27 and are expected to stay that way.
-// 🟡 dissolve-on: spark-a3ee RJ-45 4C:BB:47:E8:A3:EE (was 192.168.1.222); spark-3bd5 RJ-45
-// 4C:BB:47:E8:3B:D5 (was 192.168.1.223). Both unplugged 2026-08-27, both carrier=0, neither address
-// held by anything afterwards. Retained as the provenance of the vendor labels, NOT as a second
-// address authority -- no consumer reads this row, and a consumer that wanted an ethernet address
-// would be asking for a port that is deliberately dark. THIS IS A PROSE SCAFFOLD STANDING WHERE A
-// MODELED FACT BELONGS, and it is marked rather than quietly kept: a host having two interfaces
-// with two MACs on two media is exactly the per-host interface roster that does not exist yet
-// (host_network_diagnosis.InterfaceObservation is still a shape with no live producer). TWO OF THE
-// THREE THINGS THIS SENTENCE WAITED FOR HAVE SINCE LANDED, and the prose says so rather than
-// continuing to assert a wait that is over: extdeps.dhcp.v4's anemic MacAddress brand is deleted
-// (plan gunbc.plans.site_segment_anchor_bmc_reach (deleted 2026-11-08) phase S1, 2026-10-26 -- Cr1000aDhcpLeaseRow.mac_address
-// is now extdeps.network.mac Eui48Address), and the per-host interface inventory exists at
-// gunbc.machine_intake.host_interface_inventory, keyed by (host, function) with the reading's
-// provenance beside it. DISSOLVES WHEN this sentence becomes two retired-attachment rows in that
-// inventory, which is the remaining third -- the rows need a reading of these two ports, and both
-// ports have been deliberately dark since 2026-08-27, so there is nothing to read yet.
-
 data observed_dgx_spark_router_reservations: List<Cr1000aDhcpLeaseRow> = []
 
-// SPARK-LANE-A. The router-side half of a slot: a DHCP static reservation is the act that turns "a slot we intend to use" into "an address the fleet can reach", and gunbc.fleet.fleet_intent_network's endpoint note recorded that this act had no carrier anywhere in the tree. It has one here. The reservation is NOT re-modeled: it is the cited extdeps.router.verizon_cr1000a Cr1000aDhcpLeaseRow, the same row gunbc.network_identity_subsumption consumes for srv3 -- minting a second mac/address pair beside it would be the gunbc.design_argument::single_authority nickname failure.
-//
-// THE JOIN IS A DECISION, NOT AN OBSERVATION, and the carrier says so structurally rather than in
-// prose: an assignment cannot be authored without naming the authority that made it. The two boxes
-// are identical and nothing physical distinguishes them, so which one serves srv5 was not waiting
-// in the world to be discovered -- it was a free choice, and the operator delegated it ("the 5, 6
-// decision is arbitrary - just make it yourself"). Recording that as an observation would present a
-// coin-flip as a measurement, and every later reader would treat it as recoverable evidence rather
-// than a commitment someone made.
-//
-// A coproduct rather than a record with an Optional assignment, on modeling merit alone: an
-// assigned slot structurally carries BOTH the reservation and the OperatorAllocation that joined
-// them, in one variant -- there is no representable state where a reservation is attached with no
-// authority behind it.
-//
-// The substrate report that used to sit here -- an inherited claim that two data rows of a record
-// type carrying inhabited optional reservation fields exhaust memory during resolve -- is REFUTED
-// by measurement, so it and its dissolution marker are gone rather than restated. What the
-// measurement does NOT do is change the encoding: the coproduct stands on the modeling paragraph
-// above, which never depended on the report, and that independence is why refuting it costs
-// nothing here.
 type OperatorAllocation {
   decided_by: NonEmptyStr
   decided_on: NonEmptyStr
@@ -107,18 +65,12 @@ fn router_binding_identity(binding: DgxSparkRouterBinding) -> HostIdentity {
   }
 }
 
-// The second and third batches are assigned by the same rule, recorded as the operator's decision on
-// 2026-09-05: srv7/srv8 keep the names SPARK-PAIR-1 gave spark-c2b1/spark-ac79, and srv9..srv11 take
-// spark-0c75, spark-3336, spark-b66c in ascending address order.
 data dgx_spark_router_binding_batch_allocation_2026_09_05: OperatorAllocation = OperatorAllocation {
   decided_by: "operator (2026-09-05, this session): 'these are all the sparks I have'",
   decided_on: "2026-09-05",
   basis: "srv7/srv8 keep the SPARK-PAIR-1 names (spark-c2b1 192.168.1.232, spark-ac79 .233); srv9..srv11 take the third batch in ascending address order (spark-0c75 .236, spark-3336 .237, spark-b66c .238). Pairing is observed from the fabric, not decided here.",
 }
 
-// The eighth unit was read off the router table on 2026-09-05 as a dynamic lease and is enrolled
-// from that observation; it took the next identity slot. The router reservation itself is the
-// operator's to author, which is why the row carries the lease as observed rather than Static.
 data dgx_spark_router_binding_batch_allocation_2026_09_05_fourth: OperatorAllocation = OperatorAllocation {
   decided_by: "operator (2026-09-05, this session): the eighth Spark cabled to the fabric switch",
   decided_on: "2026-09-05",
@@ -127,20 +79,6 @@ data dgx_spark_router_binding_batch_allocation_2026_09_05_fourth: OperatorAlloca
 
 data dgx_spark_router_bindings: List<DgxSparkRouterBinding> = []
 
-// ── WHAT BECAME OF A PROCURED UNIT: RETAINED, OR DISPOSED BY AN ATTRIBUTABLE DECISION ───────────────────
-//
-// Eight units were procured and all eight arrived. Four are RETAINED: they carry a router binding above,
-// and that binding roster is the only source of the fleet's reserved identities, so a disposed unit
-// cannot enter a fleet roster, a convergence target, a reservation or an admission. The other four --
-// the units of fabric cage 1 -- were SOLD on the operator's decision of 2026-10-07 (relayed by
-// valiant-crab-775), and are kept here as typed rows rather than erased, so the procurement still says
-// what was bought and what became of it. Each row names the unit by the router label it carried and the
-// fleet slot it held; the slot's identity row itself was deleted with every consumer.
-//
-// WHICH PROCUREMENT LOT A SOLD UNIT CAME FROM IS NOT OBSERVED: the inventory's asset labels do not claim
-// host-slot order (gunbc.fleet.fleet_physical_inventory), so no serial is joined to these router labels, and
-// recording the sale as an inventory QuantitySold would invent that attribution. The open obligation: join
-// each sold router label to its physical serial and lot, then record the sale against that lot.
 type DgxSparkAssetDisposition
   = DgxSparkAssetSold { decision: OperatorAllocation }
 
@@ -173,11 +111,6 @@ data dgx_spark_disposed_units: List<DgxSparkDisposedUnit> = [
   DgxSparkDisposedUnit { router_label: "spark-2196" as NonEmptyStr, former_slot: "srv12" as NonEmptyStr, disposition: DgxSparkAssetSold { decision: dgx_spark_group_b_sale_2026_10_10 } },
 ]
 
-// Arrival is DERIVED, never stored beside its evidence: a stored "arrived" flag is a second
-// representation that goes stale -- which is exactly how this module once claimed the units had not
-// arrived while they were sitting on the LAN. A retained unit's evidence is its Static, Active
-// reservation read off the CR1000A; a disposed unit arrived and was later sold, and its row is that
-// evidence. Every procured unit is one or the other, so the count against unit_count is the standing.
 type DgxSparkArrivalStanding
   = AllOrderedUnitsAccounted { on_lan: Int, disposed: Int }
   | OrderedUnitsOutstanding { ordered_count: Int, observed_count: Int }
@@ -197,7 +130,6 @@ fn dgx_spark_arrival_standing() -> DgxSparkArrivalStanding {
   }
 }
 
-// Derived, not spelled: the set of reserved identities IS the set of identities carrying a router binding row, so the two cannot disagree (gunbc.design_argument::minimize_redundancy -- a second hand-written identity list would be the copy that drifts).
 fn dgx_spark_reserved_identities() -> List<HostIdentity> {
   map(dgx_spark_router_bindings, b => router_binding_identity(binding: b))
 }
@@ -217,11 +149,6 @@ type DgxSparkDeployment {
   envelope_host_presentation: EnvelopeHostPresentationEvidence
 }
 
-// The receipt is carried WHOLE rather than destructured into a fresh `receipt_exit_status: Int`.
-// A re-declared int is a second authority for a fact `ProcessReceipt` already owns, and it can
-// drift from that carrier silently; carrying the receipt also keeps its attempt hash, so the
-// refusal names WHICH attempt disagreed. `reported_rc` stays an Int because it is the upstream
-// envelope's own shape (extdeps.systems.nvidia_fleet_lifecycle `rc`), not a name we coined.
 type DgxSparkAdmissionRefusalReason
   = DeploymentAdmissionNoEvidence { requested_identity: HostIdentity }
   | DeploymentAdmissionAmbiguousEvidence { requested_identity: HostIdentity, candidate_count: Int }
@@ -246,7 +173,6 @@ fn host_identity_is_reserved(identity: HostIdentity, reserved_identities: List<H
   )
 }
 
-// A tool ran is not a tool succeeded. The cited envelope carries BOTH a status and an exit code and they are independent facts (a StatusWarning `Endpoint degraded` observation is documented as "tool ran successfully but returned warning or failure status due to device health signals"), so success is the conjunction, never either one alone.
 fn envelope_reports_success(envelope: FleetLifecycleEnvelope) -> Bool {
   match envelope.status {
     StatusOk => envelope.rc == 0
@@ -255,12 +181,6 @@ fn envelope_reports_success(envelope: FleetLifecycleEnvelope) -> Bool {
   }
 }
 
-// The whole admission decision as a first-refusal chain ending at the single construction site for
-// DgxSparkDeploymentAdmitted, reachable only past every check -- there is no sibling arm that
-// builds an admitted deployment, so adding a check cannot be bypassed by forgetting to re-order
-// one. The reservation is destructured where it is needed, so "the binding is reserved" is not
-// checked once and then trusted: the deployment is built FROM the reservation value, and an Absent
-// reservation has no value to build from.
 fn admit_selected_dgx_spark_observation(
   identity: HostIdentity,
   catalog: IntegratedComputeSystemCatalogRow,
@@ -340,14 +260,6 @@ fn admit_selected_dgx_spark_observation(
   }
 }
 
-// The construction wall: a DgxSparkDeployment cannot be admitted from catalog + procurement intent
-// alone -- that refusal is the deliverable this file exists to prove. It takes the three-valued
-// SELECTION rather than an Optional observation, so "several disagreeing observations" cannot be
-// narrowed to a pick before the wall ever sees it (DEFECT 2); and it takes a
-// FleetLifecycleObservation rather than a bare envelope, so the subject arrives from the
-// dispatch and the vendor's host string is checked as diagnostic evidence on the admitted
-// deployment, never as an admission gate (SPARK-ALLOC-LAND-0). Per review 49094 the causes are a
-// closed coproduct, not free-text prose.
 fn admit_dgx_spark_deployment(
   identity: HostIdentity,
   catalog: IntegratedComputeSystemCatalogRow,
@@ -378,19 +290,15 @@ fn admit_dgx_spark_deployment(
   }
 }
 
-// SPARK-LANE-A: the procurement-grain convergence read. Per-unit disposition is DERIVED by calling admit_dgx_spark_deployment, never by a second copy of its checks -- a forked convergence rule would let a unit read "converged" here while the wall refuses it (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority).
 type DgxSparkUnitDisposition
   = DgxSparkUnitDeployed { deployment: DgxSparkDeployment }
   | DgxSparkUnitPending { identity: HostIdentity, reason: DgxSparkAdmissionRefusalReason }
 
-// Converged is head-plus-tail so "every rostered unit is deployed" cannot share a constructor with
-// "nothing was asked". An empty live roster is RosterEmpty: every procured unit was sold, not deployed.
 type DgxSparkProcurementConvergence
   = DgxSparkProcurementConverged { first: DgxSparkDeployment, more: List<DgxSparkDeployment> }
   | DgxSparkProcurementPending { pending: List<DgxSparkUnitDisposition> }
   | DgxSparkProcurementRosterEmpty { disposed: List<DgxSparkDisposedUnit> }
 
-// Two arms, not three: a unit is deployed or it is pending with a typed, located cause. There is deliberately no `Unknown` arm -- every reason a unit is not deployed is one of the closed DgxSparkAdmissionRefusalReason causes, so "we could not tell" cannot masquerade as a verdict (gunbc.design_argument::fail_closed state-space conflation). This is a diff-shaped read but NOT an instance of the gunbc.membership_reconcile spine: that spine reconciles a desired member set against an OBSERVED member set of the same type with teardown as the Removed arm, and here the two sides are different types (a reserved identity vs an admitted deployment) and there is no teardown -- you cannot retract a machine that was never present. Instantiating the spine would mean inventing an M that fits neither side, so the genericity would buy nothing and cost a fake member type.
 fn dgx_spark_unit_disposition(
   binding: DgxSparkRouterBinding,
   observations: List<FleetLifecycleObservation>,
@@ -443,9 +351,6 @@ fn converge_dgx_spark_procurement(
   }
 }
 
-// The LIVE read: the real binding roster against the real (empty) collector-observation population.
-// Every procured unit is sold, so this is RosterEmpty, not Converged and not Pending-for-missing-evidence.
-// Fixture admission walls supply a reserved set at the boundary rather than resurrecting sold hosts.
 fn dgx_spark_procurement_convergence() -> DgxSparkProcurementConvergence {
   converge_dgx_spark_procurement(
     bindings: dgx_spark_router_bindings,
@@ -454,22 +359,6 @@ fn dgx_spark_procurement_convergence() -> DgxSparkProcurementConvergence {
   )
 }
 
-// SPARK-LANE-A (operator addition, 2026-08-07). PAIR ADMISSION: two envelopes that both claim to
-// be the pair are not evidence of two machines. Per-unit admission is subject-grain and cannot see
-// this class -- each unit's evidence can be individually impeccable while both observations came
-// off the SAME physical box (one machine answering on two addresses, a mis-dispatch that reached
-// the same host twice, a cloned image reporting a borrowed identity). Proving the pair therefore
-// requires a fact per-unit admission never examines: a STABLE hardware identity, distinct across
-// the two.
-//
-// It is fail-closed in three directions rather than one, because the ways this can fail to be
-// established are genuinely different states and collapsing them would let the weakest pass:
-// a unit whose hardware identity was never observed refuses (Absent is not "probably distinct" --
-// and today, with no read transport bound and the per-tool payload unmodeled, this is the arm the
-// live population would reach); two identities that are equal refuse; and two identities that are
-// INCOMPARABLE -- a serial against a product UUID, two naming schemes for one machine -- refuse
-// too, because their inequality proves nothing about whether the machines differ. Only positive
-// evidence of distinctness admits.
 type DgxSparkPairRefusalReason
   = PairUnitNotAdmitted { identity: HostIdentity, reason: DgxSparkAdmissionRefusalReason }
   | PairUnitCountWrong { admitted_count: Int }
@@ -521,10 +410,6 @@ fn admit_dgx_spark_pair_deployments(
   }
 }
 
-// The pair read over a convergence result. A convergence that is still Pending cannot yield a pair
-// at all, and the first pending unit's own typed cause is carried out rather than replaced by a
-// generic "not converged" -- the reason a pair cannot be admitted is the reason its unit could not
-// be, and flattening that would throw away the located cause the whole chain exists to produce.
 fn first_pending_pair_refusal(pending: List<DgxSparkUnitDisposition>) -> DgxSparkPairAdmissionOutcome {
   fold(
     pending,

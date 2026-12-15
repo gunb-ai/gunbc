@@ -30,21 +30,6 @@ fn verb_path() -> String {
   witness_bin_release_path(root: root.path, bin_name: gunbc_release_bin_name)
 }
 
-// THE SUBJECT RUNS AS A REAL `gunbc test` CHILD, WET, AND ITS STDERR IS THE OBSERVATION. Wet is the
-// mode the subject needs (its effects reach Filesystem.Read); hermetic would refuse the effects and
-// the entry would dispatch nothing, which reds this witness for a reason unrelated to the mechanism
-// under test -- the same false-red trap the roots note above records. The receipt the claim route
-// prints is rendered by the ONE function in `v1_interpreter` that the legacy batch called, so
-// migrating the child does not quietly change the line: a rename or a dropped count fails the
-// consumer, not the counter.
-// THE ARGV BUILDER RETURNS A SUM, NOT THE ARGV. `gunbc_test_claims_argv` answers
-// `TestClaimsArgv = Built { argv } | Refused { .. }`; handing that value straight to
-// WitnessBin.Run's `args:` (which is a List<String>) made the seed pass the child its Debug rendering
-// -- `unrecognized subcommand 'TestClaimsArgvBuilt { argv: [test, ...] }'` on stderr -- so the child
-// never ran, printed no frontier receipt, and the claim reds for the wrong reason. The sum is matched
-// the way host_prelude's own `run_gunbc_claims_ready` matches it: a Refused request means the subject
-// was never asked, so the observation is the empty stderr (the positive frontier claim then reds,
-// because a receipt that was never emitted is not a receipt), and only a Built request runs the argv.
 fn run_entry_capturing_stderr(entry: String, function: String) -> String {
   let root = git.Inspect.Toplevel()
   match gunbc_test_claims_argv(

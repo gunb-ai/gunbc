@@ -53,16 +53,6 @@ fn go_semver_to_version_identity(v: GoSemVer) -> VersionIdentity {
   go_semver_label(v: v)
 }
 
-// ---- identity compare -----------------------------------------------------------------------
-// Go module versions are "v" followed by a SemVer 2.0.0 version (the cited authority:
-// module versions are semantic versions with a leading "v"), so the scheme strips the prefix and
-// reuses the SemVer grammar and semver_compare — the ONE implementation of the precedence rule.
-// The former go-local comparator is deleted: it ranked ANY two pre-release versions Equal
-// (v1.0.0-alpha == v1.0.0-beta), the exact widening the cited rule forbids, and its parser
-// accepted labels SemVer refuses (a leading-zero pre-release identifier, an empty identifier).
-// A label outside the grammar (no "v" prefix, or a non-SemVer remainder) is a located refusal:
-// the carrier names the failing side, the label, and the cause.
-
 fn go_module_semver_identity_parse(identity: VersionIdentity) -> SemVerVersion? {
   let cps = chars(text: identity as String)
   match cps.first() {

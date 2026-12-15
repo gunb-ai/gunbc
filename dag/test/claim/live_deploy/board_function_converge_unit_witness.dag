@@ -24,7 +24,6 @@ fn unit_text() -> String {
   }
 }
 
-// The text before the first occurrence of `marker`, so `contains(before(...), x)` reads "x comes first".
 fn before(t: String, marker: String) -> String {
   match split(s: t, delimiter: marker).first() { Present { value: head } => head Absent => "" }
 }
@@ -36,8 +35,6 @@ fn argv() -> List<String> {
   }
 }
 
-// The unit runs the converge entry from the root-owned snapshot of THIS release, for THIS host, and nothing
-// in its argv names another tree.
 test fn the_unit_runs_the_converge_entry_from_the_root_snapshot_for_its_host() -> Bool {
   let dir = concat("/opt/gunbc/board-function-converge-helpers/", revision_text)
   let words = argv()
@@ -48,9 +45,6 @@ test fn the_unit_runs_the_converge_entry_from_the_root_snapshot_for_its_host() -
     && all(words, w => !contains(w, "/opt/gunbc/approval-broker"))
 }
 
-// A bounded boot oneshot whose reload re-runs the same converge, so a deploy re-runs it without the restart
-// that Requires= would propagate to the gated workloads; both the start and the reload close admission
-// before the interpreter runs, so a run that times out or is killed leaves it closed.
 test fn the_unit_is_a_bounded_boot_oneshot_that_reloads_into_the_same_converge() -> Bool {
   let t = unit_text()
   let exec = join(argv(), " ")
@@ -69,8 +63,6 @@ test fn the_unit_is_a_bounded_boot_oneshot_that_reloads_into_the_same_converge()
     && contains(t, "WantedBy=multi-user.target")
 }
 
-// THE GATE IS ON THE WORKLOAD'S SIDE: every gated unit's drop-in Requires= and orders After= the converge, so a
-// failed converge keeps it from starting; the management surface is not in the gated set.
 test fn the_workloads_require_the_converge_and_the_management_surface_does_not() -> Bool {
   let d = serialize_systemd_drop_in(drop_in: board_function_converge_gate_drop_in())
   let units = map(board_function_converge_gated_workloads(), w => w.unit as String)
@@ -83,7 +75,6 @@ test fn the_workloads_require_the_converge_and_the_management_surface_does_not()
     && all(["ssh.service", "tailscaled.service", "gunbc-roadmap.service", "gunbc-approval-broker.service"], u => !any(units, g => g == u))
 }
 
-// The hand-installed removal is retired only where it was installed.
 test fn the_hand_unit_is_retired_on_srv1_only() -> Bool {
   let srv1 = retired_hand_installed_removals_on(host: operator_host_srv1)
   length(srv1) == 1

@@ -48,10 +48,6 @@ import gunbc.machine_intake.megarac_fan_thermal_guard {
   megarac_thermal_guard_verdict,
 }
 
-// SUPPLIED: temperatures. EXECUTED: the policy fold and, for the MegaRAC arm, the real
-// megarac_sensor_verdict path that now reads the fleet policy (the inhabitance claim: deleting
-// that wiring reds witness_megarac_guard_reads_the_fleet_policy).
-
 fn held_policy() -> FleetFanPolicy {
   FleetFanPolicy { control: HeldAtDutyFloor { floor: percent(20) }, guard: fleet_fan_policy.guard }
 }
@@ -70,7 +66,6 @@ fn is_automatic(c: FleetFanControl) -> Bool {
   }
 }
 
-// The machine row's ceilings, as the MegaRAC adapter supplies them: only the SoC has one.
 fn ceiling_of(role: ThermalGuardRole) -> Celsius? {
   match role {
     SocJunction => Present { value: ampere_altra_max_m12830_thermal_limits.maximum_continuous_junction_temperature }
@@ -84,13 +79,10 @@ fn reading_trips(role: ThermalGuardRole, c: Int) -> Bool {
   is_restore(fleet_fan_guard_reading(policy: fleet_fan_policy, role: role, component_ceiling: ceiling_of(role: role), reading: Present { value: celsius(c) }))
 }
 
-// THE FLEET REST POSTURE IS FIRMWARE AUTOMATIC.
 test fn witness_fleet_policy_rests_in_automatic() -> Bool {
   is_automatic(fleet_fan_policy.control)
 }
 
-// TRIP IS AT-OR-ABOVE, PER ROLE. The oracle is the datasheet (100C continuous junction, Ampere) less
-// the stated 15C margin, and the three uncited figures as authored; each is checked on both sides.
 test fn witness_guard_trips_at_boundary_per_role() -> Bool {
   reading_trips(role: SocJunction, c: 85) && !reading_trips(role: SocJunction, c: 84)
     && reading_trips(role: DimmChannel, c: 85) && !reading_trips(role: DimmChannel, c: 84)
@@ -98,15 +90,12 @@ test fn witness_guard_trips_at_boundary_per_role() -> Bool {
     && reading_trips(role: ChassisOutlet, c: 70) && !reading_trips(role: ChassisOutlet, c: 69)
 }
 
-// AN UNREADABLE SENSOR ALWAYS TRIPS TOWARD AUTOMATIC: no FleetFanPolicy value describes otherwise, so
-// the held policy (the one that would otherwise keep manual duty) is the discriminating subject.
 test fn witness_unreadable_sensor_trips_toward_automatic() -> Bool {
   let held = held_policy()
   is_restore(fleet_fan_guard_reading(policy: held, role: SocJunction, component_ceiling: ceiling_of(role: SocJunction), reading: Absent))
     && is_automatic(fleet_fan_control_after(policy: held, verdict: fleet_fan_guard_reading(policy: held, role: SocJunction, component_ceiling: ceiling_of(role: SocJunction), reading: Absent)))
 }
 
-// EVERY RESTORE LEAVES AUTOMATIC, WHATEVER THE POLICY WAS HOLDING; HOLDS KEEPS THE POLICY'S POSTURE.
 test fn witness_every_exit_leaves_automatic() -> Bool {
   let held = held_policy()
   let tripped = fleet_fan_guard_reading(policy: held, role: SocJunction, component_ceiling: ceiling_of(role: SocJunction), reading: Present { value: celsius(99) })
@@ -115,8 +104,6 @@ test fn witness_every_exit_leaves_automatic() -> Bool {
     && !is_automatic(fleet_fan_control_after(policy: held, verdict: GuardHolds))
 }
 
-// THE FLEET CARRIES ONLY THE SOC MARGIN (the ceiling is the machine row's), AND THE OTHER THREE
-// FIGURES STAY TYPED BETS (gunbc.design_argument::epistemic_humility).
 fn is_bet(t: GuardTrip) -> Bool {
   match t {
     AbsoluteTrip { trip: _, standing: st } => match st {
@@ -140,8 +127,6 @@ test fn witness_guard_standing_cited_versus_bet() -> Bool {
   soc_margin && is_bet(fleet_fan_policy.guard.dimm) && is_bet(fleet_fan_policy.guard.vrd) && is_bet(fleet_fan_policy.guard.outlet)
 }
 
-// A MARGIN BELOW A CEILING THE MACHINE ROW DOES NOT STATE HAS NO TEMPERATURE, SO IT TRIPS TOWARD
-// AUTOMATIC; it is never read as "no guard".
 test fn witness_trip_lookup_is_total_over_the_policy_roles() -> Bool {
   let outlet = match fleet_fan_trip_for(policy: fleet_fan_policy, role: ChassisOutlet, component_ceiling: Absent) {
     Absent => false
@@ -155,8 +140,6 @@ test fn witness_trip_lookup_is_total_over_the_policy_roles() -> Bool {
   outlet && soc_unstated && soc_other_part
 }
 
-// INHABITANCE: the MegaRAC guard's own predicate agrees with the fleet fold on both sides of a trip,
-// so the real adapter path reads the policy and not a private copy.
 test fn witness_megarac_guard_reads_the_fleet_policy() -> Bool {
   let m128 = ampere_altra_thermal_limits_for_catalog(row: altra_max_m12830_catalog)
   sensor_trips(sensor: "CPU0_SOC_Temp", c: 85, l: m128)
@@ -167,8 +150,6 @@ test fn witness_megarac_guard_reads_the_fleet_policy() -> Bool {
     && !is_present_limits(ampere_altra_thermal_limits_for_catalog(row: foreign_vendor_m128()))
 }
 
-// SAME MODEL NUMBER, FOREIGN VENDOR: the lookup identifies the catalog row by vendor and model, so a
-// row merely named M128-30 borrows no Ampere limits.
 fn foreign_vendor_m128() -> CpuModelCatalogRow {
   CpuModelCatalogRow {
     model_number: altra_max_m12830_catalog.model_number,
@@ -210,8 +191,6 @@ fn sensor_trips(sensor: String, c: Int, l: ProcessorThermalLimits?) -> Bool {
   }
 }
 
-// mtcollins1's Q80-30 has no limits row: the SoC reading is a CEILING-UNESTABLISHED verdict, not a
-// temperature trip at 30C, and it still restores automatic. Whole-guard path through the real verdict.
 test fn witness_unestablished_ceiling_is_not_a_temperature_trip() -> Bool {
   let q80 = ampere_altra_thermal_limits_for_catalog(row: altra_q8030_catalog)
   let sensor = match megarac_sensor_verdict(sensor: "CPU0_SOC_Temp" as NonEmptyStr, temperature: celsius(30), cpu_limits: q80) {

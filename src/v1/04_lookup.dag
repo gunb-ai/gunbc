@@ -104,32 +104,6 @@ fn lookup_in_scope(locals: Map<String, TypeBinding>, name: String) -> Node? {
   }
 }
 
-// A REGISTERED BUILTIN IS A CANDIDATE, NOT A FALLBACK.
-//
-// This is half of gap-analysis row 30. `map_get` names two callables -- the builtin (contract at
-// `std.primitives` `map_get_contract`, returning Optional<V>) and `v2.std.collection.map_get`
-// (returning Outcome<Optional<V>>) -- and which one a bare call meant was decided by whether the
-// consumer's TRANSITIVE IMPORT CLOSURE happened to reach the declaration. One unrelated import
-// edge added to `extdeps.git` moved two unrelated modules' closures and silently re-typechecked
-// three untouched files. Making the builtin a candidate is what lets the collision be SEEN;
-// nothing here ranks it above or below a declaration, because any ranking answers the question
-// silently and the ranking is not the defect -- answering at all is.
-//
-// THE ADMISSION TEST IS THE REGISTRY, AND NOTHING ELSE. An earlier revision of this function
-// also excluded `algebra_method_template_name(name)`, reasoning that receiver-dispatched names
-// (`filter`, `any`, `contains`) belong to the known-method ExprCall arm and would make every
-// module declaring a collection-shaped name a collision. MEASURED, that guard was redundant for
-// the names it named and fatal for the ones it did not: of the ~50 algebra template names only
-// 19 carry a `builtin_function_registry` row, and `filter`/`any`/`contains`/`fold`/`map` are not
-// among them -- `infer_builtin_call_type` already answers Absent for those, so they were never
-// candidates and the guard changed nothing about them. What it DID exclude was the 19 names that
-// do have a free-call surface, `map_get` first among them -- the exact name gap-analysis row 30
-// is about. The wall could not fire for its own specimen, and the witness that should have shown
-// that returned `false` in a way indistinguishable from a broken fixture.
-//
-// A registry row is precisely "a bare call to this name types against a primitive", which IS the
-// admission question. The method surface is a different seam with a different dispatch and needs
-// no exclusion here, because a name without a registry row produces no candidate anyway.
 fn builtin_callable_candidates(name: String) -> List<CallableCandidate> {
   match infer_builtin_call_type(name: name) {
     Present { value: builtin_return } =>
@@ -148,17 +122,6 @@ fn builtin_callable_candidates(name: String) -> List<CallableCandidate> {
   }
 }
 
-// DID THE AUTHOR NAME THIS DECLARATION, OR DID A CLOSURE SUPPLY IT?
-//
-// Three states, and the third must not collapse into either other. The authority is
-// `type_env.authored_import_names` -- the LISTED-import arm alone -- and NOT
-// `source_visible_names`, which is a union of both import arms and cannot answer this question.
-// An is_all import contributes every name in the imported module's interface plus every name
-// that module acquired through ancestry, so `import v2.std.collection` would put `map_get` in
-// source_visible_names without the author ever writing the word, and the ancestry half
-// contributes names transitively -- which IS the closure-supply case this wall exists to refuse,
-// arriving through a set whose name suggests the opposite. Membership in source_visible_names is
-// necessary for "the author named this" and not sufficient for it.
 type AuthorNamedVisibility
   = AuthorNamedThisName
   | AuthorNamedNothingForThisName
@@ -176,54 +139,6 @@ fn author_named_visibility(type_env: TypeEnv, name: String) -> AuthorNamedVisibi
   }
 }
 
-// IS THE BUILTIN A SECOND AUTHORITY, OR THE SAME ONE SEEN THROUGH A DECLARATION?
-//
-// A declared name that PROJECTS a primitive is not a rival authority for it -- it is the
-// primitive's modeled surface, and collecting both would refuse a corpus that is doing exactly
-// what the model says to do. `std.primitive_identity` (gunbc#8964) answers this per declaration,
-// and the three answers are not interchangeable:
-//
-//   HostRealizedSeam / ModeledProjection  -- ONE authority. The declaration is the primitive's
-//        surface (a self-call seam, or a real body the builtin arm intercepts ahead of), so the
-//        builtin is dropped and the declared population decides alone.
-//   DivergentProjection                   -- TWO authorities, and the divergence is the reason.
-//        `v2.std.collection.map_get` returns Outcome<Optional<V>> where the primitive returns
-//        Optional<V>. Both candidates are kept and the call REFUSES. This is row 30's specimen.
-//   no roster row (`Absent`)              -- SUPPRESS. See the arm note below: at this seam the
-//        two absence states are not distinguishable, and the direction is the safe one.
-//
-// The asymmetry is deliberate: the builtin is RETAINED only when a declared candidate positively
-// says the two are different authorities.
-//
-// THE `Absent` ARM IS A CONSUMER-SIDE POLICY CHOICE, NOT A FACT ABOUT THE PRIMITIVE, and it is
-// written down here rather than left implicit because an unexplained arm reads as an oversight.
-// This seam decides nothing about the taxonomy -- it never inspects a PrimitiveIdentity, compares
-// an authored symbol, or supplements a roster row; it asks one exact-declaration question and maps
-// the answer onto one local question. What it DOES decide is which way THIS consumer fails when
-// the roster has no row, and it fails toward today's behaviour.
-//
-// AND THAT ARM IS A NARROWER WALL THAN THE ONE THIS FILE ORIGINALLY CARRIED, which is stated
-// rather than smoothed over. `std.primitive_identity` answers a TOTAL three-arm question that
-// separates "classified as not a projection" from "nobody has classified this yet" -- and against
-// that answer this seam refused the first and suppressed the second. It cannot consume that answer:
-// the disposed/undisposed split is DERIVED from the five-surface census, whose interpreter roster
-// reaches v2 and so cannot enter the seed's closure (`std.primitive_projection`'s own boundary
-// note records this, and the 31 interpreter-only symbols are why the census cannot simply drop it).
-// The seed-safe leaf answers the EXACT question only -- is there a roster row -- so both absence
-// states arrive here as one `Absent`, and one direction has to cover both.
-//
-// SUPPRESS IS THE DIRECTION, and it is not a preference. 196 of 209 census symbols are undisposed,
-// so refusing on absence would make the wall strictest exactly where it knows least and scale its
-// strictness INVERSELY with how much census work remains done -- measured, that is 608 refusals
-// across 79 files on four names, none of them a genuine two-authority collision. Suppressing costs
-// the NoPrimitive half of the wall: a declared name unrelated to any primitive no longer rivals a
-// same-named builtin. That half was never a regression guard -- it is today's behaviour, which
-// already resolves such a call to the declaration -- and what survives is what row 30 is about:
-// a DivergentProjection still refuses, and two declared candidates still refuse on cardinality.
-//
-// NEXT-RUNG TRIGGER for restoring the NoPrimitive half: a seed-safe carrier for the disposed /
-// undisposed distinction. That is a census-shaped question, not a resolution-shaped one, and it
-// belongs to whoever owns the surface snapshot rather than to this file.
 fn declared_candidate_rivals_the_builtin(candidate: CallableCandidate) -> Bool {
   match candidate.identity {
     BuiltinCallable { primitive_name: _ } => false
@@ -246,61 +161,12 @@ fn builtin_is_a_rival_authority(declared: List<CallableCandidate>) -> Bool {
   declared |> any(c => declared_candidate_rivals_the_builtin(candidate: c))
 }
 
-// A DECLARATION'S IDENTITY IS ITS LAST SEGMENT, NEVER THE SPELLING THE CALLER USED.
-//
-// The four DeclaredCallableIdentity constructions in this module took `decl_name` from the
-// authored name. For a qualified call that name is the whole dotted path, so `v2.std.grammar.f(..)`
-// resolved with owner `v2.std.grammar` AND decl_name `v2.std.grammar.f`, and 05_emit_rust rendered
-// `crate::v2_std_grammar::v2.std.grammar.f(..)` -- 102 E0425s in the v2 compiler closure. The same
-// pair also keys `lookup_item` for default-argument filling and `decl_ref` for the primitive
-// projection roster, so both silently missed on every qualified call.
-//
-// `qualified_last_segment` is the idiom `constructor_declaration_for_admission` already uses for
-// exactly this, and it is the identity on a bare name -- so it is applied at all four sites rather
-// than at the one that was measured failing, which removes the class instead of an instance.
-//
-// TARGET SELECTION, DECIDED HERE AND CONSUMED VERBATIM BY EMISSION.
-//
-// A call's target is chosen once, from the declaration resolution actually bound, and 05_emit
-// reads the answer instead of re-deriving one from the authored leaf spelling. The projection
-// roster is the authority for whether a declaration IS a primitive: HostRealizedSeam and
-// ModeledProjection both mean the declaration and the primitive are one authority, so the call
-// lowers through the v1_rt bridge; DivergentProjection means they are genuinely two, and the
-// declaration is what the author called, so it stays a source call.
-//
-// The runtime NAME comes from the roster row's primitive identity, never from the call's leaf
-// spelling. That is the whole repair: a bare `contains` resolving to a v2 declaration no longer
-// reaches the bridge merely because `contains` is also a v1_rt name.
-//
-// BOTH PROJECTED CLASSES CARRY `projected_from`: THE RECORD IS THE ONLY CALL BINDING THE TWO
-// REALIZATIONS SHARE. `projected_from` names the declaration the primitive was projected from.
-// The Rust emitter reads it when the identity-keyed bridge inventory has no row for the primitive
-// and emits the
-// declaration (`call_target_projected_declaration`, 05_emit_rust); the seed interpreter realizes
-// the primitive from its host table and otherwise binds this declaration (v1_interpreter.rs, the
-// record's primitive arm). Left `None` on a seam, the interpreter had nothing in the record to
-// bind and answered the call from its own by-name search -- a callable the checker never named,
-// which is the per-realization divergence this retires (gunbc.recurring_failure_mode
-// .an_unimported_bare_name_binds_differently_per_realization). `std.algebra.length`
-// (ModeledProjection) has always carried it; a host seam (`fn X(..) { X(..) }` at v2.std.node,
-// std.algebra, std.host_text) is the same shape with a host realization where the model is, so
-// ONE RULE covers both classes: the row's declaration goes into the record, no per-name list.
-// A call whose primitive has NEITHER a realization in the target NOR a projected declaration
-// refuses, located, in both realizations: the interpreter says so, and 05_emit_rust writes the
-// `no v1_rt realization and no declaration to emit` refusal. The self-call hazard that once
-// argued against carrying it on a seam is unchanged in kind: a seam emitted without a registry
-// row calls a declaration whose body re-enters the primitive, where it previously panicked on
-// the refusal -- both unreachable in the measured sources (every seam the seed evaluates has a
-// registry row; the interpreter refuses the combination outright, `primitive_call_disposition`),
-// and closing it in the emitter is the filed follow-up.
 fn resolved_declaration_call_target(declared: DeclaredCallableIdentity) -> CallTargetIdentity {
   match primitive_projection_row_for_declaration(
     declaration: decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name)
   ) {
     Present { value: row } =>
       match row.fidelity {
-        // ONE RULE OVER BOTH PROJECTED CLASSES (see the block above): the record carries the
-        // declaration the primitive was projected from, whichever way the target realizes it.
         HostRealizedSeam => RuntimePrimitiveCall { primitive_name: primitive_identity_runtime_name(identity: row.primitive), projected_from: Present { value: declared } }
         ModeledProjection => RuntimePrimitiveCall { primitive_name: primitive_identity_runtime_name(identity: row.primitive), projected_from: Present { value: declared } }
         DivergentProjection { divergence: _ } =>
@@ -310,37 +176,7 @@ fn resolved_declaration_call_target(declared: DeclaredCallableIdentity) -> CallT
   }
 }
 
-// THE UNRESOLVED ARM IS NOT A FALLBACK TO NAME MATCHING. A registered builtin is the one thing a
-// bare name may legitimately BE when no declaration answered -- `infer_builtin_call_type` is the
-// same registry the ExprCall arm already routes such calls through -- and anything else is
-// genuinely undetermined. Ambiguity is refused upstream and carries no single target, so it is
-// Undetermined here rather than a guess at which candidate emission should prefer.
-// THE CENSUS DECLARATION BEHIND AN UNRESOLVED SIGNATURE, AS AN IDENTITY AND NOTHING MORE.
-//
-// This answers the producer, not a downstream consumer: `call_target_for_direct_call` calls it at
-// the point that would otherwise construct CallableUnresolved, AFTER body-local, declared-sig,
-// builtin-registry, and empty-collection constructor classification. Resolving it below the
-// seam instead would leave other consumers of the same outcome reading "unresolved" while this one
-// reads "declared" -- the authority-substitution geometry the outcome type exists to remove.
-//
-// THE KIND GATE EXCLUDES WHAT IS NOT CALLABLE; IT DOES NOT DEMAND PROOF OF WHAT IS.
-// Both call populations -- the BARE census here and the QUALIFIED index candidate in
-// qualified_owner_callable_candidates -- answer through ONE admit-list, callable_kind_admits
-// below, so the two can never disagree on what a call may target.
-// THE CENSUS NEVER SERVES AN ALGEBRA METHOD-TEMPLATE NAME. `func_sig_from_global_bare` already
-// answers Unresolved for those names so the ExprCall known-method bridge types them. Returning a
-// census identity here made CallTargetOutcome look like a declaration, so constructor admission
-// ran on an owner the product did not acquire and the method bridge never ran (public main
-// regression after pool_qualified_fill deletion: bare `map`/`join` as InternalError not-found,
-// plus borrowed generic T field misses).
 fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> BorrowedCensusDecl? {
-  // The method-template gate keeps a receiver-dispatched name (bare `map`/`join`) from binding to a
-  // census declaration and short-circuiting the known-method bridge. It must NOT suppress a name the
-  // calling module has *listed-imported* as a free function: under namespace-only resolution imports
-  // are not carried in the func env, so a bare call to such an imported function is answered only by
-  // this census authority, and blanket-bailing on the method-template spelling left it with no callee
-  // identity (the effect join then refused for `skip`, a std.algebra free fn that is also a method
-  // template name). Yield the gate exactly when the name is import-visible.
   if algebra_method_template_name(name: func_name) && !import_visible_name(env: type_env, name: func_name) {
     Absent
   } else {
@@ -353,28 +189,12 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
   }
 }
 
-// THE SIBLING THAT NAMES THE DATA, FOR THE CALL SITE THAT MUST REFUSE IT WHERE `census_declaration_identity`
-// DECLINES TO SERVE IT. The kind gate above refuses a DataItem by silence: it answers Absent, and the ExprCall
-// arm's later routes cannot tell that silence from "no declaration exists" — so a bare application of a data
-// value fell through to `global_bare_callable_node`, which types ANY global entry as a nullary callable, and
-// the #18021 fleet crash read a data value as the callee's return. The application occurrence is where the
-// refusal belongs (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence),
-// and the refusal needs the kind fact the gate threw away. This reads the SAME borrowed_census_decl authority
-// — no new census, no new callable authority (gunbc.design_ruling::imports_are_the_terminal_name_mechanism):
-// it answers Present exactly when the gate's DataItem arm was the one that spoke. The method-template gate is
-// mirrored with the same import-visible carve-out, so a receiver-dispatched kernel name stays with the bridge.
 fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensusDecl? {
   if algebra_method_template_name(name: func_name) && !import_visible_name(env: type_env, name: func_name) {
     Absent
   } else {
   match borrowed_census_decl(type_env: type_env, name: func_name) {
     BorrowedCensusDeclFound { declaration: bd } =>
-      // The authority is the DECLARED kind field, not `item_kind`: item_kind reads
-      // FnItem off the presence of a BODY, and a data declaration's value IS its
-      // body -- so the kind gate would read every data item as a function and this
-      // census answer would stay silent exactly where it must speak (the trap the
-      // comment above `census_declaration_identity` names). ModuleItemDataValue is
-      // what the parser wrote at the declaration; the arms name every kind.
       match bd.node.module_item_kind {
         ModuleItemDataValue => Present { value: bd }
         ModuleItemTypeDeclaration => Absent
@@ -384,28 +204,7 @@ fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensus
         ModuleItemUnrecognized => Absent
         NotAModuleItem => Absent
       }
-    // READING THROUGH THE SELF-AMBIGUITY (gunb-ai/gunbc#18071, until the index fix lands at
-    // the insert site): the corpus-census pass stores a body-stripped signature projection and
-    // the realized pass stores the realized node, and symbol_index_track_global_bare dedupes by
-    // NODE, not by declaration identity -- so the module's OWN data declaration arrives as an
-    // ambiguity of two index entries for ONE declaration. The application occurrence must still
-    // refuse (the #18021 motivating same-file shape), so this census reads through the ambiguity
-    // under ALL THREE conditions -- one (module_path, declared name); every candidate carries the
-    // ModuleItemDataValue stamp; no candidate declares a function type -- and answers Absent
-    // otherwise, including when a candidate is a genuinely different declaration (two providers
-    // of one spelling stay the strict-ambiguity seam's case; an unimported same-spelling sibling
-    // is off the chain and cannot defeat the refusal, while an imported second provider stays
-    // on the candidate list and makes the one-declaration test answer no).
     BorrowedCensusDeclAmbiguous { candidates: cands } =>
-      // THE OCCURRENCE SELECTED POPULATION, NOT THE RAW LIST (#18063 handover, control (b)):
-      // borrowed_census_decl hands the Ambiguous arm the ORIGINAL candidates after chain
-      // selection failed; examining every candidate lets an UNIMPORTED same-spelled sibling from
-      // another module defeat the one-declaration test and lose the required refusal. The
-      // population a bare name may bind is the referencing module ancestor chain
-      // (global_bare_chain_candidates -- the same authority chain selection itself uses), so the
-      // read-through asks the three questions OF THE CHAIN POPULATION ONLY. Zero on-chain
-      // candidates -- two off-chain providers, the genuine two-provider ambiguity -- answers
-      // Absent: that case belongs to the strict-ambiguity seam, not here.
       let chain = global_bare_chain_candidates(env_module_path: type_env.module_path, candidates: cands)
       if (chain |> count) == 0 {
         Absent
@@ -448,37 +247,6 @@ fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensus
 
 
 
-// THE ONE ADMIT-LIST BOTH CALL POPULATIONS ANSWER THROUGH.
-// The call position is what establishes that the name is being called; what the kind can tell us
-// is what no call may target: a TYPE, a SERVICE, a RESOURCE, or a COPRODUCT. The match names
-// every arm of `item_kind`, so a kind added later must be answered here rather than fall into the
-// callable side. WHY THE QUALIFIED GATE MAY NOT ADMIT BY SHAPE SIGNS: `qualified_owner_callable_candidates`
-// admitted by "has params or an inferred type" and the qualified variant row std.optional.Present
-// entered the callable population -- the alias entry answers the Disj UNION node, whose
-// TYPE-parameter list [T] was presented as the parameter list, and the call with compatible
-// actuals (T: 1) reached the effect join with an ESTABLISHED callee identity (binary
-// 11a1632f1eeccf22). A non-callable admitted is a non-callable called.
-// THE UNION IDENTITY IS THE CONNECTIVE, NOT THE STAMP: the census alias insertion itself
-// dispatches on `item.connective == Disj` (v1.compiler.infer symbol_index_insert_unique_disj_variant_aliases),
-// and the connective survives the reconstructions the entries go through, while the parse stamp
-// does not always -- measured: the index node behind std.optional.Present read OtherItem in
-// `item_kind` even though the coproduct's parse constructor stamps ModuleItemTypeDeclaration, so
-// the named refusals alone left the qualified row call admitted. Services carry their Disj under a
-// transport and are refused as ServiceItem; every fn item parses NoConnective. A node carrying a
-// MATCH-ARM row (match_pattern) is refused too -- an arm is never a callee.
-// item_kind is not edited to re-file the union as DataItem: export_entry_from_item maps DataItem
-// to ExportData and OtherItem to Absent, so the flip would move every coproduct's export entry --
-// a behaviour change far outside what a call gate may decide unilaterally.
-// THE SHAPE BOUNDARY IS NOT THIS PREDICATE'S, AND DATA VALUES ARE A POLICY, NOT A SECOND PATH.
-// A body-less nullary fn reads OtherItem, and that is the population the census arm exists to
-// serve -- measured: moving "params or an inferred type" inside this predicate refused a body-less
-// nullary the first time heal ran. Consumers keep the boundaries they always had: the QUALIFIED
-// index gate adds its historical "params or an inferred type" test on top, the BARE census adds
-// none. What genuinely differs is `data`: `data X: T = expr` is a declared nullary callable by its
-// form (body + annotation) and the qualified population calls it -- measured: refusing DataItem
-// outright killed the corpus call generated_partition_crate_rows() in v1.compiler.compile over the
-// dag/gunbc/stage0 data value -- while the census arm has always refused DataItem and does not
-// serve it. That is ONE policy parameter; classification stays this one authority.
 fn callable_kind_admits(node: Node, admit_data_values: Bool) -> Bool {
   if node.connective == Disj {
     false
@@ -496,26 +264,10 @@ fn callable_kind_admits(node: Node, admit_data_values: Bool) -> Bool {
   }
 }
 
-// THE SAME MAPPING resolved_plain_call_target MAKES, READ OFF THE PARTITIONED OUTCOME.
-//
-// Behaviour is identical by construction: FuncSigResolved answered the declaration target and
-// still does; FuncSigUnresolved consulted builtin_call_target_or_undetermined, and the builtin
-// half of that question is now decided one seam earlier by infer_builtin_call_type -- THE SAME
-// AUTHORITY, asked once instead of twice -- so BuiltinCallableResolved answers the primitive.
-//
-// CallableUnresolved NO LONGER ANSWERS UNDETERMINED. That arm used to inherit the signature
-// lookup's silence, and the sig is silent about a nullary borrowed declaration for a reason that
-// has nothing to do with identity: `func_sig_from_global_bare` admits a census declaration only
-// when it can also produce a RETURN TYPE, evidenced by `params > 0 || inferred != none ||
-// type_annotation != none`, and a nullary census node carries none of the three. Identity does not
-// depend on the return type -- the census already names the owning module -- so this arm asks the
-// census directly instead.
 fn resolved_plain_call_target_for_outcome(outcome: CallTargetOutcome) -> CallTargetIdentity {
   match outcome {
     DeclaredCallableResolved { sig: _, declared: d } => resolved_declaration_call_target(declared: d)
     DeclaredCallableIdentityResolved { declared: d } => resolved_declaration_call_target(declared: d)
-    // THE BUILTIN ARM CARRIES THE DECLARATION THE PRODUCER FOUND, when it found one: same field, same
-    // meaning as the seam rule above, so one answer is shared by the interpreter and the Rust emitter.
     BuiltinCallableResolved { primitive_name: n, declared: d } => RuntimePrimitiveCall { primitive_name: n, projected_from: d }
     LocallyBoundCallee { name: n, binding: _ } => LocallyBoundCall { name: n }
     CallableUnresolved { name: _ } => CallableTargetUndetermined
@@ -524,72 +276,8 @@ fn resolved_plain_call_target_for_outcome(outcome: CallTargetOutcome) -> CallTar
   }
 }
 
-// call_target_outcome_for_declaration REMOVED under route B (stern-ant-257 ruling msg_d0a1d1f3): the caret now
-// resolves on its canonical qualified path (02_parse), so no by-identity outcome authority is consulted for a mint.
 
 
-
-// COLLECT EVERY ADMISSIBLE CANDIDATE, THEN DECIDE.
-//
-// THE LEVELS, and they are lexical scope rather than precedence between authorities. This
-// distinction is the whole difference between a correctness wall and a corpus-wide
-// false-positive storm, so it is stated before the code:
-//
-//   level 0 -- THE MODULE'S OWN DECLARATION (`func_env.local`). A module declaring a name and
-//              calling it is an explicit scope relation the author wrote. It wins, and it is not
-//              a candidate in any decision. (Body-scope binders -- let, match binders, fn and
-//              lambda parameters -- shadow even this, one seam up, in
-//              `body_shadow_aware_func_sig`.)
-//   level 1a - AN AUTHORED SOURCE BINDING REMOVES THE IMPLICIT BUILTIN CO-CANDIDATE, AND DOES
-//              NOTHING ELSE. `type_env.authored_import_names` (the specific_names arm alone --
-//              an is_all import names a MODULE and belongs at 1b) carries NAME MEMBERSHIP, not
-//              selected declaration identity: it is a Map<String, Bool>, so it can say "the
-//              author wrote this word in an import list" and cannot say WHICH declaration they
-//              meant. So the only thing it licenses is dropping the implicit builtin rival.
-//              THE REMAINING DECLARED POPULATION STILL UNDERGOES EXACT CARDINALITY ADMISSION:
-//              one visible name plus one declaration candidate resolves; one visible name plus
-//              SEVERAL still refuses. That is conservative and never silently selects the wrong
-//              declared function, and it is strictly weaker than "the listed import names one
-//              exact declaration" -- a claim this mechanism does not support and must not be
-//              written as though it did. Narrowing the declared set to the actually-imported
-//              declaration needs an exact-binding carrier (identity, not Map<String, Bool>);
-//              that is NOT required to keep the explicitly-importing consumers resolving and is
-//              deliberately out of this cut.
-//   level 1b - THE TRANSITIVE CLOSURE AND THE BUILTIN SURFACE, TOGETHER. Both are visible to
-//              this module without the author naming either anywhere, so two answers here are
-//              two answers at ONE level and nothing ranks them. THIS IS THE ROW-30 INCIDENT:
-//              `dag/extdeps/git/object_store.dag` names `v2.std.collection` zero times; the
-//              declaration reached it through somebody else's edge, and one added import moved
-//              the closure under three untouched files.
-//   level 2 -- THE CORPUS-WIDE BARE-NAME CENSUS (`func_sig_from_global_bare`), consulted only
-//              when level 1 answered nothing at all. It is strictly outside the module's own
-//              visibility -- it resolves names the author never imported -- and it runs its own
-//              0/1/many decision internally over the referencing module's containment chain.
-//
-// WHAT 1a RANKS, and why it is not the precedence this cut exists to remove: it does not rank
-// CANDIDATES -- there is no first-imported-wins, no declared-beats-builtin, no import-order
-// fallback. It distinguishes WHAT THE AUTHOR NAMED from WHAT A CLOSURE HAPPENED TO SUPPLY, and
-// that distinction IS the defect, not a tiebreak between kinds of callable. An UNLISTED
-// declaration still does not beat the builtin; that is exactly the case that refuses.
-//
-// AN EMPTY authored-names MAP IS A COMPATIBILITY FALLBACK, NOT AN AUTHORED-BINDING VERDICT, and
-// it may never serve as a resolution authority for anything downstream: it reports that THIS
-// SEAM CANNOT SEE source visibility, not that the author named nothing. A consumer needing the
-// binding must take the source-resolved identity carried on the node rather than re-running
-// callable lookup at a grain where source visibility has vanished. It is built at resolve time
-// and is not persisted onto TypedModule.type_env, so the emit-side consumer reads an empty map
-// cannot tell listed from transitive at all. An empty map therefore means THIS SEAM CANNOT
-// DISTINGUISH and takes the 1a arm (no builtin co-candidate, today's behaviour) -- never
-// "nothing was named", which would make the wall strictest exactly where it knows least.
-// The class's rung is therefore per path and its minimum governs (gunbc.design_argument::guarantee_ladder): refuses on the
-// resolve path, silent on the emit path. Next-rung trigger for the emit row: persisting
-// authored_import_names onto TypedModule.type_env.
-//
-// ORDER-INDEPENDENCE: within a level the answer is a function of the candidate SET. Import
-// order, parent-list order, map insertion order, and whether a module was reached through one
-// path or several change which order the candidates are collected in and cannot change the
-// verdict, because the verdict is taken on the population and a position is read only after the
-// count has proven the population is a singleton.
 fn census_fallback_skips_non_declaration_binding(name: String) -> Bool {
   match bare_call_non_declaration_binding(name: name) {
     EmptyCollectionConstructor => true
@@ -637,12 +325,6 @@ fn callable_lookup_over_candidates(
   }
 }
 
-// THE ImportScoped ARM OF `lookup_func_sig` BELOW IS THE LEGACY RESOLVER, kept byte-for-byte
-// until the compatibility bankruptcy step deletes the policy fork (namespace-unique-on-chain
-// operational plan, step 11). It is not the production path -- the host bracket defaults to
-// namespace-only -- and widening the candidate set under it would change the very answers
-// that arm exists to reproduce.
-
 fn lookup_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -> FuncSigLookup {
   if listed_import_required_bare_call_blocked(env: type_env, name: name) {
     FuncSigUnresolved
@@ -664,30 +346,6 @@ fn lookup_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -
   }
 }
 
-// FULL-PATH DIRECT READ: the qualified arm consults the declaration INDEX, keyed by the full
-// path, beside the func-env facts it already read. owner_module_leaf_callable_candidates
-// (deleted here) answered a qualified callable only from func_env.local and the func-env
-// PARENT closure -- parents exist only for modules the caller IMPORTS -- so
-// `std.algebra.list_head(xs: hits)` typed its result only when the SAME name was also imported
-// by spelling (F1, measured on main 36a21bc555b: with `import std.algebra { list_head }` the
-// match arms bind; without it the subject type stays bare 'Optional' and
-// `std.optional.Present`/`std.optional.Absent` refuse). An owner prefix that must additionally
-// appear in an import list re-introduces exactly the ambient-dependency leak the #17423
-// unique-declaration rule removes: the full spelling ALREADY names the owner and the member,
-// so the owner's declaration is read from symbol_index.entries under owner.leaf -- the same
-// declaration material the bare whole-pool census reads through
-// callable_candidate_from_declaration, so the qualified spelling and the bare one cannot drift
-// on what the declaration's params and return MEAN.
-// THE OLD IMPORT-CLOSURE LOOKUP IS DELETED FOR QUALIFIED CALLS, not kept as a second door.
-// func_env parents exist only for IMPORTED modules, so reading them for a qualified call made
-// the import a co-authority on the answer -- the F1 leak. What remains: the module's OWN
-// declaration (func_env.local: every local sig, forward-declared included -- level 0 of the
-// precedence law, an authored relation the author wrote by declaring it, never an ambient
-// fact) and the full-path INDEX candidate. One declaration enters the population at most once:
-// when the owner names the calling module itself the local sig answers and the index does not
-// also enter (decide_callable_candidates counts CANDIDATES, and two rows for one declaration
-// are an ambiguity it must never see -- measured: it made std.algebra.is_empty refuse as
-// ambiguous the first time this arm carried both).
 fn qualified_owner_callable_candidates(
   env: ResolvedFuncEnv,
   type_env: TypeEnv,
@@ -721,12 +379,6 @@ fn qualified_owner_callable_candidates(
   }
 }
 
-// Direct-call target selection must not consult the whole-pool BARE census before builtin /
-// empty-collection classification. Census fallback is skipped only for empty_map / empty_set
-// so an unimported same-spelled census declaration cannot bind them; an imported declaration
-// in the func-env closure still binds, and kernel empty_map is Builtin only after that miss.
-// A BARE name reads func-env / import-closure declarations; a QUALIFIED name reads the
-// full-path declaration index (qualified_owner_callable_candidates).
 fn func_env_declared_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -> FuncSigLookup {
   if listed_import_required_bare_call_blocked(env: type_env, name: name) {
     FuncSigUnresolved
@@ -803,29 +455,6 @@ fn borrowed_census_decl(type_env: TypeEnv, name: String) -> BorrowedCensusDeclLo
   }
 }
 
-// Admission reads declaration metadata (admit_callers) off the node this lookup returns, so
-// the node must be the DECLARATION. Four of the five node sources feeding this lookup were
-// binding-resolved VALUE nodes -- b.resolved, cand.binding.resolved, binding.resolved --
-// which carry no declaration properties, so fn_admit_callers found nothing and the wall
-// admitted every caller of any name resolving through one of them. Zero-arity sealed
-// constructors were the live population: an unlisted caller could reference or invoke one
-// with no diagnostic, in both the bare-reference and explicit-call spellings, while a
-// one-arity name happened to resolve through the symbol index and refused correctly. Arity
-// was a correlate of which path ran, never the distinguishing fact, so the repair is
-// uniform rather than arity-specific.
-// THE OWNER MUST BE THE IDENTITY CALL RESOLUTION SELECTED, NOT A SPELLING RECONSTRUCTION.
-// constructor_declaration_for_admission is handed an exact owner+name from CallTargetOutcome;
-// it must not guess the referencing module. A located declaration the product index cannot
-// produce stays AdmissionBearingDeclarationUnavailable and must never be projected to
-// NotAdmissionBearingReference. A name no locating authority claims is
-// NotAdmissionBearingReference.
-// THE VALUE NODE IS NOT AN ADMISSION FALLBACK. An earlier revision kept it as one and argued
-// the change could only add refusals; that is not sufficient, because a fabricated refusal is
-// a wrong answer exactly as a fabricated success is (gunbc.design_argument::fail_closed), and keeping it would
-// leave one policy with two metadata sources -- the fork this de-fork exists to remove. So
-// the outcome is typed three ways and an unrecoverable declaration REFUSES rather than
-// falling back to a provenance-losing node. Typing is unaffected: the value node remains the
-// fallback for inference, just never for reading admission facts.
 type ExactDeclarationIdentity {
   owner_module_path: String
   decl_name: String
@@ -858,29 +487,6 @@ fn constructor_declaration_for_admission(
   }
 }
 
-// Census precedence law (main-parity): the whole-pool census never serves an algebra
-// method-template name (filter/any/contains/…) as a bare fn sig or tail callable. Those names
-// belong to the known-method bridge in the ExprCall arm — a census sig for the UNLOADED
-// std.algebra typed filter(xs, f) as a plain call and the runtime died NoSuchFunction where main
-// rewrote to the builtin method. Loaded providers are unaffected: lookup_resolved_sig runs before
-// the census fallback.
-
-// A census node (bare-pool or full-path index) is not a callee module context. Refuse at
-// application instead of manufacturing formal authority through this caller's TypeEnv. One
-// builder for both readers: the bare whole-pool candidate and the qualified full-path index
-// entry produce their sig the same way, so a full-path call and the same call spelled bare
-// cannot drift on what the declaration's params and return MEAN.
-// THE RETURN IS READ AT THE OWNER POSITION AND LEAVES IT TYPED. A census entry is raw parse
-// material: its return annotation is an unresolved name (a bare `Optional` leaf) unless the
-// owner module happens to sit in some caller's typecheck closure -- which made the caller's
-// import list a co-authority on the answer (F1: with `import std.algebra { list_head }` the
-// match subject typed, without it the same full-path call carried an unresolved return). The
-// candidate builder therefore resolves the selected declaration's return in the OWNER's
-// containment position (the same reading the census upgrade arms make, resolve_node in
-// census_declaration_type_env) and records the declaration identity the resolve selects on the
-// node it returns, so every reader consumes a typed node with a recorded identity and never a
-// caller-side spelling. A resolve that declines (diagnostics) leaves the previous qualified
-// read -- the same declining-reading rule the upgrade arms use.
 fn census_qualified_return_type(type_env: TypeEnv, owner_module_path: String, node: Node, raw_return: Node) -> Node {
   let tp_names = fn_type_param_names(item: node, source_indices: type_env.source_indices)
   let env = census_declaration_type_env(
@@ -901,12 +507,6 @@ fn census_qualified_return_type(type_env: TypeEnv, owner_module_path: String, no
     let typed = match preserved.declaration {
       Present { value: _ } => preserved
       Absent =>
-        // THE CARRIER COMES FROM THE OWNER-POSITION READING. `raw_return` is the declaration's own
-        // reference, but for a borrowed name its span is a USE site in the declaring module, which the
-        // span-matching derivation reads as no declaration (measured: std/algebra.dag's `Optional<T>`
-        // in list_head's signature -- the missing carrier is what let emit poison the kernel-optional
-        // arms). The resolved node carries the declaring site, so it is asked first; the use-site
-        // derivation stays for returns the owner reading left bare.
         match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: r.resolved, source_indices: type_env.source_indices, env: env) {
           Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: preserved, declaration: d)
           Absent =>
@@ -916,18 +516,6 @@ fn census_qualified_return_type(type_env: TypeEnv, owner_module_path: String, no
             }
         }
     }
-    // THE EMITTER RENDERS IDENTITY, NOT SPELLING. A match arm's parent path is emitted FROM THE
-    // RECORDED DECLARATION (v1.compiler.emit_rust emit_resolved_variant_pattern reads the
-    // VariantParentIdentified carrier and lowers `crate::<declaring file>::<decl_name>::<variant>`),
-    // so a result node that leaves the owner position under the owner's BARE spelling no longer
-    // forces the caller's file to name a type that is not in the caller's scope (measured:
-    // v2.lens.complexity_accumulator_copy.analyze's qualified match over
-    // v2.std.arrow_signature.application_binding_plan -- with the carrier stamped here the arms
-    // emit by the declaring path and the emitted compiler needs no ambient import; the E0433
-    // class closed by the carrier and the identity-driven arm path, NOT by rewriting the returned
-    // names -- the earlier qualify rewrite was measured to change nothing for this class and is
-    // gone). The returned node keeps its authored spelling; the authority is the recorded
-    // declaration.
     typed
   } else {
     raw_return
@@ -966,20 +554,6 @@ fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate
   )
 }
 
-// THE ROSTER IS THE UNION OF TWO FACTS AND NEITHER SUBSUMES THE OTHER. fn_type_param_names reads
-// the DECLARED <T> clause; borrowed_generic_param_names reads params whose type expression is a
-// childless NoConnective leaf spelled as the parameter or its type name. The second is wider on one
-// axis and NARROWER on two -- it drops any declared type param whose type expression is not such a
-// leaf, and any with an empty name -- so passing it alone would reclassify such a param as a
-// concrete unresolved name: the exact failure the negative control below exists to prevent,
-// arriving through the other door. Review finding, tidy-lynx-804, 2026-09-07. The union is what the
-// pre-repair code passed and it is what is passed here; only the ABSENCE disjunct is deleted.
-// The owner-import half of the producer's stamp (ruling msg_3b3fbebf (1)+(b)): a leaf type reference
-// with no stamp yet, whose spelling one of the OWNER module's declared imports makes visible, is
-// stamped from the imported declaration through declaration_ref_of_declaration_node -- 'the definition
-// of the identity, not a reading of a spelling' -- minted in the DECLARING module's census env. Only a
-// leaf (children 0) that is not already stamped is considered; only an UNAMBIGUOUS single declaring
-// module stamps; anything else returns the node untouched, and the reader's refusal stands.
 fn nullary_owner_import_stamp(n: Node, owner_module_path: String, census: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> Node {
   if n.declaration != none || (n.children |> count) > 0 {
     n
@@ -1009,16 +583,6 @@ fn census_declaration_bound_formals(type_env: TypeEnv, owner_module_path: String
   node.params
     |> filter(p => !(tp_names |> any(tp => tp == param_node_name_at(n: p, source_indices: type_env.source_indices))))
     |> map(p => {
-      // THE PRODUCER CARRIES THE IDENTITY (side-chat round 3, ruling msg_83c1b53d (B); round 4 ruling
-      // msg_3b3fbebf (1)): census minting of declaration-bound formals happens in the declaring module's
-      // own env (census_declaration_type_env), the legitimate resolution boundary, so the stamp is
-      // written HERE by the one writer of Node.declaration. A spelling the owner's OWN declared imports
-      // make visible -- but that the same-module census env cannot see -- is minted by the owner-scope
-      // identity read over the census's owner-import rows (census_owner_import_decl), the resolver
-      // minting identity in the OWNER's scope, imports included. Ambiguous or absent keeps the formal
-      // unstamped, and the site then refuses typed and located (ruling (b)). Cross-module consumers
-      // (the nullary row among them) then never re-resolve the spelling in the calling module -- they
-      // read the stamped identity or refuse.
       let declared_type = nullary_owner_import_stamp(
         n: reference_with_declaration(n: param_node_type_expr(n: p), env: declaration_env),
         owner_module_path: owner_module_path,
@@ -1037,24 +601,6 @@ fn census_declaration_bound_formals(type_env: TypeEnv, owner_module_path: String
     })
 }
 
-// A BINDING IN THIS MODULE'S ENVIRONMENT IS NOT A DECLARATION BY THIS MODULE.
-//
-// The arm below reads `lookup_binding_by_name_local`, which searches `env.str_bindings` and
-// `env.bindings` -- the module's type environment, which is exactly where an IMPORT puts a name. It
-// then stamped `type_env.module_path` as the declaration's owner, so every imported callable was
-// identified as belonging to the module that imported it. That is the owner-discarding join this
-// branch exists to remove, surviving one level up: the effect registry is keyed on the DECLARING
-// module, so an identity naming the importer addresses a key that cannot exist, and the callee's
-// summary silently contributed nothing. Measured on the corpus it produced 13 such identities --
-// v1.compiler.parse.make_file_span among them, whose declaration is in v1.std.core.
-//
-// The census already knows the declaring module, so it is asked. The importer is used only where
-// the census has no answer at all, which is the genuinely-local case: a module that declares a name
-// and calls it, where the environment binding and the declaration are the same thing.
-//
-// Only the OWNER is taken from the census. The node stays the local binding, so this changes which
-// module the callee is identified as, and changes nothing about how the call is typed.
-//
 fn declaring_module_for_local_binding(type_env: TypeEnv, name: String) -> String {
   match borrowed_census_decl(type_env: type_env, name: name) {
     BorrowedCensusDeclFound { declaration: bd } => bd.owner_module_path
@@ -1064,9 +610,6 @@ fn declaring_module_for_local_binding(type_env: TypeEnv, name: String) -> String
 }
 
 fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
-  // Mirror of the census_declaration_identity gate: a method-template name that the module has
-  // listed-imported as a free function is a genuine declaration and must be answered here, not left
-  // unresolved for the method bridge. Non-imported method-template names (`map`/`join`) still yield.
   if algebra_method_template_name(name: name) && !import_visible_name(env: type_env, name: name) {
     FuncSigUnresolved
   } else {
@@ -1083,14 +626,6 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
   match borrowed {
     BorrowedCensusDeclFound { declaration: bd } =>
       let node = bd.node
-      // THE SAME ONE ADMIT-LIST, THIRD CONSUMER, CENSUS POLICY. This arm answers a BARE
-      // (possibly dotted-shortcut) name from the census, and it carried no kind test at all --
-      // measured: the qualified variant row std.optional.Present is admitted HERE too (the
-      // Disj alias enters global_bare under its full spelling; the union's TYPE-parameter list
-      // [T] satisfies the shape test below), which is how the row call reached the effect join
-      // with an established identity even after the qualified gate refused it. The DATA-value
-      // shape stays admissible through the shape test below, not through the predicate: the
-      // census policy (admit_data_values: false) is what this population has always answered.
       match callable_kind_admits(node: node, admit_data_values: false) && ((node.params |> count) > 0 || node.inferred != none || node.type_annotation != none) {
         false => FuncSigUnresolved
         true =>
@@ -1343,11 +878,6 @@ type StructuralMethodLookup {
   kernel_diagnostics: List<ErrorNode>
 }
 
-// A FIELD READ AS AN OPERATION PRODUCES ITS FIELD TYPE'S APPLICATION, decided by callability
-// (`type_node_is_callable`), never by arity. This read used `params |> count > 0`, so a nullary
-// `f: fn() -> T` field answered its own Arrow and `x.f()` was typed `Callable(-> T)` wherever the
-// position checked the type (gunbc.recurring_failure_mode a_nullary_callable_field_call_is_typed_as_the_callable,
-// a sibling leaf of arity_proxy_for_callability_misroutes_a_found_local).
 fn product_field_result_type(field: Node) -> Node? {
   match field.inferred {
     Present { value: Resolved { node: rt } } =>

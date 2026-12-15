@@ -75,8 +75,6 @@ import test.fixture.recorded_v2_bootstrap_receipts {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FLOOR SPEC'S RENDERED MAP. A refused spec renders the empty map, which no claim below accepts: each requires
-// a named key's value or an exact key count, never an absence.
 fn rendered_dispatch_values(spec: FleetConvergeDispatchSpec) -> Map<String, String> {
   match fleet_converge_dispatch_values(spec: spec) {
     FleetConvergeDispatchValuesRendered { values: v } => v
@@ -91,14 +89,6 @@ data floor_job_id: NonEmptyStr = "qualification-floor"
 data registered_runner: NonEmptyStr = "gunbc-qualification-fixture-q-1.service"
 data registered_runner_id: Int = 4242
 
-// gunbc.design_argument::witness_one_interface, A WITNESS DISCRIMINATES AT ONE INTERFACE. Every claim but one supplies its
-// inputs as values at the interface it judges: the pure scope checks (qualification_slot_refusal,
-// qualification_floor_admission), the dispatch standing, the hold comparison, and the run decision
-// over a supplied QualificationRunExpectation. The pairing obligation is discharged by ONE claim that
-// runs the real path: the route's JIT mint over the real managed-host roster, the sealed subject
-// mint over a supplied floor workflow, and the expectation derived from that subject.
-
-// A group standing for the dedicated name under another id, through the same sealed observer.
 fn group_with_id(id: Int, workflow: NonEmptyStr) -> MicrovmRunnerGroupStanding {
   observe_runner_group_restriction(
     name: "runner-qualification",
@@ -120,8 +110,6 @@ fn group_with_id(id: Int, workflow: NonEmptyStr) -> MicrovmRunnerGroupStanding {
 
 fn floor_job(runs_on: RunnerSpec) -> Job {
   match outcome_accepted_value(qualification_floor_revision_guard_step(revision_input: qualification_revision_dispatch_input)) {
-    // The guard step is total for this well-formed input, so Absent is unreachable; if it ever refuses, the
-    // fixture drops the guard and the admit controls (which require the guard first) go RED -- fail-closed.
     Absent => floor_job_with_steps(runs_on: runs_on, steps: [floor_work_step(if_condition: none)])
     Present { value: guard } => floor_job_with_steps(runs_on: runs_on, steps: [guard, floor_work_step(if_condition: none)])
   }
@@ -166,12 +154,6 @@ fn workflow_with(declares_input: Bool, runs_on: RunnerSpec) -> Workflow {
   }
 }
 
-// ── THE ONE REAL-PATH CLAIM ─────────────────────────────────────────────────────────────────────
-// The route's own JIT mint over the first real managed host, delivered through upstream's 201 fold;
-// the sealed subject over a floor workflow carries the slot's attempt and host, the registration's
-// minted name (ephemeral_slot_unit), and the floor job's name; the dispatch sends exactly the declared
-// input with a label the slot registered; the effect names fleet-converge.yml in gunbc_repository at
-// the pinned revision; the expectation the collection judges against is derived from that subject.
 test fn the_real_mint_admits_the_attempt_through_the_sealed_subject() -> Bool {
   match first(managed_hosts()) {
     Present { value: h } =>
@@ -259,11 +241,6 @@ test fn the_real_mint_admits_the_attempt_through_the_sealed_subject() -> Bool {
   }
 }
 
-// THE PRODUCTION MINT OVER THE GENERATED WORKFLOW ADMITS ITS FLOOR JOB, AND THE CLAIM ASSERTS THE ROUTE: the
-// real JIT mint, then qualification_dispatch_subject over the real gunbc.fleet.fleet_converge_workflow, which now
-// declares the attempt input and carries the qualification_floor job (gunbc.runner.runner_qualification_floor_job).
-// This is the pairing claim for the floor contract the supplied workflows below stand in for: the real producer
-// emits a job the sealed subject mint admits. It replaced the refusal this claim asserted before the mode landed.
 test fn the_production_mint_over_the_generated_fleet_converge_workflow_admits_its_floor_job() -> Bool {
   match first(managed_hosts()) {
     Present { value: h } =>
@@ -306,9 +283,6 @@ test fn the_production_mint_over_the_generated_fleet_converge_workflow_admits_it
   }
 }
 
-// ── THE RULING'S SCOPE, AT ITS PURE INTERFACES ──────────────────────────────────────────────────
-// The subject mint above composes exactly these two checks; these claims supply their inputs.
-
 fn slot_refused_as_another_workflow(slot_workflow: NonEmptyStr) -> Bool {
   match qualification_slot_refusal(slot_workflow: slot_workflow, branch: pin_branch) {
     Present { value: SubjectSlotForAnotherWorkflow { slot_workflow: sw, qualification_workflow: _ } } => (sw as String) == (slot_workflow as String)
@@ -316,8 +290,6 @@ fn slot_refused_as_another_workflow(slot_workflow: NonEmptyStr) -> Bool {
   }
 }
 
-// RED: a slot for another workflow file, or for the qualification path on another branch, cannot
-// become a subject; the qualification slot at this branch passes (the positive control).
 test fn a_slot_for_another_workflow_or_branch_cannot_become_a_subject() -> Bool {
   slot_refused_as_another_workflow(slot_workflow: "gunb-ai/gunbc/.github/workflows/witnesses.yml@refs/heads/main")
     && slot_refused_as_another_workflow(slot_workflow: qualification_selected_workflow(branch: "feature"))
@@ -331,9 +303,6 @@ fn runs_on_refused(runs_on: RunnerSpec) -> Bool {
   }
 }
 
-// RED: a floor runs-on that is a literal label, another input, the attempt input composed with
-// anything, or a bare string refuses; so does an undeclared input or a missing floor job. Positive
-// control: exactly the attempt input admits the floor job by its name.
 test fn a_floor_runs_on_other_than_exactly_the_attempt_input_refuses() -> Bool {
   runs_on_refused(runs_on: SelfHosted { labels: [attempt as String] })
     && runs_on_refused(runs_on: RunsOnExpression { expression: "${{ inputs.runner }}" })
@@ -357,9 +326,6 @@ test fn a_floor_runs_on_other_than_exactly_the_attempt_input_refuses() -> Bool {
     })
 }
 
-// A HELPER JOB WITH THE FLOOR'S DISPLAY NAME. The readback identifies the floor by the name GitHub
-// reports, so two authored jobs sharing it would let the helper stand in for the floor; the subject
-// mint refuses such a workflow before any dispatch exists.
 fn workflow_sharing_the_floor_name() -> Workflow {
   let helper = Job {
     id: "helper",
@@ -387,10 +353,6 @@ fn workflow_sharing_the_floor_name() -> Workflow {
   }
 }
 
-// ── THE INSTALLATION THAT PERFORMS THE REQUEST IS THE ONE WHOSE PERMISSION IS ASKED ─────────────
-// The registration and token are App gunbai-bot installation 999 (app_credential). RED: an authority
-// for another App, or for another installation of the same App, refuses before any network; an
-// Actions job credential names no installation and refuses. Positive control: the matching authority.
 test fn the_dispatch_authority_must_name_the_tokens_installation() -> Bool {
   (match dispatch_authority_refusal(authority: app_credential, app: gunbai_bot_declared, installation: bot_installation_id) { Absent => true Present { value: _ } => false })
     && (match dispatch_authority_refusal(authority: other_app_credential, app: gunbai_bot_declared, installation: bot_installation_id) {
@@ -407,13 +369,6 @@ test fn the_dispatch_authority_must_name_the_tokens_installation() -> Bool {
     })
 }
 
-// A DELIVERY CARRIES THE AUTHORIZED DISPATCH THAT PRODUCED IT, SEALED, AND THE SUBJECT COMPARES THE
-// COMPLETE REQUEST. Two authorized mints for the SAME host-unit slot -- under another organization, and
-// under the same slot, App, installation, organization and runner name but another runner group --
-// produce deliveries that agree on slot, credential and runner id; the subject over dispatch A refuses
-// each rather than claiming A's registration for a credential another mint produced. (Rewrapping one
-// delivery's credential with A's dispatch is unconstructable:
-// test.claim.runner.runner_qualification_delivery_rewrap_witness.)
 test fn a_delivery_from_another_dispatch_on_the_same_slot_refuses() -> Bool {
   match first(managed_hosts()) {
     Present { value: h } => {
@@ -468,8 +423,6 @@ test fn a_delivery_from_another_dispatch_on_the_same_slot_refuses() -> Bool {
   }
 }
 
-// ── THE DISPATCH STANDING AND THE INTERLOCK ─────────────────────────────────────────────────────
-
 fn mutation_standing(refusal: RestRefusal) -> QualificationDispatchStanding {
   qualification_dispatch_standing(dispatch: RestRefused { refusal: refusal })
 }
@@ -484,9 +437,6 @@ fn ambiguous(s: QualificationDispatchStanding) -> Bool {
   match s { DispatchStandingCommitAmbiguous { detail: _ } => true _ => false }
 }
 
-// THREE STANDINGS, FROM THE MUTATION CLASSIFIER: a decided 422 is refused; no response, a 503, and an
-// undecodable 200 are commit-ambiguous; only a succeeded exchange dispatches. The interlock: a hold
-// covers the slot's own host and no other.
 test fn the_dispatch_has_three_standings_and_an_interlock() -> Bool {
   (match mutation_standing(refusal: RestStatusRefused { status: 422, body: "Unexpected inputs provided" }) { DispatchStandingRefused { status: st, body: _ } => st == 422 _ => false })
     && ambiguous(s: mutation_standing(refusal: RestTransportRefused { cause: "fixture: connection reset after send" }))
@@ -496,8 +446,6 @@ test fn the_dispatch_has_three_standings_and_an_interlock() -> Bool {
     && hold_covers_slot_host(held: "mtcollins1" as HostIdentity, slot_host: "mtcollins1" as HostIdentity)
     && !hold_covers_slot_host(held: "srv1" as HostIdentity, slot_host: "mtcollins1" as HostIdentity)
 }
-
-// ── THE COLLECTION, OVER A SUPPLIED EXPECTATION ─────────────────────────────────────────────────
 
 data expect: QualificationRunExpectation = QualificationRunExpectation {
   registered_runner_id: registered_runner_id,
@@ -579,11 +527,6 @@ fn mismatch(v: QualificationRunVerdict) -> Bool {
   }
 }
 
-// THE RUNNER IS JOINED BY ITS MINTED ID, WITH THE NAME AS CORROBORATION. Positive control: the named
-// floor job on the registered runner id is collected with the run's own conclusion (a Failure is
-// still this host's run). REDs: the same runner name and labels under another runner id; the minted
-// id reported under another name; a helper job on the registered runner while the floor ran
-// elsewhere; a floor on the registered runner that never started; two jobs on the registered runner.
 test fn the_collection_joins_the_floor_job_to_the_registered_runner() -> Bool {
   let mine = registered_runner as String
   (match decide_jobs(js: jobs(js: [floor_on(runner_id: registered_runner_id)])) {
@@ -612,10 +555,6 @@ test fn the_collection_joins_the_floor_job_to_the_registered_runner() -> Bool {
     })
 }
 
-// THE SUBJECT IS THE DISPATCHED RUN'S FIRST ATTEMPT ON THE PIN BRANCH. REDs: the run re-run to
-// attempt 2 (whose floor job carries the same labels and runner); a job of attempt 2 in the listing;
-// another run id; another event; another workflow path; a run on another branch (the default branch
-// after a move, which the pinned group would also refuse to hand our runner).
 test fn a_rerun_or_another_run_cannot_be_collected_as_the_dispatch() -> Bool {
   let floor = jobs(js: [floor_on(runner_id: registered_runner_id)])
   let path = qualification_workflow_path() as String
@@ -662,14 +601,6 @@ test fn an_unfinished_unpinned_or_unreadable_run_refuses() -> Bool {
     })
 }
 
-// THE FLOOR CONTRACT CHECKS OUT THE PINNED REVISION FIRST AND NOTHING RUNS PAST A REFUSAL
-// (decision: eager-gull-22, 2026-10-04). The guard is the floor job's FIRST step; on a mismatch it exits
-// nonzero, and GitHub skips every later step of a failed job unless the step opts back in -- so the
-// contract also refuses any step with an if: condition or continue-on-error, and a job with
-// continue-on-error. REDs: the revision input undeclared; no guard; the guard after another step; a
-// later step with if: always(); a later step with continue-on-error. The guard itself compares HEAD with
-// the revision input and exits 1 on a mismatch. The post-run head_sha refusal is
-// RunRevisionNotPinned (an_unfinished_unpinned_or_unreadable_run_refuses).
 fn floor_refused(workflow: Workflow) -> Bool {
   match qualification_floor_admission(workflow: workflow, floor_job_id: floor_job_id) {
     QualificationFloorRefused { refusal: SubjectFloorRevisionGuardNotFirst { job_id: _ } } => true
@@ -727,9 +658,6 @@ test fn the_floor_checks_out_the_pinned_revision_first_and_nothing_runs_past_a_r
   }
 }
 
-// ── THE DESIGNATED JOB'S LOG ──────────────────────────────────────────────────────────────────
-
-// RED: a log read for any job other than the designated one is refused, whatever it says.
 test fn a_log_of_another_job_is_not_the_floor_jobs_log() -> Bool {
   (match designated_job_log(designated_job_id: 502, log: AttemptJobLogRead { job_id: 501, log: "gunbc test: MEMORY RECEIPT grain=slot" }) {
     DesignatedJobLogRefused { refusal: JobLogOfAnotherJob { designated_job_id: 502, read_job_id: 501 } } => true
@@ -745,10 +673,6 @@ test fn a_log_of_another_job_is_not_the_floor_jobs_log() -> Bool {
     })
 }
 
-// ── THE DECODER, OVER THE RECORDED REQUIRED RUN ──────────────────────────────────────────────
-
-// THE INSTRUMENTS THIS STAGE READS are the two today's floor prints on the designated job: each subject step's memory
-// receipt (its log) and its wall (its record). The other two are frontier rows, one each.
 test fn the_job_instruments_are_the_two_the_extraction_reads() -> Bool {
   qualification_instrument_read_from_job_log(i: SubjectMemoryReceipts)
     && qualification_instrument_read_from_job_log(i: SubjectStepWalls)
@@ -764,10 +688,6 @@ fn recorded_floor_job() -> WorkflowJobRun {
   }
 }
 
-// INHABITANCE: THE REAL PRODUCERS' BYTES. The collect stage's decoder reads the recorded required run -- the seed's
-// receipt printer's lines and GitHub's step record (test.fixture.recorded_v2_bootstrap_receipts) -- under that run's
-// own slot unit, one reading per subject row with the walls the step record carries; under any other unit the same
-// bytes refuse, because a receipt bounded by another cgroup measured another subject.
 test fn the_collect_decoder_reads_a_recorded_required_run() -> Bool {
   (match decode_job_instruments(job: recorded_floor_job(), log: recorded_v2_bootstrap_receipt_log, slot_unit: recorded_v2_bootstrap_slot_unit as NonEmptyStr) {
     SubjectReadingsRead { readings: rs } => count(rs) == 2 && join(map(rs, r => nat_to_decimal_string(value: second_count(r.wall))), ",") == "813,870"
@@ -786,10 +706,6 @@ fn unit_slot_of(standing: HostUnitSlotStanding) -> HostUnitSlot? {
   }
 }
 
-// ── EVERY REQUIRED INPUT IS SUPPLIED ────────────────────────────────────────────────────────────
-// A workflow requiring an input the dispatch does not carry is refused by GitHub before any run exists, so the
-// admission refuses it first and names it; the same workflow without that requirement is admitted, and the
-// dispatch's map carries the mode and host the real fleet-converge workflow requires.
 fn workflow_also_requiring(extra: DispatchInput) -> Workflow {
   Workflow {
     name: "fleet-converge",
@@ -821,12 +737,6 @@ test fn a_required_input_the_dispatch_does_not_carry_refuses_and_is_named() -> B
   })
 }
 
-// THE GUARD IS EMITTED FROM ITS MODEL (review 86946): the script is the node renderer's accepted output, never the
-// refusal poison; it reads HEAD back through git rev-parse and compares it with the revision VARIABLE, and its
-// refusal names the mismatch. The readback is ASSIGNED before the comparison, so a failed rev-parse stops the step
-// under set -e rather than erroring inside the if condition, where set -e does not apply and the guard would pass;
-// the comparison reads two quoted variables. A literal revision, an unassigned substitution in the test, or a guard
-// spelled as a hand string that bypassed the renderer fails one of these.
 test fn the_revision_guard_is_rendered_from_its_model_and_compares_the_readback() -> Bool {
   match outcome_accepted_value(qualification_guard_script()) {
     Absent => false

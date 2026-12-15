@@ -12,16 +12,6 @@ import v2.extdeps.languages.dag { string_template_optional }
 import v2.compiler.fold_lowering { collection_concat_shape_declaration_path }
 import v2.std.compilers.sugar { sugar_field_init_is_string_keyed, sugar_list_literal_items_capture_optional }
 
-// THE DECLARATIONS A SURFACE TREE OWES BECAUSE THE COMPILER WILL GENERATE A REFERENCE TO THEM
-// (operator ruling 2026-10-15, v2-namespace-cutover N2b; gunbc.roadmap.roadmap_authority). A list
-// literal lowers to a head referencing std.algebra FreeMonoid, a string-keyed brace to the map
-// introduction's head and entry tag, a string template to its concat: none is spelled in the source, so
-// the parse tree's reference sites request nothing and a closure acquired without the declaring
-// module refuses the generated reference as resolve_reason_generated_reference_declaration_absent.
-// The reader asks the SAME recognizers lowering uses (v2.compiler.body_lowering_fold), never a second
-// shape test, and answers the declaring paths from the path functions that name them, never a respelling.
-// Consumed by v2.compiler.module_acquisition, which promotes each path to an imported member exactly as
-// it does for `T?`.
 fn generated_head_demand(root: Node) -> List<QualifiedName> {
   generated_head_demand_in_node(acc: [], node: root)
 }
@@ -59,8 +49,6 @@ fn generated_list_head_paths(node: Node) -> List<QualifiedName> {
   }
 }
 
-// A string-keyed field init is the grammar's own production (^dag_surface_field_init_string_key); a record
-// literal refuses it, so one anywhere in a tree is a map literal's entry.
 fn generated_map_head_paths(node: Node) -> List<QualifiedName> {
   if sugar_field_init_is_string_keyed(item: node) {
     [map_introduction_head_path(), map_introduction_entry_path()]

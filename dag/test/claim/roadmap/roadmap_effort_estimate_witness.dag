@@ -1,15 +1,24 @@
 module test.claim.roadmap.roadmap_effort_estimate_witness
 
-import std.types { Bool }
+import std.types { Bool, List }
 import std.optional { Present, Absent }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import gunbc.roadmap.roadmap_authority { nid }
 import gunbc.roadmap.roadmap_effort_estimate {
-  roadmap_effort_estimates, estimates_all_have_nodes, estimates_are_ordered, estimates_for, latest_estimate, overdue, estimate, d, estimate_has_node,
+  EffortEstimate, roadmap_effort_estimates, estimates_all_have_nodes, estimates_are_ordered, latest_estimate, overdue, estimate, d, estimate_has_node,
+}
+
+fn estimates_fixture() -> List<EffortEstimate> {
+  [
+    estimate(subject: "native-seven", made: d(2026, 11, 17), start: d(2026, 11, 17),
+      done: d(2027, 1, 26), pessimistic: d(2027, 2, 23), basis: "first"),
+    estimate(subject: "native-seven", made: d(2026, 11, 18), start: d(2026, 11, 18),
+      done: d(2027, 2, 23), pessimistic: d(2027, 3, 1), basis: "second"),
+  ]
 }
 
 test fn every_estimate_names_a_declared_node() -> Bool {
-  estimates_all_have_nodes()
+  count(roadmap_effort_estimates) == 0 && estimates_all_have_nodes(rows: estimates_fixture())
 }
 
 test fn an_estimate_for_an_undeclared_node_is_refused() -> Bool {
@@ -17,30 +26,25 @@ test fn an_estimate_for_an_undeclared_node_is_refused() -> Bool {
 }
 
 test fn every_estimate_is_ordered_made_start_done_pessimistic() -> Bool {
-  estimates_are_ordered()
+  estimates_are_ordered(rows: estimates_fixture())
 }
 
-// native-seven is re-estimated three times, all made 2026-11-17 and appended in round order
-// (round one done 2027-01-26, round two done 2027-04-27, round three -- the unbounded-worker pass --
-// done 2027-02-23), so latest_estimate returns the last-appended round-three row.
 test fn the_latest_estimate_is_the_last_appended() -> Bool {
-  match latest_estimate(subject: nid(s: "native-seven")) {
+  match latest_estimate(rows: estimates_fixture(), subject: nid(s: "native-seven")) {
     Present { value: e } => e.done.year == 2027 && e.done.month == 2 && e.done.day == 23
     Absent => false
   }
 }
 
 test fn a_subject_with_no_estimate_is_never_overdue() -> Bool {
-  !overdue(subject: nid(s: "v2-compiler-live"), today: d(y: 2030, m: 1, day: 1), accepted: false)
+  !overdue(rows: estimates_fixture(), subject: nid(s: "v2-compiler-live"), today: d(y: 2030, m: 1, day: 1), accepted: false)
 }
 
 test fn an_accepted_subject_is_never_overdue() -> Bool {
-  !overdue(subject: nid(s: "native-seven"), today: d(y: 2030, m: 1, day: 1), accepted: true)
+  !overdue(rows: estimates_fixture(), subject: nid(s: "native-seven"), today: d(y: 2030, m: 1, day: 1), accepted: true)
 }
 
-// native-seven's latest realistic date is 2027-02-23 (round three): overdue strictly after it, not yet
-// before it. (This check read 2027-02-01 when native-seven had only its round-one estimate of 2027-01-26.)
 test fn a_passed_realistic_date_without_acceptance_is_overdue() -> Bool {
-  overdue(subject: nid(s: "native-seven"), today: d(y: 2027, m: 3, day: 1), accepted: false)
-    && !overdue(subject: nid(s: "native-seven"), today: d(y: 2026, m: 12, day: 1), accepted: false)
+  overdue(rows: estimates_fixture(), subject: nid(s: "native-seven"), today: d(y: 2027, m: 3, day: 1), accepted: false)
+    && !overdue(rows: estimates_fixture(), subject: nid(s: "native-seven"), today: d(y: 2026, m: 12, day: 1), accepted: false)
 }

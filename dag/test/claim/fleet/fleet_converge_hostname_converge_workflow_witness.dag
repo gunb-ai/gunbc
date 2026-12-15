@@ -1,11 +1,5 @@
 module test.claim.fleet.fleet_converge_hostname_converge_workflow_witness
 
-// THE WORKFLOW CARRIES THE HOSTNAME CONVERGE JOB, and the properties that hold over the whole emitted file.
-// The job-level legs read the job at its constructor in
-// test.claim.fleet.fleet_converge_hostname_converge_emitter_witness; this module is their inhabitance claim:
-// the workflow's own job list carries exactly the job that constructor builds, so a leg there cannot stay
-// green over a job the workflow no longer runs (gunbc.design_argument::witness_one_interface).
-
 import std.types { Bool, List, String }
 import std.algebra { string_contains }
 import std.optional { Absent, Present }
@@ -30,9 +24,6 @@ import gunbc.host.host_hostname_converge {
 }
 import test.claim.fleet.fleet_converge_hostname_converge_emitter_witness { hostname_converge_job_id, step_if_text }
 
-// fleet_converge_jobs() now yields List<Outcome<Job>>; project the accepted jobs. A refusal is kept visible
-// as the gap between length(emitted_jobs()) and the raw list, so a scan over the accepted jobs never drops a
-// refused job out of view (which would let a word-comparison that should fail simply disappear).
 fn emitted_jobs() -> List<Job> {
   match outcome_accepted_values(fleet_converge_jobs()) {
     Present { value: jobs } => jobs
@@ -40,9 +31,6 @@ fn emitted_jobs() -> List<Job> {
   }
 }
 
-// THE ROUTE, NOT ONLY THE ANSWER. The job the workflow emits under this mode's id is the very value its
-// constructor builds; deleting the constructor's entry from the job list, or emitting a second job under the
-// id, turns this red.
 test fn the_workflow_carries_exactly_the_constructed_job() -> Bool {
   let carried = filter(emitted_jobs(), j => j.id == hostname_converge_job_id)
   length(carried) == 1
@@ -52,14 +40,6 @@ test fn the_workflow_carries_exactly_the_constructed_job() -> Bool {
        })
 }
 
-// THE ACT WORD IS A SHARED FIELD, AND THIS IS THE LEG THAT MAKES THE REUSE SAFE RATHER THAN merely
-// documented. `transaction_nonce` carries three other meanings in this workflow (an RLM transaction nonce,
-// the branch-run grant's `<run id>-<run attempt>`, a boot attempt's identity), so the mode borrows a name it
-// does not own. What keeps that from being dangerous is one property, checked over the WHOLE emitted file and
-// not just this job: no step anywhere may treat one of our three words as an unlock unless the very same
-// condition also requires our mode. A stray comparison in another mode's job would let an operator's nonce of
-// `converge` open a step nobody meant to make openable by a word -- so a word of ours is inert everywhere the
-// mode is not named.
 fn act_word_comparisons() -> List<String> {
   map(
     [
@@ -74,7 +54,6 @@ fn act_word_comparisons() -> List<String> {
   )
 }
 
-// A step condition is admitted if it either does not compare one of our words, or names the mode as well.
 fn step_allows_our_word_only_under_the_mode(step: Step) -> Bool {
   let text = step_if_text(step: step)
   let compares_our_word = any(act_word_comparisons(), c => string_contains(s: text, pattern: c))
@@ -88,20 +67,11 @@ fn job_allows_our_words_only_under_the_mode(job: Job) -> Bool {
 test fn no_word_of_ours_unlocks_a_step_where_the_mode_is_not_required() -> Bool {
   let raw = fleet_converge_jobs()
   let jobs = emitted_jobs()
-  // Nothing may refuse, or a job that compares one of our words without the mode could vanish from the
-  // accepted list and the scan below would pass over it vacuously.
   length(jobs) == length(raw)
     && all(jobs, j => job_allows_our_words_only_under_the_mode(job: j))
-    // And exactly one job belongs to this mode, so "only under our mode" cannot be satisfied by a second job
-    // wearing the mode gate to compare our words for some other purpose.
     && count(filter(jobs, j => j.id == hostname_converge_job_id)) == 1
 }
 
-// A ROSTER OVER THE CEILING IS A BUILD FAILURE, NOT A BROKEN DISPATCH (the RED control). The refusal used to
-// compare this module's own roster inline, which sits exactly on the limit -- so no input could ever reach
-// the refusing branch, and loosening the comparison could not be made red. A roster now comes in as a
-// parameter: hand it one row more than GitHub admits and the emitter must refuse, naming the rows it was
-// given and the authority that owns the number.
 test fn a_roster_of_twenty_six_makes_the_emitter_refuse_and_name_the_rows() -> Bool {
   let over = concat(
     fleet_converge_dispatch_inputs,
@@ -127,12 +97,6 @@ test fn a_roster_of_twenty_six_makes_the_emitter_refuse_and_name_the_rows() -> B
   }
 }
 
-// ...and the roster the workflow actually declares is the POSITIVE CONTROL: the same call and the same
-// authority, no refusal, and the emitted file still carries this mode's job. Without it the RED leg above
-// would prove only that the function refuses everything. The boundary is taken RELATIVE to the real roster
-// (one row more than it has today, one row less than GitHub admits), so the control keeps testing the
-// boundary if the roster changes size -- and the roster sits exactly ON the cap today, which is the whole
-// reason this mode declares no input of its own.
 test fn the_declared_roster_is_admitted_and_still_emits_the_mode() -> Bool {
   match outcome_accepted_value(fleet_converge_workflow_of()) {
     Absent => false
@@ -144,10 +108,6 @@ test fn the_declared_roster_is_admitted_and_still_emits_the_mode() -> Bool {
   }
 }
 
-// THE FIELD THE GROUP NAMES IS A ROW THE WORKFLOW DECLARES. The group string is built from this module's
-// NonEmptyStr because the dispatch row's name is a plain String; the row is the authority for what a
-// dispatch can carry, so a rename of the row must redden here rather than quietly fall the three modes
-// back to the executor-keyed default.
 test fn the_subject_group_field_is_a_row_the_workflow_declares() -> Bool {
   any(fleet_converge_dispatch_inputs, r => r.name == (fleet_converge_subject_host_input_name as String))
 }

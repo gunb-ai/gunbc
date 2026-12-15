@@ -16,9 +16,6 @@ import extdeps.network.ipv4 { render_ipv4_address }
 import extdeps.ssh.openssh_port_forwarding { ForwardingAdmissionSubject, ForwardingAdmission, ForwardingAdmitted, ForwardingAdministrativelyProhibited, ForwardingAdmissionUnobserved, SshLoginPrincipal, SshCertificatePrincipal, LocalForward, ssh_stdio_forward_admission }
 import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
 
-// This is the observation of one real forwarding request, not a host-level declaration that
-// forwarding is enabled. Its receipt must come from the commissioning/live access observer.
-// The existing OpenSSH authority owns the subject and the admitted/prohibited/unobserved sum.
 type WorkspaceGatewayEvidence {
   subject: ForwardingAdmissionSubject
   known_host: NonEmptyStr
@@ -90,8 +87,6 @@ fn workspace_gateway_evidence_json(evidence: WorkspaceGatewayEvidence) -> JsonVa
   ])
 }
 
-// The slot key and every subject coordinate are joined on read. Reclassification consumes the
-// original process observation; an authored JSON boolean cannot assert forwarding permission.
 fn workspace_gateway_evidence_decode(slot: RunnerSlotIdentity, doc: JsonValue) -> WorkspaceGatewayEvidence? {
   match workspace_gateway_subject(slot: slot) {
     Absent => none

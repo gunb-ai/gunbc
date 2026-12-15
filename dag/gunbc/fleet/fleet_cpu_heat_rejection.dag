@@ -60,44 +60,16 @@ import gunbc.fleet.cpu_freq_cap_boot_state {
   cpu_freq_cap_mechanisms_on,
 }
 
-// WHAT EACH HOST'S PROCESSOR PUTS INTO ITS COOLER AT ITS CLOCK CEILING, AND WHAT FAN SPEED THAT ASKS FOR
-// (operator 2026-12-06). Three facts meet here, each owned elsewhere: the processor and its power -- the rated
-// usage (sustained) power where the vendor publishes one, else the design power; see cpu_rated_usage_powers --
-// (extdeps.cpu), the ceiling the host's clock is held under (gunbc.fleet.cpu_freq_cap_boot_state), and the
-// cooler's heat-rejection law (product.cooler_heat_rejection over the cooler's extdeps row). This module owns
-// only which of each a host carries, and the fold that joins them.
-//
-// The answer comes as TWO requirements, from the two power figures product.node_power_envelope's clock law
-// gives: the BOUND (voltage held, the most a capped part can draw) and the EXPECTED figure. Both are reported;
-// which one a policy selects on is the policy's call (the fleet's selects on the expected figure, operator
-// 2026-12-06), and a reading on the host replaces both.
-//
-// Its production consumer is the per-shape tier policy, gunbc.fleet.fleet_fan_tier_policy, which reads each host's
-// processor, cooler candidates and this target to turn a quiet fan speed into a clock ceiling, and whose duties the
-// ALTRAD8UD program (gunbc.bmc.altrad8ud_fan_program) now runs.
-
-// THE TEMPERATURES THE FLEET ASKS ITS COOLERS TO HOLD: air at 30 C reaching the cooler and the processor held at
-// 85 C, 15 C under the M128-30's 100 C maximum continuous junction temperature. The inlet is the operator's
-// (2026-12-06): the room sits at about 25 C, and 30 adds a margin for air warmed inside the chassis before it
-// reaches the cooler -- "you can be a bit conservative, this stuff is all conservative". It was 35 C (the ambient
-// Dynatron measures its curves at) for the first cut of this row the same day. A POLICY FIGURE, tunable here: a
-// lower held_at asks more of every fan, a lower inlet (a cool room) asks less.
 data fleet_cpu_heat_rejection_target: HeatRejectionTarget = HeatRejectionTarget {
   inlet: celsius(count: 30),
   held_at: celsius(count: 85),
 }
 
-// WHERE A HOST'S COOLER LAW COMES FROM, and how many of its fan the cooler carries -- the law is the assembly's,
-// and the fan count is what a noise policy sums (gunbc.fleet.fleet_fan_tier_policy reads both).
 type CoolerLawSource
   = FromPublishedCurve { curve: CoolerPublishedResistanceCurve, fan_count: Int }
   | FromRatedPowerOnly { cooler: CpuCoolerCatalogRow, fan: FanCatalogRow, fan_count: Int }
-  // The cooler is known by name and its vendor prints neither a curve nor a watt rating; its fan is still known.
   | CoolerRatingUnpublished { cooler_model: NonEmptyStr, fan: FanCatalogRow, fan_count: Int, read_obligation: NonEmptyStr }
 
-// WHICH COOLER A HOST CARRIES. `CoolerOneOf` is the honest state when the operator knows the set but not the
-// member: the fold takes the WORSE candidate at every step, so the answer is safe whichever is installed, and
-// the evidence that leans toward one candidate is kept beside the set rather than promoted to the binding.
 type HostCoolerCandidates
   = CoolerInstalled { source: CoolerLawSource }
   | CoolerOneOf { candidates: List<CoolerLawSource>, unresolved_because: NonEmptyStr, evidence: List<NonEmptyStr> }
@@ -113,10 +85,6 @@ type HostCpuCoolingSubject {
   bound_on: NonEmptyStr
 }
 
-// A PACKAGE-POWER READING TAKEN ON THE HOST WITH EVERY CORE LOADED AND THE CEILING HOLDING. It replaces both
-// figures of the law for its host. The list is empty because no such reading has been taken: the 2026-11-24
-// readings in gunbc.fleet.fleet_host_power are confounded (the load moved between them), and a reading at
-// partial load is not this one: those are CpuPackagePowerAtPartialLoadReading below.
 type CpuPackagePowerAtCeilingReading {
   host: HostIdentity
   ceiling: Hertz
@@ -126,34 +94,14 @@ type CpuPackagePowerAtCeilingReading {
 
 data cpu_package_power_at_ceiling_readings: List<CpuPackagePowerAtCeilingReading> = []
 
-// A PACKAGE-POWER READING TAKEN WITH ONLY SOME CORES BUSY, under the clock ceiling the host held that day. It cannot
-// replace the law the way the reading above does -- the cores were not all loaded -- but it can FALSIFY the law from
-// below: at one clock, package power does not fall as more cores get busy, so a partial-load reading is a floor
-// under the loaded power at its clock, and an expected figure below that floor is a law that runs low on that host.
-//
-// CONSUMER, A DECLARED FRONTIER: the operating-envelope selection that replaces the equal-split tier policy
-// (operator 2026-12-07; plan gunbc.plans.host_thermal_operating_point, its per-host power term). That selection has
-// not landed, so until it does only the readings' witness reads them. The tier policy, gunbc.fleet.fleet_fan_tier_policy,
-// is frozen and does not read them. TRIGGER: the selection's per-host power term reads these floors.
 type CpuPackagePowerAtPartialLoadReading {
   host: HostIdentity
   ceiling: Hertz
-  // The busy fraction over the sample (/proc/stat) times the host's cores, in tenths of a core; absent where the
-  // sample read no load.
   busy_core_tenths: Nat?
   power: PartialLoadRailPower
   observed_on: NonEmptyStr
 }
 
-// THE RAILS A READING COMES FROM, one arm per instrument, because the two instruments see the package from
-// different sides and their rails are not the same quantities:
-//   - the host's apm_xgene hwmon "CPU power" and "IO power" inputs, the SoC's own report of its two domains;
-//   - the board regulators' outputs, as the BMC publishes them (gunbc.bmc.altrad8ud_rail_power reads them):
-//     PWR_Core_VRD feeds the cores, PWR_SOC_VRD the rest of the SoC, and PWR_DIMM_VR1 + PWR_DIMM_VR2 the memory.
-//     Each figure is a span over the reads taken, because the BMC reports whole watts and a single read is noise.
-// The heat into the cooler is the two package rails of either arm -- both sit on the die under it. The DIMM rails
-// are not package heat and the floor below never counts them; they are carried as the memory's partial-load
-// evidence (see product.dimm_class_power_bound).
 type PartialLoadRailPower
   = ApmXgeneRails { cpu_power: Milliwatt, io_power: Milliwatt, instrument: NonEmptyStr }
   | BmcRegulatorRails { core_vrd: RailPowerSpan, soc_vrd: RailPowerSpan, dimm_vrs: RailPowerSpan, reads: Nat }
@@ -164,8 +112,6 @@ fn rail_span(low: Nat, high: Nat) -> RailPowerSpan {
   RailPowerSpan { low: watt(count: low), high: watt(count: high) }
 }
 
-// THE FLOOR A PARTIAL-LOAD READING PUTS UNDER LOADED POWER: the two package rails, rounded down, and from a span its
-// low end -- a floor taken from anything higher would not be a floor.
 fn partial_load_package_power(r: CpuPackagePowerAtPartialLoadReading) -> Watt {
   match r.power {
     ApmXgeneRails { cpu_power: c, io_power: i, instrument: _ } =>
@@ -175,13 +121,6 @@ fn partial_load_package_power(r: CpuPackagePowerAtPartialLoadReading) -> Watt {
   }
 }
 
-// THE 2026-12-07 READINGS (operator approved recording them 2026-12-07), with every host at its ceiling of the day --
-// srv1 and srv2 at 2.0 GHz, srv3 and srv4 at 1.5 GHz and butch at 1.6 GHz since that morning
-// (gunbc.fleet.cpu_freq_cap_boot_state) -- under whatever work the fleet was running, so the load is what it was, not
-// a chosen point. Temperatures read beside them are in observed_on, as read and not as facts any fold uses: the
-// BMC's TEMP_SOC, its CPU-fan tach where it was read, and TEMP_MB at 42-50 C across the hosts.
-//
-// About 08:50 UTC, from the host: two 10 s samples per host.
 data partial_load_instrument_2026_12_07: NonEmptyStr = "two 10 s samples per host over ssh: the busy fraction from /proc/stat over each sample, and the apm_xgene hwmon CPU power and IO power inputs, each the mean of ten 1 s reads"
 
 fn apm_xgene_reading(host: HostIdentity, ceiling_khz: Nat, busy_core_tenths: Nat, cpu_milliwatts: Nat, io_milliwatts: Nat, observed_on: NonEmptyStr) -> CpuPackagePowerAtPartialLoadReading {
@@ -194,9 +133,6 @@ fn apm_xgene_reading(host: HostIdentity, ceiling_khz: Nat, busy_core_tenths: Nat
   }
 }
 
-// About 09:20 UTC, from the BMC: three reads 2 s apart of each regulator's Value on the AmpereCPUSensor service --
-// the reads gunbc.bmc.altrad8ud_rail_power altrad8ud_rail_power_observe now makes as a run. No busy fraction was
-// read with them.
 fn regulator_reading(host: HostIdentity, ceiling_khz: Nat, core: RailPowerSpan, soc: RailPowerSpan, dimm: RailPowerSpan) -> CpuPackagePowerAtPartialLoadReading {
   CpuPackagePowerAtPartialLoadReading {
     host: host,
@@ -218,7 +154,6 @@ data cpu_package_power_at_partial_load_readings: List<CpuPackagePowerAtPartialLo
   apm_xgene_reading(host: operator_host_srv4, ceiling_khz: 1500000, busy_core_tenths: 77, cpu_milliwatts: 19500, io_milliwatts: 7300, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
   apm_xgene_reading(host: operator_host_srv14, ceiling_khz: 1600000, busy_core_tenths: 0, cpu_milliwatts: 21400, io_milliwatts: 6700, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 63 C with the W1's fan at 2600 rpm"),
   apm_xgene_reading(host: operator_host_srv14, ceiling_khz: 1600000, busy_core_tenths: 0, cpu_milliwatts: 21000, io_milliwatts: 6700, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
-  // srv1 8 x 64 GB DDR4-2133, srv2 8 x 16 GB DDR4-2666, srv3 and srv4 8 x 64 GB DDR4-2133, butch 4 x 64 GB DDR4-2666.
   regulator_reading(host: operator_host_srv1, ceiling_khz: 2000000, core: rail_span(low: 34, high: 38), soc: rail_span(low: 8, high: 9), dimm: rail_span(low: 36, high: 39)),
   regulator_reading(host: operator_host_srv2, ceiling_khz: 2000000, core: rail_span(low: 22, high: 27), soc: rail_span(low: 10, high: 12), dimm: rail_span(low: 13, high: 17)),
   regulator_reading(host: operator_host_srv3, ceiling_khz: 1500000, core: rail_span(low: 16, high: 17), soc: rail_span(low: 7, high: 8), dimm: rail_span(low: 24, high: 26)),
@@ -239,10 +174,6 @@ data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerRatingUnpublished {
   read_obligation: "Noctua rates coolers by its NSPR index, not in watts, and prints no thermal-resistance curve; a host reading on srv1 or srv2 grounds a law for this cooler. No ALTRAD8UD board reads inlet (sdr on all five BMCs, 2026-12-08), so the reading is two points at one read-back duty on both NF-A9 HS-PWM fans, minutes apart, where inlet cancels: the change in TEMP_SOC over the change in package power (PWR_Core_VRD + PWR_SOC_VRD), both from gunbc.bmc.altrad8ud_rail_power -- the run gunbc.plans.host_thermal_operating_point section 7a designs" as NonEmptyStr,
 }
 
-// THE EPYC HOSTS' COOLER (operator 2026-12-06, revising the same day's "ken has the A26, the others the 2U
-// version"): "ken is in a 3U case but actually has a 2U fan; one of the other 3U cases has a 3U cooler but I'm
-// not sure which. Let's assume all EPYCs have a 2U fan for now." The 2U coolers bought are one A26 and one A38;
-// the A50 (3U) has no host bound and may sit in one unknown 3U case, which an operator read resolves.
 data epyc_two_u_cooler_candidates: HostCoolerCandidates = CoolerOneOf {
   candidates: [
     FromPublishedCurve { curve: dynatron_a26_resistance_curve, fan_count: 1 },
@@ -266,11 +197,6 @@ data fleet_cpu_cooling_subjects: List<HostCpuCoolingSubject> = [
   HostCpuCoolingSubject { host: operator_host_ba61f9, processor: ProcessorKnown { cpu: epyc_7702p_catalog }, cooler: epyc_two_u_cooler_candidates, bound_on: "john: EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt); cooler operator 2026-12-06" as NonEmptyStr },
 ]
 
-// ---- the host's heat -----------------------------------------------------------------------------------------
-
-// THE CEILING A HOST IS UNDER, as its cap record states it today. A ceiling read holding is its applied figure;
-// a superseded or contested one answers only a figure that has been stated, and an unread one answers none --
-// in which case the processor is taken at its design power, the conservative reading.
 fn mechanism_ceiling_today(m: CpuFreqCapMechanism) -> Hertz? {
   match m.standing {
     CeilingStands { applied_on: _ } => Present { value: m.ceiling }
@@ -294,17 +220,12 @@ fn host_clock_ceiling(host: HostIdentity) -> Hertz? {
   }
 }
 
-// THE SUSTAINED FIGURE A COOLER CARRIES, where the vendor publishes one (product.node_power_envelope: heat is
-// anchored on the rated usage power, a supply on the design power). One row per processor that has one; a
-// processor without a row -- the EPYC 7702P, whose TDP is already AMD's sustained figure, and the Q80-30, whose
-// usage power has not been read -- is anchored on its design power.
 data cpu_rated_usage_powers: List<CpuUsagePower> = [altra_max_m12830_usage_power]
 
 fn rated_usage_power_for(cpu: CpuModelCatalogRow) -> CpuUsagePower? {
   filter(cpu_rated_usage_powers, u => cpu_model_catalog_row_eq(a: u.subject, b: cpu)).first()
 }
 
-// THE HEAT A PROCESSOR MAKES, every core loaded, at an optional clock ceiling.
 fn cpu_heat_load(cpu: CpuModelCatalogRow, ceiling: Hertz?) -> CpuLoad {
   match rated_usage_power_for(cpu: cpu) {
     Present { value: u } =>
@@ -378,8 +299,6 @@ fn heat_expected(heat: HostCpuHeat) -> Watt {
   }
 }
 
-// ---- the cooler's law ------------------------------------------------------------------------------------------
-
 type CandidateLaw
   = CandidateLawKnown { law: CoolerResistanceLaw }
   | CandidateLawGap { gap: HostHeatRejectionGap }
@@ -406,9 +325,6 @@ fn candidate_sources(cooler: HostCoolerCandidates) -> List<CoolerLawSource> {
   }
 }
 
-// THE WORSE REQUIREMENT OVER EVERY CANDIDATE, or the first gap. A single candidate whose law cannot be
-// established makes the whole set unanswerable: the worse of a known and an unknown is unknown, and taking the
-// known one would be choosing the member the set exists to leave open.
 type CandidateFold
   = FoldEmpty
   | FoldRequirement { requirement: RequiredCoolerFanSpeed }
@@ -437,8 +353,6 @@ fn worst_requirement_over(sources: List<CoolerLawSource>, heat: Watt, target: He
       },
   )
 }
-
-// ---- the fold ----------------------------------------------------------------------------------------------------
 
 fn host_heat_rejection(
   subject: HostCpuCoolingSubject,

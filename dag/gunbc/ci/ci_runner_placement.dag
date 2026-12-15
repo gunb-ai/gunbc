@@ -83,58 +83,6 @@ fn workload_class_cpu_weight(wc: WorkloadClass) -> Int {
   }
 }
 
-// 🟡 feature:task-count-measure-carrier dissolve-on: TaskCount measure carrier — per_runner_tasks_max is a pids-controller
-// COUNT riding a bare Int while its memory siblings carry ByteSize; same dissolution as
-// the ConvergeTarget.PerSlotMemoryCap → PerSlotUnitProperty P3 axis rework (a std.measure
-// TaskCount, the HardwareThreadCount shape), which also retires the to_string() re-serialization
-// at the host_converge knob seam.
-// WHAT A RUNNER SLOT IS ENTITLED TO ON THE CPU, AS A CONTRACT AND NOT A HINT.
-//
-// systemd offers two different promises here and they are not aliases. CPUWeight= is a RELATIVE
-// share against sibling cgroups: under contention it decides who yields first and guarantees no
-// amount of anything. CPUQuota= is an ABSOLUTE ceiling on CPU time per wall second. AllowedCPUs=
-// is a third thing again -- a pinning of the unit to named CPUs.
-//
-// CapacityQuota is a no-overcommit contract: each slot may consume at most that many threads'
-// worth of CPU time, and the sum of the runner, compile-pool and host reserve ceilings must fit
-// the machine. NoCpuCeiling is the contract this fleet ADOPTS as of the 2026-09-19 operator ruling
-// ("there is no CPU demand - the processes we run are single core"): a slot carries CPUWeight only
-// and no CPUQuota, which is the state the hosts run in today, and a 100% quota at the policy of
-// one core per slot would throttle the parallel link/codegen phases of a job that is otherwise
-// single-core. The arm is read from gunbc.runner.runner_slot_allocation's cpu_quota, never derived from
-// cores_per_slot here: width admission and the per-slot ceiling are two facts of one row, and
-// deriving one from the other is what bound the fleet at a tenfold over-reservation.
-// Pinning each slot to a pairwise-disjoint SET of named CPUs is a stronger contract again, and
-// this fleet does not make it; the block below records why it has no constructor rather than a
-// variant.
-//
-// NoCpuCeiling IS NOT THE "ADMISSION WITHOUT CONFINEMENT" ARM THIS TYPE ONCE REPLACED. That arm
-// derived a width from cores_per_slot and then told the host nothing, so the units ran unconfined
-// while the model believed them confined. NoCpuCeiling realizes as an affirmative `CPUQuota=`
-// reset on every unit (gunbc.host.host_converge runner_cpu_boundary_knobs), so the model and the host
-// agree that there is no ceiling; a unit that once carried one is converged back to none.
-// THE PINNING CONTRACT HAS NO CONSTRUCTOR, AND THAT IS THE POINT RATHER THAN AN OMISSION.
-//
-// An earlier revision carried a DisjointCpuSet arm so the promise this fleet does NOT make would have
-// a name. Review 57675 was right that naming it that way cost more than it bought: nothing produced
-// it, extdeps.systemd carries no AllowedCPUs= to render it, and the emitter answered it with an empty
-// knob list -- so a deployment carrying that boundary converged SUCCESSFULLY while the host was never
-// told any CPU ceiling at all. A variant whose only realization is silence is a fail-open path
-// (gunbc.design_argument::fail_closed), and labelling it "unemitted" in a manifest does not make the operational path refuse.
-//
-// So the arm is DELETED rather than answered with a refusal. Both remedies close the hole, and DESIGN
-// 4b ranks them: construction over proof. A typed refusal would leave the invalid state writable and
-// depend on the refusal executing; deleting the constructor means no Accepted program can carry a
-// boundary this emitter cannot realize, which is the higher rung and the smaller change.
-//
-// The distinction it recorded survives as this annotation, which is where a promise nobody can
-// construct belongs. CapacityQuota is a no-overcommit ceiling: each slot may consume at most its
-// threads' worth of CPU time, and nothing pins it to particular CPUs. Pairwise-disjoint CPU sets are
-// a STRONGER contract and a different systemd directive.
-//
-// TRIGGER for reinstating it as a variant: an AllowedCPUs directive in extdeps.systemd AND a producer
-// that assigns disjoint sets -- both, since either alone reproduces exactly the unrealizable state
-// this deletion removes.
 type RunnerCpuBoundary
   = CapacityQuota { threads: HardwareThreadCount }
   | NoCpuCeiling
@@ -143,28 +91,6 @@ type RunnerCpuBoundaryResolution
   = RunnerCpuBoundaryDerived { boundary: RunnerCpuBoundary }
   | RunnerCpuBoundaryUnchargeable { reason: String }
 
-// THE HOST'S CPU IS ALLOCATED IN THE MODEL, UP FRONT, BY ONE FOLD (operator ruling 2026-10-14:
-// "give everything allocation in the model up front, not at runtime/via an actual server - i.e. via
-// convergence"; "slots need a CPU cap"). That ruling SUPERSEDES the 2026-09-19 NoCpuCeiling policy
-// for GitHub runner slots: the host-wide ctrl-jobserver that NoCpuCeiling leaned on leaked tokens
-// whenever a build was killed mid-compile (srv3 25/120, srv4 56/120, srv1 91/128 free when measured)
-// and throttled builds while ~88% of the CPU sat idle. A server handing out permits at runtime
-// is replaced by a ceiling each slot carries from birth, which no kill can leak.
-//
-// THE THREE NUMBERS ARE ONE DERIVATION, from the inputs this function's caller already resolved for
-// the memory wall -- host threads, host RAM, the session slice and the committed width:
-//
-//   sessions_cpu_cap  = floor(threads * session_pool / host_ram)   -- the sessions' CPU share is
-//                       their memory share; a host with no session reservation charges zero
-//   per_slot          = floor((threads - host_cpu_reserve_threads - sessions_cpu_cap) / slots)
-//
-// per_slot is the slot's CPUQuota AND its CARGO_BUILD_JOBS (gunbc.runner.runner_unit_file binds
-// jobs_per_slot to this field), so compile parallelism cannot disagree with the ceiling it runs
-// under. The width is NOT re-derived from this: the cores axis of the width fold
-// (gunbc.runner.runner_slot_allocation) still admits at one core per slot, so "fit as many runners
-// as you can" is the memory axis's answer, and the CPU is then divided among exactly the slots that
-// fit. A width so large that the division floors to zero is refused rather than rendered as a
-// zero-percent quota, which systemd would read as no CPU at all.
 type HostCpuAllocation {
   sessions_cpu_cap: HardwareThreadCount
   per_slot: HardwareThreadCount
@@ -174,15 +100,6 @@ type HostCpuAllocationResolution
   = HostCpuAllocationDerived { allocation: HostCpuAllocation }
   | HostCpuAllocationRefused { reason: String }
 
-// THE SESSIONS' CPU SHARE IS A FACT OF THE HOST, NOT OF ITS RUNNERS (operator ruling 2026-12-13, "fix
-// the model first"). Its inputs are the host's threads, its RAM and the session slice -- the sessions'
-// CPU share is their memory share -- and no slot appears in it. It was computed inside
-// host_cpu_allocation, after that fold had refused a zero committed width, so a host that runs no
-// runners could not derive a sessions CPU cap at all: the zero-width refusal, which is about dividing
-// RUNNER threads among slots, answered a question about sessions. It is its own derivation now;
-// host_cpu_allocation consumes it for the runner division, and gunbc.host.host_converge
-// sessions_slice_cpu_quota_for reads it through host_sessions_cpu_standing_for, which needs a
-// conserving host partition and no slot.
 type SessionsCpuShare
   = SessionsCpuShareDerived { threads: HardwareThreadCount }
   | SessionsCpuShareRefused { reason: String }
@@ -223,11 +140,6 @@ fn runner_cpu_division(threads: HardwareThreadCount, reserve: HardwareThreadCoun
   }
 }
 
-// THE PER-SLOT CPU CEILING IS ALSO A FUNCTION OF WHERE COMPILER WORK IS CHARGED. Under
-// CompilePoolInRunnerSlots the compiler children of a job run inside that job's own runner boundary,
-// so the slot's ceiling is exactly its share. Under CompilePoolSliceDeclared those children are
-// charged to a separate host pool that carries no modeled CPU charge, so the same per-slot number
-// over-commits the host; that arm refuses (no sizing authority since the jobserver was retired).
 fn runner_cpu_boundary_for(placement: CompilePoolPlacement, per_slot: HardwareThreadCount) -> RunnerCpuBoundaryResolution {
   match placement {
     CompilePoolInRunnerSlots =>
@@ -253,19 +165,6 @@ type RunnerHostDeployment {
   workload_class: WorkloadClass
 }
 
-// THE REFUSAL CARRIER WAS AT THE WRONG GRAIN, AND RUN 33005091419 IS THE EXECUTION RECEIPT. The
-// shape this replaces held ONE fleet-level unsound_reason String: a single host refusing dropped
-// that host from the list, set the fleet reason, and made runner_deployment_plan return PlanUnsound
-// -- discarding every host that HAD derived correctly. When srv2's session reservation became
-// unestablished on measured evidence, 44 witnesses went red across six files, nine of them existing
-// only to verify srv3's runner memory cap. srv2's unknown premise cannot establish anything about
-// srv3, so absorbing ignorance about one host into a verdict about four is the absorbing fallback
-// run in the refusal direction.
-//
-// The standing is: LOCAL REFUSAL, GLOBAL INCOMPLETENESS, NOT GLOBAL ERASURE.
-//
-// A single String also retained only the FIRST refusal, so two independently refused hosts could
-// never both be reported. The list form fixes that structurally rather than by discipline.
 type HostRunnerDeploymentRefusal
   = PrimaryCpuUnavailable { cause: String }
   | UsableRamUnavailable { cause: String }
@@ -293,12 +192,6 @@ type RunnerDeploymentPlan {
   hosts: List<HostRunnerDeploymentStanding>
 }
 
-// FLEET COMPLETENESS IS DERIVED FROM THE HOST RESULTS, NOT STORED BESIDE THEM. A stored flag is a
-// second representation of what the list already says, and the two can disagree.
-//
-// The incomplete arm's run total is named known_derived_runs rather than fleet_concurrent_runs on
-// purpose: it is the sum over the hosts that DID derive, and calling a partial sum by the name of a
-// fleet total is how a reader takes it for capacity the fleet does not have.
 type FleetDeploymentCompletion
   = FleetDeploymentComplete { deployments: List<RunnerHostDeployment>, fleet_concurrent_runs: Int }
   | FleetDeploymentIncomplete {
@@ -325,11 +218,6 @@ fn resolve_regime1_slice(c: ByteSize, n: Int) -> SessionSliceResolution {
   }
 }
 
-// THE REGIME-2 ARM IS DELETED WITH THE FLEET-WIDE AGGREGATE IT READ. What remains is the REGIME-1
-// worst-case evaluator, whose only consumer is the operating curve below -- a design-space explorer
-// that scores candidate (cap, concurrency) pairs. It never answered a live host's reservation and
-// does not now; gunbc.session_reservation_policy owns that question per host. The oomd parameter
-// went with the arm: only Regime-2 consulted it, so carrying it here would be a dead input.
 fn resolve_session_slice(mode: SessionReservationMode) -> SessionSliceResolution {
   match mode {
     SessionReservationModeUnset =>
@@ -356,7 +244,6 @@ fn host_fixed_overhead_bytes(o: HostFixedOverhead) -> ByteSize {
   }
 }
 
-// host_fixed_overhead_bytes maps Unmeasured to ZERO BYTES, and that arm is a fail-open this module must not consume directly. Zero overhead makes a host look like it has its entire RAM available for runners, which is the most permissive possible answer to a question nobody answered — the absorbing fallback in the input to a conservation wall. The arm is retained because the function is a total projection and callers legitimately fold over it, but accumulate_conservation_deployment refuses on Unmeasured BEFORE reaching it (host_overhead_or_refusal), so the zero is unreachable on the plan path. Retained rather than deleted because deleting it would only move the totality problem to every caller.
 type HostOverheadResolution
   = HostOverheadResolved { bytes: ByteSize }
   | HostOverheadUnresolved { reason: String }
@@ -372,11 +259,6 @@ fn host_overhead_or_refusal(host: HostIdentity, o: HostFixedOverhead) -> HostOve
   }
 }
 
-// THE WIDTH IS SUPPLIED, NOT RE-READ. Both fields below are functions of one width, and this
-// function used to read it twice by two names -- gunbc_runner_slots_per_host for the count and
-// gunbc_runner_pool_budget_for for the cap it implies -- so a host whose width does not resolve
-// could not be refused from here at all: each read would have had to answer something. The width
-// is resolved once by the caller, which is also the only place a refusal can be constructed.
 fn conservation_host_deployment(offer: ComputeOffer, slots: Int, sessions_cpu_cap: HardwareThreadCount, cpu_boundary: RunnerCpuBoundary) -> RunnerHostDeployment {
   RunnerHostDeployment {
     identity: offer.supply.physical.identity,
@@ -393,74 +275,11 @@ fn conservation_host_deployment(offer: ComputeOffer, slots: Int, sessions_cpu_ca
   }
 }
 
-// WHICH HOSTS OWE A SESSIONS RESERVATION comes from gunbc.session_residency, the authority for
-// where interactive session containers actually live. It does NOT come from the build-cache roster,
-// and the correction is recorded because the proxy came within one cleanup of causing the bug this
-// charge exists to prevent.
-//
-// The original derivation asked whether gunbc.build_cache.build_cache_instance listed an
-// InteractiveSessionCompiles instance for the host. That correlated with session residency and
-// nothing more. When ctrl-sccache.service was deleted from srv1 and srv2 on 2026-08-06 as provably
-// dead — 29MB in 45 days, zero connections, zero writes in a week, because containers cache to
-// their own in-container path — the obvious follow-up of dropping those roster rows would have
-// stopped charging both hosts their 20GiB reservation, and the conservation wall would then have
-// admitted 7 slots each and overcommitted them by ~17GiB while returning true.
-//
-// Sessions consume host RAM whether or not a shared build cache exists for them; srv1 and srv2 were
-// each running 19 session containers at the moment their session cache was found dead. The charge
-// follows residency.
-//
-// THE RESERVATION SIZE IS NOW A PER-HOST QUESTION WITH A PER-HOST ANSWER, and the paragraph this
-// replaces described the fleet-wide row that answered it before. That row --
-// gunbc_ci_session_reservation_mode, a Regime-2 aggregate of exactly 21474836480 bytes, a round
-// power of two with no derivation from the thirteen measured per-session samples beside it -- is
-// DELETED. gunbc.session_reservation_policy answers per host from observed evidence, and the
-// sentence is rewritten rather than annotated because a note describing a deleted authority in the
-// present tense is premise contamination whichever direction it points.
-
-// AN UNSIZED SESSION SLICE ON A SESSION HOST REFUSES, because the alternative is the bug this
-// change exists to remove, re-entering through a different door. The first draft of this function
-// returned byte_size(0) whenever the reservation mode could not produce a number —
-// SessionAggregateUnmeasured, SessionOperatingPointUnset, SessionReservationModeUnset — which reads
-// as 'sessions cost nothing' and is exactly the unconditional zero that let srv1 and srv2 score as
-// though 20GiB of reservation were free. Fixing the WHERE (a host carries sessions) while leaving
-// the HOW MUCH silently zero would have moved the defect rather than closed it.
-//
-// The distinction the arms preserve: a host with NO session instance genuinely owes nothing, and
-// SessionSliceNotApplicable says so. A host that DOES carry one and cannot size it is unknown, not
-// free, and SessionSliceUnsized refuses the whole plan with a located reason. Those are different
-// states and one of them is safe.
-//
-// THE REFUSAL IS NO LONGER DORMANT, and that is the change the host-keyed policy made rather than a
-// defect it introduced. The fleet-wide row resolved for every host by construction, so
-// SessionSliceUnsized was unreachable; srv2's reservation is now UNESTABLISHED on measured evidence
-// -- its session denominator is incomplete -- so this arm fires on a real host today. A
-// conservation plan that includes srv2 refuses, which is the correct reading of not knowing the
-// largest non-runner claim on this machine, and is exactly what the arm was written for.
-
 type HostSessionSliceResolution
   = SessionSliceCharged { bytes: ByteSize }
   | SessionSliceNotApplicable
   | SessionSliceUnsized { reason: String }
 
-// TWO AUTHORITIES, TWO QUESTIONS, AND THEY ARE DELIBERATELY NOT MERGED. gunbc.session_residency
-// owns WHETHER a host carries interactive sessions; gunbc.session_reservation_policy owns HOW MUCH
-// is reserved for them. Sourcing both from the reservation table would have made it a second
-// answer to the residency question, which is the nicknaming violation gunbc.design_argument::single_authority forbids -- and the
-// residency module's unknown arm charges rather than exempts on purpose, a polarity a size table
-// has no business re-deciding.
-//
-// THE DISAGREEMENT ARM IS NOT DEAD CODE. Residency saying "sessions here" while the size table says
-// "not applicable" is a contradiction between two live authorities, and the safe reading is the
-// expensive one: refuse. Silently taking NotApplicable would drop the largest non-runner claim on a
-// host residency says is carrying sessions, which is precisely the overcommit this wall exists to
-// stop. It is empty today because the two agree on all four hosts; empty is not unreachable.
-// PLACEMENT NO LONGER PERFORMS THE JOIN, it translates the outcome. The earlier shape asked
-// residency here with an if, then matched the sizing table inside the true branch only -- so the
-// sizing table was never inspected on the residency-false branch and an allowance authored for a
-// session-free host was silently ignored. The join in gunbc.session_reservation_policy reads both
-// authorities unconditionally and owns all four combinations; this function only maps its verdict
-// onto the resolution shape the conservation accumulator consumes.
 fn host_session_slice_resolution(host: HostIdentity) -> HostSessionSliceResolution {
   match host_session_reservation_outcome(host: host) {
     SessionReservationCharged { bytes: b, evidence_floor: _ } => SessionSliceCharged { bytes: b }
@@ -476,62 +295,6 @@ fn host_session_slice_resolution(host: HostIdentity) -> HostSessionSliceResoluti
   }
 }
 
-// CONSERVATION IS CHECKED AGAINST OS-USABLE RAM, NOT THE DIMM TOTAL. compute_host_ram_bytes_total
-// sums the populated modules -- nominal capacity -- while the OS sees less after firmware and
-// kernel reservations, and gunbc.ci.ci_fleet fleet_host_memory_nominal_vs_usable_note exists
-// specifically to say these are two facts that must not be conflated. The margin decides admissions
-// rather than being academic: at the 128 GiB nominal / 125 GiB usable population this fleet carried
-// until 2026-08-22, an eighth 14 GiB slot summed to 125.6 GiB, which PASSED against nominal and
-// FAILED against usable -- so checking the nominal figure would admit a width the machine cannot
-// carry, by spending memory that does not exist.
-//
-// THE UNIFORM-POPULATION PREMISE HAS NOW ACTUALLY FALSIFIED, AND THIS PARAGRAPH IS THE THIRD
-// REVISION OF THAT CLAIM -- which is itself the finding. The premise was: every host on the same
-// board at the same population, so one figure stands in for all four. It was declared falsified
-// once on an in-flight report of a DIMM replacement, then RESTORED when that replacement was
-// reported failed (operator, 2026-08-12), with a note saying that marking a true statement
-// historical is the same defect as leaving a false one live. Both of those were correct at the
-// time. Both are now superseded by measurement: srv3 and srv4 were each read at 512 GiB over BMC
-// Redfish on 2026-08-22 (8 x Samsung M393A8G40D40-CRB, one per channel), srv1 was upgraded to the
-// same population on operator report, and srv2's identical attempt failed memory training and was
-// reverted to 8 x 16 GiB Hynix. The fleet is HETEROGENEOUS as of that date and the premise is dead
-// for the first time in this note's history.
-//
-// WHAT THAT DOES NOT LICENSE, because it is the move this note has always existed to forbid: the
-// 512 GiB figure is NOMINAL DIMM CAPACITY read from a management controller. It is NOT OS-usable
-// RAM and must not be written into gunbc_ci_host_usable_ram_for. The gap was closed on two hosts
-// the only way it can be: srv3 and srv4 now carry MEASURED usable RAM from /proc/meminfo reads
-// taken over SSH on 2026-08-22, about 502.25 GiB each -- roughly 10 GiB BELOW their nominal 512,
-// which is exactly the firmware-and-kernel reservation this note exists to preserve. THAT GAP IS
-// NOW CLOSED ON ALL FOUR HOSTS AND THIS PARAGRAPH'S PREVIOUS REVISION WAS STALE RATHER THAN
-// WRONG-AT-THE-TIME. It read that srv1 and srv2 had taken no such read and that their rows remained
-// conservative lower bounds; both took ordinary /proc/meminfo reads over SSH on 2026-08-23, so
-// gunbc.host.host_memory_observation now carries HostUsableRamMeasured for every host and
-// gunbc_ci_conservative_lower_bound_retired_note records the borrowed bound's deletion. The
-// correction matters beyond tidiness: a reader sizing srv1 against the retired 125 GiB figure would
-// under-admit a host with about four times that much, and a reader who believed the bound was still
-// live would look for a measurement obligation that no longer exists. srv2's read is the sharper
-// receipt -- it landed about 96 MiB ABOVE the bound it replaced, so that bound was not merely loose
-// but on the wrong side, and a lower bound that is too high is not conservative at all. Neither
-// read promotes a Redfish nominal number, which stays inadmissible here for the reason
-// fleet_host_memory_nominal_vs_usable_note gives.
-//
-// WHAT THE PER-HOST GRAIN RESTS ON is therefore still not this trigger, and the heterogeneity does
-// not retroactively justify the grain. It is that this wall folded over per-host offers and then
-// read RAM from a synthetic machine outside that fold, and that an unclassified host borrowed
-// rather than refused -- see gunbc.host.host_memory_observation gunbc_ci_host_usable_ram_kind_note. A
-// per-host fact belonged at per-host grain when the hosts were identical; it merely became visible
-// when they stopped being.
-
-// The grain here is per host, and the reason is not that the hosts differ. This wall folds over
-// per-host offers and charges each host its own overhead and session slice, then read RAM from a
-// synthetic ComputeHost that is not a member of that fold and does not exist — so the arithmetic
-// was right while one of its premises named the wrong subject. A fleet-wide shape was wrong
-// because it could not EXPRESS a per-host difference, not because one had appeared.
-//
-// The unresolved arm refuses rather than borrowing, for the reason the overhead axis beside it
-// gives: a fabricated premise under correct arithmetic is the worst place for an absorbing
-// fallback, because the wall returns true and the machine OOMs.
 type HostUsableRamResolution
   = HostUsableRamResolved { bytes: ByteSize }
   | HostUsableRamUnresolved { reason: String }
@@ -547,15 +310,6 @@ fn host_usable_ram_or_refusal(host: HostIdentity, r: HostUsableRam) -> HostUsabl
   }
 }
 
-// THE CAUSE RENDERS FROM ITS OWN MODULE so the manifest, the witnesses and any later consumer all
-// read one projection rather than each spelling the variants again.
-// NAMED FOR ITS SUBJECT BECAUSE A BARE `refusal_cause_text` IS AMBIGUOUS CORPUS-WIDE.
-// gunbc.roadmap_instrument_sandbox (since deleted with its page) declared one over
-// ProgramViewRefusalCause when this was named. Modules that
-// resolve by bare reference -- the witness tests do -- then see two candidates and refuse, and the
-// refusal surfaces only in a whole-corpus resolve, never in a per-entry run whose closure happens
-// to contain one of them. The two functions are genuinely different facts, not a nickname pair, so
-// the repair is to name this one after the refusal it renders rather than to merge them.
 fn host_deployment_refusal_text(c: HostRunnerDeploymentRefusal) -> String {
   match c {
     PrimaryCpuUnavailable { cause: t } => concat("primary_cpu_unavailable ", t)
@@ -573,30 +327,6 @@ fn host_deployment_refusal_text(c: HostRunnerDeploymentRefusal) -> String {
   }
 }
 
-// A ZERO WIDTH HERE NOW MEANS ZERO, WHICH IS WHY THIS ARM CARRIES NO CAUSE (merge with #11762).
-// This branch spent three revisions giving ZeroRunnerWidth a cause, because a host whose width
-// could not be DERIVED arrived here as a zero and was reported as a machine with no capacity --
-// opposite operator instructions wearing one symbol. main closed the same class one link earlier:
-// gunbc_runner_committed_width refuses with RunnerWidthUnresolved, the caller carries that into
-// CommittedWidthUnresolved, and an unresolved width no longer reaches this branch at all. So the
-// cause belongs to the sibling variant and this one is honestly bare.
-//
-// WHAT IS STILL OPEN, so the next reader does not mistake this for the whole class: main's
-// host_memory_denominator keys on session_reservation_bytes alone, which is one of the five inputs
-// host_runner_memory_envelope_resolution folds. A host whose FIXED OVERHEAD or USABLE RAM is unread
-// -- the srv5 case gunbc.host.host_memory_observation exists to make expressible -- still passes the
-// denominator check and divides an envelope the Int shim flattened to zero.
-//
-// IT IS A STATED FRONTIER, NOT A DANGLING FOLD (review 69200, gunbc.design_argument::consumption). An earlier revision of
-// this branch carried host_width_unmeasured_reasons to render those causes into this refusal. Its
-// consumer was deleted when this arm adopted main's causeless variant, and the fold was deleted
-// with it rather than left standing under a note claiming it was read -- a declaration nothing
-// consumes is red however well modelled, and an annotation asserting a consumer it does not have is
-// the gunbc.design_argument::guarantee_ladder (rung honesty) inflation this file has already been caught at once.
-//
-// TRIGGER: MemoryDenominatorStanding keyed on host_runner_memory_envelope_resolution rather than on
-// session_reservation_bytes alone, so the memory axis states the unread INPUT. The rendering seam
-// returns with the consumer that needs it, not before.
 fn admit_or_refuse_zero_width(dep: RunnerHostDeployment, host_id: HostIdentity) -> HostRunnerDeploymentStanding {
   if dep.runner_count == 0 {
     refuse_host(host: host_id, cause: ZeroRunnerWidth)
@@ -609,10 +339,6 @@ fn refuse_host(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostRu
   HostRunnerDeploymentRefused { refusal: RefusedHostDeployment { host: host, cause: cause } }
 }
 
-// EACH HOST IS CLASSIFIED INDEPENDENTLY AND THE FOLD IS GONE. What was an accumulator threading a
-// fleet-level reason is now a total function from one offer to one standing, so a refusal has no
-// carrier through which it could reach another host. That is the per-host grain as a structural
-// property rather than as care taken by every arm.
 fn host_deployment_standing(offer: ComputeOffer, control_plane_placement: FabricControlPlanePlacement) -> HostRunnerDeploymentStanding {
   host_deployment_standing_given(
     offer: offer,
@@ -621,10 +347,6 @@ fn host_deployment_standing(offer: ComputeOffer, control_plane_placement: Fabric
   )
 }
 
-// THE SESSION SLICE FROM THE FACTS RECORD. The record carries the reservation as
-// gunbc.session_reservation_policy session_reservation_bytes resolves it; both the unsized and the
-// disagreement outcomes arrive as ReservationBytesUnestablished with the policy's own cause, which
-// this quotes.
 fn session_slice_of(f: HostWidthFacts) -> HostSessionSliceResolution {
   match f.session {
     ReservationBytes { bytes: b } => SessionSliceCharged { bytes: b }
@@ -636,11 +358,6 @@ fn session_slice_of(f: HostWidthFacts) -> HostSessionSliceResolution {
   }
 }
 
-// ONE HOST'S STANDING FROM ITS OFFER AND A SUPPLIED FACTS RECORD. host_deployment_standing supplies
-// gunbc.runner.runner_slot_allocation host_width_facts, the production producer; a witness may supply a
-// record directly, and then the whole standing -- width, conservation, CPU allocation -- is a function
-// of values it chose. The control-plane claim is the one input still read here, because it is
-// evaluated under the placement argument rather than the default placement the record holds.
 fn host_deployment_standing_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostRunnerDeploymentStanding {
   match host_partition_given(offer: offer, facts: facts, control_plane_placement: control_plane_placement) {
     HostPartitionRefused { refusal: r } => HostRunnerDeploymentRefused { refusal: r }
@@ -649,12 +366,6 @@ fn host_deployment_standing_given(offer: ComputeOffer, facts: HostWidthFacts, co
   }
 }
 
-// THE HOST'S MEMORY PARTITION UP TO AND INCLUDING THE CONSERVATION WALL, at the committed width the
-// facts resolve -- zero included. Two derivations finish it: the runner deployment, which divides the
-// runner CPU among the slots and refuses a width of zero, and the sessions' CPU share, which needs no
-// slot. A host that runs no runners is a first-class partition: its runner pool is the pool of zero
-// slots, the wall still checks the sessions and every other charge against the host's RAM, and only
-// the runner deployment refuses.
 type HostPartitionStanding
   = HostPartitionConserves { cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int }
   | HostPartitionRefused { refusal: RefusedHostDeployment }
@@ -666,9 +377,6 @@ fn partition_refuse(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> H
 fn host_partition_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostPartitionStanding {
   let host_id = offer.supply.physical.identity
   match compute_host_primary_cpu(host: offer.supply.physical) {
-    // TWO REFUSALS, NOT ONE: the board was read and has no CPU in it, or nobody has read the board at all. The
-    // second is the case of a host whose fleet row is ahead of its SMBIOS read, and it must not be reported as a
-    // fact about the machine (review 96379).
     PrimaryCpuCensusUnread { host: unread_host } =>
       partition_refuse(host: unread_host, cause: PrimaryCpuUnavailable {
         cause: concat("no hardware census has been read for this host, so no primary CPU is known: ", host_id)
@@ -694,14 +402,6 @@ fn host_partition_given(offer: ComputeOffer, facts: HostWidthFacts, control_plan
   }
 }
 
-// THE WIDTH IS RESOLVED BEFORE THE CONSERVATION WALL AND AFTER THE SESSION SLICE, AND BOTH HALVES
-// OF THAT ORDER ARE DELIBERATE. Before the wall, because the runner pool it checks IS slots x
-// MemoryMax: an unresolved width charged the wall a zero pool, a zero charge always conserves, and
-// the wall therefore returned HostAllocationConserves for exactly the hosts it could say least
-// about. After the session slice, because on this fleet an unestablished session reservation is
-// what makes a width unresolvable -- resolving width first would refuse srv2 with the derived cause
-// and leave SessionReservationUnestablished with no production producer, replacing a specific
-// refusal with a general one and killing an arm that names the actual root.
 fn host_partition_with_session_slice(
   offer: ComputeOffer,
   facts: HostWidthFacts,
@@ -778,9 +478,6 @@ fn host_partition_at_width(
   }
 }
 
-// THE RUNNER DEPLOYMENT AT A CONSERVING WIDTH: divide the runner CPU among the slots, bound each slot,
-// and refuse a width of zero by name. Unchanged from the arm it was lifted out of; only its inputs now
-// arrive as the partition's conserving answer.
 fn runner_deployment_at_width(offer: ComputeOffer, host_id: HostIdentity, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
   match host_cpu_allocation(threads: cpu_facts_threads(cpu: cpu), reserve: host_cpu_reserve_threads, host_ram: host_ram, session_pool: session_pool, slots: slots) {
     HostCpuAllocationRefused { reason: ar } =>
@@ -803,10 +500,6 @@ fn runner_deployment_at_width(offer: ComputeOffer, host_id: HostIdentity, cpu: C
   }
 }
 
-// THE SESSIONS' CPU SHARE OF ONE HOST, FROM THE SAME PARTITION THE RUNNER DEPLOYMENT READS. It refuses
-// whenever the partition refuses -- an unestablished reservation, an unread overhead, a host whose
-// charges do not fit its RAM -- and otherwise derives from host threads, host RAM and the session slice
-// alone, so a host with no runner slot derives it without one being invented.
 type HostSessionsCpuStanding
   = HostSessionsCpuDerived { threads: HardwareThreadCount }
   | HostSessionsCpuRefused { refusal: RefusedHostDeployment }
@@ -823,8 +516,6 @@ fn host_sessions_cpu_standing_given(offer: ComputeOffer, facts: HostWidthFacts, 
   }
 }
 
-// THE PRODUCTION SEAM: the converge-applied population runner_deployment_plan derives over, under the
-// same control-plane placement, read for one host. A host outside it refuses with the plan's own causes.
 fn host_sessions_cpu_standing_for(host: HostIdentity) -> HostSessionsCpuStanding {
   match filter(fleet_converge_applied_offers, o => (o.supply.physical.identity as String) == (host as String)).first() {
     Present { value: o } =>
@@ -838,27 +529,18 @@ fn runner_deployment_plan() -> RunnerDeploymentPlan {
   runner_deployment_plan_under_placement(control_plane_placement: fabric_control_plane_placement)
 }
 
-// THE PLAN IS THE CONVERGE-APPLIED ARM: the hosts a converge installs onto in place. Every reader of it
-// (the converge policy, the unit-file, file-converge and deploy emitters) therefore never sees a RAM-image
-// host, and a new reader cannot SSH-install one. The image-baked arm is runner_image_baked_deployment_plan.
 fn runner_deployment_plan_under_placement(control_plane_placement: FabricControlPlanePlacement) -> RunnerDeploymentPlan {
   RunnerDeploymentPlan {
     hosts: map(fleet_converge_applied_offers, o => host_deployment_standing(offer: o, control_plane_placement: control_plane_placement)),
   }
 }
 
-// THE IMAGE-BAKED ARM over the same per-host derivation: a RAM-image host's slots and knobs, owed to the
-// image build input rather than applied by a converge.
 fn runner_image_baked_deployment_plan() -> RunnerDeploymentPlan {
   RunnerDeploymentPlan {
     hosts: map(fleet_image_baked_offers, o => host_deployment_standing(offer: o, control_plane_placement: fabric_control_plane_placement)),
   }
 }
 
-// THE FLEET CAPACITY PLAN: every enrolled CI host whichever way its runner program is realized. Readers that
-// place or count CI capacity (the fleet-wide runner width, workspace-commissioning host-budget admission)
-// read this union, because mtcollins1 serves CI and must not drop out of a capacity answer; readers that
-// SSH-apply a host read runner_deployment_plan (converge-applied arm only).
 fn runner_fleet_capacity_plan() -> RunnerDeploymentPlan {
   RunnerDeploymentPlan {
     hosts: concat(runner_deployment_plan().hosts, runner_image_baked_deployment_plan().hosts),
@@ -883,9 +565,6 @@ fn plan_derived_run_total(p: RunnerDeploymentPlan) -> Int {
   fold(plan_derived_deployments(p: p), init: 0, f: (acc, d) => acc + d.runner_count)
 }
 
-// A HOST-TARGETED CONSUMER SELECTS ITS HOST BEFORE ANY COMPLETENESS POLICY APPLIES. Convergence is
-// a host-targeted transaction, so srv3 being deployable is a fact about srv3 and stays true while
-// srv2 is refused.
 fn runner_host_deployment_for(p: RunnerDeploymentPlan, host: HostIdentity) -> HostRunnerDeploymentStanding {
   fold(p.hosts, init: refuse_host(host: host, cause: if fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet }), f: (acc, st) => match st {
     HostRunnerDeploymentDerived { deployment: d } =>
@@ -909,9 +588,6 @@ fn fleet_deployment_completion(p: RunnerDeploymentPlan) -> FleetDeploymentComple
   }
 }
 
-// ATOMICITY BELONGS TO THE CONSUMER THAT NEEDS AN ATOMIC FLEET, not to every host derivation. A
-// consumer that genuinely requires all four hosts asks for completeness explicitly and receives the
-// refused roster when it does not hold.
 fn require_complete_fleet_plan(p: RunnerDeploymentPlan) -> FleetDeploymentCompletion {
   fleet_deployment_completion(p: p)
 }
@@ -920,10 +596,6 @@ type RunnersPerHostResolution
   = RunnersPerHostDerived { count: Int }
   | RunnersPerHostUnsound { reason: String }
 
-// A FLEET-WIDE ANSWER EXPLICITLY REQUIRES A COMPLETE FLEET. This one reports the widest runner
-// count across the whole fleet, so a partial roster would understate it silently -- the maximum
-// over three hosts is not the maximum over four. It therefore asks for completeness rather than
-// reading whatever derived, and names the refused hosts when it cannot have it.
 fn effective_runners_per_host() -> RunnersPerHostResolution {
   match require_complete_fleet_plan(p: runner_fleet_capacity_plan()) {
     FleetDeploymentComplete { deployments: hosts, fleet_concurrent_runs: _ } =>
@@ -956,21 +628,6 @@ fn samples_covered(cap: ByteSize) -> Int {
   fold(gunbc_ci_per_session_peak_samples, init: 0, f: (acc, s) => if measure_le(a: s, b: cap) { acc + 1 } else { acc })
 }
 
-// THE PER-SESSION CEILING AND THE CONCURRENCY ARE ADMISSION POLICY; THE AGGREGATE IS PER HOST.
-// This projection formerly took all three from one fleet-wide Regime2 row, which is why it reported
-// one session_count and one aggregate for every offer regardless of which hosts carry sessions at
-// all. The count carried here is the DECLARED admitted concurrency and nothing divides by it --
-// gunbc.session_admission_policy records that no actuator enforces it, so it is intent rather than
-// a bound, and any consumer needing a bound must read session_admission_enforced_concurrency.
-// AN AUTHORED CONCURRENCY LIMIT IS NOT AN ENFORCED ONE, AND ONLY THE SECOND MAY SIZE A RESERVATION.
-// This function matched the admission policy directly and spent admitted_concurrency whatever the
-// enforcement arm said, so a limit nothing actuates would have sized the whole fleet's session
-// reservation -- a plan premised on a cap that does not exist, which is the fabricated-premise shape
-// gunbc.session_admission_policy's ConcurrencyEnforcedBy / ConcurrencyAuthoredUnenforced split was
-// authored to make visible. It now routes through session_admission_enforced_concurrency, whose
-// none arm IS that refusal, so the distinction the carrier draws is one this consumer must answer.
-// Caught by witness_live_session_plan_fail_closed, which was asserting the refusal this had stopped
-// producing.
 fn session_reservation_plan() -> SessionReservationPlan {
   match session_admission_enforced_concurrency(p: gunbc_session_admission_policy) {
     Absent => SessionReservationUnsound {

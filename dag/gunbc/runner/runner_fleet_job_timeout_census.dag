@@ -1,47 +1,5 @@
 module gunbc.runner.runner_fleet_job_timeout_census
 
-// THE POPULATION THE DRAIN BOUND IS DERIVED FROM (operator ruling 2026-10-23, relayed by
-// sleek-owl-397; the population rule was ruled by clever-crane-830 the same day).
-//
-// WHY THIS MODULE EXISTS AS A SEAM. gunbc.runner.runner_host_cap_bracket must read the declared
-// job-level timeouts of the fleet-targeted generated workflows: a bracket that waits less than the
-// longest job GitHub can assign to a fleet slot withholds every cap while honest work is still
-// running (srv3 cap converge run 39961292233: 'the drain bound of 2700s was exceeded', every cap
-// withheld, while a v2-bootstrap job that runs ~55 minutes declares 90). The bracket cannot import
-// the workflow authorities itself: gunbc.fleet.fleet_converge_workflow imports the bracket, so the
-// bracket importing that authority back is a module cycle. This census is imported BY the bracket
-// and imports the authorities, which is acyclic (the authorities do not reach the bracket; the
-// control test.claim.runner.runner_fleet_job_timeout_bound_witness re-proves it every run).
-//
-// THE POPULATION IS DERIVED, NOT HAND-LISTED. Membership is a predicate over the modeled workflow,
-// read from two facts of the generated workflow model (extdeps.github.actions Workflow and Job):
-//   1. the job's runner selects the fleet POOL — compared against the fleet offer's own projection
-//      (gunbc.runner.runner_spec_from_offer over gunbc.ci.ci_fleet gunbc_ci_fleet_offer), never
-//      against a spelled-out label list, so a fleet-offer edit re-derives membership; and
-//   2. the workflow's modeled trigger set (`on`) holds at least one AUTONOMOUS trigger — push,
-//      pull_request, schedule, merge_group, workflow_call, workflow_run: GitHub can assign the job
-//      to a runner slot with no operator at the keyboard. That is the 'longest expected job on a
-//      runner slot' the bracket's comment means: the bracket drains a fleet host so GitHub can park
-//      fleet-pool work on it, and the drain must outlast the work GitHub will park there unprompted.
-// A dispatch-only workflow (workflow_dispatch alone: instrument-dispatch's job at 240 minutes) is
-// excluded by the SAME predicate, not by a name list (fleet-converge is not one: its daily schedule starts
-// plan-revision and build, which enter as fleet_converge_autonomous_job_rows): the operator
-// who dispatches it owns its sequencing against a drain. The residual is declared at
-// runner_host_cap_drain_policy and in the PR body, per the ruling: a dispatch-only fleet job still
-// running when a drain starts can exceed the bound, the bracket then refuses typed (caps withheld),
-// and that fail-closed outcome is the operator's to sequence.
-//
-// JOINING IS BY DERIVATION AND THE CONTROL POLICES THE DOMAIN. Every registered generated artifact
-// whose commit policy is CommitRequired { consumer: GithubActionsWorkflow } must appear in
-// fleet_workflow_census_rows or in fleet_workflow_census_omissions with a reason;
-// fleet_census_domain_is_explained turns an unexplained new workflow artifact red rather than
-// letting it silently join (or not join) the bound's population.
-//
-// NO TIMEOUT LITERAL LIVES HERE. The fold reads Job.timeout_minutes off the authorities' own
-// Workflow values (compiler_gate_workflow, heal_workflow, ...), so raising a declared timeout
-// re-derives the bound on the next compile, and a job that outgrows the bound turns the control red
-// until the derived bound has grown with it — which it then does by itself.
-
 import std.types { Bool, Int, String, List }
 import std.algebra { list_flat_map }
 import std.measure { Second, second, second_count, Minute, minute, minute_count }
@@ -91,10 +49,6 @@ import gunbc.ci.repository_ci_profile {
 }
 import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
 
-// THE FLEET POOL IDENTITY, PROJECTED FROM THE OFFER, NOT RE-SPELLED. The spec the CI target seam
-// hands fleet jobs is runner_spec_from_offer(gunbc_ci_fleet_offer); a job whose runner equals that
-// projection selects the pool (gunbc.design_argument::single_authority: one fact, read twice — a fleet-offer edit moves membership
-// with it, and a host-pinned job (an extra srvN label) never matches, so pinning never joins).
 fn fleet_pool_runner_spec() -> RunnerSpec {
   runner_spec_from_offer(offer: gunbc_ci_fleet_offer)
 }
@@ -103,10 +57,6 @@ fn job_selects_fleet_pool(j: Job) -> Bool {
   j.runner == fleet_pool_runner_spec()
 }
 
-// AUTONOMOUS = GitHub may start the workflow on its own; workflow_dispatch is the operator acting.
-// The match is exhaustive on purpose (house rule, extdeps.github.actions
-// workflow_trigger_is_merge_group: a wildcard would let a new trigger constructor default its way
-// out of the drain bound).
 fn workflow_trigger_is_autonomous(t: WorkflowTrigger) -> Bool {
   match t {
     Push { branches: _, paths: _ } => true
@@ -123,9 +73,6 @@ fn workflow_has_autonomous_trigger(w: Workflow) -> Bool {
   any(w.on, t => workflow_trigger_is_autonomous(t: t))
 }
 
-// A declared timeout is a fact of the job; when the field is absent the fold uses GitHub's OWN
-// documented default (extdeps.github.actions default_job_timeout_minutes), so a job that forgets to
-// declare still enters the fold at the platform default rather than at zero.
 fn job_declared_timeout_minutes(j: Job) -> Int {
   match j.timeout_minutes {
     Present { value: m } => m
@@ -133,9 +80,6 @@ fn job_declared_timeout_minutes(j: Job) -> Int {
   }
 }
 
-// ONE ROW PER EMITTED GENERATED WORKFLOW whose authority the census can import WITHOUT a cycle.
-// Two workflow artifacts cannot have rows; both omissions are typed data with their force majeure
-// named, and fleet_census_domain_is_explained holds them against the registry.
 type FleetWorkflowCensusRow {
   artifact: GeneratedArtifact
   workflow: Workflow
@@ -146,25 +90,6 @@ type FleetWorkflowCensusOmission {
   reason: String
 }
 
-// WitnessFloorYamlArtifact is the artifact witnesses.yml is generated from, and
-// gunbc.witness.compiler_gate_workflow is the authority that emits its body
-// (gunbc.witness.compiler_gate_workflow witness_floor_yaml_artifact_production) — the v2-bootstrap required job, 60 minutes.
-// gunbc.witness.witness_floor_workflow's lanes are the withdrawn v1 floor (gunbc.rung_drop) and emit
-// no committed workflow, so it is not in the emitted population.
-// THE EMITTED POPULATION, READ FROM THE PROFILE. The heal and drift workflows are obtained by
-// matching this repository's declared rows -- the same match each emitter makes -- rather than from a value
-// that exists whether or not the repository declared the job. A repository with no heal job therefore has
-// no heal row in this census, which is the truth about its committed YAML, rather than a census row about a
-// job whose id, runner and ceiling were invented because nothing declared them.
-// THE ONE MATCH PER COMMITTED EMISSION PRODUCER. The three committed workflows whose bodies are emitted
-// through the run-step invoke family (heal, drift-watch, branch-run-grant-broker) each decide accept-or-refuse
-// exactly once here. fleet_workflow_census_rows projects the accepted arms and DROPS the refused arms from
-// THIS single list, so the two can never drift apart: a refused producer contributes no row, which leaves its
-// committed artifact neither a row nor a discharged omission, so fleet_census_domain_is_explained (below) stays
-// RED -- the refusal is loud, not laundered into a row (gunbc.design_argument::fail_closed -- every degradation
-// is typed and located; and gunbc.design_argument::root_generalization -- one leaf answers all three siblings
-// rather than a leaf per consumer). A structural absence (the heal job, or the drift job/cron, is not declared) yields NO emission:
-// it is the truth about the committed YAML, not a refusal, so it contributes neither a row nor a refusal.
 type FleetCensusEmission
   = Emitted { artifact: GeneratedArtifact, workflow: Workflow }
   | Refused { artifact: GeneratedArtifact, reason: String }
@@ -197,11 +122,6 @@ fn fleet_census_emissions() -> List<FleetCensusEmission> {
         Accepted { value: wf } => [Emitted { artifact: GunbAiPagesWorkflowYamlArtifact, workflow: wf }]
         Rejected { diagnostics: d } => [Refused { artifact: GunbAiPagesWorkflowYamlArtifact, reason: concat("the committed gunb.ai pages workflow's run-step emission was refused: ", diagnostics_reason_lexemes(diagnostics: d)) }]
       },
-      // THE COMPILER-GATE WITNESS-FLOOR ROW. It is now an Outcome<Workflow>: its required and audit jobs
-      // carry the orch-emitted prelude steps as Outcome<Step> off v2.workflow.ci_workflow_run_emit's
-      // retyped pipeline, so a refusal reaches this census typed rather than as a marker in committed bytes.
-      // It folds into THIS ledger (not a separate structurally-present row) so the drop-from-rows and the
-      // loud-refusal arms read the same value and cannot drift (gunbc.integration_concern::orch_emit_refusal_reaches_committed_bytes_unobserved).
       match compiler_gate_workflow {
         Accepted { value: wf } => [Emitted { artifact: WitnessFloorYamlArtifact, workflow: wf }]
         Rejected { diagnostics: d } => [Refused { artifact: WitnessFloorYamlArtifact, reason: concat("the committed witness-floor compiler-gate workflow's run-step emission was refused: ", diagnostics_reason_lexemes(diagnostics: d)) }]
@@ -210,9 +130,6 @@ fn fleet_census_emissions() -> List<FleetCensusEmission> {
   )
 }
 
-// THE EMITTED CENSUS ROWS: the accepted arm of each emission producer (including the witness-floor
-// compiler-gate constant) read off the single fleet_census_emissions list above. A refused emission
-// contributes no row; fleet_workflow_census_refusals records it located.
 fn fleet_workflow_census_rows() -> List<FleetWorkflowCensusRow> {
   list_flat_map(
     xs: fleet_census_emissions(),
@@ -225,15 +142,6 @@ fn fleet_workflow_census_rows() -> List<FleetWorkflowCensusRow> {
   )
 }
 
-// THE CENSUS REFUSALS: the committed workflows whose run-step emission was refused. A refused workflow does
-// not render, so it contributes no row to fleet_workflow_census_rows and no jobs to the bound -- the drop
-// there is sound, because a workflow that fails to emit never ships and so has no jobs to bound. But it is NOT
-// silently lost: the refusal is recorded here, typed and located (which artifact, which refusal reason), read
-// off the SAME fleet_census_emissions list as the rows, so no producer's refusal -- including the heal arm --
-// can go uncounted. This ledger is deliberately SEPARATE from fleet_workflow_census_omissions: those are
-// structural, discharged omissions (a workflow legitimately outside the bound population); a refusal is an
-// UNMET obligation, not an exemption, so the artifact must stay unexplained to fleet_census_domain_is_explained
-// (which stays red), rather than be laundered into an omission that would make the domain check pass over a gap.
 fn fleet_workflow_census_refusals() -> List<FleetWorkflowCensusOmission> {
   list_flat_map(
     xs: fleet_census_emissions(),
@@ -267,15 +175,6 @@ fn fleet_workflow_census_omissions() -> List<FleetWorkflowCensusOmission> {
   ]
 }
 
-// THE OMISSION DISCHARGE, IN PRODUCTION: the two function-built omissions cannot be censused as
-// Workflows (no constant to fold), but their omission reason — workflow_dispatch-only — is a claim
-// about a module-level CONSTANT trigger set, and this reads that constant directly, not a workflow
-// built from sampled inputs. Each discharged trigger set must be non-empty and carry no autonomous
-// trigger; if either authority ever grows a scheduled/pushed trigger, the bound witness claim
-// the_function_built_omissions_discharge_on_their_trigger_constants (and this function inside it)
-// goes RED in the native claim lane, and the workflow must join the fold instead.
-// (fleet_converge_workflow cannot be read here — it imports the bracket, and the census is imported
-// BY the bracket; its constant 'on' set is discharged in the witness, which has no such cycle.)
 fn fleet_workflow_omissions_are_discharged() -> Bool {
   length(instrument_dispatch_workflow_triggers()) > 0
     && !any(instrument_dispatch_workflow_triggers(), t => workflow_trigger_is_autonomous(t: t))
@@ -283,9 +182,6 @@ fn fleet_workflow_omissions_are_discharged() -> Bool {
     && !any(microvm_shakedown_workflow_triggers(), t => workflow_trigger_is_autonomous(t: t))
 }
 
-// THE DOMAIN CONTROL: every committed workflow artifact is either censused or exempted with a
-// reason. A new GithubActionsWorkflow artifact appearing in the registry without a row (or a
-// documented omission) is a refusal, not a silent gap.
 fn fleet_census_workflow_artifact_is_explained(a: GeneratedArtifact) -> Bool {
   any(fleet_workflow_census_rows(), r => artifact_eq(a: r.artifact, b: a))
     || any(fleet_workflow_census_omissions(), o => artifact_eq(a: o.artifact, b: a))
@@ -304,19 +200,9 @@ fn fleet_census_domain_is_explained() -> Bool {
     ),
     a => fleet_census_workflow_artifact_is_explained(a: a)
   )
-    // the omissions are not mere declarations: each is discharged where its reason lives
     && fleet_workflow_omissions_are_discharged()
 }
 
-// THE FLEET-CONVERGE JOBS GITHUB STARTS UNPROMPTED, DECLARED BECAUSE THEY CANNOT BE READ HERE. The daily schedule
-// starts plan-revision and build on the fleet pool (gunbc.design_ruling::lab_release_pack_built_daily_2026_11_23), so
-// they belong to the population; but their authority, gunbc.fleet.fleet_converge_workflow, imports the bracket that
-// imports this census, so they are written here as rows (#gunbc.rung_drop.fleet_converge_autonomous_jobs_declared_beside_their_authority::fleet_converge_autonomous_jobs_declared_beside_their_authority).
-// The control that keeps these rows honest is test.claim.runner.runner_fleet_job_timeout_bound_witness
-// fleet_converge_autonomous_jobs_are_exactly_the_declared_rows: it reads the workflow, finds every fleet-pool job a
-// schedule can start, and requires exactly these ids at exactly these declared timeouts, so a timeout edit, a new
-// scheduled job or a job that stops being scheduled turns it red until the row moves with it. The operator chose
-// to let the bound grow with these jobs (gunbc.design_ruling::runner_host_drain_bound_covers_scheduled_fleet_converge_jobs_2026_11_24).
 type FleetConvergeAutonomousJobRow {
   job_id: String
   timeout: Minute
@@ -327,16 +213,10 @@ data fleet_converge_autonomous_job_rows: List<FleetConvergeAutonomousJobRow> = [
   FleetConvergeAutonomousJobRow { job_id: "build", timeout: minute(count: 100) },
 ]
 
-// THE FOLD. Every job of every censused workflow that both selects the fleet pool and belongs to a
-// workflow GitHub can start by itself.
 fn fleet_job_belongs_to_population(w: Workflow, j: Job) -> Bool {
   workflow_has_autonomous_trigger(w: w) && job_selects_fleet_pool(j: j)
 }
 
-// THE FOLD FILTERS ON THE NAMED PREDICATE, not a restatement of it: the witness exercises
-// fleet_job_belongs_to_population, and the bound it certifies is set here, so the control and the
-// production path are the same execution (gunbc.design_argument::single_authority: each fact lives in exactly one place, and a
-// witness may never certify a copy of the real path).
 fn fleet_targeted_autonomous_jobs() -> List<Job> {
   list_flat_map(
     xs: fleet_workflow_census_rows(),
@@ -346,8 +226,6 @@ fn fleet_targeted_autonomous_jobs() -> List<Job> {
   )
 }
 
-// THE POPULATION'S LONGEST DECLARED JOB: the censused workflows' autonomous fleet-pool jobs and the declared
-// fleet-converge rows, one maximum over both.
 fn fleet_targeted_declared_timeout_minutes() -> Int {
   fold(
     xs: fleet_converge_autonomous_job_rows,
@@ -366,21 +244,10 @@ fn fleet_targeted_declared_timeout_minutes() -> Int {
   )
 }
 
-// THE DERIVED WAIT BOUND (operator ruling, 2026-10-23): the longest declared job of the population,
-// plus ONE poll interval — '60 min today, plus the poll interval'. The poll-interval term is the
-// policy's own field, read twice rather than re-stated: the wait is quantized to ticks, so the last
-// tick can be sampled up to a full interval before the bound expires (the existing
-// bracket_drain_terminates_within_bound control's name is exactly this slack). Zero-population
-// degenerates to the poll interval: with nothing of GitHub's on the fleet there is nothing to wait
-// for, and the driver's typed refusal covers a drain that nonetheless does not quiesce.
 fn fleet_targeted_wait_bound(policy_poll_interval: Second) -> Second {
   second(count: fleet_targeted_declared_timeout_minutes() * 60 + (second_count(s: policy_poll_interval) as Int))
 }
 
-// THE CONTROL SURFACE, parameterized over a job population so the claim control can feed a fixture:
-// a synthetic autonomous fleet-pool job declared OVER the bound must be caught. fleet_bound_covers_
-// population over the real fold is the invariant; the fixture arm (a new 91-minute autonomous fleet
-// job) goes red against a stale bound and green once the fold has grown it, which it does by itself.
 fn fleet_bound_covers_declared_minutes(bound: Second, minutes: Int) -> Bool {
   minutes >= 0 && minutes * 60 <= (second_count(s: bound) as Int)
 }
