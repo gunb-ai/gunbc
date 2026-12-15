@@ -21,11 +21,11 @@ fn gc_path(segments: List<String>) -> v2.std.qualified_name.QualifiedName {
 fn gc_declaration_identity_node(path: v2.std.qualified_name.QualifiedName) -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode {
-      connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DeclarationIdentityProjection") }
+      connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "DeclarationIdentityProjection") }
     },
     children: [
       v2.std.node.Edge {
-        label: v2.std.node.Authored { name: symbol_intern_lexeme(lexeme: "qualified_name") },
+        label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "qualified_name") },
         target: v2.std.qualified_name.canonical_introduction_reference(t: path),
         declaration: v2.std.node.NotADeclaration
       }
@@ -36,11 +36,11 @@ fn gc_declaration_identity_node(path: v2.std.qualified_name.QualifiedName) -> v2
 fn gc_row_node(path: v2.std.qualified_name.QualifiedName) -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode {
-      connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
+      connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
     },
     children: [
       v2.std.node.Edge {
-        label: v2.std.node.Authored { name: symbol_intern_lexeme(lexeme: "declaration_identity") },
+        label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "declaration_identity") },
         target: gc_declaration_identity_node(path: path),
         declaration: v2.std.node.NotADeclaration
       }
@@ -58,7 +58,7 @@ fn gc_row(path: v2.std.qualified_name.QualifiedName, rendering: String) -> v2.st
   }
 }
 
-fn gc_rows_populate() -> List<DeclFact> {
+fn gc_rows_populate() -> List<v2.std.decl_index.DeclFact> {
   [
     gc_row(path: gc_path(["probe", "a", "b", "c"]), rendering: "probe.a.b.c"),
     gc_row(path: gc_path(["probe", "a", "b.c"]), rendering: "probe.a.b.c"),
@@ -71,7 +71,7 @@ fn gc_rows_populate() -> List<DeclFact> {
 // ("probe.a.b.c") read APART. A key that is the spelling fuses them into one ambiguous -- here:
 // unreadable -- position; a key that is the carried reference answers each uniquely, and a path
 // nobody wrote stays absent.
-test fn gc_distinct_paths_sharing_a_rendering_read_apart() -> Bool {
+fn gc_distinct_paths_sharing_a_rendering_read_apart_v() -> Bool {
   let rows = gc_rows_populate()
   let p1 = gc_path(["probe", "a", "b", "c"])
   let p2 = gc_path(["probe", "a", "b.c"])
@@ -100,7 +100,7 @@ test fn gc_distinct_paths_sharing_a_rendering_read_apart() -> Bool {
 
 // CELL GC2: the identity child IS the resolver's carrier -- read by the resolver's own reader,
 // keyed on the marker, never on the spine shape or a spelling.
-test fn gc_identity_child_is_the_resolvers_carrier() -> Bool {
+fn gc_identity_child_is_the_resolvers_carrier_v() -> Bool {
   let p1 = gc_path(["probe", "a", "b", "c"])
   let ident = gc_declaration_identity_node(path: p1)
   match v2.std.data_initializer_identity.declaration_identity_qualified_name_optional(node: ident) {
@@ -118,7 +118,7 @@ test fn gc_identity_child_is_the_resolvers_carrier() -> Bool {
 // CELL GC5 (PRODUCER CARRIAGE): the identity node the PRODUCER mints -- v2.compiler.
 // data_initializer_projection.dip_declaration_identity -- carries the reference itself: the
 // resolver's reader answers its path. A producer that writes a text atom instead refuses here.
-test fn gc_producer_mints_the_carrier() -> Bool {
+fn gc_producer_mints_the_carrier_v() -> Bool {
   let p1 = gc_path(["probe", "a", "b", "c"])
   let produced = v2.compiler.data_initializer_projection.dip_declaration_identity(path: p1)
   match v2.std.qualified_name.declaration_reference_path_optional(node: produced) {
@@ -134,28 +134,28 @@ test fn gc_producer_mints_the_carrier() -> Bool {
 // carrier is absent). The stage0 host bridge mints the SAME carrier through the SAME producer
 // (data_initializer_identity.rs mint_introduction_reference), so host-marshalled copies are NOT this
 // shape; an atom-keyed copy is refused, located at the read.
-test fn gc_atom_keyed_identity_is_refused() -> Bool {
+fn gc_atom_keyed_identity_is_refused_v() -> Bool {
   let seam_row = v2.std.decl_index.DeclFact {
     qualified_name: "host.seam.row",
     name: "seam",
     kind: v2.std.decl_index.DataItem,
     node: v2.std.node.node_synthetic(
       kind: v2.std.node.TypeNode {
-        connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
+        connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "DataInitializerNullaryProjection") }
       },
       children: [
         v2.std.node.Edge {
-          label: v2.std.node.Authored { name: symbol_intern_lexeme(lexeme: "declaration_identity") },
+          label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "declaration_identity") },
           target: v2.std.node.node_synthetic(
             kind: v2.std.node.TypeNode {
-              connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "DeclarationIdentityProjection") }
+              connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "DeclarationIdentityProjection") }
             },
             children: [
               v2.std.node.Edge {
-                label: v2.std.node.Authored { name: symbol_intern_lexeme(lexeme: "qualified_name") },
+                label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "qualified_name") },
                 target: v2.std.node.node_synthetic(
                   kind: v2.std.node.TypeNode {
-                    connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "host.seam.row") }
+                    connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "host.seam.row") }
                   },
                   children: []
                 ),
@@ -186,7 +186,7 @@ test fn gc_atom_keyed_identity_is_refused() -> Bool {
 
 // CELL GC4 (FOREIGN HOMONYM CONTROL): a same-LEAF spelling in an unrelated module keeps its own row
 // and is never reached through the other's path -- identity, not spelling, decides whose row it is.
-test fn gc_foreign_homonym_keeps_its_own_row() -> Bool {
+fn gc_foreign_homonym_keeps_its_own_row_v() -> Bool {
   let rows = gc_rows_populate()
   let alien = gc_path(["alien", "List"])
   let mine = gc_path(["probe", "List"])
@@ -207,3 +207,56 @@ test fn gc_foreign_homonym_keeps_its_own_row() -> Bool {
     Absent => false
   }
 }
+
+// RUN-ROUTE LEGS: the claim route adjudicates the test fns above; these ProcessExit legs exist so the
+// same verdicts are executable cell-by-cell on the run route (red-control discriminator per manager,
+// msg_06eddd86): did-not-hold on the string-keyed tree, hold on the carrier tree, per cell.
+
+fn gc_distinct_paths_sharing_a_rendering_read_apart_leg() -> std.process.ProcessExit {
+  if gc_distinct_paths_sharing_a_rendering_read_apart_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gc: cell gc_distinct_paths_sharing_a_rendering_read_apart did not hold")
+  }
+}
+
+fn gc_identity_child_is_the_resolvers_carrier_leg() -> std.process.ProcessExit {
+  if gc_identity_child_is_the_resolvers_carrier_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gc: cell gc_identity_child_is_the_resolvers_carrier did not hold")
+  }
+}
+
+fn gc_producer_mints_the_carrier_leg() -> std.process.ProcessExit {
+  if gc_producer_mints_the_carrier_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gc: cell gc_producer_mints_the_carrier did not hold")
+  }
+}
+
+fn gc_atom_keyed_identity_is_refused_leg() -> std.process.ProcessExit {
+  if gc_atom_keyed_identity_is_refused_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gc: cell gc_atom_keyed_identity_is_refused did not hold")
+  }
+}
+
+fn gc_foreign_homonym_keeps_its_own_row_leg() -> std.process.ProcessExit {
+  if gc_foreign_homonym_keeps_its_own_row_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gc: cell gc_foreign_homonym_keeps_its_own_row did not hold")
+  }
+}
+
+// CLAIMS: the five cells, adjudicated by the claim route; each delegates to the same _v() checker the
+// run-route legs execute.
+
+test fn gc_distinct_paths_sharing_a_rendering_read_apart() -> Bool { gc_distinct_paths_sharing_a_rendering_read_apart_v() }
+test fn gc_identity_child_is_the_resolvers_carrier() -> Bool { gc_identity_child_is_the_resolvers_carrier_v() }
+test fn gc_producer_mints_the_carrier() -> Bool { gc_producer_mints_the_carrier_v() }
+test fn gc_atom_keyed_identity_is_refused() -> Bool { gc_atom_keyed_identity_is_refused_v() }
+test fn gc_foreign_homonym_keeps_its_own_row() -> Bool { gc_foreign_homonym_keeps_its_own_row_v() }
