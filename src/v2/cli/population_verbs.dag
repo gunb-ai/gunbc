@@ -461,7 +461,8 @@ fn population_parse_member(env: AcquisitionEnv, name: String, tally: PopulationP
       let key = module_file_key(file: member.file)
       match population_parse_digest_demand(tally: tally, key: key) {
         NoDigestSettled { standing: standing } => {
-          let counted = population_parse_counted(tally: tally, standing: standing)
+          let hashed = population_parse_hash(tally: tally, content: member.content)
+          let counted = population_parse_counted(tally: hashed.tally, standing: standing)
           match acquisition_parse(env: env, file: member.file, content: member.content) {
             MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: Absent)
             MemberParseRefused { cause: cause, at: at } => population_parse_refused(tally: counted, key: key, cause: cause, at: at)
