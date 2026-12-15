@@ -98,48 +98,64 @@ pub enum SubValueRelation {
 
 pub fn sub_value_to_evidence(relation: Rc<SubValueRelation>) -> DescentEvidence {
     match (*relation.clone()).clone() {
-        SubValueRelation::StrictSubValue { factor: f, .. } => match (*f.clone()).clone() {
-            ShrinkFactor::UnitShrink => DescentEvidence::Strict,
-            ShrinkFactor::ConstantShrink { steps: _, .. } => DescentEvidence::Strict,
-            ShrinkFactor::ProportionalShrink { divisor: _, .. } => DescentEvidence::Strict,
-        },
-        SubValueRelation::IteratedSubValue { field: _, .. } => DescentEvidence::Strict,
-        SubValueRelation::ArithmeticDescent { factor: f, .. } => match (*f.clone()).clone() {
-            ShrinkFactor::UnitShrink => DescentEvidence::Strict,
-            ShrinkFactor::ConstantShrink { steps: _, .. } => DescentEvidence::Strict,
-            ShrinkFactor::ProportionalShrink { divisor: _, .. } => DescentEvidence::Strict,
-        },
-        SubValueRelation::PreservedValue => DescentEvidence::NonIncreasing,
-        SubValueRelation::NonIncreasingValue => DescentEvidence::NonIncreasing,
-        SubValueRelation::StrictAxisErased => DescentEvidence::Strict,
-        SubValueRelation::MixedTop => DescentEvidence::NonIncreasing,
-        SubValueRelation::SubValueUnknown => DescentEvidence::DescentUnknown,
+        crate::std_induction::SubValueRelation::StrictSubValue { factor: f, .. } => {
+            match (*f.clone()).clone() {
+                crate::std_computation::ShrinkFactor::UnitShrink => DescentEvidence::Strict,
+                crate::std_computation::ShrinkFactor::ConstantShrink { steps: _, .. } => {
+                    DescentEvidence::Strict
+                }
+                crate::std_computation::ShrinkFactor::ProportionalShrink { divisor: _, .. } => {
+                    DescentEvidence::Strict
+                }
+            }
+        }
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => {
+            DescentEvidence::Strict
+        }
+        crate::std_induction::SubValueRelation::ArithmeticDescent { factor: f, .. } => {
+            match (*f.clone()).clone() {
+                crate::std_computation::ShrinkFactor::UnitShrink => DescentEvidence::Strict,
+                crate::std_computation::ShrinkFactor::ConstantShrink { steps: _, .. } => {
+                    DescentEvidence::Strict
+                }
+                crate::std_computation::ShrinkFactor::ProportionalShrink { divisor: _, .. } => {
+                    DescentEvidence::Strict
+                }
+            }
+        }
+        crate::std_induction::SubValueRelation::PreservedValue => DescentEvidence::NonIncreasing,
+        crate::std_induction::SubValueRelation::NonIncreasingValue => {
+            DescentEvidence::NonIncreasing
+        }
+        crate::std_induction::SubValueRelation::StrictAxisErased => DescentEvidence::Strict,
+        crate::std_induction::SubValueRelation::MixedTop => DescentEvidence::NonIncreasing,
+        crate::std_induction::SubValueRelation::SubValueUnknown => DescentEvidence::DescentUnknown,
     }
 }
 
 pub fn is_strict_style_structural(r: Rc<SubValueRelation>) -> bool {
     match (*r.clone()).clone() {
-        SubValueRelation::StrictSubValue { .. } => true,
-        SubValueRelation::IteratedSubValue { field: _, .. } => true,
-        SubValueRelation::ArithmeticDescent { .. } => true,
-        SubValueRelation::StrictAxisErased => true,
-        SubValueRelation::PreservedValue => false,
-        SubValueRelation::NonIncreasingValue => false,
-        SubValueRelation::MixedTop => false,
-        SubValueRelation::SubValueUnknown => false,
+        crate::std_induction::SubValueRelation::StrictSubValue { .. } => true,
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => true,
+        crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => true,
+        crate::std_induction::SubValueRelation::StrictAxisErased => true,
+        crate::std_induction::SubValueRelation::PreservedValue => false,
+        crate::std_induction::SubValueRelation::NonIncreasingValue => false,
+        crate::std_induction::SubValueRelation::MixedTop => false,
+        crate::std_induction::SubValueRelation::SubValueUnknown => false,
     }
 }
 
 pub fn sub_value_level(r: Rc<SubValueRelation>) -> i64 {
     match (*r.clone()).clone() {
-        SubValueRelation::MixedTop => 4,
-        SubValueRelation::StrictAxisErased => 3,
-        SubValueRelation::StrictSubValue { .. } => 2,
-        SubValueRelation::IteratedSubValue { field: _, .. } => 2,
-        SubValueRelation::ArithmeticDescent { .. } => 2,
-        SubValueRelation::PreservedValue => 2,
-        SubValueRelation::NonIncreasingValue => 1,
-        SubValueRelation::SubValueUnknown => 0,
+        crate::std_induction::SubValueRelation::MixedTop => 4,
+        crate::std_induction::SubValueRelation::StrictAxisErased => 3,
+        crate::std_induction::SubValueRelation::StrictSubValue { .. } => 2,
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => 2,
+        crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => 2,
+        crate::std_induction::SubValueRelation::PreservedValue => 2,
+        crate::std_induction::SubValueRelation::NonIncreasingValue => 1,
+        crate::std_induction::SubValueRelation::SubValueUnknown => 0,
     }
 }
 
@@ -222,37 +238,51 @@ pub fn compose_sub_value(
     field: Rc<InductiveField>,
 ) -> Rc<SubValueRelation> {
     match (*base.clone()).clone() {
-        SubValueRelation::SubValueUnknown => Rc::new(SubValueRelation::SubValueUnknown),
-        SubValueRelation::PreservedValue => Rc::new(SubValueRelation::StrictSubValue {
-            field: field.clone(),
-            factor: Rc::new(ShrinkFactor::UnitShrink),
-        }),
-        SubValueRelation::NonIncreasingValue => Rc::new(SubValueRelation::StrictSubValue {
-            field: field.clone(),
-            factor: Rc::new(ShrinkFactor::UnitShrink),
-        }),
-        SubValueRelation::StrictSubValue { .. } => Rc::new(SubValueRelation::StrictSubValue {
-            field: field.clone(),
-            factor: Rc::new(ShrinkFactor::UnitShrink),
-        }),
-        SubValueRelation::IteratedSubValue { field: _, .. } => {
+        crate::std_induction::SubValueRelation::SubValueUnknown => {
+            Rc::new(SubValueRelation::SubValueUnknown)
+        }
+        crate::std_induction::SubValueRelation::PreservedValue => {
             Rc::new(SubValueRelation::StrictSubValue {
                 field: field.clone(),
                 factor: Rc::new(ShrinkFactor::UnitShrink),
             })
         }
-        SubValueRelation::ArithmeticDescent { .. } => Rc::new(SubValueRelation::StrictSubValue {
-            field: field.clone(),
-            factor: Rc::new(ShrinkFactor::UnitShrink),
-        }),
-        SubValueRelation::StrictAxisErased => Rc::new(SubValueRelation::StrictSubValue {
-            field: field.clone(),
-            factor: Rc::new(ShrinkFactor::UnitShrink),
-        }),
-        SubValueRelation::MixedTop => Rc::new(SubValueRelation::StrictSubValue {
-            field: field.clone(),
-            factor: Rc::new(ShrinkFactor::UnitShrink),
-        }),
+        crate::std_induction::SubValueRelation::NonIncreasingValue => {
+            Rc::new(SubValueRelation::StrictSubValue {
+                field: field.clone(),
+                factor: Rc::new(ShrinkFactor::UnitShrink),
+            })
+        }
+        crate::std_induction::SubValueRelation::StrictSubValue { .. } => {
+            Rc::new(SubValueRelation::StrictSubValue {
+                field: field.clone(),
+                factor: Rc::new(ShrinkFactor::UnitShrink),
+            })
+        }
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => {
+            Rc::new(SubValueRelation::StrictSubValue {
+                field: field.clone(),
+                factor: Rc::new(ShrinkFactor::UnitShrink),
+            })
+        }
+        crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => {
+            Rc::new(SubValueRelation::StrictSubValue {
+                field: field.clone(),
+                factor: Rc::new(ShrinkFactor::UnitShrink),
+            })
+        }
+        crate::std_induction::SubValueRelation::StrictAxisErased => {
+            Rc::new(SubValueRelation::StrictSubValue {
+                field: field.clone(),
+                factor: Rc::new(ShrinkFactor::UnitShrink),
+            })
+        }
+        crate::std_induction::SubValueRelation::MixedTop => {
+            Rc::new(SubValueRelation::StrictSubValue {
+                field: field.clone(),
+                factor: Rc::new(ShrinkFactor::UnitShrink),
+            })
+        }
     }
 }
 
@@ -261,112 +291,180 @@ pub fn compose_sub_value_relations(
     callee_rel: Rc<SubValueRelation>,
 ) -> Rc<SubValueRelation> {
     match (*callee_rel.clone()).clone() {
-        SubValueRelation::PreservedValue => arg_rel.clone(),
-        SubValueRelation::SubValueUnknown => Rc::new(SubValueRelation::SubValueUnknown),
-        SubValueRelation::NonIncreasingValue => match (*arg_rel.clone()).clone() {
-            SubValueRelation::SubValueUnknown => Rc::new(SubValueRelation::SubValueUnknown),
-            SubValueRelation::PreservedValue => Rc::new(SubValueRelation::NonIncreasingValue),
-            SubValueRelation::StrictSubValue { .. } => {
+        crate::std_induction::SubValueRelation::PreservedValue => arg_rel.clone(),
+        crate::std_induction::SubValueRelation::SubValueUnknown => {
+            Rc::new(SubValueRelation::SubValueUnknown)
+        }
+        crate::std_induction::SubValueRelation::NonIncreasingValue => {
+            match (*arg_rel.clone()).clone() {
+                crate::std_induction::SubValueRelation::SubValueUnknown => {
+                    Rc::new(SubValueRelation::SubValueUnknown)
+                }
+                crate::std_induction::SubValueRelation::PreservedValue => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+                crate::std_induction::SubValueRelation::StrictSubValue { .. } => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+                crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+                crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+                crate::std_induction::SubValueRelation::StrictAxisErased => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+                crate::std_induction::SubValueRelation::MixedTop => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+                crate::std_induction::SubValueRelation::NonIncreasingValue => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+            }
+        }
+        crate::std_induction::SubValueRelation::StrictAxisErased => {
+            match (*arg_rel.clone()).clone() {
+                crate::std_induction::SubValueRelation::SubValueUnknown => {
+                    Rc::new(SubValueRelation::SubValueUnknown)
+                }
+                crate::std_induction::SubValueRelation::PreservedValue => {
+                    Rc::new(SubValueRelation::StrictAxisErased)
+                }
+                crate::std_induction::SubValueRelation::StrictSubValue { .. } => {
+                    Rc::new(SubValueRelation::StrictAxisErased)
+                }
+                crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => {
+                    Rc::new(SubValueRelation::StrictAxisErased)
+                }
+                crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => {
+                    Rc::new(SubValueRelation::StrictAxisErased)
+                }
+                crate::std_induction::SubValueRelation::StrictAxisErased => {
+                    Rc::new(SubValueRelation::StrictAxisErased)
+                }
+                crate::std_induction::SubValueRelation::NonIncreasingValue => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+                crate::std_induction::SubValueRelation::MixedTop => {
+                    Rc::new(SubValueRelation::MixedTop)
+                }
+            }
+        }
+        crate::std_induction::SubValueRelation::MixedTop => match (*arg_rel.clone()).clone() {
+            crate::std_induction::SubValueRelation::SubValueUnknown => {
+                Rc::new(SubValueRelation::SubValueUnknown)
+            }
+            crate::std_induction::SubValueRelation::NonIncreasingValue => {
                 Rc::new(SubValueRelation::NonIncreasingValue)
             }
-            SubValueRelation::IteratedSubValue { field: _, .. } => {
-                Rc::new(SubValueRelation::NonIncreasingValue)
-            }
-            SubValueRelation::ArithmeticDescent { .. } => {
-                Rc::new(SubValueRelation::NonIncreasingValue)
-            }
-            SubValueRelation::StrictAxisErased => Rc::new(SubValueRelation::NonIncreasingValue),
-            SubValueRelation::MixedTop => Rc::new(SubValueRelation::NonIncreasingValue),
-            SubValueRelation::NonIncreasingValue => Rc::new(SubValueRelation::NonIncreasingValue),
-        },
-        SubValueRelation::StrictAxisErased => match (*arg_rel.clone()).clone() {
-            SubValueRelation::SubValueUnknown => Rc::new(SubValueRelation::SubValueUnknown),
-            SubValueRelation::PreservedValue => Rc::new(SubValueRelation::StrictAxisErased),
-            SubValueRelation::StrictSubValue { .. } => Rc::new(SubValueRelation::StrictAxisErased),
-            SubValueRelation::IteratedSubValue { field: _, .. } => {
-                Rc::new(SubValueRelation::StrictAxisErased)
-            }
-            SubValueRelation::ArithmeticDescent { .. } => {
-                Rc::new(SubValueRelation::StrictAxisErased)
-            }
-            SubValueRelation::StrictAxisErased => Rc::new(SubValueRelation::StrictAxisErased),
-            SubValueRelation::NonIncreasingValue => Rc::new(SubValueRelation::NonIncreasingValue),
-            SubValueRelation::MixedTop => Rc::new(SubValueRelation::MixedTop),
-        },
-        SubValueRelation::MixedTop => match (*arg_rel.clone()).clone() {
-            SubValueRelation::SubValueUnknown => Rc::new(SubValueRelation::SubValueUnknown),
-            SubValueRelation::NonIncreasingValue => Rc::new(SubValueRelation::NonIncreasingValue),
-            SubValueRelation::PreservedValue => Rc::new(SubValueRelation::MixedTop),
-            SubValueRelation::StrictSubValue { .. } => Rc::new(SubValueRelation::MixedTop),
-            SubValueRelation::IteratedSubValue { field: _, .. } => {
+            crate::std_induction::SubValueRelation::PreservedValue => {
                 Rc::new(SubValueRelation::MixedTop)
             }
-            SubValueRelation::ArithmeticDescent { .. } => Rc::new(SubValueRelation::MixedTop),
-            SubValueRelation::StrictAxisErased => Rc::new(SubValueRelation::MixedTop),
-            SubValueRelation::MixedTop => Rc::new(SubValueRelation::MixedTop),
+            crate::std_induction::SubValueRelation::StrictSubValue { .. } => {
+                Rc::new(SubValueRelation::MixedTop)
+            }
+            crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => {
+                Rc::new(SubValueRelation::MixedTop)
+            }
+            crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => {
+                Rc::new(SubValueRelation::MixedTop)
+            }
+            crate::std_induction::SubValueRelation::StrictAxisErased => {
+                Rc::new(SubValueRelation::MixedTop)
+            }
+            crate::std_induction::SubValueRelation::MixedTop => Rc::new(SubValueRelation::MixedTop),
         },
-        SubValueRelation::StrictSubValue { .. } => match (*arg_rel.clone()).clone() {
-            SubValueRelation::PreservedValue => callee_rel.clone(),
-            SubValueRelation::SubValueUnknown => Rc::new(SubValueRelation::SubValueUnknown),
-            SubValueRelation::StrictSubValue { field: f, .. } => {
-                Rc::new(SubValueRelation::StrictSubValue {
-                    field: f.clone(),
-                    factor: Rc::new(ShrinkFactor::UnitShrink),
-                })
-            }
-            SubValueRelation::IteratedSubValue { field: f, .. } => {
-                Rc::new(SubValueRelation::StrictSubValue {
-                    field: f.clone(),
-                    factor: Rc::new(ShrinkFactor::UnitShrink),
-                })
-            }
-            SubValueRelation::ArithmeticDescent { .. } => {
+        crate::std_induction::SubValueRelation::StrictSubValue { .. } => match (*arg_rel.clone())
+            .clone()
+        {
+            crate::std_induction::SubValueRelation::PreservedValue => callee_rel.clone(),
+            crate::std_induction::SubValueRelation::SubValueUnknown => {
                 Rc::new(SubValueRelation::SubValueUnknown)
             }
-            SubValueRelation::NonIncreasingValue => Rc::new(SubValueRelation::NonIncreasingValue),
-            SubValueRelation::StrictAxisErased => Rc::new(SubValueRelation::StrictAxisErased),
-            SubValueRelation::MixedTop => Rc::new(SubValueRelation::MixedTop),
-        },
-        SubValueRelation::IteratedSubValue { field: _, .. } => match (*arg_rel.clone()).clone() {
-            SubValueRelation::PreservedValue => callee_rel.clone(),
-            SubValueRelation::SubValueUnknown => Rc::new(SubValueRelation::SubValueUnknown),
-            SubValueRelation::StrictSubValue { field: f, .. } => {
+            crate::std_induction::SubValueRelation::StrictSubValue { field: f, .. } => {
                 Rc::new(SubValueRelation::StrictSubValue {
                     field: f.clone(),
                     factor: Rc::new(ShrinkFactor::UnitShrink),
                 })
             }
-            SubValueRelation::IteratedSubValue { field: f, .. } => {
+            crate::std_induction::SubValueRelation::IteratedSubValue { field: f, .. } => {
                 Rc::new(SubValueRelation::StrictSubValue {
                     field: f.clone(),
                     factor: Rc::new(ShrinkFactor::UnitShrink),
                 })
             }
-            SubValueRelation::ArithmeticDescent { .. } => {
+            crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => {
                 Rc::new(SubValueRelation::SubValueUnknown)
             }
-            SubValueRelation::NonIncreasingValue => Rc::new(SubValueRelation::NonIncreasingValue),
-            SubValueRelation::StrictAxisErased => Rc::new(SubValueRelation::StrictAxisErased),
-            SubValueRelation::MixedTop => Rc::new(SubValueRelation::MixedTop),
+            crate::std_induction::SubValueRelation::NonIncreasingValue => {
+                Rc::new(SubValueRelation::NonIncreasingValue)
+            }
+            crate::std_induction::SubValueRelation::StrictAxisErased => {
+                Rc::new(SubValueRelation::StrictAxisErased)
+            }
+            crate::std_induction::SubValueRelation::MixedTop => Rc::new(SubValueRelation::MixedTop),
         },
-        SubValueRelation::ArithmeticDescent {
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => {
+            match (*arg_rel.clone()).clone() {
+                crate::std_induction::SubValueRelation::PreservedValue => callee_rel.clone(),
+                crate::std_induction::SubValueRelation::SubValueUnknown => {
+                    Rc::new(SubValueRelation::SubValueUnknown)
+                }
+                crate::std_induction::SubValueRelation::StrictSubValue { field: f, .. } => {
+                    Rc::new(SubValueRelation::StrictSubValue {
+                        field: f.clone(),
+                        factor: Rc::new(ShrinkFactor::UnitShrink),
+                    })
+                }
+                crate::std_induction::SubValueRelation::IteratedSubValue { field: f, .. } => {
+                    Rc::new(SubValueRelation::StrictSubValue {
+                        field: f.clone(),
+                        factor: Rc::new(ShrinkFactor::UnitShrink),
+                    })
+                }
+                crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => {
+                    Rc::new(SubValueRelation::SubValueUnknown)
+                }
+                crate::std_induction::SubValueRelation::NonIncreasingValue => {
+                    Rc::new(SubValueRelation::NonIncreasingValue)
+                }
+                crate::std_induction::SubValueRelation::StrictAxisErased => {
+                    Rc::new(SubValueRelation::StrictAxisErased)
+                }
+                crate::std_induction::SubValueRelation::MixedTop => {
+                    Rc::new(SubValueRelation::MixedTop)
+                }
+            }
+        }
+        crate::std_induction::SubValueRelation::ArithmeticDescent {
             param: p,
             factor: f,
             ..
         } => match (*arg_rel.clone()).clone() {
-            SubValueRelation::PreservedValue => Rc::new(SubValueRelation::ArithmeticDescent {
-                param: p.clone(),
-                factor: f.clone(),
-            }),
-            SubValueRelation::SubValueUnknown => Rc::new(SubValueRelation::SubValueUnknown),
-            SubValueRelation::NonIncreasingValue => Rc::new(SubValueRelation::NonIncreasingValue),
-            SubValueRelation::StrictAxisErased => Rc::new(SubValueRelation::StrictAxisErased),
-            SubValueRelation::MixedTop => Rc::new(SubValueRelation::MixedTop),
-            SubValueRelation::StrictSubValue { .. } => Rc::new(SubValueRelation::SubValueUnknown),
-            SubValueRelation::IteratedSubValue { field: _, .. } => {
+            crate::std_induction::SubValueRelation::PreservedValue => {
+                Rc::new(SubValueRelation::ArithmeticDescent {
+                    param: p.clone(),
+                    factor: f.clone(),
+                })
+            }
+            crate::std_induction::SubValueRelation::SubValueUnknown => {
                 Rc::new(SubValueRelation::SubValueUnknown)
             }
-            SubValueRelation::ArithmeticDescent { .. } => {
+            crate::std_induction::SubValueRelation::NonIncreasingValue => {
+                Rc::new(SubValueRelation::NonIncreasingValue)
+            }
+            crate::std_induction::SubValueRelation::StrictAxisErased => {
+                Rc::new(SubValueRelation::StrictAxisErased)
+            }
+            crate::std_induction::SubValueRelation::MixedTop => Rc::new(SubValueRelation::MixedTop),
+            crate::std_induction::SubValueRelation::StrictSubValue { .. } => {
+                Rc::new(SubValueRelation::SubValueUnknown)
+            }
+            crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => {
+                Rc::new(SubValueRelation::SubValueUnknown)
+            }
+            crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => {
                 Rc::new(SubValueRelation::SubValueUnknown)
             }
         },
@@ -375,49 +473,53 @@ pub fn compose_sub_value_relations(
 
 pub fn sub_value_to_call_pattern(relation: Rc<SubValueRelation>) -> Option<Rc<CallPattern>> {
     match (*relation.clone()).clone() {
-        SubValueRelation::StrictSubValue { field: f, .. } => {
+        crate::std_induction::SubValueRelation::StrictSubValue { field: f, .. } => {
             Some(Rc::new(CallPattern::ChildAccessorCall {
                 accessor: f.field_name.clone(),
             }))
         }
-        SubValueRelation::IteratedSubValue { field: f, .. } => {
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: f, .. } => {
             Some(Rc::new(CallPattern::ChildAccessorCall {
                 accessor: f.field_name.clone(),
             }))
         }
-        SubValueRelation::ArithmeticDescent {
+        crate::std_induction::SubValueRelation::ArithmeticDescent {
             param: p,
             factor: f,
             ..
         } => match (*f.clone()).clone() {
-            ShrinkFactor::ConstantShrink { steps: steps, .. } => {
+            crate::std_computation::ShrinkFactor::ConstantShrink { steps: steps, .. } => {
                 Some(Rc::new(CallPattern::ArithmeticSubtractCall {
                     steps: steps.clone(),
                     ring_param: p.clone(),
                 }))
             }
-            ShrinkFactor::ProportionalShrink { divisor: d, .. } => {
+            crate::std_computation::ShrinkFactor::ProportionalShrink { divisor: d, .. } => {
                 Some(Rc::new(CallPattern::ArithmeticDivideCall {
                     divisor: d.clone(),
                     ring_param: p.clone(),
                 }))
             }
-            ShrinkFactor::UnitShrink => Some(Rc::new(CallPattern::ArithmeticSubtractCall {
-                steps: Rc::new(PositiveDescentAmount::OneStep),
-                ring_param: p.clone(),
-            })),
+            crate::std_computation::ShrinkFactor::UnitShrink => {
+                Some(Rc::new(CallPattern::ArithmeticSubtractCall {
+                    steps: Rc::new(PositiveDescentAmount::OneStep),
+                    ring_param: p.clone(),
+                }))
+            }
         },
-        SubValueRelation::PreservedValue => Some(Rc::new(CallPattern::SameArgumentCall)),
-        SubValueRelation::NonIncreasingValue => std::option::Option::None,
-        SubValueRelation::StrictAxisErased => std::option::Option::None,
-        SubValueRelation::MixedTop => std::option::Option::None,
-        SubValueRelation::SubValueUnknown => std::option::Option::None,
+        crate::std_induction::SubValueRelation::PreservedValue => {
+            Some(Rc::new(CallPattern::SameArgumentCall))
+        }
+        crate::std_induction::SubValueRelation::NonIncreasingValue => std::option::Option::None,
+        crate::std_induction::SubValueRelation::StrictAxisErased => std::option::Option::None,
+        crate::std_induction::SubValueRelation::MixedTop => std::option::Option::None,
+        crate::std_induction::SubValueRelation::SubValueUnknown => std::option::Option::None,
     }
 }
 
 pub fn sub_value_to_lowering_target(relation: Rc<SubValueRelation>) -> Option<Rc<LoweringTarget>> {
     match (*relation.clone()).clone() {
-        SubValueRelation::StrictSubValue {
+        crate::std_induction::SubValueRelation::StrictSubValue {
             field: f,
             factor: fac,
             ..
@@ -427,15 +529,17 @@ pub fn sub_value_to_lowering_target(relation: Rc<SubValueRelation>) -> Option<Rc
             evidence: DescentEvidence::Strict,
             factor: Some(fac.clone()),
         })),
-        SubValueRelation::IteratedSubValue { field: f, .. } => Some(Rc::new(LoweringTarget {
-            primitive: IterationPrimitive::Fold,
-            bound: Rc::new(SizeBound::CollectionSize {
-                param: f.field_name.clone(),
-            }),
-            evidence: DescentEvidence::Strict,
-            factor: std::option::Option::None,
-        })),
-        SubValueRelation::ArithmeticDescent {
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: f, .. } => {
+            Some(Rc::new(LoweringTarget {
+                primitive: IterationPrimitive::Fold,
+                bound: Rc::new(SizeBound::CollectionSize {
+                    param: f.field_name.clone(),
+                }),
+                evidence: DescentEvidence::Strict,
+                factor: std::option::Option::None,
+            }))
+        }
+        crate::std_induction::SubValueRelation::ArithmeticDescent {
             param: p,
             factor: fac,
             ..
@@ -445,21 +549,23 @@ pub fn sub_value_to_lowering_target(relation: Rc<SubValueRelation>) -> Option<Rc
             evidence: DescentEvidence::Strict,
             factor: Some(fac.clone()),
         })),
-        SubValueRelation::PreservedValue => Some(Rc::new(LoweringTarget {
+        crate::std_induction::SubValueRelation::PreservedValue => Some(Rc::new(LoweringTarget {
             primitive: IterationPrimitive::Repeat,
             bound: Rc::new(SizeBound::Forever),
             evidence: DescentEvidence::NonIncreasing,
             factor: std::option::Option::None,
         })),
-        SubValueRelation::NonIncreasingValue => Some(Rc::new(LoweringTarget {
-            primitive: IterationPrimitive::Repeat,
-            bound: Rc::new(SizeBound::Forever),
-            evidence: DescentEvidence::NonIncreasing,
-            factor: std::option::Option::None,
-        })),
-        SubValueRelation::StrictAxisErased => std::option::Option::None,
-        SubValueRelation::MixedTop => std::option::Option::None,
-        SubValueRelation::SubValueUnknown => std::option::Option::None,
+        crate::std_induction::SubValueRelation::NonIncreasingValue => {
+            Some(Rc::new(LoweringTarget {
+                primitive: IterationPrimitive::Repeat,
+                bound: Rc::new(SizeBound::Forever),
+                evidence: DescentEvidence::NonIncreasing,
+                factor: std::option::Option::None,
+            }))
+        }
+        crate::std_induction::SubValueRelation::StrictAxisErased => std::option::Option::None,
+        crate::std_induction::SubValueRelation::MixedTop => std::option::Option::None,
+        crate::std_induction::SubValueRelation::SubValueUnknown => std::option::Option::None,
     }
 }
 
@@ -541,13 +647,13 @@ pub fn sum_bound(terms: Rc<Vec<Rc<CostBound>>>) -> Rc<CostBound> {
 
 pub fn cost_bound_is_sum_bound(b: Rc<CostBound>) -> bool {
     match (*b.clone()).clone() {
-        CostBound::SumBound { terms: _, .. } => true,
-        CostBound::ConstantBound => false,
-        CostBound::AtomicBound { cost: _, .. } => false,
-        CostBound::ProductBound { factors: _, .. } => false,
-        CostBound::SumOfProductsBound { terms: _, .. } => false,
-        CostBound::ForeverBound => false,
-        CostBound::ErrorBound => false,
+        crate::std_induction::CostBound::SumBound { terms: _, .. } => true,
+        crate::std_induction::CostBound::ConstantBound => false,
+        crate::std_induction::CostBound::AtomicBound { cost: _, .. } => false,
+        crate::std_induction::CostBound::ProductBound { factors: _, .. } => false,
+        crate::std_induction::CostBound::SumOfProductsBound { terms: _, .. } => false,
+        crate::std_induction::CostBound::ForeverBound => false,
+        crate::std_induction::CostBound::ErrorBound => false,
     }
 }
 
@@ -712,16 +818,16 @@ pub fn param_growth_not_orderable() -> Rc<ParamGrowth> {
 
 pub fn atomic_cost_param(c: Rc<AtomicCost>) -> String {
     match (*c.clone()).clone() {
-        AtomicCost::PolyCost { param: p, .. } => p.clone(),
-        AtomicCost::LogCost { param: p, .. } => p.clone(),
-        AtomicCost::CallerBodyCost { param: p, .. } => p.clone(),
+        crate::std_induction::AtomicCost::PolyCost { param: p, .. } => p.clone(),
+        crate::std_induction::AtomicCost::LogCost { param: p, .. } => p.clone(),
+        crate::std_induction::AtomicCost::CallerBodyCost { param: p, .. } => p.clone(),
     }
 }
 
 pub fn exponent_growth(e: Rc<PolynomialExponent>) -> Rc<ParamGrowth> {
     match (*e.clone()).clone() {
-        PolynomialExponent::IntegerExpZero => param_growth_zero(),
-        PolynomialExponent::IntegerExpPos { degree: d, .. } => {
+        crate::std_induction::PolynomialExponent::IntegerExpZero => param_growth_zero(),
+        crate::std_induction::PolynomialExponent::IntegerExpPos { degree: d, .. } => {
             Rc::new(ParamGrowth::OrderableGrowth {
                 rank: GrowthRank {
                     degree: crate::std_termination::positive_descent_count(d.clone()),
@@ -730,46 +836,62 @@ pub fn exponent_growth(e: Rc<PolynomialExponent>) -> Rc<ParamGrowth> {
                 },
             })
         }
-        PolynomialExponent::FractionExp { .. } => param_growth_not_orderable(),
-        PolynomialExponent::LogBasedExp { .. } => param_growth_not_orderable(),
+        crate::std_induction::PolynomialExponent::FractionExp { .. } => {
+            param_growth_not_orderable()
+        }
+        crate::std_induction::PolynomialExponent::LogBasedExp { .. } => {
+            param_growth_not_orderable()
+        }
     }
 }
 
 pub fn atomic_cost_growth(c: Rc<AtomicCost>) -> Rc<ParamGrowth> {
     match (*c.clone()).clone() {
-        AtomicCost::PolyCost { exponent: e, .. } => exponent_growth(e.clone()),
-        AtomicCost::LogCost { param: _, .. } => Rc::new(ParamGrowth::OrderableGrowth {
-            rank: GrowthRank {
-                degree: 0,
-                logs: 1,
-                bodies: 0,
-            },
-        }),
-        AtomicCost::CallerBodyCost { param: _, .. } => Rc::new(ParamGrowth::OrderableGrowth {
-            rank: GrowthRank {
-                degree: 0,
-                logs: 0,
-                bodies: 1,
-            },
-        }),
+        crate::std_induction::AtomicCost::PolyCost { exponent: e, .. } => {
+            exponent_growth(e.clone())
+        }
+        crate::std_induction::AtomicCost::LogCost { param: _, .. } => {
+            Rc::new(ParamGrowth::OrderableGrowth {
+                rank: GrowthRank {
+                    degree: 0,
+                    logs: 1,
+                    bodies: 0,
+                },
+            })
+        }
+        crate::std_induction::AtomicCost::CallerBodyCost { param: _, .. } => {
+            Rc::new(ParamGrowth::OrderableGrowth {
+                rank: GrowthRank {
+                    degree: 0,
+                    logs: 0,
+                    bodies: 1,
+                },
+            })
+        }
     }
 }
 
 pub fn param_growth_multiply(a: Rc<ParamGrowth>, b: Rc<ParamGrowth>) -> Rc<ParamGrowth> {
     match (*a.clone()).clone() {
-        ParamGrowth::GrowthNotOrderable => Rc::new(ParamGrowth::GrowthNotOrderable),
-        ParamGrowth::OrderableGrowth { rank: ra, .. } => match (*b.clone()).clone() {
-            ParamGrowth::GrowthNotOrderable => Rc::new(ParamGrowth::GrowthNotOrderable),
-            ParamGrowth::OrderableGrowth { rank: rb, .. } => {
-                Rc::new(ParamGrowth::OrderableGrowth {
-                    rank: GrowthRank {
-                        degree: v1_rt::int_add(ra.degree.clone(), rb.degree.clone()),
-                        logs: v1_rt::int_add(ra.logs.clone(), rb.logs.clone()),
-                        bodies: v1_rt::int_add(ra.bodies.clone(), rb.bodies.clone()),
-                    },
-                })
+        crate::std_induction::ParamGrowth::GrowthNotOrderable => {
+            Rc::new(ParamGrowth::GrowthNotOrderable)
+        }
+        crate::std_induction::ParamGrowth::OrderableGrowth { rank: ra, .. } => {
+            match (*b.clone()).clone() {
+                crate::std_induction::ParamGrowth::GrowthNotOrderable => {
+                    Rc::new(ParamGrowth::GrowthNotOrderable)
+                }
+                crate::std_induction::ParamGrowth::OrderableGrowth { rank: rb, .. } => {
+                    Rc::new(ParamGrowth::OrderableGrowth {
+                        rank: GrowthRank {
+                            degree: v1_rt::int_add(ra.degree.clone(), rb.degree.clone()),
+                            logs: v1_rt::int_add(ra.logs.clone(), rb.logs.clone()),
+                            bodies: v1_rt::int_add(ra.bodies.clone(), rb.bodies.clone()),
+                        },
+                    })
+                }
             }
-        },
+        }
     }
 }
 
@@ -795,37 +917,45 @@ pub fn param_growth_order(a: GrowthRank, b: GrowthRank) -> Ordering {
 
 pub fn param_growth_max(a: Rc<ParamGrowth>, b: Rc<ParamGrowth>) -> Rc<ParamGrowth> {
     match (*a.clone()).clone() {
-        ParamGrowth::GrowthNotOrderable => Rc::new(ParamGrowth::GrowthNotOrderable),
-        ParamGrowth::OrderableGrowth { rank: ra, .. } => match (*b.clone()).clone() {
-            ParamGrowth::GrowthNotOrderable => Rc::new(ParamGrowth::GrowthNotOrderable),
-            ParamGrowth::OrderableGrowth { rank: rb, .. } => {
+        crate::std_induction::ParamGrowth::GrowthNotOrderable => {
+            Rc::new(ParamGrowth::GrowthNotOrderable)
+        }
+        crate::std_induction::ParamGrowth::OrderableGrowth { rank: ra, .. } => match (*b.clone())
+            .clone()
+        {
+            crate::std_induction::ParamGrowth::GrowthNotOrderable => {
+                Rc::new(ParamGrowth::GrowthNotOrderable)
+            }
+            crate::std_induction::ParamGrowth::OrderableGrowth { rank: rb, .. } => {
                 let bodies = if (ra.bodies.clone() > rb.bodies.clone()) {
                     ra.bodies.clone()
                 } else {
                     rb.bodies.clone()
                 };
                 match param_growth_order(ra.clone(), rb.clone()) {
-                    Ordering::Less => Rc::new(ParamGrowth::OrderableGrowth {
+                    crate::std_algebra::Ordering::Less => Rc::new(ParamGrowth::OrderableGrowth {
                         rank: GrowthRank {
                             degree: rb.degree.clone(),
                             logs: rb.logs.clone(),
                             bodies: bodies.clone(),
                         },
                     }),
-                    Ordering::Equal => Rc::new(ParamGrowth::OrderableGrowth {
+                    crate::std_algebra::Ordering::Equal => Rc::new(ParamGrowth::OrderableGrowth {
                         rank: GrowthRank {
                             degree: ra.degree.clone(),
                             logs: ra.logs.clone(),
                             bodies: bodies.clone(),
                         },
                     }),
-                    Ordering::Greater => Rc::new(ParamGrowth::OrderableGrowth {
-                        rank: GrowthRank {
-                            degree: ra.degree.clone(),
-                            logs: ra.logs.clone(),
-                            bodies: bodies.clone(),
-                        },
-                    }),
+                    crate::std_algebra::Ordering::Greater => {
+                        Rc::new(ParamGrowth::OrderableGrowth {
+                            rank: GrowthRank {
+                                degree: ra.degree.clone(),
+                                logs: ra.logs.clone(),
+                                bodies: bodies.clone(),
+                            },
+                        })
+                    }
                 }
             }
         },
@@ -850,27 +980,29 @@ pub fn atomic_factors_growth_in_param(
 
 pub fn cost_bound_growth_in_param(b: Rc<CostBound>, param: String) -> Rc<ParamGrowth> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match (*b.clone()).clone() {
-        CostBound::ConstantBound => param_growth_zero(),
-        CostBound::AtomicBound { cost: c, .. } => {
+        crate::std_induction::CostBound::ConstantBound => param_growth_zero(),
+        crate::std_induction::CostBound::AtomicBound { cost: c, .. } => {
             if (atomic_cost_param(c.clone()) == param.clone()) {
                 atomic_cost_growth(c.clone())
             } else {
                 param_growth_zero()
             }
         }
-        CostBound::ProductBound { factors: fs, .. } => {
+        crate::std_induction::CostBound::ProductBound { factors: fs, .. } => {
             atomic_factors_growth_in_param(fs.clone(), param.clone())
         }
-        CostBound::SumOfProductsBound { terms: ts, .. } => ts.iter().cloned().fold(
-            param_growth_zero(),
-            |acc: Rc<ParamGrowth>, factors: Rc<Vec<Rc<AtomicCost>>>| {
-                param_growth_max(
-                    acc,
-                    atomic_factors_growth_in_param(factors.clone(), param.clone()),
-                )
-            },
-        ),
-        CostBound::SumBound { terms: ts, .. } => ts.iter().cloned().fold(
+        crate::std_induction::CostBound::SumOfProductsBound { terms: ts, .. } => {
+            ts.iter().cloned().fold(
+                param_growth_zero(),
+                |acc: Rc<ParamGrowth>, factors: Rc<Vec<Rc<AtomicCost>>>| {
+                    param_growth_max(
+                        acc,
+                        atomic_factors_growth_in_param(factors.clone(), param.clone()),
+                    )
+                },
+            )
+        }
+        crate::std_induction::CostBound::SumBound { terms: ts, .. } => ts.iter().cloned().fold(
             param_growth_zero(),
             |acc: Rc<ParamGrowth>, inner: Rc<CostBound>| {
                 param_growth_max(
@@ -879,8 +1011,8 @@ pub fn cost_bound_growth_in_param(b: Rc<CostBound>, param: String) -> Rc<ParamGr
                 )
             },
         ),
-        CostBound::ForeverBound => param_growth_not_orderable(),
-        CostBound::ErrorBound => param_growth_not_orderable(),
+        crate::std_induction::CostBound::ForeverBound => param_growth_not_orderable(),
+        crate::std_induction::CostBound::ErrorBound => param_growth_not_orderable(),
     })
 }
 
@@ -904,25 +1036,27 @@ pub fn cost_bound_params_of_factors(
 
 pub fn cost_bound_params_into(b: Rc<CostBound>, seen: Rc<Vec<String>>) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match (*b.clone()).clone() {
-        CostBound::ConstantBound => seen.clone(),
-        CostBound::AtomicBound { cost: c, .. } => {
+        crate::std_induction::CostBound::ConstantBound => seen.clone(),
+        crate::std_induction::CostBound::AtomicBound { cost: c, .. } => {
             cost_bound_params_of_factors(Rc::new(vec![c.clone()]), seen.clone())
         }
-        CostBound::ProductBound { factors: fs, .. } => {
+        crate::std_induction::CostBound::ProductBound { factors: fs, .. } => {
             cost_bound_params_of_factors(fs.clone(), seen.clone())
         }
-        CostBound::SumOfProductsBound { terms: ts, .. } => ts.iter().cloned().fold(
-            seen.clone(),
-            |acc: Rc<Vec<String>>, factors: Rc<Vec<Rc<AtomicCost>>>| {
-                cost_bound_params_of_factors(factors.clone(), acc)
-            },
-        ),
-        CostBound::SumBound { terms: ts, .. } => ts.iter().cloned().fold(
+        crate::std_induction::CostBound::SumOfProductsBound { terms: ts, .. } => {
+            ts.iter().cloned().fold(
+                seen.clone(),
+                |acc: Rc<Vec<String>>, factors: Rc<Vec<Rc<AtomicCost>>>| {
+                    cost_bound_params_of_factors(factors.clone(), acc)
+                },
+            )
+        }
+        crate::std_induction::CostBound::SumBound { terms: ts, .. } => ts.iter().cloned().fold(
             seen.clone(),
             |acc: Rc<Vec<String>>, inner: Rc<CostBound>| cost_bound_params_into(inner.clone(), acc),
         ),
-        CostBound::ForeverBound => seen.clone(),
-        CostBound::ErrorBound => seen.clone(),
+        crate::std_induction::CostBound::ForeverBound => seen.clone(),
+        crate::std_induction::CostBound::ErrorBound => seen.clone(),
     })
 }
 
@@ -952,8 +1086,10 @@ pub fn shape_for_growth_rank(r: GrowthRank) -> Option<CostShape> {
 
 pub fn shape_for_param_growth(growth: Rc<ParamGrowth>) -> Option<CostShape> {
     match (*growth.clone()).clone() {
-        ParamGrowth::GrowthNotOrderable => std::option::Option::None,
-        ParamGrowth::OrderableGrowth { rank: r, .. } => shape_for_growth_rank(r.clone()),
+        crate::std_induction::ParamGrowth::GrowthNotOrderable => std::option::Option::None,
+        crate::std_induction::ParamGrowth::OrderableGrowth { rank: r, .. } => {
+            shape_for_growth_rank(r.clone())
+        }
     }
 }
 
@@ -962,13 +1098,21 @@ pub fn cost_bound_to_shape(b: Rc<CostBound>) -> Option<CostShape> {
         let params = cost_bound_params(b.clone());
         if ((params.clone().len() as i64) == 0) {
             match (*b.clone()).clone() {
-                CostBound::ConstantBound => Some(CostShape::ShapeConstant),
-                CostBound::AtomicBound { cost: _, .. } => std::option::Option::None,
-                CostBound::ProductBound { factors: _, .. } => std::option::Option::None,
-                CostBound::SumOfProductsBound { terms: _, .. } => std::option::Option::None,
-                CostBound::SumBound { terms: _, .. } => std::option::Option::None,
-                CostBound::ForeverBound => std::option::Option::None,
-                CostBound::ErrorBound => std::option::Option::None,
+                crate::std_induction::CostBound::ConstantBound => Some(CostShape::ShapeConstant),
+                crate::std_induction::CostBound::AtomicBound { cost: _, .. } => {
+                    std::option::Option::None
+                }
+                crate::std_induction::CostBound::ProductBound { factors: _, .. } => {
+                    std::option::Option::None
+                }
+                crate::std_induction::CostBound::SumOfProductsBound { terms: _, .. } => {
+                    std::option::Option::None
+                }
+                crate::std_induction::CostBound::SumBound { terms: _, .. } => {
+                    std::option::Option::None
+                }
+                crate::std_induction::CostBound::ForeverBound => std::option::Option::None,
+                crate::std_induction::CostBound::ErrorBound => std::option::Option::None,
             }
         } else {
             if ((params.clone().len() as i64) == 1) {
@@ -1203,21 +1347,21 @@ pub fn derive_bound(
         match bounded_int_pow_exponent(work_exponent.clone()) {
             std::option::Option::None => Rc::new(CostBound::ErrorBound),
             Some(_) => match (*factor.clone()).clone() {
-                ShrinkFactor::UnitShrink => {
+                crate::std_computation::ShrinkFactor::UnitShrink => {
                     if (branches.clone() <= 1) {
                         cost_linear(param.clone())
                     } else {
                         Rc::new(CostBound::ForeverBound)
                     }
                 }
-                ShrinkFactor::ConstantShrink { steps: _, .. } => {
+                crate::std_computation::ShrinkFactor::ConstantShrink { steps: _, .. } => {
                     if (branches.clone() <= 1) {
                         cost_linear(param.clone())
                     } else {
                         Rc::new(CostBound::ForeverBound)
                     }
                 }
-                ShrinkFactor::ProportionalShrink { divisor: d, .. } => {
+                crate::std_computation::ShrinkFactor::ProportionalShrink { divisor: d, .. } => {
                     master_theorem(Rc::new(RecurrenceForm {
                         param: param.clone(),
                         branches: branches.clone(),

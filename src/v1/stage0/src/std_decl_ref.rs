@@ -36,9 +36,9 @@ pub struct DeclarationRef {
 
 pub fn declaration_ref_is_type_parameter(ref_: Rc<DeclarationRef>) -> bool {
     match (*ref_.field.clone()).clone() {
-        DeclField::TypeParameter { name: _, .. } => true,
-        DeclField::WholeDeclaration => false,
-        DeclField::NamedField { field_name: _, .. } => false,
+        crate::std_decl_ref::DeclField::TypeParameter { name: _, .. } => true,
+        crate::std_decl_ref::DeclField::WholeDeclaration => false,
+        crate::std_decl_ref::DeclField::NamedField { field_name: _, .. } => false,
     }
 }
 
@@ -53,8 +53,8 @@ pub enum CitationIndexCoverage {
 
 pub fn citation_is_outside_index(coverage: CitationIndexCoverage) -> bool {
     match coverage.clone() {
-        CitationIndexCoverage::CitableThroughDeclIndex => false,
-        CitationIndexCoverage::OutsideDeclIndexTestWitnessModule => true,
+        crate::std_decl_ref::CitationIndexCoverage::CitableThroughDeclIndex => false,
+        crate::std_decl_ref::CitationIndexCoverage::OutsideDeclIndexTestWitnessModule => true,
     }
 }
 
@@ -96,9 +96,9 @@ pub fn decl_type_parameter_ref(
 
 pub fn decl_field_rank(f: Rc<DeclField>) -> i64 {
     match (*f.clone()).clone() {
-        DeclField::WholeDeclaration => 0,
-        DeclField::NamedField { field_name: _, .. } => 1,
-        DeclField::TypeParameter { name: _, .. } => 2,
+        crate::std_decl_ref::DeclField::WholeDeclaration => 0,
+        crate::std_decl_ref::DeclField::NamedField { field_name: _, .. } => 1,
+        crate::std_decl_ref::DeclField::TypeParameter { name: _, .. } => 2,
     }
 }
 
@@ -109,20 +109,24 @@ pub fn decl_field_compare(a: Rc<DeclField>, b: Rc<DeclField>) -> Ordering {
             decl_field_rank(b.clone()),
         );
         match rank.clone() {
-            Ordering::Equal => match (*a.clone()).clone() {
-                DeclField::WholeDeclaration => Ordering::Equal,
-                DeclField::NamedField { field_name: fa, .. } => match (*b.clone()).clone() {
-                    DeclField::NamedField { field_name: fb, .. } => {
-                        crate::std_algebra::string_compare_canonical(fa.clone(), fb.clone())
+            crate::std_algebra::Ordering::Equal => match (*a.clone()).clone() {
+                crate::std_decl_ref::DeclField::WholeDeclaration => Ordering::Equal,
+                crate::std_decl_ref::DeclField::NamedField { field_name: fa, .. } => {
+                    match (*b.clone()).clone() {
+                        crate::std_decl_ref::DeclField::NamedField { field_name: fb, .. } => {
+                            crate::std_algebra::string_compare_canonical(fa.clone(), fb.clone())
+                        }
+                        _ => Ordering::Equal,
                     }
-                    _ => Ordering::Equal,
-                },
-                DeclField::TypeParameter { name: ta, .. } => match (*b.clone()).clone() {
-                    DeclField::TypeParameter { name: tb, .. } => {
-                        crate::std_algebra::string_compare_canonical(ta.clone(), tb.clone())
+                }
+                crate::std_decl_ref::DeclField::TypeParameter { name: ta, .. } => {
+                    match (*b.clone()).clone() {
+                        crate::std_decl_ref::DeclField::TypeParameter { name: tb, .. } => {
+                            crate::std_algebra::string_compare_canonical(ta.clone(), tb.clone())
+                        }
+                        _ => Ordering::Equal,
                     }
-                    _ => Ordering::Equal,
-                },
+                }
             },
             other => other.clone(),
         }
@@ -131,7 +135,7 @@ pub fn decl_field_compare(a: Rc<DeclField>, b: Rc<DeclField>) -> Ordering {
 
 pub fn decl_field_eq(a: Rc<DeclField>, b: Rc<DeclField>) -> bool {
     match decl_field_compare(a, b) {
-        Ordering::Equal => true,
+        crate::std_algebra::Ordering::Equal => true,
         _ => false,
     }
 }
@@ -143,13 +147,15 @@ pub fn declaration_ref_compare(a: Rc<DeclarationRef>, b: Rc<DeclarationRef>) -> 
             b.module_path.clone(),
         );
         match m.clone() {
-            Ordering::Equal => {
+            crate::std_algebra::Ordering::Equal => {
                 let n = crate::std_algebra::string_compare_canonical(
                     a.decl_name.clone(),
                     b.decl_name.clone(),
                 );
                 match n.clone() {
-                    Ordering::Equal => decl_field_compare(a.field.clone(), b.field.clone()),
+                    crate::std_algebra::Ordering::Equal => {
+                        decl_field_compare(a.field.clone(), b.field.clone())
+                    }
                     other => other.clone(),
                 }
             }
@@ -160,7 +166,7 @@ pub fn declaration_ref_compare(a: Rc<DeclarationRef>, b: Rc<DeclarationRef>) -> 
 
 pub fn declaration_ref_eq(a: Rc<DeclarationRef>, b: Rc<DeclarationRef>) -> bool {
     match declaration_ref_compare(a, b) {
-        Ordering::Equal => true,
+        crate::std_algebra::Ordering::Equal => true,
         _ => false,
     }
 }
@@ -178,11 +184,11 @@ pub fn declaration_ref_in_list(
 
 pub fn declaration_ref_display_key(ref_: Rc<DeclarationRef>) -> String {
     match (*ref_.field.clone()).clone() {
-        DeclField::WholeDeclaration => v1_rt::concat(
+        crate::std_decl_ref::DeclField::WholeDeclaration => v1_rt::concat(
             ref_.module_path.clone(),
             v1_rt::concat("::".to_string(), ref_.decl_name.clone()),
         ),
-        DeclField::NamedField { field_name: f, .. } => v1_rt::concat(
+        crate::std_decl_ref::DeclField::NamedField { field_name: f, .. } => v1_rt::concat(
             ref_.module_path.clone(),
             v1_rt::concat(
                 "::".to_string(),
@@ -192,7 +198,7 @@ pub fn declaration_ref_display_key(ref_: Rc<DeclarationRef>) -> String {
                 ),
             ),
         ),
-        DeclField::TypeParameter { name: t, .. } => v1_rt::concat(
+        crate::std_decl_ref::DeclField::TypeParameter { name: t, .. } => v1_rt::concat(
             ref_.module_path.clone(),
             v1_rt::concat(
                 "::".to_string(),
@@ -216,17 +222,19 @@ pub fn declaration_ref_identity(reference: Rc<DeclarationRef>) -> Rc<Fnv1a64Stru
             crate::std_content_hash::content_hash_atom(reference.decl_name.clone()),
         );
         let field_part = match (*reference.field.clone()).clone() {
-            DeclField::WholeDeclaration => crate::std_content_hash::content_hash_tagged_structural(
-                "declaration-field-whole".to_string(),
-                crate::std_content_hash::content_hash_atom("whole".to_string()),
-            ),
-            DeclField::NamedField {
+            crate::std_decl_ref::DeclField::WholeDeclaration => {
+                crate::std_content_hash::content_hash_tagged_structural(
+                    "declaration-field-whole".to_string(),
+                    crate::std_content_hash::content_hash_atom("whole".to_string()),
+                )
+            }
+            crate::std_decl_ref::DeclField::NamedField {
                 field_name: named, ..
             } => crate::std_content_hash::content_hash_tagged_structural(
                 "declaration-field-named".to_string(),
                 crate::std_content_hash::content_hash_atom(named.clone()),
             ),
-            DeclField::TypeParameter {
+            crate::std_decl_ref::DeclField::TypeParameter {
                 name: parameter, ..
             } => crate::std_content_hash::content_hash_tagged_structural(
                 "declaration-field-type-parameter".to_string(),

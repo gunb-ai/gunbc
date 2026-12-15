@@ -22,7 +22,7 @@ use crate::std_syntax::ItemFormKind::{
 use crate::std_syntax::LiteralValue::{LitBool, LitNull};
 pub use crate::std_syntax::{
     BinOp, BodyKind, ItemForm, ItemFormKind, LiteralValue, OperatorSpec, ParseEnvironment,
-    PostfixOperatorSpec, PrefixOperatorSpec, SyntaxSpec,
+    PostfixOperatorSpec, PrefixOperatorSpec, SourceCommentBan, SyntaxSpec,
 };
 pub use crate::std_types::{List, Map};
 use crate::v1_rt;
@@ -408,10 +408,41 @@ pub fn dag_parse_environment() -> Rc<ParseEnvironment> {
         syntax_spec: dag_syntax_spec(),
         non_name_keywords: dag_non_name_keywords(),
         non_pattern_binder_keywords: dag_non_pattern_binder_keywords(),
+        source_comment_ban: Some(Rc::new(SourceCommentBan {
+        namespaces: Rc::new(vec!["gunbc.".to_string(), "test.".to_string(), "extdeps.".to_string(), "std.".to_string(), "product.".to_string(), "v1.".to_string(), "v2.".to_string(), "examples.".to_string(), "wt.".to_string(), "ctrl.".to_string(), "coherence.".to_string(), "converge.".to_string(), "node_status.".to_string(), "placement.".to_string(), "plans.".to_string(), "research.".to_string(), "stage.".to_string(), "workflows.".to_string()]),
+        except_modules: Rc::new(vec![]),
+    })),
     })
             };
         }
     CACHED.with(|c: &Rc<ParseEnvironment>| c.clone())
+}
+
+pub fn module_refuses_source_comments(env: Rc<ParseEnvironment>, module_name: String) -> bool {
+    match env.source_comment_ban.clone() {
+        std::option::Option::None => false,
+        Some(ban) => {
+            ({
+                let mut __found = false;
+                for prefix in ban.namespaces.clone().iter().cloned() {
+                    if v1_rt::starts_with(module_name.clone(), prefix.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } && !{
+                let mut __found = false;
+                for name in ban.except_modules.clone().iter().cloned() {
+                    if (name.clone() == module_name.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            })
+        }
+    }
 }
 
 pub fn strip_line_comment_delimiter(lexeme: String) -> String {

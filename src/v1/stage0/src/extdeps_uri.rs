@@ -45,15 +45,15 @@ pub fn uri_https(locator: String) -> Rc<Uri> {
 
 pub fn uri_scheme_is_http(s: UriScheme) -> bool {
     match s.clone() {
-        UriScheme::Http => true,
-        UriScheme::Https => true,
-        UriScheme::Tftp => false,
-        UriScheme::File => false,
-        UriScheme::Ftp => false,
-        UriScheme::Javascript => false,
-        UriScheme::Data => false,
-        UriScheme::Vbscript => false,
-        UriScheme::Mailto => false,
+        crate::extdeps_uri::UriScheme::Http => true,
+        crate::extdeps_uri::UriScheme::Https => true,
+        crate::extdeps_uri::UriScheme::Tftp => false,
+        crate::extdeps_uri::UriScheme::File => false,
+        crate::extdeps_uri::UriScheme::Ftp => false,
+        crate::extdeps_uri::UriScheme::Javascript => false,
+        crate::extdeps_uri::UriScheme::Data => false,
+        crate::extdeps_uri::UriScheme::Vbscript => false,
+        crate::extdeps_uri::UriScheme::Mailto => false,
     }
 }
 
@@ -77,15 +77,15 @@ pub fn uri_scheme_inhabitants() -> Rc<Vec<UriScheme>> {
 
 pub fn uri_scheme_wire(s: UriScheme) -> String {
     match s.clone() {
-        UriScheme::Http => "http://".to_string(),
-        UriScheme::Https => "https://".to_string(),
-        UriScheme::Tftp => "tftp://".to_string(),
-        UriScheme::File => "file://".to_string(),
-        UriScheme::Ftp => "ftp://".to_string(),
-        UriScheme::Javascript => "javascript:".to_string(),
-        UriScheme::Data => "data:".to_string(),
-        UriScheme::Vbscript => "vbscript:".to_string(),
-        UriScheme::Mailto => "mailto:".to_string(),
+        crate::extdeps_uri::UriScheme::Http => "http://".to_string(),
+        crate::extdeps_uri::UriScheme::Https => "https://".to_string(),
+        crate::extdeps_uri::UriScheme::Tftp => "tftp://".to_string(),
+        crate::extdeps_uri::UriScheme::File => "file://".to_string(),
+        crate::extdeps_uri::UriScheme::Ftp => "ftp://".to_string(),
+        crate::extdeps_uri::UriScheme::Javascript => "javascript:".to_string(),
+        crate::extdeps_uri::UriScheme::Data => "data:".to_string(),
+        crate::extdeps_uri::UriScheme::Vbscript => "vbscript:".to_string(),
+        crate::extdeps_uri::UriScheme::Mailto => "mailto:".to_string(),
     }
 }
 
@@ -97,9 +97,9 @@ pub fn uri_from_wire(url: String) -> Option<Rc<Uri>> {
     {
         let s = v1_rt::trim(url);
         match (*parse_href_scheme(s.clone())).clone() {
-            ParsedHrefScheme::RelativeHref => std::option::Option::None,
-            ParsedHrefScheme::UnknownHref => std::option::Option::None,
-            ParsedHrefScheme::HrefScheme { scheme: scheme, .. } => {
+            crate::extdeps_uri::ParsedHrefScheme::RelativeHref => std::option::Option::None,
+            crate::extdeps_uri::ParsedHrefScheme::UnknownHref => std::option::Option::None,
+            crate::extdeps_uri::ParsedHrefScheme::HrefScheme { scheme: scheme, .. } => {
                 let prefix = uri_scheme_wire(scheme.clone());
                 let locator = crate::std_algebra::skip(
                     crate::std_host_text::string_split_on(s.clone(), prefix.clone()),

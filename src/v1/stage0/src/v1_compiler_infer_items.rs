@@ -190,10 +190,10 @@ pub fn inferred_to_outputs(
         Rc::new(vec![])
     } else {
         match (*inferred.clone().unwrap()).clone() {
-            InferredNode::CompilerError { .. } => Rc::new(vec![]),
-            InferredNode::TypeVariable { id: _, .. } => Rc::new(vec![]),
-            InferredNode::Divergent => Rc::new(vec![]),
-            InferredNode::Resolved { node: rt, .. } => {
+            crate::v1_std_core::InferredNode::CompilerError { .. } => Rc::new(vec![]),
+            crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => Rc::new(vec![]),
+            crate::v1_std_core::InferredNode::Divergent => Rc::new(vec![]),
+            crate::v1_std_core::InferredNode::Resolved { node: rt, .. } => {
                 let has_structure = (rt.connective.clone() != Connective::NoConnective);
                 if has_structure.clone() {
                     {
@@ -324,7 +324,7 @@ pub fn leaf_owner_modules_from_registry(
         ) {
             Some(info) => match v1_rt::map_get(&acc, info.name.clone()) {
                 Some(prior) => match (*prior.clone()).clone() {
-                    LeafOwner::SingleOwner { module: m, .. } => {
+                    crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
                         if (m.clone() == info.module_name.clone()) {
                             acc.clone()
                         } else {
@@ -335,7 +335,7 @@ pub fn leaf_owner_modules_from_registry(
                             )
                         }
                     }
-                    LeafOwner::LeafAmbiguous => acc.clone(),
+                    crate::v1_std_core::LeafOwner::LeafAmbiguous => acc.clone(),
                 },
                 std::option::Option::None => v1_rt::rc_map_insert(
                     acc.clone(),
