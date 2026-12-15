@@ -600,26 +600,28 @@ fn observe_declared_paths(
       bind_outcome(
         o: acc,
         f: fn(observed) {
-          bind_outcome(
-            o: source_root_of_declared_path(path: fact.path, pool_roots: pool_roots),
-            f: fn(tree) {
-              bind_outcome(
-                o: v2.compiler.source_authority_read.observe_source_file(
-                  path: fact.path,
-                  source_root: tree
-                ),
-                f: fn(observation) {
-                  if observation_path_already_present(xs: observed, path: fact.path) {
-                    outcome_accepted(value: observed)
-                  } else {
+          // (manager msg_559b0fa8 P2) the membership check runs BEFORE the effect: a
+          // duplicate input path never reaches Filesystem.Read at all.
+          if observation_path_already_present(xs: observed, path: fact.path) {
+            outcome_accepted(value: observed)
+          } else {
+            bind_outcome(
+              o: source_root_of_declared_path(path: fact.path, pool_roots: pool_roots),
+              f: fn(tree) {
+                bind_outcome(
+                  o: v2.compiler.source_authority_read.observe_source_file(
+                    path: fact.path,
+                    source_root: tree
+                  ),
+                  f: fn(observation) {
                     outcome_accepted(
                       value: list_snoc_item(xs: observed, item: observation)
                     )
                   }
-                }
-              )
-            }
-          )
+                )
+              }
+            )
+          }
         }
       )
     }
@@ -1686,8 +1688,9 @@ fn closure_observations_refusal(
 // test.fixture.reference_derived_graph.provider in the reached set (the edge survives), and with the
 // PLACEHOLDER mint the same seed must refuse by NAME - the provider genuinely cannot be loaded, and a
 // refusal that named only its reason would let a one-module corpus and a forty-module corpus look
-// identical. Production has one mint: `declared_facts_closing_import_modules` below, the observed
-// door, which is the only discovery the route uses.
+// identical. Production uses NEITHER mint call site: the default entry
+// `declared_facts_closing_import_modules` below PROJECTS the observed route (manager msg_559b0fa8
+// P1), which is the only discovery the production route uses.
 fn declared_facts_closing_import_modules_minted(
   importers: List<ModuleDeclarationFact>,
   pool_roots: List<String>,
@@ -1729,11 +1732,19 @@ fn declared_facts_closing_import_modules(
   importers: List<ModuleDeclarationFact>,
   pool_roots: List<String>
 ) -> Outcome<List<ModuleDeclarationFact>> {
-  declared_facts_closing_import_modules_minted(
+  // (manager msg_559b0fa8 P1) The DEFAULT route PROJECTS the observed route: the same
+  // closure walk whose steps answer through the keyed door and carry, per located file,
+  // the ONE observation that serves the SourceRef hash, the digest and the pool ingest -
+  // one Filesystem.Read per file, no second pass over any demanded module. The mint-
+  // parameterized route above is retained ONLY for the residency instrument's
+  // discriminating controls, which inject their own mint there.
+  match declared_facts_and_observations_closing_import_modules(
     importers: importers,
-    pool_roots: pool_roots,
-    mint: observed_source_mint
-  )
+    pool_roots: pool_roots
+  ) {
+    Accepted{value: walked, diagnostics: _} => outcome_accepted(value: walked.facts),
+    Rejected{diagnostics: diagnostics} => Rejected {diagnostics: diagnostics}
+  }
 }
 
 // THE OBSERVED CLOSURE (manager msg_d62ba0c0): the same walk, the same refusals, the same
