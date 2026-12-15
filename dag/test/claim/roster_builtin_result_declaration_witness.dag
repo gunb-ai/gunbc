@@ -10,26 +10,10 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE EXECUTED EVIDENCE THAT A ROSTER BUILTIN'S RESULT IS ITS DECLARATION AT THE CALL, on the
-// source -> .dag-acceptance path (v1.compiler.infer builtin_result_at_call). While the registry typed
-// shell_materialize_operation_argv's result as an unsolved type variable, a match over it bound
-// `argv` as an error type with no diagnostic, so returning that binder where an Int is declared
-// compiled clean (gunbc.recurring_failure_mode
-// a_compiler_error_type_reaches_emission_without_a_blocking_diagnostic). The RED returns the binder
-// at the wrong type and must refuse; the GREEN returns it at its declared field type, List<String>
-// (std.operation_argv ArgvMaterialized), and must compile clean, so the refusal is the binder's
-// type and not the call.
-//
-// PATH SCOPE (gunbc.design_argument::guarantee_ladder): this measures compile acceptance only.
-
 data binder_at_wrong_type_source: String = "module probe_roster_result_binder_wrong_type\nimport std.types { Int, String }\nimport std.operation_argv { shell_materialize_operation_argv, ArgvMaterialized, ArgvMaterializationRefused }\nfn argv_of(op: String) -> Int {\n  match shell_materialize_operation_argv(op, \"w\", \"op\", []) {\n    ArgvMaterialized { argv: a } => a\n    ArgvMaterializationRefused { at: _, cause: _ } => 0\n  }\n}\n"
 
 data binder_at_declared_type_source: String = "module probe_roster_result_binder_declared_type\nimport std.types { String, List }\nimport std.operation_argv { shell_materialize_operation_argv, ArgvMaterialized, ArgvMaterializationRefused }\nfn argv_of(op: String) -> List<String> {\n  match shell_materialize_operation_argv(op, \"w\", \"op\", []) {\n    ArgvMaterialized { argv: a } => a\n    ArgvMaterializationRefused { at: _, cause: _ } => []\n  }\n}\n"
 
-// Seed contract, conserved: the wrong-type binder must produce AT LEAST ONE blocking
-// OCCURRENCE (the original was `census_total_count(census_blocking_rows(rows)) >= 1`, a sum of
-// per-row counts over ALL blocking classes at blocking severity -- occurrence-measured, not
-// row-cardinality); the declared-type binder must produce NONE.
 test fn w_a_builtin_result_binder_at_the_wrong_type_is_refused() -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(inline_fixture_module(binder_at_wrong_type_source)),
@@ -47,9 +31,3 @@ test fn w_a_builtin_result_binder_at_its_declared_field_type_is_accepted() -> Co
     k: 0,
   measure: measure_occurrences())
 }
-
-// RETIRED WITH ITS SUBJECT (L1 root-delete, node diagnostic-census-fixtures-are-compiled-by-the-test-runner):
-// w_an_absent_result_declaration_refuses_once_with_no_cascade tested the
-// compile_dag_diagnostic_census builtin itself -- its absent-result refusal is a property of the
-// retired operation, so it retires with it (recorded in
-// dag/gunbc/rung_drop/compile_dag_diagnostic_census_seed_route_retirement.dag).

@@ -67,11 +67,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data unreadable_carrier_text_fixture: String = "{ not json"
 
-// For the histories a claim BUILDS BY HAND, whose content the claim controls: this log retires NOTHING,
-// and — unlike an unreadable lane — that is a fact the read established, so it travels as a Loaded empty
-// set: an unreadable retired set would refuse the plan. Claims over the shared CARRIER must not use this:
-// the carrier's own last line is a remains-superseded revocation, so the retired set it depends on is
-// receipt_continuity_acceptance_carrier_retired_ids, and an empty set there is a contradicted fixture.
 fn no_retired_nodes() -> RoadmapRetiredNodeIds {
   RetiredNodeIdsLoaded { ids: [] }
 }
@@ -409,8 +404,6 @@ test fn witness_accepted_projection_refuses_when_history_load_refuses() -> Bool 
   }
 }
 
-// The accepted projection and the document projection read one frontier plan, so over the same
-// history they carry the same accepted set; a live fixture receipt makes the set nonempty.
 test fn witness_accepted_projection_matches_authority_projection_on_fixture_history() -> Bool {
   let history = fixture_history_load()
   match accepted_node_ids_projection(history: history, retired: receipt_continuity_acceptance_carrier_retired_ids()) {
@@ -464,11 +457,6 @@ test fn witness_authority_projection_refuses_when_receipts_projection_refuses() 
   }
 }
 
-// THE CONJUNCTION SPLIT (gunbc.design_argument::single_authority): one claim carried two independent cases of the same
-// producer through one budget — the refused shape over an unreadable carrier and the projected
-// shape over a valid one — so roadmap_authority_projection executed twice per frame and both
-// bills landed on one identity. Each case is now its own claim at its own boundary; the producer
-// still executes exactly once per claim, and the file's coverage is unchanged.
 test fn witness_unreadable_carrier_refuses_with_a_located_detail() -> Bool {
   let history = load_roadmap_acceptance_event_history_from_carrier_text(
     text: unreadable_carrier_text_fixture,
@@ -489,9 +477,6 @@ test fn witness_valid_carrier_projects_a_nonempty_document() -> Bool {
   }
 }
 
-// SPLIT THE SAME WAY (gunbc.design_argument::single_authority): the refusal arm and the projected arm are independent
-// cases of roadmap_dispatch_file_content_for_projection over planted fixtures; one claim paid both
-// renders per frame. Two claims, one render each, coverage unchanged.
 test fn witness_dispatch_refusal_arm_hides_the_brief_template() -> Bool {
   let refused = RoadmapAuthorityProjectionRefused { detail: "fixture planted projection refusal" }
   let refused_dispatch = roadmap_dispatch_file_content_for_projection(proj: refused)
@@ -513,8 +498,6 @@ test fn witness_dispatch_projected_arm_presents_the_dispatch_schema() -> Bool {
     && !string_contains(s: dispatch, pattern: "\"refused\": true")
 }
 
-// A receipt built here rather than projected from the carrier fixture, so the discriminating pair
-// below does not rest on a fixture whose load state it is not testing.
 fn standalone_receipt() -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: nid(s: "namespace-occurrence-transport"),
@@ -533,20 +516,15 @@ fn standalone_receipt() -> RoadmapAcceptanceReceipt {
   }
 }
 
-// A lone revocation naming a receipt no earlier event recorded: replay cannot apply it.
 fn unreplayable_history() -> List<RoadmapAcceptanceEvent> {
   [exact_revocation_for(receipt: standalone_receipt())]
 }
 
-// The same receipt recorded and then exactly revoked: replay succeeds and the live set is empty.
 fn replayable_empty_live_history() -> List<RoadmapAcceptanceEvent> {
   let receipt = standalone_receipt()
   [AcceptanceRecorded { receipt: receipt }, exact_revocation_for(receipt: receipt)]
 }
 
-// THE DISCRIMINATING PAIR: both histories yield an empty live list under the pre-repair producer.
-// Asserted through acceptance_receipts_projection_from_events, the single arm both authority
-// wrappers call.
 test fn witness_unreplayable_history_refuses_receipts_projection() -> Bool {
   match project_live_acceptance_receipts(history: unreplayable_history()) {
     LiveAcceptanceReceiptsReplayed { live: _ } => false
@@ -573,19 +551,6 @@ test fn witness_replayable_empty_live_set_still_projects_affirmatively() -> Bool
   }
 }
 
-// THE READ-BACK DOORS DECIDE NOTHING NEW — AND THAT IS THE CLAIM. Each of the exits the live migration gates
-// on is a reader's verdict turned into an exit; these hold that the mapping keeps its direction under a
-// controlled RED: a reader that refused is never admitted, an empty-but-loaded set IS admitted (an empty retired
-// set is a real fact; an unreadable log is not), and nothing here decides by searching words. Review 93664 on
-// gunb-ai/gunbc#16189 removed the doors that grepped their own prose; what the runbook gates on is now the
-// coproduct every reader already returns, matched once per reader in gunbc.roadmap.roadmap_event_cli
-// roadmap_read_back_refusals, and the MIGRATION VERIFIED / MIGRATION REFUSED words exist only in
-// roadmap_acceptance_migration_report, the rendering the runbook quotes. These claims hold BOTH halves: the
-// admission a variant earns, and the sentence a variant renders. Written in the file's own idiom — a test fn is
-// a claim the runner answers with PASS or FAIL.
-
-// The admitted shape of the verifier's answer, and each refusal it can reach. One definition here so every
-// claim below differs only in WHICH reader refused — the discriminating part is the count and the name.
 fn migration_verified_outcome() -> RoadmapAcceptanceMigrationOutcome {
   MigrationVerified {
     manifest_events: 18, accepted_events: 15, revoked_events: 3,
@@ -603,9 +568,6 @@ fn clean_history_read() -> RoadmapAcceptanceEventHistoryLoad {
   RoadmapAcceptanceEventHistoryLoaded { events: [] }
 }
 
-// A loaded retired set is admitted, empty or not; a refused one is the ONE reader that names itself, so the
-// report door exits 1 with the reason the reader gave and never serves a plan that looks unretired
-// (gunbc.design_argument::fail_closed: a failure arm refuses, never widens).
 test fn a_retired_verdict_maps_to_the_exit_the_log_earned() -> Bool {
   let refused = RetiredNodeIdsRefused { detail: "the event log directory is not opened" as NonEmptyStr }
   count(roadmap_read_back_refusals(
@@ -625,9 +587,6 @@ test fn a_retired_verdict_maps_to_the_exit_the_log_earned() -> Bool {
       pattern: "retired read: the one event log refused its retired set")
 }
 
-// The same for the acceptance history: loaded is admitted even when empty (a plan with no accepted work yet is
-// the log's honest answer), refused names itself once — otherwise the page would serve no accepted work at all
-// and look healthy doing it.
 test fn an_acceptance_history_verdict_maps_to_the_exit_the_log_earned() -> Bool {
   let refused = RoadmapAcceptanceEventHistoryLoadRefused { detail: "the event log could not be read" }
   count(roadmap_read_back_refusals(
@@ -643,10 +602,6 @@ test fn an_acceptance_history_verdict_maps_to_the_exit_the_log_earned() -> Bool 
       pattern: "acceptance history: the one event log refused its acceptance history")
 }
 
-// THE GATE ADMITS THE VARIANT, NOT THE WORDING. Only MigrationVerified opens the door; every refusal cause
-// reaches exactly one named refusal, and each names the cause it actually is — so an edit that reworded a
-// message could change the sentence the runbook prints without ever changing which runs are admitted, and the
-// reverse (a refusal that admitted) is not reachable by editing text at all.
 test fn the_migration_gate_admits_only_the_verified_outcome() -> Bool {
   let causes = [
     InstanceUnregistered { repo_root: "/opt/gunbc/dashboard" },
@@ -674,10 +629,6 @@ test fn the_migration_gate_admits_only_the_verified_outcome() -> Bool {
       pattern: "migration verifier: MIGRATION REFUSED")
 }
 
-// THE RENDERING IS PINNED TO THE VARIANT, BOTH WAYS. The words are not free-floating: the verified outcome is
-// the only thing that prints MIGRATION VERIFIED and the only one that does not print MIGRATION REFUSED, each
-// refusal cause is the only thing printing its own sentence, and the verdict that used to be possible by
-// accident — one text carrying BOTH words, which the old grep had to refuse by hand — cannot be built at all.
 test fn each_outcome_renders_only_its_own_verdict() -> Bool {
   let verified_report = roadmap_acceptance_migration_report(outcome: migration_verified_outcome())
   let disagreement = roadmap_acceptance_migration_report(outcome: migration_refused_by(cause: ManifestDisagrees {
@@ -700,10 +651,6 @@ test fn each_outcome_renders_only_its_own_verdict() -> Bool {
       pattern: "the retired lane does not order")
 }
 
-// THE READ-BACK DOCUMENT IS ADMITTED ONLY WHEN EVERY PART IS. One refusal anywhere refuses the whole, which
-// is what keeps a half-read log from being quoted as a migration that completed — including a document the
-// host would not let us write, since an unread receipt is not a receipt. Each part is refused by CONSTRUCTION
-// of that reader's own refusal, not by a flag a caller could set wrongly.
 test fn the_read_back_refuses_when_any_single_part_refuses() -> Bool {
   let retired_refused = RetiredNodeIdsRefused { detail: "the event log directory is not opened" as NonEmptyStr }
   let history_refused = RoadmapAcceptanceEventHistoryLoadRefused { detail: "the event log could not be read" }

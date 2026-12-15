@@ -12,14 +12,6 @@ import std.optional { Absent, Optional, Present }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ROUTE EACH BRACE- OR PAREN-HEADED INPUT TAKES, NOT ONLY ITS VERDICT (v2.extdeps.languages.dag
-// dag_grammar_block_literal_head_expr, dag_grammar_empty_block_body_expr,
-// dag_grammar_arrow_lambda_name_head_expr). `= {}` is the empty brace literal (operator ruling
-// 2026-10-03, A): no block. `A => {}` is an empty arm block: the empty_block_body production.
-// `(a, b) => a` is an arrow lambda; `(a)` is a grouped expression and no lambda. Each claim pays ONE
-// parse of the smallest fragment that reaches its route, entering the grammar at the production
-// under test: `expr` for a value (the brace literal, the lambda, the group) and `match_arm` for an
-// arm body. Only the prepared grammar is shared, by declared demand.
 data bhr_empty_literal_source: String = "{}"
 data bhr_empty_arm_source: String = "t => {}"
 data bhr_lambda_source: String = "(a, b) => a"
@@ -57,7 +49,6 @@ fn bhr_count(root: Node, emitted: Symbol) -> Int {
   fold(root.children, init: here, f: fn(acc, e) { acc + bhr_count(root: e.target, emitted: emitted) })
 }
 
-// Accepted, with `emitted` appearing `times` times in the tree.
 fn bhr_route(text: String, file: Symbol, production: Symbol, emitted: Symbol, times: Int) -> Bool {
   match bhr_parse(text: text, file: file, production: production) {
     Present { value: tree } => bhr_count(root: tree, emitted: emitted) == times

@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_presentation_witness
 
+import gunbc.planning.piece { creates }
 import gunbc.roadmap.roadmap_project { membership_index }
 import gunbc.roadmap.roadmap_readiness { ReadinessGap, GapDependencies, GapDispatch }
 import test.claim.roadmap.roadmap_node_fixture { fx_authored, fx_authored_wi, fx_derivable, fx_derivable_wi, fx_ticket_row, fx_ticket_wi }
@@ -10,10 +11,6 @@ import gunbc.harness.harness_throughput {
   RoundSegmentKind, ReadRound, WriteRound, ReasonRound, UnmeasuredRound,
   RoundObservation }
 import extdeps.languages.json.emit { serialize_json }
-// The breadcrumb claims serialize an HtmlNode to text, and this language resolves a callee only through an
-// explicit import of the NAME (the compiler stopped at the first of the three sites below: srv1 reported
-// "effect summary incomplete: call to 'try_serialize_html_source'" at the breadcrumb claim). Naming the two
-// emission constructors too, because the arms match on them.
 import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
 
 import gunbc.roadmap.roadmap_model {
@@ -110,13 +107,6 @@ import std.content_hash { content_hash_atom }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Every witness here runs against CONSTRUCTED fixtures, never the live roadmap population — a live
-// count or row is a moving target that turns a semantic claim into a snapshot transcription (the A1
-// lesson, and the standing fixtures-not-live-counts rule). The specimen fixture is the operator's
-// falsifier row: seven obligations with
-// Environment/Workspace/Agent complete, four pending, worker process exited, session container
-// present.
-
 fn fx_specimen_segments() -> List<WorkflowSegment> {
   [
     WorkflowSegment { kind: EnvironmentWorkflowSegment, state: WorkflowSegmentComplete, detail: "admission receipt readable" },
@@ -138,14 +128,6 @@ fn fx_specimen_activity() -> ActivityView {
     current_activity: "Worked for 6m 34s",
   )
 }
-
-// The operator's worked example verbatim: 'session container present' beside 'process exited' must
-// not ship as an uninterpreted evidence pair. The routine specimen summary must (a) state the
-// consequence sentence, (b) name the NEXT obligation rather than implying a percentage, and (c)
-// carry the ledger's remaining count — the raw container/process facts appear only as labeled
-// evidence rows. The RED control: a summary that merely relabels the evidence ('process exited') or
-// asserts a scalar ('43%') has no arm that could produce it — the discriminating assertions below
-// fail if the consequence, the next obligation, or the derived count is dropped.
 
 test fn witness_specimen_summary_states_consequence_and_next_obligation() -> Bool {
   match fx_specimen_activity() {
@@ -201,12 +183,6 @@ test fn witness_agent_running_reads_as_working_not_completed() -> Bool {
   }
 }
 
-// A refusal is a first-class presentation state with its LOCATED reason, never a styling variant of
-// progress (gunbc.design_argument::fail_closed: typed, located). The discriminating fixture puts the refusal mid-ledger; the
-// view must surface a LABEL — the state word plus the short reason — as the summary, keep the full
-// (here short) reason as the located reason behind the disclosure, and rank a failed segment as
-// anomalous ActiveWork — distinct states with distinct remedies, and a refused ledger outranks a
-// failed one because the refusal names an evidence gap the failure count cannot explain.
 test fn witness_refused_segment_projects_located_reason() -> Bool {
   let segments = [
     WorkflowSegment { kind: EnvironmentWorkflowSegment, state: WorkflowSegmentComplete, detail: "" },
@@ -252,20 +228,8 @@ test fn witness_failed_segment_is_anomalous_active_work() -> Bool {
   }
 }
 
-// The ticket headline is ONE typed field read end-to-end. The discriminating input is a headline
-// that CONTAINS the legacy separators (an em-dash clause and a sentence break): under the deleted
-// recompose-and-reparse round trip ('**headline** — brief' then split at punctuation) it would come
-// back truncated at its own dash. The legacy residue is asserted separately on an AuthoredLine,
-// where the lead heuristic is the declared residue of this projection.
 test fn witness_ticket_headline_survives_own_punctuation() -> Bool {
-  let t = gunbc.roadmap.roadmap_authority.fields(
-    headline: "Close the wall — phase 2. Cleanly",
-    boundary: "brief text",
-    displaced_cost: "",
-    first_slice: "",
-    red_control: "",
-    out_of_scope: "",
-    handback: "")
+  let t = gunbc.roadmap.roadmap_authority.fields(headline: "Close the wall — phase 2. Cleanly")
   let rn = fx_ticket_row(identity: "rnfx_A2PRES0000000000000001", id: "a2-headline", t: t)
   row_headline(line: rn.line) == "Close the wall — phase 2. Cleanly"
 }
@@ -283,15 +247,6 @@ test fn witness_summary_is_absent_until_typed_source_exists() -> Bool {
     Present { value: _ } => false
   }
 }
-
-// The exact-constructor discrimination (operator constraint 3): 'active' is never a disjunction of
-// narrower facts. NoActiveAttempt projects to NoActiveWork with zero furniture; an unreadable
-// evidence situation projects to ActivityUnobservable PRESERVING its located reason — distinct from
-// both refusal and absence; a fully-complete ledger projects to CompletedWork (the receipt-backed
-// outcome), never to a routine ActiveWork whose summary happens to say complete. The RED controls
-// are the cross-arm assertions: if unobservable collapsed into absence the reason would be dropped
-// and the second witness fails; if terminal collapsed into active the third witness's CompletedWork
-// arm never matches.
 
 test fn witness_no_attempt_projects_zero_furniture() -> Bool {
   match activity_view_of(facts: NoActiveAttempt) {
@@ -349,10 +304,6 @@ fn fx_blocked() -> LaunchAdmission {
   LaunchRefused { refusal: LaunchNotReady { missing: [GapDependencies { blockers: ["a2-parent-1"] }] } }
 }
 
-// RLM-1: the dispatch action is the launch admission's projection. An admitted row's dispatch is
-// Available AND Primary; a refused row's dispatch is Unavailable and Secondary, carrying the
-// refusal's wire label and reason -- there is no override arm left to render a blocked row as
-// operable.
 test fn witness_admitted_dispatch_is_primary_refused_is_unavailable() -> Bool {
   let ready_view = action_view(lifecycle: OpenLifecycle, admission: fx_admitted(node_id: "a2-row"))
   let blocked_view = action_view(lifecycle: OpenLifecycle, admission: fx_blocked())
@@ -379,16 +330,6 @@ test fn witness_admitted_dispatch_is_primary_refused_is_unavailable() -> Bool {
 test fn witness_done_rows_offer_no_dispatch() -> Bool {
   count(dispatch_action(lifecycle: DoneLifecycle, admission: fx_admitted(node_id: "a2-row"))) == 0
 }
-
-// The session action derives from the OBSERVED cleanup admission and nothing else (operator blocker
-// 4, 2026-08-01). The prior constructor minted an ActionAvailable ClearSessionAction whenever the
-// activity arm looked active/refused/completed — availability inferred from presentation state, the
-// fabrication the two-axis note forbids in the other direction. The discriminating trio: an allowed
-// observed cleanup is Available and Diagnostic; an observed-but-disallowed cleanup is
-// ActionUnavailable (this arm's first real consumer) while KEEPING its label and detail so the
-// refusal is legible; no observed cleanup action is NoSessionAction, not an empty-labeled button.
-// The RED: the deleted arm — action_view over any activity yields no ClearSessionAction — is
-// asserted directly, so reintroducing the fabrication reds.
 
 test fn witness_session_action_derives_from_observed_admission() -> Bool {
   let allowed = session_action_view(cleanup_action: "clear", cleanup_allowed: true, cleanup_detail: "only retained tmux session metadata will be removed")
@@ -430,11 +371,6 @@ test fn witness_action_view_never_fabricates_cleanup() -> Bool {
     && action_view_has_no_clear(v: action_view(lifecycle: ReviewLifecycle, admission: fx_blocked()))
 }
 
-// The decided session line and title detail (operator blocker 5): the client formerly concatenated
-// 'session · present — ' + process_state and its own provider-facts title in TypeScript — a second
-// prose authority. Both strings are now decided here and the witness pins them, including the
-// empty-process-detail arm (no dangling separator).
-
 test fn witness_session_facts_line_and_detail_are_decided() -> Bool {
   let v = session_facts_view(
     process: WorkerProcessExited { exit_code: 0, last_command: "codex" },
@@ -462,21 +398,8 @@ test fn witness_session_facts_line_and_detail_are_decided() -> Bool {
     && bare.detail == "provider codex (configured codex, readiness ready) — gunbc-belt-a2-row"
 }
 
-// Lifecycle discriminates on the node's own facts, distinct from frontier scheduling: a node with
-// unmerged evidence is open; merged evidence without acceptance is review — implementation
-// artifacts never accept (roadmap_acceptance_boundary_note); a node the acceptance history lists as
-// accepted is done (omitted_node_lifecycle, the only route to DoneLifecycle: a node definition
-// carries no acceptance). The third state this claim used to carry — a node whose own line said
-// superseded — is gone: retirement is a fact of the event log, and a retired node leaves the plan
-// instead of rendering closed, which is claimed where the fact lives
-// (test.claim.roadmap.roadmap_event_log_witness::a_retired_node_leaves_the_plan_the_way_an_accepted_one_does).
-
 test fn witness_lifecycle_axes_discriminate() -> Bool {
   let open_node = fx_authored(identity: "rnfx_A2PRES0000000000000003", id: "a2-open", content: "open work")
-  // REVIEW IS A DERIVED STATE, NOT A LABEL: a row reaches it only through a DerivableLine whose pull requests
-  // are all merged (gunbc.roadmap.roadmap_status:item_is_done — an AuthoredLine never states its own ending), so
-  // the arm uses the derivable fixture and asks it twice, with its request unmerged and merged. One fixture
-  // asked both ways is what makes the pair mean review rather than a fixture merely named that way.
   let review_node = fx_derivable(
     identity: "rnfx_A2PRES0000000000000004", id: "a2-review", prs: [700],
     title: "Reviewable", description: "a derivable line with one pull request")
@@ -486,15 +409,6 @@ test fn witness_lifecycle_axes_discriminate() -> Bool {
     && work_lifecycle_key(l: omitted_node_lifecycle(rn: open_node, merged: [], accepted: true)) == "done"
     && work_lifecycle_key(l: omitted_node_lifecycle(rn: open_node, merged: [], accepted: false)) == "open"
 }
-
-// Owner, repo, sizing, and carriers are supporting facts for the disclosure region — present when
-// declared, absent (not empty-labeled) when not. SIZING IS NOW THE ABSENT ONE: the row's badge is
-// derived (gunbc.roadmap.roadmap_sizing) and the deriver is a stub, so a fixture node carries its repo and
-// no sizing cell. A sizing badge appearing here again means the deriver started answering, which is
-// the declared drop gunbc.rung_drop.roadmap_sizing_authored_to_derived retiring. The integration witness drives work_row_view
-// end-to-end on a fixture node and asserts the composed row: typed headline, honest Absent summary,
-// the typed scheduling position with its complete blocker set, and the actions/facts composed from
-// the same fixture.
 
 fn fx_row_nodes() -> List<RoadmapNode> {
   [
@@ -511,9 +425,6 @@ fn fx_row_edges() -> List<RoadmapEdge> {
   ]
 }
 
-// The fixture states the event log's two sets, because the row context carries them to every graph a
-// row's rendering builds: a claim about a child whose parent the log closed says so here, and a claim
-// about an open parent leaves the default empty lists -- the plan's own absence, not an unasked question.
 fn fx_row_launch(
   nodes: List<RoadmapNode>,
   edges: List<RoadmapEdge>,
@@ -574,13 +485,6 @@ test fn witness_work_row_view_composes_from_fixture() -> Bool {
     && match row.activity { NoActiveWork => true ActiveWork { summary: _, obligations: _, remaining_obligation_count: _, current_activity: _, attention: _, evidence: _ } => false ActiveWorkRefused { summary: _, located_reason: _, evidence: _, obligations: _ } => false LegacySupersedableAttempt { summary: _, located_reason: _, attempt_key: _, evidence: _ } => false CompletedWork { outcome: _, evidence: _, obligations: _ } => false ActivityUnobservable { reason: _ } => false }
 }
 
-// The scheduling axis is the dispatcher's readiness (gunbc.roadmap.roadmap_readiness): a complete
-// node whose prerequisites are closed is Ready; a complete node under an open parent is NotReady
-// CARRYING that blocker as its one missing fact; an unsized row that supplies no dispatch facts is
-// NotReady on each of them (never conflated with a blocked one -- it has no blocker to fabricate);
-// Scheduling is projected from derivation, blockers and sizing alone. The arm this claim used to
-// carry — a node whose line said superseded, whatever else held — left with that line; what the
-// log says is over is no longer in the plan to be scheduled.
 test fn witness_scheduling_projects_typed_positions() -> Bool {
   let nodes = fx_row_nodes()
   let edges = fx_row_edges()
@@ -596,9 +500,6 @@ test fn witness_scheduling_projects_typed_positions() -> Bool {
     })
 }
 
-// The blocker is visible IN THE BAR (2026-09-21 redesign): every upcoming row's signal names its
-// specific blockers — including the single-blocker case the retired title-adjacent line used to
-// leave to the tree's nesting. A ready row's signal is its next action instead.
 test fn witness_bar_signal_names_blockers_for_upcoming_rows() -> Bool {
   let bar_two = task_bar_view_of(view: fx_row(activity: NoActiveWork), observation: ObservationsNominal)
   let single_nodes = [
@@ -619,11 +520,6 @@ test fn witness_bar_signal_names_blockers_for_upcoming_rows() -> Bool {
     && (match bar_two.fill { BarFillNone => true BarFillStages => false BarFillProject => false BarFillClosed => false })
     && (match bar_ready.fill { BarFillNone => true BarFillStages => false BarFillProject => false BarFillClosed => false })
 }
-
-// The workspace grouping (operator blocker 6): a row with active or refused work belongs to the
-// operator's attention band above every idle Ready row; CompletedWork stays in its scheduling
-// bucket because a finished receipt is not work in flight; unobservable rows do not join the active
-// band — unknowable never rounds to active any more than to absent.
 
 fn band_entry_row_count(entries: List<WorkBandEntry>) -> Int {
   fold(entries, init: 0, f: (acc, e) => match e {
@@ -652,15 +548,6 @@ test fn witness_daily_workspace_surfaces_active_above_ready() -> Bool {
     && !band_entry_has_active(entries: ws.not_ready)
 }
 
-// The family-once receipts, all against constructed facts. Stated-once: two listed members plus one
-// UNLISTED lookalike (its headline literally starts with the family claim prose) produce ONE
-// BandFamily carrying the claim, member rows whose headlines are the typed SUBJECTS verbatim, and
-// the lookalike as an ungrouped BandRow with its fused headline untouched — membership is the typed
-// fact list, never a prefix scan, in both directions (a subject CONTAINING claim prose is not
-// stripped; a headline MATCHING claim prose is not captured). Attention-outranks-taxonomy: a member
-// with active work leaves for the Active band as an individual row while the group keeps only its
-// remaining member. Missing decl: a member fact naming an undeclared family renders as its own
-// ungrouped row (no fabricated header).
 fn fx_family_member_row(node_id: String, headline: String, activity: ActivityView) -> WorkRowView {
   let base = fx_row(activity: activity)
   WorkRowView {
@@ -772,10 +659,6 @@ test fn witness_undeclared_family_member_stays_ungrouped_row() -> Bool {
     })
 }
 
-// Routine-state collapse both directions: the open default derives chip-hidden (the band and the
-// node class still carry the state), and every departing lifecycle derives chip-shown. A future
-// lifecycle arm added without a chip decision fails compile at the match, not silently.
-
 test fn witness_lifecycle_chip_only_when_discriminating() -> Bool {
   !lifecycle_chip_renders(l: OpenLifecycle)
     && lifecycle_chip_renders(l: ReviewLifecycle)
@@ -783,12 +666,6 @@ test fn witness_lifecycle_chip_only_when_discriminating() -> Bool {
     && lifecycle_chip_renders(l: DoneLifecycle)
 }
 
-// The one-failure-once discrimination: a workspace-level refusal produces ONE banner (the impact
-// view carries the located reason) and covers each row's unobservable narration — only the
-// unobservable arm, and only while the workspace impact is present. The REDs: an active row is
-// never covered (a live attempt's narration must survive a broken observation channel claim), and
-// with a nominal workspace observation a row-specific unobservable reason narrates on its own row
-// (coverage false).
 test fn witness_workspace_impact_narrates_once() -> Bool {
   let impact = observation_impact_view(workflow_refused: Present { value: "GET /workflow.json refused: connection refused" })
   let nominal = observation_impact_view(workflow_refused: none)
@@ -805,14 +682,6 @@ test fn witness_workspace_impact_narrates_once() -> Bool {
     && !workspace_covers_row_activity(observation: impact, a: fx_specimen_activity())
     && !workspace_covers_row_activity(observation: nominal, a: unobs)
 }
-
-// ── The status-surface ruling (operator, 2026-09-20) ────────────────────────────────────────────
-//
-// Four receipts, all over constructed payloads: an enumerated dump never renders inline (count +
-// bounded excerpt + the receipt pointer, even behind the disclosure); identical lane failures
-// aggregate in the label while the per-lane clauses stay reachable but bounded; a refused lane's
-// surface text is the state word plus a short reason, never the raw payload; and staleness is a
-// revision comparison with two honest empty arms.
 
 fn fx_dump_lines(n: Int) -> List<String> {
   if n <= 0 {
@@ -836,9 +705,6 @@ fn fx_uniform_review_detail() -> String {
   join(map(fx_lane_keys(), k => join([k, ": reviewer exited 1 without a verdict"], "")), " · ")
 }
 
-// The 98-file dump: bounded to count + first excerpt-budget entries + the pointer; the 4th entry
-// and the tail never reach the surface. RED: a renderer passing the payload through keeps
-// lane-4/lane-98 present and the first assertion fails.
 test fn witness_bounded_dump_renders_count_excerpt_and_pointer() -> Bool {
   let bounded = workflow_segment_detail_bounded(detail: join(fx_dump_lines(n: 98), "\n"))
   string_contains(s: bounded, pattern: "95 more of 98")
@@ -849,15 +715,11 @@ test fn witness_bounded_dump_renders_count_excerpt_and_pointer() -> Bool {
     && !string_contains(s: bounded, pattern: "src/lane-98.dag")
 }
 
-// The passthrough arm is the control for the bound's discriminating direction: an ordinary
-// one-sentence reason renders untouched, so the bound cannot be satisfied by truncating everything.
 test fn witness_short_detail_passes_the_bound_untouched() -> Bool {
   workflow_segment_detail_bounded(detail: "turn.completed with process unobserved: no exit was established")
     == "turn.completed with process unobserved: no exit was established"
 }
 
-// Fourteen identical lane failures aggregate to one uniform claim; mixed messages do not —
-// non-uniformity is information the label may not erase.
 test fn witness_uniform_lane_failures_aggregate() -> Bool {
   match activity_uniform_lane_summary(detail: fx_uniform_review_detail()) {
     Present { value: aggregate } =>
@@ -878,9 +740,6 @@ test fn witness_mixed_lane_failures_do_not_aggregate() -> Bool {
   }
 }
 
-// The refused Review lane end to end: the surface label is the state word plus the aggregate — no
-// criterion key, no raw enumeration — and the located reason behind the disclosure is itself
-// bounded (first three lanes + the count + the pointer).
 test fn witness_refused_review_lane_labels_and_bounds() -> Bool {
   match activity_view_from_parts(
     segments: [
@@ -906,9 +765,6 @@ test fn witness_refused_review_lane_labels_and_bounds() -> Bool {
   }
 }
 
-// Staleness is a revision comparison, both honest arms included: a readable launch revision that
-// differs from the deployed head is stale; the same revision is not; an unreadable launch record
-// (empty observation) dims nothing; and an unobservable current revision dims nothing at all.
 test fn witness_stale_attempt_nodes_compares_revisions() -> Bool {
   let observations = [
     AttemptRevisionObservation { node_id: "n-stale", launch_revision_hex: "aaaa" },
@@ -921,14 +777,6 @@ test fn witness_stale_attempt_nodes_compares_revisions() -> Bool {
     && count(stale_attempt_nodes(observations: observations, current_revision_hex: "")) == 0
 }
 
-// ── Project hierarchy (operator request 2026-09-20) ────────────────────────────────────────────
-//
-// The derivation direction, pinned first because it has been inverted twice: edge(child: X,
-// parent: Y) means X depends on Y, so a project's TASKS are its PREREQUISITES — the rows named in
-// the parent position of its edges. The exemplar is the arc shell-typed-invocation, which the
-// authority points at its ten shell-dag-* tasks with edge(child: "shell-typed-invocation",
-// parent: "shell-dag-X"). Every fixture here is constructed; no live roadmap population is read.
-
 fn fx_sized(id: String, content: String) -> RoadmapNode {
   fx_authored_wi(
     identity: join(["rnfx-", id], ""),
@@ -937,10 +785,6 @@ fn fx_sized(id: String, content: String) -> RoadmapNode {
     repo: "gunbc")
 }
 
-// The ids this file's fixture event log holds RETIRED. Only the log retires a node
-// (gunbc.roadmap.roadmap_authority::roadmap_retired_node_ids_load), so a hand-built population that
-// needs a closed task says so on the projection's own output type — the WorkRowView's lifecycle —
-// instead of fitting a node row to look closed, which is the second home the ruling deleted.
 fn fx_fixture_log_retired_labels() -> List<String> {
   ["hier-task-done", "hier-task-superseded", "hier-cc-t1"]
 }
@@ -966,13 +810,6 @@ fn fx_hier_view(rn: RoadmapNode, nodes: List<RoadmapNode>, edges: List<RoadmapEd
   }
 }
 
-// What closes a task is not a shape a node definition can state: acceptance and retirement are facts
-// of the event log, and a node the log has taken off the plan leaves it entirely
-// (gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08). So both closed tasks here
-// are ordinary nodes, and the closure they are counted under is stated where the renderer reads it —
-// on the WorkRowView, by fx_hier_view, for the ids in fx_fixture_log_retired_labels(). The id strings
-// are this fixture's own labels and name no model state. The open task and the review task (a merged
-// PR with no acceptance) are the two that are not closed, which is what the counts are about.
 fn fx_hier_nodes() -> List<RoadmapNode> {
   [
     fx_sized(id: "hier-project", content: "project headline — project brief"),
@@ -1042,9 +879,6 @@ fn fx_project_tree(rows: List<WorkRowView>, edges: List<RoadmapEdge>, node_id: S
     rows: rows, edges: edges, members: [], depth: 1, fuel: count(rows), memberships: membership_index(memberships: fixture_nesting_relation(edges: edges)))
 }
 
-// THE DIRECTION WALL: the project's display children are the rows in the PARENT position of its
-// edges (its prerequisites), in edge declaration order; the prerequisite rows own no tree of their
-// own. An inversion of this derivation reds every conjunct.
 test fn witness_project_tasks_are_prerequisites() -> Bool {
   let rows = fx_hier_rows(activity_for_open: NoActiveWork, standing_for_open: none)
   let edges = fx_hier_edges()
@@ -1055,14 +889,6 @@ test fn witness_project_tasks_are_prerequisites() -> Bool {
     && !row_is_project(rows: rows, edges: edges, members: [], row: fx_row_of(rows: rows, node_id: "hier-task-open"), memberships: membership_index(memberships: fixture_nesting_relation(edges: edges)))
 }
 
-// PROGRESS COUNTS CLOSURE, NEVER IMPLEMENTATION EVIDENCE: closed = the event log has taken the node
-// off the plan (roadmap_presentation.row_is_closed over the projection's report; acceptance needs a
-// live receipt and retirement needs a Retired event), so the two tasks this fixture's log holds
-// retired close and the review task — a merged PR without an acceptance — does
-// not. A derivation that counted "has a PR" as closed
-// would report 3 of 4 here; the correct answer is 2 of 4. The project itself is upcoming (two
-// unmet prerequisites) and carries its four tasks nested in edge declaration order; the bands the
-// tasks left behind are empty because every one of them renders exactly once, inside the tree.
 test fn witness_project_progress_counts_only_what_the_log_says_is_over() -> Bool {
   let rows = fx_hier_rows(activity_for_open: NoActiveWork, standing_for_open: none)
   let edges = fx_hier_edges()
@@ -1087,11 +913,6 @@ test fn witness_project_progress_counts_only_what_the_log_says_is_over() -> Bool
     && band_entry_row_count(entries: ws.done) == 0
 }
 
-// NOTHING VANISHES, NOTHING DUPLICATES, and GROUP-EVERYWHERE (operator feedback 2026-09-21,
-// amending ACTIVE-SURFACES): the open task with a live attempt NESTS under its project like every
-// other task — the project root joins the Active band because its subtree carries live work,
-// renders there as ONE grouped project row (auto-open by the live-subtree pulse), and every
-// rendered input row appears in the composed workspace exactly once, in its nested position.
 test fn witness_workspace_nesting_loses_no_node_and_duplicates_none() -> Bool {
   let rows = fx_hier_rows(activity_for_open: fx_specimen_activity(), standing_for_open: none)
   let edges = fx_hier_edges()
@@ -1118,10 +939,6 @@ test fn witness_workspace_nesting_loses_no_node_and_duplicates_none() -> Bool {
     && band_entry_row_count(entries: ws.done) == 0
 }
 
-// A projectless row with a live attempt renders FLAT in the Active band (the band's other top-level
-// shape), while an idle sibling stays in its scheduling band — the band's membership is root-grain:
-// the active row's own position is top-level because nothing nests it, not because it was pulled
-// out of a tree.
 test fn witness_projectless_active_row_renders_flat_in_active() -> Bool {
   let nodes = [
     fx_sized(id: "hier-solo-active", content: "solo live row"),
@@ -1154,7 +971,6 @@ test fn witness_projectless_active_row_renders_flat_in_active() -> Bool {
     })
 }
 
-// Blocker declaration order cannot choose ownership. Only the independent nesting does.
 test fn witness_shared_prerequisite_uses_only_authored_nesting() -> Bool {
   let nodes = [fx_sized(id: "hier-p1", content: "project one"), fx_sized(id: "hier-p2", content: "project two"), fx_sized(id: "hier-shared", content: "shared prerequisite")]
   let edges = [gunbc.roadmap.roadmap_authority.edge(child: "hier-p2", parent: "hier-shared"), gunbc.roadmap.roadmap_authority.edge(child: "hier-p1", parent: "hier-shared")]
@@ -1167,10 +983,6 @@ test fn witness_shared_prerequisite_uses_only_authored_nesting() -> Bool {
     && count(fx_ws_rendered_ids(ws: daily_workspace_view(rows: rows, edges: edges, program: none, observation: ObservationsNominal, families: [], members: [], memberships: nesting)) |> filter(id => id == "hier-shared")) == 1
 }
 
-// THE EXPANSION RULE IS A PURE FUNCTION OF SUBTREE STATE: a project opens when a descendant has a
-// live attempt (whether that descendant renders nested or surfaced to the Active band) or a
-// non-routine event-log standing (the motion states — here in_progress), and stays collapsed when
-// every subtask is quiet. NodeOpen is the routine default and never opens anything.
 test fn witness_project_auto_open_follows_subtree_pulse() -> Bool {
   let edges = fx_hier_edges()
   let live = fx_hier_rows(activity_for_open: fx_specimen_activity(), standing_for_open: none)
@@ -1185,12 +997,6 @@ test fn witness_project_auto_open_follows_subtree_pulse() -> Bool {
     && !row_pulses(row: fx_row_of(rows: quiet, node_id: "hier-task-open"))
 }
 
-// SINGLE-CHILD CHAIN COLLAPSE (operator ruling 2026-09-21): a project whose ONLY display child is
-// itself a project collapses — the shell-residue-zero → shell-gate-migration →
-// shell-effectplan-to-bash → shell-typed-invocation chain shape — rendering as ONE project row
-// carrying the topmost identity, the swallowed intermediates as its chain, and the chain end's
-// tasks as its entries. The whole chain renders exactly once (chain members are accounted in
-// project_tree_row_ids), and the depth the entries sit at is one below the top row.
 test fn witness_single_child_chain_collapses() -> Bool {
   let nodes = [
     fx_sized(id: "hier-chain-a", content: "chain top"),
@@ -1230,9 +1036,6 @@ test fn witness_single_child_chain_collapses() -> Bool {
     && band_entry_row_count(entries: ws.ready) == 0
 }
 
-// MULTI-CHILD PROJECTS NEVER COLLAPSE: with two display children the recursion keeps its nested
-// project arm — the intermediate renders as ProjectNested one level deeper with its own tree, its
-// own (empty) chain, and its own entries.
 test fn witness_multi_child_project_never_collapses() -> Bool {
   let nodes = [
     fx_sized(id: "hier-multi-a", content: "top project"),
@@ -1274,9 +1077,6 @@ test fn witness_multi_child_project_never_collapses() -> Bool {
     })
 }
 
-// CHAIN-END COUNTING: the collapsed top row's k of n is the chain END's display children — the
-// shell chain's shape, where the residue-zero row counts the arc's tasks (here one done task and
-// one open task of two), not the intermediates.
 test fn witness_chain_end_tasks_count_in_top_row() -> Bool {
   let nodes = [
     fx_sized(id: "hier-cc-r", content: "residue analogue"),
@@ -1313,8 +1113,6 @@ test fn witness_chain_end_tasks_count_in_top_row() -> Bool {
     })
 }
 
-// A shared prerequisite nests only under its authored owner. Other dependents retain a
-// blocking link, but neither count it as their child nor claim an empty owned-task denominator.
 test fn witness_shared_project_child_collapses_only_under_owner() -> Bool {
   let nodes = [
     fx_sized(id: "hier-sp-p1", content: "project one"),
@@ -1351,10 +1149,6 @@ test fn witness_shared_project_child_collapses_only_under_owner() -> Bool {
     })
 }
 
-// FAMILY-FIRST: the closing-contract family is the presentation authority for its generated task
-// rows, so a family member that is also a project's prerequisite stays in its family group —
-// never nested, never counted, never duplicated — and the would-be project renders as an ordinary
-// flat row.
 test fn witness_family_member_never_nests() -> Bool {
   let nodes = [
     fx_sized(id: "hier-fam-project", content: "family-adjacent project"),
@@ -1388,14 +1182,6 @@ test fn witness_family_member_never_nests() -> Bool {
       Absent => false
     })
 }
-
-// ── Hero rows, red flags, and activity classification (operator request 2026-09-21) ─────────────
-//
-// The semantic activity-line classes derive from TYPED sources only — the round ledger's segment
-// kinds, the decided activity arm and attention — never from the rendered text. Every class has a
-// discriminating fixture below, plus one unclassifiable-stays-neutral control; exec is the
-// declared vocabulary member with no on-page producer today (its trigger is named in the authority
-// comment: ProviderRunning carrying the typed ProviderItemActivity).
 
 fn fx_refused_activity() -> ActivityView {
   activity_view_from_parts(
@@ -1449,9 +1235,6 @@ test fn witness_activity_line_classification_is_typed() -> Bool {
     && activity_line_class_key(c: ActivityLineExec) == "exec"
 }
 
-// The refused and completed arms carry their obligation roster (the hero stage strip reads it):
-// the refused strip shows WHICH segment is red, the completed strip reads all-done. Constructed
-// before this increment they had no segments field, and the strip had nothing to paint.
 test fn witness_refused_and_completed_arms_carry_the_roster() -> Bool {
   match fx_refused_activity() {
     ActiveWorkRefused { summary: _, located_reason: _, evidence: _, obligations } =>
@@ -1478,10 +1261,6 @@ test fn witness_refused_and_completed_arms_carry_the_roster() -> Bool {
     }
 }
 
-// THE RED FLAG DERIVES FROM DECIDED STATES: a project whose subtree carries a refused or a failed
-// (anomalous) attempt flags; the same tree quiet or green does not. The erred row itself keeps the
-// attention law and surfaces in the Active band — the flag is derived over display children,
-// whether or not they render nested.
 test fn witness_project_red_flag_derives_from_decided_states() -> Bool {
   let edges = fx_hier_edges()
   let rows_ok = fx_hier_rows(activity_for_open: NoActiveWork, standing_for_open: none)
@@ -1497,21 +1276,12 @@ test fn witness_project_red_flag_derives_from_decided_states() -> Bool {
     && !row_activity_erred(row: fx_row_of(rows: rows_ok, node_id: "hier-task-open"))
 }
 
-// The wire carries the DECIDED summary class so the client paints it verbatim (the single
-// projection authority's wire half): refused flags error-refusal, completed reads done, a routine
-// active attempt stays neutral.
 test fn witness_wire_carries_decided_summary_class() -> Bool {
   string_contains(s: serialize_json(v: activity_view_json_value(view: fx_refused_activity())), pattern: "\"summary_class\": \"error-refusal\"")
     && string_contains(s: serialize_json(v: activity_view_json_value(view: fx_completed_activity())), pattern: "\"summary_class\": \"done\"")
     && string_contains(s: serialize_json(v: activity_view_json_value(view: fx_specimen_activity())), pattern: "\"summary_class\": \"neutral\"")
     && string_contains(s: serialize_json(v: activity_view_json_value(view: NoActiveWork)), pattern: "\"summary_class\": \"neutral\"")
 }
-
-// ── The taskbar (owner-endorsed redesign 2026-09-21: "the task IS the bar") ─────────────────────
-//
-// The decided bar content per situation class: each arm below is the discriminating fixture of
-// its class — startable, underway, attention (refused AND failed), result, blocked, closed,
-// stale. The bar is derived from decided row state alone; the renderer only paints it.
 
 fn fx_bar_fill_key(bar: TaskBarView) -> String {
   match bar.fill {
@@ -1566,12 +1336,6 @@ test fn witness_bar_content_per_situation_class() -> Bool {
     && !stale.attention
 }
 
-// THE HONESTY LAWS at the seam: the bar's fill is a named thing or nothing. A row with a rounds
-// LEDGER but no decided attempt fills NOTHING (elapsed time and consumed rounds never fill a bar —
-// they render as raw detail in the inspection). A pending Agent segment beside an EXITED process
-// still reads pending in the signal: worker termination completes nothing (completion is the
-// reconciliation's contract over segment states). No arm computes a percentage — stage_count_label
-// is a named count over decided states, witnessed here in both its shapes.
 test fn witness_bar_never_fills_from_time_or_termination() -> Bool {
   let nodes = fx_row_nodes()
   let edges = fx_row_edges()
@@ -1600,10 +1364,6 @@ test fn witness_bar_never_fills_from_time_or_termination() -> Bool {
     && stage_count_label(obligations: []) == ""
 }
 
-// REQUIRES VS CONTAINS, at the derivation: a display child owned by ANOTHER project is a
-// dependency LINK on this row (never a nested member or part of its progress denominator); the
-// owner's tree keeps the member. fleet-closed-loop-converge's link to shell-gate-migration is the
-// live shape this fixture models.
 test fn witness_non_primary_child_is_a_link_not_a_member() -> Bool {
   let nodes = [
     fx_sized(id: "hier-sp-p1", content: "project one"),
@@ -1627,10 +1387,6 @@ test fn witness_non_primary_child_is_a_link_not_a_member() -> Bool {
     && map(p2.entries, x => fx_entry_id(entry: x)) == ["hier-sp-t"]
 }
 
-// THE ISSUE TABLE'S FLATTENING LAW (owner ruling 2026-09-22): the default view is one flat
-// searchable table — every rendered issue exactly once, including rows the tree nests and
-// projects the tree collapses. The table is the forest ENUMERATED, not a second derivation:
-// same rows, same order, one place each.
 test fn witness_issue_table_flattens_every_rendered_row_once() -> Bool {
   let rows = fx_hier_rows(activity_for_open: fx_specimen_activity(), standing_for_open: none)
   let edges = fx_hier_edges()
@@ -1642,8 +1398,6 @@ test fn witness_issue_table_flattens_every_rendered_row_once() -> Bool {
     && all(forest, id => count(table |> filter(i => i == id)) == 1)
 }
 
-// Collapsed chain members are issues too: swallowed in the tree, flat in the table — each
-// exactly once in each view's enumeration.
 test fn witness_issue_table_carries_collapsed_chain_members_flat() -> Bool {
   let nodes = [
     fx_sized(id: "hier-chain-a", content: "chain top"),
@@ -1663,12 +1417,6 @@ test fn witness_issue_table_carries_collapsed_chain_members_flat() -> Bool {
     && (match table.first() { Present { value: id } => id == "hier-chain-a" Absent => false })
 }
 
-// THE ISSUE'S DEPENDENCY RELATIONS (owner ruling 2026-09-22: blocking edges express dependencies;
-// revised 2026-10-04: a relation is its declared edges). Blocking names the dependents this issue
-// blocks. Blocked by names EVERY declared prerequisite, the closed one included: closed describes
-// the prerequisite, and whether the edge still holds the issue back is the readiness predicate's
-// answer, not this list's. The discriminating red is a relation that drops the closed prerequisite
-// -- it would make the row count say one where two edges are declared.
 fn fx_supplied_status(rn: RoadmapNode) -> NodeStatus {
   if (rn.node as String) == "lnk-done" { node_status_derived(status: DisplayDone) } else { node_status_derived(status: DisplayReady) }
 }
@@ -1692,11 +1440,6 @@ test fn witness_dependency_relations_list_every_declared_edge() -> Bool {
     && summary.total == 2 && summary.closed == 1
 }
 
-// THE WORK TAB'S HISTORY ORDER (owner ruling 2026-09-22: execution history as taskbar rows,
-// newest first): the ledger's clocked rounds reverse so the freshest turn heads the list; a
-// refused ledger renders no rows at all — absence earns no furniture. The first round has no
-// predecessor epoch, so the clocked segments carry steps 2..4; newest first reads 4,3,2 — the
-// strip's own segment authority, reversed.
 test fn witness_issue_work_history_is_newest_first() -> Bool {
   let ledger = RoundsObserved { rounds: [
     RoundObservation { step: 1, input_tokens: 0, output_tokens: 10, epoch_ms: 0, files_changed: none, tool_calls: none },
@@ -1709,12 +1452,6 @@ test fn witness_issue_work_history_is_newest_first() -> Bool {
     && count(issue_work_history_rounds(ledger: RoundsUnobserved { reason: "refused" as NonEmptyStr })) == 0
 }
 
-// THE FOUR-FACT PRESENT-TENSE EXPLANATION (owner ruling 2026-09-22): one concise present-tense
-// sentence per state, derived from the four facts that stay separate on the row — planning
-// status (lifecycle × scheduling), the current obligation, the attempt outcome, the delivery
-// evidence. The discriminating reds: an upcoming row NAMES its blockers ("blocked on a, b",
-// never "pending"); a done row says its evidence is under review (never a bare "done"); an
-// unobservable attempt says so in the sentence, not by absence.
 fn fx_explanation_view(scheduling: WorkScheduling, activity: ActivityView) -> WorkRowView {
   WorkRowView {
     node_id: "fx-explain",
@@ -1752,8 +1489,6 @@ test fn witness_issue_status_label_present_tense_cases() -> Bool {
        })) == "Active"
 }
 
-// A pending stage NAMES what it waits on (never a bare "pending"), and settled states keep their
-// own key; with no unsettled position ahead, the pending label stays honest as "pending".
 test fn witness_pending_stage_names_what_it_waits_on() -> Bool {
   let roster = [
     WorkflowSegment { kind: EnvironmentWorkflowSegment, state: WorkflowSegmentComplete, detail: "" },
@@ -1767,26 +1502,8 @@ test fn witness_pending_stage_names_what_it_waits_on() -> Bool {
     && issue_wait_state_label(state_key: "refused", wait_target: "workspace") == "refused"
 }
 
-// ── Project path breadcrumb and project suite (operator request 2026-09-29) ───────────────────
-//
-// The breadcrumb's ONLY derivation is the hierarchy view's chain, which is the one parent walk
-// (gunbc.roadmap.roadmap_lineage) over the rows the fixture plants. The chain must end at a row
-// declaring AdmittedRoot. Every fixture is constructed; no live roadmap population is read.
-
 fn fx_aln_fields(headline: String, brief: String) -> TicketFields {
-  TicketFields {
-    headline: headline,
-    brief: brief,
-    displaced_cost: "fixture displaced cost",
-    current_state: "fixture current state",
-    first_slice: "fixture first slice",
-    red_control: "fixture red control",
-    out_of_scope: "fixture out of scope",
-    handback: "fixture handback",
-    updates: [],
-    authored_on: "",
-    last_verified_on: "",
-  }
+  TicketFields { headline: headline, produces: [creates(module_path: brief)], needs: [], checks: [] }
 }
 
 fn fx_aln_ticket(id: String, headline: String, brief: String) -> RoadmapNode {
@@ -1802,9 +1519,6 @@ fn fx_aln_ticket(id: String, headline: String, brief: String) -> RoadmapNode {
   }
 }
 
-// The fixture rows take their parents from the planted memberships (the membership list is a
-// projection of the rows' parents, so the planted rows carry what the planted list says); the one
-// node named gunbc-project-root is the admitted root.
 fn fx_aln_with_parent(n: RoadmapNode, memberships: List<gunbc.roadmap.roadmap_nesting.RoadmapMembership>) -> RoadmapNode {
   let mine = memberships |> filter(m => m.member == (n.node as String))
   RoadmapNode {
@@ -1845,11 +1559,6 @@ fn fx_aln_rooted_memberships() -> List<gunbc.roadmap.roadmap_nesting.RoadmapMemb
   ]
 }
 
-// The tree is the markup after the issue-path-tree list opens (the collapsed summary before it
-// repeats two of the titles). `outer` nests `inner` when outer's text precedes inner's there, which
-// in a list nested one level per chain level is the nesting order. The red this pins is real: the
-// first rendering of the chain put the current node outermost with the root inside it, and every
-// other conjunct of the witness below still held.
 fn fx_tree_nests_in_order(html: String, outer: String, inner: String) -> Bool {
   match split(s: html, delimiter: "<ol class=\"issue-path-tree\">").last() {
     Absent => false
@@ -1860,11 +1569,6 @@ fn fx_tree_nests_in_order(html: String, outer: String, inner: String) -> Bool {
   }
 }
 
-// THE ROOTED ARM, ROOT-TO-LEAF: a rooted node's breadcrumb lists the root first and the node itself
-// last; every ancestor carries a link to its canonical /issue/ route and its slug rides the title
-// attribute; the current node is the page and renders as PLAIN TEXT (no /issue/ self-link anywhere
-// in the nav). Ancestors are one kind of node: the chain has no project/task split to match on. A
-// leaf-first order or a partial path reds every conjunct.
 test fn witness_issue_breadcrumb_renders_root_to_leaf_with_canonical_links() -> Bool {
   let chain = fx_aln_chain(task: "hier-aln-task", memberships: fx_aln_rooted_memberships(), nodes: fx_aln_rooted_nodes())
   let structural = match chain {
@@ -1891,11 +1595,6 @@ test fn witness_issue_breadcrumb_renders_root_to_leaf_with_canonical_links() -> 
   structural && rendered
 }
 
-// THE NESTING ORDER, ALONE: the tree nests one level per chain level with the root outermost and the
-// current node innermost. It is its own claim so that its red names the defect: with the current
-// node drawn outermost, every conjunct of the claim above still holds (each name, link and
-// attribute occurs) and only this one fails. The third conjunct is the relation the pin is about --
-// the current node sits inside the nearest ancestor's list item, not beside or around it.
 test fn witness_issue_breadcrumb_tree_nests_root_outermost_and_current_innermost() -> Bool {
   let chain = fx_aln_chain(task: "hier-aln-task", memberships: fx_aln_rooted_memberships(), nodes: fx_aln_rooted_nodes())
   match try_serialize_html_source(node: issue_chain_breadcrumb_node(chain: chain)) {
@@ -1908,14 +1607,6 @@ test fn witness_issue_breadcrumb_tree_nests_root_outermost_and_current_innermost
   }
 }
 
-// A DECLARED NODE THE PLAN OMITS: what the shared producer establishes about it. An accepted one is
-// Done, by the same mapping a done plan row takes, and an open one that nothing has accepted has no
-// status at all (Absent), which is the only case a page may call unavailable. A row never supplies an
-// ending of its own: the retired spelling comes from the log's standing (roadmap_page
-// observed_node_status reads NodeRetired and renders DisplayRetired closed), claimed in
-// dag/test/claim/roadmap/roadmap_event_log_witness.dag. The last conjuncts tie the closure spellings
-// together: a closed lifecycle maps to a status the vocabulary calls closed, and no open lifecycle
-// is closed.
 test fn witness_omitted_node_status_is_done_when_accepted_and_absent_when_unknown() -> Bool {
   let open_row = gunbc.roadmap.roadmap_authority.roadmap_node(identity: "rnfx_omit_open", id: "omit-open", owner: "", carriers: [], line: AuthoredLine { content: "An open row" })
   let accepted = omitted_node_display_status(rn: open_row, merged: [], accepted: true)
@@ -1928,10 +1619,6 @@ test fn witness_omitted_node_status_is_done_when_accepted_and_absent_when_unknow
     && !work_lifecycle_is_closed(l: OpenLifecycle) && !work_lifecycle_is_closed(l: ReviewLifecycle)
 }
 
-// THE REFUSAL ARM, NO PARTIAL PATH: an unrooted node's chain is the lineage walk's own refusal, and
-// its breadcrumb renders "project path unavailable: " plus that refusal's text and NOT ONE level of
-// the walked prefix -- no /issue/ link, no headline text. Rendering the prefix as if it were a path
-// is the red this control pins.
 test fn witness_issue_breadcrumb_refusal_renders_no_partial_path() -> Bool {
   let nodes = [fx_aln_ticket(id: "hier-aln-lone", headline: "Lone headline", brief: "Lone boundary")]
   let chain = fx_aln_chain(task: "hier-aln-lone", memberships: [], nodes: nodes)
@@ -1950,20 +1637,10 @@ test fn witness_issue_breadcrumb_refusal_renders_no_partial_path() -> Bool {
   }
 }
 
-// These older fixtures explicitly declare both relations with the same endpoints. Production
-// never derives ownership this way; the independent-relation control uses different endpoints.
 fn fixture_nesting_relation(edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> List<gunbc.roadmap.roadmap_nesting.RoadmapMembership> {
   map(edges, e => gunbc.roadmap.roadmap_nesting.RoadmapMembership { member: e.parent as String, project: e.child as String, contribution: "fixture contribution" })
 }
 
-// A MEMBERSHIP WHOSE PROJECT IS NOT AMONG THE PLAN ROWS STILL NAMES ITS PARENT. The live issue page
-// rendered "top-level" for shell-typed-invocation, a member of gunbc-project-root, because the root
-// program is not one of the plan rows and the lookup read Absent as "no parent" while the
-// breadcrumb (over every declared node) showed the root. The declared membership decides the
-// relation: the hierarchy's universe is the plan rows joined with the declared rows the plan omits
-// (hierarchy_nodes), so the parent is a row titled from its declared row; a parent no row declares
-// anywhere is NAMED as undeclared rather than shown as a row; and the parent relation is empty only
-// for a node that is a member of nothing.
 test fn witness_parent_relation_follows_membership_not_the_plan_rows() -> Bool {
   let nesting = [gunbc.roadmap.roadmap_nesting.RoadmapMembership { member: "pm-member", project: "pm-root", contribution: "fixture contribution" }]
   let member = fx_aln_with_parent(n: fx_sized(id: "pm-member", content: "the member"), memberships: nesting)
@@ -1978,11 +1655,6 @@ test fn witness_parent_relation_follows_membership_not_the_plan_rows() -> Bool {
     && map(standalone.sub_issues.rows, row => row.node.slug) == ["pm-member"]
 }
 
-// THE PAGE HIDES A NOT-READY LEAF (operator ruling, 2026-09-30), decided by row_is_shown from the
-// same readiness value the dispatcher refuses with. A Dispatchable leaf is shown (the positive
-// control first); a NotReady leaf with nothing in flight is hidden; the same NotReady row is shown
-// when it has members (a project stays visible), when it has a live attempt, and when it has a
-// current assignment -- so nothing in progress silently vanishes.
 fn fx_visibility_row(scheduling: WorkScheduling, activity: ActivityView, node_id: String) -> WorkRowView {
   let base = fx_explanation_view(scheduling: scheduling, activity: activity)
   WorkRowView {
@@ -2015,9 +1687,6 @@ test fn witness_page_hides_a_not_ready_leaf_and_nothing_in_progress() -> Bool {
 }
 
 
-// Compact display preserves full authoritative path data and never repeats a lone ancestor. The
-// labels are read off the chain's ancestors -- the current node is not among them, so it cannot be
-// repeated -- and the count between the ends is the number of levels the summary leaves out.
 fn fx_ancestor(slug: String, title: String) -> NodePresentation {
   NodePresentation { slug: slug, title: title, status: NodeStatusUnavailable { reason: "fixture" }, priority: DerivedPriority { priority: PriorityP2, source: "", reason: "fixture" }, route: "" }
 }
@@ -2044,22 +1713,6 @@ test fn issue_path_compacts_only_display_and_omits_current_title() -> Bool {
     && issue_breadcrumb_compact_labels(ancestors: [fx_ancestor(slug: "root", title: "Root")]) == ["Root"]
 }
 
-// ── THE ACCEPTED STANDING, PRESENTED ──────────────────────────────────────────────────────────────
-// This PR added NodeAccepted to RoadmapNodeStanding (gunbc.roadmap.roadmap_event_log), which made every
-// exhaustive match over the sum in the presentation layer non-exhaustive: srv1 caught row_pulses refusing to
-// compile (roadmap_presentation.dag, "non-exhaustive match: missing variant(s) NodeAccepted"). Three sites now
-// name the arm — row_pulses, issue_display_status, row_has_work_in_flight — and a claim fixes what each decides,
-// because "added an arm" without a verdict is how an arm gets filled with whatever compiles.
-//
-// The verdicts, and the reason each is not arbitrary:
-//   row_pulses            false — pulsing is the animation for work that is live; a receipt closed this node, so
-//                              it stands with NodeRetired, and roadmap_standing_is_terminal makes those two the
-//                              sum's only terminal hands.
-//   row_has_work_in_flight true  — the row did move, further than any other standing does, and filtering it out
-//                              would make an accepted node look as though it was never anything.
-//   issue_display_status  DisplayDone — the vocabulary's closed-and-evidenced member. DisplayRetired is the
-//                              OTHER closed hand and must keep its own answer; merging the two is exactly the
-//                              defect this PR exists to remove.
 fn fx_accepted_receipt() -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
     node: "hier-task-open" as RoadmapNodeId,
@@ -2078,8 +1731,6 @@ fn fx_accepted_receipt() -> RoadmapAcceptanceReceipt {
   }
 }
 
-// The same specimen row the pulse claims already use, with one standing pinned on it and nothing else changed —
-// so a difference between two of these rows is the standing and nothing else.
 fn fx_standing_row(standing: RoadmapNodeStanding) -> WorkRowView {
   fx_row_of(
     rows: fx_hier_rows(activity_for_open: NoActiveWork, standing_for_open: Present { value: standing }),
@@ -2091,8 +1742,6 @@ fn fx_human_principal() -> EventPrincipal {
 }
 
 test fn witness_accepted_row_does_not_pulse() -> Bool {
-  // NodeOpen is the routine default and NodeInProgress the live one: the two controls that keep the new arm
-  // from passing by returning true (or false) for everything.
   !row_pulses(row: fx_standing_row(NodeAccepted { by: fx_human_principal(), receipt: fx_accepted_receipt() }))
     && !row_pulses(row: fx_standing_row(NodeRetired { by: fx_human_principal(), reason: "closed by the operator" as NonEmptyStr }))
     && !row_pulses(row: fx_standing_row(NodeOpen))
@@ -2100,7 +1749,6 @@ test fn witness_accepted_row_does_not_pulse() -> Bool {
 }
 
 test fn witness_accepted_row_is_not_filtered_out_as_never_having_been_anything() -> Bool {
-  // Both rows have no active attempt and no holder, so the only thing that can make them differ is the standing.
   row_has_work_in_flight(row: fx_standing_row(NodeAccepted { by: fx_human_principal(), receipt: fx_accepted_receipt() }))
     && !row_has_work_in_flight(row: fx_standing_row(NodeOpen))
 }
@@ -2109,9 +1757,6 @@ test fn witness_accepted_and_retired_keep_separate_closed_answers() -> Bool {
   let accepted_row = fx_standing_row(NodeAccepted { by: fx_human_principal(), receipt: fx_accepted_receipt() })
   let retired_row = fx_standing_row(NodeRetired { by: fx_human_principal(), reason: "closed by the operator" as NonEmptyStr })
   let progress_row = fx_standing_row(NodeInProgress { by: fx_human_principal(), last_note: "working" as NonEmptyStr })
-  // The control that keeps the display assertions from passing vacuously: issue_display_status tests the
-  // lifecycle BEFORE any standing arm, so if these rows were closed by lifecycle every verdict below would be
-  // the lifecycle's answer and the new arm would be untested.
   !work_lifecycle_is_closed(l: accepted_row.lifecycle)
     && !work_lifecycle_is_closed(l: retired_row.lifecycle)
     && !work_lifecycle_is_closed(l: progress_row.lifecycle)

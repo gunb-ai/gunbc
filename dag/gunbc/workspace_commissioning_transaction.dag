@@ -11,9 +11,6 @@ import gunbc.runner.runner_microvm_cell_readiness {
 }
 import product.fabric.sanitation { CellReady }
 
-// Immutable commissioning provenance is distinct from the cell's advancing attempt generation.
-// The installed slot controller is the sole readiness writer. The persistence adapter must CAS
-// this record under that same exclusive controller invocation; an observed phase is not a lock.
 type WorkspaceCommissioningProvenance {
   slot: RunnerSlotIdentity
   plan_hash: NonEmptyStr
@@ -53,8 +50,6 @@ fn workspace_commissioning_provenance_matches(
     && (provenance.guest_image_digest as String) != "" && (provenance.sanitation_observation as String) != ""
 }
 
-// Every call consumes a fresh pair of reads. Prepared is never supply admission. Recovery after
-// the readiness write completes only the matching transaction; it cannot recreate generation zero.
 fn workspace_commissioning_next(
   admitted: WorkspaceCommissionedSlot, provenance: WorkspaceCommissioningProvenance,
   transaction: WorkspaceCommissioningRecordReading, readiness: CellReadinessStoreRead,

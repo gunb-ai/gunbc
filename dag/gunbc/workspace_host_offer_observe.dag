@@ -28,21 +28,10 @@ import gunbc.workspace_offer_producer { WorkspaceHostOfferRead, WorkspaceHostOff
 import gunbc.workspace_allocation_policy { workspace_enrolled_ssh_access }
 import gunbc.workspace_ssh_access { WorkspaceSshFromHost, WorkspaceSshThroughGateway, WorkspaceHostAccessObserved, WorkspaceGatewayAccessObserved }
 
-// THE KERNEL'S ANSWER IS A NAME, AND THIS OBSERVER HAS NO AUTHORITY TO MAKE IT AN IDENTITY. The
-// observation resolves the spelling through the allocation's selector
-// (gunbc.hostname_allocation::observed_host_identity) and offers only for the RESOLVED identity; a
-// spelling no roster answers to, or one that answers to two hosts, refuses through
-// WorkspaceHostOfferNameRefused naming that spelling. Nothing here falls back to the raw string: an
-// offer keyed on a name nobody resolved would let a machine with a human name -- srv14 answering
-// "butch" -- report that it has no workspace slots at all, which is what the old cast did.
 type WorkspaceHostOfferObservation
   = WorkspaceHostOffersObserved { reads: List<WorkspaceHostOfferRead> }
   | WorkspaceHostOfferNameRefused { reason: NonEmptyStr }
 
-// RUNS ON THE CANDIDATE HOST, inside its installed controller release, and only reads. Every
-// existing host-local observer is reused unchanged; this fold composes them per designated slot.
-// A host with no designated slot answers that fact rather than nothing, so silence never reads
-// as "no supply" at the coordinator.
 fn workspace_observe_host_offers(request: WorkspaceRequest) -> WorkspaceHostOfferObservation {
   match run_shell_command_capture(command: hostname_short_read_command(), transport: LocalExec) {
     ProcessOutputAbsent => WorkspaceHostOfferNameRefused { reason: "the kernel hostname could not be read (no output)" as NonEmptyStr }

@@ -5,7 +5,7 @@ import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadR
 import gunbc.parse_population_refusals { RefusalClass }
 import v2.cli.parse_verdict_reuse {
   ParseVerdictBase,
-  parse_verdict_ancestor_from,
+  parse_verdict_restored_source_from,
   parse_verdict_base_from,
   parse_verdict_receipt_lines,
   parse_verdict_reuse_counts_text,
@@ -23,6 +23,10 @@ import gunbc.parse_verdict_schema {
 }
 import v2.cli.population_verbs {
   ParseVerdictReuse,
+  ParseReceipts,
+  PublishReceipts,
+  ReportCounts,
+  ReportReuseCounts,
   parse_verdict_reuse_off,
   parse_verdict_reuse_requested,
   population_parse_standing,
@@ -51,27 +55,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE POPULATION PARSE'S DECLARED-REFUSAL JUDGMENT, DISCRIMINATED AT THE INTERFACE IT ANSWERS FOR.
-//
-// THE SUBJECT is the typed verdict of v2.cli.population_verbs: given the classes
-// (gunbc.parse_population_refusals RefusalClass: drop, parse cause, exact module file keys) and the
-// judgment of each enumerated member, does the population parse hold. Its inputs are SUPPLIED classes
-// and SUPPLIED member judgments, so these claims never read the live declaration or the live tree and
-// cannot go stale when either moves. The route is paired with the walked live-root controls of
-// `gunbc test //gunbc/instruments:v2-native-cli` (src/v1/stage0/src/cli_run/native_lane_runner.rs
-// walk_population_controls), which run the real `parse-population` verb over the repository: deleting
-// that verb makes those controls fail.
-//
-// THE DECLARATION IS TWO-SIDED AND THE VERDICT OWNS BOTH SIDES. A walk that judged every member holds
-// only when
-//   - every member that refused was declared, with the declared cause (a module no class names, or a
-//     named module that now fails for ANOTHER cause, is a new defect, not the declared one);
-//   - no declared member parses (a listed module that parses is how a list can only shrink); and
-//   - every declared refusal was MET: a declared module the enumeration never reached (deleted,
-//     renamed, left out of the walk) is a located red, so the list cannot outlive its files and a walk
-//     that skipped the declared modules cannot pass by skipping them.
-// A module declared twice is a second authority for one parse result and refuses the whole report.
-
 data fixture_classes: List<RefusalClass> = [
   RefusalClass { drop: "fixture_drop_a", cause: "parse_g0_tokens_remain", keys: ["dag:a/one.dag", "dag:a/two.dag"] },
   RefusalClass { drop: "fixture_drop_b", cause: "parse_declaration_marker_not_test", keys: ["v2:b/three.dag"] }
@@ -88,10 +71,8 @@ fn held_parse_report_text() -> String {
   parse_verdict_stored_accepted_line(module_path: "dag:a/four.dag", source_digest: fixture_source_digest, compiler: fixture_compiler)
 }
 
-// The begun declaration as a fixture tally. A duplicated declaration is carried as a tally whose
-// located lines are the duplicated keys, so the clean-start control below refuses it.
 fn begun(classes: List<RefusalClass>) -> PopulationParse {
-  match population_parse_begin(classes: classes, compiler: optional_absent(), reuse: parse_verdict_reuse_off()) {
+  match population_parse_begin(classes: classes, receipts: ReportCounts, reuse: parse_verdict_reuse_off()) {
     PopulationBegun { tally: tally } => tally
     PopulationDeclarationDuplicated { keys: keys } => {
       let no_declared: List<DeclaredRefusal> = []
@@ -104,7 +85,7 @@ fn begun(classes: List<RefusalClass>) -> PopulationParse {
         judged: no_judged,
         refusals: keys,
         accepted_receipts: [],
-        compiler: optional_absent(),
+        receipts: ReportCounts,
         reuse: parse_verdict_reuse_off()
       }
     }
@@ -118,10 +99,16 @@ fn judge(tally: PopulationParse, judgment: Judgment) -> PopulationParse {
   }
 }
 
-// The verdict over a supplied walk: the same two steps `parse_population_listed` takes over the real
-// enumeration, with the member judgments supplied.
 fn verdict(classes: List<RefusalClass>, judgments: List<Judgment>) -> PopulationReport {
-  match population_parse_begin(classes: classes, compiler: optional_present(value: fixture_compiler), reuse: parse_verdict_reuse_off()) {
+  match population_parse_begin(classes: classes, receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()) {
+    PopulationDeclarationDuplicated { keys: keys } => population_declaration_duplicated_report(keys: keys)
+    PopulationBegun { tally: tally } =>
+      population_parse_report(tally: fold_list(xs: judgments, empty: tally, cons: fn(acc, judgment) { judge(tally: acc, judgment: judgment) }))
+  }
+}
+
+fn plain_verdict(classes: List<RefusalClass>, judgments: List<Judgment>) -> PopulationReport {
+  match population_parse_begin(classes: classes, receipts: ReportCounts, reuse: parse_verdict_reuse_off()) {
     PopulationDeclarationDuplicated { keys: keys } => population_declaration_duplicated_report(keys: keys)
     PopulationBegun { tally: tally } =>
       population_parse_report(tally: fold_list(xs: judgments, empty: tally, cons: fn(acc, judgment) { judge(tally: acc, judgment: judgment) }))
@@ -141,8 +128,6 @@ fn first_refusal(tally: PopulationParse) -> String {
     Present { value: line } => line
   }
 }
-
-// ---- the positive control: every declared refusal met, something parsed -------------------------------
 
 test fn a_walk_meeting_every_declared_refusal_and_parsing_something_holds() -> Bool {
   let report = verdict(classes: fixture_classes, judgments: every_declared_met)
@@ -169,8 +154,6 @@ test fn a_declaration_begins_with_nothing_judged() -> Bool {
   (tally.parsed == 0) && (tally.declared == 0) && (length(xs: tally.refusals) == 0)
 }
 
-// ---- the per-member judgment ---------------------------------------------------------------------------
-
 test fn a_covered_refusal_is_tallied_declared_and_reports_nothing() -> Bool {
   let tally = population_parse_refused(tally: begun(classes: fixture_classes), key: "dag:a/one.dag", cause: "parse_g0_tokens_remain", at: Absent)
   (tally.declared == 1) && (tally.parsed == 0) && (length(xs: tally.refusals) == 0)
@@ -181,8 +164,6 @@ test fn an_uncovered_refusal_is_reported_with_its_key_and_cause() -> Bool {
   (tally.declared == 0) && (tally.parsed == 0) && (first_refusal(tally: tally) == "dag:a/four.dag: parse_g0_tokens_remain")
 }
 
-// The module is declared, but for another cause: the declared refusal is no longer the module's, so the
-// walk reports the contradiction once and does not also count the declaration as met.
 test fn a_refusal_for_another_cause_than_the_declared_one_is_reported_and_not_met() -> Bool {
   let tally = population_parse_refused(tally: begun(classes: fixture_classes), key: "dag:a/one.dag", cause: "parse_declaration_marker_not_test", at: Absent)
   (tally.declared == 0)
@@ -205,8 +186,6 @@ test fn a_listed_module_that_parses_is_reported_and_not_counted() -> Bool {
   (tally.parsed == 0) && (length(xs: tally.refusals) == 1) && first_refusal(tally: tally).starts_with(prefix: "dag:a/two.dag: parses, but gunbc.parse_population_refusals declares it refused for parse_g0_tokens_remain")
 }
 
-// ---- the verdict: each way the population parse does not hold, against the control --------------------
-
 test fn a_walk_with_an_undeclared_refusal_does_not_hold() -> Bool {
   let report = verdict(
     classes: fixture_classes,
@@ -221,7 +200,6 @@ test fn a_walk_with_an_undeclared_refusal_does_not_hold() -> Bool {
   !report.held && report.text == "dag:a/five.dag: parse_g0_tokens_remain"
 }
 
-// A declared module that now parses: the list must shrink, so the walk is red and the line names it.
 test fn a_walk_in_which_a_declared_module_now_parses_does_not_hold() -> Bool {
   let report = verdict(
     classes: fixture_classes,
@@ -235,8 +213,6 @@ test fn a_walk_in_which_a_declared_module_now_parses_does_not_hold() -> Bool {
   !report.held && report.text.starts_with(prefix: "dag:a/two.dag: parses, but")
 }
 
-// A declared module the enumeration never reached. Every other member judged cleanly and something
-// parsed, so the unmet declaration is the only thing that can refuse this walk.
 test fn a_walk_that_never_met_a_declared_refusal_does_not_hold() -> Bool {
   let report = verdict(
     classes: fixture_classes,
@@ -250,8 +226,6 @@ test fn a_walk_that_never_met_a_declared_refusal_does_not_hold() -> Bool {
     && report.text.starts_with(prefix: "dag:a/two.dag: gunbc.parse_population_refusals declares it refused for parse_g0_tokens_remain, but the population parse never met the module")
 }
 
-// A walk that skipped the declared modules altogether cannot pass by skipping them: every declared
-// refusal is its own located line, in declaration order.
 test fn a_walk_that_met_no_declared_refusal_reports_each_on_its_own_line() -> Bool {
   let report = verdict(classes: fixture_classes, judgments: [JudgedParses { key: "dag:a/four.dag", source_digest: fixture_source_digest }])
   !report.held
@@ -260,15 +234,12 @@ test fn a_walk_that_met_no_declared_refusal_reports_each_on_its_own_line() -> Bo
     && !string_contains(s: report.detail, pattern: "a parse over nothing")
 }
 
-// The same walk with the declaration removed holds: the red above is the declaration's, not the walk's.
 test fn the_same_walk_holds_when_nothing_is_declared() -> Bool {
   let none_declared: List<RefusalClass> = []
   let report = verdict(classes: none_declared, judgments: [JudgedParses { key: "dag:a/four.dag", source_digest: fixture_source_digest }])
   report.held && report.text == held_parse_report_text()
 }
 
-// A module with one parse result is declared in one class: declared in two, the first would hide the
-// second.
 test fn a_module_declared_in_two_classes_refuses_the_report() -> Bool {
   let doubled: List<RefusalClass> = [
     RefusalClass { drop: "fixture_drop_a", cause: "parse_g0_tokens_remain", keys: ["dag:a/one.dag"] },
@@ -291,19 +262,14 @@ test fn a_walk_that_parsed_nothing_does_not_hold() -> Bool {
   !report.held && report.detail == parse_verdict_receipts_empty_detail
 }
 
-// A walk over nothing with a declaration is red on both counts: the detail says that no module was
-// enumerated (the cause every other unmet declaration follows from), and the text still names each
-// declared module the walk never met. The host's walked empty-root control reads the detail.
 test fn a_walk_over_no_enumerated_module_does_not_hold_and_names_the_declared_modules() -> Bool {
   let nothing_judged: List<Judgment> = []
-  let report = verdict(classes: fixture_classes, judgments: nothing_judged)
+  let report = plain_verdict(classes: fixture_classes, judgments: nothing_judged)
   !report.held
     && report.text.starts_with(prefix: "dag:a/one.dag: ")
     && string_contains(s: report.detail, pattern: "a parse over nothing is not a parse of zero")
 }
 
-// REUSE: the base the restore step left behind, built through the SAME crossing the verb reads it
-// with (`parse_verdict_receipt_lines`), so a witness that supplies the text still executes the unfold.
 fn reuse_receipts_text() -> String {
   concat(
     concat(held_parse_report_text(), "\n"),
@@ -313,7 +279,7 @@ fn reuse_receipts_text() -> String {
 
 fn reuse_base(i_base: Optional<String>, text: Optional<String>) -> ParseVerdictReuse {
   parse_verdict_reuse_requested(base: ParseVerdictBase {
-    ancestor: optional_present(value: "ancestor-sha"),
+    source: optional_present(value: "publication-key"),
     i_base: i_base,
     receipt_lines: match text {
       Absent => DigestAcceptsAbsent
@@ -323,7 +289,7 @@ fn reuse_base(i_base: Optional<String>, text: Optional<String>) -> ParseVerdictR
 }
 
 fn reuse_tally(reuse: ParseVerdictReuse) -> PopulationParse {
-  match population_parse_begin(classes: [], compiler: optional_present(value: fixture_compiler), reuse: reuse) {
+  match population_parse_begin(classes: [], receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: reuse) {
     PopulationBegun { tally: tally } => tally
     PopulationDeclarationDuplicated { keys: _ } => begun(classes: [])
   }
@@ -336,32 +302,24 @@ fn reuse_standing_is(reuse: ParseVerdictReuse, digest: String, expected: ParseVe
   }
 }
 
-// POSITIVE CONTROL, ROUTE ASSERTED: the exact identity and a receipt line for this digest give the
-// Reused standing, and counting it moves `reused`, not any miss.
 test fn parse_verdict_exact_identity_hit_is_reused_holds() -> Bool {
   let reuse = reuse_base(i_base: optional_present(value: fixture_compiler), text: optional_present(value: reuse_receipts_text()))
   reuse_standing_is(reuse: reuse, digest: fixture_source_digest, expected: Reused)
     && parse_verdict_reuse_counts_text(
       counts: population_parse_counted(tally: reuse_tally(reuse: reuse), standing: population_parse_standing(tally: reuse_tally(reuse: reuse), key: "dag:a/four.dag", source_digest: fixture_source_digest)).reuse.counts
-    ) == "parse-verdict reuse: ancestor=ancestor-sha reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    ) == "parse-verdict reuse: source=publication-key reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
 }
 
-// RED: a different base identity refuses reuse even though the digest's line is present.
 test fn parse_verdict_identity_mismatch_refuses_reuse_holds() -> Bool {
   let reuse = reuse_base(i_base: optional_present(value: "other-compiler"), text: optional_present(value: reuse_receipts_text()))
   reuse_standing_is(reuse: reuse, digest: fixture_source_digest, expected: MissIdentityMismatch)
 }
 
-// An evicted or never-published entry is a typed miss on each blob, never Reused.
 test fn parse_verdict_absent_entry_is_a_typed_miss_holds() -> Bool {
   reuse_standing_is(reuse: reuse_base(i_base: Absent, text: Absent), digest: fixture_source_digest, expected: MissIdentityAbsent)
     && reuse_standing_is(reuse: reuse_base(i_base: optional_present(value: fixture_compiler), text: Absent), digest: fixture_source_digest, expected: MissEntryAbsent)
 }
 
-// FINDING 1 (per-receipt provenance): a receipt stamped by a DIFFERENT compiler than the one reusing must never
-// authorize reuse, even when the restored identity, the current compiler, and the sealed source digest ALL agree.
-// The foreign line is not compiler-bound to us, so its module never enters the recording -> it re-parses (result
-// absent -> MissDigestUnseen), never Reused. Guards section 2.1's generator identity applied PER RECEIPT.
 test fn parse_verdict_foreign_compiler_receipt_refuses_reuse_holds() -> Bool {
   reuse_standing_is(
     reuse: reuse_base(
@@ -373,9 +331,6 @@ test fn parse_verdict_foreign_compiler_receipt_refuses_reuse_holds() -> Bool {
   )
 }
 
-// FINDING 2 (integrity, malformed): a valid matching accepted line PLUS a malformed same-family line corrupts the
-// WHOLE recording -- the module whose own line is valid still re-parses (MissDigestUnseen), never Reused. A corrupt
-// blob is never silently narrowed into a valid recording (gunbc.design_argument::fail_closed).
 test fn parse_verdict_malformed_receipt_refuses_reuse_holds() -> Bool {
   reuse_standing_is(
     reuse: reuse_base(
@@ -387,9 +342,6 @@ test fn parse_verdict_malformed_receipt_refuses_reuse_holds() -> Bool {
   )
 }
 
-// FINDING 2 (integrity, conflict): two accepted records that disagree on the SAME module path's sealed digest make
-// the recording self-conflicting -> corrupt -> re-parse, never Reused on whichever happens to match the current
-// digest. The valid line for dag:a/four.dag matches the digest below, yet the conflict still refuses reuse.
 test fn parse_verdict_conflicting_receipt_refuses_reuse_holds() -> Bool {
   reuse_standing_is(
     reuse: reuse_base(
@@ -401,10 +353,6 @@ test fn parse_verdict_conflicting_receipt_refuses_reuse_holds() -> Bool {
   )
 }
 
-// FINDING 3 (admission, member identity): a non-normal member path (here a `..` segment) violates the authority's
-// own member rule, so it corrupts the WHOLE recording at admission -- even beside a perfectly valid matching
-// receipt for the module being reused. The shared read-set path-normality check is the single admission gate
-// (gunbc.design_argument::single_authority); a hidden bad member must not live inside an otherwise-valid recording.
 test fn parse_verdict_non_normal_member_refuses_reuse_holds() -> Bool {
   reuse_standing_is(
     reuse: reuse_base(
@@ -416,9 +364,6 @@ test fn parse_verdict_non_normal_member_refuses_reuse_holds() -> Bool {
   )
 }
 
-// FINDING 3 (admission, wire shape): the sealed wire is EXACTLY five fields. An Accepted record carrying a sixth
-// field is not this format; ignoring the tail would let a hand-mangled record (here, one whose true digest field
-// has been shifted) authorize reuse. It corrupts the blob instead, and the module re-parses.
 test fn parse_verdict_overlong_receipt_refuses_reuse_holds() -> Bool {
   reuse_standing_is(
     reuse: reuse_base(
@@ -430,11 +375,9 @@ test fn parse_verdict_overlong_receipt_refuses_reuse_holds() -> Bool {
   )
 }
 
-// The restore chain chose the ancestor and left one record plus one pair of blobs; the verb reads
-// them through the same functions `parse_verdict_base_read` uses, over supplied outcomes.
 fn locator_reuse(record: FilesystemReadOutcome, identity: FilesystemReadOutcome) -> ParseVerdictReuse {
   parse_verdict_reuse_requested(base: parse_verdict_base_from(
-    ancestor: parse_verdict_ancestor_from(record: record),
+    source: parse_verdict_restored_source_from(record: record),
     identity: identity,
     receipts: FilesystemReadSucceeded { content: reuse_receipts_text() },
     current_compiler: fixture_compiler
@@ -450,32 +393,26 @@ fn locator_counts_text(reuse: ParseVerdictReuse) -> String {
   )
 }
 
-// POSITIVE CONTROL, ROUTE ASSERTED: the restore chain recorded the second ancestor with the exact
-// identity. That entry is the one reused, and the counts line names it.
-test fn parse_verdict_locator_reuses_the_first_published_ancestor_holds() -> Bool {
-  let reuse = locator_reuse(record: FilesystemReadSucceeded { content: "sha-2\n" }, identity: FilesystemReadSucceeded { content: fixture_compiler })
+test fn parse_verdict_restore_reuses_the_publication_it_matched_holds() -> Bool {
+  let reuse = locator_reuse(record: FilesystemReadSucceeded { content: "key-2\n" }, identity: FilesystemReadSucceeded { content: fixture_compiler })
   reuse_standing_is(reuse: reuse, digest: fixture_source_digest, expected: Reused)
-    && locator_counts_text(reuse: reuse) == "parse-verdict reuse: ancestor=sha-2 reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    && locator_counts_text(reuse: reuse) == "parse-verdict reuse: source=key-2 reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
 }
 
-// RED: the chosen entry has another identity. It refuses reuse and counts the mismatch against the
-// ancestor it came from; the workflow never offers a nearer match (see the restore witnesses).
-test fn parse_verdict_locator_does_not_fall_through_a_mismatched_ancestor_holds() -> Bool {
-  let reuse = locator_reuse(record: FilesystemReadSucceeded { content: "sha-1\n" }, identity: FilesystemReadSucceeded { content: "other-compiler" })
+test fn parse_verdict_restore_does_not_fall_through_a_mismatched_publication_holds() -> Bool {
+  let reuse = locator_reuse(record: FilesystemReadSucceeded { content: "key-1\n" }, identity: FilesystemReadSucceeded { content: "other-compiler" })
   reuse_standing_is(reuse: reuse, digest: fixture_source_digest, expected: MissIdentityMismatch)
-    && locator_counts_text(reuse: reuse) == "parse-verdict reuse: ancestor=sha-1 reused=0 miss_identity_absent=0 miss_identity_mismatch=1 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    && locator_counts_text(reuse: reuse) == "parse-verdict reuse: source=key-1 reused=0 miss_identity_absent=0 miss_identity_mismatch=1 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
 }
 
-// Nothing restored (no record, no identity) is a typed miss naming no ancestor; an empty record does too.
-test fn parse_verdict_locator_with_no_published_ancestor_is_a_typed_miss_holds() -> Bool {
+test fn parse_verdict_restore_with_no_published_unit_is_a_typed_miss_holds() -> Bool {
   let missing = locator_reuse(record: FilesystemReadRefused { error: "no record" }, identity: FilesystemReadRefused { error: "no entry" })
   let empty = locator_reuse(record: FilesystemReadSucceeded { content: "\n" }, identity: FilesystemReadRefused { error: "no entry" })
   reuse_standing_is(reuse: missing, digest: fixture_source_digest, expected: MissIdentityAbsent)
-    && locator_counts_text(reuse: missing) == "parse-verdict reuse: ancestor=none reused=0 miss_identity_absent=1 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
-    && locator_counts_text(reuse: empty) == "parse-verdict reuse: ancestor=none reused=0 miss_identity_absent=1 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    && locator_counts_text(reuse: missing) == "parse-verdict reuse: source=none reused=0 miss_identity_absent=1 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    && locator_counts_text(reuse: empty) == "parse-verdict reuse: source=none reused=0 miss_identity_absent=1 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
 }
 
-// A changed module (digest not in the restored set) re-parses.
 test fn parse_verdict_unseen_digest_is_a_typed_miss_holds() -> Bool {
   reuse_standing_is(
     reuse: reuse_base(i_base: optional_present(value: fixture_compiler), text: optional_present(value: reuse_receipts_text())),
@@ -484,13 +421,11 @@ test fn parse_verdict_unseen_digest_is_a_typed_miss_holds() -> Bool {
   )
 }
 
-// A module the declaration names refused has a matching stored line, yet reuse is withheld under its
-// OWN standing: counting it as an unseen digest would send a reader looking for a missing receipt.
 test fn parse_verdict_declared_refused_module_is_its_own_miss_holds() -> Bool {
   let reuse = reuse_base(i_base: optional_present(value: fixture_compiler), text: optional_present(value: reuse_receipts_text()))
   match population_parse_begin(
     classes: [RefusalClass { drop: "fixture_drop_a", cause: "parse_g0_tokens_remain", keys: ["dag:a/four.dag"] }],
-    compiler: optional_present(value: fixture_compiler),
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
     reuse: reuse
   ) {
     PopulationBegun { tally: tally } =>
@@ -502,7 +437,6 @@ test fn parse_verdict_declared_refused_module_is_its_own_miss_holds() -> Bool {
   }
 }
 
-// Reuse off yields no standing at all: every module parses, as before.
 test fn parse_verdict_reuse_off_has_no_standing_holds() -> Bool {
   match population_parse_standing(tally: reuse_tally(reuse: parse_verdict_reuse_off()), key: "k", source_digest: fixture_source_digest) {
     Absent => true
@@ -510,21 +444,10 @@ test fn parse_verdict_reuse_off_has_no_standing_holds() -> Bool {
   }
 }
 
-// THE SPELLING SELECTION IS A SUPERSET, AND THE CONTROLS SAY WHICH WAY: a comment that only mentions the name is
-// SELECTED (no binding is claimed), a module that writes it as code is selected, and a module that writes neither
-// is not. A selection that dropped the comment-only module would be claiming a binding-level fact it cannot see.
-// THE DECLARED COUNTS SHAPE IS BOUND TO THE PRINTED LINE, BYTE FOR BYTE. The fleet's reuse walk reads
-// this line back and its only contract on it is a shell exit code, so the field set IS the contract
-// (gunbc.recurring_failure_mode.instruction_and_subject_resolved_from_different_revisions, silent arm:
-// four PR runs printed the six-field shape with no ancestor= under the NEW workflow and exited green with
-// reused=0). gunbc.witness.compiler_gate_contract_stamp hashes these rows, so if the verb printed a field
-// the rows omitted -- or stopped printing one -- the stamp would go on certifying a contract nobody has,
-// and the guard built on it would pass a stale subject. That is a silent-green of exactly the kind this
-// class records, smuggled into the mitigation, so the binding is a witness and not a comment.
 test fn parse_verdict_counts_shape_matches_declared_rows_holds() -> Bool {
   let printed = parse_verdict_reuse_counts_text(
     counts: ParseVerdictReuseCounts {
-      ancestor: "ancestor-sha",
+      source: "publication-key",
       reused: 1,
       miss_identity_absent: 2,
       miss_identity_mismatch: 3,
@@ -533,12 +456,8 @@ test fn parse_verdict_counts_shape_matches_declared_rows_holds() -> Bool {
       miss_declared_refused: 6
     }
   )
-  // THE BINDING IS EXACT, AND IT RUNS BOTH WAYS. Equality against the full printed line catches a
-  // renamed, reordered, dropped or ADDED field; the occurrence fold catches the other direction, where
-  // somebody edits the rows to match a print that had drifted away from them. Either way the stamp can
-  // only certify a shape the verb actually prints.
   printed ==
-    "parse-verdict reuse: ancestor=ancestor-sha reused=1 miss_identity_absent=2 miss_identity_mismatch=3 miss_entry_absent=4 miss_digest_unseen=5 miss_declared_refused=6"
+    "parse-verdict reuse: source=publication-key reused=1 miss_identity_absent=2 miss_identity_mismatch=3 miss_entry_absent=4 miss_digest_unseen=5 miss_declared_refused=6"
     && string_contains(s: printed, pattern: parse_verdict_reuse_counts_prefix)
     && for_all(
       parse_verdict_reuse_counts_field_names(),
@@ -546,7 +465,6 @@ test fn parse_verdict_counts_shape_matches_declared_rows_holds() -> Bool {
     )
 }
 
-// The parse stage's located refusal reaches the population report: the line:col rides after the cause.
 test fn a_located_undeclared_refusal_reports_its_line_and_column() -> Bool {
   let tally = population_parse_refused(tally: begun(classes: fixture_classes), key: "dag:a/five.dag", cause: "parse_data_value_missing_after_eq", at: Present { value: "3:13" })
   (length(xs: tally.refusals) == 1)
@@ -557,4 +475,44 @@ test fn an_unlocated_undeclared_refusal_reports_the_cause_alone() -> Bool {
   let tally = population_parse_refused(tally: begun(classes: fixture_classes), key: "dag:a/five.dag", cause: "parse_data_value_missing_after_eq", at: Absent)
   (length(xs: tally.refusals) == 1)
     && (first_refusal(tally: tally) == "dag:a/five.dag: parse_data_value_missing_after_eq")
+}
+
+
+fn judge_counted(tally: PopulationParse, key: String, source_digest: String) -> PopulationParse {
+  let standing = population_parse_standing(tally: tally, key: key, source_digest: source_digest)
+  population_parse_accepted(tally: population_parse_counted(tally: tally, standing: standing), key: key, source_digest: source_digest)
+}
+
+test fn the_plain_route_prints_its_counts_sentence_and_the_publication_route_the_lines() -> Bool {
+  let plain = plain_verdict(classes: fixture_classes, judgments: every_declared_met)
+  let published = verdict(classes: fixture_classes, judgments: every_declared_met)
+  plain.held
+    && plain.text == "population parses: 1 module(s); 3 refusal(s) declared by gunbc.parse_population_refusals, each met"
+    && published.held
+    && published.text == held_parse_report_text()
+    && plain.detail == published.detail
+}
+
+test fn the_reuse_route_counts_every_acceptance_and_builds_no_stored_line() -> Bool {
+  let tally = reuse_tally(reuse: reuse_base(i_base: optional_present(value: fixture_compiler), text: optional_present(value: reuse_receipts_text())))
+  let after_hit = judge_counted(tally: tally, key: "dag:a/four.dag", source_digest: fixture_source_digest)
+  let after_other = judge_counted(tally: after_hit, key: "dag:a/other.dag", source_digest: "other-digest")
+  let report = population_parse_report(tally: after_other)
+  after_other.parsed == 2
+    && length(xs: after_other.accepted_receipts) == 0
+    && report.held
+    && report.text == parse_verdict_reuse_counts_text(counts: after_other.reuse.counts)
+    && string_contains(s: report.text, pattern: "reused=2")
+}
+
+test fn a_stamped_identity_without_the_reuse_request_answers_no_standing() -> Bool {
+  let reuse = reuse_base(i_base: optional_present(value: fixture_compiler), text: optional_present(value: reuse_receipts_text()))
+  match population_parse_begin(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: reuse) {
+    PopulationBegun { tally: tally } =>
+      match population_parse_standing(tally: tally, key: "dag:a/four.dag", source_digest: fixture_source_digest) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    PopulationDeclarationDuplicated { keys: _ } => false
+  }
 }

@@ -9,10 +9,6 @@ import product.printed_chassis.fan_mount {FanMountAdmitted,FanMountBoreReachesMo
 import product.printed_chassis.coupon {OpThroughHole}
 import extdeps.fans.arctic {arctic_p14_frame_depth}
 
-// Prototype joinery geometry. Original arm geometry is retained; sockets are separate support-free prints.
-// Rear-bank self-weight is carried by the arms, never by the motherboard or cooler.
-// This assembly is the current single-fan variant; selection of multiple fans needs
-// a corresponding crossmember layout before this producer can admit it.
 type RearAssemblyReading = RearAssemblyGeometry {parts:List<AssemblyPart>,interfaces:List<MechanicalInterface>} | RearAssemblyUnsupportedBank | RearAssemblyMountRefused
 
 data rear_pin_clearance_um:Micrometer=micrometer(count: 4400)
@@ -38,9 +34,6 @@ fn cradle(bank:RearFanBank,cuts:List<Primitive>) -> AssemblyPart {
  let foot_x=micrometer_count(m: rear_cradle_foot_x_um) as Int
  let pin=micrometer_count(m: rear_pin_clearance_um) as Int
  let plate_t=4000
- // Each foot starts at the plate's fan-side face rather than its mid-plane: in the LayOnXY print pose that face is
- // the bed, and a foot starting 2 mm above it overhangs outside the plate edge and needs support. The extra 2 mm
- // sits beyond the crossmember's front end (rear_beam_z spans rear_plate_z..+40 mm) and clear of the fan.
  let feet=flat_map([-1,1],s=>[
   block(w:24000,h:8000,d:40000+plate_t/2,x:s*foot_x,y:8000-cy,z:(40000-plate_t/2)/2),
   block(w:16000,h:16000,d:8000,x:s*(edge/2-8000),y:20000-cy,z:2000),
@@ -63,8 +56,6 @@ fn guard(bank:RearFanBank) -> AssemblyPart {
   block(w:8000,h:edge,d:t,x:s*(edge/2-4000),y:0,z:0),
  ])
  let bars=map([-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6],i=>block(w:edge-12000,h:bar,d:t,x:0,y:i*pitch,z:0))
- // Each spacer starts at the guard's outer face (the bed in the LayOnXY print pose), not its mid-plane, so a spacer
- // standing over a gap between bars does not start 1.5 mm above the bed. Its top, which sets the stack, is unchanged.
  let spacers=flat_map([-1,1],x=>map([-1,1],y=>round(diameter:10000,length:spacing+1500+t/2,axis:Axis3Z,x:x*off,y:y*off,z:(spacing+1500-t/2)/2)))
  let pins=map([-1,1],s=>round(diameter:3800,length:6000,axis:Axis3Z,x:s*off,y:0-s*off,z:spacing+4500))
  let cuts=map([-1,1],s=>round(diameter:micrometer_count(m:bank.fan.pattern.hole_clearance_diameter),length:60000,axis:Axis3Z,x:s*off,y:s*off,z:0))
@@ -82,13 +73,13 @@ fn fan_body(bank:RearFanBank) -> AssemblyPart {
  x:0,y:20000+micrometer_count(m: bank.plate_edge_um) as Int/2,z:rear_plate_z-2000-depth/2,ex:0,ey:0,ez: -110000,plane:LayOnXY,
  notes:"Publisher 140 x 140 x 27 mm frame envelope and 125 mm mounting pitch. Simplified frame aperture; rotor not modeled. Installed-flow, PWM floor and board header current limit remain unresolved.")
 }
-fn rear_interfaces() -> List<MechanicalInterface> {[
- mechanical_interface(id:"rear-arm-sockets",members:["P1","P2","E1","E2","S1","S2"],fastener:M4SocketThroughBolt,quantity:2,status:Proposed,requirement:"Separate open sockets retain original arm geometry. One M4 through-bolt per socket/arm/tray stack replaces the friction pin; load qualification pending."),
+fn rear_interfaces(dock_holders:List<String>) -> List<MechanicalInterface> {[
+ mechanical_interface(id:"rear-arm-sockets",members:concat(dock_holders,["E1","E2","S1","S2"]),fastener:M4SocketThroughBolt,quantity:2,status:Proposed,requirement:"Separate open sockets retain original arm geometry. One M4 through-bolt per socket/arm/tray stack replaces the friction pin; load qualification pending."),
  mechanical_interface(id:"split-crossmember",members:["E1","E2","B140L","B140R","K3","K4"],fastener:PrintedRetainingPin,quantity:2,status:Proposed,requirement:"Crossmember rests on arms; outer pins prevent separation. No centre splice screw."),
  mechanical_interface(id:"keyed-cradle",members:["B140L","B140R","M140","K6","K7"],fastener:PrintedRetainingPin,quantity:2,status:Proposed,requirement:"Cradle feet bear on crossmember; retain with two inner pins. Loaded joints not qualified."),
  mechanical_interface(id:"fan-and-guard-140",members:["M140","F140","G140"],fastener:M4FanThroughBolt,quantity:2,status:Proposed,requirement:"Two diagonal M4 through-bolts plus opposite locating pins. Nominal stack 40 mm before washers/nut: 4 mm plate + 27 mm fan + 6 mm spacer + 3 mm grille. Final length/engagement unresolved."),
 ]}
-fn rear_assembly(bank:RearFanBank) -> RearAssemblyReading {
+fn rear_assembly(bank:RearFanBank,dock_holders:List<String>) -> RearAssemblyReading {
  if bank.count!=1 || bank.fan.id!="arctic-p14-pwm-pst" {return RearAssemblyUnsupportedBank}
  match rear_mount(bank:bank) {
   FanMountBoreReachesMountingHoles {bore_radius:_,hole_center_distance:_}=>RearAssemblyMountRefused
@@ -98,7 +89,7 @@ fn rear_assembly(bank:RearFanBank) -> RearAssemblyReading {
    let edge=micrometer_count(m: bank.plate_edge_um) as Int
    let foot_x=micrometer_count(m: rear_cradle_foot_x_um) as Int
    let cuts=map(concat([fan_mount_bore(g:g)],fan_mount_mounting_holes(g:g)),op=>match op {OpThroughHole {diameter:d,center_x:x,center_y:y}=>round(diameter:micrometer_count(m:d),length:12000,axis:Axis3Z,x:micrometer_count(m:x)-edge/2,y:micrometer_count(m:y)-edge/2,z:0)})
-   RearAssemblyGeometry {interfaces:rear_interfaces(),parts:[
+   RearAssemblyGeometry {interfaces:rear_interfaces(dock_holders:dock_holders),parts:[
     extension(sx: -1,id:"E1"),extension(sx:1,id:"E2"),crossmember(side: -1,id:"B140L"),crossmember(side:1,id:"B140R"),cradle(bank:bank,cuts:cuts),fan_body(bank:bank),guard(bank:bank),
     rear_socket(sx: -1,id:"S1"),rear_socket(sx:1,id:"S2"),
     retaining_pin(x:0-micrometer_count(m: tray_w)/2+7000,z:rear_beam_z,bottom: -12000,top:4000,id:"K3"),retaining_pin(x:micrometer_count(m: tray_w)/2-7000,z:rear_beam_z,bottom: -12000,top:4000,id:"K4"),

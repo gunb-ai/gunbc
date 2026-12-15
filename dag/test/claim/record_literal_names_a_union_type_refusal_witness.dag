@@ -3,17 +3,6 @@ module test.claim.record_literal_names_a_union_type_refusal_witness
 import std.types { String, Bool, Int, List }
 import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 
-// Replaces six of the seven tests of src/v1/tests/src/record_literal_names_a_union_type_refusal_test.rs. A
-// record literal whose type name declares a union carries no record constructor and is refused as
-// TypeNameCarriesNoRecordConstructor; the census subject of that class is the type name as written at the
-// literal, so "one refusal located at the name" is a count on (class, subject) at data, return, list and
-// call-argument positions, for a shape no variant satisfies and a field no variant declares, and through
-// an alias (subject is the name the author wrote). The unknown name keeps its own refusal, and the
-// variant constructions and record and aliased-record literals produce no blocking row.
-// NOT carried over, and retained in Rust (named in #gunbc.v1.v1_deletion_plan::v1_migrated_test_modules):
-// the variant list inside the message text, the_refusal_message_says_what_it_says wording, and the
-// three-file pool-collision control, whose fixture needs three modules where the census takes one source.
-
 data in_data: String = "module zz_union_probe\ntype ZzA \{ x: Int }\ntype ZzU = ZzNamed \{ property: ZzA, value: Int } | ZzEmpty\ndata zz_d: ZzU = ZzU \{ property: ZzA \{ x: 1 }, value: 2 }\n"
 data in_return: String = "module zz_union_probe\ntype ZzA \{ x: Int }\ntype ZzU = ZzNamed \{ property: ZzA, value: Int } | ZzEmpty\nfn zz_ret() -> ZzU \{ ZzU \{ property: ZzA \{ x: 1 }, value: 2 } }\n"
 data in_list: String = "module zz_union_probe\ntype ZzA \{ x: Int }\ntype ZzU = ZzNamed \{ property: ZzA, value: Int } | ZzEmpty\nfn zz_props() -> List<ZzU> \{ [ZzU \{ property: ZzA \{ x: 1 }, value: 2 }] }\n"

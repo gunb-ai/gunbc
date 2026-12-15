@@ -33,23 +33,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [extdeps_external_authority_anchor]
 }
 
-// WHERE A CONTAINER'S PROCESSES LIVE IN THE HOST CGROUP TREE, which is the one fact about a running
-// container that the kernel exposes to an unprivileged reader. The daemon places every process of
-// a container in a cgroup NAMED BY THE CONTAINER'S FULL ID, and the name's shape depends on the
-// daemon's cgroup driver (dockerd `--exec-opt native.cgroupdriver`): under the systemd driver the
-// container is a transient scope `docker-<id>.scope` beneath the daemon's slice (system.slice by
-// default), and under the cgroupfs driver it is a child `<id>` of a `docker` cgroup. Docker's
-// runtime-metrics page documents both spellings as the place to look up a container's statistics.
-//
-// WHY THIS IS AN OBSERVATION AND NOT AN INFERENCE. The id in the path is written by the daemon that
-// created the container, from the same id `docker container inspect` reports as .Id. A process's
-// /proc/<pid>/cgroup line therefore states, in the daemon's own vocabulary, which container the
-// process belongs to -- without touching the docker socket, which on a default installation only
-// root and the docker group may open. That is what lets a fleet principal with no docker access
-// bind a process it found by start time to the container it runs in.
-//
-// WHAT IT DOES NOT ESTABLISH: anything about the image, the configuration or the environment of
-// that container. Those are the inspect object's, and reading it stays privileged.
 type DockerCgroupMembership
   = DockerContainerScope { container_id: NonEmptyStr }
   | NotADockerContainerCgroup { relative_path: NonEmptyStr }
@@ -58,8 +41,6 @@ data docker_systemd_scope_prefix: NonEmptyStr = "docker-" as NonEmptyStr
 data docker_systemd_scope_suffix: NonEmptyStr = ".scope" as NonEmptyStr
 data docker_cgroupfs_parent: NonEmptyStr = "docker" as NonEmptyStr
 
-// A container id as the daemon spells it in the cgroup tree: the full 64-hex-digit id, never the
-// 12-character abbreviation the CLI prints.
 data docker_container_id_hex_digits: Int = 64
 
 fn docker_container_id_syntax_ok(text: String) -> Bool {
@@ -100,9 +81,6 @@ fn docker_strip_scope_affixes(segment: String) -> String? {
   }
 }
 
-// Either spelling yields the id; anything else is a cgroup that is not a docker container's. The id
-// is admitted only at the daemon's full length, so a path that merely contains the word docker --
-// the daemon's own service cgroup, `docker.service`, is the obvious one -- never reads as a container.
 fn docker_cgroup_membership(relative_path: NonEmptyStr) -> DockerCgroupMembership {
   let last = docker_cgroup_last_segment(relative_path: relative_path)
   match docker_strip_scope_affixes(segment: last) {

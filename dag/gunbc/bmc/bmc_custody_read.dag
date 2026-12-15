@@ -21,15 +21,6 @@ import extdeps.transports.rest {
 }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 
-// READING ONE BMC CREDENTIAL OUT OF CUSTODY, AND NOTHING ELSE. It is its own module so that a
-// read-only consumer -- the fleet health collector, which may hold only the health-reader
-// credential -- can read custody without importing gunbc.tools.bmc_onboard, whose closure mints,
-// stores and rotates credentials. The onboarding and reader-account flows import it from here too.
-
-// THREE ANSWERS, NOT A MAYBE. A 404 is the store saying the secret does not exist; a refused status,
-// an unreached call or an undecodable payload says nothing about existence and is carried as the
-// read failure it is (reviews 67836, 67848). Collapsing them would tell an operator to create a secret that
-// may be sitting there behind a permission they lack.
 type CustodyCredentialRead
   = CustodyCredentialHeld { password: String }
   | CustodyCredentialAbsent
@@ -45,8 +36,6 @@ fn custody_read_refusal_cause(performance: RestExchangeRefusal) -> CustodyCreden
   }
 }
 
-// ONE MATCH OVER THE RESULT (review 67867): an answer decodes the payload, a refusal is the arm
-// custody_read_refusal_cause names for it. The payload exists only in the answered arm.
 fn bmc_custody_credential(secret_id: NonEmptyStr, token: Secret) -> CustodyCredentialRead
 {
   return match gcp.SecretManager.AccessVersion(

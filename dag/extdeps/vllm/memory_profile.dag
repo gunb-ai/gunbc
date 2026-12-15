@@ -10,22 +10,6 @@ import extdeps.vllm.log_lines {
   MemoryProfileSummary, GpuKvCacheSize, MaximumConcurrency, ResolvedKvCacheFormat,
 }
 
-// THE MEMORY-PROFILE LINE PRINTS TWO KINDS OF NUMBER, AND TYPING THEM ALIKE WOULD FABRICATE
-// PRECISION. Measured on the GLM canary's line, exactly two figures are exact: the byte arguments of
-// the two `--kv-cache-memory` recommendations. Every other term -- device total, startup availability,
-// requested envelope, consumed, peak activation, graph, current KV -- is printed as a rounded GiB
-// value with two decimals, and there is no byte figure behind them anywhere in the log.
-//
-// THE ROUNDED TERMS DO NOT RECONCILE, AND THAT IS EXPECTED RATHER THAN A DEFECT. On this launch
-// 82.52 + 7.42 + 0.1 + 22.02 = 112.06 against a stated envelope of 111.95. The residual is real but
-// the arithmetic is performed upstream in bytes and only then rounded for display, so a consumer that
-// summed these and refused on the mismatch would be refusing the ROUNDING, not the engine. Any
-// admission arithmetic must therefore run on the exact recommendation bytes or on separately observed
-// device totals -- never on these readings.
-//
-// SO THE ROUNDED HALF IS CARRIED AS WHAT IT IS: a printed reading, in hundredths of a gibibyte,
-// beside the literal text it came from. It is comparable and orderable, which is all a rounded figure
-// honestly supports, and it cannot be mistaken for a byte count by any consumer because it is not one.
 type GibibyteReading sole_constructor {
   hundredths: Nat
 }
@@ -38,36 +22,6 @@ fn gibibyte_reading_hundredths(r: GibibyteReading) -> Nat {
   r.hundredths
 }
 
-// ── THE READING ────────────────────────────────────────────────────────────────────────────────
-//
-// EVERY FIELD NAME CARRIES ITS TEMPORAL MEANING, because the terms are not the same KIND of quantity
-// and the earlier report treated them as one table of comparable numbers. `startup_available` is an
-// instantaneous allocatability estimate -- on unified memory this vLLM reads host MemAvailable, which
-// includes reclaimable memory and is NOT an inventory of resident bytes. `current_kv` is an allocated
-// pool. The two recommendations are derived candidates, not settings.
-//
-// TWO FIELDS WERE RENAMED BECAUSE THEIR NAMES CLAIMED MORE THAN THE LINE ESTABLISHES, and the names
-// mattered more than usual: these are the terms a later residency equation will add up, and a name
-// that overstates what a term covers is how the same bytes get counted twice.
-//
-// `persistent_consumed` BECAME `reported_total_consumed_during_profile`. Upstream derives this figure
-// as the DIFFERENCE between available memory before engine creation and after profiling, explicitly
-// assuming that surrounding processes did not change their own use across that interval -- and on
-// unified memory the readings either side are host MemAvailable, which moves with reclaimable memory.
-// So it is what the engine reported across an interval, not a persistent charge attributable to vLLM.
-// It becomes that stronger thing only once the host-residency observer establishes a stable
-// surrounding population, which is a different program's subject and not this parser's to assume.
-//
-// `peak_activation_headroom` BECAME `reported_peak_activation`. The old name asserted activation-only
-// headroom; upstream's term may include its applied CUDA-graph estimate depending on how the profiler
-// ran, while graph memory is ALSO reported separately in the same sentence. Narrowing the name would
-// have invited a consumer to add this term to `cudagraph_allocated` as though they were disjoint. The
-// exact profiler condition under which the two overlap is not established here and is deliberately not
-// guessed at: what this module carries is upstream's own term, unnarrowed.
-//
-// THE CAPTURED TEXT IS RETAINED, not summarised. A receipt that kept only the parsed fields could not
-// be re-read when a later revision reworded the line, and the digest of the capture is what lets a
-// consumer decide whether two receipts describe the same observation.
 type VllmMemoryProfileReading sole_constructor {
   device_total: GibibyteReading
   startup_available: GibibyteReading
@@ -83,11 +37,6 @@ type VllmMemoryProfileReading sole_constructor {
   observed_at_revision: VllmSourceRevision
 }
 
-// THE RECOMMENDATIONS ARE THE ONLY EXACT TERMS, AND NEITHER IS A POLICY. The larger one is what the
-// engine calculates would fully use the device given the availability IT OBSERVED AT THAT LAUNCH; the
-// smaller is what fits inside the requested envelope. Reading either as capacity, as proven-safe, or
-// as an amount permanently unused is the error this type exists to prevent -- they are candidates for
-// a selection decision that has not been made, bound to one launch's snapshot.
 type VllmKvRecommendation
   = KvRecommendationWithinRequestedEnvelope
   | KvRecommendationUsingStartupAvailability
@@ -99,22 +48,10 @@ fn vllm_kv_recommendation_bytes(r: VllmMemoryProfileReading, which: VllmKvRecomm
   }
 }
 
-// ── THE PARSE ──────────────────────────────────────────────────────────────────────────────────
-//
-// TOTAL AND REFUSING: every term is required, and a line missing any one of them yields Unreadable
-// rather than a receipt with plausible fields. That is the whole reason to parse rather than transcribe
-// -- a hand-filled receipt cannot tell "the engine did not print this" from "nobody typed it".
-//
-// THE ANCHORS ARE THE LINE'S OWN PUNCTUATION, not offsets. A position would rot the first time upstream
-// added a clause; the delimiters below are the phrases the sentence is built from, and their ABSENCE is
-// what a reworded line produces -- which refuses, loudly, instead of silently reading the wrong number.
 type VllmMemoryProfileParse
   = VllmMemoryProfileParsed { reading: VllmMemoryProfileReading }
   | VllmMemoryProfileUnreadable { captured_text: String, cause: NonEmptyStr }
 
-// A ROUNDED GIB FIGURE BECOMES HUNDREDTHS, and the decimal places vary. The line prints 114.93, 82.52
-// and also 0.1 -- one digit, not two -- so a parse that assumed two places would read 0.1 as 0.01 and
-// under-report CUDAGraph memory by a factor of ten. The fractional part is scaled by its own length.
 fn parse_gib_hundredths(text: String) -> Nat? {
   let fields = split(s: trim(s: text), delimiter: ".")
   match fields.first() {
@@ -161,8 +98,6 @@ fn parse_gib_combine(whole: Int, frac: Int, digits: Int) -> Nat? {
   else { none }
 }
 
-// THE TEXT BETWEEN TWO ANCHORS, or nothing. Both anchors must be present and in order; a caller
-// receiving `none` has learned the line does not have the shape this parser was written against.
 fn between(text: String, open: String, close: String) -> String? {
   let after = split(s: text, delimiter: open)
   if after.length() < 2 { none }
@@ -183,9 +118,6 @@ fn parse_gib_between(text: String, open: String, close: String) -> Nat? {
   }
 }
 
-// THE TWO EXACT FIGURES. These are the only byte counts the line prints, and the only terms any
-// admission arithmetic may use -- every other number in the sentence is a rounded rendering whose sum
-// deliberately does not reconcile.
 fn parse_kv_recommendation_bytes(text: String, occurrence: Nat) -> Nat? {
   let parts = split(s: text, delimiter: "--kv-cache-memory=")
   if parts.length() < occurrence + 1 { none }
@@ -205,19 +137,6 @@ fn parse_kv_recommendation_bytes(text: String, occurrence: Nat) -> Nat? {
   }
 }
 
-// ── THE UTILIZATION THE LINE ITSELF STATES ────────────────────────────────────────────────────
-//
-// THE CALLER USED TO SUPPLY THIS AND THE LINE ALREADY CONTAINED IT. The parser took
-// `requested_utilization: BasisPoint` as a parameter while the captured text says, in the same
-// sentence it parses everything else from, `Desired GPU memory utilization is (0.92, 111.95 GiB)`.
-// So a caller could hand in 0.82 against a line that says 0.92 and the parsed reading would report
-// 0.82 -- the observation rewritten by the party it is meant to constrain. The same was true of the
-// revision, stamped by the caller rather than taken from the reading that carries it.
-//
-// FOUR DECIMAL PLACES, BECAUSE THE ENGINE PRINTS THEM. Its own guidance on this fleet names 0.9112
-// and 0.9288; a two-place parser would read those as 0.91 and 0.92 and move the envelope by hundreds
-// of megabytes on a 121.69 GiB device, which is the same truncation defect the GiB parser above was
-// written to avoid.
 fn parse_basis_points(text: String) -> Nat? {
   let fields = split(s: trim(s: text), delimiter: ".")
   match fields.first() {
@@ -269,14 +188,6 @@ fn parse_bp_combine(whole: Int, frac: Int, digits: Int) -> Nat? {
 
 data desired_utilization_anchor: String = "Desired GPU memory utilization is ("
 
-// A SECOND OCCURRENCE IS NOT A TIEBREAK, IT IS A REFUSAL. Two `Desired GPU memory utilization is (`
-// segments in one captured text means the capture spans more than one profiling event -- two engines,
-// or one engine restarted -- and reading the first is choosing an arm by position. Whichever number
-// were taken, the reading would silently belong to a launch the caller did not name.
-// THE ARMS ARE ENUMERATED RATHER THAN WILDCARDED, so that a fifth startup line cannot silently
-// acquire the refusal arm. A `_ =>` here would take whatever the classifier grows next and answer
-// "not the memory-profile line" about it without anyone deciding that -- which is exactly the
-// exhaustiveness the classifier's variant exists to force.
 fn vllm_parse_memory_profile(reading: VllmStartupReading) -> VllmMemoryProfileParse {
   match reading.line {
     MemoryProfileSummary => vllm_parse_memory_profile_of_summary(reading: reading)

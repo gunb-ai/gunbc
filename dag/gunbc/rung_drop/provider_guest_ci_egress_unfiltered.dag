@@ -5,21 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { Mitigatable, OutsideTheLadder }
 
-// THE DECLARED DROP for CI work on a provider guest rebuilt per job, admitted WITHOUT default-deny
-// egress by operator ruling (2026-10-09). gunbc.runner.runner_isolation_admission requires seven
-// guarantees of general CI, and the last one the microVM path earned was DefaultDenyEgress -- a
-// containment of what job code can reach, held there by forward filtering with a counted receipt.
-// A Hetzner Cloud guest has open internet, and a firewall inside the guest is not containment
-// because a job with root removes it. So a job on these guests can reach any host on the internet
-// while it holds its runner registration.
-//
-// WHY THIS IS A DROP AND NOT A NEW ROW OF THE OFFER: the guarantee is not evidenced and the offer
-// says so; what this row declares is that the admission EXCUSES it for a named population, which
-// is a rung lower than the fleet holds elsewhere, and gunbc.design_argument::guarantee_ladder (no silent regression) allows that only declared.
-//
-// THE OPERATOR'S DIRECTION FOR THE REPAIR is the network layer, not the guest: these machines will
-// sit behind a router at a site, and the fleet owns the hosts, so egress control is an SDN / VXLAN
-// design owned below the guest rather than a firewall the job could reach.
 data provider_guest_ci_egress_unfiltered: RungDrop = RungDrop {
   identity: "provider_guest_ci_egress_unfiltered" as NonEmptyStr,
 

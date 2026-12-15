@@ -23,18 +23,8 @@ import gunbc.runner.runner_revision_job_stage {
   stage_revision_job,
 }
 
-// THE HOST STAGING, RUN FOR REAL OVER A LOCAL FIXTURE REPOSITORY. The "remote" is a directory, so
-// the fetch needs no network; the fixture crate has no dependencies, so `cargo vendor` produces an
-// empty vendor set offline. What runs is exactly the production staging: fetch the commit by id,
-// read its tree back and verify it, read rust-toolchain.toml and Cargo.lock from the commit, vendor,
-// archive reproducibly, digest, and write the spec and the zeroed results drive.
-
 fn out(c: ArgvCommand) -> String {
   match run_shell_command_observe_outcome(command: c, transport: LocalExec) {
-    // THE EXIT-ZERO PREREQUISITE IS NOT OPTIONAL. stdout (a hash, a tree id, a digest) is trusted ONLY
-    // on an admitted (exit-zero) run, via the same classify_process_observation(ExitZeroSucceeds) the
-    // production decoders use. A git/cargo command that ran and exited NONZERO yields "", so a
-    // downstream readback fails rather than accepting a value from a command that did not fully succeed.
     ProcessRan { observation: observation } =>
       match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
         ProcessOutputPresent { text: text } => trim(s: text)
@@ -103,12 +93,6 @@ test fn another_tree_or_another_toolchain_refuses_before_staging_by_real_executi
   made && wrong_tree && wrong_toolchain && removed.success
 }
 
-// THE VENDOR STEP DOES NOT READ THE UNTRUSTED TREE'S CARGO CONFIGURATION. Cargo parses every config file
-// it discovers at startup, so an unparseable .cargo/config.toml in the tree is the exact "was it read"
-// detector (it needs no dependency and no network; a source replacement would never be consulted by a
-// dependency-free tree). The production command (working directory `/`, fresh CARGO_HOME) must still
-// vendor; the CONTROL, the same argv with the tree as working directory, must refuse, or the fixture
-// does not discriminate.
 fn hostile_vendor_tree(base: String) -> Bool {
   let tree = concat(base, "/tree")
   out(c: mkdir_parents_command(path: concat(tree, "/src"))) == ""

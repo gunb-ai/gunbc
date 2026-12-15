@@ -42,53 +42,22 @@ import extdeps.tools.gnu_coreutils { rm_recursive_force_command, mktemp_director
 import extdeps.tools.tar { tar_create_reproducible_command, tar_list_sizes_command }
 import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest, Digest }
 
-// THE IMAGE LEG'S PRODUCTION CALLER (gunbc.runner.runner_throughput_qualification_route mtcollins1_image_leg).
-// It derives the runner image from the authority (gunbc.runner.runner_host_medium runner_host_medium_image)
-// for mtcollins1 -- the host parameters are the census's own machine name and serial console, so the
-// envelope and the kernel's console agree with the boot subject -- and publishes it create-only into the
-// BMC export through the one seeded-image publication fold, on the export's serving host over fleet SSH
-// (srv2 has no runner slot). The publication measures the built bytes, names the image by that digest,
-// and reads the published file back before it reports; the receipt below is the digest the boot leg's
-// runner_host_boot_medium row carries.
 data mtcollins1_runner_host: RunnerHostMediumHost = RunnerHostMediumHost {
   machine: mtcollins1_census_machine,
   console_device: mtcollins1_census_console_device,
   console_kernel_arg: mtcollins1_census_console_arg,
 }
 
-// THE ATTEMPT TO PUT THE IMAGE WHERE A REGISTRATION POINTS, AS ONE TYPED RESULT: not derived (the release was
-// never built), ran, or ran-with-a-cleanup-whose-reply-was-lost. The ran attempt carries the publication and the
-// served-link readback as TWO SEPARATE facts; the third arm carries, alongside them, the final scratch cleanup as
-// its OWN fact (fox round 3 at 649e7857). THE CLEANUP IS NOT THE PUBLICATION: when the final `rm` came back with
-// no reply after a completed publication and a verified link, the publication and the link STAY reported as what
-// they are -- only the cleanup is unknown -- and the attempt simply does not hold. Replacing the ran attempt with
-// "not attempted" there deleted a publication the receipt had to keep naming.
 type RunnerImagePublishAttempt
   = RunnerImageNotDerived { reason: String }
   | RunnerImagePublishRan { publication: SeededImagePublication, link: ServedLinkReading }
   | RunnerImageCleanupUnverified { publication: SeededImagePublication, link: ServedLinkReading, scratch: ScratchOutcome }
 
-// THE SERVED LINK (gunbc.host.boot_medium_reader_key boot_medium_served_link_path) IS THIS PUBLISH'S TO
-// SET. The boot medium reader key is forced to sha256sum that one fixed path, so the publish that names
-// the runner image points the link at it and reads the link back. The link is set only after the
-// publication holds, so it never names an image that was not read back; the reading is readlink's
-// answer, which must be exactly the published path.
-//
-// SETTING THE LINK and VERIFYING IT are TWO facts and are never conflated. `ServedLinkPointsAt` is a
-// VERIFIED set (the readback came back with the published path). When the set ran fine but the READBACK
-// was lost, the link IS set -- we just did not see the confirmation -- so it is `ServedLinkSetUnverified`,
-// NOT "not set" (which would fabricate an absent link). When the SET command's own reply was lost, whether
-// the link moved is UNKNOWN -- `ServedLinkSetUnknown`, again not "not set". Only a never-dispatched or
-// failed set, or a publication that did not hold, is honestly `ServedLinkNotSet`.
 type ServedLinkReading
   = ServedLinkPointsAt { link_path: NonEmptyStr, target: NonEmptyStr }
   | ServedLinkNotSet { reason: String }
   | ServedLinkDisagrees { link_path: NonEmptyStr, expected: NonEmptyStr, read: String }
-  // The `ln` succeeded (the link WAS set) but the readback verification was lost/unconfirmed/not dispatched.
-  // The set fact stands; only its verification is missing. Never read as not-set.
   | ServedLinkSetUnverified { link_path: NonEmptyStr, target: NonEmptyStr, reason: String }
-  // The `ln` was dispatched but its reply was lost / its effect unconfirmed: whether the link moved is
-  // unknown. Distinct from not-set (we did send the set) and from points-at (we did not verify it).
   | ServedLinkSetUnknown { link_path: NonEmptyStr, target: NonEmptyStr, reason: String }
 
 fn published_image_path(p: SeededImagePublication) -> NonEmptyStr? {
@@ -110,8 +79,6 @@ fn served_link_after(publication: SeededImagePublication, set: fn(NonEmptyStr) -
     Absent => ServedLinkNotSet { reason: "the publication did not hold, so the served link was left as it was" }
     Present { value: path } =>
       match set(path) {
-        // The set itself completed -> the link IS set. The readback only CONFIRMS which target; losing it does
-        // not un-set the link.
         HostCommandDone { stdout: _ } =>
           match read() {
             HostCommandDone { stdout: o } =>
@@ -121,11 +88,8 @@ fn served_link_after(publication: SeededImagePublication, set: fn(NonEmptyStr) -
             HostCommandNotDispatched { reason: r } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback was not dispatched: ", r) }
             HostCommandUnanswered { cause: r } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback got no answer: ", r) }
           }
-        // The set ran and FAILED -> the link was not moved by us; "not set" is honest.
         HostCommandFailed { exit_code: c, stderr: e } => ServedLinkNotSet { reason: host_command_outcome_text(e: HostCommandFailed { exit_code: c, stderr: e }) }
-        // The set was NEVER DISPATCHED -> nothing was sent -> the link was not moved by us; "not set" is honest.
         HostCommandNotDispatched { reason: r } => ServedLinkNotSet { reason: concat("not dispatched: ", r) }
-        // The set WAS dispatched but its effect is unknown -> whether the link moved is UNKNOWN, not "not set".
         HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e } => ServedLinkSetUnknown { link_path: link, target: path, reason: host_command_outcome_text(e: HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e }) }
         HostCommandUnanswered { cause: r } => ServedLinkSetUnknown { link_path: link, target: path, reason: concat("the set was dispatched but got no answer, so the served link may or may not have moved: ", r) }
       }
@@ -146,8 +110,6 @@ fn served_link_holds(l: ServedLinkReading) -> Bool {
     ServedLinkPointsAt { link_path: _, target: _ } => true
     ServedLinkNotSet { reason: _ } => false
     ServedLinkDisagrees { link_path: _, expected: _, read: _ } => false
-    // A set we could not verify, or whose set-reply was lost, does not COUNT as a held link -- but it is not
-    // the same as not-set; the publish simply cannot claim the link is confirmed in place.
     ServedLinkSetUnverified { link_path: _, target: _, reason: _ } => false
     ServedLinkSetUnknown { link_path: _, target: _, reason: _ } => false
   }
@@ -158,8 +120,6 @@ fn render_served_link(l: ServedLinkReading) -> String {
     ServedLinkPointsAt { link_path: p, target: t } => join(["served_link=", p as String, "\nserved_link_target=", t as String, "\n"], "")
     ServedLinkNotSet { reason: r } => join(["served_link=not set\nserved_link_reason=", r, "\n"], "")
     ServedLinkDisagrees { link_path: p, expected: e, read: r } => join(["served_link=", p as String, "\nserved_link_disagrees=expected ", e as String, ", read ", r, "\n"], "")
-    // SET but not verified / set-reply lost: render the link path and say the SET stands while its VERIFICATION
-    // is missing -- never the "not set" line, which would claim an absent link we may well have created.
     ServedLinkSetUnverified { link_path: p, target: t, reason: r } => join(["served_link=", p as String, "\nserved_link_set_unverified=expected ", t as String, "\nserved_link_reason=", r, "\n"], "")
     ServedLinkSetUnknown { link_path: p, target: t, reason: r } => join(["served_link=unknown\nserved_link_set_unknown=expected ", t as String, "\nserved_link_reason=", r, "\n"], "")
   }
@@ -180,8 +140,6 @@ fn runner_image_publication_on(host: CommandHost, image: RunnerHostMediumImage) 
 fn runner_image_attempt_holds(a: RunnerImagePublishAttempt) -> Bool {
   match a {
     RunnerImageNotDerived { reason: _ } => false
-    // THE CLEANUP IS ITS OWN FACT: a ran publication whose final `rm` never answered does not hold, and that is the
-    // ONLY thing it fails -- the publication and the link keep their own readings below.
     RunnerImageCleanupUnverified { publication: _, link: _, scratch: _ } => false
     RunnerImagePublishRan { publication: p, link: l } =>
       seeded_image_publication_holds(p: p) && served_link_holds(l: l)
@@ -191,8 +149,6 @@ fn runner_image_attempt_holds(a: RunnerImagePublishAttempt) -> Bool {
 fn render_runner_image_attempt(a: RunnerImagePublishAttempt) -> String {
   match a {
     RunnerImageNotDerived { reason: r } => concat("publication=not attempted\npublication_reason=", r, "\n")
-    // The publication is REPORTED, with the link and the cleanup as the separate facts they are: the receipt names
-    // the published image, the verified link, and the scratch whose removal reply was lost.
     RunnerImageCleanupUnverified { publication: p, link: l, scratch: o } =>
       concat(render_seeded_image_publication(p: p), render_served_link(l: l), render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: o))
     RunnerImagePublishRan { publication: p, link: l } =>
@@ -202,20 +158,10 @@ fn render_runner_image_attempt(a: RunnerImagePublishAttempt) -> String {
 
 data mtcollins1_runner_image_receipt_path: String = "target/mtcollins1-runner-image.txt"
 
-// THE BAKED RELEASE IS BUILT BY THIS RUN (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F1; merry-fox-82, 2026-10-27, decision
-// A and its conditions; 2026-11-07, decision B on #15335): on this run's own aarch64 fleet runner, at the run's checkout
-// (GITHUB_SHA), the release-locus tree is staged through the one tree install in its STAGED realm
-// (gunbc.host.host_effect_realize tree_install_in_realm, TreeInstallStaged: unelevated, confined to the staging root,
-// ownership declared by the archive), packed reproducibly (owner 0, modes kept), measured, copied to the export host,
-// and READ BACK THERE: the export host's own sha256 of the copy must equal the measured one, or nothing is built. The
-// revision is the checkout's and nothing more; that a slot may RUN it is the slot start's admission
-// (gunbc.runner.runner_service_slot_start service_slot_start_admitted), not this build's.
 type BakedReleaseBuild
   = BakedReleaseBuilt { baked: RunnerHostBakedRelease }
   | BakedReleaseNotBuilt { reason: String }
 
-// WHERE THE BUILD STAGES AND PACKS, under the checkout's target/ (the run's own working tree; nothing outside it is
-// written, and the staged realm refuses a write outside stage_root).
 type BakedReleaseBuildPlan {
   revision: CommitSha
   source_root: String
@@ -227,8 +173,6 @@ fn baked_release_staged_locus(plan: BakedReleaseBuildPlan) -> String {
   concat(plan.stage_root as String, "/release")
 }
 
-// THE LOCAL HALF: stage, pack, measure. Every leg runs on this host as the job's own principal, so a refusal names the
-// leg; nothing here is elevated.
 type BakedReleasePacked
   = BakedReleasePackedAt { digest: Digest }
   | BakedReleaseNotPacked { reason: String }
@@ -267,9 +211,6 @@ fn baked_release_pack(plan: BakedReleaseBuildPlan) -> BakedReleasePacked {
   }
 }
 
-// THE OWNERSHIP THE ARCHIVE DECLARES, READ BACK (gunbc.host.host_effect_realize tree_staged_archive_disagreement):
-// the staged tree's own entries, as the tree install read them back, against the archive's member listing. Absent
-// means every member is 0/0 and the tree members carry the elevated install's kinds, targets and modes.
 fn baked_release_archive_declares_ownership(plan: BakedReleaseBuildPlan, route: HostEffectElevationRoute) -> Optional<String> {
   match observe_tree_entry_metadata(root: baked_release_staged_locus(plan: plan), subs: release_locus_tree_subdirs, transport: route) {
     TreeMetadataObservationFailed { reason: r } => Present { value: concat("the staged tree's entries were not read: ", r) }
@@ -281,9 +222,6 @@ fn baked_release_archive_declares_ownership(plan: BakedReleaseBuildPlan, route: 
   }
 }
 
-// THE WHOLE BUILD: pack, copy to `export_dir` on the export host, and read the copy's digest back ON THAT HOST. The
-// copy is a parameter so the transport is the caller's (scp over the fleet context in the wet path); the readback is
-// always a sha256sum run on the export host itself, so a copy that reported success over a truncated file refuses.
 fn baked_release_build_over(plan: BakedReleaseBuildPlan, export_host: CommandHost, export_dir: NonEmptyStr, copy: fn(NonEmptyStr, NonEmptyStr) -> HostCommandOutcome) -> BakedReleaseBuild {
   match baked_release_pack(plan: plan) {
     BakedReleaseNotPacked { reason: r } => BakedReleaseNotBuilt { reason: r }
@@ -313,19 +251,11 @@ fn baked_release_build_over(plan: BakedReleaseBuildPlan, export_host: CommandHos
 data mtcollins1_baked_release_stage_root: NonEmptyStr = "target/mtcollins1-baked-release"
 data mtcollins1_baked_release_archive: NonEmptyStr = "target/mtcollins1-baked-release.tar"
 
-// THE EXPORT HOST'S SCRATCH FOR THE COPY: an exclusively created directory (mktemp -d), removed after the publication
-// has read the copy into the image, whatever the publication's outcome.
 data mtcollins1_baked_release_export_prefix: String = "/var/tmp/gunbc-mtcollins1-baked-release."
 data mtcollins1_baked_release_export_template: NonEmptyStr = "/var/tmp/gunbc-mtcollins1-baked-release.XXXXXXXX"
 
 data mtcollins1_runner_image_attempt_raw: String = "mtcollins1-runner-image-publish"
 
-// THE DECISION THE WET PATH MAKES with the final cleanup leg's outcome, EXTRACTED so the witness passes the SAME
-// holding publication and verified link through it twice (fox round 4 at 5b5829eb, Blocker 3): a `RemovalUnanswered`
-// must keep both facts and still fail the run, and a `Removed` must keep both facts and let it succeed. A control
-// that CONSTRUCTS `RunnerImageCleanupUnverified` would stay green if the old decision -- replacing the whole ran
-// attempt with "not attempted" -- came back; going through THIS function is the only way the wet path turns a
-// completed publication into a ran-with-unverified-cleanup attempt, so that is what the control drives.
 fn runner_image_attempt_after_scratch(published: RunnerImagePublishAttempt, removed: ScratchOutcome) -> RunnerImagePublishAttempt {
   match published {
     RunnerImagePublishRan { publication: p, link: l } =>
@@ -334,8 +264,6 @@ fn runner_image_attempt_after_scratch(published: RunnerImagePublishAttempt, remo
       } else {
         RunnerImageCleanupUnverified { publication: p, link: l, scratch: removed }
       }
-    // Nothing was published, so there is nothing to keep: the refusal is the reason, and the cleanup is reported
-    // inside it rather than pretending to be the whole story.
     RunnerImageNotDerived { reason: r } =>
       if scratch_removed(o: removed) {
         published
@@ -346,11 +274,6 @@ fn runner_image_attempt_after_scratch(published: RunnerImagePublishAttempt, remo
   }
 }
 
-// THE RECEIPT AND THE EXIT ARE PURE FUNCTIONS OF THE ATTEMPT (fox round 3 at 649e7857). The wet run below writes the
-// receipt and then decides its exit from THESE, so what a witness asserts about an attempt no hermetic host can
-// produce -- above all the publication and link that completed while only the final cleanup's reply was lost -- is
-// the string the operator reads and the exit the run takes: the receipt keeps the published image and the verified
-// link, names the cleanup path and its lost-reply cause, and the run still exits failure.
 fn mtcollins1_runner_image_receipt_of(a: RunnerImagePublishAttempt) -> String {
   render_runner_image_attempt(a: a)
 }
@@ -363,9 +286,6 @@ fn mtcollins1_runner_image_exit_of(a: RunnerImagePublishAttempt) -> ProcessExit 
   }
 }
 
-// CONSUMPTION (gunbc.design_argument::consumption): invoked by the fleet-converge mode MtCollins1RunnerImagePublish, which
-// consumes the fleet SSH key and runs on any runner (gunbc.fleet.fleet_converge_workflow, gunbc.ci.ci_spec).
-// The receipt is written whatever the outcome and uploaded by the step that follows.
 fn mtcollins1_runner_image_publish_wet() -> ProcessExit {
   let attempt = match prepare_fleet_ssh_agent_context(attempt_raw: mtcollins1_runner_image_attempt_raw) {
     FleetSshContextRefused { cause: c } => RunnerImageNotDerived { reason: concat("no fleet SSH context: ", c) }
@@ -386,9 +306,6 @@ fn mtcollins1_runner_image_publish_wet() -> ProcessExit {
   }
 }
 
-// THE BUILD AND THE PUBLICATION AROUND ONE EXPORT-HOST SCRATCH: the copy lands in a directory this run created, the
-// publication reads it from there into the image, and the directory is removed after, whatever the publication said.
-// A scratch that was not removed is a refusal (its outcome rendered), so a stale copy never outlives an unread run.
 fn mtcollins1_runner_image_publish_at(revision: CommitSha, export: CommandHost, target: SshTarget, context: FleetSshExecutionContext) -> RunnerImagePublishAttempt {
   let kind = host_transport_kind(host: export)
   match scratch_acquisition_of(kind: kind, prefix: mtcollins1_baked_release_export_prefix, leg: host_run(host: export, command: mktemp_directory_command(template: mtcollins1_baked_release_export_template))) {
@@ -406,8 +323,6 @@ fn mtcollins1_runner_image_publish_at(revision: CommitSha, export: CommandHost, 
           runner_image_publication_on(host: export, image: runner_host_medium_image(host: mtcollins1_runner_host, baked: baked))
       }
       let removed = scratch_removal_of(kind: kind, dir: dir, leg: host_run(host: export, command: rm_recursive_force_one_file_system_command(path: dir as String)))
-      // ONE decision, the same function the witness drives (fox round 4 at 5b5829eb, Blocker 3): a lost cleanup
-      // reply keeps a completed publication and its verified link and makes the attempt not hold.
       runner_image_attempt_after_scratch(published: published, removed: removed)
     }
   }

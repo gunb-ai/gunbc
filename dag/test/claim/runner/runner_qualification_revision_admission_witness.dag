@@ -23,12 +23,6 @@ import gunbc.runner.runner_qualification_revision_admission {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE QUALIFICATION ATTEMPT'S REVISION ADMISSION (gunbc.runner.runner_qualification_revision_admission), exercised at
-// its one interface with supplied readings: the merge-queue runs, the observed contract epoch and the default
-// branch's containment of the revision. Each RED breaks exactly one reading against the positive control. That the
-// unit hold cannot be reached without the accepted carrier is construction, not a claim here: the hold's parameter is
-// AcceptedFleetRevision and its only admitted caller is the step that matched it out of this fold.
-
 data sha_r: String = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 
 data sha_head: String = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
@@ -75,8 +69,6 @@ fn admit(runs: RestResult<WorkflowRunList>, epoch: RequiredCiEpochObservation, s
   admit_qualification_revision(revision: oid(hex: sha_r), runs: runs, epoch: epoch, landed: standing)
 }
 
-// POSITIVE CONTROL: a successful merge-queue run of the floor on R, the required epoch, and R contained in the
-// default branch at a later head admit exactly R.
 test fn a_merge_queue_success_on_a_landed_revision_is_accepted_as_that_revision() -> Bool {
   match admit(runs: answered(rs: [mg(id: 11, conclusion: Success)]), epoch: epoch_match(), standing: landed()) {
     QualificationRevisionAccepted { accepted: a } => git_object_id_eq(left: a.revision, right: oid(hex: sha_r))
@@ -84,7 +76,6 @@ test fn a_merge_queue_success_on_a_landed_revision_is_accepted_as_that_revision(
   }
 }
 
-// RED: the floor ran on R in the merge queue and failed.
 test fn a_failed_merge_queue_run_refuses_the_revision() -> Bool {
   match admit(runs: answered(rs: [mg(id: 12, conclusion: Failure)]), epoch: epoch_match(), standing: landed()) {
     QualificationRevisionRefused { refusal: QualificationRequiredCiRefused { cause: RequiredCiMergeGroupRunsNotSuccess { revision: _, run_ids: _ } } } => true
@@ -92,7 +83,6 @@ test fn a_failed_merge_queue_run_refuses_the_revision() -> Bool {
   }
 }
 
-// RED: no merge-queue run of the floor on R at all (a revision dispatched from a branch never queued).
 test fn a_revision_with_no_merge_queue_run_refuses() -> Bool {
   match admit(runs: answered(rs: []), epoch: epoch_match(), standing: landed()) {
     QualificationRevisionRefused { refusal: QualificationRequiredCiRefused { cause: RequiredCiMergeGroupRunAbsent { revision: _ } } } => true
@@ -100,7 +90,6 @@ test fn a_revision_with_no_merge_queue_run_refuses() -> Bool {
   }
 }
 
-// RED: the run executed a different required contract.
 test fn a_merge_queue_run_under_another_contract_epoch_refuses() -> Bool {
   match admit(runs: answered(rs: [mg(id: 13, conclusion: Success)]), epoch: RequiredCiEpochObserved { epoch: "not-the-required-epoch" as ContractEpoch }, standing: landed()) {
     QualificationRevisionRefused { refusal: QualificationRequiredCiRefused { cause: CiContractEpochMismatch { observed: _, required: _ } } } => true
@@ -108,7 +97,6 @@ test fn a_merge_queue_run_under_another_contract_epoch_refuses() -> Bool {
   }
 }
 
-// RED: required CI succeeded on R but the default branch does not contain it.
 test fn a_green_revision_the_default_branch_does_not_contain_refuses() -> Bool {
   match admit(runs: answered(rs: [mg(id: 14, conclusion: Success)]), epoch: epoch_match(), standing: TreeNotLandedOnAdmitted { local: oid(hex: sha_r), admitted: oid(hex: sha_head) }) {
     QualificationRevisionRefused { refusal: QualificationDefaultBranchRefused { cause: BranchDoesNotContainRevision { revision: r, branch_head: h } } } =>
@@ -117,7 +105,6 @@ test fn a_green_revision_the_default_branch_does_not_contain_refuses() -> Bool {
   }
 }
 
-// RED: containment unread is never containment.
 test fn an_unread_containment_refuses_rather_than_admits() -> Bool {
   match admit(runs: answered(rs: [mg(id: 15, conclusion: Success)]), epoch: epoch_match(), standing: TreeLandedUnobserved { cause: "shallow checkout: merge-base unavailable" }) {
     QualificationRevisionRefused { refusal: QualificationDefaultBranchRefused { cause: BranchContainmentUnobserved { cause: _ } } } => true
@@ -125,7 +112,6 @@ test fn an_unread_containment_refuses_rather_than_admits() -> Bool {
   }
 }
 
-// RED: a containment reading of another revision does not speak for R.
 test fn a_containment_reading_of_another_revision_refuses() -> Bool {
   match admit(runs: answered(rs: [mg(id: 16, conclusion: Success)]), epoch: epoch_match(), standing: TreeLandedOnAdmitted { local: oid(hex: sha_head), admitted: oid(hex: sha_head) }) {
     QualificationRevisionRefused { refusal: QualificationDefaultBranchRefused { cause: BranchContainmentUnobserved { cause: _ } } } => true
@@ -133,7 +119,6 @@ test fn a_containment_reading_of_another_revision_refuses() -> Bool {
   }
 }
 
-// RED: the run list was not read; the refusal keeps the exchange's own cause.
 test fn an_unread_run_list_refuses_with_its_exchange_cause() -> Bool {
   match admit(runs: RestRefused { refusal: RestTransportRefused { cause: "connection reset" as NonEmptyStr } }, epoch: epoch_match(), standing: landed()) {
     QualificationRevisionRefused { refusal: QualificationMergeGroupRunsUnread { refusal: RestExchangeUnreached { cause: _ } } } => true

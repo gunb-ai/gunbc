@@ -42,28 +42,6 @@ data organization_self_hosted_runner_get_citation: ExternalAuthority = ExternalA
   }
 }
 
-// THE CLI TRANSPORT, one of N realizations and not a fact about the dependency -- the same gh
-// family as extdeps.github.org_actions github.CliOrgRunnerGroups, authenticated by the GH_TOKEN
-// environment the caller's step holds, never by an argv field. Both operations are readonly.
-//
-// --include IS LOAD-BEARING. The list endpoint is paginated by an RFC 8288 Link header
-// (extdeps.github.pagination), which only the response head carries, and the per-ID read must tell
-// 404 (the registration is gone) from every other failure (nothing is known). gh prints the
-// status line and headers before the body on success AND on an HTTP error, so the head is the
-// discriminator in both operations; extdeps.github.cli_api_include owns reading it.
-//
-// ListOrgRunnersPage takes the WHOLE request target, not a page number: the first request is
-// composed by the caller from org_self_hosted_runners_first_page_target, and every later one is the
-// rel="next" target the authority itself returned. Composing page N client-side would be the
-// offset protocol, which the cited pagination page does not promise to be the one it continues by.
-//
-// outcome IS THE TRANSPORT'S ANSWER TO WHETHER gh RAN AT ALL (extdeps.transports.shell ShellOutcome).
-// Declaring it is what lets a gh that is absent, or that disappears between two pages of one walk,
-// reach the caller as ShellSpawnRefused { program, cause } instead of aborting the evaluation with
-// no receipt; on ShellSpawnRefused the other three fields are absent, not fabricated, so a reader
-// matches outcome before it reads them. An executor prerequisite observed before the read
-// (gunbc.host.host_cli_dependency) is not this fact: it is a reading taken earlier, not the result of the
-// spawn that later failed.
 service github.CliOrgSelfHostedRunners {
   operation ListOrgRunnersPage {
     requires Network
@@ -119,14 +97,6 @@ fn runner_lifecycle_log_fragment(signal: RunnerLifecycleSignal) -> String {
 type GitHubRunnerRegistrationStatus
   = GitHubRunnerOnline
   | GitHubRunnerOffline
-
-// THE ORG RUNNERS ENDPOINT RETURNS id, name, os, status, busy AND labels AS REQUIRED FIELDS, and
-// ephemeral and version as OPTIONAL ones (version is `string | null`), per the "Self hosted runners"
-// schema of organization_self_hosted_runners_list_citation, read 2026-09-19. status IS online OR
-// offline; busy IS its own boolean. None of these are folded into a single synthetic status enum.
-// The two optional fields are Optional here because the authority does not promise them: a
-// decoder that required them would refuse a conforming response, and one that defaulted them
-// would fabricate a value the response never carried (gunbc.design_argument::fail_closed).
 
 type GitHubSelfHostedRunnerRegistration {
   id: Nat

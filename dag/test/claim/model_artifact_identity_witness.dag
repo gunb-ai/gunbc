@@ -26,15 +26,9 @@ fn gpt_oss_20b() -> OllamaModelRef {
   ollama_gpt_oss_20b_model_ref
 }
 
-// Two DIFFERENT digests carrying the SAME reference -- which is exactly what upstream repointing a
-// tag produces, and the situation a tag-pinned deployment cannot detect.
 data digest_a: String = "aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff0000000011111111"
 data digest_b: String = "ffffffffeeeeeeeeddddddddccccccccbbbbbbbbaaaaaaaa9999999988888888"
 
-// A tuned artifact's identity must be in the SAME hash family as a stock one, so the fixture mints a
-// real sha256 rather than a structural hash -- the first draft used content_hash_of_value and the
-// lineage claim failed as ContentHashCrossFamilyIncomparable, which is what narrowed the carrier's
-// parameter.
 data tuned_digest_hex: String = "1111111122222222333333334444444455555555666666667777777788888888"
 
 fn tuned_digest() -> Sha256Digest {
@@ -72,9 +66,6 @@ test fn w_wire_digest_parses_and_the_sha256_prefix_is_serialization_not_identity
   }
 }
 
-// THE CLAIM THE WHOLE CARRIER EXISTS FOR. Same reference, different bytes: a deployment pinned to
-// `gpt-oss:20b` would call these the same model. Keyed by digest, they differ -- and the labels
-// still collide, which is the fact a receipt needs in order to report drift rather than silence.
 test fn w_same_tag_different_bytes_is_a_different_model() -> Bool {
   match artifact_with(hex: digest_a) {
     Absent => false
@@ -91,8 +82,6 @@ test fn w_same_tag_different_bytes_is_a_different_model() -> Bool {
   }
 }
 
-// POSITIVE CONTROL, without which the claim above is satisfiable by a comparison that always
-// differs: the same digest twice must agree, and must NOT report a label collision.
 test fn w_same_bytes_agree_and_do_not_collide() -> Bool {
   match artifact_with(hex: digest_a) {
     Absent => false
@@ -109,9 +98,6 @@ test fn w_same_bytes_agree_and_do_not_collide() -> Bool {
   }
 }
 
-// THE FINE-TUNING CLAIM, which is why this carrier lands before anything serves. A tuned artifact
-// must be expressible with no schema change and must carry a WALKABLE lineage to its base -- if this
-// needed a new field, the argument for modeling identity early was wrong.
 test fn w_a_tuned_artifact_carries_walkable_lineage_to_its_base() -> Bool {
   match artifact_with(hex: digest_a) {
     Absent => false
@@ -141,9 +127,6 @@ test fn w_a_tuned_artifact_carries_walkable_lineage_to_its_base() -> Bool {
   }
 }
 
-// A stock artifact has NO base, and that must be Absent rather than a self-reference or a zero --
-// "this came from upstream" and "this was tuned from something" are different facts, and a fabricated
-// base would make every lineage walk terminate in a lie.
 test fn w_a_stock_artifact_has_no_base() -> Bool {
   match artifact_with(hex: digest_a) {
     Absent => false
@@ -155,9 +138,6 @@ test fn w_a_stock_artifact_has_no_base() -> Bool {
   }
 }
 
-// RED CONTROL: a malformed digest must REFUSE rather than produce an artifact with a placeholder
-// identity. An artifact whose identity is wrong is worse than one that is missing, because every
-// downstream comparison trusts it.
 test fn red_control_malformed_digest_refuses_rather_than_placeholding() -> Bool {
   match ollama_model_digest_from_wire(ref: gpt_oss_20b(), hex: "not-a-digest") {
     Absent => true

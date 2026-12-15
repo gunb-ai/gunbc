@@ -5,16 +5,6 @@ import gunbc.guarantee_rung { OutsideTheLadder, StructurallyImpossible }
 import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
 import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-// TWO FACTS MAKE THIS A STALL RATHER THAN AN AUTHORING MISTAKE, and neither alone would.
-// A record field declared fn(R) -> R, constructed at a site where R is concretely
-// FreeMonoid<String>, hands its lambda parameter a receiver typed Coproduct(FreeMonoid): the
-// carrier arrives, the type argument does not. That refusal is CORRECT -- an expansion cannot
-// carry argument positions. What makes it a stall is the second fact: there is no annotation the
-// author can write at that position to supply them, because an inline lambda-parameter
-// annotation is unwritable (fn(x: T) is a parse error; the parser builds lambda parameters as
-// bare name leaves with no type slot). With both facts true, the only author-side route is to
-// move the body into a declared function whose parameter carries the type, which is a
-// restructuring the language forces rather than a shape the author chose.
 data generic_lambda_parameter_receiver_evidence_stall: GuaranteeStall = GuaranteeStall {
   subject: "a record field's declared type argument reaching an UNANNOTATED lambda parameter as receiver evidence",
   current: OutsideTheLadder,

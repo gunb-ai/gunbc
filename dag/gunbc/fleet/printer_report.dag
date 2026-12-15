@@ -34,8 +34,6 @@ import gunbc.auth.mosquitto_options_binding {
   shred_mosquitto_options_binding, mosquitto_options_env,
 }
 
-// Read-only status request/response. Topic/endpoint/credential all join through the same fleet identity.
-// It observes current state, not causality or an acknowledgement of a particular start.
 fn report(printer: PhysicalAssetIdentity, version: NonEmptyStr, token_source: AccessTokenSource) -> ProcessOutcome {
   match read_existing_printer_session(printer:printer,version:version,credential_source:SecretManagerCredentialSource {token_source:token_source}) {
    PrinterSessionRefused {cause:c}=>ProcessRefused {exit_code:1,stderr:c as String}
@@ -46,7 +44,6 @@ fn report_using_session(session:PrinterCredentialSession) -> ProcessOutcome {
  report_session_attempts(session:session,remaining:8)
 }
 
-// Reconciliation owns its retry budget; do not multiply it by the readiness retry loop.
 fn report_once_using_session(session:PrinterCredentialSession) -> ProcessOutcome {
  report_session_attempts(session:session,remaining:1)
 }
@@ -105,8 +102,6 @@ fn observe_both(printer_01_version: String, printer_02_version: String, director
   }
 }
 
-// Bambu sends partial telemetry deltas. Only a single fresh message containing both
-// state and error is complete enough for start admission; never infer missing fields.
 fn report_has_state_and_error(text: String) -> Bool {
   match parse_json_document(s: text) {
     JsonDocumentParsed { value: root } => match json_object_unique_member(v: root, key: "print") {

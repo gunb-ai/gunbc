@@ -28,33 +28,16 @@ type OrchRunEmitPlan {
   target: TargetModel
 }
 
-// THE PREPARED EMIT PLAN. One row per (medium, construct), prepared once per production on the
-// construct's first demand and carried for every later step and join that demands it again.
-//
-// Each field is a fact the per-call path was re-deriving from the medium's rows (gunbc.design_argument::earliest_unjustified_boundary chain
-// re-derivation): the post-translate emitted row, the grammar relation row the serializer would
-// otherwise re-select from the same rules by reverse-parsing the same program (the
-// target_serialize_source_from_selected_row entry's own named second selection), and the
-// translation-rules budget that measure walk re-counts. All three read only the row and the
-// target's grammar facts -- never the payload spellings -- so the first call's target prepares
-// what every later call consumes.
 type OrchEmitPreparedRow {
   translated: Node
   selected_row: Node
   rules_budget: Int
 }
 
-// One prepared plan is scoped to a single medium/production: rows are keyed by the construct tag
-// WITHIN that medium's registry, and the fold threads the plan through one orch_emit_pipeline
-// call. A plan must never be reused across media (or across registries) -- a different medium's
-// tag space would collide on these keys and hand one medium's grammar rows to another.
 type OrchEmitPrepared {
   rows: Map<Symbol, OrchEmitPreparedRow>
 }
 
-// What an internal emitter hands back: the text it rendered and the plan it grew while doing so.
-// The production fold threads `prepared`; a single-step caller starts from the empty plan and
-// pays exactly what the unprepared path paid.
 type OrchEmitCarried {
   text: String
   prepared: OrchEmitPrepared

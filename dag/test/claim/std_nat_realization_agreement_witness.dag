@@ -11,21 +11,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ONE PROGRAM OVER std.nat Nat, THE INTERPRETED HALF (operator ruling A, 2026-09-30, condition 3).
-// std.nat Nat is declared inductively and realized as the kernel integer on both seed routes. The
-// observations below are computed here by the seed INTERPRETER; the same std.nat functions, as the
-// seed EMITTER rendered them into the stage0 mirror, are called with the same arguments and held to
-// the same expected values by the Rust unit test
-// v1.compiler.compiler_tests_rust ct_std_nat_realization_agreement_test. The two halves share
-// their expectations, which are arithmetic facts about small naturals and not a reading of either
-// route, so a route that realized a constructor, a constructor match or the eliminator differently
-// fails its own half.
-//
-// WHAT EACH ROW EXERCISES IN THE REALIZATION: nat_cata is a constructor match with a predecessor
-// binder under a tail call; nat_div_rem matches its divisor's constructors and rebuilds a successor;
-// nat_sub crosses a difference back into the naturals; zero and the numerals are constructors
-// folded to literals.
-
 fn agreement_three() -> Nat { Succ { prev: Succ { prev: Succ { prev: Zero } } } }
 
 fn agreement_seventeen() -> Nat { nat_add(a: nat_mul(a: agreement_three(), b: 5), b: 2) }

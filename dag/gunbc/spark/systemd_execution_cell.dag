@@ -16,31 +16,6 @@ import gunbc.spark.execution_cell {
   ExecutionCellActivationRefused, ExecutionCellRollbackRefused,
 }
 
-// ── THE systemd/Docker REALIZATION OF THE EXECUTION-CELL VERBS ───────────────────────────────────
-//
-// THE CONTRACT NAMES PHASES; THIS MODULE IS ONE REALIZATION OF THEM. gunbc.spark.execution_cell is
-// realization-neutral — it names what a realization must supply and never how a substrate does it.
-// This module supplies the eight verbs for the current Group B substrate (systemd units over docker
-// containers), rendering one privileged shell actuation per member per phase. Firecracker is the
-// next realization, for disposable harness workers; it will inhabit the same record with different
-// bodies, and the host controller — not the substrate — still owns identity, CAS, conservation,
-// disposal and readback.
-//
-// THE TWO RECEIPTS THE SCRIPTS EMBODY. Run 2 died because a tripped start-rate counter and an orphan
-// container blocked start admission before the unit's own ExecStartPre could clean them — so here
-// settlement (systemctl reset-failed) and disposal (docker rm -f) are MODELED LEGS that run ahead
-// of preparation, never hooks downstream of start. Run 3 died because each leg blocked on its own
-// wait loop and the four ranks were never alive together — so here activation is a NON-BLOCKING
-// start and the bounded waits live in the profile-readback legs the bracket issues after all four
-// starts. THE 262144x6 RUN (2026-09-25) then showed one collective wait on the head's log was not
-// enough: the ranks print their own profile lines on their own clocks, tens of seconds after the
-// head's on the big allocation, and the stops fired in the gap — so the readback is ONE LEG PER
-// HOST (see the readback section below).
-
-// A MEMBER OF THE systemd/Docker CELL: one host, the unit it converges, the container the unit
-// supervises, the log the engine appends, and the rendered unit text preparation installs. The
-// unit_text is the member's render of the cohort's one generation; carrying it here is what lets
-// the prepare verb install exactly the rendered intent, byte for byte.
 type SystemdExecutionMember {
   host: HostIdentity
   unit_name: NonEmptyStr
@@ -49,21 +24,10 @@ type SystemdExecutionMember {
   unit_text: String
 }
 
-// THE MEMBER KEY the cohort admission and the convergence fold match members through: one host
-// converges at most one unit of an arm, so the host names the slot.
 fn systemd_member_key(m: SystemdExecutionMember) -> String {
   m.host as String
 }
 
-// ── THE RESIDUE CLASSES AND THE PHASE THAT REPAIRS EACH ──────────────────────────────────────────
-//
-// WHAT THE PRIOR GENERATION LEAVES BEHIND, read off one member by the inventory phase. Three
-// classes cover the two receipts: a FAILED unit and a TRIPPED start-rate counter both block systemd
-// start admission and sit downstream of any cleanup hook the new unit carries (the run-2 lesson —
-// settlement must be a modeled leg, not an operator's manual reset-failed); an ORPHAN container
-// holds pool bytes the arm needs back (the Sep-23 residue). The repair mapping is the typed half of
-// the planted-residue proof: a planted failed unit routes to settlement, a planted orphan container
-// routes to disposal, and both precede preparation.
 type SystemdResidueClass
   = SystemdResidueUnitFailed
   | SystemdResidueStartRateTripped
@@ -85,12 +49,6 @@ fn systemd_residue_class_wire(r: SystemdResidueClass) -> String {
   }
 }
 
-// ── THE PHASE SCRIPTS ────────────────────────────────────────────────────────────────────────────
-//
-// INVENTORY READS THE PRIOR GENERATION; IT DOES NOT JUDGE IT. Every probe is `|| true` because the
-// census must succeed over whatever is there — nothing at all included — and its value is the
-// printed state, which the receipt records for the planted-residue proof. The failed/active/unit and
-// container lines are the exact fields the settlement and disposal legs then repair.
 fn systemd_inventory_script(member: SystemdExecutionMember) -> String {
   let unit = member.unit_name as String
   let container = member.container_name as String
@@ -106,8 +64,6 @@ fn systemd_inventory_script(member: SystemdExecutionMember) -> String {
   ], "")
 }
 
-// QUIESCENCE STOPS WHAT IS THERE; ABSENCE IS NOT AN ERROR. A unit already gone stops as a no-op, so
-// the prior generation is withdrawn before disposal and settlement touch it.
 fn systemd_quiescence_script(member: SystemdExecutionMember) -> String {
   join([
     "set -e\n",
@@ -116,9 +72,6 @@ fn systemd_quiescence_script(member: SystemdExecutionMember) -> String {
   ], "")
 }
 
-// DISPOSAL REMOVES THE ORPHAN CONTAINER; the `|| true` idiom is load-bearing, not lenient — an
-// absent container is the success state, and a container docker genuinely cannot remove surfaces at
-// the readback leg, which refuses instead of admitting a slot that still holds pool bytes.
 fn systemd_disposal_script(member: SystemdExecutionMember) -> String {
   join([
     "set -e\n",
@@ -127,11 +80,6 @@ fn systemd_disposal_script(member: SystemdExecutionMember) -> String {
   ], "")
 }
 
-// SETTLEMENT CLEARS THE MANAGER STATE THAT BLOCKS ADMISSION. systemctl reset-failed drops the
-// failed state AND the start-rate counter the crash era left behind; it is idempotent, so it runs
-// unconditionally ahead of preparation rather than conditionally on what inventory happened to
-// find. THIS IS THE RUN-2 LEG: it is modeled here, in the route, never an operator action taken
-// between runs.
 fn systemd_settlement_script(member: SystemdExecutionMember) -> String {
   join([
     "set -e\n",
@@ -140,11 +88,6 @@ fn systemd_settlement_script(member: SystemdExecutionMember) -> String {
   ], "")
 }
 
-// READBACK REFUSES UNLESS THE SLOT IS ACTUALLY FREE. Unlike the cleanup legs, this check is strict
-// under `set -e`: an active unit, a unit still failed after settlement, or a container still present
-// after disposal each exit non-zero, and the bracket reads that as the typed refusal that stops the
-// cohort before any preparation. Settlement-then-readback is the fail-closed pair: settlement
-// attempts the repair, readback verifies it.
 fn systemd_readback_script(member: SystemdExecutionMember) -> String {
   let unit = member.unit_name as String
   let container = member.container_name as String
@@ -157,10 +100,6 @@ fn systemd_readback_script(member: SystemdExecutionMember) -> String {
   ], "")
 }
 
-// PREPARATION INSTALLS THE RENDERED INTENT AND DOES NOT START IT. Write, compare, move, reload,
-// truncate the log so the anchor grep can only match this epoch — and stop. No systemctl start, no
-// enable: the experiment unit carries no [Install] section and starting it is activation's verb,
-// downstream of every member's preparation.
 fn systemd_prepare_script(member: SystemdExecutionMember) -> String {
   let unit = member.unit_name as String
   join([
@@ -175,12 +114,6 @@ fn systemd_prepare_script(member: SystemdExecutionMember) -> String {
   ], "")
 }
 
-// ACTIVATION IS A NON-BLOCKING START — the run-3 repair. systemctl start admits the unit and
-// returns while the engine loads; there is deliberately no wait loop here, so the bracket can issue
-// the four starts sequentially and still have all four ranks alive together, with the bounded
-// waits living in the per-host profile-readback legs the bracket issues after all four starts.
-// Failure to admit the start exits non-zero under `set -e`, which is what makes a partial
-// activation observable and rollbackable.
 fn systemd_activate_script(member: SystemdExecutionMember) -> String {
   join([
     "set -e\n",
@@ -189,9 +122,6 @@ fn systemd_activate_script(member: SystemdExecutionMember) -> String {
   ], "")
 }
 
-// ROLLBACK STOPS A STARTED MEMBER. `systemctl stop` runs the unit's ExecStop (docker stop) and
-// ExecStopPost (docker rm -f), so a rolled-back member leaves no container holding pool bytes; a
-// member that never started stops as a no-op.
 fn systemd_rollback_script(member: SystemdExecutionMember) -> String {
   join([
     "set -e\n",
@@ -199,8 +129,6 @@ fn systemd_rollback_script(member: SystemdExecutionMember) -> String {
     "systemctl is-active ", member.unit_name as String, " || echo stopped ", member.unit_name as String, "\n",
   ], "")
 }
-
-// ── THE VERBS, WRAPPED INTO THE CONTRACT'S REALIZATION RECORD ────────────────────────────────────
 
 fn systemd_inventory_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
   ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseInventory, body: systemd_inventory_script(member: op.member) } }
@@ -234,9 +162,6 @@ fn systemd_rollback_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> 
   ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseRollback, body: systemd_rollback_script(member: op.member) } }
 }
 
-// THE REALIZATION RECORD. Every verb is always constructible for this substrate — systemd has an
-// answer for each phase — so the record builds wholesale; a substrate that could not settle could
-// not construct it, which is the contract's point.
 fn systemd_execution_realization() -> ExecutionCellRealization<SystemdExecutionMember> {
   ExecutionCellRealization {
     inventory: fn(op) { systemd_inventory_verb(op: op) },
@@ -250,44 +175,10 @@ fn systemd_execution_realization() -> ExecutionCellRealization<SystemdExecutionM
   }
 }
 
-// ONE BOUNDED POLL HEAD for every admitted wait: a counter to `polls`, not the iterations written
-// out. The written-out list cost linear text and eval in the admitted seconds (2,556 words at the
-// 12,780 s runtime, in every rank's script) for a bound one number states.
 fn systemd_bounded_poll_head(polls: String) -> String {
   join(["i=0; while [ \"$i\" -lt ", polls, " ]; do i=$((i+1)); "], "")
 }
 
-// ── THE PROFILE READBACK: ONE LEG PER HOST, EVERY LEG BOUNDED BY THE ONE ADMITTED DURATION ────────
-//
-// THE CONVERGENCE WITNESS, per rank — the Sep-25 repair of the run-3 collective wait. The head leg
-// greps the head's log for the cohort's memory-profile anchor, the same prefix
-// extdeps.vllm.memory_profile parses, so a captured line is parseable by construction. The head's
-// anchor is the cohort's rendezvous — the head cannot profile without its ranks at the store — but
-// on the 262144x6 run it was NOT the ranks' own evidence: the head printed its profile line at
-// 19:41:57 and the rank workers on srv10/11/12 printed their own per-rank profile lines ("Free
-// memory on device", gpu_worker.py:867) in their own rank logs TENS OF SECONDS LATER, after the
-// stop legs had already fired. Each rank's byte-wall reading lives in that rank's log and prints
-// on that rank's own clock (on the earlier 64K run all four printed within the same second, which
-// is why the one-head wait accidentally sufficed there). So the readback phase is ONE LEG PER
-// HOST: the head leg waits the cohort anchor in the head's log, and one leg per rank host waits
-// that host's own profile line in that host's own rank log. Only after every leg holds may the
-// stop legs run.
-//
-// THE BUDGET IS THE PLAN'S ONE ADMITTED DURATION, SHARED — never minted per leg. Every leg — head
-// and ranks alike — derives its poll-iteration backstop from the same admitted_seconds with the
-// same arithmetic, because the plan admits exactly one experiment duration and every rank unit
-// carries the same RuntimeMaxSec (retired gunbc.spark.native_serving_realization (deleted #13779)): the engines stop
-// together, and the four waits observe ONE bounded run. A leg's actual consumption is never its
-// backstop: each iteration breaks the moment its anchor appears, and exits the moment its unit
-// goes inactive, so a dead engine's leg returns within one poll and the sequential legs' waits
-// telescope against the engines' one shared lifetime. Charging the plan's duration once per leg
-// would count a single run four times.
-//
-// A RANK THAT DIES BEFORE PRINTING fails its own host's leg: the inactivity exit fires, the leg
-// exits non-zero, and the bracket's verdict fold (retired gunbc.spark.native_experiment_apply (deleted #13779)
-// spark_profile_readback_verdict) locates the refusal on that host. The anchor and the log path
-// are parameters, so the head leg and the rank legs are one script inhabited twice, not two
-// spellings that can drift.
 fn systemd_profile_readback_script(member: SystemdExecutionMember, profile_anchor: String, admitted_seconds: Nat) -> String {
   let polls = to_string((admitted_seconds + 4) / 5)
   let unit = member.unit_name as String
@@ -299,86 +190,20 @@ fn systemd_profile_readback_script(member: SystemdExecutionMember, profile_ancho
   ], "")
 }
 
-// ── THE FRAGMENTATION-CHURN WORKLOAD SCRIPTS, ONE RENDERER PER LEG ───────────────────────────────
-//
-// THE EXECUTION CELL HAS NO WORKLOAD PHASE: the contract's eight phases end at activation and its
-// readback observes launch evidence, not serving behaviour. The fragmentation-churn experiment the
-// bracket plans when a plan targets ArmFragmentationAllowance (retired gunbc.spark.native_experiment_apply (deleted #13779)
-// spark_experiment_workload_phase) is the one consumer that must DRIVE the engine between the
-// profile readbacks and the deterministic stop, so its scripts — the readiness gate, the prefill
-// seats, the churn driver, the sampler — render here beside the profile
-// readback, as this substrate's answer for "run a bounded workload on the head host and read the
-// allocator while it runs". They travel over the same privileged leg as every other script the
-// realization renders (sudo sh -s on the host), so their substrate assumptions are only what every
-// Group B host already carries: curl, awk, nvidia-smi, and the engine's OpenAI-compatible endpoint
-// on the loopback (--network host publishes 0.0.0.0:serve_port).
-//
-// THE THREE LEGS, AND WHY THREE. (a) the cold full-window prefill seats mint the pool state the
-// churn questions; (b) the churn driver issues bounded mixed-length requests for the plan's window;
-// (c) the allocator sampler reads the gap instruments at the runbook cadence while the churn runs
-// beside it and folds the peak-over-window the receipt mints from. The transport runs legs
-// sequentially, so "sample while churning" is spelled (b) launching the bounded driver detached and
-// (c) sampling in the foreground over the churn window plus the driver's own request-tail backstop,
-// reaping the driver through its exit file — never two transport legs that would have to overlap.
-// (0) the readiness gate ahead of all three waits the front door: the profile anchors print during
-// engine init, before the API server binds, so readback convergence says nothing about liveness.
-
-// THE WORKLOAD STATE, on the head host's own disk: one directory per member, named from the
-// container the unit supervises. The legs are separate privileged sessions, so the prefill's unit
-// calibration (base and marginal token counts), the driver's pid and exit file, the warm reference
-// reading and the sampler's series travel as files in this directory. It is deliberately left in
-// place after the run: it is the raw material the receipt layer folds, and the stop contract
-// removes the container, never host evidence.
 fn systemd_workload_state_dir(member: SystemdExecutionMember) -> String {
   join(["/var/tmp/", member.container_name as String, "-workload"], "")
 }
 
-// THE PROMPT MATERIAL, and why it defeats the prefix cache this profile turns ON. Every prompt is
-// a single varying header word — "seat3", "c2r0014" — followed by verbatim repeats of one constant
-// unit, so no two seats and no two churn requests are byte-identical from the first token, and the
-// radix can fold nothing across them: two seats share nothing, and no churn request can be served
-// from an earlier one's cache. The body is a fixed sixteen-word line so the unit's token cost is
-// stable and engine-measurable, and the engine's own usage.prompt_tokens is the authority for what
-// a seat cost — the prefill_batch_sweep idiom, which carried the returned count rather than the
-// requested one.
 data systemd_workload_block_body: NonEmptyStr = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec" as NonEmptyStr
 
-// THE VERBATIM REPEAT UNIT, and why the construction is token-exact by construction. A seat's
-// counted body is nothing but repeats of THIS unit — "calib" plus the sixteen-word block body,
-// trailing space included — the exact text the calibration probe sends and the engine itself
-// returns a prompt_tokens count for. The first churn rerun is the receipt for why: blocks built
-// from per-block markers ("s03b00042 ...") carried a token cost that drifted from the probe's
-// yield — BPE splits digit runs by value, so thirteen thousand varying markers compounded the
-// drift past the margin and all six seats 400'd at ≥262144 tokens. Variation now lives in exactly
-// ONE leading header word per seat or churn request ("seat3", "c2r0014"); every counted unit after
-// it is this verbatim text, whose marginal token cost the probe measures exactly, and a one-word
-// header can move the total by only a few tokens — absorbed by the named safety bound, orders of
-// magnitude inside the scheduler-block margin.
 data systemd_workload_unit_marker: NonEmptyStr = "calib" as NonEmptyStr
 
-// THE HEADER SAFETY, in tokens: the conservative bound on how far a one-word header can move a
-// seat's tokenization away from the calibration unit's measured base count — a single word
-// difference ("seat3" vs "calib") changes at most the header word's own tokens plus one boundary
-// merge, under any local tokenizer. Declared, and the witnesses pin it below the margin by three
-// orders of magnitude: 8 tokens of headroom absorption against a 2304-token margin.
 data systemd_workload_header_safety_tokens: Nat = 8
 
-// THE STALL WATCHDOG'S FIGURES. The threshold is the matrix's instrument row naming: variant e
-// arms stall detection at 120 seconds of no output tokens (arm_memory_experiment_observed
-// arm_experiment_2026_09_27_liveness_repro_matrix, row e — the 2026-09-27 hang ran 'Running: 1
-// reqs, Waiting: 0' at 0.0 tokens/s for minutes). The poll cadence is the runbook's five seconds,
-// so the fired bound is 24 consecutive frozen polls. The progress signal is the engine's own
-// throughput line in the head's log — vLLM prints it on the logging interval whenever requests run
-// (the hung run's line PERSISTED, reading 0.0) — never a /metrics counter, whose float and exponent
-// renderings (extdeps.vllm.metrics, gunbc.serving.engine_progress) make shell arithmetic lie.
 data systemd_workload_stall_seconds: Nat = 120
 
 data systemd_workload_watchdog_poll_seconds: Nat = 5
 
-// THE STALL LAW, as a pure tick the watchdog script inhabits and the fixture drives: a poll counts
-// toward the stall exactly when the engine reports zero prompt throughput WITH work running, and
-// any progress or any quiet engine resets the count. The fired bound is the threshold over the
-// poll cadence, floored — 120 seconds at five-second polls is 24 ticks.
 fn systemd_workload_stall_tick(prompt_throughput: Nat, running_requests: Nat, stall_polls: Nat) -> Nat {
   match prompt_throughput == 0 && running_requests >= 1 {
     true => stall_polls + 1
@@ -390,26 +215,6 @@ fn systemd_workload_stall_fired(stall_polls: Nat, stall_seconds: Nat, poll_secon
   stall_polls >= stall_seconds / poll_seconds
 }
 
-// THE STALL WATCHDOG, rendered as a standalone script the prefill leg backgrounds when the active
-// variant arms it (variant e of the matrix, which must ride every hanging run) — and from the
-// 2026-09-27 evidence, the hang can fire in ANY workload phase: variant b completed all five
-// prefills and then hung three concurrent churn requests at 0.0 tokens/s with no capture. So the
-// watchdog RIDES THE WHOLE PHASE: armed before the seats fire, alive through the churn and the
-// sampling, standing down only when the sampler leg — the phase's end — touches the done flag, or
-// on its own capture, or at its own bound. It tails the head log's throughput lines, the signal
-// that persisted through both hangs, and on the fired bound captures a stack dump of EVERY process
-// in the engine container (the hung worker and the head process among them, named by pid and comm)
-// into the workload evidence directory, BEFORE any teardown leg can run: every workload leg
-// precedes the stops by the route's order. THE CAPTURE INSTRUMENT is py-spy where the host carries
-// it — a dependency the parent confirms on srv9 before the wet run; where py-spy is absent the
-// fallback is the kernel's own /proc/<pid>/stack and wchan, which need no install and still
-// localize kernel-side waits. Either way the dump file names the instrument that produced it. The
-// watchdog never extends the admitted budget — its own bound, twice the seat timeout, covers the
-// worst-case phase (a seat timeout plus the churn window plus the sampling tail) with room — and
-// exits after one capture, so a hanging run yields exactly one dump set. THE ARMING LEG CLEARS A
-// STALE DONE FLAG FIRST: the state directory persists between runs, and the flag is the watchdog's
-// stand-down signal, so a previous run's workload_phase_done would disarm this run's watchdog
-// before its first poll — the same cross-run staleness class as the churn driver's exit file.
 fn systemd_workload_watchdog_script(member: SystemdExecutionMember, serve_port: Port, state_dir: String, bound_seconds: Nat) -> String {
   join([
     "# stall watchdog, rendered by gunbc.spark.systemd_execution_cell; arms only what the matrix names\n",
@@ -449,21 +254,6 @@ fn systemd_workload_watchdog_script(member: SystemdExecutionMember, serve_port: 
   ], "")
 }
 
-// ONE SEAT'S REQUEST, in the variant's execution mode. CONCURRENT (the matrix's default) fires the
-// request in a backgrounded subshell and records its pid for the join — six seats in flight
-// together, the occupancy the liveness subproof questions. SEQUENTIAL (variant d, discriminating
-// concurrency from occupancy) awaits each request before the loop issues the next: the curl runs in
-// the foreground, the loop body is the wait, and the leg carries no pids at all — one request in
-// flight by construction, asserted by the witness reading the absence of the concurrency markers.
-// Both modes write the same evidence files (body, header-derived status, rc), so the reporting
-// fold below is one spelling inhabited twice.
-// THE DRIVER TIMING (2026-09-28, glm-group-b-workload-qualification W1): every seat's request
-// records its wall-clock submission epoch and curl's time_starttransfer/time_total into
-// $state/seat_<N>.timing, folded per seat into $state/seats.timing.tsv (seat, start, end, ttfb,
-// total). A max_tokens=1 completion latency is a COMPLETION latency — queueing, input
-// processing, prefill, sampling, and delivery together — and is never read as an instrumented
-// GPU-prefill duration; the TSV is what binds a run's timings to its frozen variant row rather
-// than to the live selector.
 fn systemd_workload_prefill_request(state: String, base: String, sequential: Bool, request_timeout_seconds: Nat) -> String {
   if sequential {
     join([
@@ -483,31 +273,6 @@ fn systemd_workload_prefill_request(state: String, base: String, sequential: Boo
   }
 }
 
-// (a) THE COLD FULL-WINDOW PREFILL SEATS, one concurrent request per seat of the plan's workload.
-// THE CONSTRUCTION IS TOKEN-EXACT BY CONSTRUCTION, and the calibration is the proof. Two probe
-// requests measure the verbatim unit against THIS engine: probe A sends the unit once (base count
-// a), probe B sends it three times; because the tokenizer is deterministic and every appended unit
-// sits after the identical "...quebec" left context, B's count is exactly a + 2m for the unit's
-// marginal cost m — so m = (b - a) / 2 is EXACT, not estimated. A seat is then ONE header unit
-// ("seat<s>", the per-seat variation the prefix cache cannot fold) followed by M - 1 verbatim
-// repeats, M = (seat_window - a - safety) / m + 1: its realized count is the header's (within the
-// safety bound of a) plus (M - 1) x m, which the floor keeps at or under seat_window - safety +
-// header drift — provably inside the context window, with the margin untouched. No text shape
-// exists in a seat that the probes did not send. Every request's response body — success or error —
-// is written to the seat's evidence file with its header-derived status, and the usage.prompt_tokens
-// readback keeps the over-limit refusal as a located driver-defect backstop: unreachable by
-// construction, kept as the witness that catches any tokenizer non-locality the linearity argument
-// missed. THE ENGINE'S OWN ACCOUNTING brackets the seat phase (2026-09-28, W1): $state/metrics.pre
-// and $state/metrics.post snapshot the server's /metrics endpoint immediately before the first
-// seat and after the last verdict, so the run's prompt-token, latency-histogram, and preemption
-// DELTAS come from the engine rather than from driver-side inference; an unreadable endpoint
-// lands a named standing file, never a failed leg. THE VARIANT AXES live here as parameters, not
-// forks: the caller names the seat count,
-// the seat window, the execution mode (one request in flight, or all of them — variant d of the
-// liveness matrix), and whether the stall watchdog rides the leg (variant e, which the matrix says
-// must ride every hanging run); the dry renders every value. The leg closes by recording the
-// warm process_mib reference the sampler folds the gap against — taken with every seat complete
-// and no request in flight, it is the experiment's accounted baseline.
 fn systemd_workload_prefill_script(member: SystemdExecutionMember, serve_port: Port, served_alias: NonEmptyStr, seat_count: Nat, seat_window: Nat, context_window: Nat, sequential: Bool, watchdog: Bool, request_timeout_seconds: Nat, decode_probe: Bool) -> String {
   let state = systemd_workload_state_dir(member: member)
   let body = systemd_workload_block_body as String
@@ -606,21 +371,6 @@ fn systemd_workload_prefill_script(member: SystemdExecutionMember, serve_port: P
   ], "")
 }
 
-// THE CACHE-REUSE QUALIFICATION SCRIPT (W2, 2026-09-28, glm-group-b-workload-qualification.md):
-// FOUR SEQUENTIAL LEGS on one admitted engine/cache incarnation — COLD PRIME (the token-exact
-// full-window body A, calibrated by the same probe-A/probe-B pair the prefill leg uses), EXACT
-// REPLAY (A byte-identical, the pure reuse measurement), SUFFIX CONTINUATION (A plus eighteen
-// more units, ~five hundred tokens of genuinely new suffix), and PREFIX MISS (a body differing
-// at the FIRST token — the header word — so the contiguous prefix match is ~zero, the control
-// that must NOT reuse). Every leg records the driver timing (submission epoch, TTFB, total)
-// AND the response's ACTUAL accounting — usage.prompt_tokens and
-// usage.prompt_tokens_details.cached_tokens — folded one TSV row per leg into
-// $state/cache_reuse.timing.tsv, so the cached/computed token counts come from the engine's
-// own response, never from "prefix caching enabled" or inferred reuse. Transport and status
-// failures refuse with the leg named, the prefill leg's own discipline. The verdict reads:
-// replay near-free AND suffix near-free AND miss cold-priced means reuse is real for this
-// subject; replay fast with suffix cold means replay-only reuse; MISS fast means the
-// measurement is lying. No leg's speed alone establishes free general follow-ups.
 fn systemd_workload_cache_reuse_script(member: SystemdExecutionMember, serve_port: Port, served_alias: NonEmptyStr, seat_window: Nat, context_window: Nat) -> String {
   let state = systemd_workload_state_dir(member: member)
   let body = systemd_workload_block_body as String
@@ -676,44 +426,6 @@ fn systemd_workload_cache_reuse_script(member: SystemdExecutionMember, serve_por
   ], "")
 }
 
-// (b-i) THE CHURN DRIVER ITSELF, rendered as a standalone script the launcher installs and starts
-// detached. Bounded BOTH ways, never unbounded: the loop stops at the window's end timestamp and at
-// the per-client request count, whichever it hits first. Lengths mix the plan's 8K-to-seat-window
-// band by drawing UNIT COUNTS from awk's rand() — POSIX sh carries no $RANDOM — and every request
-// is the same token-exact construction the prefill leg calibrated: one header unit ("c<client>r<req>",
-// the per-request variation the prefix cache cannot fold) followed by verbatim repeats of the
-// calibration unit, whose marginal cost m and base count a the prefill's probes measured and left
-// in the state directory. A request's realized count is the header's (within the named safety bound
-// of a) plus (units - 1) x m, and the unit draw tops out at (seat_window - a - safety) / m, so no
-// request can approach the context window — the margin is untouched by construction. THE DRAW IS
-// SEEDED PER CLIENT AND REQUEST, not from the wall clock: srand() with no argument seeds from the
-// current second, so six clients drawing in the same second drew byte-identical request_1 bodies
-// (measured on the 2026-09-27 variant-d run: all six churn_N_1.json one byte-count), and the mixed
-// band collapsed to one length per second across the cohort. THE EVIDENCE FILES ARE PER CLIENT: a
-// request's header and body land in churn_c<client>_last.hdr/resp, never in one cohort-shared pair —
-// the six concurrent subshells raced on the shared churn_last.* (one client's successful body was
-// the file every failing client logged, a stale body from a prior run stood in for a run whose
-// requests the engine never answered, and the interleaving was visible as character-shuffled lines
-// in churn_driver.log). Every response body is captured with its header-derived status: a refused
-// request fails the driver WITH the engine's message in the driver log, never an empty exit. The
-// driver writes its exit file as its LAST act — "done fail=0" only when every client finished
-// inside both bounds with every request answered — and the sampler reaps it through that file, so a
-// driver that is killed without writing refuses located instead of reading as a quiet success.
-// THE LARGE-REQUEST SERIALIZER (2026-09-28, bounded workaround over an OPEN defect): the
-// q2 closing run's churn leg failed with rc=52 (empty reply) on every request body above
-// ~500KB fired CONCURRENTLY — successes at 52K/130K/318K/409K, failures at 623K/854K/858K/
-// 911K, while sequential ~1MB seat bodies always worked, and the server logged nothing. The
-// engine-side admission limit for concurrent large uploads is UNROOTED (a live-engine repro
-// leg is the named follow-up); until it lands, request bodies over this threshold ride one
-// flock so the closing run exercises the full band the seats already proved sequentially. A
-// churn transport failure now also records the endpoint's IMMEDIATE liveness probe (GET
-// /v1/models) and a timestamp: the q2 rerun failed churn request 2 with rc=7 (connection
-// refused, 0 ms) while the engine's own metrics kept serving — the probe distinguishes a
-// listener that is gone from a request-level refusal on the next occurrence. The lock queue is
-// window-bounded too (2026-09-28, the exit-41 tail-backstop halt): a client parked on the flock
-// past the churn window's end SKIPS the request (the loop continues), so the serialized tail
-// drains inside the sampler's window + one timeout — the closing run's churn otherwise outlived
-// the tail and the route's halt read the engine's own RuntimeMaxSec expiry as a churn failure.
 data systemd_workload_churn_large_request_bytes: Nat = 512000
 
 fn systemd_workload_churn_driver_script(serve_port: Port, served_alias: NonEmptyStr, state_dir: String, body: String, clients: Nat, low_tokens: Nat, high_tokens: Nat, requests_per_client: Nat, window_seconds: Nat, request_timeout_seconds: Nat) -> String {
@@ -764,21 +476,6 @@ fn systemd_workload_churn_driver_script(serve_port: Port, served_alias: NonEmpty
   ], "")
 }
 
-// (b-ii) THE CHURN LAUNCHER LEG. Writes the rendered driver into the state directory, starts it
-// detached with nohup so it survives this leg's session ending, records its pid for the record, and
-// exits — the leg's contract is "the bounded driver is running with the rendered bounds", and the
-// sampler leg reaps it through the exit file. Detached is not unbounded: the driver renders the
-// same window end and request count the launcher banner names, so even a sampler that never runs
-// leaves a driver that stops by construction, and the worst case the receipt can show is a bounded
-// driver whose window expired, never an unbounded process. THE LAUNCHER CLEARS THE PRIOR RUN'S
-// LIVENESS ARTIFACTS FIRST, because the state directory deliberately persists between runs: a
-// stale churn_driver.exit makes the sampler's first loop check read the previous run's verdict and
-// refuse "churn-driver-failed" before this run's driver has issued a single request (measured on
-// the 2026-09-27 variant-d run: the sampler exited 44 one second after launch, the route read it as
-// a workload halt and released the deterministic stop legs, and the engine was torn down under the
-// brand-new churn — every client then failed transport rc 52), and stale churn evidence files let a
-// prior run's bodies stand in for this run's. The rm is the launcher's own contract: the sampler
-// reaps through the exit file only what this run's driver wrote.
 fn systemd_workload_churn_launch_script(member: SystemdExecutionMember, serve_port: Port, served_alias: NonEmptyStr, clients: Nat, low_tokens: Nat, high_tokens: Nat, requests_per_client: Nat, window_seconds: Nat, request_timeout_seconds: Nat) -> String {
   let state = systemd_workload_state_dir(member: member)
   let body = systemd_workload_block_body as String
@@ -797,19 +494,6 @@ fn systemd_workload_churn_launch_script(member: SystemdExecutionMember, serve_po
   ], "")
 }
 
-// (0) THE ENDPOINT-READINESS GATE, run as the workload phase's first leg. THE RECEIPT THAT SENT IT
-// HERE: the first churn run failed its prefill leg with "Failed to connect to 127.0.0.1 port 30000"
-// — the profile lines the readback anchors wait on print during engine init, BEFORE the API server
-// binds, so readback convergence establishes the engine's memory evidence and nothing about the
-// front door. The gate polls GET /v1/models — the liveness read gunbc.serving.engine_progress
-// names — until the endpoint answers. THE BOUND IS THE PLAN'S ONE ADMITTED DURATION, shared not
-// re-minted: the iterations render from the same admitted_seconds with the same (seconds + 4) / 5
-// arithmetic and the same five-second sleep the profile readbacks use, so the cohort is charged one
-// experiment duration across every bounded wait in the cell and a budget move moves every bound
-// together. A unit that goes inactive mid-wait exits within one poll (the engines' RuntimeMaxSec
-// expiry is exactly that death); an endpoint still silent at the bound refuses located with the
-// budget named. The gate is readiness, not a failure classifier — every later refusal arm is
-// unchanged.
 fn systemd_workload_readiness_script(member: SystemdExecutionMember, serve_port: Port, admitted_seconds: Nat) -> String {
   let polls = to_string((admitted_seconds + 4) / 5)
   let unit = member.unit_name as String
@@ -823,26 +507,6 @@ fn systemd_workload_readiness_script(member: SystemdExecutionMember, serve_port:
   ], "")
 }
 
-// (c) THE ALLOCATOR SAMPLER LEG. Reads the gap instruments at the runbook cadence while the churn
-// driver runs beside it, then folds the peak-over-window the receipt mints from. WHAT A SAMPLE
-// READS, named because the v2 KV-allocation-plan emission is startup-only: the ALLOCATED side is
-// nvidia-smi's per-process used_memory for the largest compute process — the pool carve is fixed
-// after startup and the weights are resident, so process growth across the window beyond the warm
-// reference is the allocator holding bytes the engine cannot account for; the ACCOUNTING side is
-// vllm:kv_cache_usage_perc from the loopback /metrics, carried per sample as the engine's own block
-// accounting (extdeps.vllm.metrics names what that gauge does and refuses — it counts every block
-// that is not FREE, cached prefixes included, so it is the accounting series, never the gap
-// itself). Liveness is the front door /v1/models, the same read gunbc.serving.engine_progress
-// names. The sampler stops when the driver's exit file appears — covering the window plus any
-// in-flight request tail, bounded by window + request timeout + one cadence — and each tick also
-// checks the driver's recorded pid, so a driver that died without writing its exit file (a launch
-// skew, a missing calibration) refuses located within one cadence instead of riding out the
-// backstop. Then it refuses located on a driver that reported failure or outlived the backstop.
-// THE SAMPLER IS THE PHASE'S END: it touches the workload-phase-done flag the stall watchdog
-// stands down on — the watchdog the prefill armed rides the whole phase, through this leg, and the
-// sampler reaps it from its pid file (a bounded wait, inert when no watchdog was armed) — so the
-// capture contract holds for a stall in any phase and the watchdog never outlives the workload.
-// Only then prints the peak line: warm reference, peak, gap, sample count, window.
 fn systemd_workload_sampling_script(member: SystemdExecutionMember, serve_port: Port, window_seconds: Nat, cadence_seconds: Nat, request_timeout_seconds: Nat) -> String {
   let state = systemd_workload_state_dir(member: member)
   join([

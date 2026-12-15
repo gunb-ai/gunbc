@@ -44,24 +44,6 @@ import v2.workflow.rust_crate_partition { stage0_module_bearing_crate_rows, stag
 import std.algebra { length }
 import v2.std.text { String }
 
-// THE WALL THE MONOLITH-MEMBERSHIP JOIN USED TO STAND IN FOR.
-//
-// While the host shell declared every emitted mirror, "is this module in lib.rs" was a usable
-// proxy for "is this module compiled once", and
-// v2.test.claim.stage0_partition_roster_layout_join asked it. It could only ever catch one
-// direction -- a partition row naming a hand-retained file -- and after the partition cut the
-// proxy is gone: a partition-owned module is now DELIBERATELY absent from the host shell's
-// declarations, which is exactly the state the old question would have to admit. So the question
-// this file asks is the one that survives the cut and is strictly stronger: is every module of
-// the executable owned by exactly ONE admitted assembly surface.
-//
-// THE ORACLE IS A CONSTRUCTED WORLD, never the live tree. Each probe hands the census its own
-// four-module population, its own partition rows, its own retained roster and its own retention
-// rows, plants exactly one defect, and asserts that defect's arm alone. A live-corpus assertion
-// would be an empty-set claim whose condition is absent -- green whether the census works or
-// not -- so the live probe at the end is the regression control over the corpus and the fixtures
-// are the evidence that a wall exists at all.
-
 data probe_partition_rows: List<Stage0PartitionCrateRow> = [
   Stage0PartitionCrateRow {
     unit_id: stage0_unit_runtime,
@@ -116,9 +98,6 @@ fn probe_census_refusals(
   ).refusals
 }
 
-// THE POSITIVE CONTROL. One module of each of the four module-grain arms, all resolved, no
-// refusal. It is asserted at ARM grain and not by a count, because a count of four owners is
-// equally satisfied by four modules landing in the wrong arms.
 fn probe_owner_is_partitioned(owner: Stage0ExecutableModuleOwner, module_basename: String, package_name: String) -> Bool {
   match owner {
     EmittedPartitionOwner { module_basename: m, package_name: p } =>
@@ -151,11 +130,6 @@ fn probe_owner_is_retained_host(owner: Stage0ExecutableModuleOwner, module_basen
   }
 }
 
-// ONE EXHAUSTIVE PROJECTION, NOT A NINE-CELL COMPARATOR. This stood as a 3x3 nested match deciding
-// route equality, which is nine hand-maintained cells answering a question the coproduct already
-// settles by construction: two route values are equal exactly when they name the same constructor.
-// Projecting each constructor to its own name once and comparing the names carries that fact in one
-// cell per route, and a new route still breaks this match rather than silently landing in a false arm.
 fn probe_route_name(route: WetActuatorDeclarationRoute) -> String {
   match route {
     PlainPubMod => "PlainPubMod"
@@ -205,10 +179,6 @@ test fn w_every_declared_module_lands_in_exactly_one_arm() -> Bool {
        )
 }
 
-// CONTROL: DUPLICATE OWNER REFUSES. A module the partition owns AND the host shell declares as a
-// retained module is the exact state the cut exists to make unwritable -- one file compiled
-// twice, so the second generation runs a compiler built from a second copy of its own bytes.
-// The refusal names the module and both surfaces rather than counting.
 fn refusal_is_two_surfaces(cause: Stage0AssemblyOwnershipRefusalCause, module_basename: String) -> Bool {
   match cause {
     ModuleOwnedByTwoSurfaces { module_basename: m, surfaces: s } =>
@@ -233,9 +203,6 @@ test fn w_module_owned_by_partition_and_host_shell_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_two_surfaces(cause: c, module_basename: "probe_types") })
 }
 
-// CONTROL: MISSING OWNER REFUSES, and it refuses with the module named. There is no arm that
-// answers "compile it in the shell anyway" -- widening here would put a module in the executable
-// that no authority claims, which is the absorbing fallback wearing an ownership rule's name.
 fn refusal_is_no_surface(cause: Stage0AssemblyOwnershipRefusalCause, module_basename: String) -> Bool {
   match cause {
     ModuleOwnedByNoSurface { module_basename: m } => m == module_basename
@@ -259,9 +226,6 @@ test fn w_module_owned_by_no_surface_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_no_surface(cause: c, module_basename: "probe_orphan") })
 }
 
-// CONTROL: TWO PARTITION PACKAGES REFUSE. The emit path's owner lookup folds a multi-row match
-// down to the first because a duplicated pub mod fails to compile there; an ASSEMBLY census has
-// no such backstop, so it must refuse rather than pick.
 fn refusal_is_two_packages(cause: Stage0AssemblyOwnershipRefusalCause, module_basename: String) -> Bool {
   match cause {
     ModuleOwnedByTwoPartitionPackages { module_basename: m, packages: p } =>
@@ -307,9 +271,6 @@ test fn w_module_owned_by_two_partition_packages_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_two_packages(cause: c, module_basename: "probe_types") })
 }
 
-// CONTROL: PACKAGE MOVEMENT MAY NOT MASQUERADE AS RETIREMENT. A retained host module whose
-// retention row has gone is refused rather than silently re-owned, so moving a hand-authored
-// module between packages cannot delete the reason the seed keeps it.
 fn refusal_is_missing_retention_row(cause: Stage0AssemblyOwnershipRefusalCause, module_basename: String) -> Bool {
   match cause {
     RetainedModuleHasNoRetentionRow { module_basename: m } => m == module_basename
@@ -333,9 +294,6 @@ test fn w_retained_module_without_a_retention_row_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_missing_retention_row(cause: c, module_basename: "probe_host") })
 }
 
-// THE HOST SHELL'S DECLARATION SURFACE IS THE SUBTRACTION, which is what the lib.rs cut renders.
-// A partition-owned module is absent from it and every other declared module survives, so a
-// module moving into a partition crate leaves the shell in the same edit.
 test fn w_host_shell_declares_exactly_what_the_partition_does_not_own() -> Bool {
   let shell = stage0_host_shell_declared_modules(
     declared_modules: probe_declared,
@@ -350,9 +308,6 @@ test fn w_host_shell_declares_exactly_what_the_partition_does_not_own() -> Bool 
     && !any(xs: shell, predicate: fn(m) { m == "probe_rt" })
 }
 
-// THE LIVE REGRESSION CONTROL. No module the partition owns is also a retained pub-mod basename
-// of the host shell. This is the corpus-side half of the duplicate-owner refusal above: the
-// fixture proves the detector fires, this proves the live rosters do not trip it.
 test fn w_live_partition_and_retained_surfaces_are_disjoint() -> Bool {
   let partitioned = stage0_live_partition_owned_module_basenames()
   let retained = stage0_live_retained_pub_mod_basenames()
@@ -361,18 +316,6 @@ test fn w_live_partition_and_retained_surfaces_are_disjoint() -> Bool {
   })
 }
 
-// The live two-surface flip for v1.compiler.compiler_tests_rust. Partition ownership alone is
-// insufficient: the same path may still be declared by the host shell, which Rust permits when
-// the declarations live in separate crates. The executable-assembly census ranges over both
-// surfaces, requires the emitted mirror to resolve as a partition owner, and requires the shell
-// subtraction to remove it. The singleton makes the residue delta observable directly: this
-// identity contributes zero HostShellEmittedOwner rows after the move, where it contributed one
-// before the partition row landed.
-//
-// The model derives the intended subtraction from the partition row. The checkout read binds
-// that answer to the committed generated surface, so a stale first-generation lib.rs that still
-// declares the moved module makes the witness RED rather than letting the model agree with itself
-// while Rust compiles the path through two separate crates.
 test fn w_compiler_tests_rust_moves_from_host_shell_to_one_partition_surface() -> Bool {
   let module_basename = "v1_compiler_compiler_tests_rust"
   let host_shell_lib = filesystem_read(path: "src/v1/stage0/src/lib.rs").content
@@ -403,11 +346,6 @@ test fn w_compiler_tests_rust_moves_from_host_shell_to_one_partition_surface() -
     )
 }
 
-// The live two-surface flip for v1.compiler.infer_resolve, moved for the 2026-09-09 regen-round
-// refusal on an authored 04_resolve edit -- the same generated-output coverage hole as
-// compiler_tests_rust above, closed by the same repair. The census must resolve the emitted
-// mirror to its one partition owner, the shell subtraction must remove it, and the committed
-// host-shell lib.rs must not still declare it.
 test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool {
   let module_basename = "v1_compiler_infer_resolve"
   let host_shell_lib = filesystem_read(path: "src/v1/stage0/src/lib.rs").content
@@ -438,20 +376,11 @@ test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool
     )
 }
 
-// The host shell links the partition through one declared edge, and it is the top module-bearing
-// package rather than the emit shell. Asserted because the whole re-export chain -- and therefore
-// whether a `crate::` path in a module that stayed still resolves -- rests on that one name.
 test fn w_host_shell_links_the_top_module_bearing_package() -> Bool {
   (length(xs: stage0_host_shell_partition_dependencies) == 1)
     && any(xs: stage0_host_shell_partition_dependencies, predicate: fn(p) { p == "v1-stage0-v1-infer" })
 }
 
-// CONTROL: A WET-GENERATED MODULE NEEDS NO SEED-RETENTION ROW, and this is the arm's whole reason
-// for existing. The same module classified as retained would refuse RetainedModuleHasNoRetentionRow
-// -- and the tempting remedy for THAT refusal is to author a retention row asserting hand-authored
-// source, which is false of a file main_wet regenerates. Here the empty roster is passed, so a
-// classifier that reached for a retention row would fail this witness rather than be repaired by a
-// falsehood.
 test fn w_wet_generated_module_needs_no_retention_row() -> Bool {
   let census = stage0_assembly_ownership_census(
     declared_modules: ["probe_wet_plain", "probe_wet_spliced"],
@@ -467,10 +396,6 @@ test fn w_wet_generated_module_needs_no_retention_row() -> Bool {
     && any(xs: census.owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_spliced", declaration_route: MacroUsePubModSpliced) })
 }
 
-// CONTROL: THE POPULATION IS PASSED, NOT INFERRED. The identical declared module with the wet
-// population empty must refuse ModuleOwnedByNoSurface. This is the discriminator against reading
-// "declared by lib.rs and owned by nothing else" as wet generation: under that reading this witness
-// would resolve an owner, and every future unowned module would acquire one by merely appearing.
 test fn w_a_module_absent_from_the_wet_population_still_refuses() -> Bool {
   let refusals = probe_census_refusals(
     declared: ["probe_wet_plain"],
@@ -484,9 +409,6 @@ test fn w_a_module_absent_from_the_wet_population_still_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_no_surface(cause: c, module_basename: "probe_wet_plain") })
 }
 
-// CONTROL: RETAINED AND WET-GENERATED IS A DOUBLE OWNER. A module both hand-retained and produced
-// by the actuator means one file has two sources of truth for its bytes, so the next regen silently
-// overwrites hand edits. It refuses rather than preferring either.
 test fn w_module_both_retained_and_wet_generated_refuses() -> Bool {
   let refusals = probe_census_refusals(
     declared: ["probe_host"],
@@ -500,8 +422,6 @@ test fn w_module_both_retained_and_wet_generated_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_two_surfaces(cause: c, module_basename: "probe_host") })
 }
 
-// CONTROL: PARTITION-OWNED AND WET-GENERATED IS A DOUBLE OWNER. Same state on the other side: the
-// partition crate compiles the module and the actuator regenerates it into the host shell.
 test fn w_module_both_partitioned_and_wet_generated_refuses() -> Bool {
   let refusals = probe_census_refusals(
     declared: ["probe_types"],
@@ -515,10 +435,6 @@ test fn w_module_both_partitioned_and_wet_generated_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_two_surfaces(cause: c, module_basename: "probe_types") })
 }
 
-// CONTROL: ORDINARY-EMITTED PLUS WET IS ALSO A DOUBLE OWNER. This pair had no refusal before the
-// resolver counted surfaces instead of walking an ordered chain, and it is the pair that would have
-// been forgotten again: compile_stage0() emitting a mirror of a module main_wet also regenerates
-// means two producers write one file, and whichever runs last wins silently.
 test fn w_module_both_ordinary_emitted_and_wet_generated_refuses() -> Bool {
   let refusals = probe_census_refusals(
     declared: ["probe_unpartitioned"],
@@ -532,11 +448,6 @@ test fn w_module_both_ordinary_emitted_and_wet_generated_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_two_surfaces(cause: c, module_basename: "probe_unpartitioned") })
 }
 
-// CONTROL: THE PRE-EXISTING BRANCH-ORDER HOLE, now closed. A module both compiler-emitted and
-// hand-retained silently resolved as RetainedHostOwner under the old ordered chain, because
-// is_retained was tested above is_emitted. No wet population is involved: this is the defect the
-// surface-cardinality rewrite fixed on its way past, and it stays enrolled as its own control so a
-// future return to precedence ordering reds here rather than in a wet-lane witness.
 test fn w_module_both_ordinary_emitted_and_retained_refuses() -> Bool {
   let refusals = probe_census_refusals(
     declared: ["probe_unpartitioned"],
@@ -562,10 +473,6 @@ fn refusal_is_registered_twice(cause: Stage0AssemblyOwnershipRefusalCause, modul
   }
 }
 
-// CONTROL: THE SAME ROW TWICE IS A POPULATION DEFECT, even when both copies agree. Nothing about
-// the crate changes -- one declaration is rendered either way -- so every downstream projection is
-// happy and the duplicate survives until someone edits one copy. This is the cell that proves the
-// resolver counts rows rather than distinct answers.
 test fn w_wet_module_registered_twice_with_one_route_refuses() -> Bool {
   let refusals = probe_census_refusals(
     declared: ["probe_wet_plain"],
@@ -582,10 +489,6 @@ test fn w_wet_module_registered_twice_with_one_route_refuses() -> Bool {
     && any(xs: refusals, predicate: fn(c) { refusal_is_registered_twice(cause: c, module_basename: "probe_wet_plain", route_count: 2) })
 }
 
-// CONTROL: TWO ROWS DISAGREEING ABOUT THE ROUTE. Under the fold this replaced, this resolved as
-// whichever row came last -- so the crate's answer to "how is this module declared" depended on
-// authoring order in a list. A macro-spliced duplicate is invisible to rustc, so no compile error
-// stands behind this: the census is the only thing that can refuse it.
 test fn w_wet_module_registered_twice_with_conflicting_routes_refuses() -> Bool {
   let refusals = probe_census_refusals(
     declared: ["probe_wet_plain"],
@@ -630,18 +533,6 @@ fn probe_basename_occurrences(module_basename: String, xs: List<String>) -> Int 
   fold(xs, init: 0, f: fn(acc, m) { if m == module_basename { acc + 1 } else { acc } })
 }
 
-// THE LIVE JOIN, AUTHORITY TO AUTHORITY, no filesystem read anywhere in it. The fixtures above
-// prove the fifth arm answers correctly when handed a constructed population; they say nothing
-// about whether the REAL registrations are members of the REAL root-module population, which is
-// the fact an author would actually be relying on. This witness requires, for every live wet lib
-// registration: it appears EXACTLY ONCE in stage0_lib_declared_module_basenames, it resolves
-// through the wet arm, and it keeps its exact declaration route. It does NOT establish the
-// no-retention-row property: the live census binds the real roster, so an empty-roster arm cannot
-// be posed here. That property is the fixture control's subject and is left there rather than
-// claimed twice at a grain that cannot show it.
-//
-// It is also the final consumer of stage0_lib_declared_module_basenames. Without it that
-// projection would be a definition-only statement about the crate, which is the inert-lens shape.
 test fn w_live_wet_registrations_own_their_declared_modules() -> Bool {
   let rows = stage0_live_wet_lib_module_registrations()
   let declared = stage0_lib_declared_module_basenames()
@@ -659,12 +550,6 @@ test fn w_live_wet_registrations_own_their_declared_modules() -> Bool {
        )
 }
 
-// EVERY SPECIMEN NAMED, so the witness above cannot pass vacuously on a population that has quietly
-// lost a member. The dispatch module is the one that was in the crate all along with no owner this
-// census could name. Completeness is an identity join in BOTH directions (gunbc.design_argument::fail_closed), never a
-// count: every live row is a named (basename, route) pair below, so an ADDED wet lib module with no
-// pair here goes red, and every pair is live, so a lost one goes red. The count literal this replaced
-// was copied from the tree and broke when gunbc#12183 registered release_locus_seed_constants_generated.
 test fn w_live_wet_population_carries_both_declaration_routes() -> Bool {
   let rows = stage0_live_wet_lib_module_registrations()
   let named = [

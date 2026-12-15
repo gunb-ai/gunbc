@@ -19,21 +19,7 @@ import std.fabric_storage {
   FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused,
 }
 
-// THE FABRIC DB WIRE: one text form for every std.fabric_storage outcome, written by the store's side of
-// a remote handler and read by the caller's side. Transport-agnostic -- whatever carries the bytes
-// (a served endpoint, a remote verb) carries this and nothing else, so the typed arms survive the
-// hop: a lost race, a missing object, a corrupt object and each store failure arrive as the arm they
-// left as. Store unreachable is never ON the wire: it is the carrier's own failure, decided by the
-// caller's side before any reply exists.
-//
-// SHAPE. The first line is `fabric_storage/1 <outcome words>`; a closure reply continues with the stream
-// of held objects in their canonical preimage form, which is self-delimiting. A reply in any other
-// protocol, or with words this version does not name, decodes to FabricReplyUndecodable carrying the
-// line -- a version skew is its own arm, never guessed at.
-
 data fabric_storage_wire_protocol: String = "fabric_storage/1"
-
-// ── ENCODE (store side) ──────────────────────────────────────────────────────────────────────
 
 fn wire_line(words: List<String>) -> String {
   join([fabric_storage_wire_protocol, " ", join(words, " ")], "")
@@ -57,7 +43,6 @@ fn expectation_words(expected: FabricHeadExpectation) -> List<String> {
   }
 }
 
-// A detail is free text and is always the LAST field, so it may hold spaces.
 fn fault_words(fault: FabricStorageFault) -> List<String> {
   match fault {
     FabricStoreUnreachable { detail: d } => ["unreachable", d as String]
@@ -111,20 +96,6 @@ fn fabric_storage_wire_closure(read: FabricClosureRead) -> String {
   }
 }
 
-// THE PRESENTED IDENTITY, echoed. Not a store operation: the fifth reply of the SERVED door only,
-// naming the Tailscale-User-Login the proxy handed the handler (extdeps.tailscale.identity), so a
-// fleet writer can read the principal it presents before any roster is written from it. THE
-// GRAMMAR IS EXACT: `identity absent` is two words and `identity present <login>` is three (a
-// login is one word; a Tailscale login carries no spaces), so a reply with any other arity is
-// undecodable -- a skewed or malformed reply can never read as the store deliberately saying the
-// proxy supplied no login. `absent` is the arm a tagged device, a direct connection and a stripped
-// header all produce, and it is written as absent, never as an anonymous login.
-//
-// THE DOOR'S PRINCIPAL, not only the proxy's header. The door listens on a unix socket and reads each
-// connection's peer from the kernel: a peer that is the tailscale proxy stands for the login its
-// header names (or for none), and any other peer IS the principal -- `identity local <user>`. A
-// connection whose peer the kernel did not attest (a TCP listener, which attests nothing) is
-// `identity unattested`, never a login.
 type FabricDoorPrincipal
   = DoorProxied { identity: TailnetIdentity }
   | DoorLocalPeer { user: NonEmptyStr }
@@ -139,19 +110,15 @@ fn fabric_storage_wire_identity(principal: FabricDoorPrincipal) -> String {
         TailnetIdentityAbsent => wire_line(words: ["identity", "absent"])
       }
     DoorLocalPeer { user: u } => wire_line(words: ["identity", "local", u as String])
-    // Request-only API credentials are never forwarded as fabric-storage authority.
     DoorApiKeyUser { verified: _ } => wire_line(words: ["identity", "unattested"])
     DoorUnattested => wire_line(words: ["identity", "unattested"])
   }
 }
 
-// ── DECODE (caller side) ─────────────────────────────────────────────────────────────────────
-
 fn undecodable(line: String) -> FabricStorageFault {
   FabricReplyUndecodable { detail: (if line == "" { "empty reply" } else { line }) as NonEmptyStr }
 }
 
-// The reply's first line split into words after the protocol token, and the text after it.
 type WireReply {
   words: List<String>
   line: String
@@ -172,7 +139,6 @@ fn word_at(ws: List<String>, i: Int) -> String {
   match first(ws |> skip(n: i)) { Present { value: w } => w  Absent => "" }
 }
 
-// Every word from index i on, rejoined: the free-text detail field.
 fn rest_from(ws: List<String>, i: Int) -> String {
   join(ws |> skip(n: i), " ")
 }
@@ -285,11 +251,6 @@ fn fabric_storage_unwire_advance(text: String) -> FabricHeadAdvance {
   }
 }
 
-// A CLOSURE REPLY IS CHECKED ON ARRIVAL, not trusted. Each carried object's ref is re-derived from
-// its bytes on this side, so an object cannot arrive under a name it does not hash to; and the
-// newest object must BE the head the reply names, so a carrier that dropped or substituted the tip
-// is refused. Deeper links are then joined by the caller's own walk (product.capacity.event_chain
-// chain_from_head), which refuses a hole by id.
 fn closure_stored(objs: List<FabricObject>) -> List<FabricStoredObject> {
   map(objs, o => FabricStoredObject { object: fabric_object_ref_of(object: o), content: o })
 }
@@ -334,10 +295,6 @@ fn fabric_storage_unwire_closure(text: String) -> FabricClosureRead {
   }
 }
 
-// ── THE IDENTITY REPLY, decoded ──────────────────────────────────────────────────────────────
-// Read by the observing writer. A reply that is not this protocol, or whose identity words are not
-// `present <login>` / `absent`, is undecodable and names the line -- a served door of another
-// version answering something else is a skew, never an absent identity.
 type FabricIdentityRead
   = FabricIdentityPresented { identity: TailnetIdentity }
   | FabricIdentityLocalPeer { user: NonEmptyStr }

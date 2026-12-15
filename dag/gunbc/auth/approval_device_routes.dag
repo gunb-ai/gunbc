@@ -106,24 +106,6 @@ import gunbc.auth.approval_apns_publish {
 }
 import std.decl_ref { decl_ref }
 
-// ── THE SIX DEVICE ROUTES, as folds the broker mounts ────────────────────────────────────────
-// Each fold takes what the serve entry hands a route -- the body, the path suffix where there is
-// one, the serving process and the observed instant -- and returns the status and JSON body the
-// wire spells. The broker (gunbc.auth.approval_broker_serve) owns routing, markers and the writer
-// gate's placement; the redemption and wire modules own every decision; this module is the
-// adapter between them and it decides nothing an authority module has not already decided.
-//
-// EVERY OPERATION IS A POST AND ITS AUTHENTICATION RIDES IN THE BODY (decision msg_5b415336): the
-// enrolment POST carries a Google ID token and an App Attest attestation; the redeem POST carries a signature and a platform proof; the
-// three reads and the push update carry a ReadAuthentication -- an App Attest assertion over the
-// route's framed client data -- and are admitted only for an ACTIVE enrolment inside the skew
-// window around the observed instant.
-//
-// WHAT NO ROUTE HERE DOES: mint a verified value -- SignatureVerified,
-// AttestationVerified, AssertionAuthentic and the admitted enrolment/redemption are minted by the
-// seams and folds they belong to, and this module only carries them from the verifier to the
-// gate.
-
 type DeviceRouteResponse {
   status: HttpStatus
   body: String
@@ -137,7 +119,6 @@ fn device_refused(status: HttpStatus, reason: String) -> DeviceRouteResponse {
   DeviceRouteResponse { status: status, body: device_refusal_json(reason: reason) }
 }
 
-// The instant every route decides at: the clock probe admitted only as a canonical UTC instant.
 fn device_observed_at() -> Timestamp? {
   match clock_now_probed_at() {
     Absent => none
@@ -145,8 +126,6 @@ fn device_observed_at() -> Timestamp? {
   }
 }
 
-// THE INSTANT IS PROBED ONCE PER REQUEST, and a probe that is not a canonical UTC instant refuses
-// the request rather than deciding under an unknown time.
 fn device_clock_refused() -> DeviceRouteResponse {
   device_refused(status: 503, reason: "the clock did not answer a canonical UTC instant")
 }
@@ -155,7 +134,6 @@ fn device_instant_plus(t: Timestamp, s: Second) -> Timestamp {
   Clock.TimestampAdd(timestamp: t, offset: second_count(s: s)).result
 }
 
-// ── The verifier's expectations, from the configuration ──────────────────────────────────────
 type VerifierExpectations
   = VerifierReady { app_id: NonEmptyStr, config: AppAttestVerifierConfig }
   | VerifierUnconfigured { missing: NonEmptyStr }
@@ -187,9 +165,6 @@ fn assertion_expectation_for(app_id: NonEmptyStr, config: AppAttestVerifierConfi
   }
 }
 
-// The App Attest assertion for an enrolment's evidence over given client data: the verifier's
-// verdict, or a refusal minted through the seam when the object does not decode as base64 or the
-// enrolment is not an iOS one.
 fn assertion_for_enrollment(enrollment: GoogleDeviceEnrollment, assertion_b64: NonEmptyStr, client_data: NonEmptyStr, app_id: NonEmptyStr, config: AppAttestVerifierConfig, gate: DeviceCryptoGate) -> SidecarResult<AssertionVerification> {
   match enrollment.evidence {
     AndroidAttestedDecisionKey => SidecarAnswered { verification: AssertionRefused { cause: AssertionUndecodable { cause: "no assertion verifier for an Android enrolment" } } }
@@ -205,15 +180,10 @@ fn assertion_for_enrollment(enrollment: GoogleDeviceEnrollment, assertion_b64: N
   }
 }
 
-// ── Authenticated reads ──────────────────────────────────────────────────────────────────────
 type DeviceReadAdmission
   = DeviceReadAdmitted { enrollment: GoogleDeviceEnrollment }
   | DeviceReadRefused { status: HttpStatus, reason: String }
 
-// The window is closed below and open above, in whole seconds from the observed instant: a pure
-// comparison over gunbc.auth.approval_capability utc_instant_seconds_after, so no clock call and no
-// negative offset handed to a Nat carrier. Both instants must be canonical; either one failing is
-// outside the window.
 fn requested_at_within_skew(requested_at: Timestamp, observed_at: Timestamp) -> Bool {
   utc_instant_is_canonical(t: requested_at) && utc_instant_is_canonical(t: observed_at)
     && seconds_within_half_open_window(d: utc_instant_seconds_after(later: requested_at, earlier: observed_at), w: second_count(s: approval_device_read_skew) as Int)
@@ -223,19 +193,6 @@ fn seconds_within_half_open_window(d: Int, w: Int) -> Bool {
   d >= 0 - w && d < w
 }
 
-// ADMISSION OF A READ: a bound native verifier realization, an ACTIVE enrolment named by the body, a
-// claimed time inside the skew window, an assertion under that enrolment's App Attest key over
-// exactly this route's client data, and that assertion's counter committed past the enrolment's
-// standing (gunbc.auth.approval_assertion_counter) BEFORE the operation runs. A revoked or unknown
-// enrolment is refused before any verification runs; an unbound realization before anything is read.
-//
-// THE COUNTER IS WHAT MAKES A CAPTURED ASSERTION SINGLE-USE here: the skew window bounds when a
-// read may be presented, not how often, so without the standing a captured authenticated read
-// replays inside it -- recovering the fetch response, or, on the push update, rolling the APNs
-// registration back to an older token. The redemption POST does NOT consult the standing: its
-// replay wall is the server-minted expiring challenge and the one-decision CAS slot of
-// redeem_device_over_store, and because Apple's counter is monotonic across the key, a redemption
-// that does not advance the standing leaves the reads' strict comparison sound.
 fn admit_device_read(realization: DeviceCryptoRealization, auth: ReadAuthentication, client_data: NonEmptyStr, observed_at: Timestamp) -> DeviceReadAdmission {
   match device_crypto_gate(r: realization) {
     DeviceCryptoGateRefused { status: st, reason: why } => DeviceReadRefused { status: st, reason: why }
@@ -243,7 +200,6 @@ fn admit_device_read(realization: DeviceCryptoRealization, auth: ReadAuthenticat
   }
 }
 
-// THE SIDECAR FAILING IS A 503 WITH ITS CAUSE, never a verification and never a fallback to the interpreted folds.
 fn sidecar_unavailable_reason(cause: NonEmptyStr) -> String {
   "the device-crypto verifier is unavailable: " + (cause as String)
 }
@@ -281,9 +237,6 @@ fn admit_device_read_realized(auth: ReadAuthentication, client_data: NonEmptyStr
   }
 }
 
-// ── POST /approve/device/enrol ───────────────────────────────────────────────────────────────
-// ONE total match from the model's refusal to its status, reason and wire arm each; the wire arm
-// spells through google_enrolment_refusal_wire_label, covered by the injectivity witness.
 fn google_enrolment_refusal_status(r: GoogleEnrolmentRefusal) -> HttpStatus {
   match r {
     GoogleEnrolmentTokenRefused { cause: _ } => 403
@@ -356,8 +309,6 @@ fn google_enrolment_refused(r: GoogleEnrolmentRefusal) -> DeviceRouteResponse {
   }
 }
 
-// The App Attest attestation over the transcript of the SUBMITTED keys: the same bytes the token's
-// nonce is checked against, so one fresh sign-in vouches for exactly one key pair.
 fn attestation_for_request(r: GoogleEnrolmentRequest, app_id: NonEmptyStr, config: AppAttestVerifierConfig, observed_at: Timestamp, gate: DeviceCryptoGate) -> SidecarResult<AttestationVerification> {
   match base64_decode(s: r.attestation_b64 as String, variant: Standard) {
     Absent => SidecarAnswered { verification: AttestationRefused { cause: AttestationUndecodable { cause: "attestation_b64 is not base64" } } }
@@ -373,10 +324,6 @@ fn google_enrolment_keys_of(r: GoogleEnrolmentRequest) -> GoogleEnrolmentKeys {
   GoogleEnrolmentKeys { platform: r.platform, decision_key: r.decision_key, attest_key_id: r.attest_key_id }
 }
 
-// THE BROKER'S STORES, EACH MINTED FROM THE PRODUCTION HOST-STATE TREE (gunbc.host_state_root
-// host_state_tree) at the route that uses it. A store whose directory does not list answers through the arm
-// its operation already had for an unreadable store, so a refused mint is the same refusal a refused read
-// was, never a silently empty answer.
 fn enrolment_in(devices: ApprovalDeviceStoreReading, enrollment_id: NonEmptyStr) -> GoogleEnrolmentSlot {
   match devices {
     ApprovalDeviceStoreUnready { detail: d } => GoogleEnrolmentUnreadable { detail: d as NonEmptyStr }
@@ -419,9 +366,6 @@ fn assertion_counter_admitted(enrollment_id: NonEmptyStr, observed: Int) -> Asse
   }
 }
 
-// THE BROKER'S OWN JWKS CACHE (ruling of clever-eagle-893, 2026-10-23: no second fetch path): the broker's
-// sealed cache (gunbc.auth.approval_device_redemption BrokerJwksCache) hands its operations to the one
-// verification code of gunbc.auth.oidc_id_token_verification.
 fn broker_token_signature(id_token: JwtCompactSerialization, epoch: Int, verify_id: NonEmptyStr) -> OidcIdTokenSignature {
   match broker_jwks_cache(tree: host_state_tree()) {
     BrokerJwksCacheUnready { detail: d } => OidcIdTokenSignatureRefused { reason: join(["the broker JWKS cache is not ready: ", d], "") }
@@ -429,13 +373,10 @@ fn broker_token_signature(id_token: JwtCompactSerialization, epoch: Int, verify_
   }
 }
 
-// The broker's verification takes the broker's cache and no other: an instance's InstanceJwksCache is a
-// different type and does not stand here.
 fn broker_token_signature_over(cache: BrokerJwksCache, id_token: JwtCompactSerialization, epoch: Int, verify_id: NonEmptyStr) -> OidcIdTokenSignature {
   oidc_id_token_signature_verify(cache: cache.cache, id_token: id_token, now_epoch: epoch, verify_id: verify_id)
 }
 
-// A fresh id for the signature verification's scratch files: 128 bits of entropy as lowercase hex.
 fn device_verify_id() -> NonEmptyStr? {
   match base64_decode(s: trim(Urandom.ReadBytes(count: 16).octets_b64), variant: Standard) {
     Absent => none
@@ -450,13 +391,6 @@ fn device_verify_id() -> NonEmptyStr? {
   }
 }
 
-// THE NEW-DEVICE NOTICE, pushed to every enrolled approver device (gunbc.auth.approval_apns_publish
-// new_device_push_notice). Sent only for a GoogleEnrolmentWrites, never a replay. An enrolment whose
-// notice was not delivered is still written: the route answers 503 so the phone resends, the resend
-// replays the same grant, and no second notice is sent -- the undelivered notice is named in the
-// response, never swallowed. THE FIRST DEVICE HAS NOBODY TO TELL: no registered recipient (and no
-// enrolment that failed to read) is a delivered notice, not a refusal, or the first enrolment could
-// never complete; an enrolment that did not read is named, because it might have been the recipient.
 fn publish_new_device_notice(notice: NewDeviceNotice) -> String?
   admit_callers: [
     decl_ref(module_path: "gunbc.auth.approval_device_routes", decl_name: "device_enrol_admit"),
@@ -522,10 +456,6 @@ fn device_enrol_response_at(realization: DeviceCryptoRealization, body: String, 
   }
 }
 
-// The admission order is the plan's: token verdict (policy from the SUBMITTED keys), attestation over
-// the same transcript, the subject pin's create-or-read, then the slot read and the model's
-// admission. Nothing is written to the enrolment slot without the pin join, and a refused
-// attestation writes nothing at all.
 fn device_enrol_admit(r: GoogleEnrolmentRequest, claims: OidcIdTokenClaims, signature: OidcIdTokenSignature, app_id: NonEmptyStr, config: AppAttestVerifierConfig, gate: DeviceCryptoGate, observed_at: Timestamp, epoch: Int) -> DeviceRouteResponse {
   match admit_google_approver(claims: claims, signature: signature, keys: google_enrolment_keys_of(r: r), observed_at: NumericDateWholeSeconds { seconds: epoch }) {
     GoogleApproverRefused { cause: c } => google_enrolment_refused(r: c)
@@ -563,10 +493,6 @@ fn device_enrol_admit(r: GoogleEnrolmentRequest, claims: OidcIdTokenClaims, sign
   }
 }
 
-// ── POST /approve/device/redeem ──────────────────────────────────────────────────────────────
-// EXHAUSTIVE over the closed outcome (review 69672 of gunbc#12000: a wildcard let a new arm inherit
-// 403 silently and made the claim over this map non-discriminating). A new outcome is a compile
-// refusal here until someone says what it answers.
 fn redemption_status(o: DeviceRedemptionOutcome) -> HttpStatus {
   match o {
     DeviceRedeemed { decision: _ } => 200
@@ -592,10 +518,6 @@ fn redemption_status(o: DeviceRedemptionOutcome) -> HttpStatus {
   }
 }
 
-// The signature verdict for a redemption: the seam's verdict under the enrolment's decision key
-// over exactly the signing input's framed bytes. With no active enrolment there is no key to
-// verify under, and the fold refuses on the slot before it reads this value; SignatureInvalid is
-// the honest carrier for "not verified", never a success.
 fn redemption_signature(slot: GoogleEnrolmentSlot, r: SignedRedemption, gate: DeviceCryptoGate) -> SidecarResult<SignatureVerification> {
   match slot {
     GoogleEnrolmentActive { enrollment: e } => sidecar_signature_verification(gate: gate, key: e.decision_key, signature: r.signature, message: device_redemption_signing_input(i: r.signing_input))
@@ -665,7 +587,6 @@ fn device_redeem_response_at(realization: DeviceCryptoRealization, body: String,
   }
 }
 
-// ── POST /approve/device/pending ─────────────────────────────────────────────────────────────
 fn device_pending_response(body: String) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
@@ -690,15 +611,12 @@ fn device_pending_response_at(realization: DeviceCryptoRealization, body: String
   }
 }
 
-// ── POST /approve/device/requests/<segment> ──────────────────────────────────────────────────
 data approval_redemption_challenge_window: Second = second(count: 300)
 
 type ChallengeIssuance
   = ChallengeIssued { challenge: RedemptionChallenge }
   | ChallengeIssuanceRefused { detail: String }
 
-// The stateless challenge: the MAC under the capability key over redemption_challenge_message,
-// exactly what device_redemption_admission recomputes to check it.
 fn issue_redemption_challenge(key: MacKey, request: StoredApprovalRequest, enrollment_id: NonEmptyStr, observed_at: Timestamp) -> ChallengeIssuance {
   let expires_at = device_instant_plus(t: observed_at, s: approval_redemption_challenge_window)
   match mac_sign(key: key, message: redemption_challenge_message(escalation_id: request.escalation_id, request_revision: request.request_revision, enrollment_id: enrollment_id, expires_at: expires_at)) {
@@ -765,9 +683,6 @@ fn device_request_response_at(realization: DeviceCryptoRealization, body: String
   }
 }
 
-// ── POST /approve/device/enrollments/<segment> ───────────────────────────────────────────────
-// The readback authenticates under the enrolment it asks about, so a revoked enrolment answers
-// through the read gate's refusal, and an unknown one is 404 before any verification.
 fn device_enrollment_readback_response(body: String, segment: String) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
@@ -798,7 +713,6 @@ fn device_enrollment_readback_response_at(realization: DeviceCryptoRealization, 
   }
 }
 
-// ── POST /approve/device/push ────────────────────────────────────────────────────────────────
 fn device_push_update_response(body: String, process: ApprovalServingProcess) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
@@ -831,13 +745,6 @@ fn device_push_update_response_at(realization: DeviceCryptoRealization, body: St
   }
 }
 
-// ── GET /approve/devices and POST /approve/devices/revoke/{id} ───────────────────────────────
-// THE OPERATOR'S TWO ROUTES (ruling of clever-eagle-893, 2026-10-23). The broker is the store's sole
-// writer, so it serves them, and the principal is the Tailscale identity against approval_operator_login
-// -- the same gate the capability redemption uses -- not a dashboard session. The gate is honest about
-// what is attributed: IdentityHeaderTrustEstablished is minted by nothing until peer attribution
-// lands (approval_identity_attribution_frontier), so these routes REFUSE in production until then.
-// Revoke additionally passes the single-writer gate.
 fn device_operator_refusal(presented: TailnetIdentity) -> DeviceRouteResponse? {
   match approval_identity_trust {
     IdentityHeaderTrustNotEstablished { blocker: b } => Present { value: device_refused(status: 503, reason: "the operator identity is not attributed: " + (b as String)) }

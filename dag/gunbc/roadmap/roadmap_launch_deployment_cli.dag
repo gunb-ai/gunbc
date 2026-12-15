@@ -145,50 +145,13 @@ import extdeps.github.workflow_runs { workflow_run_conclusion_wire_label }
 import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
 import std.algebra { length }
 
-// The one fleet workflow file, named through the generated-artifact authority so the subject and
-// every witness cite the same path.
 fn rlm_workflow_file_path() -> String {
   artifact_path(a: FleetConvergeYamlArtifact)
 }
 
-// THE RECEIPT MODE'S WET ENTRY (fleet-converge mode rlm_launch_deployment_receipt). It is the
-// fourth run of the RLM-2 transaction and it MUTATES NOTHING on the host except the receipt it
-// persists: every other read is an observation. Order: bind this run (repository, workflow, run id,
-// GITHUB_SHA == RLM_EXPECTED_REVISION); fix the subject from the operator's inputs and this
-// checkout; open the observation window; read the three predecessor receipts the workflow
-// downloaded; take every fact; close the window; fold; persist Complete OR Incomplete; exit zero
-// only for Complete that was persisted.
-// 
-// PERSISTENCE IS CONTENT-ADDRESSED AND NO-OVERWRITE (ruling section 10). The canonical document is
-// written once to a staging path in the run's workspace, its SHA-256 is computed over those exact
-// bytes by sha256sum, and the same bytes are written with Filesystem.WriteOwnerOnly (O_EXCL) to
-// <instance receipts dir>/launch-deployment/<sha256>.json. A pre-existing file at that path with
-// the same digest is the SAME document -- the address is the content -- and is accepted after a
-// readback digest comparison; a pre-existing file whose digest differs is a refusal, because a
-// collision at a content address is precisely the corruption the address exists to make visible.
-// The staging copy is what the workflow uploads as the run artifact, so the manager can compare
-// host and GitHub copies by digest.
-// 
-// THE PRINCIPAL IS OBSERVED, NOT ASSUMED. Footprint, provider and dispatch preflights are only
-// meaningful as the belt's effective service principal (gunbc.roadmap.roadmap_belt_actuate
-// BeltFootprintRoot), so the receipt run records `whoami` and the join refuses when it
-// is not the emitted ServiceUser. If srv1's runner principal is not that user, the wet run produces
-// an Incomplete receipt naming `principal`, and the repair is a modeled execution-as-principal
-// step, not a relaxation here.
-// 
-// THE PROVIDER PREFLIGHT runs for the provider production would select for an unsized node under
-// the instance's own inventory (gunbc.roadmap.roadmap_dispatch_actuator dispatch_actuator_selection), which
-// is the belt's own selection path; a selection refusal is recorded as the provider fact's refusal
-// rather than skipped.
 data rlm1_merge_commit: String = "0beef8a2c1a035f4f1f0507e77075bdeaba74cba"
-// The pin moves only with an intentional admission-contract change in the same commit, which is
-// the drift check working rather than bypassed: 2026-09-19 re-pinned for the `centering` gate
-// (launch_admission_contract_text gains the gate and the centering_absent refusal arm).
 data rlm1_contract_digest_frozen: String = "7bcb9aaf9a17d274"
 data rlm_dashboard_run_id_env_name: String = "RLM_DASHBOARD_RUN_ID"
-// A HOST FACT, NOT A PROD PIN: this receipt mode runs on the srv1 runner and observes through the srv1 ssh
-// vantage and checkout. The entry refuses (RlmHolderNotOnVantage) unless the prod-role holder deploys
-// to this host, so a holder moved elsewhere refuses rather than being observed from the wrong machine.
 data rlm_receipt_host: String = "srv1"
 data rlm_receipt_vantage: String = "."
 data rlm_receipt_ssh_attempt_raw: String = "rlm-launch-deployment-receipt"
@@ -202,7 +165,6 @@ fn rlm_receipt_host_path(instance: HostDashboardInstance, digest_hex: String) ->
   join([rlm_receipt_host_dir(instance: instance), "/", digest_hex, ".json"], "")
 }
 
-// ---------------------------------------------------------------- revision reads
 type RemoteRefRead
   = RemoteRefHex { hex: String }
   | RemoteRefUnreadable { detail: String }
@@ -223,7 +185,6 @@ fn remote_ref_text(r: RemoteRefRead) -> String {
   }
 }
 
-// ---------------------------------------------------------------- window snapshot
 fn transition_text(s: ActuationStanding) -> String {
   match s {
     ActuationPermitted => "permitted"
@@ -289,7 +250,6 @@ fn window_snapshot(context: FleetSshExecutionContext, instance: HostDashboardIns
   }
 }
 
-// ---------------------------------------------------------------- persistence
 type ReceiptPersistence
   = ReceiptPersisted { host_path: String, digest_hex: String }
   | ReceiptPersistenceRefused { detail: String }
@@ -342,7 +302,6 @@ fn persist_receipt(instance: HostDashboardInstance, document: String) -> Receipt
   }
 }
 
-// ---------------------------------------------------------------- facts
 fn read_run_id_input(name: String) -> String? {
   match actions_variable_read(name: name) {
     ActionsVariablePresent { value: v } => Present { value: v }
@@ -383,8 +342,6 @@ fn tick_fact(instance: HostDashboardInstance) -> TickFact {
   }
 }
 
-// THE BACKLOG ROW'S WET HALF: the exit spool's unconsumed entries, aged against the receipt run's own
-// now. The judgment is pure (event_backlog_judge); an unreadable spool or now refuses as unobserved.
 fn event_backlog_fact(instance: HostDashboardInstance, now: String) -> EventBacklogFact {
   let stalled = match spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: instance.instance_root as String)) {
     SpoolStallHeld { entries } => entries |> map(e => e.entry)
@@ -453,7 +410,6 @@ fn unit_standing_fact(spec: DeploymentSpec, revision: String) -> LaunchUnitStand
   }
 }
 
-// ---------------------------------------------------------------- the entry
 fn rlm_launch_deployment_receipt_wet() -> ProcessExit
 {
   match rlm_receipt_holder_admission(selected: prod_role_desired_deployment()) {
@@ -545,17 +501,10 @@ fn rlm_launch_deployment_receipt_for(deployment: DesiredDeployment) -> ProcessEx
   }
 }
 
-// The routed production base URL, DERIVED from the deployment authority; Absent means the spec
-// declares no tailnet domain, and the routed endpoint facts refuse rather than fall back to
-// localhost (review 5061891290 P1-6 -- localhost stays complementary, never authoritative).
 fn rlm_routed_base_url(spec: DeploymentSpec) -> String? {
   deployment_tailnet_url(spec: spec)
 }
 
-// One predecessor run record, read back from the workflow-runs API by run id (review 5061891290
-// P1-4). A missing conclusion (run not completed) or missing path refuses as its own wire text. A
-// read the API refused is PredecessorRunUnread, which carries no run record at all, so no head or
-// conclusion is reported for a run that was not read.
 type PredecessorRunObservation
   = PredecessorRunRead { provenance: PredecessorRunProvenance }
   | PredecessorRunUnread { detail: String }
@@ -681,9 +630,6 @@ fn rlm_launch_deployment_receipt_bound(
     Present { value: base } => observe_healthz_routed(base_url: base)
   }
   let binding = match healthz_routed {
-    // The launch receipt's EXPECTED surface is this checkout's tree surface (gunbc.roadmap.
-    // roadmap_site_surface_observe roadmap_site_tree_surface_bundle), the same carrier-free value the candidate
-    // minted and the serving process publishes; it reads no event log, so there is no roster refusal to fold.
     HealthzServed { body: _, identity: id } =>
       deployed_release_binding(
         observation: tree,

@@ -8,12 +8,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.uri { Uri, Https }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// procps-ng kill(1): a negative PGID must be separated from options by `--`. In procps-ng 4.0.4,
-// `kill -TERM -<pgid>` returns 0 and signals nothing — the `-<pgid>` token is consumed as another
-// option, not as a process-group operand. The form that reaches the group is
-// `kill -TERM -- -<pgid>`. THIS MODULE OWNS THAT UPSTREAM BEHAVIOUR. A host row says which procps-ng
-// version that host has.
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -39,9 +33,6 @@ fn procps_kill_standing() -> CitedFigureStanding {
 
 fn kill_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/kill")
 
-// THE QUIRK IS A REALIZATION FACT, NOT "THE HOST'S kill". A shell builtin named kill (bash
-// `kill -V` is "invalid signal specification") is not procps-ng. ProcpsNgArgvKill IS execve of
-// kill_program (`/usr/bin/kill`); the arm cannot hold another program.
 type KillSignalRealization
   = ProcpsNgArgvKill
   | ShellBuiltinKill

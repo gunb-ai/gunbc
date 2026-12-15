@@ -13,9 +13,6 @@ import gunbc.workspace_allocation { workspace_profiles, workspace_profile_wire, 
 import gunbc.roadmap.workspace_allocation_wire { workspace_write_unavailable_wire }
 import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
 
-// The roadmap stylesheet is supplied: no claim below reads it, and rendering the real one is the
-// whole cost of the page. The route that supplies roadmap_css() and the real session's token is
-// gunbc.roadmap.roadmap_serve allocation_page_response.
 data fx_roadmap_stylesheet: SiteStyles = site_styles(rules: [StaticRule { selector: ClassSelector { name: "fx-roadmap-sheet" }, decls: [decl(prop: Display, value: "block")] }])
 data fx_csrf: String = "fx-csrf-token"
 
@@ -33,9 +30,6 @@ fn allocation_preview_signed_out() -> String {
   }
 }
 
-// The offered sizes are exactly the backend's profiles: every profile's wire value is a radio the
-// create route parses back to that profile, and the free-form draft fields are gone. The draft this
-// replaced (arbitrary CPU and memory, a 20 GiB disk, an 8 hour lifetime) fails every conjunct.
 test fn witness_allocation_page_offers_exactly_the_backend_profiles() -> Bool {
   let html = allocation_preview_signed_in()
   all(workspace_profiles(), p => string_contains(s: html, pattern: concat("value=\"", concat(workspace_profile_wire(profile: p) as String, "\"")))
@@ -52,8 +46,6 @@ test fn witness_allocation_profile_outside_the_list_refuses() -> Bool {
   match workspace_profile_parse(value: "8cpu-16gib") { Present { value: _ } => false Absent => match workspace_profile_parse(value: "") { Present { value: _ } => false Absent => true } }
 }
 
-// The token rides the page for a signed-in viewer, and the create control is live: whether a write
-// is admitted is the server's answer to the POST, never a decision the page makes before it.
 test fn witness_allocation_signed_in_page_carries_csrf_and_a_live_control() -> Bool {
   let html = allocation_preview_signed_in()
   string_contains(s: html, pattern: concat("data-csrf=\"", concat(fx_csrf, "\"")))
@@ -68,11 +60,6 @@ test fn witness_allocation_signed_out_cannot_request() -> Bool {
     && string_contains(s: html, pattern: "/auth/login")
 }
 
-// The client calls the routes the table mounts, sends the token and its persisted pending intent,
-// renders the connection only as the server's text, and never assembles an SSH command. A write
-// answered with the typed unavailable value disables the write controls and shows reason and cause.
-// The retry-safety behaviour itself is executed, not grepped, by
-// test.claim.roadmap.allocation_client_execution_wet_witness.
 test fn witness_allocation_client_drives_the_real_contract() -> Bool {
   let js = allocation_live_source()
   string_contains(s: js, pattern: concat("'", concat(allocation_list_path, "'")))

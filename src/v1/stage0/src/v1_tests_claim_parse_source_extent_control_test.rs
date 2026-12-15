@@ -13,7 +13,7 @@ pub use crate::v1_compiler_parse::{
     parse_with_table, ErasedScopeRelation, ErasedSourceScope, ErasedSourceScopeKind,
     ParseWithTableResult, ParsedSourceExtent,
 };
-pub use crate::v1_compiler_tokenize::tokenize;
+pub use crate::v1_compiler_tokenize::tokenize_module;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::NewlineIndex;
@@ -43,7 +43,7 @@ pub fn extent_fixture_source() -> String {
 
 pub fn parse_fixture(source: String) -> Rc<ParseWithTableResult> {
     crate::v1_compiler_parse::parse_with_table(
-        crate::v1_compiler_tokenize::tokenize(
+        crate::v1_compiler_tokenize::tokenize_module(
             source.clone(),
             extent_fixture_file(),
             dag_parse_environment(),
@@ -336,8 +336,12 @@ pub fn erased_scope_texts(
             let mut __result = Vec::new();
             for scope in parsed.source_extents.erased_scopes.clone().iter().cloned() {
                 if match scope.kind.clone() {
-                    ErasedSourceScopeKind::ErasedParenScope => kind_is_paren.clone(),
-                    ErasedSourceScopeKind::ErasedSingletonBlockScope => !kind_is_paren.clone(),
+                    crate::v1_compiler_parse::ErasedSourceScopeKind::ErasedParenScope => {
+                        kind_is_paren.clone()
+                    }
+                    crate::v1_compiler_parse::ErasedSourceScopeKind::ErasedSingletonBlockScope => {
+                        !kind_is_paren.clone()
+                    }
                 } {
                     __result.push(scope);
                 }
@@ -412,11 +416,16 @@ pub fn nested_parentheses_keep_both_erased_scopes_holds() -> bool {
                                 }
                             }
                             __all
-                        })
-                        && match (*inner.relation.clone()).clone() {
-                            ErasedScopeRelation::ErasedScopeEncloses { occurrence: _, .. } => true,
-                            ErasedScopeRelation::ErasedScopeInside { container: _, .. } => false,
-                        })
+                        }) && match (*inner.relation.clone()).clone() {
+                        crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeEncloses {
+                            occurrence: _,
+                            ..
+                        } => true,
+                        crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeInside {
+                            container: _,
+                            ..
+                        } => false,
+                    })
                 }
             })
     }
@@ -532,17 +541,21 @@ pub fn scopes_around_an_absorbed_callee_lie_inside_its_call_holds() -> bool {
             let mut __all = true;
             for scope in callee_scopes.iter().cloned() {
                 if !(match (*scope.relation.clone()).clone() {
-                    ErasedScopeRelation::ErasedScopeEncloses { occurrence: _, .. } => false,
-                    ErasedScopeRelation::ErasedScopeInside { container: c, .. } => {
-                        match extent_of(parsed.clone(), c.clone()) {
-                            Some(outer) => {
-                                ((extent_text(extent_fixture_source(), outer.clone())
-                                    == "((zqx_g))(x)".to_string())
-                                    && span_within(scope.extent.clone(), outer.clone()))
-                            }
-                            std::option::Option::None => false,
+                    crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeEncloses {
+                        occurrence: _,
+                        ..
+                    } => false,
+                    crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeInside {
+                        container: c,
+                        ..
+                    } => match extent_of(parsed.clone(), c.clone()) {
+                        Some(outer) => {
+                            ((extent_text(extent_fixture_source(), outer.clone())
+                                == "((zqx_g))(x)".to_string())
+                                && span_within(scope.extent.clone(), outer.clone()))
                         }
-                    }
+                        std::option::Option::None => false,
+                    },
                 }) {
                     __all = false;
                     break;
@@ -571,17 +584,21 @@ pub fn scope_around_an_absorbed_descendant_lies_inside_its_container_holds() -> 
             let mut __all = true;
             for scope in ns_scopes.iter().cloned() {
                 if !(match (*scope.relation.clone()).clone() {
-                    ErasedScopeRelation::ErasedScopeEncloses { occurrence: _, .. } => false,
-                    ErasedScopeRelation::ErasedScopeInside { container: c, .. } => {
-                        match extent_of(parsed.clone(), c.clone()) {
-                            Some(outer) => {
-                                ((extent_text(extent_fixture_source(), outer.clone())
-                                    == "(zqx_ns).ZqxType { zqx_field: 1 }".to_string())
-                                    && span_within(scope.extent.clone(), outer.clone()))
-                            }
-                            std::option::Option::None => false,
+                    crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeEncloses {
+                        occurrence: _,
+                        ..
+                    } => false,
+                    crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeInside {
+                        container: c,
+                        ..
+                    } => match extent_of(parsed.clone(), c.clone()) {
+                        Some(outer) => {
+                            ((extent_text(extent_fixture_source(), outer.clone())
+                                == "(zqx_ns).ZqxType { zqx_field: 1 }".to_string())
+                                && span_within(scope.extent.clone(), outer.clone()))
                         }
-                    }
+                        std::option::Option::None => false,
+                    },
                 }) {
                     __all = false;
                     break;
@@ -620,17 +637,21 @@ pub fn scope_under_an_absorbed_inferred_type_lies_inside_its_call_holds() -> boo
             let mut __all = true;
             for scope in one_scopes.iter().cloned() {
                 if !(match (*scope.relation.clone()).clone() {
-                    ErasedScopeRelation::ErasedScopeEncloses { occurrence: _, .. } => false,
-                    ErasedScopeRelation::ErasedScopeInside { container: c, .. } => {
-                        match extent_of(parsed.clone(), c.clone()) {
-                            Some(outer) => {
-                                ((extent_text(extent_fixture_source(), outer.clone())
-                                    == "(zqx_r as fn() -> { zqx_b: Int = (1) })()".to_string())
-                                    && span_within(scope.extent.clone(), outer.clone()))
-                            }
-                            std::option::Option::None => false,
+                    crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeEncloses {
+                        occurrence: _,
+                        ..
+                    } => false,
+                    crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeInside {
+                        container: c,
+                        ..
+                    } => match extent_of(parsed.clone(), c.clone()) {
+                        Some(outer) => {
+                            ((extent_text(extent_fixture_source(), outer.clone())
+                                == "(zqx_r as fn() -> { zqx_b: Int = (1) })()".to_string())
+                                && span_within(scope.extent.clone(), outer.clone()))
                         }
-                    }
+                        std::option::Option::None => false,
+                    },
                 }) {
                     __all = false;
                     break;

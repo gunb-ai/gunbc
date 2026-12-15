@@ -68,6 +68,17 @@ fn kahn_remove_loop(
 type KahnState {
   in_degree: Map<String, Int>
   removed_count: Int
+  next_queue: List<String>
+}
+
+fn kahn_release_dependent(state: KahnState, dep: String) -> KahnState {
+  let old = match map_get(state.in_degree, dep) { Present { value: d } => d  Absent => 0 }
+  let lowered = old - 1
+  KahnState {
+    in_degree: map_insert(state.in_degree, dep, lowered),
+    removed_count: state.removed_count,
+    next_queue: if lowered == 0 { list_push(state.next_queue, dep) } else { state.next_queue }
+  }
 }
 
 fn kahn_cycle_drain(
@@ -78,24 +89,14 @@ fn kahn_cycle_drain(
     fuel: Int
 ) -> KahnState {
   if queue |> count == 0 {
-    return KahnState { in_degree: in_degree, removed_count: removed_count }
+    return KahnState { in_degree: in_degree, removed_count: removed_count, next_queue: [] }
   }
-  let result = fold(queue, init: KahnState { in_degree: in_degree, removed_count: removed_count }, f: (state, node) =>
+  let result = fold(queue, init: KahnState { in_degree: in_degree, removed_count: removed_count, next_queue: [] }, f: (state, node) =>
     let dependents = match map_get(reverse_adj, node) { Present { value: v } => v  Absent => [] }
-    let new_deg = fold(dependents, init: state.in_degree, f: (deg_acc, dep) =>
-      let old = match map_get(deg_acc, dep) { Present { value: d } => d  Absent => 0 }
-      map_insert(deg_acc, dep, old - 1)
-    )
-    KahnState { in_degree: new_deg, removed_count: state.removed_count + 1 }
+    let released = fold(dependents, init: state, f: (acc, dep) => kahn_release_dependent(state: acc, dep: dep))
+    KahnState { in_degree: released.in_degree, removed_count: released.removed_count + 1, next_queue: released.next_queue }
   )
-  let next_queue = fold(queue, init: [], f: (acc, node) =>
-    let dependents = match map_get(reverse_adj, node) { Present { value: v } => v  Absent => [] }
-    fold(dependents, init: acc, f: (inner_acc, dep) =>
-      let deg = match map_get(result.in_degree, dep) { Present { value: d } => d  Absent => 0 }
-      if deg == 0 { list_push(inner_acc, dep) } else { inner_acc }
-    )
-  )
-  kahn_cycle_drain(queue: next_queue, in_degree: result.in_degree, reverse_adj: reverse_adj, removed_count: result.removed_count, fuel: fuel - 1)
+  kahn_cycle_drain(queue: result.next_queue, in_degree: result.in_degree, reverse_adj: reverse_adj, removed_count: result.removed_count, fuel: fuel - 1)
 }
 
 fn detect_type_cycles_kahn(

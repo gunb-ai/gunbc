@@ -4,9 +4,6 @@ import std.types { Bool, Int, String, List }
 import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex, fnv1a64_digest_hex_total_order }
 import std.algebra { list_sort_by_key, int_total_order, string_total_order, TotalOrder, Ordering, Less, Equal, Greater, list_map }
 
-// std.algebra list_sort_by_key is the MODELED realization of std.primitives sort_by_contract. Its
-// reference is the host `sort_by` method on the same fixture: equal keys keep input order (a stable
-// sort), and Int keys order by the canonical content order.
 type Row {
   key: Int
   tag: String
@@ -27,8 +24,6 @@ fn row_tags(rows: List<Row>) -> List<String> {
   list_map(xs: rows, f: fn(r) { r.tag })
 }
 
-// A deliberately UNSTABLE comparator: an equal key reports Greater, so equal keys swap. The control
-// below must see it differ from the host order, or the fixture does not discriminate stability.
 fn unstable_int_compare(a: Int, b: Int) -> Ordering {
   if a < b { Less } else { Greater }
 }
@@ -50,7 +45,6 @@ test fn an_unstable_comparator_is_a_discriminating_red() -> Bool {
     != row_tags(rows: fixture_rows |> sort_by(r => r.key))
 }
 
-// A second admitted key carrier: String keys under the canonical content order the host applies.
 type NamedRow {
   name: String
   tag: Int
@@ -78,8 +72,6 @@ test fn modeled_string_sort_keeps_input_order_among_equal_keys() -> Bool {
     == [2, 5, 4, 1, 3]
 }
 
-// The WRONG-ORDER RED for the declared String order: a reversed comparator sorts the same names out of order, so a
-// migration row that appended the wrong order argument would fail the equality with the host order above.
 fn string_compare_reversed(a: String, b: String) -> Ordering {
   if a < b { Greater } else { if a > b { Less } else { Equal } }
 }
@@ -91,15 +83,11 @@ test fn a_reversed_string_order_is_a_discriminating_red() -> Bool {
     != named_tags(rows: named_rows |> sort_by(r => r.name))
 }
 
-// The digest site's key kind: a lowercase-hex String (std.content_hash Fnv1a64StructuralDigestHex) orders under the same
-// declared String order as the host sort.
 test fn hex_digest_keys_order_under_the_declared_string_order() -> Bool {
   list_sort_by_key(xs: ["ff00000000000000", "0a00000000000000", "9000000000000000", "0a00000000000000"], key: fn(h) { h }, order: string_total_order())
     == ["0a00000000000000", "0a00000000000000", "9000000000000000", "ff00000000000000"]
 }
 
-// The REAL digest site shape (v2.std.node bag_hash_digest): records keyed by Fnv1a64Structural.digest, whose K is
-// Fnv1a64StructuralDigestHex (a refined String), so the declared order is over that type and agrees with the host sort.
 data digest_hashes: List<Fnv1a64Structural> = [
   Fnv1a64Structural { digest: "ff00000000000000" },
   Fnv1a64Structural { digest: "0a00000000000000" },

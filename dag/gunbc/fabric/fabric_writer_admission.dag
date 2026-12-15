@@ -7,16 +7,11 @@ import std.fabric_storage { FabricWriterRefusal, WriterLoginAbsent, WriterLoginU
 import gunbc.fabric.fabric_storage_placement { FabricDoorLocalWriter, FabricDoorWriteGrant, DoorWritesEveryHead, DoorWritesOnlyHead }
 import gunbc.fabric.fabric_storage_wire { FabricDoorPrincipal, DoorProxied, DoorLocalPeer, DoorApiKeyUser, DoorUnattested }
 
-// Admission consumes supplied roster values. Producing observed/live rosters is
-// a separate fact in fabric_writer_roster and is not a dependency of this fold.
-// Production doors and interface witnesses use this single policy authority.
 type FabricDoorWriterAdmission
   = FabricDoorWriterAdmitted { principal: NonEmptyStr }
   | FabricDoorWriterRefused { refusal: FabricWriterRefusal }
 
 
-// The API-key verifier supplies a sealed stable user, not an invented proxy or
-// kernel peer. Its only HTTP consumer is the request submission/readback door.
 fn fabric_door_principal_from_api_key(verified: RequestApiKeyUser) -> FabricDoorPrincipal {
   DoorApiKeyUser { verified: verified }
 }
@@ -25,7 +20,6 @@ fn listed(roster: List<NonEmptyStr>, name: NonEmptyStr) -> Bool {
   any(roster, r => (r as String) == (name as String))
 }
 
-// The comparison is exact, as extdeps.tailscale.identity requires of any identity match.
 fn local_writer_of(locals: List<FabricDoorLocalWriter>, account: NonEmptyStr) -> FabricDoorLocalWriter? {
   match filter(locals, w => (w.account as String) == (account as String)) {
     Cons { head: w, tail: _ } => Present { value: w }
@@ -33,8 +27,6 @@ fn local_writer_of(locals: List<FabricDoorLocalWriter>, account: NonEmptyStr) ->
   }
 }
 
-// THE WHOLE-DOOR WRITERS AMONG THE LOCAL ROSTER: the accounts whose grant is every head. A surface that is not
-// partitioned by head -- the protected state namespace -- admits only these.
 fn fabric_door_whole_door_locals(locals: List<FabricDoorLocalWriter>) -> List<NonEmptyStr> {
   flat_map(locals, w => match w.grant {
     DoorWritesEveryHead => [w.account]
@@ -42,12 +34,6 @@ fn fabric_door_whole_door_locals(locals: List<FabricDoorLocalWriter>) -> List<No
   })
 }
 
-// ADMISSION OF ONE WRITE. The door's only write is an append, which moves one named head, so a write is
-// asked about by that head: there is no head-less write (the retired put stored an object on its own), and
-// nothing reaches the store without naming the head it commits to. Proxied logins and API-key users are
-// unchanged: they write every head. A local peer is looked up in the local roster and its grant decides: every
-// head, or one head, where an append to any other head refuses as WriterPeerOutsidePartition. This is the
-// only place a partition grant is enforced.
 fn fabric_door_write_admission_over(logins: List<NonEmptyStr>, locals: List<FabricDoorLocalWriter>, principal: FabricDoorPrincipal, head: NonEmptyStr) -> FabricDoorWriterAdmission {
   match principal {
     DoorLocalPeer { user: u } =>
@@ -82,4 +68,3 @@ fn fabric_door_writer_admission_over(logins: List<NonEmptyStr>, locals: List<Non
       }
   }
 }
-

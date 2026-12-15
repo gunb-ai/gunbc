@@ -24,20 +24,10 @@ import gunbc.workspace_allocation_policy { workspace_installed_policy }
 
 import gunbc.roadmap.workspace_allocation_http { workspace_http_create_over, workspace_http_list_over, workspace_http_get_over, workspace_http_release_over, workspace_http_reason, workspace_http_json }
 
-// THE ALLOCATION WRITES REQUIRE THE TAILNET PATH. This row is the deployment-path conjunct both
-// write routes hand the write law; the shared seam (gunbc.roadmap.roadmap_serve
-// roadmap_serve_request_security) mints that path only from a fresh serve-status readback showing
-// this instance's declared route, so a write arriving any other way is not admitted.
 data workspace_allocation_deployment_access_policy: DeploymentAccessPolicy = DeploymentAccessPolicy {
   tailnet_path_required: true,
 }
 
-// THE WRITES ARE UNAVAILABLE, AS OPPOSED TO REFUSED, when a signed-in request arrived carrying a
-// tailnet header this server could not vouch for: the caller did nothing a retry or a different
-// request would change, the host's serve route or its reading is what is missing. That answer is
-// derived from the request's own access path, never a constant: 503 with the availability word,
-// the cause's sentence and its label. Every other standing goes to the write law, whose refusals
-// stay 4xx with a reason. An unauthenticated request is not told the host's standing.
 fn workspace_write_unavailable_response(gap: TailnetRouteGap) -> ServeHttpResponse {
   workspace_http_json(status: 503, value: json_object(members: [
     json_kv(key: "availability", value: json_string(s: workspace_write_unavailable_wire)),
@@ -62,9 +52,6 @@ fn workspace_write_unavailable_gap(request: ServeHttpRequest<RequestAccessPath, 
   }
 }
 
-// THE SERVER'S TERMS FOR A NEW ALLOCATION. The browser submits a CSRF token, an idempotency key
-// and a profile; expiry and image digest are decided here, and the guest public key reference is
-// the signed-in owner's enrollment, resolved by admission.
 type WorkspaceCreateTerms {
   expires_at: Timestamp
   pinned_image: NonEmptyStr
@@ -77,8 +64,6 @@ fn workspace_create_terms(expires_at: Timestamp) -> WorkspaceCreateTerms {
   }
 }
 
-// The create route over a supplied store, clock reading and terms: the mounted route supplies the
-// fabric state store and the wall clock, and nothing else differs.
 fn workspace_route_create_over(
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
   store: FabricStorageBinding,
@@ -114,8 +99,6 @@ fn workspace_route_release_over(
   }
 }
 
-// Recording intent is all a create does: it never reserves, starts a controller or probes a host.
-// The lease runs the full policy bound from the server's own clock reading.
 fn workspace_route_create(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>) -> ServeHttpResponse {
   match workspace_installed_policy() {
     WorkspacePolicyRefused { reason } => workspace_http_reason(status: 503, reason: reason)
@@ -170,4 +153,3 @@ fn workspace_route_get(request: ServeHttpRequest<RequestAccessPath, RequestAuthe
     }
   }
 }
-

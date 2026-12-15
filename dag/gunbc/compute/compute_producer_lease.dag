@@ -28,31 +28,10 @@ import extdeps.filesystem.filesystem_io {
   FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
 }
 
-// THE PRODUCER LEASE, A HOLD ON THE HOLD LIBRARY. The lease is the producer's exclusion over one work identity
-// (gunbc.compute.work_provider_local): one slot per identity under one leases directory. It replaces a hand lock --
-// an exclusive create of leases/<identity> released by a Delete -- which forked std.durable_exclusive_hold (the
-// leasing row of gunbc.design_argument::conformance). Acquire, release and the read of who holds it are now the hold library's
-// (gunbc.durable_exclusive_hold_file_store), so a stale holder cannot free a successor's lease by deleting a path.
-//
-// HOLDER SEMANTICS ARE TODAY'S. The owner is the same text the plain file carried: the seat holder line
-// ("holder <seat path>"), then the commit and the time. The producer's own drop frees whatever holds the identity
-// (today's unconditional delete, now a compare-and-set on the generation it read); the seat discharge frees only a
-// hold whose owner starts with its own holder line (today's compare-then-delete, the read-then-delete window now
-// closed by the compare-and-set).
-//
-// A LEGACY PLAIN-FILE LEASE REFUSES THE MINT, PERMANENTLY. The hold library's slots are <identity>.<generation>, so
-// a leases/<identity> file written by the old code lies outside the hold namespace and no acquire would ever see it:
-// the new code would start fresh beside a lease it cannot read. The mint therefore observes the directory and
-// answers Unready while any entry is not hold-shaped (a name with no "."), so no acquire, standing read or release
-// is reachable over a directory holding one. The operator remedy is to remove the leases/<identity> file by hand
-// once that identity has no producer; the refusal stays after the cutover as the guard, not as a transition.
-
 type ComputeProducerLeaseDeclaration { member: NonEmptyStr }
 
 data compute_lease_slots: ComputeProducerLeaseDeclaration = ComputeProducerLeaseDeclaration { member: "leases" as NonEmptyStr }
 
-// The sealed directory of producer leases. Only this module constructs it, from the declaration and the
-// instance's compute root; no mint takes a path.
 type ComputeProducerLeases sole_constructor { root: NonEmptyStr }
 
 type ComputeProducerLeasesReading
@@ -82,8 +61,6 @@ fn compute_producer_leases_listed(leases: ComputeProducerLeases) -> ComputeProdu
   }
 }
 
-// A hold slot file is "<key>.<generation>": the one grammar the hold library writes and decodes
-// (gunbc.durable_cas_file_store cas_key_of_slot_name). An entry that does not decode under it is not a hold.
 fn compute_producer_lease_entry_is_slot(name: String) -> Bool {
   match cas_key_of_slot_name(name: trim(s: name)) {
     Present { value: _ } => true
@@ -110,8 +87,6 @@ fn compute_producer_leases_reading_path(reading: ComputeProducerLeasesReading, i
   }
 }
 
-// FOR DIAGNOSTIC TEXT ONLY: the path when the leases are admissible, else a labelled refusal that cannot be
-// mistaken for a path.
 fn compute_producer_leases_reading_label(reading: ComputeProducerLeasesReading, identity: String) -> String {
   match reading {
     ComputeProducerLeasesReady { leases: l } => compute_producer_lease_path(leases: l, identity: identity)
@@ -119,19 +94,6 @@ fn compute_producer_leases_reading_label(reading: ComputeProducerLeasesReading, 
   }
 }
 
-// THE EXCLUSION ENDS WITH THE SEAT'S TERM (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29).
-// A producer lease is taken for the same term as the seat the producer will hold: its owner text carries one
-// line, `term-expires-at <epoch seconds>`, the instant the seat's ledger charge ends (gunbc.compute.compute_seat_term
-// compute_seat_term). The provider hands that instant on as the instant itself (gunbc.compute.work_provider_local
-// term_expires_at), so every reservation and unit of the producer expires at the same instant, and by the
-// time a lease's term has passed, the unit that was its producer has been stopped by systemd (its start guard,
-// RuntimeMaxSec and TimeoutStopSec, all inside the lease margin, gunbc.compute.unit_bounds).
-//
-// SO AN ACQUIRE THAT FINDS A HOLD PAST ITS TERM TAKES IT OVER, AND READS NOTHING ABOUT THE HOLDER BUT THE TERM IT
-// RECORDED. It frees that exact generation by compare-and-set and acquires again; a hold that changed hands in
-// between is not freed, and the acquire answers Lost or Occupied as usual. A hold whose owner carries no term
-// line was written before this change, has no term to lapse at, and stays Occupied until it is removed by hand.
-// That population is bounded to holds left by producers that died before the deploy.
 data compute_producer_lease_term_prefix: String = "term-expires-at "
 
 fn compute_producer_lease_owner(holder_line: String, term_expires_at: Int, detail: String) -> String {
@@ -145,7 +107,6 @@ fn compute_producer_lease_owner_term(owner: String) -> Int? {
   }
 }
 
-// A hold's term has passed only when it carries one and now is at or past it. No term is never past.
 fn compute_producer_lease_term_passed(owner: String, now: EpochSecs) -> Bool {
   match compute_producer_lease_owner_term(owner: owner) {
     Absent => false
@@ -153,11 +114,6 @@ fn compute_producer_lease_term_passed(owner: String, now: EpochSecs) -> Bool {
   }
 }
 
-// THE HOLD AN ACQUIRE TOOK, AS THE ONE VALUE EVERY LATER ACT ON IT IS KEYED BY: the identity it was taken under, the
-// owner text it wrote, and the generation it landed at. The drop is a compare-and-set against exactly this
-// generation (compute_producer_lease_release_held), so a producer whose hold was taken over -- its term passed and a
-// successor reclaimed it -- cannot free the successor's hold, and cannot free a hold under any identity but the one
-// it acquired: no caller re-derives the identity at drop time.
 type ComputeProducerHold {
   identity: String
   owner: String
@@ -200,14 +156,8 @@ fn compute_producer_lease_acquire_once(leases: ComputeProducerLeases, identity: 
   }
 }
 
-// FREE THE EXPIRED GENERATION, THEN ACQUIRE ONCE MORE. The second acquire is not a loop: a hold found again is
-// another producer's, taken after this free, and its term is its own.
 fn compute_producer_lease_reclaim(leases: ComputeProducerLeases, identity: String, owner: String, expired_holder: String, generation: CasGeneration, now: EpochSecs) -> ComputeProducerLeaseAcquire {
   let released_by = join(["term expired (now ", to_string(value: now), ")"], "")
-  // OBSERVER RELEASE (named (c)): the reclaim path frees another producer's EXPIRED hold that it only ever
-  // OBSERVED (FileHoldOccupied), so this caller holds no acquisition of its own. It presents the head it
-  // observed -- same owner and generation it saw -- and the guard that acts here is owner-match and generation,
-  // not resource. There is no independent acquisition to conserve on this route.
   match file_hold_release_assess(root: leases.root, slot_key: identity as NonEmptyStr, owner: expired_holder as NonEmptyStr as DurableHoldOwnerRef, presented: hold_fence_of(hold: file_hold_ref(root: leases.root, slot_key: identity as NonEmptyStr), generation: generation), released_by: released_by as NonEmptyStr as DurableHoldReleaseRef) {
     FileHoldReleaseNotEligible { slot_key: _, refusal: r } =>
       ComputeProducerLeaseRefused { detail: join(["the expired lease could not be reclaimed: ", compute_producer_lease_release_refusal_text(refusal: r)], "") }
@@ -254,11 +204,6 @@ fn compute_producer_lease_release_refusal_text(refusal: DurableHoldReleaseRefusa
   }
 }
 
-// FREE THE HOLD THIS PRODUCER TOOK, BY COMPARE-AND-SET AGAINST ITS OWN GENERATION. Nothing is re-read to decide whose
-// hold it is: the hold library commits held-at-N to free-at-N+1 only while the slot is still at the generation and
-// owner the acquire recorded. A slot that moved -- freed by a successor's reclaim, then taken -- refuses, and that
-// refusal is SUPERSEDED, a typed answer distinct from a store that could not be written: the hold now belongs to
-// another producer, and this one owns nothing under it.
 type ComputeProducerLeaseHeldRelease
   = ComputeProducerHeldLeaseReleased
   | ComputeProducerHeldLeaseSuperseded { detail: String }

@@ -1,0 +1,33 @@
+module gunbc.recurring_failure_mode.a_type_outside_every_cycle_is_classified_recursive
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_type_outside_every_cycle_is_classified_recursive: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_type_outside_every_cycle_is_classified_recursive" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "cycle membership computed as strongly-connected-component membership -- a type is a member exactly when it reaches itself through local type dependencies, or names itself -- SUFFICIENT FOR every type that only DEPENDS ON a cycle (Kahn's leftover beyond the members) to leave the recursive set that v1.compiler.infer_cycle detect_type_cycles_kahn hands to resolution and to the emitter, so the class's last path closes and the set is derived, not over-approximated. The emitter consequence (fields of such a type lose a Box they never needed) is part of what that capability must be sufficient for: it changes stage0 mirror layouts, so its landing owes a consumer census of hand-authored Rust that constructs those fields." } },
+
+  receipts: [
+    "**INVALID STATE: a module-local type that sits on no dependency cycle is a member of the module's recursive type set.** v1.compiler.infer_cycle detect_type_cycles_kahn is that set's only producer for module-local types; resolution reads it (v1.compiler.infer_resolve resolve_node_bounded keeps a recursive leaf as an unexpanded reference) and so does emission (v1.compiler.infer compute_emit_recursive_type_set, read by v1.compiler.emit_rust needs_box_wrapping). Nothing marks the membership as wrong, so the type silently stops expanding where the resolver meets it, and every field typed by it is emitted boxed.",
+
+    "HARM, measured (gunbc#17933's fleet enrolment, re-derived here). `type Evidence = ByRead { receipt: Receipt } | Before { row: Row }` under `type Policy = Admitted { evidence: Evidence } | Refused { reason: NonEmptyStr }` under `type Intent { host: String  policy: Policy }`: `match intents { Cons { head: head, tail: _ } => head.host }` over `intents: List<Intent>` refused \"no field 'host' on type 'T'\" -- a false refusal of correct code, located far from its cause. The kernel collection's element slot carried an unexpanded `Intent` leaf because Intent was in the recursive set, and the field read could not open it. Reads that do not go through that slot (a plain parameter, an Optional, a user generic coproduct, a lambda over the list) were clean on the same types, which is what made the symptom look like a pattern-inference defect. The same refusal on a shape with NO coproduct anywhere (`Join { left: Left  right: Right }` under `Mid` under the element record) is what located it in the type graph rather than in sums.",
+
+    "DISTINGUISHING FACTS, and the earliest unjustified boundary (gunbc.design_argument::earliest_unjustified_boundary). kahn_cycle_drain rebuilt each wave by walking every dependent of every drained node and keeping those whose in-degree now read zero, so a type with k local dependencies drained in ONE wave was queued k times and drained k times. Its dependents were decremented k times, their in-degree went NEGATIVE, never read zero and were never drained, and every type above them kept a positive in-degree that kahn_remove_loop reports as cycle membership. The signature is exact: a type with two or more local dependencies that become free in the same wave, a type above it (whose in-degree goes negative and which is therefore NOT reported), and a type above THAT (reported). Remove the middle level, or make one of the two dependencies a non-local type such as String, and the symptom vanishes -- the measured probes did both. v1.compiler.infer_resolve kahn_drain, the module-order sibling, never had the defect: it collapses its next wave through a set.",
+
+    "REPAIR AT THAT LINK: a node enters the next wave at the one decrement that takes its in-degree to zero (kahn_release_dependent), so no node is queued twice and no in-degree can go below zero -- construction, not a guard. Receipts: test.claim.infer_cycle_membership_witness holds the three climbs (the fleet repro, one more coproduct level, records only), three controls (the same element through Optional, a user generic coproduct, a plain parameter) and the negative arm (an undeclared field on the same Cons binding still refuses); test.claim.infer_cycle_membership_execution_witness runs the fleet repro's types and reads every element's host in order.",
+
+    "RUNG FOUND AT: below the ladder (silent membership; the refusal it causes is a far-away false red, and the boxing it causes is silent). RUNG NOW, read at the class's minimum across paths rather than at the repaired one: the double-queue path is constructed away and its reds are enrolled under a required-gate prefix, BUT KAHN'S LEFTOVER IS NOT CYCLE MEMBERSHIP even when the drain is exact -- it is the members PLUS every type that depends on a member. Measured: `type Holder { host: String  ping: Ping }` beside a genuine `Ping <-> Pong` cycle is still in the set and still refuses `head.host` over `List<Holder>`. That path is unchanged, so the class stands below the ladder and this row says so rather than citing the repaired path. CEILING: structurally guaranteed -- membership is decidable from the module's own declarations. NEXT TRIGGER: the capability in this row's rung.",
+
+    "NOT THIS CLASS: a TRULY recursive element (`type Tree { label: String  kids: List<Tree> }`) refuses the same `head.label` read for a different reason -- its membership is correct, and the defect is downstream, in how a kernel collection's element slot holding an unexpanded reference is read (gunbc.recurring_failure_mode a_recursive_list_element_is_unreadable_through_a_cons_binding).",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "v1.compiler.infer_cycle", decl_name: "kahn_cycle_drain", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.infer_cycle_membership_witness", decl_name: "a_records_only_list_element_is_read_through_cons_test", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.infer_cycle_membership_execution_witness", decl_name: "the_cons_recursion_reads_every_elements_host_in_order", field: WholeDeclaration },
+  ],
+}

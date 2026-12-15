@@ -4,17 +4,6 @@ import std.types { String }
 import gunbc.compile_census_probe { census_verdict, total_blocking_census, census_exit }
 import std.process { ProcessExit }
 
-// AN `if` WHOSE BRANCHES ARE `Present { .. }` AND A BARE `Absent` IS ONE OPTIONAL, WITH OR WITHOUT AN
-// EXPECTED TYPE. A bare `Absent` is typed as the Optional declaration itself, and the branch join drops
-// it in favour of a sibling that inhabits it (v1.compiler.infer inhabited_join_types). The seed asked
-// whether that bare declaration was Optional by node equality with the kernel scope's binding, so in a
-// module that imports `std.optional { Optional, Present, Absent }` -- where `Absent` is that module's
-// declaration node -- the join kept both and refused `Coproduct(R) vs Coproduct(Optional)`, while the
-// same arms under `match` were accepted. It surfaced once the seed typed a lambda body once (gunbc#17412):
-// `zip_map(.., f: fn(x, y) { if .. { Present { value: y.role } } else { Absent } })` has no expected
-// return, because only that return binds the call's result. Each accepted row is paired with a refusal
-// of the same shape, so a join that admits every pair would not pass.
-
 data if_present_absent_imported_source: String = "module obj.if_imported\nimport std.types { Bool }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype E { role: R }\nfn probe(c: Bool, e: E) -> R? {\n  let v = if c { Present { value: e.role } } else { Absent }\n  v\n}\n"
 
 data if_absent_present_imported_source: String = "module obj.if_imported_flipped\nimport std.types { Bool }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\nfn probe(c: Bool, o: R?) -> R? {\n  let v = if c { Absent } else { o }\n  v\n}\n"
@@ -27,9 +16,6 @@ data if_present_payloads_disagree_source: String = "module obj.if_disagree\nimpo
 
 data if_optional_against_another_coproducts_nullary_arm_source: String = "module obj.if_other_nullary\nimport std.types { Bool, Int }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype Mine = Here { value: Int } | Gone\nfn probe(c: Bool, o: R?) -> R? {\n  let v = if c { o } else { Gone }\n  v\n}\n"
 
-// `Present { value: Absent }` IS NOT A BARE ARM. It is the Optional declaration made optional, a value
-// of Optional<Optional<..>>, so it never yields to a sibling nor justifies its own removal: beside an
-// Int it refuses, and beside an Int? it is not discarded in the Int?'s favour.
 data if_present_wrapped_absent_against_int_source: String = "module obj.if_wrapped_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool) -> Int {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { 1 }\n}\n"
 
 data if_present_wrapped_absent_against_optional_int_source: String = "module obj.if_wrapped_optional_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool, k: Int?) -> Int? {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { k }\n}\n"

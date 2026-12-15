@@ -5,25 +5,6 @@ import std.algebra { FreeSemigroup, non_empty_to_list }
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.syllogism { Argument, Axiom, NonLogicalAxiom, Proposition }
 
-// A NONEMPTY COLLECTION OF DECLARATION REFERENCES IS FreeSemigroup. A domain with no home has
-// nothing to conform to. Missing-head construction of that carrier is unwritable (MissingField /
-// head). A [] / Empty literal at a FreeSemigroup position is still the inhabitance seam owned by
-// cardinality-vertical-slice, not this first-slice construction wall.
-
-// EACH PROPOSITION CARRIES ITS OWN REVIEW READING, OR NONE. A DesignRow is one proposition of the
-// serial argument plus, where the proposition is checkable on a single change, the question a
-// reviewer asks of that change and the tells that its answer is yes. gunbc.roadmap.roadmap_review_criteria
-// DERIVES the review roster from these rows (one criterion per row with a review, key from the id),
-// so adding, changing or retiring a criterion is an edit to the proposition's own row here and
-// nowhere else (operator, 2026-09-06: DESIGN criteria flow to reviews with no dual representation).
-// A proposition without a review reading (an axiom's consequence, or a program like self-hosting) is
-// still part of the argument and simply mints no reviewer.
-// HOW A REVIEWER'S ANSWER MAPS TO A VERDICT IS A PROPERTY OF THE QUESTION, NOT OF THE REVIEWER.
-// Most criteria ask a yes/no question whose yes is a defect. Conformance (gunbc.design_argument::conformance) asks a
-// three-valued one, and the middle value -- a divergence with its reason stated -- is admitted, so
-// collapsing it to yes/no would either block every deliberate departure or admit every accidental
-// one. The verdict words themselves belong to gunbc.roadmap.roadmap_review_role (HeadVerdict); this
-// algebra only says which shape of answer the question has, and that module maps it.
 type ReviewAnswerAlgebra
   = YesIsADefect
   | ConformanceThreeValued
@@ -38,19 +19,6 @@ type PropositionReview
       domain: ConformanceDomain
     }
 
-// A CONFORMANCE DOMAIN IS ONE CONCEPT THE CORPUS ALREADY HOMES, WITH THE DECLARATIONS THAT ARE ITS
-// HOME (gunbc.design_argument::conformance). The conformance proposition's review parts are DERIVED from these rows,
-// one reviewer per domain, so the domain list has one authority and DESIGN.md renders it rather
-// than repeating it. A domain is added by adding a row; a domain whose home does not yet exist is a
-// modeling obligation, not a row; a home that does not resolve is a section-3 citation defect.
-//
-// QUESTION and TELLS are reviewer-facing. LABEL, OWNS, BOUNDARIES and each group's LABEL and PURPOSE
-// are reader-facing: DESIGN.md renders a domain as a heading, what it owns, what it deliberately does
-// not absorb, and its home declarations grouped by what they do. The home declarations are the
-// flattened groups (conformance_domain_homes), so the reviewer brief and DESIGN.md name one
-// population. The review-plan identity hashes key, question, tells, answer algebra and homes
-// (gunbc.roadmap.roadmap_review_criteria review_criterion_identity_text); the reader-facing text is
-// excluded, so rewording it never invalidates a prior observation.
 type ConformanceHomeGroup {
   label: String
   purpose: String
@@ -654,25 +622,10 @@ fn yes_no_review(part: String, question: String, tells: List<String>) -> Proposi
   DefectReview { part: part, question: question, tells: tells }
 }
 
-// WHETHER A PROPOSITION IS REVIEWABLE ON ONE CHANGE IS ITSELF A MODELED FACT, with its reason when it
-// is not: an omitted reviewer is a decision, never an oversight (review 5125854144 on the first cut,
-// which had `review: PropositionReview?` and gave `none` no reason). A reviewable proposition may
-// decompose into several atomic parts, each its own reviewer; the part name is the criterion key.
-// CLAIM GRANULARITY IS NOT REVIEW GRANULARITY: every part schedules a reviewer call
-// (gunbc.roadmap.roadmap_review_criteria review_criteria), so a claim that refines another is given
-// NotReviewableOnChange naming the part that already judges it, rather than a part of its own.
 type PropositionReviewDisposition
   = ReviewableOnChange { parts: List<PropositionReview> }
   | NotReviewableOnChange { reason: String }
 
-// ONE ROW PER CLAIM OF THE ARGUMENT, AND THE ROW IS A NAMED DECLARATION. The row's name is the
-// claim's identity three ways at once: the proposition id the argument graph checks, the symbol a
-// citation names (`cite`, resolved with the generated document's other references by
-// gunbc.documentary_refs generated_document_declaration_refs), and the declaration
-// gunbc.design_document imports to render the claim's section. A section is therefore cited by
-// symbol (gunbc.design_argument::fail_closed), never by a number, so reordering the document moves
-// no citation. `statement` is the canonical wording and is rendered as the section's lead sentence;
-// the supporting prose in gunbc.design_document explains it and may not restate it differently.
 type DesignRow {
   proposition: Proposition
   title: String
@@ -689,7 +642,6 @@ fn design_row(name: String, title: String, statement: String, premises: List<Str
   }
 }
 
-// THE COMMITMENTS. Assumed, not derived: the document states them as choices the project makes.
 data goal_safe_efficient_predictable: Axiom = Axiom {
   id: "goal_safe_efficient_predictable",
   statement: "gunbc exists to make complex work safe, efficient and predictable",
@@ -709,8 +661,6 @@ data agreement_is_temporal: Axiom = Axiom {
 }
 
 data design_axioms: List<Axiom> = [goal_safe_efficient_predictable, time_is_the_measure, agreement_is_temporal]
-
-// ── Purpose and method ──────────────────────────────────────────────────────────────────────────
 
 data method_separate_order_compose: DesignRow = design_row(
   name: "method_separate_order_compose",
@@ -751,8 +701,6 @@ data reduce_to_physics: DesignRow = design_row(
   premises: ["goal_safe_efficient_predictable", "time_is_the_measure", "grounding_is_intersubjective"],
   review: NotReviewableOnChange { reason: "the limit the whole argument aims at; no single change is decidable against a limit" },
 )
-
-// ── Meaning and authority ───────────────────────────────────────────────────────────────────────
 
 data minimize_redundancy: DesignRow = design_row(
   name: "minimize_redundancy",
@@ -805,8 +753,6 @@ data interface_realization_policy: DesignRow = design_row(
   review: NotReviewableOnChange { reason: "a leaked literal or a per-transport fork is a second home and is judged by single-authority; which home owns an upstream fact is the conformance-extdeps domain" },
 )
 
-// ── Facts and evidence ──────────────────────────────────────────────────────────────────────────
-
 data external_upstreams: DesignRow = design_row(
   name: "external_upstreams",
   title: "External upstreams",
@@ -823,8 +769,6 @@ data epistemic_humility: DesignRow = design_row(
   review: NotReviewableOnChange { reason: "not given a reviewer of its own in this argument; its checkable part is carried by construction, in the typed standing of extdeps.external_authority CitedFigureStanding" },
 )
 
-// ── Representation and checking ─────────────────────────────────────────────────────────────────
-
 data closed_grounded_substrate: DesignRow = design_row(
   name: "closed_grounded_substrate",
   title: "The closed, grounded substrate",
@@ -832,24 +776,33 @@ data closed_grounded_substrate: DesignRow = design_row(
   premises: ["minimize_redundancy", "single_authority", "grounding_is_intersubjective"],
   review: ReviewableOnChange { parts: [yes_no_review(
       part: "closed-grounded-substrate",
-      question: "Does the change leave something opaque that is not atomic, or route around the substrate: a stringly leaf hiding named parts, a heuristic where a fact was available, an annotation inside a body? Under gunbc.design_argument::declared_intent, does authoring or lowering silently choose a policy, discard a value or decide a type relationship that the declared contract leaves to the author, or erase a distinction the author did state?",
+      question: "Does the change leave something opaque that is not atomic, or route around the substrate: a stringly leaf hiding named parts or a heuristic where a fact was available? Under gunbc.design_argument::declared_intent, does authoring or lowering silently choose a policy, discard a value or decide a type relationship that the declared contract leaves to the author, or erase a distinction the author did state?",
       tells: [
         "a String field carrying structure a record could name",
-        "a threshold or guess standing where the richer source exists",
-        "a // annotation inside a fn or type body rather than above a module-scope declaration"
+        "a threshold or guess standing where the richer source exists"
       ]
     )] },
 )
 
+data source_prose_guidance: String = "Does the change add a source comment, use a name as a sentence, or hide explanation in data? For each added string, identify the executing reader and the behavior that changes with its value. User-facing text, wire values, paths, identifiers, resolving references and exercised fixtures qualify. Planning labels and headlines are single-line names of at most 80 characters."
+
 data source_annotations: DesignRow = design_row(
   name: "source_annotations",
-  title: "Source annotations",
-  statement: "A comment is captured authored-source data that no semantic pass can read: it is best-effort, never guaranteed documentation, and may be deleted at any time, so a fact that must survive belongs in a typed carrier.",
+  title: "Source prose",
+  statement: "Review rejects source comments and free prose in declarations. Each declaration may have one bounded, single-line name. Its other text must be program data or a reference that resolves.",
   premises: ["closed_grounded_substrate"],
-  review: NotReviewableOnChange { reason: "its tell, an annotation standing where a typed carrier belongs, is judged by closed-grounded-substrate" },
+  review: ReviewableOnChange { parts: [yes_no_review(
+      part: "source-prose",
+      question: source_prose_guidance,
+      tells: [
+        "a leading, trailing or in-body comment",
+        "an unread String data row, including strings nested in a list or record",
+        "a note, rationale, law, reason, history, boundary, first slice or out-of-scope field used solely for commentary",
+        "a rule restated or a sentence citing a declaration, test, piece, pull request, commit or date",
+        "a multiline name or a planning headline or label over 80 characters"
+      ]
+    )] },
 )
-
-// ── Guarantees ──────────────────────────────────────────────────────────────────────────────────
 
 data guarantee_ladder: DesignRow = design_row(
   name: "guarantee_ladder",
@@ -896,8 +849,6 @@ data witness_one_interface: DesignRow = design_row(
       )] },
 )
 
-// ── Composition and execution ───────────────────────────────────────────────────────────────────
-
 data demand_before_materialization: DesignRow = design_row(
   name: "demand_before_materialization",
   title: "Minimize the demand graph before materializing its answers",
@@ -924,8 +875,6 @@ data selection_precedes_convergence: DesignRow = design_row(
     )] },
 )
 
-// ── Changing the system ─────────────────────────────────────────────────────────────────────────
-
 data conformance: DesignRow = design_row(
   name: "conformance",
   title: "Conformance",
@@ -934,6 +883,8 @@ data conformance: DesignRow = design_row(
   review: ReviewableOnChange { parts: map(conformance_domains, d => conformance_review_part(d: d)) },
 )
 
+data plan_check_guidance: String = "For every test a plan piece cites, identify the required execution route. Would the test pass on that route without the work? Reject checks that already pass on that route before work starts."
+
 data consumption: DesignRow = design_row(
   name: "consumption",
   title: "Consumption",
@@ -941,7 +892,7 @@ data consumption: DesignRow = design_row(
   premises: ["minimize_redundancy", "fail_closed"],
   review: ReviewableOnChange { parts: [yes_no_review(
       part: "consumption",
-      question: "Does the change add a declaration -- a type, function, data row, module or witness -- that nothing consumes by execution, or whose only consumer is a typecheck, a grep, or a witness asserting it exists? For each added declaration name the consumer and the route by which it is reached at execution, or the later change that will consume it with its trigger; a declaration with neither is dangling. Does the change enable, install or keep on a dependency -- a package, service, port, kernel module, firmware behaviour or device -- without naming what uses it?",
+      question: concat("Does the change add a declaration -- a type, function, data row, module or witness -- that nothing consumes by execution, or whose only consumer is a typecheck, a grep, or a witness asserting it exists? For each added declaration name the consumer and the route by which it is reached at execution, or the later change that will consume it with its trigger; a declaration with neither is dangling. Request changes for a String data row with no executing reader. A promised reader cannot justify commentary. Does the change enable, install or keep on a dependency -- a package, service, port, kernel module, firmware behaviour or device -- without naming what uses it? ", plan_check_guidance),
       tells: [
         "a change that enables or installs a dependency without naming the consumer that needs it, or that masks a dependency's errors where switching it off was available",
         "a pub declaration with no call site anywhere in the closure the change compiles",
@@ -1035,8 +986,6 @@ data plans_are_intentions: DesignRow = design_row(
   review: NotReviewableOnChange { reason: "a plan that carries its own realization or status is judged by single-authority, and a done-when stated as fact that is only a judgement by epistemic-humility; whether a formal change names its intention is read from its brief and PR" },
 )
 
-// ── Self-hosting ────────────────────────────────────────────────────────────────────────────────
-
 data self_hosting: DesignRow = design_row(
   name: "self_hosting",
   title: "Self-hosting",
@@ -1045,8 +994,6 @@ data self_hosting: DesignRow = design_row(
   review: NotReviewableOnChange { reason: "a program over the compiler judged by execution of emitted modules, not a property one change carries" },
 )
 
-// THE ROWS IN READING ORDER. Reading order is presentation only: the argument graph is checked on its
-// premises (std.syllogism argument_form_is_valid), never on its position in this list.
 data design_purpose_rows: List<DesignRow> = [
   method_separate_order_compose,
   atomic_concern,

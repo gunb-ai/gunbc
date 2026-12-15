@@ -18,10 +18,6 @@ import gunbc.fleet.fleet_posix_accounts { fleet_posix_root_user }
 import gunbc.ownership { Ensured }
 import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string }
 
-// C-auth host-singleton pattern: one member declaration, HostStateTree placement,
-// shared listing admission, and a non-generic sealed record containing SlotStore.
-// No raw-root reader and no caller roster. The isolated host tree is the cohort's
-// existing fixture mint; ambient filesystem authority remains its declared residual.
 data request_api_key_store_member: NonEmptyStr = "revision-request-api-keys"
 
 fn request_api_key_store_path(tree: HostStateTree) -> NonEmptyStr {
@@ -60,7 +56,6 @@ fn request_api_key_store(tree: HostStateTree) -> Result<RequestApiKeyStore, Stri
     admission: listed_slot_store(member: request_api_key_store_member as String, root: request_api_key_store_path(tree: tree)))
 }
 
-// The admission is the listing's answer, supplied here so a witness can hand each arm in hermetically.
 fn request_api_key_store_admitted(publication: CasGenerationPublication, admission: SlotStoreAdmission) -> Result<RequestApiKeyStore, String> {
   match admission {
     SlotStoreAbsent { member: m, root: r } => Err { value: slot_store_absent_detail(member: m, root: r) }
@@ -90,9 +85,6 @@ fn request_api_key_standing_parse(wire: String) -> Result<RequestApiKeyStanding,
   }
 }
 
-// Operator provisioning only; the native request door never calls this. Directory
-// ownership denies its service principal writes. Revocation is a new CAS generation,
-// not replacement of an old record. All effects run here, never supplied outcomes.
 fn request_api_key_store_commit(store: RequestApiKeyStore, digest: NonEmptyStr,
   expected: CasExpectation, user: NonEmptyStr, state: RequestApiKeyStanding) -> Result<NonEmptyStr, String> {
   let value = serialize_json(v: json_object(members: [json_kv(key: "user", value: json_string(s: user as String)),

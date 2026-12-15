@@ -41,8 +41,6 @@ data cprime_red_source: String = "module probe_cp_red\nimport std.types { String
 
 data cprime_green_source: String = "module probe_cp_green\nimport std.types { String, Bool, Int }\ntype Row { name: String }\nfn probe(r: Row, o: Row) -> Bool { r == o }\n"
 
-// NON-ENROLLED: every source above was actually censused (reds AND greens); on the runner route a
-// census that cannot be taken is the typed CensusNotRunnable and scores UNOBSERVED, never a held green.
 test fn w_every_source_in_this_witness_is_actually_censused() -> CompileFixtureRow {
   rows_all([
     row_count(fixture: single_module_fixture(source: inline_fixture_module(content: a_red_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
@@ -56,7 +54,6 @@ test fn w_every_source_in_this_witness_is_actually_censused() -> CompileFixtureR
   ])
 }
 
-// NON-ENROLLED: the one-axis greens are admitted (zero blocking), so the differential below is a real axis.
 test fn w_the_one_axis_green_sources_are_admitted() -> CompileFixtureRow {
   rows_all([
     row_count(fixture: single_module_fixture(source: inline_fixture_module(content: a_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
@@ -66,22 +63,18 @@ test fn w_the_one_axis_green_sources_are_admitted() -> CompileFixtureRow {
   ])
 }
 
-// HOLE A (this row): Present { value: r } vs Present { value: r.arch } at a declared Arch?.
 test fn w_a_record_inside_present_at_a_declared_optional_coproduct_is_refused() -> CompileFixtureRow {
   row_census_pair(fixture: single_module_fixture(source: inline_fixture_module(content: a_red_source)), source_b: a_green_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))
 }
 
-// HOLE B (this row): r vs r.arch at a declared (non-optional) Arch return.
 test fn w_a_record_at_a_declared_coproduct_return_is_refused() -> CompileFixtureRow {
   row_census_pair(fixture: single_module_fixture(source: inline_fixture_module(content: b_red_source)), source_b: b_green_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))
 }
 
-// HOLE C (row cross_type_comparison_answers_instead_of_refusing): r.arch == r vs r.arch == a.
 test fn w_an_equality_between_a_coproduct_and_a_record_is_refused() -> CompileFixtureRow {
   row_census_pair(fixture: single_module_fixture(source: inline_fixture_module(content: c_red_source)), source_b: c_green_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))
 }
 
-// HOLE C' (same row): == between unrelated records vs a same-type equality.
 test fn w_an_equality_between_unrelated_records_is_refused() -> CompileFixtureRow {
   row_census_pair(fixture: single_module_fixture(source: inline_fixture_module(content: cprime_red_source)), source_b: cprime_green_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))
 }

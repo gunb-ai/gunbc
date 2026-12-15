@@ -57,9 +57,6 @@ data workspace_executor_credential_mode: FileMode = FileMode {
   setuid: false, setgid: false, sticky: false,
 }
 
-// Only a held, unclaimed/fenced submission may replace the runtime credential snapshot.
-// An existing unrelated file refuses. Each publication is create-only with a declared mode;
-// interruption between delete and create leaves the controller unable to claim this submission.
 fn workspace_executor_credential_publish(path: String, previous: String?, desired: String) -> Bool
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_arm")]
 {
@@ -92,9 +89,6 @@ fn workspace_executor_credential_publish(path: String, previous: String?, desire
   }
 }
 
-// No executor journal means no controller could have passed its CAS gate. If preparation died
-// after taking the guard, the next actual executor can retain that exact plan-owned generation.
-// A released/foreign/unreadable hold is not an initial preparation state.
 fn workspace_executor_initial_guard(slot: NonEmptyStr, plan: NonEmptyStr) -> CasGeneration?
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
 {
@@ -118,12 +112,6 @@ fn workspace_executor_initial_guard(slot: NonEmptyStr, plan: NonEmptyStr) -> Cas
   }
 }
 
-// WHAT A RECORDED CONTROLLER INVOCATION PERMITS. The decision reads the exact recorded
-// invocation A once (running/terminated/unreadable), then its stable terminal (A re-observed
-// terminated around the status and receipt reads). Running A, or any terminal that cannot be
-// read, retains A. A successful terminal resumes through finish, never a restart. Only an
-// unsuccessful stable terminal, under the exact mutation generation and from another executor,
-// may fence A so that exactly one replacement controller can be started over the same plan.
 type WorkspaceExecutorControllerRetryDecision
   = ControllerRetryAwaitRecorded
   | ControllerRetryFence
@@ -149,8 +137,6 @@ fn workspace_executor_controller_retry_decision(observed: MicrovmInvocationWait,
   }
 }
 
-// Observe the recorded controller A, decide, and act. The fence is a CAS from the exact journal
-// generation just read: of two replacements only one commits, and only its drain/rearm can start B.
 fn workspace_executor_controller_retry(snapshot: WorkspaceExecutorJournalSnapshot,
   record: WorkspaceExecutorRecord, executor: NonEmptyStr) -> WorkspaceExecutorPreparation
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
@@ -179,7 +165,6 @@ fn workspace_executor_controller_retry(snapshot: WorkspaceExecutorJournalSnapsho
   }
 }
 
-// A submission past invocation recording recovers only through its recorded directive.
 fn workspace_executor_recorded_preparation(record: WorkspaceExecutorRecord) -> WorkspaceExecutorPreparation {
   match workspace_executor_recorded_directive(record: record) {
     Present { value } => WorkspaceExecutorPrepared { directive: value }
@@ -232,8 +217,6 @@ fn workspace_executor_prepare(slot: NonEmptyStr, executor: NonEmptyStr) -> Works
   }
 }
 
-// CAS decides the race with the controller. If the controller won, no stop is requested.
-// Only after the fence is durably read back may the native transport drain the slot unit.
 fn workspace_executor_fence_submission(snapshot: WorkspaceExecutorJournalSnapshot,
   record: WorkspaceExecutorRecord, executor: NonEmptyStr) -> WorkspaceExecutorPreparation
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_executor_submission", decl_name: "workspace_executor_prepare")]
@@ -250,8 +233,6 @@ fn workspace_executor_fence_submission(snapshot: WorkspaceExecutorJournalSnapsho
   } }
 }
 
-// The native transport has performed a bounded blocking StopUnit. Reobserve independently;
-// a timeout, pending job, nonzero PID or changed identity never grants permission to rearm.
 fn workspace_executor_rearm(slot: NonEmptyStr, executor: NonEmptyStr) -> WorkspaceExecutorPreparation {
   match workspace_executor_input_observe(slot: slot, executor: executor) {
     WorkspaceExecutorInputObserved { input } => match workspace_executor_journal_observe(slot_key: slot) {

@@ -152,29 +152,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// THE FIRST REAL REALIZATION OF THE MATERIALIZATION STORE: a local persistent filesystem.
-//
-// This module is a TRANSPORT HANDLER and nothing more (gunbc.design_argument::interface_realization_policy: interface, realization and
-// policy are three facts). The store's semantics -- object format, lookup and commit decisions,
-// integrity, completeness, kind, the miss/refuse partition -- live in std.materialization_object
-// over std.materialization_provider. What lives here is only what is true of THIS realization:
-//
-//   WHERE -- the store root is a std.materialization_store_grant MaterializationStoreRoot, and every
-//     effect is admitted by that grant before it runs; an object is <root>/<store_object_name>.
-//   HOW A READ IS OBSERVED -- Filesystem.Read's typed failure channel: NotFound is an absent
-//     object, every other kind is an unavailable one. No listing is consulted, ever.
-//   HOW A PUBLISH IS OBSERVED -- Filesystem.WriteCreateNew, whose realization stages the bytes,
-//     fsyncs them and publishes with a hard link, so the name appears complete or not at all and a
-//     second writer of the same name gets AlreadyExists: put-if-absent by construction. No rename,
-//     no overwrite, no temp file visible under the object's name.
-//   WHICH STORE -- a store is OPENED by reading its identity marker; the marker's content hash is the
-//     store INSTANCE on every receipt. A root with no marker is not a store: open refuses as
-//     unavailable, so a missing volume can never be misread as an empty store full of misses, and
-//     nothing is ever written to a substitute location (no shadow store).
-//
-// Initialization is the one act that creates a store, and it is create-new too, so two
-// initializers converge on one marker.
-
 data materialization_store_local_id: CacheInterfaceId = "materialization_store_local"
 
 data materialization_store_marker_name: String = "materialization-store.identity"
@@ -183,22 +160,8 @@ fn store_path(root_path: String, name: String) -> String {
   if ends_with(s: root_path, suffix: "/") { concat(root_path, name) } else { concat(root_path, "/", name) }
 }
 
-// THE STORE'S FAMILY CATALOG -- every family AND its byte budget -- IS A FACT OF THE STORE, written once
-// into its identity marker at initialization, and the budgets a writer enforces are DECODED from that
-// marker, never taken from the caller. A reopen whose offered catalog differs from the decoded one in
-// any family or any budget refuses before anything is swept, so a caller's partial roster cannot have
-// the families it forgot treated as orphans, and a larger offered budget cannot be enforced.
-//
-// ONE CANONICAL ENCODING, AND ITS DECODER ACCEPTS EXACTLY THE ENCODER'S IMAGE. A family is written
-// length-prefixed in Unicode scalars, "<n>:<family>=<bytes><policy>", so no character of a family name is ever
-// read as a delimiter; rows are sorted by family and a family appears once. The decoder is a total
-// scan over the whole marker: exactly one catalog field, no leading zeros, no duplicate family, no
-// unsorted or extra row, and exactly one instance line after it -- anything else is malformed and
-// refuses, so one marker never authorizes two catalogs.
 data materialization_store_marker_magic: String = "gunbc-materialization-store v4"
 
-// v3 rows end in ';' and mean LRU. v4 also admits '!' for refuse-at-capacity.
-// Reading v3 preserves its original policy; a retained catalog cannot open it.
 fn store_marker_capacity_suffix(action: AtCapacityDisposition) -> String {
   match action {
     RefuseNewStore => "!"
@@ -233,8 +196,6 @@ fn store_marker_content(root: MaterializationStoreRoot, instance_label: NonEmpty
   join([store_marker_head(root: root), store_marker_catalog_field(budgets: budgets), "\ninstance ", instance_label as String, "\n"], "")
 }
 
-// The offered catalog is encodable only when it names each family once and an instance label is one
-// line; initialization refuses anything else before a marker is written.
 fn store_marker_catalog_admissible(budgets: List<LocalStoreFamilyBudget>) -> Bool {
   count(budgets) > 0 && count(local_store_name_set(names: budgets |> map(b => b.family as String))) == count(budgets)
     && all(budgets, b => match store_replacement_supported(action: b.at_capacity) { Absent => true, Present { value: _ } => false })
@@ -246,9 +207,6 @@ fn store_marker_label_admissible(instance_label: NonEmptyStr) -> Bool {
 
 type StoreMarkerSpan { start: Int, length: Int, bytes: ByteSize, at_capacity: AtCapacityDisposition }
 
-// The scan over the catalog field, one arm per phase, each carrying only what that phase needs. A
-// refusal is its own arm, so no state can be both refused and holding rows, and no phase can be
-// written that the grammar does not have. Positions are scalar offsets into the field.
 type StoreMarkerScan
   = StoreMarkerReadingCount { digits: StoreMarkerDigits, spans: List<StoreMarkerSpan> }
   | StoreMarkerReadingName { start: Int, remaining: Int, spans: List<StoreMarkerSpan> }
@@ -257,7 +215,6 @@ type StoreMarkerScan
   | StoreMarkerPastField { tail: Int, spans: List<StoreMarkerSpan> }
   | StoreMarkerScanRefused
 
-// A decimal numeral being read: none read yet, or a canonical value (no leading zero, no overflow).
 type StoreMarkerDigits
   = StoreMarkerNoDigits
   | StoreMarkerDigitsRead { value: Int }
@@ -354,12 +311,6 @@ fn store_marker_decode(root: MaterializationStoreRoot, content: String) -> Store
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Transport observations -> the realization-agnostic observations.
-
-// The detail names the host's KIND beside its message (filesystem_failure_kind_name), so a
-// refusal read by a person or a later classifier carries the classification the channel made rather
-// than only the host's free text.
 fn filesystem_fault(kind: FilesystemFailureKind, error: String) -> StoreFault {
   let detail = join([filesystem_failure_kind_name(kind: kind), ": ", error], "")
   match kind {
@@ -383,9 +334,6 @@ fn store_read_observation(read: FilesystemExactRead) -> StoreObjectRead {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Open.
-
 type LocalStoreUnavailableCause
   = LocalStoreGrantRefused { verb: Verb, target: NamespacePosition, frame: Frame }
   | LocalStoreNotInitialized { marker_path: String }
@@ -396,10 +344,6 @@ type LocalStoreUnavailableCause
   | LocalStoreMarkerUnavailable { fault: StoreFault }
   | LocalStoreSweepIncomplete { sweep: LocalStoreSweep }
 
-// THE VERIFIED BINDING: the root, the store instance its marker names, and the family catalog DECODED
-// from that marker. It is minted only by local_store_open_decide after the marker decodes and matches
-// the offered catalog, and it is what every hold carries, so a hold derives root, store and budgets
-// from the marker it was verified against and from nothing a caller passed.
 type LocalStoreBinding sole_constructor {
   root: MaterializationStoreRoot
   store: OpenedMaterializationStore
@@ -410,26 +354,15 @@ fn local_store_binding_path(b: LocalStoreBinding) -> String {
   materialization_store_root_path(root: b.root)
 }
 
-// A VERIFIED BUT NOT YET WRITABLE STORE. The marker decision yields only this; no public operation takes
-// it, so marker verification alone never confers the right to write.
 type LocalStorePreOpen sole_constructor {
   binding: LocalStoreBinding
 }
 
-// THE PROOF THAT THE OPEN SWEEP ESTABLISHED THE BOUND: every family was held, the listing and every
-// index were read, and every canonical name no index charges was confirmed gone. It is minted only
-// from a sweep with no refused delete (local_store_open_swept), so no capability exists while an
-// uncharged orphan the sweep saw is still on disk.
 type LocalStoreCleanSweep sole_constructor {
   removed: List<String>
   releases: List<LocalStoreHoldRelease>
 }
 
-// THE OPENED STORE IS ONE CAPABILITY: a verified binding plus its clean-sweep proof. Every public
-// operation consumes it and takes no separate root, store or budgets, so a store cannot be hand-built
-// for an uninitialized root, a reopen cannot enforce a budget the store was not created with, one
-// store's identity cannot be paired with another root, and a store whose open could not clear its
-// orphans is never writable.
 type LocalStoreCapability sole_constructor {
   binding: LocalStoreBinding
   sweep: LocalStoreCleanSweep
@@ -443,10 +376,6 @@ type LocalStorePreOpening
   = LocalStorePreOpened { pre: LocalStorePreOpen, durability: MaterializationStoreDurability }
   | LocalStorePreOpenRefused { root_path: String, cause: LocalStoreUnavailableCause }
 
-// PURE: the marker decision. It decodes the whole marker and binds the DECODED catalog, after checking
-// that the offered catalog encodes to exactly the same canonical field (an identity comparison: the
-// encoding is injective over catalogs that name each family once, and the offered one is refused
-// otherwise). Hermetic controls call this directly; what they get is a pre-open, which writes nothing.
 fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: FilesystemExactRead, budgets: List<LocalStoreFamilyBudget>) -> LocalStorePreOpening
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
@@ -492,10 +421,6 @@ fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: Filesyst
   }
 }
 
-// The capability is minted HERE and nowhere else: only from a sweep that held every family, read every
-// index and confirmed every orphan it saw gone. A sweep that could not run, or that left any delete
-// unconfirmed, makes the store unavailable -- the orphan stays uncharged on disk, so writing beside it
-// could exceed the budget.
 fn local_store_open_swept(pre: LocalStorePreOpen, durability: MaterializationStoreDurability, sweep: LocalStoreSweep) -> LocalStoreOpening
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
@@ -556,9 +481,6 @@ type LocalStoreInitialization
   = LocalStoreInitialized { opening: LocalStoreOpening }
   | LocalStoreInitializationRefused { root_path: String, cause: LocalStoreUnavailableCause }
 
-// Initialization publishes the marker create-new and then OPENS the store it created, so the
-// returned opening is the same observation every later open makes -- a marker written by a
-// concurrent initializer with a different label opens as THAT store, never as ours.
 fn local_store_initialize(root: MaterializationStoreRoot, instance_label: NonEmptyStr, budgets: List<LocalStoreFamilyBudget>) -> LocalStoreInitialization {
   let root_path = materialization_store_root_path(root: root)
   match materialization_store_admissible(root: root, verb: Write) {
@@ -584,24 +506,6 @@ fn local_store_initialize(root: MaterializationStoreRoot, instance_label: NonEmp
       }
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// BOUNDED RETENTION: each request FAMILY has its own declared byte budget inside the one root, and the
-// host ceiling is their declared sum (operator ruling via royal-moth-86, 2026-10-03, after an earlier
-// on-disk cache with no ceiling or cleanup filled the CI runners' disks). The budget is not a number
-// this module enforces by itself: it is a std.materialization_ladder CacheProvider row per family, and
-// the store is CONSTRUCTED from that row by std.artifact_store store_over_provider, which refuses an
-// unbounded or unobserved row and realizes ReplaceExisting { LeastRecentlyUsed } with a fit test
-// before any eviction. So an unbounded family cannot be written here, an artifact larger than its
-// family's budget refuses (StoreCommitDidNotFit) without evicting anything, and no family evicts
-// another's entries -- each family's accounting is its own index.
-//
-// THE BUDGET VALUES ARE NOT THIS MODULE'S FACT (gunbc.design_argument::interface_realization_policy: interface, realization and policy
-// are three facts). This transport owns the SHAPE of a family budget and how one is enforced; how many
-// bytes a host grants a family is policy, owned by the store's consumer and passed in. The durable
-// policy rows and the host ceiling are gunbc.materialization_store_budgets; a witness passes fixture
-// rows of its own. Every operation that admits, evicts or sweeps takes the rows as a parameter, so
-// revising a policy never edits this module.
 
 type LocalStoreFamilyBudget {
   family: ArtifactKindId
@@ -630,12 +534,6 @@ fn local_store_family_budget(budgets: List<LocalStoreFamilyBudget>, family: Arti
   budgets |> filter(b => b.family == family) |> first
 }
 
-// A REQUEST'S LADDER VERDICT AGAINST THIS STORE, one authority for every consumer that memoizes through it
-// (gunbc.compute.work_provider_local compute requests; gunbc.resolved_program_materialization resolved
-// programs). The family's provider row is the store's own (local_store_family_provider over the budget
-// the root declares), so the ladder judges against exactly the bound that will hold the bytes; a family
-// the root declares no budget for has no provider and the ladder refuses. A consumer supplies only the
-// frame its requests arrive under; the demand's nature is the request family's own contract.
 fn local_store_family_providers(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> List<CacheProvider> {
   match local_store_family_budget(budgets: budgets, family: family) {
     Present { value: b } => [local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity)]
@@ -660,27 +558,9 @@ fn local_store_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: Artifa
   }
 }
 
-// The object's size is its UTF-8 byte count, the same quantity std.materialization_object payload_part
-// puts in a ByteSize -- never string_length, which counts code points.
 fn local_store_object_bytes(object: String) -> ByteSize {
   byte_size(count: bytes_octets(b: utf8_encode_bytes(s: object)) |> count())
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE OCCUPANCY INDEX: one CAS slot per family in the store root, retained as a generation WINDOW
-// (gunbc.durable_cas_file_store KeepGenerationWindow, k = 2) because its history is not evidence --
-// its only fact is the head. Its canonical, versioned encoding is one header, the next ordinal, one
-// row per live object sorted by name, then one `doomed` row per evicted object whose delete the host
-// has not yet confirmed. A slot that does not decode REFUSES as corrupt, never reads as empty
-// (`gunbc.plans.demand_engine_program` EvaluationIndexCorrupt). The recovery is the
-// operator's: delete the family's occupancy slot files; the next open's sweep then removes every
-// object the empty index no longer names, so a quarantine never leaves unaccounted bytes behind.
-//
-// DOOMED BYTES ARE CHARGED. An evicted row leaves the live set in the same CAS that admits the new
-// row, and enters `doomed` with its size; it leaves `doomed` only in a later CAS made after the host
-// CONFIRMED the object is gone (deleted, or absent). Live plus doomed bytes never exceed the family
-// budget, so a host that refuses deletes fills the budget with doomed bytes and the store's writes
-// refuse -- disk never grows past the ceiling by way of a delete that did not happen.
 
 data local_store_index_magic: String = "gunbc-store-occupancy v2"
 
@@ -713,11 +593,6 @@ type LocalStoreIndexDecode
 
 data local_store_empty_index: LocalStoreIndex = LocalStoreIndex { next_ordinal: 1, rows: [], doomed: [] }
 
-// THE ONE DELETION AUTHORITY. A name is this store's object exactly when it is what
-// store_object_name produces: a serialized content hash that parses (std.content_hash
-// parse_content_hash, the inverse at the same home) and re-serializes to itself, followed by the
-// object format suffix. No other name -- a path with a separator, a traversal, a foreign file that
-// merely contains the suffix -- is ever indexed, swept or deleted.
 fn local_store_object_suffix() -> String {
   concat(".materialization.", store_object_format_version)
 }
@@ -735,10 +610,6 @@ fn local_store_is_object_name(name: String) -> Bool {
   }
 }
 
-// A record's byte part is <record>.part.<output id>: the record must itself be a canonical object
-// name and the id a declared output identifier ([a-z0-9_]+, the std.judgment_contract spelling), so a
-// part name can never carry a separator, a traversal or a second ".part.". A STORE FILE is a record
-// or one of its parts; nothing else in the root is ever a deletion candidate.
 fn local_store_is_output_id_text(id: String) -> Bool {
   id != "" && (id |> chars |> all(c => (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95))
 }
@@ -849,15 +720,6 @@ fn local_store_doomed_bytes(doomed: List<LocalStoreDoomedRow>) -> ByteSize {
   byte_size(count: fold(doomed, init: 0, f: (acc, d) => acc + measure_count(m: d.bytes)))
 }
 
-// THE ROW KEY IS THE OBJECT'S OWN ADDRESS, READ BACK FROM ITS NAME. An object name is a serialized
-// content hash plus the format suffix (local_store_is_object_name), so the address is recoverable
-// from the name exactly. The key used to be a structural fingerprint OF the name: two names sharing
-// that fingerprint were one occupancy row, and committing one replaced the other's accounting -- an
-// unnecessary eviction, never a wrong serve, but a reduction of an identity the name already
-// carried whole. A store that holds records of both address families (fingerprint-named records
-// from before the address became SHA-256, and SHA-256 ones) keys each by its own family, which is
-// why std.artifact_store compares row keys with the family-aware equality. The fallback arm is for
-// a name that is not an object name; the index decoder refuses those before a row is built.
 fn local_store_row_key(name: String) -> ContentHash {
   let suffix = local_store_object_suffix()
   let n = string_length(s: name)
@@ -872,7 +734,6 @@ fn local_store_row_key(name: String) -> ContentHash {
   }
 }
 
-// The index as the std.artifact_store fold sees it, with the budget from the family's provider row.
 fn local_store_artifact_store(budget: ByteSize, index: LocalStoreIndex, at_capacity: AtCapacityDisposition) -> ArtifactStore {
   ArtifactStore {
     at_capacity: at_capacity,
@@ -882,9 +743,6 @@ fn local_store_artifact_store(budget: ByteSize, index: LocalStoreIndex, at_capac
   }
 }
 
-// Back from the fold: each surviving row keeps its name, found through the key it was given.
-// Each name is hashed ONCE into a key -> name map, and each surviving row finds its name by one
-// lookup -- never by re-hashing every name per row (a quadratic fold, gunbc.design_argument::how_to_work).
 fn local_store_name_by_key(names: List<String>) -> Map<String, String> {
   fold(names, init: empty_map(), f: (m, n) => map_insert(m, serialize_content_hash(hash: local_store_row_key(name: n)) as String, n))
 }
@@ -919,8 +777,6 @@ type LocalStoreRetentionRefusal
       remaining: List<LocalStoreDoomedRow>, copies: List<LocalStoreDeleteAttempt>, records: List<LocalStoreRecordDeleteAttempt>
     }
 
-// Retention's root authority is pinned before its first write. Reopening the same
-// byte store against a different metadata registry must not authorize deletion.
 fn local_store_bind_retention(held: LocalStoreFamilyHeld, scope: NonEmptyStr) -> LocalStoreRetentionRefusal?
   admit_callers: [decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_with_store")]
 {
@@ -951,10 +807,6 @@ fn local_store_bind_retention(held: LocalStoreFamilyHeld, scope: NonEmptyStr) ->
   }
 }
 
-// Only the root-reading consumer may request reclamation. It keeps the family
-// hold through the complete metadata read and this operation; readers use that
-// same hold until their copy finishes. Mark doomed before unlinking, and keep
-// every unconfirmed deletion charged, exactly as capacity eviction does.
 fn local_store_reclaim_unreferenced(held: LocalStoreFamilyHeld, roots: List<ArtifactRequest>) -> LocalStoreRetentionRefusal?
   admit_callers: [decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_collect_under")]
 {
@@ -1014,14 +866,6 @@ fn local_store_index_window() -> CasGenerationWindow? {
   }
 }
 
-// A WINDOWED SLOT ADVANCES ONLY WHEN ITS WINDOW IS SETTLED. A windowed write reclaims generations at or
-// below head - k after its own commit, but that reclamation is best effort -- a delete the host refuses
-// leaves the generation behind and the write still commits. So before this store advances a windowed
-// slot (its occupancy index, or its family hold) it lists the slot: no generation at or below head - k
-// may remain. If one does, the CAS store's own cas_reclaim_below is retried once; if the stale
-// generations still stand, the write REFUSES, typed, naming them. A slot whose cleanup keeps failing
-// therefore stops advancing, and its generation files are bounded by the window plus the one write
-// that found it unsettled -- they never grow with the writes that follow.
 type LocalStoreSlotSettlement
   = LocalStoreSlotSettled
   | LocalStoreSlotGenerationsOutstanding { key: NonEmptyStr, stale: List<CasGeneration> }
@@ -1068,10 +912,6 @@ fn local_store_settlement_text(s: LocalStoreSlotSettlement) -> String {
   }
 }
 
-// WHY THE INDEX COULD NOT BE USED, typed and located, never prose: the CAS layer's own causes are
-// carried as they are, so a receipt names the slot observation, the attempt admission or the store
-// failure that stopped the line. local_store_index_refusal_text is the ONE place they become text,
-// and only because std.materialization_object's realization-agnostic refusal carries a String.
 type LocalStoreIndexRefusal
   = LocalStoreIndexWindowTooNarrow { k: Int }
   | LocalStoreIndexSlotUnreadable { cause: CasUnreadableSlot }
@@ -1190,36 +1030,6 @@ fn local_store_write_index_settled(held: LocalStoreFamilyHeld, expected: CasExpe
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE FAMILY HOLD. Every write to a family -- reservation and its cleanup, deletion of what it evicted,
-// publication, settlement, recency -- runs inside ONE std.durable_exclusive_hold per family, held by
-// the writing process and released when the write settles; the open-time sweep holds every family.
-// So no two writers ever interleave over one family's index and objects, and the interleavings that
-// per-operation CAS had to handle one by one (a row evicted while its writer publishes, a stale cleaner
-// deleting an object a later writer republished) have no schedule in which they can occur. Lookups
-// take no hold: an object is published complete or not at all, and is read and verified by itself.
-//
-// A second writer REFUSES, typed -- it never waits, and a refused commit costs only a recomputation.
-// The holder is this process (boot, pid, start time, pid namespace: gunbc.process_hold_identity). A
-// holder that dies holding the family is freed by OBSERVATION, never by age: its process is looked up
-// on this host, and only a holder observed dead is recovered through file_hold_recovery_assess. An
-// unobservable holder stays held -- a family that cannot be shown free is not written. The hold slot
-// is windowed like the occupancy index (k = 2), so its bookkeeping does not grow with commits.
-//
-// HOLD CHECK AND RELEASE READ THE SLOT BY NAME. The windowed verify step is: generation G present
-// and G+1 absent. LocalStoreFamilyHeld already names G, so those two reads are cas_file_slot_path
-// Filesystem.Read -- O(1) in the number of objects in the store root. That two-read proof is sound
-// only while a surviving eligible prefix cannot have holes: cas_reclaim_below deletes in generation
-// order and stops at the first host refusal, so it cannot remove G+1 while G stays. A successor
-// present still means the slot moved; an absent G is not this hold. Unknown-head observation
-// (acquire, index) still lists, as gunbc.design_argument::conformance states for a window whose generation is not named.
-//
-// ACQUIRE STILL LISTS. Windowed presence is not a prefix: generations at or below head-k are
-// deleted, so a named gallop from generation 1 would read NotFound and treat a live head at 100 as
-// an empty slot, then create-new generation 1 beside it. Listing the root to discover this key's
-// generation files is the unknown-head observation cas_observe_window already uses. A held session
-// pays that list once, not once per commit.
-
 data local_store_hold_owner_prefix: String = "materialization-store"
 
 data local_store_hold_recovery_ref: DurableHoldReleaseRef = "materialization-store: holder observed dead" as DurableHoldReleaseRef
@@ -1288,18 +1098,6 @@ fn local_store_hold_owner_of(process: ProcessIdentity, pid_namespace: NonEmptySt
   concat(local_store_hold_owner_prefix, process_hold_text(p: process, pid_namespace: pid_namespace)) as DurableHoldOwnerRef
 }
 
-// A HOLD LOSER RE-READS AND RETRIES; IT DOES NOT REFUSE ON THE FIRST LOOK. A family hold is held for one
-// bounded store operation -- an open's sweep, or one commit -- so a family found held by ANOTHER live
-// process, or a hold slot whose next generation another acquirer created first, is a contention that
-// ends when that operation does, not a store that cannot be written. Refusing on the first look made the
-// store unusable by several processes at once: with eight writers opening and committing together, an
-// open or a commit refused on a sweep or a commit that finished milliseconds later. So the acquirer
-// pauses and looks again, a bounded number of times, and the refusal it reports at the bound is the
-// typed one it saw last. Nothing waits while holding: a sweep that could not hold every family has
-// released the ones it took before it pauses (local_store_acquire_all). Two refusals are NOT waited out:
-// a family held by this very process, which no pause releases, and every refusal that is not contention
-// -- an unobservable or unrecoverable holder, an unwritable or undecodable slot -- which a pause cannot
-// change.
 data local_store_hold_attempts: Int = 30
 data local_store_hold_pause: Second = second(count: 1)
 
@@ -1325,8 +1123,6 @@ fn local_store_hold_refusal_waits_out(refusal: LocalStoreHoldRefusal) -> Bool {
   }
 }
 
-// The pause is the one place this store waits. A pause that could not be taken ends the retries with
-// the refusal already seen, never with a retry that did not wait.
 fn local_store_hold_paused() -> Bool {
   sleep_delay_seconds_second_carrier_projection(duration: local_store_hold_pause)
 }
@@ -1395,9 +1191,6 @@ fn local_store_acquire_settled(binding: LocalStoreBinding, family: ArtifactKindI
           }
 }
 
-// An occupied family is looked at ONCE: a live or unobservable holder refuses; a holder observed dead is
-// recovered at the generation the refused acquire saw, and the acquire is tried once more. A family
-// still held after that recovery is busy -- the loop is bounded by construction.
 fn local_store_hold_occupied(binding: LocalStoreBinding, family: ArtifactKindId, key: NonEmptyStr, holder: DurableHoldOwnerRef, generation: CasGeneration, window: CasGenerationWindow, recovered: Bool) -> LocalStoreHoldAcquisition
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_settled"),
@@ -1409,16 +1202,12 @@ fn local_store_hold_occupied(binding: LocalStoreBinding, family: ArtifactKindId,
     Absent => LocalStoreHoldRefused { refusal: LocalStoreHolderUnobservable { holder: holder, cause: "the holder is not a materialization-store process" as NonEmptyStr } }
     Present { value: hp } =>
       if recovered {
-        // The acquire after a recovery found the family held again: looked at, never recovered twice.
         match holder_process_liveness(p: hp.process, pid_namespace: hp.pid_namespace) {
           HolderObservedLive { evidence: e } => LocalStoreHoldRefused { refusal: LocalStoreFamilyBusy { holder: holder, evidence: e } }
           HolderLivenessUnobservable { cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHolderUnobservable { holder: holder, cause: c } }
           HolderObservedDead { evidence: _ } => LocalStoreHoldRefused { refusal: LocalStoreHoldContended }
         }
       } else {
-        // THE OBSERVE-PROVE-RELEASE SEQUENCE IS THE STORE'S (gunbc.durable_exclusive_hold_file_store
-        // file_hold_recover_dead_holder_windowed); this root supplies which holders it can look at and what each
-        // outcome means for a family.
         match file_hold_recover_dead_holder_windowed(root: root_path as NonEmptyStr, slot_key: key, holder: holder, generation: generation, released_by: (d, e) => local_store_hold_recovery_ref, live_owner: h => holder_process_liveness(p: hp.process, pid_namespace: hp.pid_namespace), window: window) {
           FileHoldWindowedDeadHolderRecovered { dead_holder: _, evidence: _ } => local_store_acquire_family_hold(binding: binding, family: family, recovered: true)
           FileHoldWindowedDeadHolderHolderLive { holder: _, evidence: e } => LocalStoreHoldRefused { refusal: LocalStoreFamilyBusy { holder: holder, evidence: e } }
@@ -1433,11 +1222,6 @@ fn local_store_hold_occupied(binding: LocalStoreBinding, family: ArtifactKindId,
   }
 }
 
-// A HELD VALUE IS ONLY AS GOOD AS THE SLOT SAYS. The bracket releases its hold when its body returns,
-// and a body can still return the held value it was given, so possession of a LocalStoreFamilyHeld is
-// not proof that the family is held NOW. Every mutation therefore re-observes the family's hold slot
-// first: the slot must be held, at the very generation and by the very owner this value records, or
-// the mutation refuses as a stale hold. Release-then-mutate is refused even with a leaked value.
 type LocalStoreHoldCheck
   = LocalStoreHoldCurrent
   | LocalStoreHoldNotCurrent { observed: DurableHoldObservation }
@@ -1479,10 +1263,6 @@ fn local_store_hold_from_current_observation(held: LocalStoreFamilyHeld, observe
   }
 }
 
-// THE ONE BRACKET. A family is held only by running a body inside it: acquire, run the body with the
-// held value, release. It is the only place a LocalStoreFamilyHeld is minted for a writer (the hold
-// acquisition and its release are admitted to it and to the sweep alone), and the release happens
-// here whatever the body returned.
 type LocalStoreBracket<T>
   = LocalStoreBracketRan { value: T, hold_release: LocalStoreHoldRelease }
   | LocalStoreBracketRefused { refusal: LocalStoreHoldRefusal }
@@ -1507,22 +1287,6 @@ fn local_store_with_family_of<T>(binding: LocalStoreBinding, family: ArtifactKin
   }
 }
 
-// A HELD SESSION: acquire the family once, run many lookups and commits under LocalStoreFamilyHeld,
-// release once. Distinct from local_store_commit, which still brackets every write; this operation
-// does not change that signature.
-// Consumed now by test.claim.materialization_store_local_wet_witness
-// n_commits_under_one_held_session_acquire_the_hold_once_by_real_execution (inhabitance).
-// Named later consumer: v2.compiler.compile, when its typecheck writes leave per-commit
-// local_store_commit (the host typed_module_cache still does) and take one session around the
-// family's writes; that change adds an admit_callers row here. Until then this is not a second
-// name for local_store_with_family_of -- it is the sealed session operation.
-//
-// DEADLINE AND RENEWAL follow std.durable_exclusive_hold, not a clock. That protocol recovers a
-// hold only when its holder is OBSERVED dead -- there is no timestamp, duration or silent expiry.
-// This process is the holder (gunbc.process_hold_identity). Renewal is the named re-observation
-// local_store_hold_check performs before every mutation: the slot must still be held at the
-// generation and by the owner the session recorded, or the mutation refuses as stale. A session
-// whose process has died is recovered by the next writer's liveness observation, never by age.
 fn local_store_held_session<T>(capability: LocalStoreCapability, family: ArtifactKindId, run: fn(LocalStoreFamilyHeld) -> T) -> LocalStoreBracket<T>
   admit_callers: [
     decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_with_store"),
@@ -1532,8 +1296,6 @@ fn local_store_held_session<T>(capability: LocalStoreCapability, family: Artifac
   local_store_with_family_of(binding: capability.binding, family: family, run: run)
 }
 
-// The release is reported, never fatal to the write it closes: a hold that could not be freed stays
-// held by this process, and once this process is gone the next writer recovers it by observation.
 type LocalStoreHoldRelease
   = LocalStoreHoldReleased
   | LocalStoreHoldReleaseNotEligible { refusal: DurableHoldReleaseRefusal }
@@ -1562,22 +1324,11 @@ fn local_store_release_family_hold(held: LocalStoreFamilyHeld) -> LocalStoreHold
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// CONFIRMED DELETION. A name leaves `doomed` only when the host CONFIRMS the bytes are gone: the
-// delete succeeded, or the target was already absent. A refused or unrecognized delete leaves the
-// name doomed and its bytes charged. Every path below is store_path(root, name) for a name the
-// recognizer admitted, so a delete never reaches outside the root.
-
-// One delete, observed once, carrying the host's typed answer itself: a receipt can say a delete was
-// refused for permission, for another known kind, or for a kind the classifier does not recognize.
 type LocalStoreDeleteAttempt {
   name: String
   outcome: FilesystemDelete
 }
 
-// WHO MAY DELETE: a writer holding the family the names belong to, or the sweep holding every family.
-// Both proofs are sealed records minted only by the hold acquisitions, so a delete without the hold
-// cannot be written.
 type LocalStoreWriteAuthority
   = LocalStoreFamilyAuthority { held: LocalStoreFamilyHeld }
   | LocalStoreSweepAuthority { all: LocalStoreAllFamiliesHeld }
@@ -1607,8 +1358,6 @@ fn local_store_delete_attempts(authority: LocalStoreWriteAuthority, names: List<
   })
 }
 
-// The split a caller needs, made by matching the outcome once per attempt: the names now GONE (deleted
-// or already absent), and the attempts that left bytes behind, with their typed outcomes intact.
 type LocalStoreDeleteSplit {
   gone: List<String>
   refused: List<LocalStoreDeleteAttempt>
@@ -1623,21 +1372,8 @@ fn local_store_delete_split(attempts: List<LocalStoreDeleteAttempt>) -> LocalSto
   })
 }
 
-// ---------------------------------------------------------------------------------------------
-// RESERVATION: the index row is committed BEFORE the object is published. One CAS does three things:
-// it retires the doomed names whose delete the host has now confirmed, it admits the new row against
-// the budget LESS the doomed bytes still charged, and it moves the rows that admission evicted into
-// `doomed`. An artifact larger than the whole budget refuses as did-not-fit and evicts nothing; one
-// that fits the budget but not what the undeleted bytes leave of it refuses as cleanup outstanding.
-// A loser of the index CAS re-reads and retries, never overwrites; past the bound it refuses. An
-// object already live is not re-reserved (put-if-absent is idempotent). Reserving is necessary but
-// not sufficient for an object to stay accounted: the commit re-reads the index after publishing
-// (local_store_commit), because another writer may evict this row while this one is publishing.
-
 data local_store_reservation_attempt_bound: Int = 8
 
-// WHAT A RESERVATION ADMITTED, sealed: only local_store_reserve mints it, so the publish half cannot be
-// handed an admission the index never made.
 type LocalStoreAdmission sole_constructor {
   budget: ByteSize
   evicted: List<LocalStoreDoomedRow>
@@ -1651,13 +1387,6 @@ type LocalStoreReservation
   | LocalStoreReservationIndexRefused { refusal: LocalStoreIndexRefusal }
   | LocalStoreReservationProviderRefused { construction: StoreConstruction }
 
-// A LIVE ROW IS NOT YET A PRESENT OBJECT. A row is written at reservation, before its object is
-// published, so the object is asked for directly -- through the store's own lookup, which reads and
-// VERIFIES it -- and the answer has three arms, not two. VERIFIED: the exact object is present, and a
-// request whose row is live converges on it with no new bytes. ABSENT: established absent (the lookup is
-// a miss), so a live row is an unfinished reservation that binds nothing, and the current request runs
-// the ordinary admission path at ITS OWN size. UNAVAILABLE: the object could not be read or did not
-// verify -- bytes may well be there -- so the commit refuses BEFORE any index write.
 type LocalStoreObjectPresence
   = LocalStoreObjectVerified
   | LocalStoreObjectAbsent
@@ -1753,15 +1482,10 @@ fn local_store_reserve(held: LocalStoreFamilyHeld, name: String, bytes: ByteSize
   }
 }
 
-// A record's byte parts are files named <record>.part.<output id> beside it, and they leave WITH it:
-// the record first (so no reader can serve a record whose parts are going), then every part the root
-// lists under its name. A refused delete is reported like any other and swept on the next open.
 fn local_store_part_name(record: String, id: ArtifactOutputId) -> String {
   concat(concat(record, ".part."), id as String)
 }
 
-// The record a part file belongs to: the name before its ".part." separator, or the name itself for
-// a record, so sweep membership is ONE set lookup per listed name.
 fn local_store_record_of(name: String) -> String {
   match first(name.split(delimiter: ".part.")) {
     Present { value: r } => r
@@ -1773,11 +1497,6 @@ fn local_store_is_part_of(name: String, record: String) -> Bool {
   starts_with(s: name, prefix: concat(record, ".part."))
 }
 
-// A RECORD IS GONE only when the record file and every part file the root lists under it are gone,
-// each confirmed by the host. The record goes first, so no reader serves a record whose parts are
-// going; one listing serves every record in the call. A listing the host refuses confirms nothing, so
-// every record in the call stays doomed and charged rather than being assumed partless. Each record's
-// answer is TYPED: which file the host refused and how, or that the root could not be listed.
 type LocalStoreRecordDelete
   = LocalStoreRecordGone
   | LocalStoreRecordFileRefused { attempt: LocalStoreDeleteAttempt }
@@ -1803,7 +1522,6 @@ fn local_store_record_delete_split(attempts: List<LocalStoreRecordDeleteAttempt>
   })
 }
 
-// One refused part filed under its record: one map lookup per refused part, never a scan.
 fn local_store_group_refused_part(by_record: Map<String, List<LocalStoreDeleteAttempt>>, attempt: LocalStoreDeleteAttempt) -> Map<String, List<LocalStoreDeleteAttempt>> {
   let r = local_store_record_of(name: attempt.name)
   let filed: List<LocalStoreDeleteAttempt> = match map_lookup(by_record, r) {
@@ -1851,16 +1569,6 @@ fn local_store_delete_records(authority: LocalStoreWriteAuthority, records: List
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// SELF-CLEAN ON OPEN. The listing is taken FIRST and the family indexes are read AFTER it: an object
-// in the listing was published after its reservation, so an index read after the listing names it
-// unless it was since evicted -- in which case deleting it is right. Only this realization's object
-// names (<digest>.materialization.<version>) are candidates; the marker, the index slots and any
-// other file are never touched, nothing is recursed into, and an index that cannot be read stops the
-// sweep (nothing is deleted on a guess).
-
-// Why a sweep did not run, typed: the root's listing observation as the filesystem layer gave it, or
-// the family whose index could not be read with that index's typed refusal.
 type LocalStoreSweepRefusal
   = LocalStoreSweepListingRefused { listing: FilesystemListingObservation }
   | LocalStoreSweepIndexRefused { family: ArtifactKindId, refusal: LocalStoreIndexRefusal }
@@ -1870,10 +1578,6 @@ type LocalStoreSweep
   = LocalStoreSwept { removed: List<String>, delete_refused: List<LocalStoreDeleteAttempt>, releases: List<LocalStoreHoldRelease> }
   | LocalStoreSweepUnavailable { refusal: LocalStoreSweepRefusal }
 
-// WHY AN OPEN'S SWEEP DID NOT CLEAR THE STORE, as text, and the one place it becomes text: the family and the
-// hold refusal when a family could not be held, the index refusal when an index could not be read, the
-// listing when the root could not be listed, and the names whose deletes were refused. A consumer that
-// renders "unavailable" without this has discarded the only evidence of which of these it was.
 fn local_store_sweep_text(sweep: LocalStoreSweep) -> String {
   match sweep {
     LocalStoreSwept { removed: _, delete_refused: d, releases: _ } =>
@@ -1913,9 +1617,6 @@ fn local_store_indexed_names(binding: LocalStoreBinding) -> LocalStoreIndexedNam
   })
 }
 
-// THE SWEEP HOLDS EVERY FAMILY: an orphan's family is not known from its name, so no family may be
-// writing while the listing and the indexes are compared. Holds are taken in budget order; a refusal
-// releases the ones already taken and reports which family refused and why.
 type LocalStoreAllHeld
   = LocalStoreAllHeldAcquired { all: LocalStoreAllFamiliesHeld }
   | LocalStoreAllHeldRefused { family: ArtifactKindId, refusal: LocalStoreHoldRefusal, released: List<LocalStoreHoldRelease> }
@@ -1939,9 +1640,6 @@ fn local_store_acquire_all(binding: LocalStoreBinding) -> LocalStoreAllHeld
   })
 }
 
-// THE SWEEP WAITS OUT CONTENTION HOLDING NOTHING: a refused acquire of every family has already released
-// the families it took, so the pause holds none and another writer can finish. A release that did not land
-// is not retried past -- this process may still hold that family, and looking again would only find it.
 fn local_store_acquire_all_waiting_out(binding: LocalStoreBinding, attempts_left: Int) -> LocalStoreAllHeld
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
@@ -2038,12 +1736,6 @@ fn local_store_sweep_current(all: LocalStoreAllFamiliesHeld) -> LocalStoreSweep
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// RECENCY IS ADVISORY. A lookup never writes. A process records the names it served ONCE, at the end
-// of its run, as one CAS per family index; losing that CAS, or failing to read the index, only makes
-// the next eviction less precise, so this function cannot fail a lookup or a commit and has no
-// refusal arm -- its outcome is reported and nothing branches on it for correctness.
-
 type LocalStoreRecency
   = LocalStoreRecencyRecorded { family: ArtifactKindId, bumped: Int }
   | LocalStoreRecencyNothingToRecord { family: ArtifactKindId }
@@ -2057,9 +1749,6 @@ type LocalStoreRecencyReceipt {
   hold_release: LocalStoreHoldRelease?
 }
 
-// Recency is recorded for the requests a process served, once per family that has any: the family
-// is the request's own kind and the name its own object name, so nothing beside the capability says
-// which family or which file.
 fn local_store_record_recency(capability: LocalStoreCapability, served: List<ArtifactRequest>) -> List<LocalStoreRecencyReceipt> {
   capability.binding.budgets |> flat_map(b => {
     let names = served |> filter(q => request_kind(req: q) == b.family) |> flat_map(q => match evaluation_store_address(req: q) {
@@ -2117,9 +1806,6 @@ fn local_store_record_recency_current(held: LocalStoreFamilyHeld, served: List<S
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Lookup and commit over an opened store.
-
 fn local_store_record_lookup(binding: LocalStoreBinding, addressed: AddressedRequest) -> StoreLookup
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_parts_bound"),
@@ -2144,12 +1830,6 @@ fn local_store_record_lookup(binding: LocalStoreBinding, addressed: AddressedReq
   }
 }
 
-// A HIT IS SERVED ONLY WITH ITS BYTE PARTS VERIFIED. Each part the record names is read afresh from
-// the store root through std.fabric_blob read_staged_fabric_blob -- the one sealed SHA-256 + size
-// reading -- and must agree with the record's (sha256, size). A part that is missing, unreadable or
-// different REFUSES the lookup as malformed: it is never a miss, so nothing recomputes past a store
-// that holds a record whose bytes have gone. The verified readings travel with the hit, and their
-// paths are what a consumer executes: only bytes this read verified.
 type LocalStorePartsLookup {
   lookup: StoreLookup
   parts: List<FabricBlobReading>
@@ -2188,9 +1868,6 @@ fn local_store_lookup_parts(capability: LocalStoreCapability, req: ArtifactReque
   }
 }
 
-// THE ADDRESSED DOORS. Each public operation above derives the request's address ONCE and enters
-// here; nothing below derives it again. A witness of the store's own behaviour enters here too,
-// holding a request and address minted together (std.materialization_provider AddressedRequest).
 fn local_store_lookup_parts_addressed(capability: LocalStoreCapability, addressed: AddressedRequest) -> LocalStorePartsLookup {
   local_store_lookup_parts_bound(binding: capability.binding, addressed: addressed)
 }
@@ -2225,8 +1902,6 @@ fn local_store_lookup_parts_bound(binding: LocalStoreBinding, addressed: Address
   }
 }
 
-// The record lookup with its byte parts verified: a record whose parts do not hold their bytes is
-// refused here too, so every caller -- including a commit's read-back -- judges the whole artifact.
 fn local_store_lookup(capability: LocalStoreCapability, req: ArtifactRequest) -> StoreLookup {
   match addressed_request(req: req) {
     RequestAddressRefused { components: f, scope: sc } =>
@@ -2250,13 +1925,6 @@ fn local_store_lookup_bound(binding: LocalStoreBinding, addressed: AddressedRequ
   local_store_lookup_parts_bound(binding: binding, addressed: addressed).lookup
 }
 
-// THE COMMIT RECEIPT carries what the bound did beside the store-level commit: the names this commit
-// evicted, the eviction deletes the host did not confirm WITH their typed outcomes (those names stay
-// doomed and CHARGED until a later reservation confirms them gone), the doomed names this commit's
-// reservation retired, the index slot's own generation reclamation, the typed refusal when the
-// occupancy index or the family hold stopped the commit (the store-level StoreCommitOccupancyUnavailable
-// carries only its rendering, because std.materialization_object is realization-agnostic), and how the
-// family hold was released.
 type LocalStoreCommit {
   commit: StoreCommit
   evicted: List<String>
@@ -2288,12 +1956,6 @@ fn local_store_commit_hold_refused(key: ContentHash, refusal: LocalStoreHoldRefu
   }
 }
 
-// THE WRITE, INSIDE THE FAMILY HOLD: ask whether the exact object is already present (verified, absent,
-// or unavailable -- the last refuses before any index write), reserve, delete what the reservation
-// evicted, and ONLY IF THE HOST CONFIRMED EVERY ONE OF THOSE DELETES publish -- otherwise refuse as
-// cleanup outstanding, leaving the evicted names doomed and charged, so on-disk bytes never exceed the
-// budget because a delete did not happen. No other writer runs while this one holds the family, so
-// what the reservation committed is still the index when the object appears.
 fn local_store_commit_held(
   held: LocalStoreFamilyHeld,
   addressed: AddressedRequest,
@@ -2323,11 +1985,6 @@ fn local_store_commit_held(
   }
 }
 
-// A VERIFIED HIT MATERIALIZES NOTHING. The exact record and every part are already present and verified,
-// so no reservation is made, no part is copied and no inode is created: the record's create-only
-// publish answers occupied, and the settle reads the stored artifact back and decides -- the same
-// result converges, a different one is the result-content conflict. Both are decided before any byte
-// is copied, so a divergent retry leaves the index, the root and every part exactly as they were.
 fn local_store_commit_verified(
   held: LocalStoreFamilyHeld,
   addressed: AddressedRequest,
@@ -2421,9 +2078,6 @@ fn local_store_commit_reserved(
   }
 }
 
-// A BYTE PART TO COMMIT: an output id and a file the producer staged ON THE STORE ROOT'S FILESYSTEM.
-// It is linked into the root create-only (a link across filesystems is not a copy, so a staged file
-// elsewhere refuses), and the reading the record carries is minted from the LINKED path.
 type LocalStoreStagedPart {
   id: ArtifactOutputId
   staged: NonEmptyStr
@@ -2460,16 +2114,6 @@ fn local_store_read_parts(readings: List<LocalStoreStagedReading>) -> List<Artif
   readings |> flat_map(r => match r { LocalStoreStagedRead { part: p } => [p] LocalStoreStagedUnreadable { cause: _ } => [] })
 }
 
-// A PART IS PUBLISHED AS THE STORE'S OWN INODE, never as the producer's. A hard link of the staged file
-// would leave the producer's path -- and any descriptor it still holds -- writing into the committed
-// inode, growing or changing bytes the index charged at their staged size. So, inside the family hold:
-// the staged bytes are COPIED into a temporary file the store creates in its own root (<part>.copy; no
-// producer ever had its path or a descriptor to it), the copy is verified against the staged reading,
-// and that inode is published under the part's name with Filesystem.LinkCreateNew -- atomic and
-// create-only, so a name that already exists answers occupied and is verified rather than replaced.
-// The temporary name is then removed; the link put the same inode under the final name, so the copy
-// costs no bytes beyond the part's own. A leftover temporary (a crash between steps) is a store file
-// the open-time sweep removes.
 fn local_store_copy_name(record: String, id: ArtifactOutputId) -> String {
   concat(local_store_part_name(record: record, id: id), ".copy")
 }
@@ -2496,11 +2140,6 @@ fn local_store_publish_part(held: LocalStoreFamilyHeld, record: String, part: Lo
   }
 }
 
-// THE TEMPORARY COPY NEVER OUTLIVES ITS ATTEMPT UNCHARGED. Every path out of copy-and-link -- a copy
-// that failed, did not verify or could not be read, a link the host refused, a name held by different
-// bytes, or success -- returns to local_store_publish_part, which removes the copy; if the host
-// refuses that delete, the copy is entered in the family's doomed list at its staged size, so it is
-// charged against the budget and later writes refuse until a reservation confirms it gone.
 fn local_store_doom_copy(held: LocalStoreFamilyHeld, name: String, bytes: ByteSize, attempt: Int) -> String?
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_publish_part"),
@@ -2558,8 +2197,6 @@ fn local_store_copy_and_link(held: LocalStoreFamilyHeld, record: String, part: L
   }
 }
 
-// Each staged part beside its staged reading, joined by output id through ONE map built over the
-// readings -- one lookup per part, never a scan of every reading per part.
 type LocalStorePartAndBlob {
   part: LocalStoreStagedPart
   blob: ArtifactBlobPart
@@ -2581,13 +2218,6 @@ fn local_store_parts_bytes(parts: List<ArtifactBlobPart>) -> ByteSize {
   fold(parts, init: byte_size(count: 0), f: (acc, p) => measure_add(a: acc, b: p.size))
 }
 
-// THE COMMIT ORDER, and why: (1) read every staged part (its SHA-256 and size shape the record and
-// its budget); (2) prepare the record over those parts; then, INSIDE THE FAMILY HOLD: (3) establish
-// whether the exact record and every part are present and verified -- unavailable refuses before any
-// index write; (4) RESERVE record + parts at their current size, evicting whole records; (5) only once
-// every eviction delete is confirmed, publish each part as the store's own verified copy
-// (local_store_publish_part); (6) publish the record create-only and read the whole artifact back,
-// parts included. Any part refusal refuses the commit before the record appears.
 fn local_store_commit(capability: LocalStoreCapability, req: ArtifactRequest, payloads: List<ArtifactPayload>, parts: List<LocalStoreStagedPart>) -> LocalStoreCommit {
   match addressed_request(req: req) {
     RequestAddressRefused { components: f, scope: sc } =>
@@ -2606,9 +2236,6 @@ fn local_store_commit_addressed(capability: LocalStoreCapability, addressed: Add
   }
 }
 
-// A COMMIT UNDER A HOLD THE CALLER ALREADY HAS, FROM A REQUEST. A session that brackets several
-// commits under one hold enters here once per commit: the request's address is derived here, once,
-// and the commit below carries it.
 fn local_store_commit_under_request(
   held: LocalStoreFamilyHeld,
   req: ArtifactRequest,
@@ -2622,10 +2249,6 @@ fn local_store_commit_under_request(
   }
 }
 
-// A COMMIT UNDER A GIVEN HOLD. The hold carries the store root and the family; nothing here takes either
-// separately, so authority for one root or family cannot write another. The hold is re-observed first,
-// so a value smuggled out of a finished bracket is refused as stale rather than used. The staged parts
-// are read once, and their readings shape the record and its budget.
 fn local_store_commit_under(
   held: LocalStoreFamilyHeld,
   addressed: AddressedRequest,
@@ -2663,20 +2286,12 @@ fn local_store_commit_under(
   }
 }
 
-// BATCH: one open, then one exact read per request. The open is the only store-level observation;
-// if it refuses, EVERY request in the batch is refused with the same cause -- none is answered as a
-// miss, and none is answered from anywhere else.
 type LocalStoreBatchLookup
   = LocalStoreBatchLooked { store: OpenedMaterializationStore, lookups: List<StoreLookup> }
 
 fn local_store_lookup_batch(capability: LocalStoreCapability, reqs: List<ArtifactRequest>) -> LocalStoreBatchLookup {
   LocalStoreBatchLooked { store: capability.binding.store, lookups: reqs |> map(req => local_store_lookup(capability: capability, req: req)) }
 }
-
-// ---------------------------------------------------------------------------------------------
-// The cache-interface row this realization's receipts name, as a function of the ceiling it is deployed
-// at: everything below is a fact of this realization except that one figure, which is policy and is
-// applied by the deploying layer (gunbc.materialization_store_budgets materialization_store_local_facts).
 
 fn materialization_store_local_facts_at(ceiling: ByteSize) -> CacheInterfaceCatalogFacts {
   {

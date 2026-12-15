@@ -2,21 +2,6 @@ module test.claim.network_grounding
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Consolidated green-by-execution proofs for the extdeps.network grounding leaves — the structured
-// IPv4 address, the IpAddress/NetworkHost/SocketAddress surfaces, and the reach model. These were
-// three witness files (ipv4_address / network_address_host / network_reach) until 2026-07-25; each
-// was its own floor entry resolve, so consolidating them into one entry is a gunbc.design_argument::how_to_work cost-shape fix
-// (fewer whole-tree closure resolves, zero coverage lost) — all three prove the same
-// extdeps.network module family. The three original witness notes are preserved verbatim below.
-
-// Green-by-execution proof for the structured IPv4 leaf (extdeps.network.ipv4), the witness the
-// dissolution trigger dissolve_on_ipv4_address_anemic_brand requires. Proves parse recovers the
-// four octets from wire text, render is its inverse (round-trip both ways), and — the fail-closed
-// half — malformed input REFUSES with a typed, located Ipv4ParseError (wrong octet count,
-// out-of-range, non-numeric), never a fabricated address. The discriminating controls are the three
-// distinct refusal shapes: a parser that fabricated on bad input would return Ipv4Parsed and red
-// these.
-
 fn ipv4_or_none(text: String) -> Ipv4Address? {
   match parse_ipv4_address(text: text) {
     Ipv4Parsed { address: a } => Present { value: a }
@@ -79,14 +64,6 @@ test fn ipv4_valid_and_invalid_discriminate() -> Bool {
   }
 }
 
-// Green-by-execution proof for the address+host leaves of extdeps/network: the IpAddress = V4 | V6
-// coproduct, NetworkHost = ByName | ByAddress (reusing the grounded HostName + IpAddress), and
-// SocketAddress (reusing std.types.Port). The v6 arm renders RFC 5952 canonical text, so
-// render_ip_address is total; the §4 cases are below, each chosen so a renderer missing that one rule
-// (no compression, compressing a single group, the last run on a tie, uppercase, leading zeros) spells
-// a different string. Loopback is checked on both arms (127.0.0.1 and ::1) so the coproduct's two arms
-// are both exercised.
-
 fn srv2_hostname() -> HostName {
   HostName {
     name: DomainName { labels: ["srv2" as DnsLabel] },
@@ -103,32 +80,26 @@ fn v6_text(g1: Int, g2: Int, g3: Int, g4: Int, g5: Int, g6: Int, g7: Int, g8: In
   render_ip_address(addr: ip_v6(addr: ipv6_address(group1: g1, group2: g2, group3: g3, group4: g4, group5: g5, group6: g6, group7: g7, group8: g8))) as String
 }
 
-// §4.1 no leading zeros, §4.2.1 the zero run is compressed: 2001:0db8:0:0:0:0:2:1.
 test fn ip_v6_renders_compressed_without_leading_zeros() -> Bool {
   v6_text(g1: 8193, g2: 3512, g3: 0, g4: 0, g5: 0, g6: 0, g7: 2, g8: 1) == "2001:db8::2:1"
 }
 
-// §4.2.2 a single zero group is never `::`.
 test fn ip_v6_single_zero_group_is_not_compressed() -> Bool {
   v6_text(g1: 8193, g2: 3512, g3: 0, g4: 1, g5: 1, g6: 1, g7: 1, g8: 1) == "2001:db8:0:1:1:1:1:1"
 }
 
-// §4.2.3 the longest run wins: 2001:0:0:1:0:0:0:1.
 test fn ip_v6_longest_zero_run_is_compressed() -> Bool {
   v6_text(g1: 8193, g2: 0, g3: 0, g4: 1, g5: 0, g6: 0, g7: 0, g8: 1) == "2001:0:0:1::1"
 }
 
-// §4.2.3 on a tie the FIRST run is compressed: 2001:db8:0:0:1:0:0:1.
 test fn ip_v6_tie_compresses_the_first_run() -> Bool {
   v6_text(g1: 8193, g2: 3512, g3: 0, g4: 0, g5: 1, g6: 0, g7: 0, g8: 1) == "2001:db8::1:0:0:1"
 }
 
-// §4.3 lowercase hex.
 test fn ip_v6_renders_lowercase() -> Bool {
   v6_text(g1: 8193, g2: 3512, g3: 0, g4: 0, g5: 0, g6: 0, g7: 0, g8: 43690) == "2001:db8::aaaa"
 }
 
-// The run at either edge, and the all-zero address.
 test fn ip_v6_edge_runs_and_unspecified() -> Bool {
   v6_text(g1: 0, g2: 0, g3: 0, g4: 0, g5: 0, g6: 0, g7: 0, g8: 1) == "::1"
     && v6_text(g1: 65152, g2: 0, g3: 0, g4: 0, g5: 0, g6: 0, g7: 0, g8: 0) == "fe80::"
@@ -161,15 +132,6 @@ test fn socket_address_pairs_host_and_port() -> Bool {
   let sa = socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 188)), port: 22)
   sa.port == 22 && ip_address_is_v4(addr: match sa.host { HostByAddress { address: a } => a  HostByName { name: _ } => ip_v4(addr: ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0)) })
 }
-
-// Green-by-execution proof for extdeps.network.reach — the network-reach model independent of shell
-// transport. The load-bearing §5 control is fabric_tunnel_refuses_realization: FabricTunnel is the
-// intended long-term reach that does NOT work yet, so its realizability MUST be
-// ReachRefused{FabricTunnelNotOperational}; a model that let it fall through as realizable would
-// red this. DirectLan and a non-empty ProxyJump are realizable; an empty-chain ProxyJump refuses by
-// construction (a jump with no hops is a modeling error, not a direct reach). reach_target extracts
-// the ultimate target across all three arms. Together these prove the interim srv3-via-srv2
-// ProxyJump is a realizable, cited config while the fabric it stands in for stays honestly refused.
 
 fn reach_srv2() -> NetworkHost {
   host_by_ipv4(addr: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 188))

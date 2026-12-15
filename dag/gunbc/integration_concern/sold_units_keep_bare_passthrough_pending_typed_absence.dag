@@ -1,9 +1,5 @@
 module gunbc.integration_concern.sold_units_keep_bare_passthrough_pending_typed_absence
 
-// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
-// there is no list to append to. Ported from main's block in gunbc.integration_concern
-// at this merge.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Absent }
@@ -11,18 +7,6 @@ import gunbc.guarantee_stall { climbs_when }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementUnestablished, SuspectedCapabilityGap, Triaged }
 import std.types { CommitSha }
 
-// A reach endpoint is a String projection (gunbc.fleet.fleet_reach_endpoint::fleet_probe_endpoint_for),
-// so "this unit is sold, it has no endpoint" cannot be written in the type today. A SOLD Group B unit
-// (in gunbc.spark.dgx_procurement::dgx_spark_disposed_units) is therefore kept OUT of the tailnet-name
-// allocation rule and keeps the function's pre-existing bare-identity passthrough (srv9 -> "srv9"), so
-// the sold unit is never handed the drawn MagicDNS name its retained-as-fixture allocation row would
-// otherwise yield (francis/emerson/... -- a live name a new owner's device could answer). The bare id is
-// the same total passthrough the function already gave unmodeled spellings, NOT an in-band sentinel.
-// Fail-closed wants this absence represented in the type (an Optional endpoint or a typed SoldUnit arm),
-// which is exactly what the endpoint-authority replacement cut models (an endpoint "whose ABSENCE IS
-// REPRESENTABLE"). Making that change is a return-type rewrite that fans out to ~15 callers across
-// fleet/host/runner (every fleet_ssh_target_at_standard_port / ProbeTargetReady / target-string build),
-// so it is filed against the replacement rather than half-taken inside the old total projection.
 data sold_units_keep_bare_passthrough_pending_typed_absence: IntegrationConcern = IntegrationConcern {
   identity: "sold_units_keep_bare_passthrough_pending_typed_absence",
   kind: SuspectedCapabilityGap {

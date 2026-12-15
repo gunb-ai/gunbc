@@ -12,7 +12,6 @@ import extdeps.bmc.ipmitool_hpm_check {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS THE TABLE READER AT ITS INTERFACE, over the one retained capture and edits of it.
 fn rows_of(t: HpmCheckTable) -> Int {
   match t {
     HpmCheckRead { rows: rs } => count(rs)
@@ -39,7 +38,6 @@ test fn the_retained_capture_reads_five_components_with_their_active_cells_verba
   }
 }
 
-// THE UPGRADE-PROGRESS TABLE NAMES A File COLUMN: it refuses by name instead of being read as versions.
 test fn the_upgrade_progress_table_refuses_by_name() -> Bool {
   let upgrade = replace(s: ipmitool_hpm_check_bmc0_32, from: "|     Backup      |", to: "|      File       |")
   rows_of(t: hpm_check_table_of(stdout: upgrade)) == -1
@@ -50,7 +48,6 @@ test fn a_row_that_is_not_five_cells_refuses_and_no_table_refuses() -> Bool {
   rows_of(t: hpm_check_table_of(stdout: broken)) == -2 && rows_of(t: hpm_check_table_of(stdout: "Error: Unable to establish IPMI v2 / RMCP+ session\n")) == -2
 }
 
-// THE CELL GRAMMAR: aux is exactly eight hex digits, the revision a nonnegative decimal major.minor.
 fn with_app_active(cell: String) -> Int {
   rows_of(t: hpm_check_table_of(stdout: replace(s: ipmitool_hpm_check_bmc0_32, from: "   0.32 01112100 ", to: cell)))
 }
@@ -62,8 +59,6 @@ test fn a_malformed_version_cell_refuses() -> Bool {
     && with_app_active(cell: "   0.32 01112100 ") == 5
 }
 
-// ONE COMPONENT PER NAME AND PER ID: a table naming one twice is unreadable, and a selection over rows
-// that do is ListedTwice.
 test fn a_component_named_twice_refuses_at_the_table_and_at_the_selection() -> Bool {
   let twice = replace(s: ipmitool_hpm_check_bmc0_32, from: "|*  6|BOOTFW       |", to: "|*  6|APP          |")
   let table_refuses = rows_of(t: hpm_check_table_of(stdout: twice)) == -2

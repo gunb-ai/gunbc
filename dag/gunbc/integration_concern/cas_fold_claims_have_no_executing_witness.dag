@@ -1,15 +1,5 @@
 module gunbc.integration_concern.cas_fold_claims_have_no_executing_witness
 
-// THE FOLD'S OWN CLAIMS HAVE NO EXECUTING WITNESS. test.claim.durable_compare_and_set states the fold's
-// decision table, including the superseded-generation refusal the store relies on, but its module resolves
-// none of its own types: it imports neither std.types (which declares NonEmptyStr) nor
-// std.durable_compare_and_set. Measured at base bbec474015b with the same compiler used for the runs beside
-// the row above: the entry refuses with 134 hard errors, the first an unresolved type 'LiveTreeDisposition'
-// at the file's first data declaration, and the same 134 with src/v1 added as a source root. The claim lane
-// discovers rows by the test fn marker in the file and runs them by name, so an entry that never resolves
-// has zero executable rows: its nine rows are unevaluated claims, and they have been silently rotting. A row
-// of mine added there was reverted for exactly this reason -- it could not go red.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Absent }

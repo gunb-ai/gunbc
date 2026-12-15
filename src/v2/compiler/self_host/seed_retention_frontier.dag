@@ -18,64 +18,6 @@ import v2.compiler.self_host.stage0_crate_layout { emitter_produced_divergent_st
 import v2.std.integer { Int }
 import v2.std.text { String }
 
-// The third sibling of the two self-host frontiers already in tree
-// (v2.compiler.self_host.emit_coverage_frontier, which tracks native-eval construct
-// coverage, and v2.compiler.self_host.native_routing_frontier, which tracks CI
-// execution routing). Neither answers the axis gunbc.design_argument::self_hosting states first: every
-// module of the seed is either self-emitted or seed-retained, and a seed-retained
-// module is a declared row with a reason and a migration trigger.
-//
-// This module is that axis, at file grain, over the stage0 crate.
-
-// SUBJECT, measured rather than asserted (2026-08-24, main at 79e0635e11): 92 .rs files in the
-// stage0 crate, 116,478 lines — 41 percent of the 283,459 lines of Rust the crate contains (227
-// files) — never enter the required-regen comparison at all. Four disjoint mechanisms put them
-// there and only one of them was ever visible: 36 top-level basenames are excluded by name through
-// HAND_MAINTAINED_STAGE0_FILES; 9 more live inside the two hand-maintained directories, which the
-// committed walk (required_regen_host committed_generated_basenames) never descends into; 31 host
-// binaries live under src/bin, which that same top-level walk cannot see and which the emitter
-// cannot produce because emitted Rust filenames are flat under src/ by construction; and 15
-// integration tests plus build.rs sit outside the crate's src/ tree entirely. THE GAP THIS CLOSES
-// IS NOT THE EXCLUSION — it is that the excluded population carried no reason and no migration
-// trigger, so it was uncountable and unprioritizable, which is exactly what gunbc.design_argument::self_hosting
-// forbids of a seed-retained module. stage0_crate_layout's registration rows answer a DIFFERENT
-// question (which basenames the crate's mod tree and the copy-into-candidate step must name); they
-// are layout membership, they cover 45 of the 92, and their type asserts nothing about why the file
-// is retained or what retires it. The one family that already carries reason and trigger,
-// emitter_produced_divergent_registrations, is the precedent this roster generalizes.
-
-// WHY THIS IS NOT A SECOND HAND LIST BESIDE THE FIRST (gunbc.design_argument::minimize_redundancy). A roster of retained
-// paths authored by hand counts the files someone remembered to author, which gunbc.design_argument::fail_closed
-// rejects as an oracle. The roster here is joined against an INDEPENDENTLY DISCOVERED, CLOSED
-// universe — every .rs file the stage0 crate contains — and the census refuses in three directions
-// rather than reporting a count: a retained path with no row REFUSES (a new hand-authored seed file
-// cannot be added invisibly), a row naming a path the tree no longer contains REFUSES (a row cannot
-// outlive its file), and a row claiming retention for a path required-regen DOES compare REFUSES (a
-// row cannot silence a live comparison). The census is a pure function of the two observed
-// populations, so its discriminating REDs are authorable as ordinary fixture lists and execute in
-// the required floor; wiring the live observation is a separate arm and is deliberately not what
-// this roster's evidence rests on. gunbc.heal_check reads seed_retention_frontier_top_level_src_basenames
-// directly, to skip a retained basename in the committed population; it is not the census's executing arm.
-
-// ReasonNotYetDeclared IS THE POINT, not a hole in it. gunbc.design_argument::guarantee_ladder (no untracked stall) separates cannot-climb
-// from can-climb-after-one-grounding from can-climb-now-but-unbuilt, and the honest state of most
-// of these files is the third: nobody has written down why the seed retains them. Fabricating 60
-// plausible reasons would be the fabricated-plausible-output failure applied to the frontier's own
-// self-description — worse than sitting low, because an invented reason never ranks for repair. So
-// the variant carries no payload, undeclared_reason_rows counts it, and the count is the
-// prioritizable debt. It is NOT a refusal arm and does not widen anything: every such row is still
-// rostered, still joined, still covered by the three refusals above.
-
-// WHAT THE PARTITION EXECUTABLE CUT DID AND DID NOT CHANGE HERE, recorded because the obvious
-// reading of that change is wrong. The host shell stopped declaring seventy-one EMITTED mirrors,
-// which are compared files and were never rostered here; not one retained path moved, so every row
-// below is untouched and the three refusals answer exactly as before. The fact the cut ADDED is a
-// third one neither this roster nor stage0_crate_layout carried: which package compiles a module.
-// It lives in v2.compiler.self_host.stage0_executable_assembly, which joins this roster by path
-// identity -- a retained module whose row here has gone is refused there rather than silently
-// re-owned, so moving a hand-authored module between packages cannot be spent as retiring it.
-// Membership, retention reason and compiling package stay three facts in three places.
-
 type SeedRetentionCause
   = SeedRetainedIntrinsicSource
   | WetActuatorGeneratedSource
@@ -95,12 +37,6 @@ type SeedRetentionFrontierRow {
   cause: SeedRetentionCause
   reason: SeedRetentionReason
 }
-
-// ReasonDeclaredElsewhere carries a DeclarationRef and never a copy of the prose (DESIGN section
-// 3). Five of these rows point at stage0_crate_layout notes that already state the reason and the
-// trigger for their family; restating that text here would fork one fact into two carriers, and the
-// fork is the failure mode this repository consolidates most often. The citation is symbolic —
-// module and declaration name, never a line — per the gunbc.design_argument::single_authority standing rule.
 
 fn retained_reason_undeclared(path: String, cause: SeedRetentionCause) -> SeedRetentionFrontierRow {
   SeedRetentionFrontierRow {
@@ -169,12 +105,6 @@ fn retained_build_script(path: String) -> SeedRetentionFrontierRow {
   }
 }
 
-// Top-level src/ files that gunbc.heal_check already subtracts through
-// hand_maintained_stage0_filenames before the committed-not-emitted join. They are rows so the
-// frontier fold classifies every observed file, but they are NOT join exemptions: projecting them
-// into seed_retention_frontier_top_level_src_basenames would widen that refusal to files whose
-// disappearance from the emitter it must still catch (required_regen_host
-// live_frontier_projection_is_not_the_crate_layout_filename_union).
 data seed_retention_frontier_hand_maintained_hosts: List<SeedRetentionFrontierRow> = [
   retained_reason_undeclared(path: "src/emitted_closure_compile_host.rs", cause: SeedRetainedIntrinsicSource),
   retained_reason_undeclared(path: "src/evaluation_budget_consequence_generated.rs", cause: WetActuatorGeneratedSource),
@@ -319,17 +249,6 @@ type SeedRetentionCensus {
   compared_collisions: List<SeedRetentionCensusRow>
 }
 
-// MUTATION RECEIPT, executed 2026-08-24 on a linux/amd64 runner at branch head, claim_batch over
-// v2.test.claim.self_host.seed_retention_frontier. Baseline: all eight witnesses PASS.
-// Treatment: path_in's predicate rewritten from 'candidate == path' to 'candidate == candidate',
-// which makes every membership question answer true and so collapses all three joins at once.
-// Result: the five join probes go FAIL — control totality, control classification, and each of the
-// three planted refusals — while the three roster-only probes (uniqueness, reason split, both
-// populations non-empty) stay PASS, which is correct because none of them reaches path_in. So the
-// refusals are load-bearing rather than green by construction, and the split tells which probe
-// covers which mechanism. The receipt is a per-arm one and not a whole-file one on purpose: a
-// mutation that reds EVERY probe proves only that the file was consulted.
-
 fn path_in(path: String, paths: List<String>) -> Bool {
   any(xs: paths, predicate: fn(candidate) { candidate == path })
 }
@@ -346,9 +265,6 @@ fn seed_retention_frontier_crate_relative_paths() -> List<String> {
   roster_paths(roster: seed_retention_frontier_roster)
 }
 
-// Direct children of src/ only: that is the key space required_regen_host's
-// committed_generated_basenames / generated_basenames_from_emit join uses.
-// Nested retained paths (cli_run/, bin/, tests/) never enter that join.
 fn top_level_src_basename(path: String) -> String {
   let stripped = replace(path, "src/", "")
   if stripped == path {
@@ -371,15 +287,6 @@ fn seed_retention_frontier_top_level_src_basenames() -> List<String> {
     predicate: fn(basename) { basename != "" }
   )
 }
-
-// THE ROSTER IS A PARAMETER, and that is what makes the three refusals executable rather than
-// specified. A census closed over seed_retention_frontier_roster could only be probed with a
-// fixture that enumerates all 92 live paths — a measurement copied from the current tree, which
-// gunbc.design_argument::fail_closed rejects as an oracle, and which would go red on every unrelated seed edit.
-// Parameterized, the discriminating REDs are authored over a four-row synthetic roster: the probe
-// supplies the world AND the roster, plants exactly one defect, and the assertion has a reachable
-// opposite answer. seed_retention_frontier_census binds the live roster for consumers; nothing
-// about the mechanism differs between the two.
 
 fn seed_retention_census(
   roster: List<SeedRetentionFrontierRow>,
@@ -445,11 +352,6 @@ fn seed_retention_census(
   )
 }
 
-// The conjunct is the three refusal populations being EMPTY, never a count of the rostered ones. A
-// count equality would be satisfied by two errors cancelling — a path dropped from the tree and a
-// path added to it — and gunbc.design_argument::fail_closed rules that completeness is an identity join, not a count
-// equality. Every disagreement here is at path identity.
-
 fn seed_retention_frontier_total_holds(
   roster: List<SeedRetentionFrontierRow>,
   observed_crate_rust_paths: List<String>,
@@ -475,12 +377,6 @@ fn seed_retention_frontier_census(
     compared_crate_rust_paths: compared_crate_rust_paths
   )
 }
-
-// A duplicate path would make the roster answer twice for one file with possibly different causes —
-// the fork gunbc.design_argument::single_authority forbids — and every join above keys on path, so a duplicate is
-// invisible to all three refusals: the path is observed, it is in the roster, and both rows
-// resolve. This is the one property of the LIVE roster a fixture cannot reach, so it is asserted
-// directly over it.
 
 fn roster_path_occurrences(path: String) -> Int {
   fold(
@@ -545,28 +441,6 @@ fn cited_reason_authorities() -> List<DeclarationRef> {
   )
 }
 
-// THE DERIVED SELF-HOST FRONTIER (gunbc.design_argument::self_hosting). A file is self-emitted or seed-retained, and
-// which one is READ from two facts the producers already hold, never authored: the population
-// compile_stage0() emitted (one row per file, with the module it came from) and whether the
-// self-host step's controls PASSED over the import closure that contains that module. CargoGreen
-// alone is not enough: an emitted file whose module no executed control reached is
-// EmittedUnexecuted, which is the specification-without-execution state gunbc.design_argument::fail_closed names.
-// Precedence is emitted first, then retention row, then refusal, so a file is never counted twice;
-// a retention row on an emitted path is the census's RosteredPathIsCompared refusal: the emitted
-// manifest is the compared population, and self_host_frontier_holds refuses on any collision.
-// The one exception is a DECLARED divergent emission: a path registered in
-// v2.compiler.self_host.stage0_crate_layout emitter_produced_divergent_registrations is emitted, but
-// its committed bytes are not the emission. It is SeedRetained through its retention row and leaves
-// the compared population. If it has no row it is Unclassified, so a registration never stands in
-// for a row and a row never stands in for a registration.
-//
-// SelfEmitted carries only what the host observed: the executed-closure entry that matched the
-// file's module, under a ControlsPassed verdict. It does not carry a ProducerEmissionReceipt.
-// That receipt asserts a producer, qualifications, a build result and a realized emitter closure,
-// and the host passes in none of them, so minting one here would be a fabricated receipt
-// (gunbc.design_argument::fail_closed). The host's build is implied only by its controls having run against the
-// built binary, and that is exactly the ControlsPassed fact already recorded.
-
 type EmittedPopulationRow {
   crate_relative_path: String
   source_module: String
@@ -594,11 +468,6 @@ type SelfHostFrontier {
   duplicate_paths: List<String>
 }
 
-// ONE KEYED INDEX PER INPUT, built once and read per observed path, so classifying a crate is linear
-// in observed + emitted + roster rather than their product. A path repeated within one input is a
-// defect the index may not narrow away (gunbc.design_argument::fail_closed): it is collected as a located duplicate,
-// the frontier then REFUSES (self_host_frontier_holds), and the index keeps the first row only so
-// the remaining paths still classify and the refusal names every duplicate at once.
 type FrontierIndexScan<V> {
   by_path: Map<String, V>
   duplicate_paths: List<String>
@@ -726,8 +595,6 @@ fn frontier_counts(frontier: SelfHostFrontier) -> FrontierCounts {
   )
 }
 
-// A refusal is exactly Unclassified or a stale row. ReasonNotYetDeclared and unbound dissolutions
-// are COUNTED below standard, never refusals (gunbc.design_argument::guarantee_ladder (no untracked stall)).
 fn self_host_frontier_holds(frontier: SelfHostFrontier) -> Bool {
   (frontier_counts(frontier: frontier).unclassified == 0)
     && (length(xs: frontier.stale_rows) == 0)
@@ -767,27 +634,6 @@ fn frontier_unbound_dissolution_count(frontier: SelfHostFrontier) -> Int {
   frontier_retained_count_where(frontier: frontier, predicate: fn(row) { row_dissolution_is_unbound(row: row) })
 }
 
-// THE VERB'S WHOLE ANSWER IS THIS FOLD (v2.compiler.source_root_eval native_self_host_frontier_output
-// prints it). The host reads three files and hands their TEXT here; every decision -- the join, the
-// standing, the count, the exit -- is below, so the shim cannot hold a second opinion of the verdict.
-//
-// THE THREE INPUTS AND WHO PRODUCES EACH (gunbc.design_argument::consumption, a fold with no producer is dangling):
-//   manifest -- src/emitted_population.rs, written by v1.compiler.emit_rust emit_emitted_population_manifest
-//     for compile_stage0(), read by the ONE inverse parser gunbc.stage0.stage0_emitted_population_manifest
-//     emitted_population_paths_from_manifest;
-//   verdict -- written by the self-host step (cli_run native_lane_runner run_self_host) AFTER its
-//     controls ran: line one is `controls-passed` or `controls-not-passed`, every later line the
-//     emit basename of one module of the emission the built driver was judged over;
-//   observed -- one crate-relative .rs path per line, the stage0 crate's files as the host found them.
-//
-// THE JOIN KEY IS THE EMIT BASENAME, because the module's emit filename (gunbc.rust_emitted_edge
-// rust_module_emit_filename) is the identity the emitter itself writes and the manifest carries: a
-// manifest path `src/<basename>.rs` and a verdict line `<basename>` are the same module by the
-// emitter's own naming rule, not by a second mapping this module authored.
-//
-// A MALFORMED INPUT IS NO OBSERVATION (exit 2), never a quiet empty: an unknown verdict word, an empty
-// manifest, or no observed paths would each otherwise fold to a plausible all-Unclassified or
-// all-retained report.
 type SelfHostFrontierReport {
   lines: List<String>
   exit: Int
@@ -798,13 +644,6 @@ fn frontier_nonempty_lines(text: String) -> List<String> {
   filter(xs: split(s: text, delimiter: "\n"), predicate: fn(line) { string_length(s: line) > 0 })
 }
 
-// A manifest path is emission-shaped iff it is `src/<stem>.rs` and the stem is a fixed point of the
-// emitter's own naming rule (rust_module_emit_filename), so a nested path, a dotted stem or the
-// crate's own main.rs can never be quietly keyed to a basename no verdict line can equal.
-//
-// The crate's own entry files are emitted too but are not module outputs: their paths come from
-// extdeps.rust.cargo cargo_target_source_path (the library root and the package's binary), and they
-// are never in the executed closure (the host excludes those stems), so they stand EmittedUnexecuted.
 fn frontier_file_path(parts: FilePathParts) -> String {
   parts.segments |> join(separator: "/")
 }
@@ -819,9 +658,6 @@ fn frontier_crate_entry_paths() -> List<String> {
   )
 }
 
-// The manifest is a build artifact of this census (v1.compiler.emit_rust emit_emitted_population_manifest
-// writes it into every emission), not a compiler module: counting it SelfEmitted would read one
-// self-emitted file where the truth is none. It is its own counted standing, never dropped.
 fn frontier_census_manifest_path() -> String {
   concat("src/", emitted_population_manifest_basename)
 }
@@ -878,12 +714,6 @@ fn frontier_summary_line(frontier: SelfHostFrontier) -> String {
   )
 }
 
-// THE PER-FILE READING, one line per observed path in observed (sorted) order, so two runs diff to
-// the files that moved. Format, space-separated, no field contains a space:
-//   [self-host-frontier] file <crate_relative_path> standing=<standing> source_module=<module|-> cause=<cause|-> reason=<reason|->
-// standing: self-emitted | emitted-unexecuted | seed-retained | generated-census-artifact | unclassified
-// cause and reason are set only for seed-retained rows (reason: declared-here | declared-elsewhere |
-// not-yet-declared). An unclassified path additionally prints its REFUSED line.
 fn frontier_cause_word(cause: SeedRetentionCause) -> String {
   match cause {
     SeedRetainedIntrinsicSource => "seed-retained-intrinsic"
@@ -955,8 +785,6 @@ fn frontier_standing_lines(frontier: SelfHostFrontier) -> List<String> {
   )
 }
 
-// The live roster and the live divergence registry are bound here and nowhere else; the parameterized fold is what the controlled
-// fixture witnesses probe (a probe over the live roster would copy the current tree).
 fn self_host_frontier_report(manifest_text: String, verdict_text: String, observed_text: String) -> SelfHostFrontierReport {
   self_host_frontier_report_over(
     roster: seed_retention_frontier_roster,

@@ -16,7 +16,7 @@ import std.attempt_workspace_identity {
   workspace_writer_of_generation, workspace_writer_key, workspace_writer_fence, workspace_writer_generation,
   workspace_fence_admits_successor,
   WorkspaceInvocation, workspace_invocation_name, workspace_invocation_key, WorkspaceCandidate, workspace_candidate_key,
-  workspace_candidate_revision,
+  workspace_candidate_revision, workspace_candidate_of, WorkspaceCandidateAdmitted, WorkspaceCandidateRefused,
 }
 import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
 import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name, fabric_blob_address_eq }
@@ -27,121 +27,16 @@ import std.fabric_storage {
   FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
   FabricHeadReading, FabricHeadAbsent, FabricHeadAt, fabric_object_ref_eq,
   FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricStorageFault, fabric_object_ref_of,
+  FabricStorageFault, fabric_object_ref_of, fabric_object_ref_wire, fabric_object_ref_of_wire,
   fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed, FabricObjectCorrupt,
 }
 
-// THE CHECKPOINTED WORKSPACE: ONE PERSISTENT SURFACE ON A KEYED IDENTITY, COMMITTED BY REVISION,
-// FENCED BY THE SHARED FENCE LAW.
-//
-// The contract is the private plan row volume-durability-contract (recoverable_workspace_ruling,
-// operator 2026-10-02): writes are acknowledged by a volatile local working copy; a checkpoint
-// uploads changed content-addressed chunks and then an immutable manifest naming the complete
-// revision; the revision is COMMITTED only when the head accepts it for the writer's current fence;
-// restore always selects the last committed revision. This module is the shape of that contract and
-// nothing else. It mints no store (gunbc.design_argument::conformance): chunks are std.fabric_blob objects addressed by their
-// own SHA-256, the manifest is a std.fabric_storage object, and the committed-revision head is one
-// std.fabric_storage head, whose compare-and-set is the only linearization the contract needs.
-//
-// THE WRITER IS KEYED, AND ITS STANDING IS THE SHARED FENCE. A workspace is not named by a string a
-// caller chose: it is keyed by the attempt that owns it, by std.attempt_workspace_identity
-// WorkspaceKey, and the writer who may checkpoint it is that key plus a std.durable_fence Fence whose
-// resource IS the key's canonical spelling. So "is this writer still allowed to write here" has ONE
-// answer in this repository -- std.durable_fence fence_admits_current / fence_verdict / the successor
-// test built on it (std.attempt_workspace_identity workspace_fence_admits_successor) -- and this
-// module holds no comparison of a generation of its own. An earlier revision of this module carried
-// `epoch: Int` on the writer and compared it with > and == in three places; those comparisons are
-// deleted, not wrapped, because a second comparison law is a second answer.
-//
-// THE FENCE IS CHECKED BY THE SAME COMPARE-AND-SET THAT COMMITS, NOT BY A SECOND READ. A writer that
-// checked "is my fence current" against a separate record and then advanced the head would race the
-// revocation between the two steps -- a stale writer could commit after being fenced. So revocation
-// is itself an advance of the workspace head: the control plane publishes a fence entry carrying the
-// next generation, linked to the last committed revision. Every writer advances with the expectation
-// "the head is at the entry I built on", so a fenced writer's advance observes the moved head and is
-// refused; the observed entry's FENCE, read through the shared law, says whether the loss was a race
-// inside one's own standing or a supersession. One head, one CAS, no window between the check and
-// the commit.
-//
-// THE GENERATION A FENCE MUST REACH IS THE SUCCESSOR, NOT ANY LATER VALUE. Publishing a fence over an
-// entry is admitted only when the writer stands behind the generation std.durable_compare_and_set
-// calls the successor of that entry's -- the one law for what "the next generation" is. The earlier
-// rule admitted ANY later epoch, which let a writer promote itself by naming a big number. What this
-// still does NOT close is who may name that successor at all: the control-plane reconciler that owns
-// the counter is a declared frontier (docs/plans/workspace-control-plane.md, gunbc#13084), and the
-// witnesses here are supplied-value until the instrument's head CAS is grounded.
-//
-// STORE-VISIBLE LINKS. A revision links its parent head entry (a revision or a fence) through
-// FabricObject.links, so a closure read from the head reaches every committed revision in one
-// store-side walk. Chunk addresses live in the body: they name blob-plane objects, which are not
-// metadata-plane objects and so are not links the metadata store may walk (std.fabric_blob).
-//
-// CONSUMERS (gunbc.design_argument::consumption). Executed by test.claim.std_checkpointed_workspace over supplied
-// values, and by one real-path consumer:
-//   * the demo stage-1 restore entry (create, edit, barrier, destroy, recreate):
-//     gunbc.fabric.workspace_checkpoint_instrument workspace_checkpoint_restore_wet, which commits
-//     through workspace_advance_plan, workspace_commit_classify and workspace_state_after_commit and
-//     restores through workspace_head_entry_decode, workspace_stored_entry_of and
-//     workspace_restore_point over the R2 head's closure. Its head CAS ground IS admitted today:
-//     gunbc.fabric.fabric_storage_r2_head r2_head_cas_ground supplies
-//     extdeps.cloudflare.r2 r2_put_object_conditional_standing (CitedToAuthority) and
-//     gunbc.cloudflare.r2_conditional_put_race_probe r2_conditional_put_linearizability_ground, which judges the
-//     committed 200-round race receipt to ObservedByReceipt -- both owe no read, so
-//     r2_head_cas_admission answers R2HeadCasAdmittedArm and the admitted branch of
-//     workspace_instrument_commit_admitted puts the object and advances the head. The bucket's standing is
-//     likewise allocated with both credentials pinned (gunbc.cloudflare.r2_origin fabric_workspace_standing,
-//     OriginCredentialPinned read and write). A supplied R2HeadCasNotGrounded still refuses before any
-//     byte moves -- that arm is what test.claim.workspace_checkpoint_instrument exercises;
-//   * the control-plane reconciler that publishes WorkspaceFence entries (docs/plans/
-//     workspace-control-plane.md, gunbc#13084). TRIGGER: the same head realization on main.
-
-// THE OLD HEAD NAME AND THE OLD ENTRY TAG ARE GONE, AND WHAT THEY LEFT IS DISPOSABLE (S5 leaf
-// L1, node attempt-workspace-keyed-and-fenced; the disposition the reviewer asked for). This leaf
-// replaced the head name (workspace_head_name now carries the structured key, not a free spelling)
-// and the entry encoding (workspace_head_entry_decode admits `K<len>:<key>` and never the old
-// `W<len>:<ws>;epoch=<n>`). Nothing here migrates or reads the old shapes, and the reason is a
-// DISPOSITION, not an impossibility claim: the only code in this repository that ever wrote a
-// workspace head or entry object is the instrument. The census, at b40e639c933 over `git grep` of
-// `dag/`: `workspace_head_name` is turned into a stored key in exactly one place,
-// gunbc.fabric.workspace_checkpoint_instrument workspace_head_key (`heads/` + that name), and the only
-// writer of those keys and of entry objects is
-// gunbc.fabric.workspace_checkpoint_instrument workspace_instrument_commit_admitted, which puts
-// `workspace_plan_object` and advances that head -- and that instrument's writer is MINTED from a run
-// identity (workspace_instrument_writer: subject `<stage>-<run>`, the one declared slot
-// "checkpoint-worker"), so every object it ever wrote is a stage-0/stage-1 RUN'S OWN artifact under a
-// run-named attempt. gunbc.instruments.workspace_entry_decode_scaling builds the same object in memory
-// and publishes no workspace heads or entries to the store, and the blob plane writes a DIFFERENT
-// key family -- content-addressed chunk/source keys
-// (gunbc.fabric.fabric_blob_r2 fabric_workspace_chunk_key, fabric_workspace_source_key) whose names carry no
-// encoding to migrate. So any old head or entry bytes that exist are run-owned instrument residue, and
-// the disposition is: DISPOSABLE, not read, not migrated, deliberately not listed -- the live
-// `gunbai-fabric-workspace` bucket is a real store and reading it is not needed for this disposition.
-// WHAT REMAINS UNKNOWN, stated plainly: this census covers this repository's code, not the bucket. A
-// write made outside these sources with the bucket's pinned credentials, or a run of an older
-// revision, is outside what `git grep` can see; nothing here asserts the bucket is empty, and nothing
-// here reads it to find out. If a retained workspace ever has to be read, it must be re-created under
-// the keyed identity (an attempt's workspace is reproducible from its own writes; a workspace nobody
-// can re-create was never an attempt's).
-
-// THE WRITER IS THE WORKSPACE'S KEY PLUS ITS FENCE, and it has no constructor here: it is minted by
-// std.attempt_workspace_identity workspace_writer_of / workspace_writer_of_generation, which are the
-// only producers. So a writer cannot name a workspace it does not key, cannot present another
-// family's or another resource's fence, and cannot hold a generation that is not a CasGeneration.
-// (The carrier this replaces -- workspace and a bare Int epoch -- allowed all three.)
-
-// One file of the revision: its path inside the workspace, the blob holding its bytes (the chunk's
-// own SHA-256, so the fetch verifies the reading's digest equals the address), and its size. Whole
-// files are one chunk until docs/plans/fabric-storage.md (deleted 2026-11-08) step 5 (chunked objects); a file larger than
-// the placement's whole-object bound is refused by fabric_blob_put_plan, never split here.
 type WorkspaceEntry {
   path: NonEmptyStr
   chunk: FabricBlobAddress
   size: ByteSize
 }
 
-// What the head points at. A revision is a complete manifest committed under the writer's current
-// fence; a fence entry carries the next generation and the revision it inherits, and commits no
-// content.
 type WorkspaceHeadEntry
   = WorkspaceRevision { writer: WorkspaceWriter, parent: FabricObjectRef?, entries: List<WorkspaceEntry> }
   | WorkspaceFence { writer: WorkspaceWriter, parent: FabricObjectRef? }
@@ -153,22 +48,14 @@ fn workspace_head_entry_writer(entry: WorkspaceHeadEntry) -> WorkspaceWriter {
   }
 }
 
-// The entry's key: the workspace it is an entry OF. Read off the writer, so an entry cannot name a
-// workspace apart from the writer that committed it.
 fn workspace_head_entry_key(entry: WorkspaceHeadEntry) -> WorkspaceKey {
   workspace_writer_key(writer: workspace_head_entry_writer(entry: entry))
 }
 
-// The entry's fence, for the shared comparison. Reading it through the writer keeps the ONE meaning
-// of a fence here (std.attempt_workspace_identity), so no caller reconstructs one from numbers.
 fn workspace_head_entry_fence(entry: WorkspaceHeadEntry) -> Fence {
   workspace_writer_fence(writer: workspace_head_entry_writer(entry: entry))
 }
 
-// The head the workspace commits on. The name carries the KEY's canonical spelling, so heads shard by
-// workspace as fabric-storage.md step 5 anticipates -- and a hostile spelling never reaches here,
-// because the key that would carry it has no derivation that admits one
-// (std.attempt_workspace_identity identity_spelling_cause).
 fn workspace_head_name(writer: WorkspaceWriter) -> NonEmptyStr {
   join(["workspace.", workspace_key_spelling(key: workspace_writer_key(writer: writer)) as String, ".committed"], "") as NonEmptyStr
 }
@@ -185,9 +72,6 @@ fn workspace_entry_line(entry: WorkspaceEntry) -> String {
         fabric_blob_object_name(address: entry.chunk) as String, " ", to_string(measure_count(m: entry.size)), ";"], "")
 }
 
-// The canonical body: kind, length-prefixed workspace KEY, the fence generation, then every entry
-// length-prefixed in order, so no two
-// distinct entries share a body.
 fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> FabricObject {
   match entry {
     WorkspaceRevision { writer: w, parent: p, entries: es } => FabricObject {
@@ -202,20 +86,6 @@ fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> FabricObject {
   }
 }
 
-// THE INVERSE OF workspace_head_entry_object, FOR A READ. It decodes a stored object's body back into
-// the entry it claims to be; workspace_stored_entry_of then re-encodes that entry and compares, so a
-// decode that misreads is refused there rather than trusted here. Every malformed body is absent.
-// The parent is the object's single link, or none; more than one link is not an entry this module
-// wrote.
-// THE DECODE IS ONE SEQUENTIAL FOLD OVER THE BODY'S CODE POINTS. The body is unfolded once
-// (std.coercion unicode_scalar_unfold) and folded by a state machine: each code point is read exactly
-// once, in order, and nothing is indexed or re-sliced from the start of the body, so the decode is
-// linear in the body on any text and in either realization (a fold visits each member once). A
-// field's code points are prepended as they arrive and reversed once when the field closes, so no
-// accumulator is copied; entries are prepended and reversed once at the end (gunbc.design_argument::how_to_work, bare minimum
-// cost). Length prefixes count CODE POINTS, matching length() in workspace_head_entry_object, and
-// every number (a length, a generation, a size) is read by parse_int over its own collected digits.
-// The cost control re-runs by name: gunbc.instruments.workspace_entry_decode_scaling decode_scaling.
 type WorkspaceBodyKind = WorkspaceBodyRevision | WorkspaceBodyFence
 
 type WorkspaceBodyPhase
@@ -252,7 +122,6 @@ fn workspace_body_kind_literal(kind: WorkspaceBodyKind) -> String {
   }
 }
 
-// The field's code points, which arrived prepended, as text.
 fn workspace_body_field_text(field: List<Int>) -> String {
   unicode_scalar_fold(xs: reverse(field))
 }
@@ -265,7 +134,6 @@ fn workspace_body_to(scan: WorkspaceBodyScan, phase: WorkspaceBodyPhase, field: 
   WorkspaceBodyScan { kind: scan.kind, phase: phase, field: field, key: scan.key, generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
 }
 
-// One literal code point consumed; the phase after the literal is `then`.
 fn workspace_body_literal_step(scan: WorkspaceBodyScan, rest: List<Int>, c: Int, more: fn(List<Int>) -> WorkspaceBodyPhase, next_phase: WorkspaceBodyPhase) -> WorkspaceBodyScan {
   match rest {
     Empty => workspace_body_malformed(scan: scan)
@@ -281,7 +149,6 @@ fn workspace_body_literal_step(scan: WorkspaceBodyScan, rest: List<Int>, c: Int,
   }
 }
 
-// A length prefix's digits up to ':', then a text field of exactly that many code points.
 fn workspace_body_length_closed(scan: WorkspaceBodyScan, text: fn(Int) -> WorkspaceBodyPhase) -> WorkspaceBodyScan {
   match parse_int(s: workspace_body_field_text(field: scan.field)) {
     Absent => workspace_body_malformed(scan: scan)
@@ -358,8 +225,6 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
   }
 }
 
-// The fold for one kind, accepted only at a phase where the body may end: after the last entry of a
-// revision, after the generation of a fence.
 fn workspace_body_scan(cps: List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBodyScan? {
   let start = WorkspaceBodyScan { kind: kind, phase: BodyKindLiteral { rest: unicode_scalar_unfold(s: workspace_body_kind_literal(kind: kind)) }, field: [], key: "", generation: 0, path: "", chunk: none, entries: [] }
   let done = fold(cps, init: start, f: (scan, c) => workspace_body_step(scan: scan, c: c))
@@ -381,13 +246,6 @@ fn workspace_body_scan(cps: List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBody
   }
 }
 
-// THE DECODER ADMITS THE KEYED BODY AND NOTHING ELSE: `workspace.revision;K<len>:<key>;g<gen>;…` or
-// `workspace.fence;…`, never the deleted `W<len>:<ws>;epoch=<n>` shape this node replaced, and never a
-// body whose key parts the identity derivations would refuse (workspace_body_writer below). This is
-// the read side of the OLD-ENCODING DISPOSITION recorded in this module's header: the old bytes are
-// run-owned instrument artifacts, disposable, deliberately not read and not migrated -- and this
-// decoder is where that choice would bite if it were ever wrong, so the census that supports it is
-// written there rather than left to be re-derived.
 fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
   let parent = match object.links {
     Empty => Present { value: none }
@@ -418,13 +276,6 @@ fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
   }
 }
 
-// THE BODY'S WRITER, MINTED THROUGH THE IDENTITY DERIVATIONS -- THE DECODE HAS NO CAST.
-// The scanned text is split by the module that OWNS the spelling (std.attempt_workspace_identity
-// workspace_key_split) and each part is then admitted by the SAME derivation that mints it: a body
-// naming a hostile subject, a hostile slot or a generation that is not a CasGeneration decodes to
-// absence, because those derivations refuse it. So a stored body cannot mint an identity the mints
-// would have refused, and the refusal is one law asked twice (at the mint, at the read) rather than a
-// decoder with opinions of its own.
 fn workspace_body_writer(scan: WorkspaceBodyScan) -> WorkspaceWriter? {
   match workspace_key_split(spelling: scan.key) {
     Absent => none
@@ -446,12 +297,6 @@ fn workspace_body_writer(scan: WorkspaceBodyScan) -> WorkspaceWriter? {
   }
 }
 
-// AN ENTRY TOGETHER WITH THE REF IT WAS READ UNDER, AND THE ONLY WAY TO BUILD ONE IS FROM STORED BYTES
-// THAT ENCODE IT. sole_constructor confines construction to workspace_stored_entry_of, which takes
-// what the store returned (std.fabric_storage fabric_object_verified, the same pairing wall
-// FabricAddressedObject closes) and admits a decoded entry only if THAT entry's canonical object is
-// those stored bytes. So a stored entry pairing R1's ref with any other entry has no constructor:
-// the entry is re-encoded and compared, never trusted (gunbc.design_argument::fail_closed: construction over validation).
 type WorkspaceStoredEntry sole_constructor {
   ref: FabricObjectRef
   entry: WorkspaceHeadEntry
@@ -477,27 +322,6 @@ fn workspace_stored_entry_of(asked: FabricObjectRef, content: FabricObject, deco
 fn workspace_stored_entry_ref(stored: WorkspaceStoredEntry) -> FabricObjectRef { stored.ref }
 fn workspace_stored_entry_entry(stored: WorkspaceStoredEntry) -> WorkspaceHeadEntry { stored.entry }
 
-// =================== THE THREE SEPARATE OUTCOMES (S5 leaf L2, node attempt-workspace-keyed-and-fenced) ===================
-//
-// The node's headline is that three things a dead worker leaves behind are NOT one fact wearing three
-// names: its FILES are recoverable, its INVOCATION stands interrupted, and its CANDIDATE was not
-// published. Each is read at the store, through the store's own reading, and none is inferred from
-// another. `workspace_recovery_of` answers what the head points at and never mentions a candidate;
-// `workspace_invocation_standing` asks the head AND the invocation's own finalize receipt, and it is
-// the RECEIPT's absence -- read at `workspace_finalize_receipt_name`, a name derived from the
-// INVOCATION -- that makes a standing Interrupted. Never a missing candidate, never a missing file,
-// and never the absence of a process one could see.
-//
-// WHY THEY CANNOT COLLAPSE. A reader who derives publication from recovery reports a dead worker's
-// half-finished run as shipped work. A reader who derives interruption from absent files reports an
-// invocation that never started as one that died mid-write. Both are refused by construction here:
-// `StandingInterrupted` has no field that can hold a candidate, and `StandingRunning` is the arm for
-// the case where NOTHING was observed to have ended.
-
-// WHAT THE STORE ANSWERED ABOUT ONE WORKSPACE HEAD, in the order the two reads must be taken: the
-// head first, and then the object the head NAMED (there is nothing to ask for when the head is absent
-// and nothing to pair when the read faulted, so those arms carry no content). One reading is the only
-// input the recovery takes, so a recovery cannot be authored by a caller who never read a store.
 type WorkspaceStoreReading
   = ReadingHeadAbsent
   | ReadingHeadFault { fault: FabricStorageFault }
@@ -505,22 +329,11 @@ type WorkspaceStoreReading
   | ReadingBodyFault { target: FabricObjectRef, fault: FabricStorageFault }
   | ReadingBodyHere { target: FabricObjectRef, content: FabricObject }
 
-// WHY `ReadingBodyAbsent` IS ITS OWN ARM AND NOT A FAULT. A head that names an object the object
-// store cannot return is a different fact from a store that failed to answer: the first is a
-// workspace whose committed manifest is gone (nothing to recover, and the head lies), the second is a
-// store that may answer correctly on the next read. Collapsing them would let a transient fault read
-// as a lost workspace, which is the failure mode this node's contract exists to prevent.
-
-// WHAT ONE WORKSPACE'S HEAD YIELDS TO A READER, on its own and apart from any invocation. There is
-// NO candidate field anywhere in here: recovery is files, and files only.
 type WorkspaceRecovery
   = WorkspaceRecovered { stored: WorkspaceStoredEntry }
   | WorkspaceNothingCommitted
   | WorkspaceUnreadable { cause: WorkspaceRecoveryCause }
 
-// The cause NAMES which read failed, so a caller cannot read an outage as an empty workspace or an
-// empty workspace as an outage: `WorkspaceNothingCommitted` is produced by exactly one arm above, the
-// one where the store answered absence for the head itself.
 type WorkspaceRecoveryCause
   = RecoveryHeadFault { fault: FabricStorageFault }
   | RecoveryObjectAbsent { target: FabricObjectRef, fault: FabricStorageFault }
@@ -528,10 +341,6 @@ type WorkspaceRecoveryCause
   | RecoveryBytesCorrupt { fault: FabricStorageFault }
   | RecoveryEntryNotWhatItsBytesEncode { ref: FabricObjectRef }
 
-// THE RECOVERY. It decodes through THIS module's decoder and admits through `workspace_stored_entry_of`,
-// which re-encodes the decoded entry and compares it against the bytes the store returned -- so a
-// recovery is never a trust in what a reader hoped the head pointed at, and a revision that came back
-// under a ref it does not encode is `RecoveryEntryNotWhatItsBytesEncode`, not a recovered file.
 fn workspace_recovery_of(reading: WorkspaceStoreReading) -> WorkspaceRecovery {
   match reading {
     ReadingHeadAbsent => WorkspaceNothingCommitted
@@ -556,51 +365,15 @@ fn workspace_recovery_of(reading: WorkspaceStoreReading) -> WorkspaceRecovery {
   }
 }
 
-// THE CANDIDATE'S NAME AT THE STORE. The candidate carries its own key, so it has no route into
-// another workspace's namespace, and its revision is part of the name: two candidates naming two
-// revisions are two names, never one overwritten slot. Leaf L2 READS this name's absence; leaf L3 owns
-// the operation that writes a candidate here, and only from a committed revision, an Ended standing
-// and an admitted writer.
-fn workspace_candidate_name(candidate: WorkspaceCandidate) -> NonEmptyStr {
-  join(
-    [
-      "workspace.",
-      (workspace_key_spelling(key: workspace_candidate_key(candidate: candidate)) as String),
-      ".candidate.",
-      (workspace_candidate_revision(candidate: candidate) as String),
-    ],
-    ""
-  ) as NonEmptyStr
-}
-
-// THE FINALIZE RECEIPT'S NAME: the INVOCATION's own name, with its own suffix. Keyed on the
-// INVOCATION -- not on the workspace, not on the key -- which is what keeps two invocations of
-// identical source from sharing one ending: each asks a name the other cannot answer for. Leaf L2
-// reads this name's ABSENCE as the RECEIPT-SIDE fact of a three-fact judgment: `StandingInterrupted`
-// stands only when the recovered entry belongs to the invocation's workspace identity, this reading
-// is `FinalizeReceiptAbsent`, AND the caller supplies `InvocationEndingEstablished` (a
-// caller-observed completion of the invocation -- its type carries no proof of who observed what).
-// Absence here, alone, is silence about the ending, never an interruption; leaf L3 owns the
-// operation that writes this name.
 fn workspace_finalize_receipt_name(invocation: WorkspaceInvocation) -> NonEmptyStr {
   join([workspace_invocation_name(invocation: invocation) as String, ".finalized"], "") as NonEmptyStr
 }
 
-// WHAT THE STORE SAID AT ONE INVOCATION'S FINALIZE NAME. `FinalizeReceiptAbsent` is the reading the
-// store gives when nothing was ever written there -- the RECEIPT-SIDE fact the ending judgment needs,
-// and nothing more: on its own it is silence about whether the invocation ever ended, and standing
-// additionally requires a recovered entry belonging to the invocation's workspace identity and a
-// caller-supplied `InvocationEndingEstablished`. It is NOT inferred from the head, from a candidate,
-// or from any process being alive or dead: no live process is examined anywhere in this leaf, and the
-// word "killed" in the ticket's first slice names an invocation that ends without finalizing -- not
-// an OS process kill.
 type WorkspaceFinalizeReceipt
   = FinalizeReceiptPresent { candidate: WorkspaceCandidate }
   | FinalizeReceiptAbsent
   | FinalizeReceiptFault { fault: FabricStorageFault }
 
-// WHERE A RUN STOPPED, read off the recovered entry alone: a committed revision, or a fence published
-// with no content behind it.
 type InterruptionPoint
   = AfterCommittedRevision { revision: FabricObjectRef }
   | AfterFenceOnly
@@ -613,35 +386,20 @@ fn interruption_point_of(stored: WorkspaceStoredEntry) -> InterruptionPoint {
   }
 }
 
-// THE STANDING: three outcomes, three arms, and no arm carries another's payload. `StandingEnded`
-// carries a candidate because it is the ONLY arm that may; `StandingInterrupted` carries the recovered
-// entry (the files exist) and where the run stopped, and has no place a candidate could be put.
 type WorkspaceInvocationStanding
   = StandingRunning { invocation: WorkspaceInvocation }
   | StandingEnded { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate, recovered: WorkspaceStoredEntry }
   | StandingInterrupted { invocation: WorkspaceInvocation, recovered: WorkspaceStoredEntry, at: InterruptionPoint }
   | StandingEndedWithoutCommitment { invocation: WorkspaceInvocation }
 
-// WHAT KEEPS A STANDING FROM BEING REPORTED AT ALL -- the arm that refuses to guess. A store fault is
-// never read as `StandingRunning`, and a receipt naming a candidate over a workspace with nothing
-// committed is never read as `StandingInterrupted` with a hole where the files should be. A caller
-// that gets `StandingUnobserved` has learned the store did not answer, which is not an invitation to
-// pick a standing.
 type StandingUnobservedCause
   = StandingRecoveryUnreadable { cause: WorkspaceRecoveryCause }
   | StandingReceiptUnreadable { fault: FabricStorageFault }
   | StandingReceiptWithoutCommit { candidate: WorkspaceCandidate }
+  | StandingReceiptMisassociated
   | StandingLifecycleUnestablished
   | StandingRecoveryOfForeignWorkspace { foreign_key: NonEmptyStr }
 
-// THE END OBSERVATION -- A FACT ABOUT THIS INVOCATION, NOT ABOUT THE WORKSPACE. The finalize receipt
-// is the only STORE fact that ends an invocation; nothing else in the store can, and neither can an
-// absence. An absent receipt is silence, not evidence of termination; an absent head is silence, not
-// evidence of a run. Where no observation establishes that this invocation ran, or ended, the
-// lifecycle stays UNOBSERVED -- a caller that receives it has learned the store cannot answer for
-// this invocation, which is not an invitation to pick a standing. Who watched the invocation is the
-// one who supplies this: the run's own completion (or killing) by the party that holds it, a lease
-// supervisor's verdict where one exists. Nothing in L2 mints it from a head or a receipt.
 type WorkspaceInvocationEnding
   = InvocationEndingEstablished
   | InvocationEndingRunning
@@ -651,11 +409,6 @@ type WorkspaceStandingVerdict
   = StandingObserved { standing: WorkspaceInvocationStanding }
   | StandingUnobserved { invocation: WorkspaceInvocation, cause: StandingUnobservedCause }
 
-// THE STANDING DERIVATION, and the whole of it: two readings in, one verdict out. The head says
-// whether there is anything to recover; the invocation's OWN receipt name says whether it ended. Both
-// readings are the store's, and this function reaches no store -- which is what lets the same function
-// be driven by a supplied value in a pure claim and by a real file-backed fabric store in a wet one,
-// with no second route beside the modeled one.
 fn workspace_invocation_standing(
   invocation: WorkspaceInvocation,
   recovery: WorkspaceRecovery,
@@ -679,16 +432,15 @@ fn workspace_invocation_standing(
       }
     WorkspaceRecovered { stored: s } =>
       if workspace_key_spelling(key: workspace_invocation_key(invocation: invocation)) != workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) {
-        // THE RECOVERY BELONGS TO ANOTHER WORKSPACE. A valid, correctly hashed entry from workspace B
-        // is never workspace A's recovery, whatever the store answered: the identity check is on the
-        // ENTRY, not on the fetch, because a head can be made to name any object and content-address
-        // verification only proves the object is internally correct. The foreign key's own spelling is
-        // named so the caller can see WHAT was refused, without the refusal being an observation of B.
         StandingUnobserved { invocation: invocation, cause: StandingRecoveryOfForeignWorkspace { foreign_key: workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) } }
       } else {
         match receipt {
           FinalizeReceiptPresent { candidate: c } =>
-            StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
+            if workspace_candidate_key(candidate: c) != workspace_invocation_key(invocation: invocation) {
+              StandingUnobserved { invocation: invocation, cause: StandingReceiptMisassociated }
+            } else {
+              StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
+            }
           FinalizeReceiptAbsent =>
             match ending {
               InvocationEndingEstablished =>
@@ -703,16 +455,6 @@ fn workspace_invocation_standing(
   }
 }
 
-// THE FILE RECOVERY, AS A VERDICT OVER SUPPLIED BYTES. The reader carries the chunk bytes it fetched
-// under the entry's own address (the file transport of the chunk plane re-digests what it read and
-// refuses bytes that do not answer to the name -- gunbc.fabric.fabric_storage_file_blobs); this
-// function is the second wall: the bytes recovered for an entry are the bytes THIS ENTRY named, and
-// bytes under any other address -- or no bytes at all -- recover nothing. Recovery is keyed, never
-// merely handy.
-// NOT sole_constructor: the reader mints this carrier from the bytes its store answered, exactly as
-// a caller mints a FabricBlobAddress from a digest it holds. The wall is workspace_file_recovery_of --
-// what the carrier cannot do is BYPASS that verdict, because the verdict, not the carrier, decides
-// whether these bytes are this entry's file.
 type WorkspaceChunkReading {
   address: FabricBlobAddress
   content: NonEmptyStr
@@ -738,13 +480,6 @@ fn workspace_file_recovery_of(entry: WorkspaceEntry, chunk: WorkspaceChunkReadin
   }
 }
 
-// WHAT A WRITER ASKS THE HEAD FOR, DERIVED FROM ONE FACT. The entry's parent link and the head
-// expectation are the same fact -- the stored entry the change builds on -- so both are derived from
-// it in workspace_advance_plan and nowhere else: parent := built_on.ref, expected := ExpectHeadAt
-// (built_on.ref), and for the first entry of a workspace both derive from absence. The plan carries
-// the writer (so the head name and the workspace are derived from it) and is sole_constructor, built
-// in exactly one expression; a fence with an absent or foreign parent over an expectation of R1 has
-// no constructor.
 type WorkspaceChange
   = WorkspaceCommitRevision { entries: List<WorkspaceEntry> }
   | WorkspacePublishFence
@@ -760,23 +495,6 @@ fn workspace_plan_head(plan: WorkspaceAdvancePlan) -> NonEmptyStr { plan.head }
 fn workspace_plan_object(plan: WorkspaceAdvancePlan) -> FabricObject { plan.object }
 fn workspace_plan_expected(plan: WorkspaceAdvancePlan) -> FabricHeadExpectation { plan.expected }
 
-// THE ADMISSION RULES, STATED IN THE SHARED LAW'S OWN WORDS. Each reads a std.durable_fence verdict;
-// this module writes NO comparison of a generation itself.
-//   * Another workspace's entry is a FENCE IDENTITY mismatch (fence_identity_verdict): a different
-//     resource is a different workspace, a different counter family is a different carrier entirely.
-//     Under the deleted Int carrier this was a string comparison beside a number comparison -- two
-//     authorities for one question.
-//   * A REVISION over an existing entry is admitted only when the writer's fence IS CURRENT for that
-//     entry (fence_admits_current). A writer behind it is superseded; a writer ahead of it has
-//     promoted itself, because only the control plane's fence moves the generation. The shared law
-//     answers both with one verdict, and the verdict's arms say which: FenceGenerationStale carries
-//     the two generations it compared.
-//   * A FENCE is admitted only when the writer stands behind the entry's SUCCESSOR generation
-//     (workspace_fence_admits_successor, built on std.durable_compare_and_set cas_generation_successor
-//     and answering through fence_admits_current). The deleted rule admitted ANY later epoch, so a
-//     writer could promote itself by naming a big number; the successor law closes that, and the
-//     exhausted case -- a head at the Int maximum, which has no successor -- refuses rather than
-//     wrapping (std.durable_compare_and_set).
 type WorkspaceAdvanceDecision
   = WorkspaceAdvancePlanned { plan: WorkspaceAdvancePlan }
   | WorkspaceAdvanceForeignWorkspace { verdict: FenceVerdict }
@@ -790,11 +508,6 @@ fn workspace_entry_of_change(writer: WorkspaceWriter, change: WorkspaceChange, p
   }
 }
 
-// The refusal, if any, of building this change on this entry. Absent means admitted. Every answer
-// comes from a std.durable_fence verdict, and the verdict is CARRIED in the refusal rather than
-// flattened into numbers this module chose -- so a witness can ask whether the loss was a foreign
-// resource, a foreign family or a generation difference, and the answer is the shared law's, word for
-// word.
 fn workspace_advance_refusal(writer: WorkspaceWriter, change: WorkspaceChange, on: WorkspaceHeadEntry) -> WorkspaceAdvanceDecision? {
   let on_fence = workspace_head_entry_fence(entry: on)
   let presented = workspace_writer_fence(writer: writer)
@@ -839,13 +552,6 @@ fn workspace_advance_plan(writer: WorkspaceWriter, change: WorkspaceChange, buil
   }
 }
 
-// ── THE COMMIT: THE ONLY RECOVERABILITY BOUNDARY ───────────────────────────────────────────────
-//
-// A revision is committed only when the head advance THIS PLAN asked for returned advanced at THIS
-// PLAN's object. The receipt is sole_constructor and minted only by workspace_commit_classify, which
-// consumes the plan: an advanced result naming another object, or a moved result answering another
-// expectation, is a mismatch and commits nothing. So WorkspaceCommitted cannot be authored outside
-// the classifier -- its payload has no other producer.
 type WorkspaceCommitReceipt sole_constructor {
   plan: WorkspaceAdvancePlan
   revision: FabricObjectRef
@@ -854,23 +560,6 @@ type WorkspaceCommitReceipt sole_constructor {
 
 fn workspace_receipt_revision(receipt: WorkspaceCommitReceipt) -> FabricObjectRef { receipt.revision }
 
-// THE COMMIT OUTCOME, read through the shared fence law. A moved head whose entry does NOT stand
-// behind the fence this plan's writer holds is a SUPERSEDED writer (WorkspaceCommitFenceSuperseded,
-// carrying the std.durable_fence verdict): it must stop writing and never retry. A moved head whose
-// entry stands behind the SAME fence is a lost race inside one's own standing -- a duplicate
-// checkpointer -- retried by planning again on the observed entry. A moved head whose entry the caller
-// could not decode, whose decoded ref is not the head the store reported, or which belongs to another
-// workspace (its fence identity differs: another resource, another counter family) is NOT a race: it
-// is its own arm, which a writer may not retry (gunbc.design_argument::fail_closed: a failure arm
-// refuses, never widens). A store answer that is not about this plan is WorkspaceCommitResultMismatch.
-//
-// WHY "NOT CURRENT" IS READ AS SUPERSEDED RATHER THAN AS A THIRD CASE. The deleted Int rule split a
-// moved head into "later epoch" (stale) and "not later" (raced), which read a moved head BACKWARDS as
-// a race -- an entry older than the writer's own standing, which the head can only reach by rewinding
-// what the compare-and-set already committed. There is no such answer: a head that moved either still
-// stands behind my fence, or it does not, and if it does not I hold nothing the store recognises. So
-// the shared law's two answers are the two outcomes, and the third case was an artefact of comparing
-// numbers instead of asking the fence.
 type WorkspaceCommit
   = WorkspaceCommitted { receipt: WorkspaceCommitReceipt }
   | WorkspaceCommitFenceSuperseded { verdict: FenceVerdict }
@@ -926,11 +615,6 @@ fn workspace_commit_classify(plan: WorkspaceAdvancePlan, advance: FabricHeadAdva
   }
 }
 
-// RESTORE SELECTS THE LAST COMMITTED REVISION: walking newest first from the head, skip fences
-// (they commit no content) and take the first revision. A workspace with no revision restores empty;
-// it is never restored from anything but a committed entry, so uncommitted uploads -- chunks put
-// without a head advance -- are never read.
-
 type WorkspaceRestorePoint
   = WorkspaceRestoreRevision { revision: FabricObjectRef, entries: List<WorkspaceEntry> }
   | WorkspaceRestoreEmpty
@@ -945,15 +629,6 @@ fn workspace_restore_point(newest_first: List<WorkspaceStoredEntry>) -> Workspac
   }
 }
 
-// ── COVERAGE: THE RECOVERY-POINT INVARIANT IS COVERAGE, NOT FRESHNESS ──────────────────────────
-//
-// Instants are std.measure ObservationInstant (a clock domain and basis plus nanoseconds since its
-// origin) and spans are std.measure Nanosecond, the canonical exact elapsed-time carrier. An age is
-// defined only between two instants of ONE clock; across domains, or backwards in time, there is no
-// age, and that is a typed refusal the caller must treat as unable to decide coverage -- never as zero
-// and never as clean. Clean means every acknowledged write is in a committed revision. Dirty carries
-// the instant of the oldest acknowledged write no committed revision contains, so its age is zero
-// while clean and an idle workspace owes no commit.
 type WorkspaceCoverage
   = WorkspaceClean
   | WorkspaceDirty { oldest_uncommitted_write_at: ObservationInstant }
@@ -982,7 +657,6 @@ fn oldest_uncommitted_write_age(coverage: WorkspaceCoverage, now: ObservationIns
   }
 }
 
-// An acknowledged write starts the age only if none is pending; it never resets an older one.
 fn workspace_coverage_after_write(coverage: WorkspaceCoverage, at: ObservationInstant) -> WorkspaceCoverage {
   match coverage {
     WorkspaceClean => WorkspaceDirty { oldest_uncommitted_write_at: at }
@@ -990,14 +664,6 @@ fn workspace_coverage_after_write(coverage: WorkspaceCoverage, at: ObservationIn
   }
 }
 
-// The three published numbers' timing spans, kept apart: the internal checkpoint target while dirty,
-// the deadline by which a still-failing commit becomes a declared outage, and the published window.
-// The values are the operator's to ratify from the stage-0 measurement; none is authored here.
-//
-// THE ORDER target < deadline < window IS CONSTRUCTED, NOT CHECKED. sole_constructor means the one
-// producer is workspace_durability_policy, which refuses any other order, so a policy whose outage
-// precedes its commit attempt, or whose window does not exceed its outage deadline, has no value
-// every consumer below could receive (gunbc.design_argument::fail_closed: construction over validation).
 type WorkspaceDurabilityPolicy sole_constructor {
   checkpoint_target: Nanosecond
   outage_deadline: Nanosecond
@@ -1028,27 +694,12 @@ fn at_least(span: Nanosecond, bound: Nanosecond) -> Bool {
   nanosecond_count(n: span) >= nanosecond_count(n: bound)
 }
 
-// THE DECLARED STORAGE OUTAGE: entered when the oldest pending write reaches the outage deadline
-// with no commit having covered it. The commit is attempted first (WorkspaceCommitDue from the
-// target on); the outage refuses FURTHER writes and makes nothing already pending recoverable, which
-// is why it is declared and receipted rather than silent.
 type DeclaredStorageOutage {
-  // The workspace this outage is declared ON, as its key -- never as a spelling a caller chose. An
-  // outage is an operator-facing declaration about one attempt's workspace; naming it by a bare string
-  // would let one workspace's declared outage be pasted onto another's standing.
   key: WorkspaceKey
   declared_at: ObservationInstant
   oldest_uncommitted_write_at: ObservationInstant
 }
 
-// ── THE CHECKPOINT PATH, OBSERVED ──────────────────────────────────────────────────────────────
-//
-// Whether the checkpoint path can keep coverage is an OBSERVATION of commit attempts, not something
-// an age implies. It is maintaining coverage until an attempt fails; from the first failed attempt it
-// is unavailable, with that failure and when it was observed, until a commit succeeds; an outage is
-// declared only by the explicit transition workspace_declare_outage, never inferred. A lost race or a
-// a superseded fence or a lost race says nothing about the path (the store answered), so neither
-// moves it.
 type WorkspaceCheckpointFailure
   = CheckpointCommitRefused { fault: FabricStorageFault }
   | CheckpointHeadUndecoded { observed: FabricHeadReading }
@@ -1067,11 +718,6 @@ fn workspace_checkpoint_path_failed(path: WorkspaceCheckpointPath, failure: Work
   }
 }
 
-// THE WORKSPACE'S DURABILITY STATE, AND THE ONE TRANSITION A COMMIT RESULT DRIVES. Only the committed
-// arm -- whose receipt only the classifier mints -- clears or advances coverage and returns the path
-// to maintaining; every other result leaves coverage exactly as it was, so a failed, raced, stale or
-// mismatched commit can never make a pending write look covered. Writes acknowledged after the
-// committed snapshot remain pending, so the age advances to the first of them, or clears.
 type WorkspaceDurabilityState {
   coverage: WorkspaceCoverage
   path: WorkspaceCheckpointPath
@@ -1094,10 +740,6 @@ fn workspace_state_after_commit(prior: WorkspaceDurabilityState, result: Workspa
   }
 }
 
-// THE WRITE STANDING RECOMMENDS; IT DOES NOT DECLARE. From the target on a commit is due; at the
-// deadline the standing recommends the outage, and the instance records it through
-// workspace_declare_outage, the only producer of a declared path. A declared outage refuses writes
-// until a commit clears it. An age that cannot be computed admits no write.
 type WorkspaceWriteStanding
   = WorkspaceWritable
   | WorkspaceCommitDue { age: Nanosecond }
@@ -1133,17 +775,6 @@ fn workspace_declare_outage(prior: WorkspaceDurabilityState, outage: DeclaredSto
   WorkspaceDurabilityState { coverage: prior.coverage, path: CheckpointPathOutageDeclared { outage: outage } }
 }
 
-// ── LOSS OF THE VOLATILE COPY: ORDINARY RECOVERY OR THE NAMED COMPOUND FAILURE ─────────────────
-//
-// Losing the host, drive or rack loses the working copy. The classifier reads the OBSERVED path
-// first and never infers a declaration: a declared outage is the declared compound failure; an
-// unavailable path is the compound failure after a checkpoint failure and before declaration,
-// whatever the age; only a path that was maintaining coverage is classified by age. There a loss
-// younger than the window is the ordinary recovery, and one at or past it is a BREACH of the ordinary
-// guarantee with no observed path failure -- the instance failed to declare -- its own arm, neither
-// ordinary nor the compound failure. A clean workspace loses nothing pending, whatever the path. A loss
-// whose age cannot be computed is unclassifiable, because "within window" without an age is the
-// fabricated plausible answer gunbc.design_argument::fail_closed forbids.
 type WorkspaceCompoundCause
   = LostDuringDeclaredOutage { outage: DeclaredStorageOutage }
   | LostAfterCheckpointPathFailureBeforeOutage { failure: WorkspaceCheckpointFailure, failed_at: ObservationInstant, oldest_uncommitted_write_age: Nanosecond }
@@ -1170,5 +801,220 @@ fn workspace_loss_classify(policy: WorkspaceDurabilityPolicy, state: WorkspaceDu
               else { WorkspaceLossWithinWindow { uncovered_age: a } }
           }
       }
+  }
+}
+
+type WorkspaceFinalizePlan sole_constructor {
+  invocation: WorkspaceInvocation
+  candidate: WorkspaceCandidate
+  receipt_head: NonEmptyStr
+  expected: FabricHeadExpectation
+}
+
+fn workspace_finalize_plan_invocation(plan: WorkspaceFinalizePlan) -> WorkspaceInvocation { plan.invocation }
+fn workspace_finalize_plan_candidate(plan: WorkspaceFinalizePlan) -> WorkspaceCandidate { plan.candidate }
+fn workspace_finalize_plan_receipt_head(plan: WorkspaceFinalizePlan) -> NonEmptyStr { plan.receipt_head }
+fn workspace_finalize_plan_expected(plan: WorkspaceFinalizePlan) -> FabricHeadExpectation { plan.expected }
+
+type WorkspaceFinalizeDecision
+  = WorkspaceFinalizePlanned { plan: WorkspaceFinalizePlan }
+  | WorkspaceFinalizeUncommitted { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeFenceOnly { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeWriterSuperseded { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeEndingUnestablished { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeReceiptAlreadyWritten { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+  | WorkspaceFinalizeReceiptUnreadable { invocation: WorkspaceInvocation, fault: FabricStorageFault }
+  | WorkspaceFinalizeForeignWorkspace { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+  | WorkspaceFinalizeCandidateNotCommitted { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+
+fn workspace_finalize_plan(
+  invocation: WorkspaceInvocation,
+  writer: WorkspaceWriter,
+  head: WorkspaceStoredEntry?,
+  ending: WorkspaceInvocationEnding,
+  existing_receipt: WorkspaceFinalizeReceipt,
+  candidate: WorkspaceCandidate
+) -> WorkspaceFinalizeDecision {
+  match existing_receipt {
+    FinalizeReceiptPresent { candidate: prior } =>
+      WorkspaceFinalizeReceiptAlreadyWritten { invocation: invocation, candidate: prior }
+    FinalizeReceiptFault { fault: f } =>
+      WorkspaceFinalizeReceiptUnreadable { invocation: invocation, fault: f }
+    FinalizeReceiptAbsent =>
+      match ending {
+        InvocationEndingRunning => WorkspaceFinalizeEndingUnestablished { invocation: invocation }
+        InvocationEndingUnestablished => WorkspaceFinalizeEndingUnestablished { invocation: invocation }
+        InvocationEndingEstablished =>
+          match head {
+            Absent => WorkspaceFinalizeUncommitted { invocation: invocation }
+            Present { value: head_stored } =>
+              if !fence_admits_current(current: workspace_head_entry_fence(entry: workspace_stored_entry_entry(stored: head_stored)), presented: workspace_writer_fence(writer: writer)) {
+                WorkspaceFinalizeWriterSuperseded { invocation: invocation }
+              } else {
+                match workspace_stored_entry_entry(stored: head_stored) {
+                  WorkspaceFence { writer: _, parent: _ } =>
+                    WorkspaceFinalizeFenceOnly { invocation: invocation }
+                  WorkspaceRevision { writer: _, parent: _, entries: _ } =>
+                    if workspace_candidate_key(candidate: candidate) != workspace_invocation_key(invocation: invocation)
+                      || workspace_candidate_key(candidate: candidate) != workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: head_stored)) {
+                      WorkspaceFinalizeForeignWorkspace { invocation: invocation, candidate: candidate }
+                    } else if workspace_candidate_revision(candidate: candidate) != fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: head_stored)) {
+                      WorkspaceFinalizeCandidateNotCommitted { invocation: invocation, candidate: candidate }
+                    } else {
+                      WorkspaceFinalizePlanned {
+                        plan: WorkspaceFinalizePlan {
+                          invocation: invocation,
+                          candidate: candidate,
+                          receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+                          expected: ExpectHeadAbsent,
+                        }
+                      }
+                    }
+                }
+              }
+          }
+      }
+  }
+}
+
+fn workspace_finalize_receipt_wire(candidate: WorkspaceCandidate) -> FabricObject {
+  let key = workspace_key_spelling(key: workspace_candidate_key(candidate: candidate)) as String
+  let revision = workspace_candidate_revision(candidate: candidate) as String
+  FabricObject {
+    links: [],
+    body: join([
+      "finalize;K", to_string(length(key)), ":", key,
+      "R", to_string(length(revision)), ":", revision,
+    ], "") as NonEmptyStr,
+  }
+}
+
+type WorkspaceReceiptPhase
+  = ReceiptLiteral { rest: List<Int> }
+  | ReceiptExpect { want: Int }
+  | ReceiptFieldOpen { tag: Int }
+  | ReceiptFieldText { tag: Int, remaining: Int }
+  | ReceiptComplete
+  | ReceiptMalformed
+
+type WorkspaceReceiptScan {
+  phase: WorkspaceReceiptPhase
+  field: List<Int>
+  key: String
+  revision: String
+}
+
+fn workspace_receipt_field_text(field: List<Int>) -> String {
+  unicode_scalar_fold(xs: reverse(field))
+}
+
+fn workspace_receipt_malformed(scan: WorkspaceReceiptScan) -> WorkspaceReceiptScan {
+  WorkspaceReceiptScan { phase: ReceiptMalformed, field: [], key: scan.key, revision: scan.revision }
+}
+
+fn workspace_receipt_to(scan: WorkspaceReceiptScan, phase: WorkspaceReceiptPhase, field: List<Int>) -> WorkspaceReceiptScan {
+  WorkspaceReceiptScan { phase: phase, field: field, key: scan.key, revision: scan.revision }
+}
+
+fn workspace_receipt_literal_step(scan: WorkspaceReceiptScan, rest: List<Int>, c: Int, following: WorkspaceReceiptPhase) -> WorkspaceReceiptScan {
+  match rest {
+    Empty => workspace_receipt_malformed(scan: scan)
+    Cons { head: want, tail: tail } =>
+      if want != c {
+        workspace_receipt_malformed(scan: scan)
+      } else {
+        match tail {
+          Empty => workspace_receipt_to(scan: scan, phase: following, field: [])
+          Cons { head: _, tail: _ } => workspace_receipt_to(scan: scan, phase: ReceiptLiteral { rest: tail }, field: [])
+        }
+      }
+  }
+}
+
+fn workspace_receipt_close(scan: WorkspaceReceiptScan, tag: Int, text: String) -> WorkspaceReceiptScan {
+  if tag == code_point(c: "K") {
+    WorkspaceReceiptScan { phase: scan.phase, field: [], key: text, revision: scan.revision }
+  } else {
+    WorkspaceReceiptScan { phase: scan.phase, field: [], key: scan.key, revision: text }
+  }
+}
+
+fn workspace_receipt_step(scan: WorkspaceReceiptScan, c: Int) -> WorkspaceReceiptScan {
+  match scan.phase {
+    ReceiptMalformed => scan
+    ReceiptComplete => workspace_receipt_malformed(scan: scan)
+    ReceiptLiteral { rest: rest } => workspace_receipt_literal_step(scan: scan, rest: rest, c: c, following: ReceiptExpect { want: code_point(c: "K") })
+    ReceiptExpect { want: want } =>
+      if c == want { workspace_receipt_to(scan: scan, phase: ReceiptFieldOpen { tag: want }, field: []) } else { workspace_receipt_malformed(scan: scan) }
+    ReceiptFieldOpen { tag: tag } =>
+      if c == code_point(c: ":") {
+        match parse_int(s: workspace_receipt_field_text(field: scan.field)) {
+          Absent => workspace_receipt_malformed(scan: scan)
+          Present { value: n } => if n < 1 { workspace_receipt_malformed(scan: scan) } else { workspace_receipt_to(scan: scan, phase: ReceiptFieldText { tag: tag, remaining: n }, field: []) }
+        }
+      } else {
+        workspace_receipt_to(scan: scan, phase: ReceiptFieldOpen { tag: tag }, field: Cons { head: c, tail: scan.field })
+      }
+    ReceiptFieldText { tag: tag, remaining: r } => {
+      let field = Cons { head: c, tail: scan.field }
+      if r > 1 {
+        workspace_receipt_to(scan: scan, phase: ReceiptFieldText { tag: tag, remaining: r - 1 }, field: field)
+      } else {
+        let closed = workspace_receipt_close(scan: scan, tag: tag, text: workspace_receipt_field_text(field: field))
+        if tag == code_point(c: "K") {
+          workspace_receipt_to(scan: closed, phase: ReceiptExpect { want: code_point(c: "R") }, field: [])
+        } else {
+          workspace_receipt_to(scan: closed, phase: ReceiptComplete, field: [])
+        }
+      }
+    }
+  }
+}
+
+fn workspace_receipt_scan(cps: List<Int>) -> WorkspaceReceiptScan? {
+  let start = WorkspaceReceiptScan { phase: ReceiptLiteral { rest: unicode_scalar_unfold(s: "finalize;") }, field: [], key: "", revision: "" }
+  let done = fold(cps, init: start, f: (scan, c) => workspace_receipt_step(scan: scan, c: c))
+  match done.phase {
+    ReceiptComplete => Present { value: done }
+    _ => none
+  }
+}
+
+fn workspace_finalize_receipt_decode(object: FabricObject) -> WorkspaceCandidate? {
+  match object.links {
+    Empty =>
+      match workspace_receipt_scan(cps: unicode_scalar_unfold(s: object.body as String)) {
+        Absent => none
+        Present { value: r } =>
+          if r.key == "" || r.revision == "" {
+            none
+          } else {
+            match workspace_key_split(spelling: r.key) {
+              Absent => none
+              Present { value: parts } =>
+                match workspace_attempt_of(subject: parts.subject) {
+                  WorkspaceAttemptRefused { subject: _, cause: _ } => none
+                  WorkspaceAttemptAdmitted { attempt: a } =>
+                    match workspace_key_of(attempt: a, slot: parts.slot) {
+                      WorkspaceKeyRefused { slot: _, cause: _ } => none
+                      WorkspaceKeyAdmitted { key: k } =>
+                        match fabric_object_ref_of_wire(wire: r.revision) {
+                          Absent => none
+                          Present { value: rev } =>
+                            if fabric_object_ref_wire(object: rev) != r.revision {
+                              none
+                            } else {
+                              match workspace_candidate_of(key: k, revision: r.revision) {
+                                WorkspaceCandidateRefused { revision: _, cause: _ } => none
+                                WorkspaceCandidateAdmitted { candidate: c } => Present { value: c }
+                              }
+                            }
+                        }
+                    }
+                }
+            }
+          }
+      }
+    Cons { head: _, tail: _ } => none
   }
 }

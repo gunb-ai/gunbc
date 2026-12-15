@@ -20,16 +20,6 @@ import extdeps.editor.vim { vim_swap_footprint }
 import extdeps.editor.gnu_emacs { emacs_backup_footprint }
 import extdeps.dotenv { dotenv_footprint }
 
-// THE JOIN OF THIS REPOSITORY'S WORKSPACE FOOTPRINTS. Replaced gunbc.gitignore_model +
-// gunbc.gitignore_authority (one nullary variant per path, patterns restated in a central
-// emit match — the shape that let seven dead allowlist rows emit for weeks, since no producer
-// owned them). Every entry is either an extdeps product's own declaration — onboarding a tool
-// includes declaring what files it introduces, what they mean, and why they are untracked —
-// with repo-chosen LOCATIONS passed as parameters (policy stays a workflow fact, gunbc.design_argument::single_authority), or a repo
-// tool's declaration carrying its owner module by name. The .gitignore byte projection is
-// derived in gunbc.gitignore_emit; the generated-artifact rows are a separate arm derived from
-// gunbc.generated_artifact commit policy.
-
 fn own_tool_footprints() -> List<WorkspaceFootprint> {
   [
     WorkspaceFootprint {
@@ -173,22 +163,9 @@ fn own_tool_footprints() -> List<WorkspaceFootprint> {
   ]
 }
 
-// Repo policy bound to extdeps concepts: WHERE cargo's target trees and CARGO_HOME live,
-// where coverage aggregates, how tmux pane logs are named — locations are this module's
-// facts, the concepts are the cited modules'.
 fn repo_workspace_footprints() -> List<WorkspaceFootprint> {
   concat(
     [
-      // ONE ARM FOR THE WHOLE CARGO TARGET-DIR FAMILY, not one leaf per name. Cargo's default is
-      // exactly `target/` (extdeps.rust.cargo, cited upstream); every build-output tree a session or
-      // tool adds here follows the `target-<lane>` convention -- target-codex (the codex tool),
-      // target-private (a session's private build root, added to stop one lane relinking another's
-      // binary) -- so the two facts "the default" and "the dashed lane prefix" cover every dir
-      // really created. A third lane (target-<anything>) is then DATA for `/target-*/`, not a new
-      // leaf: enumerating names is the rule-written-per-case that leaked 1312 artifacts of a
-      // target-private/ into #16602. `/target-*/` is kept dash-scoped rather than the looser
-      // `/target*/` because no tool here creates a `targets/` or `targetish/` build tree, and
-      // ignoring what no leaf produced is the over-general prohibition DESIGN declines to pay for.
       cargo_workspace_footprint(target_dir_patterns: ["/target/", "/target-*/"], cargo_home_pattern: "/.cargo-home/"),
       tarpaulin_report_footprint(coverage_output_dir_pattern: "/coverage/"),
       jetbrains_workspace_footprint(),

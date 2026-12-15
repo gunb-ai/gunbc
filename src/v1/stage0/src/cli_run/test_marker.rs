@@ -36,7 +36,7 @@ pub(crate) struct TestMarkedDecl {
     pub span_end: i64,
 }
 
-fn located_parse_refusal(file: &str, source: &str, diagnostic: Rc<CompilerDiagnostic>) -> String {
+fn located_parse_refusal(lines: Rc<NewlineIndex>, diagnostic: Rc<CompilerDiagnostic>) -> String {
     let span = diagnostic_to_span(diagnostic.clone());
     let message = diagnostic_to_message(diagnostic);
     // THE LOCATION IS THE AUTHORITY'S. This formatted `{file}:{line}:{col}` in host Rust and
@@ -46,14 +46,7 @@ fn located_parse_refusal(file: &str, source: &str, diagnostic: Rc<CompilerDiagno
     // come back typed and naming the file, instead of silently looking like a location. The located
     // text is unchanged (`m.dag:3:7: <message>; the source does not parse, …`).
     let tail = "; the source does not parse, so its test-marked declarations cannot be read";
-    let mut source_indices: im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>> =
-        im::HashMap::new();
-    if span.file == file {
-        source_indices.insert(
-            file.to_string(),
-            pool_acquire::newline_index_for(file, source),
-        );
-    }
+    let source_indices = im::hashmap! {lines.file.clone() => lines};
     format!(
         "{}: {message}{tail}",
         crate::v1_std_core::render_span_location(span, std::rc::Rc::new(source_indices))
@@ -65,7 +58,10 @@ fn located_parse_refusal(file: &str, source: &str, diagnostic: Rc<CompilerDiagno
 pub(crate) fn test_marked_decls(source: &str, file: &str) -> Result<Vec<TestMarkedDecl>, String> {
     let reading = pool_acquire::heads_reading_for(file, source);
     if let Some(err) = reading.error.as_ref() {
-        return Err(located_parse_refusal(file, source, err.diagnostic.clone()));
+        return Err(located_parse_refusal(
+            reading.lines.clone(),
+            err.diagnostic.clone(),
+        ));
     }
     let Some(module) = reading.module.as_ref() else {
         return Err(format!(
@@ -74,7 +70,7 @@ pub(crate) fn test_marked_decls(source: &str, file: &str) -> Result<Vec<TestMark
     };
     Ok(marked_decls_in_tree(
         module,
-        pool_acquire::newline_index_for(file, source),
+        reading.lines.clone(),
         source.len(),
     ))
 }

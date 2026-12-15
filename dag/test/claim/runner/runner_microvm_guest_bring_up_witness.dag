@@ -20,10 +20,6 @@ import extdeps.github.actions_runner { actions_runner_listening_line_suffix }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE CONSOLES BELOW ARE BUILT BY THE GUEST'S OWN EMITTERS, not typed out, so a change to the
-// guest's line format moves these claims with it (gunbc.runner.runner_guest_image guest_observation_line, and
-// upstream's listener line for RunnerListening). The host-side prefix journalctl adds is prepended to
-// every line, as the real read carries it.
 fn journal(lines: List<String>) -> String {
   join(map(lines, l => join(["1790000000.000000 srv2 firecracker[4242]: ", l], "")), "\n")
 }
@@ -65,38 +61,25 @@ fn reached(console: String) -> String {
   }
 }
 
-// A GUEST THAT BOOTED AND WHOSE LISTENER REPORTED READY REACHES RunnerListening, in order, with
-// nothing refused. RunnerStarted and RunnerExited are not phases and move nothing.
 test fn a_booted_listening_guest_reaches_runner_listening() -> Bool {
   reached(console: journal(lines: [booted(), started(), listening(), exited()])) == "runner-listening refused=0"
 }
 
-// THE CASE THE DEADLINE ALONE CANNOT SEPARATE: a guest that booted and never listened stops at
-// GuestBooted, and one that printed nothing stays at VmmStarted -- the host's own last phase.
 test fn a_guest_that_booted_but_never_listened_is_distinguished_from_one_that_never_booted() -> Bool {
   reached(console: journal(lines: [booted(), started(), exited()])) == "guest-booted refused=0"
     && reached(console: journal(lines: ["[    0.000000] Linux version 6.1", "kernel panic"])) == "vmm-started refused=0"
     && reached(console: "") == "vmm-started refused=0"
 }
 
-// A LISTENING REPORT WITH NO BOOT REPORT BEFORE IT IS REFUSED, NOT ACCEPTED: advance_bring_up refuses
-// a skipped phase, and the fold keeps the refusal instead of dropping it, so the reading stays at
-// VmmStarted and counts one refused report. A boot line arriving after it still advances.
 test fn a_listening_report_before_any_boot_report_is_refused_and_counted() -> Bool {
   reached(console: journal(lines: [listening()])) == "vmm-started refused=1"
     && reached(console: journal(lines: [listening(), booted()])) == "guest-booted refused=1"
 }
 
-// A REPEATED REPORT OF THE PHASE ALREADY REACHED IS NEITHER A TRANSITION NOR A REFUSAL: the console is
-// a stream and the listener may print its readiness line more than once.
 test fn a_repeated_report_of_the_current_phase_is_not_a_refusal() -> Bool {
   reached(console: journal(lines: [booted(), booted(), listening(), listening()])) == "runner-listening refused=0"
 }
 
-// THE CONSOLE IS BOUND TO THIS ATTEMPT'S INVOCATION. The unit's environment must name the attempt's
-// own invocation_id and the unit's systemd invocation must have been read; an environment naming a
-// different attempt invocation -- the red: a unit reused, or a reading taken from the wrong one -- is
-// unbound, and so is an unread environment or an unread systemd invocation.
 fn binding_label(env: UnitAttemptBindingReading, systemd_invocation: String) -> String {
   match witness_identity() {
     Absent => "fixture-refused"

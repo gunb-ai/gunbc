@@ -75,20 +75,6 @@ import gunbc.required_ci_contract_epoch { required_ci_context_name }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { DesignArtifact }
 
-// THE DOCUMENT CARRIES RULES, NOT THEIR HISTORY. A dated operator ruling is cited by its
-// gunbc.design_ruling row -- `ruling(r:)` renders the row's own reference -- and the row keeps
-// when and on whose words; the rule itself is stated only here.
-//
-// THE CLAIMS ARE gunbc.design_argument ROWS. A section's heading, its bold lead sentence and its
-// citation line are rendered from the row (`claim_section`), and a cross-reference to another
-// section is rendered from that row's title (`see`), so a claim is worded once and a section is
-// cited by symbol. The prose below each lead explains the claim; it never restates it differently.
-// Sections carry no numbers: reading order is presentation, and the argument graph is checked on
-// its premises in gunbc.design_argument.
-
-// THE HEADINGS OF THE PARTS THAT ARE NOT CLAIMS, named once. A claim's heading is its row's title;
-// these four parts have no row, so a consumer that names them (gunbc.contributor_onboarding_path's
-// reading order) imports the heading rather than spelling it.
 data purpose_heading: String = "Purpose"
 data worked_examples_heading: String = "Worked examples"
 data ci_contract_heading: String = "Reference: building and checks"
@@ -100,17 +86,6 @@ fn ruling(r: DesignRuling) -> String {
   concat("(ruling ", concat(documentary_ref_symbol_text(reference: r.reference), ")"))
 }
 
-// The operator rulings this document NAMES by symbol, DERIVED rather than listed. A ruling is cited
-// exactly when its own `ruling(r:)` row actually renders into the document, so this reads the cited
-// set back out of the rendered bytes. That makes the paragraphs the single authority: a citing
-// paragraph (`ruling(r: X)`) is the one and only edit, and the inventory cannot fork it. This is the
-// document's citation inventory and the single authority for the population the resolver/render
-// witness checks (gunbc.documentary_refs generated_document_declaration_refs). It is deliberately NOT
-// the whole ledger: gunbc.design_ruling design_rulings() grows without bound and is loaded apart from
-// this document (DESIGN.md: "dated operator rulings ... cited below by symbol"), so it is filtered
-// only to name each ruling's `reference` back out of the render -- the subset returned is exactly what
-// the document cites. A ruling named by a paragraph whose declaration is then renamed or deleted
-// fails to resolve or render in gunbc.documentary_refs_witness.
 fn document_cited_rulings() -> List<DesignRuling> {
   let rendered = expected_design_md()
   filter(
@@ -156,8 +131,6 @@ fn preamble_blocks() -> List<MarkdownBlock> {
     hr(),
   ]
 }
-
-// ── Purpose and method ──────────────────────────────────────────────────────────────────────────
 
 fn purpose_blocks() -> List<MarkdownBlock> {
   [
@@ -227,8 +200,6 @@ fn method_blocks() -> List<MarkdownBlock> {
   ], bs => bs)
 }
 
-// ── Worked examples ─────────────────────────────────────────────────────────────────────────────
-
 fn worked_examples_blocks() -> List<MarkdownBlock> {
   [
     h2(text: worked_examples_heading),
@@ -288,8 +259,6 @@ fn worked_examples_blocks() -> List<MarkdownBlock> {
   ]
 }
 
-// ── Meaning and authority ───────────────────────────────────────────────────────────────────────
-
 fn meaning_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Meaning and authority")], flat_map([
     claim_section(r: minimize_redundancy, body: [
@@ -304,7 +273,7 @@ fn meaning_blocks() -> List<MarkdownBlock> {
       p(text: "The recurring violation is **an undeclared second authority for one meaning**: an additional name hides a copied definition or an independent decision that should still belong to its source. A transparent reference instead names the same identity and authority; one definition may also have several realizations, generated projections and enforcement points. None of these is an independent definition. A deliberate independent fork names its new scope and authority and records its provenance; it is judged on that declared contract, with no promise that it will later be merged. The dual defect is the **meaning fork**: within one naming surface and one declared version or epoch, holding a name constant may not silently change obligations, quality floor, refusal behavior, billing consequence or remedy. The same spelling in distinct scopes, or across a declared version transition, is legitimate; a materially different contract needs a materially different name."),
       p(text: "Two corollaries. The import graph's only structural law is **acyclicity**: the `std`/`extdeps`/`compiler`/`workflow` folders are browsing conventions, not a direction rule. And a fact's home is its *layer of meaning*, not its file."),
       p(text: concat("**The name-to-path mapping is a single authority too, and it runs one way.** Module `a.b.c` is stored at `<root(a)>/b/c.dag`, where `root(v2)` is `src/v2` and `root(a)` is `dag/a` for every other top-level namespace: paths follow names, never the reverse. A location that must be read out of a file is a second authority for one fact, and makes finding one module cost reading all of them. Which namespaces exist is declared top-down in `gunbc.source_layout`, and a file outside that layout is not compilable. The rule fixes where a module is stored, not which way imports point. A crossing between the trees is admitted when both namespaces have a row in that layout, either way, and refused when either has none (`v2.std.cross_tree.import_model` `cross_tree_import_admitted`) ", concat(ruling(r: cross_tree_admission_is_namespace_membership), ", enforced through the storage lookup."))),
-      p(text: concat("**Cite the symbol, not the position.** A `file:line` pointer, or a section number, is a second, positional naming scheme that any edit above it silently invalidates. Name the module and symbol, spelled `module.path::decl` (`std.decl_ref` `declaration_ref_display_key`); a position is carried only where no symbol exists (a generated artifact, a data row, a line inside a blob), and then beside the symbol, never as the citation. A stale symbol is decidable from the `Node` tree; a position is not reachable from it at all. This document's own sections are cited the same way, by their `gunbc.design_argument` rows. When a citation's target moves, every citation moves with it in the same change; ", concat(see(r: source_annotations), " says how a comment's citations are checked."))),
+      p(text: "**Cite the symbol, not the position.** A `file:line` pointer, or a section number, is a second, positional naming scheme that any edit above it silently invalidates. Name the module and symbol, spelled `module.path::decl` (`std.decl_ref` `declaration_ref_display_key`); a position is carried only where no symbol exists (a generated artifact, a data row, a line inside a blob), and then beside the symbol, never as the citation. A stale symbol is decidable from the `Node` tree; a position is not reachable from it at all. This document's own sections are cited the same way, by their `gunbc.design_argument` rows. When a citation's target moves, every citation moves with it in the same change."),
       p(text: concat("**A shared secret has one admission too.** `gunbc.fleet.fleet_ssh_access` `fleet_authorized_keys` admits the fleet roster once, and every install route that completes an install and runs sshd on the resulting system seeds authorized_keys from that one roster; no route may hand-spell a second key list or name a single machine's row. The PXE autoinstall and host-reconcile routes already consumed it; the OCI Always Free launch is a sibling under this one rule, witnessed to carry the roster and red where the route omits it. The diskless runner-host boot medium is now covered by this same rule: `autoinstall.ssh` is a target-installer feature (Subiquity writes it under `/target` at postinstall), so a rendered autoinstall ssh section is not evidence of live authorization on a session that never completes an install or starts sshd; the route is closed instead by the runner_host_medium boot stage, which seeds the live session's own authorized_keys from the roster and is witnessed over the rendered live stage ", ruling(r: fleet_authorized_keys_on_every_install_route), ".")),
     ]),
     claim_section(r: declared_intent, body: [
@@ -329,8 +298,6 @@ fn meaning_blocks() -> List<MarkdownBlock> {
   ], bs => bs))
 }
 
-// ── Facts and evidence ──────────────────────────────────────────────────────────────────────────
-
 fn facts_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Facts and evidence")], flat_map([
     claim_section(r: external_upstreams, body: [
@@ -350,8 +317,6 @@ fn facts_blocks() -> List<MarkdownBlock> {
   ], bs => bs))
 }
 
-// ── Representation and checking ─────────────────────────────────────────────────────────────────
-
 fn representation_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Representation and checking")], flat_map([
     claim_section(r: closed_grounded_substrate, body: [
@@ -366,14 +331,11 @@ fn representation_blocks() -> List<MarkdownBlock> {
       p(text: concat("**Text has two representations of one type, and every crossing goes through the declared unfold or refuses** ", concat(ruling(r: text_crossings_go_through_the_unfold), ". `v2.std.text` `String` is `FreeMonoid<Char>`; the kernel `String` is host text; neither is a nickname for the other. The only route between them is the Unicode scalar unfold, `gunbc.structural_realization_bindings` `literal_homomorphism_rows` `UnicodeScalarSequenceUnfold`. Type compatibility keys on the exact declaration a position resolves to, never its leaf name; the unfold is not a property of literals, so a non-literal value at a crossing takes the same route or refuses; and the untranslated crossings inside the emitted compiler are measured and dispositioned under `gunbc.rung_drop.text_boundary_identity_wall`, whose standing follows the measurement."))),
     ]),
     claim_section(r: source_annotations, body: [
-      p(text: "Annotation syntax goes through an annotation-specific lexical channel and may not produce a semantic token or binding; adding, deleting or moving an annotation cannot alter any occurrence identity, semantic graph, resolution, semantic hash or target bytes, and semantic passes see only the annotation-erased projection. A comment attaches to its gap: the innermost retained source region containing it (the file when none does) and that region's direct children on either side, so a comment anywhere in a `.dag` file has a place and none refuses (`std.source_annotation`)."),
-      p(text: "**Comments are best-effort, never guaranteed documentation.** Every captured annotation is modeling debt — prose the executable model does not yet represent — and the project reserves the right to delete any comment at any time. Nothing may depend on a comment for correctness, and a reader may not treat one as evidence that a machine claim holds, since no `Accepted` program can read it. Nothing reads its prose, so deleting a comment is always a legal edit. What a comment may carry that IS checked is a marked reference, `#module.path::decl` or `#module.path::decl::field` — a hashtag marker, the operator's chosen form (#gunbc.design_ruling::reference_markers_are_hashtag_form), its coordinate a declaration path (grammar and the one extractor: `std.annotation_reference`; a literal spelling is escaped `\\#`): the required job runs `v2.cli.reference_check` `check_references` over the governed trees, so renaming or deleting a declaration surfaces every comment still citing it, at its location, instead of leaving it stale. Unmarked text is never a reference. Resolution establishes that the cited declaration exists and is unique, not that the sentence around it is true; a comment that cites by position (a section number, a line) rather than by marker is unchecked, and is the first candidate for deletion."),
-      p(text: "**Prose is not forbidden; unclassified prose is.** An invariant, receipt, event, ruling, citation, status, count or dissolution condition belongs in a typed carrier, and a `String` declaration whose only purpose is commentary is misplaced or dead data. This was measured: making `//` a parse error made comment syntax unwritable but not commentary, which moved into `data …: String` rows indistinguishable from program data. `//` is the explicit quarantine boundary. An annotation may record irreducible rationale for *why* a construction has its shape; it must not restate what the declaration says."),
+      p(text: "Reviewers follow each added string to the executing consumer whose behavior depends on its value. User-facing text, wire values, paths, identifiers and test fixtures have such consumers. A declaration, test or piece cited by another declaration needs a reference that resolves. A planning name fits on one line of at most 80 characters."),
+      p(text: "Delete commentary wherever it appears, including leading and inline `//`, unread string rows, lists of notes and explanatory record fields. Before removing a load-bearing rule, express it as a check or declare the dependency it describes."),
     ]),
   ], bs => bs))
 }
-
-// ── Composition and execution ───────────────────────────────────────────────────────────────────
 
 fn composition_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Composition and execution")], flat_map([
@@ -400,8 +362,6 @@ fn composition_blocks() -> List<MarkdownBlock> {
     ]),
   ], bs => bs))
 }
-
-// ── Guarantees ──────────────────────────────────────────────────────────────────────────────────
 
 fn guarantees_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Guarantees")], flat_map([
@@ -449,8 +409,6 @@ fn guarantees_blocks() -> List<MarkdownBlock> {
     ]),
   ], bs => bs))
 }
-
-// ── Changing the system ─────────────────────────────────────────────────────────────────────────
 
 fn changing_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "Changing the system")], flat_map([
@@ -563,8 +521,6 @@ fn changing_blocks() -> List<MarkdownBlock> {
   ], bs => bs))
 }
 
-// ── Self-hosting ────────────────────────────────────────────────────────────────────────────────
-
 fn self_hosting_blocks() -> List<MarkdownBlock> {
   concat([h2(text: "The method applied to the compiler")], claim_section(r: self_hosting, body: [
     p(text: concat("The compiler is a pure transform, analyzable by its own lenses. The `.dag` graph is the truth and Rust is one realization — a seed that shrinks toward zero. v2 emits its own sources, proven **by execution**: the emitted module compiles and holds its own `.dag` contract on a discriminating corpus ", concat(ruling(r: v2_better_than_the_seed), ". The seed is a regression oracle, never a specification: a divergence is either a *v2 regression* (a defect) or a *seed defect* v2 does not carry forward and records as a correction. The seed reading something one way is evidence of what v2 must not lose, never by itself why v2 reads it that way — so neither a byte-identical fixed point nor behavioral equivalence is the goal; both would cement the seed's warts."))),
@@ -573,11 +529,6 @@ fn self_hosting_blocks() -> List<MarkdownBlock> {
   ]))
 }
 
-// ── Reference ───────────────────────────────────────────────────────────────────────────────────
-// Not part of the argument: rosters and the operational contract, rendered from their carriers.
-
-// A DOMAIN RENDERS AS ITS OWN SUBSECTION, NOT ONE BULLET. The row is a record -- what the domain
-// owns, what it deliberately leaves to a neighbour, and its homes grouped by what they do.
 fn conformance_home_group_item(g: ConformanceHomeGroup) -> MarkdownListItem {
   li_blocks(blocks: [
     p(text: join(["**", g.label, "** — ", g.purpose], "")),
@@ -613,8 +564,6 @@ fn conformance_reference_blocks() -> List<MarkdownBlock> {
   ], flat_map(conformance_domains, d => conformance_domain_section(d: d)))
 }
 
-// THE CI CONTRACT. A ruling whose subject is the job roster or the gate governs this function
-// (gunbc.design_ruling DesignRuling governs), which is why it has a stable name.
 fn ci_contract_blocks() -> List<MarkdownBlock> {
   [
     h2(text: ci_contract_heading),

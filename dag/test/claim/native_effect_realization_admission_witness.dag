@@ -12,38 +12,17 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT: v1.compiler.emit NativeEffectRealizationAdmission, computed by v1.compiler.emit_rust
-// native_entry_effects for a native entry's function. An effect it does not admit REFUSES EMISSION
-// with NativeEffectRealizationRefused, typed and naming the arm; before it, the rendered main wrote
-// its handles by hand, and an effect it did not write surfaced only as a rustc error at the handler
-// call, or for a resource trait with no implementor as a link failure. The executed half -- that
-// the handlers it admits are bound and answer -- is gunbc test //gunbc/instruments:native-serve.
-//
-// The fixtures are isolated (gunbc.instruments.multi_module_compile_fixture), so each declares the vocabulary
-// it needs. The denominators (std.compiler_entry native_*_route_denominator) name effects by
-// DECLARATION IDENTITY, so a fixture that means the real clock or the real Entropy declares it in the
-// module that owns it (extdeps.clock, std.resources), and the homonym case declares a Clock elsewhere
-// to show a spelling alone decides nothing. A native INGRESS fixture is a program descriptor
-// (std.compiler_entry NativeIngressProgram), so it also declares, at their owning module paths, the
-// stubs the descriptor's resolution judges by identity (test.claim.native_ingress_program_witness
-// nipw_stub_sources): the descriptor type, the admission type, the response type.
-
 data fx_entry_driver_source: String = "module nefx.entry_driver\ntype CompilerEntryDriver = NativeCliDriver | NativeClaimDriver\n"
 
-// The real clock: extdeps.clock Clock, a service on the shell transport.
 data fx_extdeps_clock_source: String = "module extdeps.clock\nservice Clock {\n  operation Now {\n    requires none\n    input {}\n    output { timestamp: String from \"stdout\" }\n    readonly\n    transport shell { argv: [\"date\", \"-u\"] }\n    exit {\n      0 => Unit\n      nonzero => String \"date failed\"\n    }\n  }\n}\n"
 
-// A HOMONYM: a service spelled Clock that is not extdeps.clock Clock.
 data fx_homonym_clock_source: String = "module nefx.other\nservice Clock {\n  operation Now {\n    requires none\n    input {}\n    output { timestamp: String from \"stdout\" }\n    readonly\n    transport shell { argv: [\"date\", \"-u\"] }\n    exit {\n      0 => Unit\n      nonzero => String \"date failed\"\n    }\n  }\n}\n"
 
-// std.resources Entropy, declared where it lives (no capability, so only the ruling can refuse it).
 data fx_std_resources_source: String = "module std.resources\nresource Entropy {\n  kind: Observation\n  mode: Read\n  acquire {}\n  release {}\n}\n"
 
-// A REST transport under an innocuous name: outgoing HTTP by what it binds, not by what it is called.
 data fx_rest_result_source: String = "module extdeps.transports.rest\ntype RestResult<Body> = RestAnswered { answer: Body } | RestRefused { refusal: String }\n"
 data fx_fetch_service_source: String = "module nefx.fetch\nimport extdeps.transports.rest { RestResult }\nservice Fetcher {\n  config {\n    endpoint: \"http://127.0.0.1\"\n  }\n  operation Get {\n    requires none\n    input {}\n    output { live: Bool from \"live\" }\n    readonly\n    transport rest { method: GET, path: \"/livez\" }\n    response {\n      200 => Bool\n    }\n  }\n}\n"
 
-// A resource with a capability renders as a trait with no implementor: Unavailable.
 fn fx_serve_resource_trait_source() -> String {
   nipw_program_source(module_path: "nefx.serve", imports: "", handler_uses: "  uses clk: Clock\n", handler_body: nipw_ok_body, extra: "resource Clock {\n  kind: Observation\n  mode: Read\n  acquire {}\n  release {}\n  capability now {\n    input {}\n    output { timestamp: String }\n  }\n}\n")
 }
@@ -64,13 +43,7 @@ fn fx_serve_clock_source() -> String {
   nipw_program_source(module_path: "nefx.serve", imports: "import extdeps.clock { Clock }\n", handler_uses: "", handler_body: "  let r = Clock.Now()\n  ServeWireResponse { status: 200, body: r.timestamp }\n", extra: "")
 }
 
-// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
-// hands the same bytes to the tested runner realization through a hermetic manifest (family B).
 fn fx_run(entry_path: String, entry_source: String, peers: List<RunnerFixtureModule>) -> RunnerFixtureManifest {
-  // Driver-style entries (cli/claim) import CompilerEntryDriver from nefx.entry_driver; ingress-style
-  // entries (serve) import it from std.compiler_entry. The runner route enforces type-sharing agreement,
-  // so a manifest carries exactly ONE CompilerEntryDriver declaration: driver-style manifests drop the
-  // std/compiler_entry stub, ingress-style manifests omit the nefx/entry_driver module.
   let is_driver = entry_path == "nefx/cli.dag" || entry_path == "nefx/claim.dag"
   let stubs = match is_driver {
     true => filter(nipw_stub_sources(), m => m.path != "std/compiler_entry.dag")
@@ -88,19 +61,6 @@ fn fx_run(entry_path: String, entry_source: String, peers: List<RunnerFixtureMod
 
 fn fx_extdeps_clock() -> RunnerFixtureModule { inline_fixture_module_at(path: "extdeps/clock.dag", content: fx_extdeps_clock_source) }
 
-// Refused by the admission, on the arm named by `marker` -- not merely "something refused", which a
-// typo in the fixture would also satisfy.
-// THE RESTORED PREDICATE (manager msg_4ea4e8ea): the seed required EXACTLY ONE blocking
-// NativeEffectRealizationRefused ROW whose subject_name CONTAINED the marker, other rows allowed. The
-// first port pinned the whole histogram; this restores the filtered-row cardinality -- row_count over
-// selector_filtered(class_is, subject_contains(marker), blocking) at Eq 1 with measure_rows(). The
-// markers are the SEED phrases (the statements without their `module.fn: ` subject prefix), kept
-// verbatim. EXCEPTION, one: cli_entry_reaching_a_clock_service_refuses_as_outside_the_compiler_route
-// is DID-NOT-HOLD on main because its seed marker names the ruling
-// `gunbc.plans.demand_engine_program demand_engine_program_plan` while the compiler emits
-// `gunbc.design_ruling native_compiler_route_admits_the_declared_cargo_build`; the marker keeps that
-// ruling phrase so the red survives the port UNREPAIRED -- repairing it is a separate disposition,
-// not a port artifact.
 fn refused_naming(fixture: RunnerFixtureManifest, subject: String) -> CompileFixtureRow {
   row_count(
     fixture: fixture,
@@ -135,14 +95,10 @@ test fn claim_entry_reaching_a_clock_service_refuses_as_outside_its_declared_set
   refused_naming(fixture: fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_clock_source, peers: [fx_extdeps_clock()]),    subject: "service extdeps.clock Clock is outside the NativeClaimRoute denominator (ruling: gunbc.design_ruling native_claim_route_admits_the_docker_cli)")
 }
 
-// THE IDENTITY CONTROL: a service SPELLED Clock that is not extdeps.clock Clock is not excluded from
-// the compiler route. Matching by spelling would refuse it; matching by declaration does not.
 test fn cli_entry_reaching_a_homonym_clock_is_judged_by_identity() -> CompileFixtureRow {
   admitted(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_source, peers: [inline_fixture_module_at(path: "nefx/other.dag", content: fx_homonym_clock_source)]))
 }
 
-// THE POSITIVE CONTROL. Without it every RED above is satisfied by an admission that refuses
-// everything: the real clock under a serve entry is admitted.
 test fn serve_entry_reaching_a_clock_service_is_admitted() -> CompileFixtureRow {
   admitted(fixture: fx_run(entry_path: "nefx/serve.dag", entry_source: fx_serve_clock_source(), peers: [fx_extdeps_clock()]))
 }

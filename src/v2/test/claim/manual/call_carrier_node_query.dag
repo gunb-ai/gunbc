@@ -71,10 +71,6 @@ fn call_carrier_callee_free_transform() -> Node {
   )
 }
 
-// The call carrier read through v2.std.compilers.body_lowering application_read, the one reader
-// that replaced v2.std.node_query node_is_call / call_callee_target / call_argument_targets. The
-// module and test names are kept because the floor roster keys them.
-
 fn call_carrier_is_application(r: ApplicationRead) -> Bool {
   match r {
     Application { view: _ } => true
@@ -87,8 +83,6 @@ test fn call_carrier_call_recognized() -> Bool {
   call_carrier_is_application(r: application_read(site: call_carrier_call_node()))
 }
 
-// A Transform whose head is not a callee is REFUSED, located at the head -- not "not a call".
-// node_is_call answered false here, which is what let a malformed call drop out of every lens.
 test fn call_carrier_callee_free_not_call() -> Bool {
   match application_read(site: call_carrier_callee_free_transform()) {
     ApplicationRefused { diagnostics: d } =>

@@ -302,8 +302,6 @@ fn qwen_image() -> String {
 }
 
 test fn flex_template_is_the_recipes_realization() -> Bool {
-  // Flash-Next: the image is read, the served model id is not (ruling flex_first_recipe_is_flash_next), so the
-  // template refuses to realize rather than invent an id. The 27B recipe stays modelled and realizes, and is not selected.
   (match flex_serving_template(recipe: flex_serving_recipe) {
     FlexTemplateServedIdUnread => true
     _ => false
@@ -571,7 +569,6 @@ test fn lost_create_plus_observed_instance_does_not_acquire_again() -> Bool {
 }
 
 fn excess_demand_uses_operator_share() -> Bool {
-  // The router row's DECLARED ceiling is the operator share this shadow pass budgets with.
   let share = harness_router_operator_route.concurrency_ceiling
   share + 1 > share && !(share > share)
 }
@@ -874,7 +871,6 @@ test fn instance_pages_exhaust_before_cap_or_reconcile() -> Bool {
     })
 }
 
-// ── standing propagates into the shadow field (gunbc.design_argument::epistemic_humility) ──────────────────────────────────────
 fn recipe_with_driver_standing(sd: CitedFigureStanding) -> ServingRecipe {
   ServingRecipe {
     id: serving_recipe_qwen3_8_27b_nvfp4_ninfer.id,
@@ -919,9 +915,6 @@ test fn the_operator_template_ruling_is_a_dated_design_ruling_that_leaves_empiri
   )
 }
 
-// ── FLASH-NEXT IS THE SELECTED FLEX RECIPE (ruling flex_first_recipe_is_flash_next) ───────────────
-
-// ── FLASH-NEXT IS THE SELECTED FLEX RECIPE (ruling flex_first_recipe_is_flash_next) ───────────────
 fn host_of(offer: VastAiOffer) -> VastAiOfferHostResources {
   VastAiOfferHostResources { id: offer.id, cpu_arch: "amd64", cpu_cores: 64, cpu_ram: 256000, disk_space: ExactDecimal { units: 1000, fraction_digits: 0 } }
 }
@@ -1013,7 +1006,6 @@ fn flash_next_with_driver_standing(sd: CitedFigureStanding) -> ServingRecipe {
 }
 
 test fn the_driver_floor_standing_alone_decides_estimated_against_established() -> Bool {
-  // identical offer and identical floor number (580); only the standing differs.
   let o = qualifying_pro_6000()
   let uncited = flex_offer_screen_by_recipe(offer: o, host: host_of(o), recipe: flash_next_with_driver_standing(sd: serving_recipe_qwen3_8_27b_nvfp4_ninfer.driver_floor.standing))
   let low = wire_offer_driver(name: "RTX PRO 6000 S", ram: 97887, driver: Present { value: "575.1" })
@@ -1055,9 +1047,6 @@ test fn the_search_query_and_the_screen_read_one_filter_fact() -> Bool {
     })
 }
 
-// INTERRUPTIBLE IS THE SEARCH, NOT is_bid. A live bid search (2026-10-18) answered is_bid false on every
-// offer, so a qualifying PRO 6000 read from a bid search with is_bid false is a member; the same offer
-// returned by an on-demand search is not an interruptible candidate. A screen keyed on is_bid fails both.
 fn with_is_bid(o: VastAiOffer, bid: Bool) -> VastAiOffer {
   VastAiOffer {
     id: o.id, machine_id: o.machine_id, gpu_name: o.gpu_name, num_gpus: o.num_gpus, compute_cap: o.compute_cap,
@@ -1081,9 +1070,6 @@ test fn interruptibility_is_the_search_type_not_is_bid() -> Bool {
     && !member_entry(e: flex_offer_in_shadow_field(offer: with_is_bid(o: qualifying_pro_6000(), bid: true), host: host_of(observed), search_type: vast_ai_search_type_ondemand))
 }
 
-// THE DISK RATE: $0.15/GB-month on the 730-hour month the quote rests on is 221 micro-dollars per
-// GiB-hour (0.15 * 2^30/10^9 / 730, rounded up). A fold that kept decimal GB reads 206; one that forgot the
-// hours reads a monthly figure. The quote built on it is Estimated, naming the uncited month.
 test fn the_disk_rate_converts_gb_month_to_gib_hour_and_the_quote_stays_estimated() -> Bool {
   match flex_offer_disk_rate(offer: qualifying_pro_6000(), month: flex_vast_storage_billing_month) {
     Absent => false
@@ -1094,9 +1080,6 @@ test fn the_disk_rate_converts_gb_month_to_gib_hour_and_the_quote_stays_estimate
   }
 }
 
-// ONE CARD PER RENTAL. A Vast offer is a whole machine at one price, so a two-GPU machine of the right class
-// is not a one-card Flash-Next rental: its min_bid prices two cards. The first live flex_pass (fleet-converge
-// run 39214273788) admitted x2, x4 and x8 machines; the same offer as a one-GPU machine is admitted.
 fn with_num_gpus(o: VastAiOffer, n: Int) -> VastAiOffer {
   VastAiOffer {
     id: o.id, machine_id: o.machine_id, gpu_name: o.gpu_name, num_gpus: n, compute_cap: o.compute_cap,

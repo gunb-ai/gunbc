@@ -41,84 +41,10 @@ import v2.std.diagnostic {
 }
 import v2.std.node { symbol_intern_lexeme }
 
-// THE SINGLE ROOT for emitting a `gunbc run` workflow step. Before this module every
-// such step was a per-site concat of a shell string (gunbc.cli_invoke gunbc_run_shell),
-// forked from the typed argv the same invocation takes on the gunbc.WitnessBin.Run
-// route -- two spellings of one fact, so a change to the invocation shape had to be
-// made twice and could silently disagree. The invocation SHAPE is now one authority
-// (gunbc.cli_invoke gunbc_run_invocation_words); this module is one of its two
-// realizations (foreign-executor bash, via orchestration emit), the argv projection is
-// the other. Realization sits peripheral to the interface (gunbc.design_argument::single_authority), so nothing
-// here is a fact about what a gunbc run invocation IS.
-
-// WHAT THIS ROOT DISSOLVED AND WHAT IT DID NOT, counted rather than implied, because a
-// root that retires most of a marked population reads as having retired all of it.
-// MEASURED on the emitted tree (grep dissolve-on over .github/workflows/*.yml), not on
-// a brief count, AT THE TIME THIS PARAGRAPH WAS WRITTEN: NINE marked foreign-executor
-// blocks were live, all in fleet-converge.yml -- the other emitted workflows,
-// fleet-desired.yml and witnesses.yml, carried none. THE COUNTS BELOW ARE THAT SNAPSHOT,
-// NOT RE-MEASURED: #gunbc.spark.spark_ci_step::gunbc_ci_spark_grant_install_credential_prelude (PR
-// #8777) and gunbc_ci_fleet_key_agent_prelude (below) both moved onto this root's
-// gunbc_invoke_step_emit_pipeline since this paragraph was authored, so NINE/FOUR/FIVE no
-// longer hold; re-grep dissolve-on over the emitted tree before citing a population here
-// rather than trusting this sentence's arithmetic.
-//   (1) ci_release_build_script -- a cargo transport. Its leaves are not bin invocations
-//       at all, so binding it needs a typed cargo operation on host_effect_apply, which is
-//       its own stated trigger. (The release-bins pack and unpack scripts that stood here
-//       were replaced by bash_build node trees in gunbc.fleet.fleet_release_bins_key.)
-//   (2) gunbc_ci_fleet_key_agent_script -- DISSOLVED (2026-08-21): its Scaffold and
-//       DissolutionCondition rows named host_effect_apply, which cannot express a
-//       runner-local ephemeral target and so could never fire (see gunbc.fleet.fleet_key_agent, at the
-//       site of gunbc_ci_fleet_key_agent_shell_emit_dissolution_trigger, for the
-//       full record). It is now typed-orchestration-emitted through THIS module's
-//       gunbc_invoke_step_emit_pipeline directly -- not through the gunbc-run-argv path
-//       above, since it invokes no `gunbc run` -- via gunbc_ci_fleet_key_agent_prelude.
-//       The refusal reasoning below (a secret must not cross onto a command line) still
-//       holds and is unaffected: the secret still reaches the agent over a pipe inside a
-//       Run leaf's command string, never as a rendered argv word.
-//   (3) ci_native_cache_root_script -- ALREADY orchestration-emitted
-//       (v2.workflow.ci_workflow_run_emit); its trigger is a typed toolchain probe on
-//       host_effect_apply, so the marker survives the binding it already has.
-// Beyond the emitted nine, this root also carries the eleven gunbc run call sites in
-// gunbc.ci.ci_spec whose emitted consumers were deleted by the CI cut, so a re-added
-// workflow inherits the binding rather than re-minting the shell spelling.
-
 data gunbc_invoke_step_root_var: String = "$ROOT"
 
-// THE REFUSAL MUST NOT ITSELF BE AN INJECTION VECTOR, and this row exists because the
-// first version of it was. That version spliced the offending word verbatim into the
-// marker line -- "Refused word: dag/gunbc/evil.dag; rm -rf /". The marker is emitted into
-// a GitHub Actions run: block, so bash would fail the unknown first token and then
-// execute the attacker-chosen remainder as a SECOND COMMAND: a refusal that re-opens
-// exactly the hole it refused, and strictly worse than admitting the word, because it
-// wears the name of the wall. Caught by the discriminating RED
-// (gunbc_invoke_word_wall_refuses_metacharacter_entry_holds), which is why that witness
-// asserts the ABSENCE OF THE PAYLOAD and not merely the presence of the marker -- a
-// marker-only assertion would have passed over this defect.
-// THE FIX, and why it is construction rather than another check: the offending word never
-// reaches shell context at all. It is projected through the SAME alphabet that judged it
-// (orch_shell_unquoted_path_alphabet, per character), every refused character replaced by a
-// fixed safe token, so the emitted bytes are inside the alphabet by construction and no
-// input can widen them. The refusal stays located -- the sanitized shape identifies which
-// word failed and where its bad characters were -- and stays countable, without any byte
-// of untrusted input reaching a runner.
-// The token names the STRUCTURAL CARRIER DIRECTLY rather than the String alias over it, so the
-// literal is introduced through the Unicode-scalar-sequence homomorphism (std.literal_elaboration)
-// as one Char -- which is what a character map can return, and what a host String is not.
-// Spelling it `FreeMonoid<Char>` rather than `v2.std.text.String` is not a style choice: the alias
-// spelling leaves a `String` reference in this declaration whose binding MOVES off the ambient
-// kernel -- the move the wave-admission wall adjudicated as TargetChanged while it stood (deleted
-// 2026-09-19). Naming the carrier
-// retires the `String` reference here instead of re-pointing it.
 data gunbc_invoke_refused_char_token: FreeMonoid<Char> = "_"
 
-// SANITIZING IS A MAP OVER CHARACTERS, and the index walk this replaced could not say so. It asked
-// the WHOLE-WORD predicate orch_shell_unquoted_path_ok about one character at a time -- a word rule
-// standing in for a character rule, which happened to agree only because the word rule is itself a
-// membership scan -- and it rebuilt the answer with `concat(acc, safe)` inside the recursion, a
-// copied accumulator that made a one-pass substitution quadratic in the word (gunbc.design_argument::how_to_work,
-// bare minimum cost, which is fixed regardless of the realized n). Both dissolve into one
-// list_flat_map over the carrier's own characters against the alphabet the rule was always about.
 fn gunbc_invoke_sanitize_char(c: Char) -> FreeMonoid<Char> {
   if string_contains_char(s: orch_shell_unquoted_path_alphabet, c: c) {
     Cons { head: c, tail: Empty }
@@ -131,19 +57,8 @@ fn gunbc_invoke_sanitize_word(word: String) -> String {
   list_flat_map(xs: word, f: gunbc_invoke_sanitize_char)
 }
 
-// THE WORD-WALL REFUSAL, typed and located: an invocation word (literal flag, entry path, function
-// name, source root) fell outside the orchestration emitter's unquoted-word alphabet. The refused word
-// is projected through the SAME alphabet that judged it (gunbc_invoke_sanitize_word), so the reason
-// NAMES which word failed and WHERE its bad characters were while no byte of untrusted input reaches
-// the emitted bytes or a runner -- the injection lesson above, now carried in the refusal reason
-// instead of a marker line: the reason travels downstream like the old marker did, so it too must lie
-// inside the alphabet by construction, never splice the word verbatim. It rides the carrier to
-// gunbc.generated_artifact_emit artifact_generate, where it becomes a typed, located
-// ArtifactGenerationRefused -- never a sentinel in the rendered workflow.
 data gunbc_invoke_word_wall_reason_prefix: String = "gunbc invoke word wall refused: v2.workflow.gunbc_invoke_step_emit refused to render a gunbc run step because an invocation word carried characters outside the emitter unquoted-word alphabet (gunbc.design_argument::fail_closed: refuse, never widen). The refused word is shown sanitized through that same alphabet, every refused character replaced by an underscore. Sanitized refused word: "
 
-// THE CITATION FORM FOR THIS MODULE'S OWN REFUSALS: a DeclarationLocus naming the refusing authority by
-// its qualified path, so the refusal stays located at what refused even after any re-stamping.
 fn gunbc_invoke_step_emit_locus() -> Locus {
   DeclarationLocus {
     declaration: Cons {
@@ -161,18 +76,6 @@ fn gunbc_invoke_word_wall_diagnostic(word: String) -> Diagnostic {
   }
 }
 
-// THE ORCHESTRATION REFUSAL carries no text of its own: the orchestration emitter
-// (v2.compiler.emit_orchestration orch_emit_pipeline) ALREADY answers with a located
-// v2.std.diagnostic Outcome, so the step emitter FORWARDS those diagnostics rather than collapsing them
-// into its own words (gunbc.design_argument::single_authority -- the diagnostic authority is the
-// orchestrator's, not a copy here). See gunbc_invoke_step_emit_pipeline.
-
-// THE THIRD SIBLING, typed and located: a run-step TARGET whose module derives no storage path
-// (gunbc.source_layout layout_module_storage_path answers Absent). Its module_path and decl_name are
-// carried STRUCTURALLY in a DeclarationLocus -- the citation form the diagnostic model reserves for
-// naming a refusal's subject so it survives re-stamping -- AND sanitized through the alphabet in the
-// reason, so the artifact refusal is both located (the locus) and human-readable (the reason) without a
-// fabricated path ever reaching the bytes (gunbc.design_argument::fail_closed: refuse, never fabricate).
 data gunbc_run_step_target_unstored_reason_prefix: String = "gunbc.ci.ci_run_step_target refused to render a run-step target: the named module derives no storage path from gunbc.source_layout layout_module_storage_path (a bare or top-level name, or a module outside every registered storage root). Refused target, sanitized per character through the emitter alphabet, module_path then decl_name: "
 
 fn gunbc_run_step_target_unstored_diagnostic(target: GunbcRunStepTarget) -> Diagnostic {
@@ -188,10 +91,6 @@ fn gunbc_run_step_target_unstored_diagnostic(target: GunbcRunStepTarget) -> Diag
   }
 }
 
-// THE PATH AS ONE TOTAL CONSUMER VIEW, typed: the derived path, or this family's located refusal as a
-// carrier. A caller that renders a run-step invocation into script text binds this outcome and lets the
-// refusal reach gunbc.generated_artifact_emit, which turns it into a typed ArtifactGenerationRefused; a
-// caller that must branch on Absent itself takes gunbc.ci.ci_run_step_target gunbc_run_step_target_entry_path.
 fn gunbc_run_step_target_entry_or_refusal(target: GunbcRunStepTarget) -> Outcome<String> {
   match gunbc_run_step_target_entry_path(target: target) {
     Present { value: path } => outcome_accepted(path)
@@ -199,13 +98,6 @@ fn gunbc_run_step_target_entry_or_refusal(target: GunbcRunStepTarget) -> Outcome
   }
 }
 
-// Fail-closed word wall. Every rendered word -- literal flag, entry path, function name,
-// source root -- must lie inside the orchestration emitter's own unquoted-word alphabet
-// (v2.compiler.emit_orchestration orch_shell_unquoted_path_ok, the SAME authority
-// ToFile/ExitStatus already refuse against; not a second alphabet minted here). A word
-// outside it could carry a shell metacharacter and open a second command, so it is
-// refused at emit rather than quoted-and-hoped. Returns the first offending word, or ""
-// when every word is safe.
 fn gunbc_invoke_first_unsafe_word(words: List<InvocationWord>) -> String {
   fold(
     words,
@@ -264,14 +156,6 @@ fn gunbc_invoke_receipt_steps(receipt_rel: String?) -> List<PipelineStep> {
   }
 }
 
-// The rendered single command, fail-closed. Every caller that needs only the invocation
-// line -- not the whole step -- reads this, so the word wall is crossed exactly once.
-// This boundary takes STRINGS because two callers genuinely hold strings rather than
-// targets -- the drift-watch and heal-publisher policy rows carry their own DagInvocation
-// -- and because the word wall's own witness probes (test.claim.gunbc_invoke_witness) must
-// be able to hand the boundary a hostile entry to prove it refuses; a target-typed door
-// cannot express that probe. A RUN-STEP TARGET never enters here by hand: it comes through
-// gunbc_run_command_for_target, which derives the entry path from the target's declaration.
 fn gunbc_run_command(
   source_roots: List<String>,
   entry: String,
@@ -290,15 +174,6 @@ fn gunbc_run_command(
   }
 }
 
-// THE ONE ENTRY POINT FOR INVOKING A RUN-STEP TARGET (gunbc.design_argument::root_generalization). A
-// caller hands over the target; it never restates an entry path and a function name -- the entry path
-// is DERIVED from the target's declaration by gunbc_run_step_target_entry_or_refusal in this module,
-// which reads gunbc.ci.ci_run_step_target gunbc_run_step_target_entry_path (the single target-to-path
-// derivation) and returns this family's located refusal in the carrier (never a fabricated path) when
-// the module belongs to no registered storage root; the refusal rides the carrier to
-// gunbc.generated_artifact_emit, which turns it into a typed ArtifactGenerationRefused. Everything below
-// this line -- words, alphabet, receipts, root stamps, preludes -- is shared machinery these target
-// entry points delegate to; no caller composes those from a target's parts.
 fn gunbc_run_command_for_target(
   source_roots: List<String>,
   target: GunbcRunStepTarget
@@ -315,9 +190,6 @@ fn gunbc_run_command_for_target(
   )
 }
 
-// The composable root: the ordinary step as a Pipeline, so a caller with its own typed
-// preamble (the converge-apply plan-hash check) prepends steps and emits ONCE through
-// gunbc_invoke_step_emit_pipeline rather than concatenating two rendered strings.
 fn gunbc_run_step_intent(
   prelude: List<PipelineStep>,
   source_roots: List<String>,
@@ -360,10 +232,6 @@ fn gunbc_invoke_step_emit_pipeline(p: Pipeline) -> Outcome<String> {
   }
 }
 
-// The whole-step root for a call site that holds STRINGS -- today only the word wall's own witness
-// probes (test.claim.gunbc_invoke_witness) and the drift-watch policy wire, whose DagInvocation entry
-// is projected by gunbc.ci.repository_ci_profile's ONE target-to-DagInvocation authority. Every
-// run-step TARGET renders through gunbc_run_step_script_for_target below.
 fn gunbc_run_step_script(
   source_roots: List<String>,
   entry: String,
@@ -382,8 +250,6 @@ fn gunbc_run_step_script(
   )
 }
 
-// Same root for a TARGET: ROOT stamp, one gunbc run invocation of the target's declaration,
-// optional receipt cat. The single entry point every ordinary target call site uses.
 fn gunbc_run_step_script_for_target(
   source_roots: List<String>,
   target: GunbcRunStepTarget,
@@ -402,8 +268,6 @@ fn gunbc_run_step_script_for_target(
   )
 }
 
-// THE ONE ENTRY POINT that stamps ROOT, prepends a typed preamble and runs the target, from the
-// TARGET alone. Same derivation and refusal contract as gunbc_run_command_for_target.
 fn gunbc_run_step_script_with_prelude_for_target(
   prelude: List<PipelineStep>,
   source_roots: List<String>,
@@ -424,9 +288,6 @@ fn gunbc_run_step_script_with_prelude_for_target(
   )
 }
 
-// Same root with a typed preamble in front of the ROOT stamp, for a call site that holds STRINGS
-// rather than a target -- today the heal-publisher policy wire, whose entry arrives as a projected
-// DagInvocation string. A TARGET renders through gunbc_run_step_script_with_prelude_for_target above.
 fn gunbc_run_step_script_with_prelude(
   prelude: List<PipelineStep>,
   source_roots: List<String>,
@@ -446,15 +307,6 @@ fn gunbc_run_step_script_with_prelude(
   )
 }
 
-// THE STAMP ON ITS OWN, for a step that is not a gunbc-run step but composes one into its own
-// script (image_ci_step wraps one around its fakeroot invocation). Without it $ROOT is empty in that step and the invocation
-// resolves to /target/release/gunbc, which exists nowhere -- a dispatch that cannot run at all.
-// It is exported rather than re-spelled at the call site so `ROOT=` keeps ONE definition:
-// ci_repo_root_shell, the same authority every ordinary step stamps from.
-// THE TERMINATOR IS PART OF THE FRAGMENT, not the caller's to remember. The pipeline emitter joins
-// its steps with newlines and does not terminate the last one, which is right for a whole step and
-// wrong for a fragment something else continues: the first emission of this ran the stamp and the
-// next command together on one line. A caller cannot get that wrong if the line arrives complete.
 fn gunbc_invoke_root_stamp_script() -> Outcome<String> {
   bind_outcome(
     o: gunbc_invoke_step_emit_pipeline(

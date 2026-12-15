@@ -61,22 +61,22 @@ pub enum CurrencyCode {
 
 pub fn currency_minor_unit_exponent(c: CurrencyCode) -> i64 {
     match c.clone() {
-        CurrencyCode::Eur => 2,
-        CurrencyCode::Usd => 2,
+        crate::extdeps_currency_currency::CurrencyCode::Eur => 2,
+        crate::extdeps_currency_currency::CurrencyCode::Usd => 2,
     }
 }
 
 pub fn currency_numeric_code(c: CurrencyCode) -> i64 {
     match c.clone() {
-        CurrencyCode::Eur => 978,
-        CurrencyCode::Usd => 840,
+        crate::extdeps_currency_currency::CurrencyCode::Eur => 978,
+        crate::extdeps_currency_currency::CurrencyCode::Usd => 840,
     }
 }
 
 pub fn currency_alphabetic_code(c: CurrencyCode) -> String {
     match c.clone() {
-        CurrencyCode::Eur => "EUR".to_string(),
-        CurrencyCode::Usd => "USD".to_string(),
+        crate::extdeps_currency_currency::CurrencyCode::Eur => "EUR".to_string(),
+        crate::extdeps_currency_currency::CurrencyCode::Usd => "USD".to_string(),
     }
 }
 

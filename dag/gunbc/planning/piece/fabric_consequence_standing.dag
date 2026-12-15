@@ -1,0 +1,12 @@
+module gunbc.planning.piece.fabric_consequence_standing
+
+import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece.fabric_demand_objective { fabric_demand_objective }
+
+data fabric_consequence_standing: Piece = Piece {
+  id: pid(s: "fabric-consequence-standing"),
+  name: "Every option carries a standing for every consequence its decision requires",
+  produces: [creates(module_path: "test.claim.fabric.consequence_standing_witness"), changes(module_path: "std.decision", decl_name: "DecisionSubject")],
+  needs: [fabric_demand_objective.id],
+  checks: [owed_tests(module_path: "test.claim.fabric.consequence_standing_witness"), seed_tests(module_path: "test.claim.decision_completeness_witness", anchor: "omitting_objective_term_cell_makes_sensitivity_closure_missing")],
+}

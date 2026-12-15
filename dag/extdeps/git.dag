@@ -13,24 +13,6 @@ import std.filesystem { path_basename }
 import std.resources { Network }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// HOME AND GIT CONFIG ARE ARGV `env` WORDS, not a Map the seed spawn never applies (review 79196).
-// The token stays out of argv: only the private HOME path is named, and netrc lives under that HOME.
-//
-// THE PUSH CONTRACT, measured on srv1 git 2.43 (parent, 2026-10-13): that git DOES read $HOME/.netrc
-// for an https push. GIT_CONFIG_NOSYSTEM=1 and a HOME that holds no .gitconfig are therefore part of
-// the operation, so host and worker config never reach the publication principal.
-// GIT_CONFIG_GLOBAL=/dev/null is git's override of ~/.gitconfig and $XDG_CONFIG_HOME/git/config.
-// GIT_TERMINAL_PROMPT=0 refuses a prompt if the netrc is missing instead of hanging.
-// THE THREE REFUSALS, EACH IN ONE PLACE. A binding is the fact (an env entry an operation is run with);
-// `NAME=value` is how that fact RENDERS, and rendering is not a second place to state it -- so there is
-// no word row here at all. Callers that delegate the prefix compose through extdeps.exec.command's
-// env_prefixed_command over these bindings; callers that own the env program themselves (the belt's
-// commit runs program "/usr/bin/env" and splices the assignments into its OWN argv) take the words from
-// git_untrusted_config_env_words / git_isolated_home_env_argv below, which RENDER them with the one
-// renderer in extdeps.tools.env rather than re-spelling them. An earlier cut of this file kept both
-// spellings as literals beside each other and claimed that sitting together "cannot drift" -- it could:
-// nothing made the second change when the first was edited, and the drift it would have produced is a
-// the nightly repack reading a user's global config after every config writer had stopped doing so.
 data git_config_global_env_binding: EnvBinding = EnvSet { name: "GIT_CONFIG_GLOBAL", value: "/dev/null" }
 data git_config_nosystem_env_binding: EnvBinding = EnvSet { name: "GIT_CONFIG_NOSYSTEM", value: "1" }
 data git_terminal_prompt_disabled_env_binding: EnvBinding = EnvSet { name: "GIT_TERMINAL_PROMPT", value: "0" }
@@ -39,58 +21,23 @@ fn git_home_env_binding(home: FilePath) -> EnvBinding {
   EnvSet { name: "HOME", value: home as String }
 }
 
-// core.sharedRepository is git's OWN answer to "this repository has more than one POSIX identity
-// writing it" (WORKER-ROOT-EQUIVALENT-3). `group` makes git create everything group-shareable: a
-// loose object 0444, a ref/reflog/HEAD/index file 0664, a directory it creates 2775 — the setgid
-// bit INCLUDED. Without it git creates under the process umask (0644 files, 0755 directories), and a
-// second writer reaching the repository through its group cannot create a reflog entry, an index or
-// a fan-out directory at all: git's own shared-repository behaviour is the mechanism, and the
-// declared group grants in gunbc.roadmap.roadmap_dashboard_instance are the enforcement of what it
-// assumes. This is the ONLY config key this roadmap writes into a managed repository's .git/config:
-// the file stays read-only to the worker (section 6b confinement), so the key must be set by the
-// instance principal's step, never by the worker through `git config`.
 data git_core_shared_repository_config_key: String = "core.sharedRepository"
 data git_core_shared_repository_group_value: String = "group"
 data git_gc_auto_config_key: String = "gc.auto"
 data git_disabled_config_value: String = "0"
 
-// THE BOOLEAN KEY'S OFF VALUE, spelled `false` rather than reusing gc.auto's "0". THE TWO KEYS ARE
-// DIFFERENT TYPES in git's own parser: gc.auto is an INTEGER (0 disables the repack threshold) while
-// maintenance.auto is a BOOLEAN read with git_config_bool. "0" parses as false for the boolean too,
-// so both spellings work -- but a receipt that reads the file back with `git config --get` gets "0"
-// for one and "false" for the other, and the model's own claim must compare against what the
-// repository will actually say. Spelled as the type git documents, and asserted as read.
 data git_disabled_maintenance_config_value: String = "false"
 data git_maintenance_auto_config_key: String = "maintenance.auto"
 
-// THE ENVIRONMENT THE CONFIG WRITES RUN UNDER, as TYPED BINDINGS (std.env_binding EnvBinding), not
-// as spelled argv words: `GIT_CONFIG_GLOBAL=/dev/null` is git's override of ~/.gitconfig and
-// $XDG_CONFIG_HOME/git/config, `GIT_CONFIG_NOSYSTEM=1` refuses /etc/gitconfig (extdeps/git, top of
-// module). Typed bindings mean the ONE env composition route (extdeps.exec.command
-// env_prefixed_command) owns the `env` program and its flag order -- a builder that spelled the words
-// itself was the defect bright-moth-475 caught at 2dc2b8de: argv_words is [program] ++ arguments, so
-// an argv beginning with "env" under program=git rendered `git env GIT_CONFIG_GLOBAL=... git config`,
-// which exits 1 with "git: 'env' is not a git command". Every one of the five builders here was
-// unrunnable that way.
 fn git_untrusted_config_env_bindings() -> List<EnvBinding> {
   [git_config_global_env_binding, git_config_nosystem_env_binding]
 }
 
-// THE TAIL of the ONE local write this roadmap's shared-repository posture needs: `git -C <repo>
-// config --local --replace-all core.sharedRepository group`. `--replace-all` makes the owner's step
-// idempotent (it runs on every attempt, and an earlier line for the same key is replaced rather than
-// duplicated). The environment is NOT here; it is bound by the sealed builder below.
 fn git_shared_repository_group_config_tail(repo: FilePath) -> List<String> {
   ["-C", repo as String, "config", "--local", "--replace-all",
    git_core_shared_repository_config_key, git_core_shared_repository_group_value]
 }
 
-// THE TAILS of the two keys that hand the automatic repack to the maintenance job (see
-// gunbc.roadmap.roadmap_dashboard_instance dashboard_git_maintenance_exec_commands). `git commit`
-// spawns `git maintenance run --auto`, and the automatic sweep reaches for packed-refs.lock IN .git
-// ITSELF -- a path #13942 keeps out of the worker's reach. Measured: the commit still lands (exit 0, the child's
-// failure is stderr noise), which is exactly the kind of noise that teaches an operator to ignore a
-// confined write. The keys are written by the same owner-side step and read by the maintenance unit.
 fn git_gc_auto_disabled_config_tail(repo: FilePath) -> List<String> {
   ["-C", repo as String, "config", "--local", "--replace-all",
    git_gc_auto_config_key, git_disabled_config_value]
@@ -101,16 +48,6 @@ fn git_maintenance_auto_disabled_config_tail(repo: FilePath) -> List<String> {
    git_maintenance_auto_config_key, git_disabled_maintenance_config_value]
 }
 
-// THE FIVE SEALED BUILDERS for the shared-repository posture and the maintenance it defers to.
-// They live HERE, beside git's other argv builders, because the mint of extdeps.exec.command
-// ArgvCommand admits only named builders homed in the tool's own module: which program runs and with
-// what flags is one row, cited, and a roadmap may not spell git's flags for git.
-// THE ROUTE IS env_prefixed_command OVER A PLAIN GIT TAIL: the env prefix, the `env` program and its
-// flag order are composed once by extdeps.exec.command over typed EnvBindings, so this module spells
-// git's flags and nothing else. The three config commands write the repo's OWN .git/config as the
-// instance principal, which is why they take no HOME: its global config is refused by
-// GIT_CONFIG_GLOBAL=/dev/null, and a HOME pointed at the repository would invite git to read a
-// .gitconfig out of the tree it is configuring.
 fn git_shared_repository_group_config_command(repo: FilePath) -> ArgvCommand {
   env_prefixed_command(
     bindings: git_untrusted_config_env_bindings(),
@@ -125,10 +62,6 @@ fn git_gc_auto_disabled_config_command(repo: FilePath) -> ArgvCommand {
   )
 }
 
-// WHAT THE POSTURE MUST READ BACK, as (key, expected) pairs -- built from THE SAME rows the three
-// config tails above are built from, which is the only reason this can be trusted: rename a key in the
-// model and the write and its readback move together. A readback that named its keys as literals would
-// keep checking the old one after such a rename, and a green readback would then mean nothing.
 type GitLocalConfigExpectation {
   key: NonEmptyStr
   expected: String
@@ -156,18 +89,6 @@ fn git_maintenance_auto_disabled_config_command(repo: FilePath) -> ArgvCommand {
   )
 }
 
-// THE REPACK PAIR, the argv of the maintenance unit
-// (gunbc.roadmap.roadmap_dashboard_instance dashboard_git_maintenance_exec_commands). THESE RUN AS THE
-// INSTANCE PRINCIPAL (dashboard_git_maintenance_principal), which is what makes them safe to give HOME:
-// HOME must sit inside the repository so git's credential helper looks in <repo>/.git (the gitdir of a
-// bare repo is itself) and finds the publish token in .netrc, and it can be the repository precisely
-// because only that account can write there -- the confined worker has no write to .git itself
-// (#13942), so it cannot plant a netrc for the maintenance job to read.
-// `gc` WITHOUT --auto and WITHOUT a `-c gc.auto=...` word: the nightly job is the unconditional sweep,
-// because the automatic trigger -- which `git commit` spawns from inside a confined attempt -- is
-// switched off for the repository by the two keys above. A `-c` was also once spelled as FOUR argv
-// words ("-c","gc.auto","=","0"), which runs as `git -c gc.auto = 0 gc` and dies with "git: '=' is not
-// a git command"; the key=value is ONE word, or absent, and here it is absent.
 fn git_repack_quiet_command(repo: FilePath) -> ArgvCommand {
   env_prefixed_command(
     bindings: git_maintenance_env_bindings(home: repo),
@@ -175,10 +96,6 @@ fn git_repack_quiet_command(repo: FilePath) -> ArgvCommand {
   )
 }
 
-// THE REF PACKER. This is the ONLY principal that may rewrite packed-refs: it runs as the instance
-// principal, outside the worker's confinement, which is what the worker lacks -- an update of
-// packed-refs takes packed-refs.lock IN .git ITSELF (#13942 keeps .git itself out of the worker's
-// reach), so no grant of the FILE can let the worker rewrite it.
 fn git_pack_refs_all_command(repo: FilePath) -> ArgvCommand {
   env_prefixed_command(
     bindings: git_maintenance_env_bindings(home: repo),
@@ -186,15 +103,6 @@ fn git_pack_refs_all_command(repo: FilePath) -> ArgvCommand {
   )
 }
 
-// THE MAINTENANCE ENVIRONMENT: the isolated HOME inside the repository plus the two config refusals
-// and the prompt refusal, as TYPED BINDINGS. See git_repack_quiet_command for why the maintenance
-// principal may own a HOME here and the worker may not.
-// The environment a maintenance or repack runs in: the SAME untrusted-config bindings every other
-// git builder in this module uses -- so the two can never disagree about whether a repack reads a
-// user's global config -- plus HOME pinned at the repository (git reads $HOME/.gitconfig, and the
-// nightly unit has no home to fall back to) and the terminal prompt closed. A maintenance job that
-// inherited a HOME with a gitconfig in it would repack under someone's aliases and hooks;
-// that is the whole reason this function exists rather than passing no environment at all.
 fn git_maintenance_env_bindings(home: FilePath) -> List<EnvBinding> {
   git_isolated_home_env_bindings(home: home)
 }
@@ -203,12 +111,6 @@ data git_worktree_commondir_relative: String = "../.."
 data git_dir_flag_prefix: String = "--git-dir="
 data git_work_tree_flag_prefix: String = "--work-tree="
 
-// THE SAME TWO REFUSALS AS WORDS, for the one caller that owns its env program: the belt's commit runs
-// program "/usr/bin/env" and splices these after it, which is why this returns the assignments ALONE and
-// MUST NOT prepend "env" itself -- or the belt's argv becomes `/usr/bin/env env git ...` (the runner's PATH lookup is what makes it so,
-// item 1, is what caught that). These are RENDERED from git_untrusted_config_env_bindings() by the one
-// renderer in extdeps.tools.env, so the word form and the binding form cannot disagree by construction
-// rather than by comment.
 fn git_untrusted_config_env_words() -> List<String> {
   env_bindings_argv(bindings: git_untrusted_config_env_bindings())
 }
@@ -217,10 +119,6 @@ fn git_isolated_home_netrc_path(home: FilePath) -> FilePath {
   concat(home as String, "/.netrc") as FilePath
 }
 
-// THE PUBLICATION ENVIRONMENT AS AN `env`-prefixed argv: the same bindings the typed route composes,
-// rendered by the one renderer, with the `env` program word FIRST because this argv carries its own
-// program (the caller execs it directly). HOME is the binding from git_home_env_binding, so the .netrc
-// this path depends on and the environment that sets it are one row, not two.
 fn git_isolated_home_env_argv(home: FilePath) -> List<String> {
   concat(
     ["env"],
@@ -228,14 +126,6 @@ fn git_isolated_home_env_argv(home: FilePath) -> List<String> {
   )
 }
 
-// THE BINDINGS BEHIND IT, exposed so a claim can pin the rendered words against the git the host has
-// without restating them, and so the maintenance route (which delegates its prefix) and this route
-// (which carries it) are reading one list.
-// HOME FIRST, then the two config refusals, then the prompt -- THE ORDER THE PUBLICATION CLAIM PINS.
-// Order is functionally irrelevant to `env` (last write wins and no key repeats), so this is pinned for
-// the claim rather than for the tool: roadmap_publish_actuate_witness compares the whole prefix as a
-// list, which is the strictest thing it can check about an argv it cannot run. Reordering here is a
-// claim failure, not a behavior change, and that is the right way round for a spelling.
 fn git_isolated_home_env_bindings(home: FilePath) -> List<EnvBinding> {
   concat(
     [git_home_env_binding(home: home)],
@@ -303,10 +193,6 @@ data git_pathspec_external_authority_anchor: ExternalAuthority = ExternalAuthori
     locator: "git-scm.com/docs/gitglossary"
   }
 }
-
-// GIT'S OWN ANSWER FOR ABSENCE, cited here because it is a fact about git rather than about any caller. `git rev-parse --verify --quiet <ref>` exits 0 with the object id when the ref resolves, exits 1 when it does not, and exits 128 when the repository itself could not be used. That third case is the one worth naming: a caller that reads only zero-versus-nonzero cannot tell a ref that is absent from a store it never reached, and those have opposite remedies -- the first means create it, the second means stop.
-//
-// The codes live with git rather than with a consumer for the ordinary single-authority reason. The first consumer to need one declared the integer locally, which made a fact about upstream behaviour a fact about one module; a second consumer would have declared it again, and a change in git would have had two places to reach.
 
 data git_ref_missing_exit_code: Int = 1
 
@@ -540,72 +426,6 @@ data git_ls_remote_external_authority_anchor: ExternalAuthority = ExternalAuthor
   }
 }
 
-// git for-each-ref is the repository's OWN enumeration surface, and it exists beside ObserveRef and
-// RemoteBranches because neither can answer the question it answers. ObserveRef resolves ONE ref the
-// caller already names, so it cannot report a ref that appeared or vanished -- a check built on it is a
-// check over an authored list, which by construction cannot see an addition. RemoteBranches runs
-// `git branch -r`, whose output is remote-tracking NAMES only, offline, carrying no object id. Neither
-// is a defect in either operation; they answer "where is this ref" and "which remote branches does this
-// clone know about", and the missing question is "what is the COMPLETE ref set, and where does each
-// member point".
-//
-// THE FORMAT IS NUL-SEPARATED FIELDS ON NEWLINE-SEPARATED RECORDS, which is safety rather than
-// convenience: git-check-ref-format(1) forbids space, newline and ASCII control characters inside a ref
-// name, so a record cannot be split by its own content. The symref field is empty for an ordinary ref,
-// which is why fields are NUL-separated rather than space-separated -- a trailing empty field must stay
-// observable instead of collapsing into the separator.
-//
-// THE PROJECTION AND THE ORDER ARE THE OPERATION'S, NOT THE CALLER'S. The format is fixed rather than
-// taken as a format string, because a caller-supplied format would give every consumer a different
-// output grammar and reduce this row to an argv passthrough -- the semantic interface is "enumerate
-// logical ref identities", so the projection belongs to the operation. --sort=refname is pinned for the
-// same reason and one more: a consumer comparing two enumerations digests them, and an unpinned order
-// would make that digest depend on git's default ordering rather than on the ref set, so the same set
-// could hash two ways. It is refname because that is the one field guaranteed unique across the set,
-// which makes the order total rather than merely deterministic.
-//
-// THERE IS NO -z HERE, DELIBERATELY. git-for-each-ref(1) documents no -z option; the NUL comes from %00
-// inside its own format language. Spelling a -z upstream does not have would be a fabricated interface:
-// it would fail at the transport rather than in review, and the extdeps duty is to model what the tool
-// actually accepts. WorktreeListIn does carry -z, because git-worktree(1) documents it.
-//
-// IT IS DELIBERATELY NOT A STORAGE READ. The refs a consumer compares are LOGICAL refs; whether a ref
-// lives loose under .git/refs or inside packed-refs is git storage policy that changes under ordinary
-// maintenance with no ref having moved. Both directions were measured on a live tree: a digest over
-// storage reports a difference where nothing changed, and misses one where a loose ref shadows a stale
-// packed entry.
-// WHAT --sort=refname ORDERS BY, stated because pinning the flag fixes the ORDER and says nothing
-// about the RELATION, and a consumer has to reimplement that relation to check it.
-//
-// git-for-each-ref(1) documents refname as the sort key and the default when --sort is unspecified.
-// The comparison it performs is over the ref name's BYTES: git refnames are byte strings, not
-// characters -- git-check-ref-format(1) constrains which bytes may appear and says nothing about an
-// encoding -- so git's ordering here is bytewise, not a collation.
-//
-// THE CONSUMER'S COMPARATOR IS NOT BYTEWISE, AND THE TWO AGREE FOR A REASON THAT IS NOT OBVIOUS.
-// extdeps.git.enumeration validates this order with host String `<`,
-// which compares CODE POINTS. Bytewise and code-point-wise orderings coincide over well-formed UTF-8,
-// because UTF-8 is order-preserving by construction: a code point's encoding sorts, byte for byte, in
-// the same relation as the code point itself. That is a property of the encoding rather than of either
-// comparator, and it is the entire reason the decoder's check does not produce false refusals.
-//
-// IT IS RECORDED HERE BECAUSE NOTHING ELSE CARRIES IT. Before this note the correspondence held by
-// coincidence as far as any reader could tell, which fails in the direction that looks like a bug in
-// git: make std's comparator locale-aware -- an entirely reasonable-looking improvement -- and the
-// decoder begins refusing valid `for-each-ref` output with "ref names are not strictly increasing",
-// a message that accuses the tool rather than the change that broke it.
-//
-// THE BOUNDARY, DECLARED RATHER THAN GUARDED (gunbc.design_argument::guarantee_ladder, outside the modeled guarantee): a
-// refname whose bytes are not well-formed UTF-8 is permitted by git and has no defined relation to a
-// code-point comparator. No refusal is claimed for it here, because whether such a name survives the
-// shell transport into a String at all is unestablished, and a wall whose reachability has not been
-// measured would be asserted coverage rather than a wall. Establishing that is the next rung; what is
-// owed first is a measurement, not a check.
-//
-// NO GIT VERSION IS PINNED ANYWHERE IN THIS MODULE, and ExternalAuthority carries no version field to
-// pin one with -- it holds a Uri and nothing else. gunbc.design_argument::single_authority asks an extdeps subject to declare
-// its version, so this is a standing gap for the whole module rather than for this operation, named
-// here because the sort semantics are exactly the kind of fact that is version-relative.
 data git_for_each_ref_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -613,36 +433,6 @@ data git_for_each_ref_external_authority_anchor: ExternalAuthority = ExternalAut
   }
 }
 
-// git worktree list is the roster read this module was missing, and the asymmetry is why it is worth
-// stating: worktree ADD is modeled in both its branch and detached forms, so the substrate could CREATE
-// a linked worktree and could not ENUMERATE one. A consumer that must establish a worktree roster is
-// unchanged across an operation cannot build that on an add, and per-member probing of paths the caller
-// already names carries the same blind spot the for-each-ref annotation describes -- it proves the known
-// members unchanged and cannot see a member that appeared.
-//
-// --porcelain -z IS THE DOCUMENTED STABLE FORM, and git-worktree(1) directs callers to it rather than to
-// interpreting paths under GIT_DIR themselves; the -z framing makes the record boundary independent of
-// path content. Each entry carries the absolute worktree path, its HEAD, its branch or a bare detached
-// marker, and the locked and prunable standings -- exactly the tuple a preservation comparison needs,
-// and none of it recoverable from the filesystem without re-deciding git's own layout.
-// COMPARE-AND-SWAP, AND THE THIRD ARGUMENT IS THE ENTIRE POINT OF THIS OPERATION EXISTING.
-//
-// git-update-ref documents the form `git update-ref <ref> <newvalue> [<oldvalue>]` and states that
-// with <oldvalue> it verifies the ref's current value matches before updating, failing otherwise.
-// That is a real compare-and-swap performed by git under its own ref lock, not a check this layer
-// could do by reading and then writing -- a read-then-write here would carry a window in which
-// another actor moves the ref between the two, and would report success for a transition that
-// overwrote someone else's.
-//
-// THE UNCONDITIONAL FORM ALREADY EXISTED AND IS WHY THIS IS SEPARATE RATHER THAN A PARAMETER.
-// shape_git_bare_update_ref_argv writes `update-ref <ref> FETCH_HEAD` with no expected value, so
-// it cannot fail on a concurrent move; it clobbers. Adding an optional oldvalue to that shaper
-// would make the safe and unsafe forms one call distinguished by whether a caller remembered to
-// pass an argument, which is the state-space conflation this repository keeps finding. Two names,
-// and a caller cannot reach one meaning the other.
-//
-// EXPECTING ABSENCE IS SPELLED BY THE EMPTY STRING, which is git's own convention for "verify the
-// ref does not exist" rather than an invention here.
 data git_update_ref_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -650,15 +440,6 @@ data git_update_ref_external_authority_anchor: ExternalAuthority = ExternalAutho
   }
 }
 
-// THE REFLOG IS READ BECAUSE IT IS THE ONLY EVIDENCE THAT A TRANSITION HAPPENED THROUGH GIT.
-// A converged HEAD proves the destination; it does not distinguish "git moved this ref" from "a
-// file was copied over it", and the whole defect this operation exists to detect is the second.
-// A file-level copy of `refs/**` leaves no reflog entry, so a non-noop transition with an
-// unchanged reflog is exactly the corruption signature.
-//
-// `--format` IS PINNED rather than left to git's default, because the default is affected by the
-// user's configuration and this output is decoded. `%H %gd %gs` is old-to-new-independent: the
-// object, the selector and the subject.
 data git_reflog_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -666,21 +447,6 @@ data git_reflog_external_authority_anchor: ExternalAuthority = ExternalAuthority
   }
 }
 
-// UNTRACKED RESIDUE IS WHAT `reset --hard` CANNOT REACH, and reporting a convergence without
-// observing it would be a fabricated plausible output: `reset --hard` moves HEAD, the index and the
-// TRACKED bytes, so a tree that carries strays afterwards is candidate-union-strays and not the
-// candidate. On the deployed tree this is not hypothetical -- the sync being replaced wrote files
-// git never tracked, and they survive the transition untouched.
-//
-// `ls-files --others` rather than `status --porcelain` because the question is exactly "which paths
-// does git not track", with no interest in staged or modified state, and `--exclude-standard` keeps
-// ignored build output out of the answer: a target/ directory is not residue, it is a gitignored
-// artifact the candidate tree also expects to be absent from. `-z` because a path may contain a
-// newline, and a newline-delimited reading of this output would silently split one path into two.
-//
-// THIS OPERATION OBSERVES AND DOES NOT REMOVE. `git clean -fdx` would make the tree match by
-// deleting whatever it found, which widens rather than refuses (gunbc.design_argument::fail_closed) and would destroy
-// operator state nobody adjudicated. The consumer refuses and names the residue instead.
 data git_ls_files_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -688,25 +454,6 @@ data git_ls_files_external_authority_anchor: ExternalAuthority = ExternalAuthori
   }
 }
 
-// ONE OPERATION MOVES HEAD, THE INDEX AND THE TRACKED BYTES TOGETHER, which is the property the
-// deployed tree lost. The sync it replaces moved tracked bytes by rsync and HEAD by file copy and
-// left the index untouched entirely, so the three could and did disagree -- measured on srv1 as
-// 5650 divergent paths with index-vs-HEAD and worktree-vs-index both wrong. `reset --hard` is ONE
-// GIT-OWNED COMMAND over all three, which is materially better than three uncoordinated transports.
-//
-// THAT IS NOT A CLAIM OF CRASH-ATOMICITY, and an earlier revision of this annotation made one: it
-// said partial application "is not a state it can produce". Git documents this command as updating
-// HEAD, the index and the working tree; it does not document the sequence as a transaction that
-// rolls back, and a kill between the ref write and the file writes leaves exactly the partial state
-// the sentence denied. Nor does the surrounding composition inherit atomicity from it -- `update-ref`
-// gives a compare-and-swap over the ref IT owns, and nothing extends that guarantee across a later
-// worktree reset. The consumer therefore carries an explicit partial-transition outcome rather than
-// relying on this command to make one unreachable.
-//
-// IT IS NOT READONLY AND IT DISCARDS LOCAL MODIFICATIONS, stated plainly because the name does not
-// say so: any uncommitted change in the target worktree is destroyed. That is correct for a
-// deployed tree, whose contents are supposed to be a function of the release and nothing else, and
-// it would be wrong for a working checkout. The caller owns that distinction.
 data git_reset_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -721,48 +468,12 @@ data git_worktree_external_authority_anchor: ExternalAuthority = ExternalAuthori
   }
 }
 
-// WHY THIS EXISTS BESIDE RemoteBranches, which already lists remote branches. RemoteBranches runs
-// `git branch -r`, whose output is ref NAMES and nothing else, and it reads the local
-// remote-tracking refs rather than asking the remote. Neither property is a defect in it - it
-// answers `which remote branches does this clone know about` - but it cannot answer `what commit is
-// the remote branch AT`, and a consumer that needs an exact head therefore cannot be built on it at
-// all. `git ls-remote --heads` is the ref-advertisement protocol reading: it contacts the remote
-// and returns object id plus full ref name per line, which is the pair an exact-head judgment
-// needs.\n\nThe two are kept separate rather than one being widened because they answer different
-// questions with different freshness: `branch -r` is local and offline, ls-remote is a network read
-// that can fail on its own. Collapsing them would make every name listing pay a network round trip
-// and inherit its failure modes.
-
 type AdvertisedRef {
   object_id: CommitSha
   ref_name: String
 }
 
-// The scan REFUSES on a line it cannot read rather than skipping it, and the located line is
-// carried so the refusal names what it choked on. Dropping unparseable lines is the shape gunbc.design_argument::fail_closed
-// calls the absorbing fallback: the answer would still be a well-formed ref list, so a consumer
-// could not tell a complete advertisement from a partial one, and the deficit's frequency would be
-// zero by construction. A partial ref list is exactly the input that makes an exact-head judgment
-// answer `not published` about a branch that is in fact published.
-
 data ls_remote_reports_termination_not_success_note: String = "IT REPORTS THE EXIT CODE AND NOT A SUCCESS BOOL, WHICH IS A NARROWING FROM ITS FIRST CUT. That cut declared `success: Bool from \"exit_success\"` beside `exit_code`, and the two are not independent: the seed derives exit_success as exactly `exit_code == 0` (v1_interpreter.rs, the shell dispatch output-source match), so the pair carried one fact twice.\\n\\nCARRYING IT TWICE WAS NOT MERELY REDUNDANT, IT MADE A CONTRADICTION WRITABLE. A caller of the deciding function could pass success true beside a nonzero exit code, and the function branched on success - so a failed advertisement read as a successful one and the branch reported unpublished rather than unreadable. That is the ignorance-as-answer conflation this operation exists to prevent, reachable through the operation own output shape. Dropping the Bool makes the contradictory pair unrepresentable rather than merely unlikely, which is why this is construction and not a check.\\n\\nWHICH LAYER OWNS SUCCESS, since something still has to answer it: the caller EXPECTATION does. Process termination, operation observation, caller expectation and log disposition are four facts, and a probe may legitimately use a nonzero exit as an ANSWER rather than a verdict - so an operation that pre-judges its own exit code as success has decided something only its caller can. See gunbc.plans.transport_argv_anemia_dissolution, which measures 148 sibling operations in dag/extdeps still carrying the Bool while 51 preserve the integer. This operation is the first consumer of that correction, not a local exception."
-
-// BOTH THE REPOSITORY AND THE REMOTE NAME ARE PARAMETERS, AND NEITHER IS A LITERAL IN THE ARGV.
-// `origin` is the obvious literal to bake in, because almost every caller wants it - and baking it
-// in would make this operation a model of one checkout's configuration rather than of git's
-// remote-url lookup. Which remote a caller cares about is a caller fact; the operation models the
-// read.\n\nTHE PATH IS A PARAMETER FOR A SHARPER REASON: without it this operation reads whatever
-// repository the process happens to be standing in. Its first consumer asks whether a specific
-// attempt's worktree is bound to the repository a publication subject names, and a read that
-// silently answered for the process's own checkout would confirm the binding for the wrong
-// repository while looking entirely ordinary - the precise class of coincidence the consumer exists
-// to refuse. `git -C <path>` is git's own mechanism for this, so the repository is named rather
-// than inherited.\n\nIt reports exit_code and stderr rather than a success Bool, for the reason
-// ls_remote_reports_termination_not_success_note gives at length: the seed derives exit_success as
-// exactly `exit_code == 0`, so the pair would carry one fact twice and make a contradictory pair
-// writable. It declares no exit block for the reason the note below gives: those arms are parsed,
-// re-emitted, and never realized, so authoring one here would mint a fresh declared-but-unrealized
-// instance.
 
 data ls_remote_carries_no_exit_block_note: String = "WHY LsRemoteHeads DECLARES NO `exit` BLOCK WHILE EVERY SIBLING OPERATION DOES, which is the first thing a reader will notice. The `exit` arms are INERT AT RUN TIME - established by reading the seed, not assumed. The shell dispatch in v1_interpreter.rs maps declared output sources (`stdout`, `stderr`, `exit_success`, `exit_code`, `stdout_lines`) onto the process result and returns a record; it never consults the operation's exit arms and never raises on a nonzero exit. The only consumer of exit_props anywhere outside the parser is v1_compiler_emit_rust.rs, which round-trips them back to source so the self-host fixed point holds. So an exit arm is a declaration that is parsed, re-emitted, and never realized.\\n\\nThat makes this operation's OUTPUTS the realized authority for its outcome: a caller learns whether the read succeeded from `exit_code`/`stderr`, which are values it can match on. (It carried a `success` Bool too until this operation narrowed - see ls_remote_reports_termination_not_success_note directly above, which is the authority for why. Left unfixed, this sentence would have been a stale citation inside the very PR that made it false.) Adding an exit block beside them would be a second representation of the same fact where only one of the two executes - and since this operation is new, authoring one knowing it is inert would be minting a fresh declared-but-unrealized instance rather than inheriting an existing one. The corpus-wide inertness of exit blocks is a real finding and a separate correction; it is not fixed by making one operation diverge from a hundred siblings, and it is not made worse by declining to add the hundred-and-first."
 
@@ -960,38 +671,14 @@ fn shape_git_branch_show_current_argv() -> List<String> {
   git_argv_of_args(args: ["branch", "--show-current"])
 }
 
-// PATHSPEC MAGIC IS GIT'S INTERFACE; WHICH PATHS TO EXCLUDE IS NOT (gunbc.design_argument::single_authority (a)/(c) split).
-// gitglossary(7) 'pathspec' defines the long-form magic word `exclude` — a pathspec of the form
-// `:(exclude)<pattern>` removes matching paths from the set an otherwise-matching pathspec
-// selected, and git requires at least one positive pathspec beside it for there to be a set to
-// subtract from (hence the leading `.` that shape_git_diff_unmerged_pathspec_args emits). This
-// module owns only that SPELLING. The exclusion LIST is a caller's business policy — a workflow
-// fact — and passing pathspec WORDS as a parameter is what keeps this row from becoming the layer
-// inversion gunbc.design_argument::single_authority names (an argv carrying a literal it should receive as an argument).
-//
-// A PATHSPEC WORD IS NOT A SHELL WORD, AND THIS MODULE DELIBERATELY DOES NOT QUOTE IT.
-// `:(exclude)p` contains `(` and `)`, which are bash metacharacters, so any shell realization that
-// joins this word into a command line unquoted emits a SYNTAX ERROR — proven by execution, not
-// reasoned: the first cut of the heal skew guard did exactly that and `bash -n` rejected the
-// emitted line. git_shell_join_argv is a join over already-spelled words, not a quoter, and must
-// not become one (its existing callers pass words that are already quoted, so quoting there would
-// double-quote them). Quoting therefore belongs to the emitting realization, which is the only
-// layer that knows the target shell — see v2.workflow.ci_heal_skew_guard_emit
-// ci_heal_skew_shell_single_quoted. Callers composing a pathspec into shell MUST quote the whole
-// word.
-
 fn git_pathspec_exclude(path: String) -> String {
   concat(":(exclude)", path)
 }
 
-// The long-form magic word `literal` (gitglossary(7) 'pathspec'): the rest of the word is matched as
-// the exact path, with no glob character carrying its wildcard meaning, so a pathspec built from a
-// file path names that file and nothing a pattern reading of it would also select.
 fn git_pathspec_literal(path: String) -> String {
   concat(":(literal)", path)
 }
 
-// Each shape below is declared as an ARGS list (the operands after the `git` program) with an `_argv` sibling that prepends the program. Both spellings have live consumers and neither is derived by hand: `_argv` feeds git_shell_join_argv for a whole-command leaf, `_args` feeds a command-substitution carrier that already holds `git` as its callee. One authority, two projections — not two lists to keep in step.
 fn git_argv_of_args(args: List<String>) -> List<String> {
   concat([git_program_word], args)
 }
@@ -1036,52 +723,16 @@ fn shape_git_add_argv() -> List<String> {
   git_argv_of_args(args: ["add"])
 }
 
-// THE PROGRAM WORD, ONCE -- WITH ITS CENSUS STATED. Every shaper in this module that builds a `List<String>`
-// argv takes the word from here, through git_argv_of_args (the `_argv` projection) or directly; a host that
-// needs /usr/local/bin/git changes THIS line and every one of those shapes moves together. That is the whole
-// population of shapers the row can reach, and the rest is named rather than left to be discovered:
-//   - the `transport shell { argv: [...] }` blocks in the `operation` declarations below (and in
-//     extdeps/git/inspect.dag, extdeps/git/plumbing.dag, extdeps/git/publication_transport.dag) hold their
-//     own `"git"` word, because that argv is the transport's declaration -- a template whose `{placeholder}`
-//     strings the transport resolves -- not a list this module assembles. Migrating them means deciding
-//     whether a declared transport may read a data row at all; it is a change to every git operation's
-//     declaration, so it belongs in its own PR with the transport's own witnesses behind it, not folded into
-//     a change about a worktree's file modes.
-//   - the witnesses that spell `["git", ...]` spell the EXPECTATION, which is the other side of the
-//     authority: a claim that re-derived the program from the row could not catch the row moving.
-// If the transport blocks are ever migrated, the trigger is the same as this row's reason for existing: some
-// host needs a git that is not on PATH, and at that point leaving any spelling behind is a bug, not a
-// deferral.
 data git_program_word: String = "git"
 
-// The git program name as a NonEmptyStr, for a caller that invokes git on a spawn route that takes a
-// non-empty program directly (gunbc.git_workdir_free_route). Derived from git_program_word -- the one
-// authority for the spelling -- so the two cannot drift (single_authority).
 data git_program_name: NonEmptyStr = git_program_word as NonEmptyStr
 
 fn git_program() -> ProgramIdentity = uncataloged_program(invocation: git_program_word as NonEmptyStr)
 
-// CLASSIFY ANY PROGRAM SPELLING AS GIT: basename-equality, so "/usr/bin/git", "/usr/local/bin/git",
-// or "./git" are all caught. The dispatch sandbox (command_runner) uses this to gate the route wall
-// before transport, closing the absolute-path bypass the #16810-era exact-spelling check left open.
 fn is_git_program(invocation: String) -> Bool {
-  // BOTH SIDES ARE BASENAMED. The caller's invocation may be any spelling ("/usr/bin/git"); the
-  // declared git_program_word is normalized through the same fold so the comparison is basename-to-
-  // basename and a configured word that ever carries a path segment cannot silently fail to classify.
   path_basename(path: invocation) == path_basename(path: git_program_word)
 }
 
-// A git ProgramIdentity at an arbitrary path and a generic (identity, argv) ArgvCommand builder are
-// DELIBERATELY NOT offered here. Minting a ProgramIdentity from an arbitrary caller path (the former
-// git_program_at) and a passthrough argv_command wrapper (the former git_argv_command_at) were a public
-// way around the program-identity seal: any importer of extdeps.git could mint an identity for ANY
-// binary and skip the uncataloged-program census, and argv_command(program, arguments) is a plain alias
-// -- a second path beside a modeled route (gunbc.design_argument::how_to_work / fail_closed). The
-// absolute-path red controls that needed them build their identities/commands in the witness itself,
-// as NULLARY fixed-spelling fixtures (each identity row a single literal invocation, each command a
-// named argv constructor), admitted individually -- NOT a parameterised path/argv passthrough, which
-// caller-admission-by-enclosing-decl would hand to any importer. Only `is_git_program` (a classifier)
-// and the typed git builders live here.
 fn shape_git_commit_no_verify_no_edit_argv() -> List<String> {
   git_argv_of_args(args: ["commit", "--no-verify", "--no-edit"])
 }
@@ -1090,14 +741,6 @@ fn shape_git_config_argv(key: String, value: String) -> List<String> {
   git_argv_of_args(args: ["config", key, value])
 }
 
-// THE PROGRAM AND ITS OPERANDS, NAMED SEPARATELY, so the two addressings of one fact derive from
-// one row instead of agreeing by coincidence: the actuator wants the whole word list, the hook
-// emitter wants a command it can render, and `--local` is spelled once for both.
-//
-// `git` is deliberately NOT an absolute path here, unlike every other binary row in extdeps. These
-// words are emitted into a repository-local hook script that runs in a developer's own checkout,
-// where the git that resolves through PATH is the git that clone is being managed by; pinning
-// /usr/bin/git would name a different program than the one the developer is running.
 fn git_config_local_set_args(key: String, value: String) -> List<String> {
   ["config", "--local", key, value]
 }
@@ -1110,18 +753,6 @@ fn git_config_local_set_command(key: String, value: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: git_config_local_set_args(key: key, value: value))
 }
 
-// ── MATERIALIZING A THIRD-PARTY TREE AT AN EXACT COMMIT ────────────────────────────────────────
-//
-// THREE COMMANDS, NOT ONE, AND THAT IS A PROPERTY OF GIT RATHER THAN A CHOICE HERE. `git clone` can
-// be told a branch or a tag but not an arbitrary commit id, so a clone pinned to a commit is a
-// shallow clone followed by a shallow fetch OF THAT COMMIT followed by a checkout of it. Spelling it
-// as one helper that hides the sequence would hide which of the three failed, and they fail for
-// different reasons: an unreachable remote, a commit the remote does not serve, and a working tree
-// that will not move.
-//
-// `--depth 1` on both legs is what keeps this from transferring the project's whole history for a
-// single revision. It costs nothing a build needs: the tree at the commit is complete, and the
-// version stamp setuptools-scm derives comes from the checked-out commit rather than from ancestry.
 fn git_clone_shallow_args(repository: String, destination: String) -> List<String> {
   ["clone", "--depth", "1", repository, destination]
 }
@@ -1130,9 +761,6 @@ fn git_clone_shallow_command(repository: String, destination: String) -> ArgvCom
   argv_command(program: git_program(), arguments: git_clone_shallow_args(repository: repository, destination: destination))
 }
 
-// `-C <dir>` is git's own way to name the repository a command acts on, and it is what lets these
-// legs stay single commands instead of a directory change followed by a command -- which is not one
-// process and could not cross a transport that carries one argv.
 fn git_fetch_shallow_revision_args(repository_dir: String, remote: String, revision: String) -> List<String> {
   ["-C", repository_dir, "fetch", "--depth", "1", remote, revision]
 }
@@ -1149,15 +777,6 @@ fn git_checkout_revision_command(repository_dir: String, revision: String) -> Ar
   argv_command(program: git_program(), arguments: git_checkout_revision_args(repository_dir: repository_dir, revision: revision))
 }
 
-// THE TREE A REVISION NAMES, read from the object store: `rev-parse --verify <rev>^{tree}` prints the
-// tree id or refuses, so a caller compares a printed id rather than trusting the revision.
-// `git hash-object <path>`: the blob object id of the file's bytes (git-hash-object(1)), printed on
-// stdout. The no-`-w` form writes nothing. It is dressed with `-C <repository_dir>` (like every
-// sibling mutating builder) so the route wall admits it via in-repo dressing rather than by widening
-// the closed read-only allowlist: `hash-object -w` WOULD write the object DB, so the subcommand word
-// is not uniformly read-only and does not earn an allowlist slot. For the no-`-w` form the named
-// repository is not consulted for the hash, so any existing directory is behavior-identical; the
-// caller passes the repository whose working tree holds `path`, keeping the relative path resolution.
 fn git_hash_object_command(repository_dir: String, path: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "hash-object", path])
 }
@@ -1170,27 +789,14 @@ fn git_rev_parse_tree_command(repository_dir: String, revision: String) -> ArgvC
   argv_command(program: git_program(), arguments: git_rev_parse_tree_args(repository_dir: repository_dir, revision: revision))
 }
 
-// THE EXACT TREE OF A REVISION AS A TAR, with file modes and symlinks as git records them (`git
-// archive` writes exactly the tracked tree of that revision, nothing from a working directory).
 fn git_archive_tar_command(repository_dir: String, revision: String, output: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "archive", "--format=tar", "-o", output, revision])
 }
 
-// ONE FILE OF A REVISION, read from the object store without a checkout.
 fn git_show_file_command(repository_dir: String, revision: String, path: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "show", concat(concat(revision, ":"), path)])
 }
 
-// A STAGED TREE, PROVEN EQUAL TO A NAMED TREE OBJECT, WITHOUT HISTORY OR NETWORK. A tree delivered
-// as an archive carries its content but no object store; these four steps make one and ask git
-// itself whether the named tree is the content. `init` creates the store; `add -A -f` stages every
-// file including ones a .gitignore in the archive would hide (the archive is exactly the tracked set,
-// so nothing is ignored on purpose); `commit` writes the content's tree object; and
-// `diff-tree --quiet <tree> HEAD` exits 0 only when <tree> exists in the store AND equals HEAD's
-// tree -- an absent object exits 128 and a different one exits 1. In a fresh store the named root
-// tree exists only if this content produced it, so a pass is the content-equality fact and nothing
-// weaker. The identity is set per command (`-c user.name/-c user.email`) because a fresh guest has
-// none and the commit's metadata is not part of the tree.
 fn git_init_quiet_command(repository_dir: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "init", "-q"])
 }
@@ -1200,15 +806,6 @@ fn git_add_all_force_command(repository_dir: String) -> ArgvCommand {
 }
 
 fn git_commit_snapshot_command(repository_dir: String, identity_name: String, identity_email: String, message: String) -> ArgvCommand {
-  // THE IN-REPO DRESSING COMES FIRST. git_argv_route_wall::git_argv_is_in_repo_dressed locates the
-  // repository ONLY at argv[0] (a leading `-C <repo>` / `--git-dir <repo>`). If a `-c user.*` identity
-  // setting leads instead, argv[0] is not a dressing token, so the predicate does not recognise the
-  // argv as in-repo; `commit` is mutating (not on the read-only allowlist), so the whole argv is
-  // classified as a bare mutating command and refused -- even though it is in fact pinned to <repo>
-  // further along. (The leading-subcommand walk itself is fine: it correctly consumes `-c`'s operand
-  // and lands on `commit`.) Putting `-C <repo>` at argv[0] lets the dressing predicate see it. `-C`
-  // before `-c` is valid git (both are global options ahead of the subcommand) and mirrors
-  // `shape_git_commit_allow_empty_silent_in_repo_args`, which already leads `-C`.
   argv_command(program: git_program(), arguments: [
     "-C", repository_dir,
     "-c", concat("user.name=", identity_name), "-c", concat("user.email=", identity_email),
@@ -1220,9 +817,6 @@ fn git_diff_tree_equal_command(repository_dir: String, tree: String, revision: S
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "diff-tree", "--quiet", tree, revision])
 }
 
-// THE READBACK. A checkout that reported success is not the same fact as a working tree whose HEAD
-// is the requested commit, and only the second one licenses a claim about what was built. `--verify`
-// makes git refuse an ambiguous or absent object rather than echoing the argument back.
 fn git_rev_parse_head_args(repository_dir: String) -> List<String> {
   ["-C", repository_dir, "rev-parse", "--verify", "HEAD"]
 }
@@ -1231,24 +825,10 @@ fn git_rev_parse_head_command(repository_dir: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: git_rev_parse_head_args(repository_dir: repository_dir))
 }
 
-// THE TRACKED LISTING. `git ls-files` is the only route that answers "which paths does the index track"
-// without a governed source tree, which is what makes it the enumeration route for paths NO acquirer can
-// see: `v2.cli.repository_layout repository_tree_of_root_argument` admits only V2Tree and DagTree, so a
-// tree outside those two can never be a --source-root and no discovery walk will ever list it (the repo's
-// own note v1_claim_scoped_witness_batch_deleted_note in gunbc.ci.ci_layer_roots declares that population
-// and its restoration trigger). The authority for this read is the declared `git_ls_files_external_authority_anchor`
-// above, whose consumer is the `LsFiles` operation of `service git.Core`; this builder adds no new anchor.
-// The pathspec is a parameter rather than a hardcoded glob because the caller's population is the claim,
-// and a builder that fixed one would be a second census hidden inside a transport.
 fn git_ls_files_args(repository_dir: String, pathspec: String) -> List<String> {
   ["-C", repository_dir, "ls-files", "--", pathspec]
 }
 
-// THE WHOLE TREE OF ONE COMMIT, RECURSIVELY, NUL-TERMINATED: -r descends into subtrees and lists only
-// their non-tree entries (blobs, symlinks, gitlinks) by full path, in git's default record
-// "<mode> SP <type> SP <object> TAB <path>"; -z ends each record with NUL and writes the path verbatim,
-// never quoted (git-ls-tree(1), "-z" and "OUTPUT FORMAT"). The decoder is extdeps.git.object_store
-// git_decode_ls_tree_recursive_z. The arguments only: the caller runs them under its own git program.
 fn git_ls_tree_recursive_z_args(tree_ish: NonEmptyStr) -> List<String> {
   ["ls-tree", "-r", "-z", tree_ish as String]
 }
@@ -1257,20 +837,6 @@ fn git_ls_files_command(repository_dir: String, pathspec: String) -> ArgvCommand
   argv_command(program: git_program(), arguments: git_ls_files_args(repository_dir: repository_dir, pathspec: pathspec))
 }
 
-// WHICH TRACKED FILES DECLARE A CLAIM. The second read of the tracked-claim question, because the listing
-// above answers only "which paths are tracked": a `.dag` that declares no `test fn` is a helper inventory,
-// not an uncovered claim, and reporting it as one is a fabricated finding. Some files under the note's
-// subject are exactly that, and some outside it are files whose text merely MENTIONS the phrase in a
-// comment -- the census excludes both at the declaration grain, which is why the pattern below asks for the
-// declaration shape rather than the bare phrase. `-l` prints one path per line and nothing else, which is
-// the grain the census joins on.
-//
-// THE PATTERN IS A PARAMETER because the rule belongs to the caller, and a transport that fixes it becomes a
-// second census. BE HONEST ABOUT WHAT IT IS: this is a TEXT test by git. The interpreter's own marker read,
-// `v2.compiler.module_acquisition acquisition_test_markers`, is a PARSE of the file. This call does not claim
-// they agree. Dissolution: when a parse is reachable for a path the layout does not bind, the marker read
-// above replaces this call (the same drop `floor_pure_producer_share`'s pairing row names for
-// `acquisition_test_markers`, interpreted route, C4-E).
 fn git_grep_files_with_matches_args(repository_dir: String, pattern: String, pathspec: String) -> List<String> {
   ["-C", repository_dir, "grep", "-E", "-l", pattern, "--", pathspec]
 }
@@ -1286,8 +852,6 @@ fn git_grep_files_with_matches_command(repository_dir: String, pattern: String, 
   )
 }
 
-// The argv shape, spelled the way a person would type it, for the claim that pins the builder (shape_*
-// siblings in this module). Renders the program name; executes nothing.
 fn shape_git_grep_files_with_matches_args(
   repository_dir: String,
   pattern: String,
@@ -1296,32 +860,14 @@ fn shape_git_grep_files_with_matches_args(
   concat(["git"], git_grep_files_with_matches_args(repository_dir: repository_dir, pattern: pattern, pathspec: pathspec))
 }
 
-// The argv shape, spelled the way a person would type it, for the claim that pins the builder. Like its
-// siblings (shape_git_rev_parse_head_args), it renders the program name and never executes anything.
 fn shape_git_ls_files_args(repository_dir: String, pathspec: String) -> List<String> {
   ["git", "-C", repository_dir, "ls-files", "--", pathspec]
 }
 
-// HEAD IS NOT THE TREE. `rev-parse HEAD` says which commit is checked out and nothing about whether
-// the working tree still matches it, so a build whose only provenance check is the commit id will
-// happily build a modified context and stamp it with an unmodified revision. `--porcelain` prints one
-// line per difference and NOTHING when the tree is clean, so cleanliness is an empty answer rather
-// than a parse.
-//
-// `--ignored` IS NOT OPTIONAL FOR A BUILD CONTEXT, AND THE TWO IGNORE FILES DISAGREE. Plain
-// `--porcelain` omits ignored files entirely, while a docker build context contains everything the
-// DOCKERIGNORE does not exclude -- and those are different sets. Measured at vLLM
-// 07b75534651a0dd584c6f3be75d8c62fb8426397: `.gitignore` carries `**/generated/**` and `.dockerignore`
-// does not, so a file under any `generated/` directory is invisible to a plain status AND shipped to
-// the daemon. A provenance claim about what was built cannot rest on a status that cannot see part of
-// the context, so the ignored set is included and any output at all refuses.
 fn git_status_porcelain_args(repository_dir: String) -> List<String> {
   ["-C", repository_dir, "status", "--porcelain", "--ignored", "--untracked-files=all"]
 }
 
-// TRACKED CHANGES AND UNTRACKED FILES, IGNORED ONES LEFT OUT: whether a checkout's tracked tree still
-// names its working files, for a checkout whose ignored build outputs are expected and are not part of
-// what its tree identity claims. Any output at all means the tree does not name the working files.
 fn git_status_porcelain_unignored_args(repository_dir: String) -> List<String> {
   ["-C", repository_dir, "status", "--porcelain", "--untracked-files=normal"]
 }
@@ -1330,11 +876,6 @@ fn git_status_porcelain_command(repository_dir: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: git_status_porcelain_args(repository_dir: repository_dir))
 }
 
-// APPLY IS AN UPSTREAM OPERATION, not a shell script. `git apply --check` / `--reverse --check`
-// observe whether a patch is applicable or already present without mutating; `git apply --index`
-// mutates working tree AND index. Without --index a create-file patch leaves the new path
-// untracked, and `git diff --binary HEAD` would omit it. `--binary` on `diff HEAD` is the
-// index-plus-worktree delta versus HEAD: staged adds are in it; untracked paths are not.
 fn git_apply_check_args(repository_dir: String, patch_path: String) -> List<String> {
   ["-C", repository_dir, "apply", "--check", "--", patch_path]
 }
@@ -1359,9 +900,6 @@ fn git_apply_command(repository_dir: String, patch_path: String) -> ArgvCommand 
   argv_command(program: git_program(), arguments: git_apply_args(repository_dir: repository_dir, patch_path: patch_path))
 }
 
-// git-reset(1) --hard <commit>: resets index AND working tree to <commit>; paths that were only in the
-// index (a create-file patch applied with --index) are removed. Untracked paths are NOT touched --
-// a caller that must not destroy files it did not create relies on exactly that.
 fn git_reset_hard_args(repository_dir: String, revision: String) -> List<String> {
   ["-C", repository_dir, "reset", "--hard", revision]
 }
@@ -1370,14 +908,10 @@ fn git_reset_hard_command(repository_dir: String, revision: String) -> ArgvComma
   argv_command(program: git_program(), arguments: git_reset_hard_args(repository_dir: repository_dir, revision: revision))
 }
 
-// git-worktree(1): a second, disposable checkout of the same repository at <revision>, so a tree
-// can be derived without touching the primary working tree. remove --force discards it; prune
-// forgets an entry whose directory is already gone.
 fn git_worktree_add_detached_command(repository_dir: String, path: String, revision: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "worktree", "add", "--detach", path, revision])
 }
 
-// git-worktree(1) moves into an existing directory under the source's basename.
 fn git_worktree_move_into_workdir_args(repository: String, source: String) -> List<String> {
   ["--git-dir", concat(repository, "/.git"), "worktree", "move", "--", source, "."]
 }
@@ -1406,24 +940,12 @@ fn shape_git_config_local_get_argv(key: String) -> List<String> {
   git_argv_of_args(args: ["config", "--local", "--get", key])
 }
 
-// git-config(1) safe.directory: the configuration git consults before operating in a repository its
-// caller does not own ("detected dubious ownership"). It is protected configuration, honoured from
-// the command line as well as from global config, and `-c` scopes it to ONE invocation: nothing is
-// written, nothing outlives the command, and no other git call by the same principal is widened.
-//
-// ONE SAFE.DIRECTORY TRUST, carried by one shape for every call that needs it: the exact repository
-// path. It names no principal because an invocation-scoped trust is held by whoever runs that
-// invocation and by no one else -- a principal field here would be a claim nothing checks.
 type SafeDirectoryGrant {
   path: NonEmptyStr
 }
 
 data git_safe_directory_key: String = "safe.directory"
 
-// GIT'S OWN PARTIAL-CLONE CONFIGURATION KEYS, cited from git-config(1) (git-scm.com/docs/git-config).
-// `extensions.partialClone` names the promisor remote; `remote.<name>.promisor` marks that remote as
-// a promisor; `remote.<name>.partialclonefilter` is the filter-spec (`blob:none` for a clone
-// `--filter=blob:none`). The regexp forms are git config --get-regexp's patterns, not nicknames.
 data git_config_key_extensions_partial_clone: String = "extensions.partialClone"
 
 data git_config_regexp_remote_promisor: String = "remote\\..*\\.promisor"
@@ -1432,11 +954,6 @@ data git_config_regexp_remote_partialclonefilter: String = "remote\\..*\\.partia
 
 data git_rev_parse_is_shallow_true: String = "true"
 
-// git-upload-pack(1) ENVIRONMENT GIT_NO_LAZY_FETCH (git-scm.com/docs/git-upload-pack):
-// when serving a partial clone, upload-pack internally sets this variable to 1 so it will
-// not lazy-fetch missing objects from the source's promisor remote. GIT_NO_LAZY_FETCH=0 is
-// the documented override. These are git's names; a host's packaged version is a receipt
-// in the observing layer, not a fact of git.
 data git_no_lazy_fetch_environment: String = "GIT_NO_LAZY_FETCH"
 
 data git_no_lazy_fetch_internally_set_value: String = "1"
@@ -1445,14 +962,6 @@ fn git_safe_directory_override_args(grant: SafeDirectoryGrant) -> List<String> {
   ["-c", join([git_safe_directory_key, "=", grant.path as String], "")]
 }
 
-// THE SAME GRANT CARRIED BY THE ENVIRONMENT (git-config(1) ENVIRONMENT: GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n>,
-// GIT_CONFIG_VALUE_<n>). These set configuration in the COMMAND scope exactly as `-c` does, and command scope is
-// protected configuration, so safe.directory is honoured from it; unlike `-c`, they reach every git a process and
-// its children run -- which is what a confined session needs, since most of its git calls are its own tools', not
-// argv this repository spells. Still exactly one path, never the wildcard. Measured on srv1 (git 2.43.0,
-// 2026-10-24): as the dedicated worker account in a worktree the service user owns, `rev-parse HEAD` refused with
-// dubious ownership without it and answered with it. A local-fetch source is the documented exception below:
-// upload-pack scrubs these variables, so that trust rides inside --upload-pack instead.
 type GitEnvironmentSetting {
   name: NonEmptyStr
   value: NonEmptyStr
@@ -1472,72 +981,14 @@ fn git_safe_directory_environment(grant: SafeDirectoryGrant) -> List<GitEnvironm
   ]
 }
 
-// A CALL INTO A REPOSITORY TRUSTS EXACTLY THAT REPOSITORY. The grant is derived from the same path
-// `-C` names, so a caller cannot trust one directory while operating in another, and cannot pass the
-// wildcard: the narrowest grant is the only one this shape can spell.
 fn git_in_trusted_repository_args(repo: NonEmptyStr) -> List<String> {
   append(git_safe_directory_override_args(grant: SafeDirectoryGrant { path: repo }), items: ["-C", repo as String])
 }
 
-// A FULL TRUSTED CALL: `git -c safe.directory=<repo> -C <repo> <verbs...>`, PROGRAM WORD FIRST. This
-// composes the two single-owner builders rather than laying argv out by hand at each call site: the
-// program word comes from git_argv_of_args (the one place that decides where `git` sits) and the trusted
-// `safe.directory`/`-C` shape comes from git_in_trusted_repository_args (the one place that decides what
-// those words look like). Hand-concatenating them is where the order silently goes wrong -- putting the
-// `-c safe.directory=... -C <repo>` words BEFORE the program word runs `-c` as the program, which prints
-// nothing and exits, so a caller comparing the captured output sees the empty string and mis-decides.
-// The program word cannot drift to the back of the list at a second site, because there is no second site.
 fn git_in_trusted_repository_argv(repo: NonEmptyStr, verbs: List<String>) -> List<String> {
   git_argv_of_args(args: concat(git_in_trusted_repository_args(repo: repo), items: verbs))
 }
 
-// THE DEPLOYED-TREE OBSERVATION'S FIVE TYPED CALLS (gunbc.live_deploy.deployed_tree_observation,
-// 2026-11-23, PR #16918 review 97601). The fold asks ONE host, through one admitted locus, whether its
-// deployed scope realizes the commit HEAD names; the five calls below are that question in git's own
-// words. They live HERE, in git's extdeps module and not in the fold, for the reason this file's head
-// states as its duty: an argv shape is a fact about git, not about any caller, and the one place a
-// word order can go wrong is the one place it is written. The fold supplies the repo, the revision and
-// the index path; it composes no git words of its own.
-//
-// WHY THE HEAD REVISION AND ITS ROOT TREE ARE TWO CALLS. `HEAD:` names the root tree of HEAD; the
-// spelling `HEAD^{tree}` names the same object, but `^`, `{` and `}` are outside the portability wall
-// (gunbc.fleet.fleet_known_hosts_anchor portable_remote_word_char_allowed) while `:` is inside it, so
-// the colon form is the one that crosses an ssh edge unchanged. Two legs over one locus, not a second
-// remote-revision path.
-//
-// WHY AN INDEX WE BUILD AND NOT THE REPOSITORY'S OWN. The deployed tree arrives by a WHITELIST sync
-// whose carrier note excludes .git/index, so a correctly synced host sits in a state git never
-// produces alone: HEAD, objects and worktree at the new revision while .git/index still records the
-// previous state -- measured on srv1 as 4,604 files staged as DELETED while present on disk. The
-// observation therefore builds its own index at a path it names (read-tree below) and compares the
-// worktree against THAT, never against the repository's index.
-//
-// THE STATUS CALL TAKES --no-optional-locks. Measured on srv1, `git status` without it writes
-// .git/index.lock (and sometimes .git/index) even in its read-only forms -- and .git/index is a path
-// the deployment whitelist deliberately does not own, because a sync that crossed it would overwrite
-// the index while HEAD had not moved: the exact split-brain the whitelist rule exists to stop. An
-// observation that dirties the target's lock or index while its own fold compares against a scratch
-// index is instrumentating the target, and the observation is no longer a read.
-//
-// GIT_INDEX_FILE TRAVELS AS A TYPED BINDING, because git has no flag for it. Measured on srv1 git
-// 2.43.0 with an unreadable GIT_INDEX_FILE: `status --porcelain=v1 -z --ignored --exclude-standard`
-// STILL listed ignored files and exited 0, and `ls-files --others --ignored --exclude-standard` printed
-// them and exited 0 -- while `status --porcelain=v1 -z` alone printed nothing and exited 0. The
-// ignored-file paths are resolved by the INDEX's directory, so with an unusable index they resolve
-// nowhere and every exclude rule reads as satisfied: silence looked like a clean tree with every
-// excluded artifact present. It was also the one leg with no exit code to refuse on. A caller cannot
-// pass a scratch path positionally to these two operations, so the binding arrives as argv `env` words
-// through env_prefixed_command -- the same rendering the fold's witnesses compare, word for word.
-// `--index-output` is NOT the same operation: it redirects the written index but still locks the real
-// one, so it does not make the read local.
-//
-// THE INDEX PATH IS THE CALLER'S TO OWN, AND THE RULE IS THAT IT IS NEVER A SHARED NAME. A constant
-// index name is a rendezvous: two folds on one host interleave between one run's read-tree and its
-// status, and the later read-tree answers the earlier status from a different tree -- a wrong clean or
-// dirty verdict with no error anywhere. The fold therefore allocates its index per observation (its
-// acquisition checks mktemp's exit, and its cleanup runs on every terminal path); these builders only
-// carry the path they are handed, exactly as the fold hands the same path to read-tree, status and
-// ls-files so all three speak about ONE index.
 fn git_in_trusted_repository_head_revision_command(repo: NonEmptyStr) -> ArgvCommand {
   argv_command(program: git_program(), arguments: concat(git_in_trusted_repository_args(repo: repo), items: ["rev-parse", "HEAD"]))
 }
@@ -1588,34 +1039,6 @@ fn git_in_trusted_repository_ls_files_ignored_command(repo: NonEmptyStr, index_p
   )
 }
 
-// THE REPOSITORY PREMISE AS AN EXIT STATUS (WORKER-ROOT-EQUIVALENT-3, typed legs).
-// `git -c safe.directory=<repo> --git-dir=<repo>/.git rev-parse --absolute-git-dir` exits 0 exactly when
-// <repo>/.git IS a git directory -- and nonzero when it is a skeleton without a valid HEAD, a plain
-// directory, or a .git that would only resolve by discovering UPWARD into some outer repository, because
-// an explicit --git-dir disables discovery entirely. Measured on srv1, git 2.43.0 at uid 1000 (parent,
-// 2026-10-23): committed repository 0, unborn branch 0, detached HEAD 0, HEAD-less skeleton 128, plain
-// directory 128, a .git nested inside another repository 128 ("not a git repository: <repo>/.git").
-// THE EXIT STATUS IS THE PREMISE: no capture, no comparison, no printf, no shell around it. An earlier
-// cut ran the three reads inside a bash `[ ]` with a command substitution; that construction died in a
-// word-order defect (the program word landed after its own args, so bash ran `-c` as a program, the
-// substitution printed nothing, and the collapsed `[ ]` turned a TEST ERROR into a silent "not a
-// repository"), and the fix is not to quote the substitution better but to delete the shell -- a verdict
-// that survives how its text was rendered is not a verdict, it is a rendering.
-// THE safe.directory GRANT RIDES ALONG for the same reason every untrusted-principal call takes it:
-// without it git 2.43 refuses ownership of a tree the caller does not own BEFORE resolving anything,
-// which would make a real repository look like a refusal. It is the one-path grant derived from the same
-// repo the --git-dir names; the narrowest grant is the only shape this can spell.
-// THE ARGS LIST IS ARGS-ONLY, EXACTLY LIKE git_config_local_set_args AND EVERY SIBLING THAT FEEDS
-// argv_command(program: git_program(), arguments: _). It must NOT carry the program word: the ArgvCommand
-// that executes it already supplies program: git_program(), so a list that began with "git" would run
-// `git git -c ...` and git would answer "'git' is not a git command" (exit 1) -- which is what a
-// git_argv_of_args wrapper here did, and srv1 caught (job r14328p3t2, 96f6c467ab9c): the premise halted at
-// git-worker-subtree-premise on EVERY repository, committed ones included, because the program word was
-// doubled. git_argv_of_args is for the shape_*_argv LIST form that carries its own program word (it is a
-// whole command line, not the arguments field of an ArgvCommand); this is the arguments field, so it is
-// args-only and the program word has ONE home -- the ArgvCommand's program. A claim pins the executing
-// shape directly: the ArgvCommand's program (git) and its arguments (safe.directory override, then
-// --git-dir <repo>/.git, then rev-parse --absolute-git-dir), NOT a list that contains the program word.
 fn git_absolute_git_dir_premise_args(repo: NonEmptyStr) -> List<String> {
   concat(
     git_safe_directory_override_args(grant: SafeDirectoryGrant { path: repo }),
@@ -1627,18 +1050,12 @@ fn git_absolute_git_dir_premise_argv(repo: NonEmptyStr) -> ArgvCommand {
   argv_command(program: git_program(), arguments: git_absolute_git_dir_premise_args(repo: repo))
 }
 
-// gitrepository-layout(5): a non-bare repository keeps its GIT_DIR in the `.git` directory at the
-// root of its working tree.
 data git_non_bare_git_dir_name: String = ".git"
 
 fn git_non_bare_git_dir(worktree: NonEmptyStr) -> NonEmptyStr {
   join([worktree as String, "/", git_non_bare_git_dir_name], "") as NonEmptyStr
 }
 
-// gitrepository-layout(5): a linked worktree's `.git` is a file whose first line is `gitdir: <path>`.
-// Reading that file as data finds the private git dir without running git inside the worktree (so
-// the worktree owner's config and dubious-ownership check never enter). A main checkout's `.git` is
-// a directory and is the git dir itself.
 data git_dir_file_prefix: String = "gitdir:"
 
 fn git_dir_path_from_gitfile(contents: String) -> String? {
@@ -1667,17 +1084,6 @@ fn resolve_git_dir_pointer(worktree: FilePath, pointer: String) -> NonEmptyStr {
   }
 }
 
-// A LOCAL FETCH SOURCE IS TRUSTED AT ITS GIT DIR, NOT ITS WORKTREE. `git fetch <path>` spawns
-// git-upload-pack(1) on <path>, and upload-pack enters the repository through enter_repo() (git
-// path.c), which probes `<path>/.git` before `<path>` and -- with the CVE-2024-32004 fix, present in srv1's
-// packaged git 1:2.43.0-1ubuntu7.3 (an Ubuntu security backport, so no upstream version number
-// bounds it) -- checks ownership with die_upon_dubious_ownership() against the directory it ENTERED. For a
-// non-bare source that is the git dir, so a safe.directory naming the worktree is never the path
-// compared (srv1 journal 2026-09-25 02:07:36: "detected dubious ownership in repository at
-// <checkout>/.git" under `-c safe.directory=<checkout>`). The worktree form is NOT added beside it:
-// upload-pack consults no working tree, and the fetching repository (`-C`) is the caller's own, so
-// a second trusted path would widen trust for nothing. The source this is derived for is a non-bare
-// checkout; a bare source would refuse loudly with the same typed cause, never pass silently.
 fn git_local_fetch_source_grant(source: NonEmptyStr) -> SafeDirectoryGrant {
   SafeDirectoryGrant { path: git_non_bare_git_dir(worktree: source) }
 }
@@ -1686,28 +1092,10 @@ fn git_dir_fetch_source_grant(git_dir: NonEmptyStr) -> SafeDirectoryGrant {
   SafeDirectoryGrant { path: git_dir }
 }
 
-// THE SOURCE TRUST RIDES INSIDE --upload-pack, BECAUSE A `-c` ON THE FETCH NEVER REACHES UPLOAD-PACK.
-// For a local-path remote git connect.c git_connect() (PROTO_LOCAL) spawns the upload-pack command
-// with `local_repo_env` (environment.c) pushed as variables to UNSET, and that list carries
-// GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT -- the channel through which `git -c` reaches child
-// processes. So `git -c safe.directory=<S>/.git fetch <S>` configures the fetch and not the process
-// that checks ownership. Measured on srv1 (git 1:2.43.0-1ubuntu7.3, service user fetching from the
-// runner-owned srv1-12 checkout into a scratch repository, 2026-09-25, proud-deer-538):
-// (A) `git -c safe.directory=<S>/.git -C <T> fetch <S> HEAD` REFUSED with dubious ownership;
-// (B) `git -C <T> fetch --upload-pack="git -c safe.directory=<S>/.git upload-pack" <S> HEAD`
-// SUCCEEDED and fetched c107839e. The `-c` inside the command is parsed BY the upload-pack process
-// itself, after the scrub. The same connect.c branch sets use_shell, so git hands this string to
-// `sh -c` (appending the quoted repository path): the grant path is therefore QUOTED, never
-// spliced -- the whole `safe.directory=<path>` word goes through extdeps.exec.command shell_quote
-// (POSIX single quoting), which is total, so no path is refused and no metacharacter is live.
 fn git_local_fetch_upload_pack_command(grant: SafeDirectoryGrant) -> String {
   join(git_argv_of_args(args: ["-c", shell_quote(arg: join([git_safe_directory_key, "=", grant.path as String], "")), "upload-pack"]), " ")
 }
 
-// THE IN-REPO SET, WITHOUT THE PROGRAM WORD: the argv form below is the shape a spawner runs; this one is the
-// shape a CALLER that already names the program needs — a step row that carries {program, arguments}, or a
-// witness that runs the tool through the harness's own exec route. One spelling of the words, two dressings, so
-// no caller has to write `-C <repo> config --local` by hand and drift from the spawner's.
 fn shape_git_config_local_in_repo_args(repo: FilePath, key: String, value: String) -> List<String> {
   ["-C", repo as String, "config", "--local", key, value]
 }
@@ -1716,12 +1104,6 @@ fn shape_git_config_local_in_repo_argv(repo: FilePath, key: String, value: Strin
   git_argv_of_args(args: shape_git_config_local_in_repo_args(repo: repo, key: key, value: value))
 }
 
-// THE READBACK OF THE THREE POSTURE KEYS, as a command rather than as a service operation, so a
-// witness can run it through the SAME route the writers run and ask the repository what it now says.
-// `--local` on BOTH sides, and it is not decoration: the writers refuse the global and system files, and
-// a read that consulted them could be satisfied by a developer's own ~/.gitconfig -- the claim would
-// then pass while the repository said nothing. A missing key prints nothing and exits 1, which the
-// caller reads as Refused, and an empty answer is not `group`.
 fn git_local_config_get_command(repo: FilePath, key: String) -> ArgvCommand {
   argv_command(
     program: git_program(),
@@ -1729,26 +1111,14 @@ fn git_local_config_get_command(repo: FilePath, key: String) -> ArgvCommand {
   )
 }
 
-// A BRANCH POINTING WHERE HEAD POINTS, the seed a pack-refs witness needs: `git branch <name>` mints a
-// LOOSE ref under refs/heads/, which is what makes a packed-refs file afterwards the packer's doing and
-// not the clone's or the init's.
 fn git_branch_command(repository_dir: String, branch: NonEmptyStr) -> ArgvCommand {
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "branch", branch as String])
 }
 
-// IS THE REF STILL REACHABLE, asked of git itself. `--verify --quiet` exits non-zero when the ref does
-// not name an object, so the ANSWER IS THE EXIT CODE and there is nothing to parse -- which is the point
-// after a pack-refs: a packer that wrote a packed-refs git itself cannot resolve must not be able to
-// pass. `-C` is carried because a ref query without it answers about whatever directory the process
-// happens to sit in.
 fn git_show_ref_verify_quiet_command(repository_dir: String, target: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "show-ref", "--verify", "--quiet", target])
 }
 
-// THE READBACK, IN BOTH REALIZATIONS. `--local` on BOTH sides is not decoration: the writers refuse the
-// global and system files, and a read that consulted them could be satisfied by a developer's own
-// ~/.gitconfig -- the claim would pass while the repository said nothing. A missing key prints nothing
-// and exits 1, which the caller reads as Refused, and an empty answer is not `group`.
 data git_config_local_get_option_words: List<String> = ["config", "--local", "--get"]
 
 fn git_config_local_get_words(repo: FilePath, key: String) -> List<String> {
@@ -1763,19 +1133,48 @@ fn shape_git_rev_parse_head_args() -> List<String> {
   ["rev-parse", "HEAD"]
 }
 
-// A worktree removal WITHOUT force: git itself refuses a tree with uncommitted changes, so the
-// release's own cleanliness check is backed by the tool's.
 fn shape_git_worktree_remove_argv(path: FilePath) -> List<String> {
   ["worktree", "remove", path as String]
 }
 
-// Remote-tracking branches containing HEAD; non-empty means the head is on a remote.
+fn shape_git_worktree_remove_force_argv(path: FilePath) -> List<String> {
+  ["worktree", "remove", "--force", path as String]
+}
+
 fn shape_git_branch_remote_contains_head_args() -> List<String> {
   ["branch", "-r", "--contains", "HEAD"]
 }
 
 fn shape_git_merge_base_args(left: String, right: String) -> List<String> {
   ["merge-base", left, right]
+}
+
+fn shape_git_diff_name_only_range_args(base: String, head: String) -> List<String> {
+  ["diff", "--name-only", base, head]
+}
+
+fn shape_git_ls_tree_path_args(revision: String, path: String) -> List<String> {
+  ["ls-tree", "--", revision, path]
+}
+
+fn shape_git_rev_parse_tree_of_head_args() -> List<String> {
+  ["rev-parse", "HEAD^\{tree\}"]
+}
+
+fn shape_git_status_porcelain_clean_check_args() -> List<String> {
+  ["status", "--porcelain"]
+}
+
+fn shape_git_ls_tree_recursive_names_of_tree_args(tree_oid: String) -> List<String> {
+  ["ls-tree", "-r", "--name-only", "--", tree_oid]
+}
+
+fn shape_git_diff_name_only_no_renames_range_args(base: String, head: String) -> List<String> {
+  ["diff", "--name-only", "--no-renames", base, head]
+}
+
+fn shape_git_show_file_at_ref_args(ref: String, path: String) -> List<String> {
+  ["show", concat(concat(ref, ":"), path)]
 }
 
 fn shape_git_status_porcelain_nul_args() -> List<String> {
@@ -1790,12 +1189,6 @@ fn shape_git_commit_message_args(message: String) -> List<String> {
   ["commit", "-q", "-m", message]
 }
 
-// COMMAND-LINE `-c` WINS OVER REPOSITORY AND WORKTREE CONFIG for these keys (git-config(1)).
-// A worker that can write objects/refs must not be able to make the controller's later git
-// invoke hooks, fsmonitor, sshCommand, or diff.external. This is not a complete filter
-// table; pairing it with not carving out .git/config and .git/hooks is what closes planting.
-// The attribute-selected programs (merge, filter and diff drivers) have config-defined names
-// and are bound per invocation by git_attribute_selected_program_refusal_args below.
 fn git_command_config_inert_args() -> List<String> {
   [
     "-c", "core.hooksPath=/dev/null",
@@ -1806,35 +1199,10 @@ fn git_command_config_inert_args() -> List<String> {
   ]
 }
 
-// ATTRIBUTE-SELECTED EXTERNAL PROGRAMS: THE KEYS git_command_config_inert_args CANNOT NAME. A merge
-// driver (merge.<name>.driver), a filter (filter.<name>.clean / .smudge / .process) and a diff driver
-// (diff.<name>.textconv / .command) are each an external command whose NAME is chosen by a
-// gitattributes file -- in a linked worktree, the checkout's own in-tree .gitattributes -- and whose
-// COMMAND comes from config. None is touched by core.hooksPath. A command spelled relative to the
-// checkout (the repository's own `merge.generated-artifact.driver = bash .githooks/...`) runs whatever
-// that checkout holds, so a controller git over a worker-derived checkout runs worker-owned code with
-// the controller's permissions. An attribute that names an UNDEFINED driver falls back to git's own
-// built-in (git-attributes(5)), so only the CONFIGURED names are executable, and those are a fact of the
-// config this same git reads -- discovered by one listing below, never enumerated by hand, because an
-// operator may configure a name this module has never heard of.
-//
-// EVERY CONFIGURED KEY IS BOUND TO A REFUSAL, NOT TO A SUCCESS. `false` is the shell's own builtin, so it
-// executes nothing from the checkout. For a merge driver a nonzero exit is git's conflict answer: %A keeps
-// the ours side, the path is left unmerged, and the merge exits nonzero -- exactly the contract the
-// generated-artifact driver keeps on purpose, so a generated-artifact divergence stays a conflict. An
-// EMPTY command would be the wrong binding: the shell exits 0 on it and git takes ours as a clean merge.
-// For a filter, a failed clean or smudge is ignored unless the filter is required, so each discovered
-// filter name is also made required and the operation stops instead of passing bytes through unfiltered.
-// For a diff driver a failed textconv or external diff stops the diff. Command-line `-c` wins over
-// repository and worktree config (git-config(1)).
 data git_attribute_selected_program_key_pattern: String = "^(merge\\..*\\.driver|filter\\..*\\.(clean|smudge|process)|diff\\..*\\.(textconv|command))$"
 data git_attribute_selected_program_refusal_command: String = "false"
 data git_filter_key_prefix: String = "filter."
 
-// The listing: every configured key matching the pattern, one canonical name per line (section and
-// variable lowercased, subsection verbatim -- the spelling `-c` accepts back). A subsection may hold any
-// character except newline and NUL, so a line is exactly one key. It exits 1 with nothing printed when no
-// key matches.
 fn shape_git_config_attribute_selected_program_names_args() -> List<String> {
   ["config", "--name-only", "--get-regexp", git_attribute_selected_program_key_pattern]
 }
@@ -1847,15 +1215,11 @@ type GitAttributeSelectedProgramBinding
   = GitAttributeSelectedProgramsRefused { config_args: List<String> }
   | GitAttributeSelectedProgramUnbindable { key: String, reason: String }
 
-// filter.<name>.<leaf> -> filter.<name>.required; <name> may itself contain dots, so only the leaf is cut.
 fn git_filter_required_key(key: String) -> String {
   let parts = split(s: key, delimiter: ".")
   concat(join(take_prefix(xs: parts, n: length(xs: parts) - 1), "."), ".required")
 }
 
-// A key holding `=` cannot be spelled as `-c <key>=<value>`: git splits that word at its FIRST `=`, so
-// the override would land on a different key and the configured command would still run. That key is
-// unbindable and the caller refuses rather than run git.
 fn git_attribute_selected_program_refusal_args(keys: List<String>) -> GitAttributeSelectedProgramBinding {
   fold(keys, init: GitAttributeSelectedProgramsRefused { config_args: [] }, f: (acc, key) => match acc {
     GitAttributeSelectedProgramUnbindable { key: k, reason: r } => GitAttributeSelectedProgramUnbindable { key: k, reason: r }
@@ -1885,58 +1249,6 @@ fn git_observe_meta_shell_fragment() -> String {
   )
 }
 
-// FORCED, REPOSITORY-ADDRESSED REF EXCHANGE -- FetchForcedRefInRepo and PushForcedRefInRepo.
-// `--force` with an explicit refspec is git's own interface for `make the destination equal the
-// source`, which is what a scratch exchange channel between two processes needs and what a
-// publication does NOT: these are deliberately not the operations git.PublicationTransport
-// declares, and neither is a lease-bearing form. `--quiet` suppresses progress on a channel whose
-// only consumer reads exit_code and stderr. Both take their repository as a parameter rather than
-// inheriting the process working directory, per
-// remote_url_takes_its_repository_as_a_parameter_note, and both report exit_code and stderr rather
-// than a success Bool, per ls_remote_reports_termination_not_success_note.
-
-// THE SIX WRITE/READ OPERATIONS BELOW MODEL GIT'S ORDINARY INTEGRATION SURFACE — stage, commit,
-// branch checkout, merge, and the unmerged-stage read — each taking its repository as a parameter
-// rather than inheriting the process's checkout, for the reason
-// remote_url_takes_its_repository_as_a_parameter_note gives: an operation that answered for
-// whatever directory the process happens to stand in would confirm a result for the wrong
-// repository while looking entirely ordinary. They report exit_code and stderr and NOT a success
-// Bool, per ls_remote_reports_termination_not_success_note: the seed derives exit_success as
-// exactly exit_code == 0, so the pair would carry one fact twice and make a contradictory pair
-// writable. That narrowing matters most for MergeNoEditInRepo, whose nonzero exit is an ANSWER
-// rather than a failure — a caller asking whether a merge left the tree conflicted reads the code,
-// and an operation pre-judging it as unsuccessful would decide something only the caller can. They
-// declare no exit block, per ls_remote_carries_no_exit_block_note: those arms are parsed,
-// re-emitted, and never realized, so authoring one here would mint a fresh declared-but-unrealized
-// instance. Committer identity is deliberately not an input — a caller sets user.email and
-// user.name through ConfigLocalSetInRepo, so identity stays one modeled binding rather than a
-// second per-commit representation.
-
-// Independent repository-coherence observations. WriteTreeInRepo asks git to serialize the
-// repository's actual index; TrackedWorktreeDiffFromInRepo compares tracked working-tree content
-// directly with a named treeish. The latter deliberately does not use status, diff-index or
-// diff-files: each incorporates the index and can therefore report a false difference when the
-// index is the stale side of the three-way state being diagnosed.
-
-// WHY `DiffNameOnlyNoRenames` EXISTS BESIDE `DiffNameOnly`, WHICH IS THE ONLY DIFFERENCE A READER
-// WILL WANT EXPLAINED. `diff.renames` defaults to true, so a pure rename prints only the
-// DESTINATION path: over a `git mv a.txt b.txt`, `git diff --name-only HEAD~1 HEAD` prints `b.txt`
-// alone while the same diff with `--no-renames` prints `a.txt` and `b.txt` (measured in a scratch
-// repository, 2026-09-03). A caller asking which branches touch a path would therefore be told
-// nobody touches it by the branch that is DELETING it -- the answer least safe to be wrong about,
-// and the reason `gunbc.path_writer_set` requires the rename-blind reading.
-//
-// They are two operations rather than one with a flag because they model two different upstream
-// behaviours -- git's rename-detecting diff and its path-literal diff -- and a caller must choose
-// which question it is asking. `DiffNameOnly` remains correct for the destination-only view.
-// git.Core LogPathCommits is git-log(1) --format=%H -- <path>: every commit reachable from HEAD
-// that changed <path>, newest first. It needs history: on a shallow clone it answers only the
-// commits present.
-// git.Core RestoreBlobTo is git-restore(1) --source=<ref> --worktree -- <path> under --work-tree=<dir>: writes the blob
-// at <ref>:<path> to <dir>/<path> BYTE-EXACTLY and leaves the index untouched. This is the
-// byte-exact counterpart of Show: Show's content arrives through the shell stdout channel, whose
-// retained text is trailing-whitespace trimmed, so it cannot carry a blob whose meaning ends in
-// whitespace (a patch ending in blank context lines). Read <dir>/<path> with Filesystem.Read.
 service git.Core {
   operation CurrentBranch {
     requires none
@@ -2066,10 +1378,6 @@ service git.Core {
     transport shell { argv: ["git", "-C", "{repository_path}", "diff", "--name-only", "-z", "{treeish}", "--"] }
   }
 
-  // git grep's fixed-string search over the tracked tree (git-grep(1): -n prefixes each match with
-  // its path and 1-based line number, -F takes the pattern literally, -I skips binary files). Like
-  // LsRemoteHeads it declares no exit block: git grep exits 1 when nothing matches, which is a
-  // reading rather than a failure, so the caller reads exit_code and stderr itself.
   operation GrepFixedLinesInRepo {
     requires opaque
     input { repository_path: String, pattern: String, pathspec: String }
@@ -2623,7 +1931,6 @@ fn shape_git_worktree_add_argv(path: FilePath, branch: NonEmptyStr, remote_ref: 
   ["worktree", "add", path as String, "-b", branch as String, remote_ref as String]
 }
 
-// Worktree at an EXISTING branch (no -b): the branch is created elsewhere and this checks it out.
 fn shape_git_worktree_add_branch_argv(path: FilePath, branch: NonEmptyStr) -> List<String> {
   ["worktree", "add", path as String, branch as String]
 }
@@ -2636,11 +1943,6 @@ fn shape_git_commit_allow_empty_args(message: String) -> List<String> {
   ["commit", "-q", "--allow-empty", "-m", message]
 }
 
-// THE SAME COMMIT IN A NAMED REPOSITORY. The bare shape above is what the carrier runs, because its exec route
-// carries the working directory itself; a caller that runs the tool through a route which does NOT (the harness
-// exec route, where every wet witness runs) must name the repository on the command line, or the commit lands in
-// whatever repository happens to be the process's working directory — which is how a fixture meant to stand a
-// throwaway carrier up once committed into the tree it was run from.
 fn shape_git_commit_allow_empty_in_repo_args(message: String, repo: FilePath) -> List<String> {
   concat(["-C", repo as String], shape_git_commit_allow_empty_args(message: message))
 }
@@ -2680,9 +1982,6 @@ fn shape_git_remote_get_url_argv(
   ["-C", repo as String, "remote", "get-url", remote as String]
 }
 
-// THE REMOTE ADD — the write-side counterpart of the read above, spelled once here. A repository is not a carrier
-// until the branch its snapshot publishes has somewhere to be pushed, and the caller that stands one up (a
-// deployment step, a wet fixture) names its own program, so these are the bare words plus the in-repo dressing.
 fn shape_git_remote_add_args(remote: NonEmptyStr, url: String) -> List<String> {
   ["remote", "add", remote as String, url]
 }
@@ -2695,18 +1994,6 @@ fn shape_git_remote_add_in_repo_args(
   concat(["-C", repo as String], shape_git_remote_add_args(remote: remote, url: url))
 }
 
-// ---- Sanctioned IN-REPO argv for the workdir-FREE route ------------------------------------
-// A git step that carries no working directory must name the repository it acts on: the wall
-// (`gunbc/git_argv_route_wall.dag`) admits a workdir-free argv only when it is dressed `-C <dir>` /
-// `--git-dir <dir>`, or its verb is a safe read-only inspection. These builders produce exactly that
-// dressing so a step reaching the sanctioned spawn route (`gunbc/git_workdir_free_route.dag`) names
-// its place. They live with the other `shape_git_*` argv so a route never hand-spells a word list
-// (`gunbc.design_argument::interface_realization_policy`); they build a word list only -- no spawn,
-// no grounding, no policy (`extdeps/git.dag` stays anemic).
-
-// `git init` a fresh repository at `<parent>/<leaf>`, expressed as the wall's sanctioned dressing
-// (cd into the already-existing `<parent>`, init the relative leaf) rather than a bare `init <path>`
-// -- which carries no place and is refused at a workdir-free route. Identical result.
 fn shape_git_init_in_parent_args(parent: String, leaf: String) -> List<String> {
   ["-C", parent, "init", "-q", leaf]
 }
@@ -2759,9 +2046,6 @@ fn shape_git_read_tree_in_repo_args(repo: String, revision: String) -> List<Stri
   ["-C", repo, "read-tree", revision]
 }
 
-// A commit into a named repository given by BOTH its git-dir and its work-tree (the sandbox-commit
-// dressing). Admitted by the wall on the strength of `--git-dir` naming the repository, never on
-// `--work-tree` (see `git_argv_is_in_repo_dressed`).
 fn shape_git_commit_in_git_dir_work_tree_args(
   git_dir: String,
   work_tree: String,
@@ -2791,9 +2075,6 @@ fn shape_git_init_bare_argv(path: FilePath) -> List<String> {
   ["init", "--bare", path as String]
 }
 
-// THE IN-REPO `init -q`, WITHOUT THE PROGRAM WORD — the same reason as `shape_git_config_local_in_repo_args`:
-// a step row names its program itself, and must not re-spell these words. `git init` on an existing repository
-// is a no-op re-init rather than an error, which is what lets a caller stand a repository up idempotently.
 fn shape_git_init_in_repo_args(repo: FilePath) -> List<String> {
   ["-C", repo as String, "init", "-q"]
 }
@@ -2841,8 +2122,6 @@ fn shape_git_rev_parse_argv(repo: FilePath, target: GitRef) -> List<String> {
   ["-C", repo as String, "rev-parse", target as String]
 }
 
-// The EXISTENCE test for a ref whose absence must be a typed refusal rather than a failing
-// mutation: `git rev-parse --verify --quiet <ref>` exits 1 silently when the ref does not exist.
 fn shape_git_rev_parse_verify_quiet_argv(repo: FilePath, ref_name: GitRef) -> List<String> {
   ["-C", repo as String, "rev-parse", "--verify", "--quiet", ref_name as String]
 }
@@ -2864,24 +2143,8 @@ service git.Worktree {
   }
 }
 
-// THE URL OF ONE REMOTE, WHICH IS DELIBERATELY LESS THAN A REMOTE.
-//
-// `GitRemote` above carries name, url and fetch_refspec, and is the right shape for describing a
-// remote in full. A deployed tree's desired state is narrower than that: it manages the URL and
-// deliberately does NOT manage the fetch refspec, because the host performs no fetch -- its
-// remote-tracking refs arrive through the tree sync, and advertising a refspec would advertise a
-// fetch that must not happen. Reusing `GitRemote` for that desired state would state a fact about
-// the refspec that nobody intends to hold, so the property is named for what it actually is.
-//
-// This is one property of a remote, not a second representation of one: there is no url field here
-// that competes with `GitRemote.url` for the same question, because a `GitRemoteUrlAt` names a
-// remote IN A REPOSITORY and `GitRemote` names a remote in the abstract.
-
 type GitRemoteName = NonEmptyStr
 
-// Identity is repository x remote NAME, and neither half is optional. Keying on the name alone
-// would fuse every deployment's `origin` into one member; keying on the URL would make a URL
-// correction read as a remove plus an add rather than the change it is.
 type GitRemoteUrlAt {
   repository_path: FilePath
   name: GitRemoteName
@@ -2892,31 +2155,10 @@ type GitRemoteUrlMember {
   url: NonEmptyStr
 }
 
-// The config key is spelled ONCE, here, so no consumer writes the literal `remote.origin.url`.
-// git's configuration grammar is git's, and a product module that spells a config key is a second
-// authority for it in exactly the way a product module spelling `[Service]` is one for systemd.
 fn git_remote_url_config_key(name: GitRemoteName) -> NonEmptyStr {
   join(["remote.", name as String, ".url"], "") as NonEmptyStr
 }
 
-// FOUR OUTCOMES, BECAUSE THREE OF THEM DEMAND DIFFERENT ACTIONS.
-//
-// `gunbc.roadmap.roadmap_publish_observe` `worktree_repository_binding_of` decodes this same operation into
-// three arms and folds "no such remote" together with "not a repository" into one unreadable arm.
-// That is correct for its question, which is only whether a worktree it already trusts is bound to
-// the expected repository. It is wrong for a CONVERGENCE question, where the two differ absolutely:
-// an absent remote is a member to add, and an unusable repository is a plan refusal. Collapsing
-// them would let a malformed or inaccessible repository present as an ordinary absence and license
-// a write against state that was never observed -- the empty-observation narrow gunbc.design_argument::fail_closed names,
-// where a read that could not answer is rendered as the answer "nothing is there".
-//
-// The exit codes are git's own, observed live on srv1 2026-08-18: `remote get-url` answers 2 with
-// `error: No such remote 'origin'` for an unconfigured remote, and 128 with `fatal: not a git
-// repository` when the path is not a repository at all.
-//
-// A zero exit with empty stdout is UNREADABLE, not an empty URL, following the precedent
-// `worktree_head_observation_note` sets in the module cited above: git can exit zero and print
-// nothing, and reporting that as an observed URL would put the empty string where an address goes.
 type GitRemoteUrlObservation
   = GitRemoteUrlObserved { member: GitRemoteUrlMember }
   | GitRemoteUrlAbsent { at: GitRemoteUrlAt }
@@ -2951,13 +2193,6 @@ fn git_remote_url_observation_of(
   }
 }
 
-// ONE COMPONENT OF A REF NAME, as git-check-ref-format(1) admits it (git-scm.com/docs/git-check-ref-format):
-// no slash (a component sits between two), no leading dot, no `..`, no space, none of ~ ^ : ? * [ \, no `@{`,
-// and no `.lock` suffix. It carries those rules and NOT the control-character, DEL or trailing-dot rules, so a
-// name it admits may still be refused by git -- loudly, at the ref write -- and nothing here claims otherwise.
-// Its consumers are the qualification branch (gunbc.runner.runner_qualification_ref_pin qualification_branch_name)
-// and the runner group observer that admits one branch under a prefix
-// (gunbc.runner.runner_group_restriction_observation), which ask the same question of the same upstream.
 fn git_ref_component_admitted(component: String) -> Bool {
   string_length(s: component) > 0
     && !starts_with(s: component, prefix: ".")

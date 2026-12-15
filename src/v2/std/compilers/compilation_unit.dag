@@ -95,68 +95,6 @@ type PartitionInterfaceClosureState {
   stable: Bool
 }
 
-// Shared home for the agnostic unit of separate compilation and linkage (crate / translation-unit /
-// package / assembly are target nicknames). partition_fold_outcome is the sole producer of interface +
-// deps; members and unit identity are the only inputs, both via the assignment map Map<ModuleId,
-// CompilationUnitId>. The unit carries NO artifact identity: an emitted-artifact name is a
-// REALIZATION spelling, derived by each target from the agnostic unit id plus its own target
-// context (C: c_translation_unit_basename), never a second field on the shared carrier. An
-// `artifact: CompilationUnitArtifactId` field previously sat here, always populated by rebranding
-// `id` — a derived field that claimed independent information while carrying none, so
-// `CompilationUnit { id: "unit-a", artifact: "unit-b" }` was writable and made one unit claim two
-// target identities (review 2026-08-01). Removing the field makes that specimen unwritable rather
-// than merely refused; the retained evidence is the compile-refusal witness over the removed field,
-// not a runtime falsifier (gunbc.design_argument::guarantee_ladder dissolution-on-climb keeps the evidence, deletes the machinery).
-// interface carries declaration CONTENT as Node carriers (not name lists), including the transitive
-// by-value type-definition closure needed to render cross-unit boundaries (Rust crate visibility, C
-// header struct layout). Default: home supplies the full referenced-declaration set; each target R3
-// projects what it needs from that superset. R4 validity is an interface only — each target
-// realization supplies validate_partition_r4.
-
-// interface derivation (partition_fold_outcome): (1) collect exported declaration Nodes from member modules
-// referenced across the partition boundary; (2) close transitively under by-value type references
-// using ModuleTypeDefinitionRow { identity, definition } rows (definition may be Conj-bodied or
-// Atom-rooted; identity is authoritative, not inferred from shape); (3) canonicalize as a set
-// (dedupe by content_hash, sort by hash). Closure budget = member export+type-def row count + 1;
-// PartitionInterfaceTruncated if budget exhausts without fixpoint. Default: home supplies full
-// referenced-declaration set + by-value type defs; each target R3 may project a subset.
-
-// R4 validity interface (locked 2026-07-16, eager-ferret-110; inputs narrowed for Rust in Pkg7):
-// each realization implements its validate_partition_r4 over the facts its refused causes read,
-// returning PartitionR4ValidityVerdict. Rust refuses only SccSplit and UnitGraphCycle, both facts of
-// the module DAG and the assignment (the unit graph is the module edges projected through the
-// assignment, the same fact partition_fold_outcome derives as CompilationUnit.deps), so Rust's takes
-// (module_dag, components, assignment) -- the components being the DAG's own SCCs, passed in by
-// the one resolve that derives them -- and so can be asked BEFORE any interface is built -- which is where
-// gunbc.crate_partition resolve_partition_over asks it. C's c_validate_partition_r4 keeps the units, because its
-// ByValueTypeCycle reads the derived interfaces. Each cause is a realization-agnostic
-// STRUCTURAL condition; each realization decides which it refuses. SccSplit (a module
-// strongly-connected-component split across units) and UnitGraphCycle (a cycle in the unit
-// condensation) are refused by Rust (crates are acyclic) but ACCEPTED by C (translation units link
-// cyclically via forward declarations) — so the C realization must NOT refuse mere module-SCC-split
-// or unit-graph-cyclicity, else it silently bakes in acyclic and the two-realization stress test
-// goes vacuous. LinkageCycle is the linkage-condensation cycle C is permissive on. ByValueTypeCycle
-// (added 2026-07-16, eager-ferret-110, C-realization-surfaced) is an incomplete by-value type
-// reference cycle that cannot be broken by forward declaration — genuinely invalid in BOTH Rust and
-// C (an unbreakable type-layout cycle across a unit boundary, distinct from a linkage cycle), so it
-// is a universal cause, not a C nickname. The home exposes PartitionR4ValidityVerdict +
-// PartitionR4ValidityCause as a closed coproduct (SccSplit | UnitGraphCycle | LinkageCycle |
-// ByValueTypeCycle | PartitionInputRejected) — never a string tag discriminator or a hardcoded
-// acyclic check here. PartitionInputRejected carries a PartitionFoldRefusalCause unchanged: a
-// realization that cannot READ the module DAG has not established validity, and it restates the
-// home's cause rather than minting a realization-local nickname for it (gunbc.design_argument::single_authority).
-
-// partition_fold_outcome is the ONLY entry for derived interface/deps: map lookup Rejected and
-// interface-closure saturation without fixpoint return PartitionFoldRefused with a typed cause —
-// never a partial interface. The List-returning compat wrappers that sat beside it
-// (partition_fold, partition_unit_interface, compilation_unit_from_partition,
-// partition_boundary_dep_targets, partition_unit_deps, module_export_declarations,
-// module_type_definition_rows) collapsed a refusal into [] or into an empty-shell
-// CompilationUnit; they are DELETED rather than fixed, because a surviving wrapper is the
-// attractor gunbc.design_argument::replacement_migration names -- every nearby question keeps being answered in its
-// vocabulary. There is no unwrapping surface to reach for: a caller that wants units matches
-// PartitionFoldOk and answers PartitionFoldRefused itself.
-
 data construction_justification: ConstructionJustification = ConstructionJustification {
   class: WallNow {
     mechanism: SingleAuthority,
@@ -270,17 +208,10 @@ fn list_snoc_unique_node(items: List<Node>, item: Node) -> List<Node> {
   }
 }
 
-// A DETERMINISM ORDER WITH NO SEMANTIC MEANING. Its only consumer, list_unique_sorted_nodes, sorts so
-// that equal content hashes are adjacent; which of two distinct hashes comes first carries no fact.
-// So the key is the digest's hex text, the orderable representation Fnv1a64Structural already
-// carries, and not the record: a record declares no order, and ordering one would invent a meaning.
 fn node_sort_key(n: Node) -> Fnv1a64StructuralDigestHex {
   content_hash(n: n).digest
 }
 
-// Same canonicalize-before-dedup rule as `list_unique_sorted_ids`: the old version rescanned the
-// growing result before sorting it. Sorting by the exact content identity used for node membership
-// makes one neighbour comparison sufficient and removes that quadratic sibling.
 fn list_unique_sorted_nodes(items: List<Node>) -> List<Node> {
   fold(
     items |> sort_by(node_sort_key),
@@ -322,15 +253,6 @@ fn module_type_definition_rows_outcome(
   }
 }
 
-// Resolve each member's exports and type-definition rows ONCE and CARRY them. The shape this
-// replaces asked the two Maps again at every step of the interface closure through
-// `module_export_declarations` / `module_type_definition_rows`, whose Rejected arm answered [] --
-// a refusal widened into an empty interface on a production route (gunbc.design_argument::fail_closed: a failure arm
-// must refuse, never widen). A pre-pass walked every member to detect exactly that rejection and
-// then discarded both values, so the closure below it re-established a fact its predecessor already
-// had (gunbc.design_argument::earliest_unjustified_boundary). With the rows carried, no map lookup runs inside the closure at all:
-// the swallowing arm has no site to exist at rather than being refused at one, and the repeated
-// map_get_checked is gone with it.
 fn resolve_module_interface(
   module_dag: ModuleDag,
   module: ModuleId
@@ -948,4 +870,3 @@ fn partition_interface_contains_node(interface: List<Node>, needle: Node) -> Boo
   let needle_hash = content_hash(n: needle)
   any(xs: interface, predicate: fn(n) { content_hash(n: n) == needle_hash })
 }
-

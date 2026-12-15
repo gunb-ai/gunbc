@@ -41,13 +41,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-// DATABANK WAS ABSENT FROM THE 2026-08-18 CENSUS ENTIRELY, and its absence hid two things at
-// once. It is a multi-site operator in this metro, so a missing operator is several missing
-// candidates rather than one. And its Orangeburg campus is in NEW YORK - the census as it stood
-// carried twenty-three New Jersey facilities and seven Pennsylvania ones and not a single New
-// York site, which had been read as a consequence of the Equinix refusal. It was not: the Equinix
-// campus that ruling names is itself in Secaucus, New Jersey. New York was never refused. It was
-// never surveyed, and this row is the first one.
 data databank_lga4_orangeburg: ColoFacilityRow = ColoFacilityRow {
   operator_label: "DataBank",
   facility_label: "DataBank LGA4 Orangeburg",
@@ -60,30 +53,6 @@ data databank_lga4_orangeburg: ColoFacilityRow = ColoFacilityRow {
   facility_note: "10 MW critical IT load with N+1 redundancy, marketed for high-density deployments including liquid cooling. Rockland County, north of the Hudson waterfront - the distance axis has no measured route for it and the census's planning estimates were drawn from Jersey City, so this candidate owes a route reading before it can be ranked against the Secaucus corridor.",
 }
 
-// THE DENSEST CABINET CLAIM IN THE CENSUS BY AN ORDER OF MAGNITUDE. Read against a fleet drawing
-// 650 W per 1U node, a 35 kW air-cooled cabinet is not a constraint at all - it would hold the
-// entire twenty-one node fleet twice over on air alone, where the densest PRICED product modelled
-// in this metro holds three. That gap between what is marketed and what is published for retail
-// sale is the census's central finding, and it is a reason to obtain quotes rather than a reason
-// to believe a quote will be affordable: nothing here says what 35 kW costs.
-// DEMOTED ON MAIN AND RESTORED HERE BY THE TRIGGER THE DEMOTION ITSELF NAMED. #10862 demoted this row
-// to DensityUnread, and it was right to: on that carrier the only figure-bearing arms were marketed
-// MAXIMA, so "35kW+ Cab Density Air" was typed as an at-most and the census asserted that a cabinet
-// advertised at thirty-five kilowatts OR MORE refuses 35,001 W. That was the LIVE instance rather than
-// a latent one - the positive control that exists to prove the accessor works was asserting
-// established_watts == 35000 over a floor, so a wrong reading executed under a green witness.
-//
-// The obligation that demotion left said in terms: "RESOLVE by re-typing both as floor-carrying
-// figures once the carrier expresses a quantity's direction; the numerals and wording above are the
-// reading and no re-fetch is required." This carrier expresses direction - CapabilityAtLeast carries
-// a floor as a floor - so the trigger has fired and the row is retyped from the reading it already
-// had. No re-fetch was needed and none was done.
-//
-// THE WORDING IS THE CORRECTED ONE, PER CELL. The first cut read "35kW+ air-cooled, 100kW+
-// liquid-cooled", a fused sentence produced by a summarizing fetch tool and not text on the page. The
-// page carries three separate cells: "N+1 Cooling Design", "35kW+ Cab Density Air", "100kW+ Cab
-// Density Liq". The figures survived verification and the fused wording did not, which is why wording
-// now sits on the figure it establishes rather than once above both.
 data databank_lga4_density: CabinetDensityClaim = DensityPublished {
   figures: FreeSemigroup {
     head: PublishedDensityFigure {
@@ -154,29 +123,6 @@ data databank_lga2_retail_grain: RetailGrainStanding = RetailGrainUnread {
   obligation: "databank.com/data-centers/new-york-city/eighth-avenue/ full-UA HTTP 200, 127126 bytes, subject LGA2=85. Same 'Cabinets Colocation' product label as LGA1, not a demonstrated single-cabinet offer.",
 }
 
-// THE 165 HALSEY SUITE IS NOT AN OPEN OBLIGATION; IT IS EWR1, AND AN EARLIER REVISION OF THIS
-// ANNOTATION SAID OTHERWISE. That revision claimed the operator's Newark facility at the 165 Halsey
-// Street carrier hotel had no row here and that reading the suite page was what would complete the
-// operator's coverage. Both halves were false when written: databank_ewr1_newark carries 165 Halsey
-// Street Suite #500, cited from that very suite page, read 2026-09-08. What is true is the part
-// that made the false version sound plausible - 165 Halsey is a MULTI-OPERATOR BUILDING carried as
-// a building under extdeps.colo.halsey_165, and this module holds DataBank's suite inside it. So
-// the one-row-per-operator-per-building rule is DEMONSTRATED here rather than owed, and the
-// operator's New Jersey index names exactly two sites, EWR1 and EWR2, both now modelled.
-//
-// THE SECOND SITE, NOW READ. The obligation this module carried - locate DataBank's New Jersey
-// facility pages, whose URLs derived from a secondary citation 404ed - is discharged here. The
-// live path is databank.com/data-centers/new-jersey/piscataway/, and the facility is EWR2.
-//
-// THE 85 kW CLAIM THAT PROMPTED THE SEARCH IS NOT REFUTED BY THIS ROW; IT IS A DIFFERENT QUANTITY.
-// A review relayed an 85 kW-per-cabinet figure for the university HPC environment this building
-// hosts. That is a tailored deployment built for one named tenant. The 10kW+ below is what the
-// operator MARKETS to any buyer. Both can be true of one building at once, and reading the first
-// as the second would be the same category error as reading facility megawatts as cabinet density
-// - the error this carrier exists to prevent, wearing a different costume. So the row carries the
-// marketed figure because that is what CabinetDensityClaim is for, and the tenant-specific figure
-// gets no arm here until something consumes it. What was wrong was never the source's number; it
-// was the quantity it would have been filed under.
 data databank_ewr2_piscataway: ColoFacilityRow = ColoFacilityRow {
   operator_label: "DataBank",
   facility_label: "DataBank EWR2 Piscataway",
@@ -189,11 +135,6 @@ data databank_ewr2_piscataway: ColoFacilityRow = ColoFacilityRow {
   facility_note: "Operator page (read 2026-09-08): 3 MW critical IT load, 22,590 IT square feet, N+1 power and cooling, nine onsite carriers, 100 percent renewable sourcing claimed. Middlesex County - the same township as QTS PNJ1, Digital Fortress PNJ and the Digital Realty Piscataway campus. Home to the New Jersey Institute of Technology's Wulver HPC environment per the operator's own press material, which is why a dense-cabinet claim for this building circulates; see the density row for what the facility page actually states.",
 }
 
-// TEN KILOWATTS, NOT EIGHTY-FIVE. The plus sign is the operator's, so this is a marketed floor on
-// a maximum in the same wording style as LGA4's 35kW+. Against a 650 W node it is thirteen nodes
-// of air-cooled headroom - four times the densest PRICED product in this census and a third of
-// what LGA4 markets. It is the reading that makes EWR2 a real candidate and the reading that
-// stops it from being ranked as the dense one.
 data databank_ewr2_density: CabinetDensityClaim = DensityPublished {
   figures: FreeSemigroup {
     head: PublishedDensityFigure {
@@ -214,11 +155,6 @@ data databank_ewr2_retail_grain: RetailGrainStanding = SingleCabinetOffered {
   citation: "databank.com New Jersey Piscataway data center page, read 2026-09-08. The page lists cabinets alongside cages as the space products for this facility, on the same pattern as LGA4; it does not state a minimum commitment, so the quote still owes the answer for a one-cabinet order.",
 }
 
-// THE OPERATOR'S NEW JERSEY SITE IN THE HUDSON-BERGEN-ESSEX CORRIDOR, read 2026-09-08 from the
-// operator's own New Jersey index and the EWR1 facility page beneath it. DataBank sells from a
-// suite inside the 165 Halsey carrier hotel, which the census already carries as a building under
-// extdeps.colo.halsey_165 and as a Hivelocity suite under extdeps.colo.hivelocity: one building,
-// three upstream authorities, three rows, exactly as the building-versus-operator rule requires.
 data databank_lga3_orangeburg: ColoFacilityRow = ColoFacilityRow {
   operator_label: "DataBank",
   facility_label: "DataBank LGA3 Orangeburg",
@@ -273,55 +209,6 @@ data databank_ewr1_newark: ColoFacilityRow = ColoFacilityRow {
   facility_note: "Operator page read 2026-09-08: 34,360 IT square feet, 1.7 MW critical IT load, 2N power design, 120V and 208V three-phase AC with DC available, 21 on-site carriers. The zColo suite Zayo sold to DataBank in 2020 per the operator's own history. Essex County, on the Newark side of the corridor rather than the Secaucus cluster.",
 }
 
-// DEMOTED 2026-09-09 BY OPERATOR RULING, AND THE FRAMING I BROUGHT TO IT WAS WRONG. I argued this as
-// a question about the census headline: demoting drops the corridor from one read density to zero,
-// and the page WAS read, so calling it unread looked like trading a wrong ceiling for a wrong
-// coverage reading. Seven reviews said otherwise and the ruling settled it on a different axis
-// entirely. "10kW+" is a capability FLOOR carried in a MAXIMUM arm - the only figure-bearing arms
-// this carrier has are maxima - so the row does not overstate a headline, it answers a bounding
-// question BACKWARDS. gunbc.design_argument::fail_closed puts silent wrongness outside the ladder rather than low on
-// it, and no amount of correct prose beside a typed value changes what a consumer computes from it.
-// Demotion replaces a wrong answer with a refusal naming what must be re-read, which is the
-// fail-closed direction and needs no headline argument to justify it.
-//
-// THE EVIDENCE DID NOT MOVE, WHICH IS WHY THIS COSTS NOTHING IT LOOKED LIKE IT WOULD COST. The
-// obligation below carries the operator's verbatim wording and the full retrieval citation, so what
-// the demotion gives up is the TYPED AXIS and not the reading. That is the argument that changed my
-// own recommendation, and it was available from the first review: I spent seven of them defending
-// evidence that was never at risk. The reading is recoverable without a re-fetch the moment the
-// carrier can express a quantity's direction.
-//
-// WHY IT DID NOT WAIT FOR THE CARRIER. "The fix is one rebase away" had been true long enough that
-// seven reviewers were correct while nothing moved, and the carrier change is itself under rework.
-// Demote-then-convert is two cheap edits; a wrong-direction figure standing another day is not.
-//
-// WHAT THE SEVEN EQUINIX ROWS DO AND DO NOT SHOW, CORRECTED. They were DensityUnread for a second,
-// independent reason: they publish kVA where this carrier's figures were Watt, so they were
-// unrepresentable in any published arm regardless of direction. THAT IS NO LONGER TRUE - the quantity
-// carries its own unit, so CapabilityAtLeast over PublishedApparentPower holds a kVA floor exactly as
-// read. They are now UNCONVERTED rather than unrepresentable, which is a smaller and differently-owned
-// debt: it belongs to whoever reads equinix.dag's pages, not to this file. What has not changed is
-// that they were never evidence the right arm existed for EWR1 - they only reached the same
-// destination by another road, and both roads are now open.
-// RESTORED BY THE TRIGGER ITS OWN OBLIGATION NAMED, FOR THE SAME REASON AS LGA4 ABOVE. #10862 demoted
-// this row because "10kW+ Cab Density Air" is a capability FLOOR and that carrier's only figure-bearing
-// arms were marketed MAXIMA, so a census over it would have answered that a cabinet advertised at ten
-// kilowatts OR MORE refuses 10,001 W. The obligation said: "RESOLVE by re-typing this row as a
-// floor-carrying figure once the carrier expresses a quantity's direction, at which point the numeral
-// and wording above are the reading and no re-fetch is required." CapabilityAtLeast is that direction.
-// No re-fetch was needed and none was done; the numeral, the wording, the markup-grain verification
-// and the scope check are carried across verbatim from what that obligation already held.
-//
-// IT IS RESTORED WITH LGA4 AND NOT AFTER IT, BECAUSE ONE ROW WITHOUT ITS NEIGHBOUR IS THE DEFECT THIS
-// FILE WAS ALREADY CORRECTED FOR. Review 62991 caught #10862 applying the demotion to one DataBank row
-// and not the other; doing the restoration to one and not the other is the same inconsistency running
-// backwards.
-//
-// THE SEVEN EQUINIX ROWS ARE NOT RESTORED HERE AND THAT IS DELIBERATE. Their figures are published
-// kVA MINIMUMS, which this carrier can now hold - CapabilityAtLeast over PublishedApparentPower - so
-// their trigger has fired too. They are another reader's readings in another module, and converting
-// seven readings I did not take, off an annotation rather than off the pages, is how a wrong numeral
-// enters a census. That conversion belongs to whoever owns equinix.dag.
 data databank_ewr1_density: CabinetDensityClaim = DensityPublished {
   figures: FreeSemigroup {
     head: PublishedDensityFigure {
@@ -342,13 +229,6 @@ data databank_ewr1_retail_grain: RetailGrainStanding = RetailGrainUnread {
 }
 
 
-// THE SAME OPERATOR IN PENNSYLVANIA, ADDED BY THE PHILADELPHIA AND LEHIGH VALLEY LANE. DataBank
-// sells from 401 North Broad, the Philadelphia carrier hotel Netrality owns - so this census now
-// carries that one building three times under three sellers (Netrality's own retail, this suite,
-// and LightWave Networks), each citing its own operator. The contrast with LGA4 above is the
-// finding: the same operator markets 35 kW+ air-cooled cabinets in Orangeburg and publishes no
-// density at all for its Philadelphia suite, so an operator-level density claim is not a thing
-// that exists. Density is a per-facility reading or it is unread.
 data databank_phl1_philadelphia: ColoFacilityRow = ColoFacilityRow {
   operator_label: "DataBank",
   facility_label: "DataBank PHL1 Downtown Philadelphia",

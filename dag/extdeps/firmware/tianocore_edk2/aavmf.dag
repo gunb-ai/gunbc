@@ -7,22 +7,6 @@ import extdeps.uri { Uri, Https }
 import extdeps.os.ubuntu_ports_archive { UbuntuArchiveBinaryPackage }
 import extdeps.firmware.tianocore_edk2.subject { TianoCoreEdk2, tianocore_edk2_implementation }
 
-// AAVMF: EDK II's ArmVirtPkg built for QEMU's `virt` machine (ArmVirtQemu), as Debian and Ubuntu
-// package it in `qemu-efi-aarch64`. The name is the packager's (AArch64 Virtual Machine Firmware),
-// kept as spelled because it is the name on the host's filesystem; the implementation it builds is
-// extdeps.firmware.tianocore_edk2.subject, carried as a field rather than restated.
-//
-// TWO IMAGES, TWO ROLES (the pflash convention QEMU's virt machine documents): the CODE image is the read-only firmware volume
-// mapped as the first pflash unit, and the VARS image is the TEMPLATE for a per-VM variable store --
-// a VM writes its variables into its own copy of it, never into the installed template. The
-// secure-boot variants (AAVMF_CODE.secboot.fd / AAVMF_VARS.ms.fd) are not modeled: nothing here
-// boots with Secure Boot enforced.
-//
-// THE DIGESTS ARE OF THE FILES INSIDE THE PACKAGE, not only of the archive, because the file is what
-// QEMU maps: an archive digest verifies a download, a file digest verifies what a host carries.
-// Read 2026-09-30 by fetching the archive named below from ports.ubuntu.com, checking it against the
-// Packages index SHA256, unpacking it with dpkg-deb -x and hashing each file with sha256sum.
-// AAVMF_CODE.fd is a symlink to AAVMF_CODE.no-secboot.fd in this build; the digest is of the target.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https,
@@ -42,7 +26,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [],
 }
 
-// A file's path is its path inside the package; a root-extracting consumer reads <root><path>.
 type AavmfFirmwareFile {
   path: FilePath
   sha256: NonEmptyStr

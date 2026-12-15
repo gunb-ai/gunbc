@@ -63,71 +63,17 @@ import std.durable_compare_and_set {
   CasSlotObservation, CasOutcome,
 }
 
-// ── What this module is ──────────────────────────────────────────────────────────────────────
-// The protocol between the roadmap server and the operator's phone for redeeming an approval with
-// a device-bound, biometric-gated signature: one protocol, platform realizations beside it. This
-// module is the MODEL; extdeps.apple.* and extdeps.google/android.* model the upstream interfaces.
-//
-// WHY A DEVICE SIGNATURE. The loopback deployment cannot attribute Tailscale-User-Login to the proxy
-// (gunbc.auth.approval_decision_store approval_identity_attribution_frontier), so a capability alone
-// could only ever have recorded its bearer. A signature under an enrolled key the enclave (or
-// Keystore) releases only on the operator's biometric attributes the decision to that enrolment
-// without trusting anything on the socket.
-//
-// THIS IS THE ONE REDEMPTION ROUTE (ruling gunbc.design_ruling
-// one_approval_route_for_every_privileged_action). The bearer route that redeemed a capability
-// alone -- gunbc.auth.approval_broker redeem_capability behind POST /approve/{capability}, its link
-// delivered by ntfy -- was deleted in the device cutover, together with the ntfy publish and the
-// header arms that let a record name "the bearer of capability ...". The cutover's own frontiers
-// (gunbc.auth.approval_device_cutover_frontier, gunbc.auth.approval_device_routes_frontier) were
-// deleted with it and are replaced by the reading they demanded, taken in the Approve app on the
-// operator's phone: escalation
-// gcp-iam-bootstrap-delta-b6408304fcc2908fa37769be958b1b6555902f00244b91d0b7a25994fb14f1e3-run-40767618826-attempt-1,
-// decided_by brian@gunb.ai at 2026-10-28T21:30:31Z, read back from the decision store record
-// /var/lib/gunbc/approvals/<escalation_id>.2 on srv1. redeem_device_over_store is
-// the one-off approved access redemption authority: every admitted redemption names an enrolled
-// Google login, and a disclosed capability admits nothing without the enrolled device.
-//
-// ENROLMENT IS GOOGLE SIGN-IN (ruling gunbc.design_ruling approval_enrolment_is_google_sign_in):
-// the enrolment and the admission that mints it are gunbc.auth.approval_google_enrolment's, and this
-// module only STORES and READS them. There is no enrolment code and no issuing verb.
-//
-// VERIFIED FACTS ARE SOLE-CONSTRUCTED. Every value that stands for "this was checked" -- a verified
-// enrolment, an admitted redemption -- is minted by exactly one fold, and every effect that depends
-// on it (enrolment commit, decision commit) takes that value and nothing looser. A caller cannot
-// reach the decision commit with raw claims and a login it chose.
-
-// THE DECISION KEY'S ACCESS POLICY, one fact the iOS realization creates the key under: a changed
-// biometric set invalidates it, so a face added to the operator's phone inherits no authority.
-// THE DECISION KEY'S ACCESS POLICY, one fact the iOS realization creates the key under: a changed
-// biometric set invalidates it, so a face added to the operator's phone inherits no authority.
 data approval_decision_key_access_policy: EnclaveKeyAccessPolicy = BiometryCurrentSet
 
-// ── Push provider outcome ────────────────────────────────────────────────────────────────────
-// Named for what a provider can establish: it ACCEPTED the message. Not delivered, not displayed,
-// never consent. retryable is Apple's reading of its own status, not a policy here.
 type PushProvider
   = ProviderApns
   | ProviderFcm
 
-// THE ANSWER AN ANSWERED PUSH CARRIES BESIDE THE DELIVERY STANDING (std.delivery). Only the arms a
-// provider ANSWERS with belong here: a transport drop, an undecodable body and a refused credential are
-// the carrier's Uncertain / ProvenNotSent, not arms of this type. retryable is Apple's reading of its own
-// status -- a domain fact beside the carrier, never a resend licence (the notification-delivery policy is
-// the module's own, stated by its collapse id; re-sends collapse by collapse id, not by a carrier rule).
 type PushDeliveryAnswer
   = PushProviderAccepted { provider: PushProvider, receipt: NonEmptyStr }
   | PushProviderRefused { provider: PushProvider, status: Int, detail: String, retryable: Bool }
   | PushRegistrationInvalid { provider: PushProvider, detail: String }
 
-// THE PROVIDER FACTS THAT OUTLIVE AN UNCERTAIN PUSH, CARRIED TYPED BESIDE THE CARRIER -- not flattened into
-// the cause text. The precedent is family 2's accepted FleetKeypairMintUncertain (a named record as the
-// carrier's uncertainty payload, fields read by consumers rather than parsed from a string). The server-error
-// arm fills provider_status and provider_retryable with what the provider actually returned; the fields neither
-// settle the delivery nor license a resend -- they are the provider's own reading, kept so the renderer and the
-// operator-facing receipt read them as data. A fact is only set when it genuinely exists: an undecodable body
-// carries a status but no classifiable retryable, so provider_retryable stays Absent there; a transport drop
-// or a pre-dispatch credential refusal has neither.
 type PushDeliveryUncertainty {
   cause: NonEmptyStr,
   provider_status: Int?,
@@ -149,24 +95,11 @@ fn apns_refusal_retryable(c: ApnsRefusalClass) -> Bool {
   }
 }
 
-// APNs 410 is the one refusal that is a REGISTRATION fact: the token is dead and will never work,
-// so the remedy is re-registration, not retry.
-// THE SEND, CLASSIFIED ONTO THE CARRIER. The standing is what is known about TRANSMISSION; the provider's
-// answered reply (accepted / refused / registration-dead) is the domain answer carried BESIDE it. A server-error
-// status spans a push that may have reached the device before the handler failed, so it is Uncertain by the
-// shared law (extdeps.transports.rest::mutation_status_is_commit_ambiguous), NOT an answered refusal; its
-// Apple-assigned retryable stays beside the carrier as a domain fact, never a resend licence. A refused
-// provider credential provably never dispatched, so it is ProvenNotSent (the module's own collapse-id policy,
-// not a carrier rule, decides whether a still-Uncertain push may be re-sent).
 fn push_outcome_of_apns(o: ApnsSendOutcome) -> Delivery<PushDeliveryAnswer, PushDeliveryUncertainty> {
   match o {
     ApnsAccepted { apns_id } => settled_by_answer(answer: PushProviderAccepted { provider: ProviderApns, receipt: apns_id })
     ApnsRefused { status, class, reason } =>
       if apns_status_is_commit_ambiguous(status: status) {
-        // The server-error status spans a push that may have reached the device before the handler failed, so the
-        // standing is Uncertain (extdeps.transports.rest::mutation_status_is_commit_ambiguous). The provider's numeric
-        // status and its own retryable reading ride the uncertainty as TYPED fields beside the carrier (they neither
-        // settle the delivery nor license a resend) -- the renderer reads them as data, not by parsing the cause.
         uncertain(cause: PushDeliveryUncertainty {
           cause: concat("the provider answered with a server-error status, which does not establish that the push did not land: ", reason) as NonEmptyStr,
           provider_status: Present { value: status },
@@ -196,8 +129,6 @@ fn push_outcome_of_apns(o: ApnsSendOutcome) -> Delivery<PushDeliveryAnswer, Push
   }
 }
 
-// A 5xx ON THE PUSH POST IS COMMIT-AMBIGUOUS by the SHARED law, not an APNs table: admit the Int as an
-// HttpStatus and ask extdeps.transports.rest. An out-of-range status can only be an answered refusal.
 fn apns_status_is_commit_ambiguous(status: Int) -> Bool {
   match http_status_of(status) {
     Present { value: s } => mutation_status_is_commit_ambiguous(status: s)
@@ -205,11 +136,6 @@ fn apns_status_is_commit_ambiguous(status: Int) -> Bool {
   }
 }
 
-// ── Redemption admission ─────────────────────────────────────────────────────────────────────
-// THE ONE REDEMPTION FOLD over the store's parts: the slot read (observe_escalation), claims
-// (claims_for), capability verification (verify_capability) and generation-2 commit
-// (commit_broker_decision). What ADMITS is a verified device signature and platform proof under a
-// verified, active enrolment of an approver, and decided_by names that enrolment's Google login.
 type DeviceRedemptionOutcome
   = DeviceRedeemed { decision: BrokerDecision }
   | DeviceAlreadyDecided { decision: BrokerDecision }
@@ -232,9 +158,6 @@ type DeviceRedemptionOutcome
   | DeviceLostTheRace
   | DeviceCommitRefused { detail: NonEmptyStr }
 
-// THE OUTCOME'S WIRE NAME, one total match over the sum: the app branches on this word, so it is
-// derived from the arm and never typed beside it -- renaming or splitting an arm changes the word
-// here, and the envelope fixture built through redemption_response_of changes with it.
 fn device_redemption_outcome_wire(o: DeviceRedemptionOutcome) -> NonEmptyStr {
   match o {
     DeviceRedeemed { decision: _ } => "DeviceRedeemed" as NonEmptyStr
@@ -260,7 +183,6 @@ fn device_redemption_outcome_wire(o: DeviceRedemptionOutcome) -> NonEmptyStr {
   }
 }
 
-// The redeem route's answer, built from the outcome and nothing else.
 fn redemption_response_of(o: DeviceRedemptionOutcome) -> RedemptionResponse {
   RedemptionResponse { outcome: device_redemption_outcome_wire(o: o), message: device_redemption_reason(o: o) }
 }
@@ -293,9 +215,6 @@ fn device_redemption_reason(o: DeviceRedemptionOutcome) -> NonEmptyStr {
   }
 }
 
-// THE ADMITTED REDEMPTION: minted only by device_redemption_admission, consumed only by
-// commit_admitted_redemption. It carries the claims the capability authenticated and the login the
-// verified enrolment names -- nothing a caller of the commit could supply.
 type AdmittedDeviceRedemption sole_constructor {
   claims: ApprovalCapabilityClaims
   enrollment_id: NonEmptyStr
@@ -308,7 +227,6 @@ type DeviceAdmission
   = DeviceAdmitted { admitted: AdmittedDeviceRedemption }
   | DeviceNotAdmitted { outcome: DeviceRedemptionOutcome }
 
-// The server's own rendering of what the device must have signed, from the STORED request.
 fn signing_field_disagreement(
   signed: DeviceRedemptionSigningInput,
   enrollment: GoogleDeviceEnrollment,
@@ -324,9 +242,6 @@ fn signing_field_disagreement(
   else { none }
 }
 
-// THE SIGNATURE JOINS only when the verified evidence names the ENROLLED key and EXACTLY the bytes
-// this server rendered. A verified signature under another key, or over another message, admits
-// nothing.
 fn device_signature_joins(signature: SignatureVerification, enrollment: GoogleDeviceEnrollment, signed_bytes: NonEmptyStr) -> Bool {
   match signature {
     SignatureVerified { verified: v } =>
@@ -340,14 +255,6 @@ fn device_signature_joins(signature: SignatureVerification, enrollment: GoogleDe
   }
 }
 
-// THE PLATFORM PROOF JOINS to the enrolment's own verified evidence: an iOS assertion must be
-// authentic under the enrolled App Attest key AND its stored public key, and over exactly the signed
-// bytes. THIS IS THE PRODUCT'S REPLAY AUTHORITY, not Apple's counter: an authentic assertion is
-// admitted without comparing its counter to a stored one (Apple's step 5, which
-// extdeps.apple.app_attest AssertionAuthentic deliberately does not claim), because the signed bytes
-// carry a server-minted, expiring challenge bound to one escalation revision and the decision slot
-// admits one decision per escalation. Android has no verifier, so it
-// refuses rather than passing on the signature alone.
 fn platform_proof_disagreement(enrollment: GoogleDeviceEnrollment, assertion: AssertionVerification, signed_bytes: NonEmptyStr) -> DeviceRedemptionOutcome? {
   match enrollment.evidence {
     AndroidAttestedDecisionKey => Present { value: DevicePlatformUnrealized }
@@ -362,7 +269,6 @@ fn platform_proof_disagreement(enrollment: GoogleDeviceEnrollment, assertion: As
   }
 }
 
-// EVERY GATE, AND NO EFFECT: decidable without a store, including the accepting path.
 fn device_redemption_admission(
   key: MacKey,
   enrollment: GoogleDeviceEnrollment,
@@ -425,7 +331,6 @@ fn device_redemption_admission(
   }
 }
 
-// THE ONLY DECISION COMMIT ON THIS ROUTE, and it takes the admitted value -- not claims, not a login.
 fn commit_admitted_redemption(root: NonEmptyStr, admitted: AdmittedDeviceRedemption) -> DeviceRedemptionOutcome {
   let cl = admitted.claims
   let decision = match cl.decision {
@@ -445,8 +350,6 @@ fn commit_admitted_redemption(root: NonEmptyStr, admitted: AdmittedDeviceRedempt
   }
 }
 
-// THE ROUTE'S FOLD: the enrolment standing is read from the store by the realization and passed in
-// as its slot standing, so revocation is the store's fact, not a field a caller sets.
 fn redeem_device_over_store(
   root: NonEmptyStr,
   keyring: ApprovalKeyringRead,
@@ -482,35 +385,16 @@ fn redeem_device_over_store(
   }
 }
 
-// ── The enrolment store ──────────────────────────────────────────────────────────────────────
-// ONE CAS SLOT PER ENROLMENT, keyed by google_enrollment_id: generation 1 is the enrolment, generation
-// 2 its revocation (gunbc.auth.approval_google_enrolment google_enrolment_record_kind_generation).
-// Beside them, one create-once slot per approver email holds the Google subject pinned to it. Records
-// are owner-only, as the approval store's are. The parse that re-mints a stored enrolment lives in
-// approval_google_enrolment, the module its sole constructor is sealed to.
-// THE BROKER'S HOST-SINGLETON STORES live under the host-state tree (gunbc.host_state_root), each at its own
-// member. One broker deployment, so each mint takes the tree and nothing else. A declaration carries only the
-// member: each directory row is a gunbc.managed_directory ManagedDirectory, whose mode is DERIVED from its
-// declared dependents, so a declared mode here would be a second authority for that fact.
 fn approval_broker_store_path(tree: HostStateTree, member: NonEmptyStr) -> NonEmptyStr {
   join([host_state_tree_path(tree: tree) as String, "/", member as String], "") as NonEmptyStr
 }
 
-// ── The device store ───────────────────────────────────────────────────────────────────────────
-// THE ONE DECLARATION OF THE DEVICE STORE (enrolments and subject pins share its slot namespace, told apart
-// by key prefix: they are two record kinds of one store, not two stores).
 type ApprovalDeviceStoreSlotsDeclaration { member: NonEmptyStr }
 
 data approval_device_store_slots: ApprovalDeviceStoreSlotsDeclaration = ApprovalDeviceStoreSlotsDeclaration {
   member: "approval-devices" as NonEmptyStr,
 }
 
-// A SEALED VALUE MINTED FROM THAT DECLARATION, as gunbc.roadmap.roadmap_attempt_worktree_claim_root
-// WorktreeClaimStore is: sole_constructor, non-generic, never a variant arm, built only by
-// approval_device_store, which lists the derived directory and answers Ready only for a listed one. Every
-// enrolment, subject-pin, push-registration and windowed-slot operation below takes it (the windowed slots are
-// #15124's head-only facts: the push registration and gunbc.auth.approval_apns_publish's provider token); none
-// takes a root.
 type ApprovalDeviceStore sole_constructor {
   slots: SlotStore
 }
@@ -529,12 +413,6 @@ fn approval_device_store(tree: HostStateTree) -> ApprovalDeviceStoreReading {
   }
 }
 
-// THE STORE DIRECTORY IS CONVERGED BY THE BROKER INSTALL (gunbc.live_deploy.emit
-// approval_broker_dark_install_release_steps), at the path derived from the same declaration as the mint over
-// the production tree. The owner is the operator's account, because the verbs that read and write it
-// (approval_device_routes) run as that account and nothing else needs it, so the derived mode is owner-only.
-// Ownership is Ensured, not Owned: the directory holds enrolled devices, which must survive a retract of the
-// deployment that created it.
 fn approval_device_store_directory() -> ManagedDirectory {
   ManagedDirectory {
     member: "approval-device-store" as NonEmptyStr,
@@ -547,12 +425,6 @@ fn approval_device_store_directory() -> ManagedDirectory {
   }
 }
 
-// ── The broker's JWKS cache ──────────────────────────────────────────────────────────────────────
-// THE BROKER'S OWN JWKS CACHE (ruling of clever-eagle-893, 2026-10-23: no second fetch path): the cache of
-// Google's signing keys, kept beside the device store so the broker never reaches a dashboard instance's
-// directory. It wraps the one JWKS cache carrier (gunbc.auth.oidc_id_token_verification JwksCacheRoot) that
-// the verification code takes; its identity is this sealed type, distinct from the instance cache's
-// InstanceJwksCache, so neither stands where the other is required. Data only; construction is what is sealed.
 type BrokerJwksCache sole_constructor {
   cache: JwksCacheRoot
 }
@@ -571,8 +443,6 @@ fn broker_jwks_cache(tree: HostStateTree) -> BrokerJwksCacheReading {
   }
 }
 
-// Ensured for the same reason as the device store, at the path derived from the broker's member declaration
-// (gunbc.auth.oidc_id_token_verification broker_jwks_cache_slots, through broker_jwks_cache_root).
 fn approval_jwks_cache_directory() -> ManagedDirectory {
   ManagedDirectory {
     member: "approval-jwks-cache" as NonEmptyStr,
@@ -612,13 +482,10 @@ fn observe_google_enrolment(devices: ApprovalDeviceStore, enrollment_id: NonEmpt
   }
 }
 
-// THE ONLY ENROLMENT WRITE: creating the enrolment is one CAS expecting an absent slot, so a resent
-// POST that raced its twin lands on DeviceStoreSlotOccupied rather than overwriting.
 fn commit_google_enrolment(devices: ApprovalDeviceStore, enrollment: GoogleDeviceEnrollment) -> DeviceStoreWrite {
   device_store_write(devices: devices, key: enrollment.enrollment_id, expected: ExpectSlotAbsent, payload: google_enrolment_json(e: enrollment) as NonEmptyStr)
 }
 
-// REVOCATION IS ONE CAS from generation 1 to 2, and lands only on a live enrolment.
 fn revoke_google_enrolment(devices: ApprovalDeviceStore, slot: GoogleEnrolmentSlot, revoked_at: Timestamp) -> DeviceStoreWrite {
   match slot {
     GoogleEnrolmentActive { enrollment: e } =>
@@ -629,9 +496,6 @@ fn revoke_google_enrolment(devices: ApprovalDeviceStore, slot: GoogleEnrolmentSl
   }
 }
 
-// THE SUBJECT PIN: attempt the create with the presented subject; on a lost CAS reread the slot.
-// The observation is the only thing the pin join reads, so two accounts racing under one address
-// cannot both reach an enrolment.
 fn create_or_read_subject_pin(devices: ApprovalDeviceStore, email: NonEmptyStr, subject: NonEmptyStr) -> SubjectPinCreateOrRead {
   match device_store_write(devices: devices, key: subject_pin_key(email: email), expected: ExpectSlotAbsent, payload: subject_pin_json(email: email, subject: subject) as NonEmptyStr) {
     DeviceStoreWritten => SubjectPinCreatedForPresented
@@ -648,9 +512,6 @@ fn create_or_read_subject_pin(devices: ApprovalDeviceStore, email: NonEmptyStr, 
   }
 }
 
-// THE READBACK IS A PROJECTION OF THE STORED SLOT, never a second enumeration of it: a live
-// enrolment reads back active, a revoked one revoked, and a slot that holds no enrolment has no
-// readback, so the route refuses it rather than inventing a standing.
 fn enrolment_readback_of(slot: GoogleEnrolmentSlot) -> EnrolmentReadback? {
   match slot {
     GoogleEnrolmentActive { enrollment: e } => Present { value: EnrolmentReadback { enrollment_id: e.enrollment_id, standing: EnrolmentStandingActive } }
@@ -660,8 +521,6 @@ fn enrolment_readback_of(slot: GoogleEnrolmentSlot) -> EnrolmentReadback? {
   }
 }
 
-// EVERY ENROLMENT, for the devices list: the store's slot keys that are enrolment ids, each read
-// through observe_google_enrolment. A key whose slot cannot be read is named, never skipped.
 type GoogleEnrolmentListing
   = GoogleEnrolmentsListed { slots: List<GoogleEnrolmentSlot> }
   | GoogleEnrolmentListingRefused { detail: NonEmptyStr }
@@ -676,15 +535,6 @@ fn list_google_enrolments(devices: ApprovalDeviceStore) -> GoogleEnrolmentListin
   }
 }
 
-// ── The push registration slot ───────────────────────────────────────────────────────────────
-// A PUSH REGISTRATION IS A HEAD-ONLY FACT: the token the enrolled app last presented. Its history is
-// not an audit trail -- a rotated token is dead, and who decided is the enrolment's record, not this
-// one's -- so it is a WINDOWED compare-and-set slot in the device store (gunbc.durable_cas_file_store
-// slot_observe_windowed / slot_commit_windowed over ApprovalDeviceStore's slots), never a growing generation line and never a last-write-wins file.
-// It used to be the second: an owner-only create-new file under a root nothing ensured, so a ROTATED
-// token -- the device routes' own case ("a rotated APNs token to reach
-// the server without a new enrolment") -- refused on the existing file. The key is server-derived from
-// the verified enrolment's id, and its "push-" prefix keeps it out of list_google_enrolments.
 data approval_push_slot_window_k: Int = 2
 
 fn push_registration_key(enrollment_id: NonEmptyStr) -> NonEmptyStr {
@@ -726,9 +576,6 @@ fn observe_push_registration(devices: ApprovalDeviceStore, enrollment_id: NonEmp
   }
 }
 
-// THE PUT IS ONE CAS FROM WHAT WAS READ: absent expects absent, stored expects its generation, and
-// the same registration again writes nothing (the app re-presents its token on every launch). A lost
-// race is its own answer, so the route can say "retry" rather than "stored".
 fn commit_push_registration(devices: ApprovalDeviceStore, enrollment_id: NonEmptyStr, push: PushRegistration) -> PushRegistrationWrite
   admit_callers: [
     decl_ref(module_path: "gunbc.auth.approval_device_routes", decl_name: "device_push_update_response_at"),
@@ -744,8 +591,6 @@ fn commit_push_registration(devices: ApprovalDeviceStore, enrollment_id: NonEmpt
   }
 }
 
-// The window's reclamation of generations below the head is the store's: an incomplete one leaves
-// an extra generation that the next commit reclaims, and the head this answer reports is unaffected.
 fn push_registration_cas(devices: ApprovalDeviceStore, enrollment_id: NonEmptyStr, expected: CasExpectation, payload: NonEmptyStr) -> PushRegistrationWrite {
   match push_slot_window() {
     Absent => PushRegistrationRefused { detail: "the push slot window is narrower than the store admits" }
@@ -762,11 +607,6 @@ fn push_registration_cas(devices: ApprovalDeviceStore, enrollment_id: NonEmptySt
   }
 }
 
-// ── The APNs provider-token slot ─────────────────────────────────────────────────────────────
-// gunbc.auth.approval_apns_publish caches its signed provider token as one more head-only windowed slot
-// in this store (its key and payload are that module's). The slot operations are this module's,
-// because ApprovalDeviceStore's operations live where it is declared and the publish module reads no
-// root and calls no store operation of gunbc.durable_cas_file_store.
 fn observe_device_windowed_slot(devices: ApprovalDeviceStore, key: NonEmptyStr, window: CasGenerationWindow) -> CasSlotObservation<NonEmptyStr> {
   slot_observe_windowed(store: devices.slots, key: key, window: window)
 }
@@ -775,7 +615,6 @@ fn commit_device_windowed_slot(devices: ApprovalDeviceStore, verified: VerifiedC
   slot_commit_windowed(store: devices.slots, publication: OwnerOnlyCreateOnly, verified: verified, window: window).outcome
 }
 
-// ── Frontiers ────────────────────────────────────────────────────────────────────────────────
 data ecdsa_verification_realization_frontier: DissolutionCondition = unbound_dissolution(
   description: "THE VERIFIERS ARE .dag, NOT HOST PRIMITIVES (operator refusal of the host-Rust route on gunbc#11588/#11592; decision msg_54c92f2f 2026-09-21), and they are AUTHORED: extdeps.crypto.signature verify_signature binds nist_p256 through signature_verification_from_implementation, and extdeps.apple.app_attest verify_attestation / verify_assertion run Apple's steps over the CBOR, COSE, WebAuthn, DER/X.509/PEM readers, SHA-256/SHA-384 and the P-256/P-384 family fold, supplying attestation_verification_from_implementation and assertion_verification_from_implementation (gunbc#11970, #11975, #11981 and the verifier change beside them; Apple's real assertion signature verifies under the sample credential key by execution). WHAT REMAINS IS AN EXECUTION ROUTE: one interpreted P-256 verification costs what the roadmap row v1-interpreter-p256-verify-cost-shape's named instrument re-derives (gunbc#11645's cost shape) and a P-384 chain link is more, so the interpreted broker cannot run them per request; the folds bind as ONE natively emitted realization handler of the seams once MachineWidth<N> reification (gunbc#11819) lets the crypto closure emit, and the interpreter cost itself is the v1-performance row v1-interpreter-p256-verify-cost-shape, not this frontier's -- SUFFICIENT FOR the device routes to mint SignatureVerified, AttestationVerified and AssertionAuthentic from real bytes in usable time, AND FOR ONE NAMED PARAMETER FACT THAT VERIFICATION DOES NOT ESTABLISH: test.claim.p256_dag_ecdsa_witness the_base_point_has_order_n, or a native claim asserting exactly n*G == infinity for the published base point together with a discriminating control that (n-1)*G != infinity. That fact is named HERE rather than left inside the generic verifier statement because a passing signature vector does not imply the published base point has the declared order, so a frontier that only promised working verification would retire while the order fact stayed dead (gunbc.design_argument::guarantee_ladder (no silent regression): a trigger naming less than the capability it restores is satisfied while the capability stays dead). It left the required floor because the scalar multiplication reached the 8000ms wall deadline before any verdict, which no declared eval-step drop may cover; its cheap conjunct, the_base_point_is_on_the_curve, stays on the floor",
 )
@@ -791,4 +630,3 @@ data approval_target_frontier: DissolutionCondition = unbound_dissolution(
 data android_realization_frontier: DissolutionCondition = unbound_dissolution(
   description: "an Android client that generates the decision key in Keystore with per-operation biometric authorization, submits its attestation chain over google_enrolment_transcript, registers with FCM, and redeems with SignedRedemption, plus the server's Android key-attestation verifier (first trusted KeyDescription occurrence, revocation, current Google roots) and FCM publish, replacing google_enrolment_admission's GoogleRefusalAndroidUnrealized and the redemption's DevicePlatformUnrealized arms -- SUFFICIENT FOR an approval decided on a physical Android device to read back with decided_by naming the enrolled Google email",
 )
-

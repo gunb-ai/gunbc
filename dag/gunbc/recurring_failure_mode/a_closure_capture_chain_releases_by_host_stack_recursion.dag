@@ -6,32 +6,9 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, Recurri
 import gunbc.guarantee_rung { MechanicallyPreventable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A CLOSURE-CAPTURE CHAIN HAD NO ITERATIVE RELEASE, SO DROPPING ONE ABORTED THE HOST; THE `Env` PART OF
-// IT IS REPAIRED, THE `Rc<Node>` PART IS STILL UNPROBED. Found 2026-10-31 by a probe arm run at the
-// manager's direction (tidy-ant-251), in the same test module that carries the iterative-release pins
-// landed with PR #15360. The seed's iterative `Value` release then covered exactly the carrier families
-// `detach_owned_children` has arms for — `List`, `Map`, and the `Record`/`Variant` `fields` — and
-// `Value::drop`'s final match released only `List` and `Map`. `Value` also carries
-// `Closure { params, body: Rc<Node>, env: Rc<Env> }`, and `Env` is itself a heap-shaped structure
-// (`bindings: im::HashMap<Symbol, Value>`, `parent: Option<Rc<Env>>`). Neither had an arm, so a chain of
-// closures captured through one another kept drop glue and cost one host stack frame per level. The same
-// day, the seed lane landed `impl Drop for Env` (PR #15500, main `59ce2dba0dccede6af3fa8058cfea80d6ac2370e`),
-// which drains an `Env` chain iteratively; see the `REPAIRED BY #15500` receipt for what that covers and
-// the `RESIDUAL` receipt for what it does not. This row files the class, its RED, the repair, and the
-// residual; it funded no Rust and it claims no consumer on the corpus.
-
 data a_closure_capture_chain_releases_by_host_stack_recursion: RecurringFailureMode = RecurringFailureMode {
   identity: "a_closure_capture_chain_releases_by_host_stack_recursion" as NonEmptyStr,
 
-  // FOUND BELOW THE LADDER, AND STILL THERE AFTER THE REPAIR. No rung check, no required run and no
-  // witness says anything about this state: the probe of that name and shape is now a landed control on
-  // main (`t9_host_recursion_probes::probe_closure_capture_chain_drops`), but the lane that runs it is off
-  // the merge path (`gunbc.rung_drop.rust_unit_tests_off_the_merge_path`), which is also where #15500's
-  // other controls live. The ceiling is MechanicallyPreventable: one check that
-  // names every heap carrier a `Value` release must walk and refuses a release that omits one would refuse
-  // this state at the earliest boundary that cannot be justified. The repair is hand-written for one
-  // family (`Env`), so the invalid state stays WRITABLE for the families the check would name — the rung
-  // does not move on a repair that nothing enforces.
   rung: RungRead {
     found_at: FoundBelowTheLadder,
     standing: BelowCeiling {
@@ -151,49 +128,6 @@ data a_closure_capture_chain_releases_by_host_stack_recursion: RecurringFailureM
     names as rung 3 — the repair took a third: an arm on `Env`, the structure the chain actually passes
     through. Nothing about the ceiling changed by that: it is still the unbuilt check named in the rung.",
   ],
-
-  // WHAT IS NOT CLAIMED, so the row cannot be read wider than its measurement.
-  //
-  // 1. NO OBSERVED CONSUMER. The corpus specimen that started this investigation — the 12 h `rung_drop`
-  //    core, `core.claim_batch.3426020`, 44,866,076,672 bytes, built at `9de26fc458bb` with binary
-  //    sha256 prefix `6bc4c64c5490` — faults in a chain of `Value::Variant` elements over two-element
-  //    sized chunks: 62,891 frames, 58,293 of them at ONE `Rc::drop_slow` pc, the recursing element's
-  //    discriminant word `0x9` = `Variant` at 58,292 of those levels, and ZERO `Closure` frames. Census
-  //    artifacts: `~/valiant-15258/rungcore-frame-census-v3.txt`, `rungcore-refcount-census-v2.txt`, pinned
-  //    by full sha256 in this PR's evidence-preservation comment; the core file itself was deleted after
-  //    that record (44,866,076,672 B freed), so the outputs and the program revision are the citable
-  //    evidence from here on. So this class is LATENT — reachable by a program shape, not observed in one
-  //    — and the observed class is retired: the same probe module releases the census shape at 262,144
-  //    levels both with a `Weak` outstanding on every carrier and with genuine sharing
-  //    (`probe_census_shape_weak_held_drops`, `probe_census_shape_unique_owned_drops`,
-  //    `probe_genuinely_shared_census_shape_drops`, all rc=0 ran=1 overflow=0, in
-  //    `~/valiant-15258/probes-census-main/` and `probes-census-deep/`).
-  //
-  // 2. THE RED MEASUREMENT IS NOT A RED TEST ON A REQUIRED SURFACE. The arms that measured it live in a
-  //    deliberately dirty tree, `~/valiant-15258/probes-376cc44fa836`, 154 additive lines applied by
-  //    `~/probe_census_patch.py` and `~/probe_closure_patch.py`, and by ruling no failing arm of mine
-  //    lands in the seed. What IS on main is #15500's own set — the same shape, at the same depth, green
-  //    after its repair — so the remaining deficit is the surface, not the absence of a control: the
-  //    Rust unit-test lane is off the merge path (this lane files that as
-  //    `a_rust_test_target_that_does_not_compile_reads_green`, and the rung_drop row in `evidence` keeps
-  //    the lane withdrawn).
-  //
-  // 3. NO DEPTH THRESHOLD IS CLAIMED. The RED is measured at the module's `DEPTH` of 262,144 and the
-  //    release is measured there too; no search for the smallest aborting depth was run. #15500's own
-  //    controls run the `Env.parent`-only shapes at 1,000,000, which says where they discriminate, not
-  //    where the limit is.
-  //
-  // 4. `Fn { node: Rc<Node> }` AND `Closure { body: Rc<Node> }` ARE UNPROBED, and that gap survives the
-  //    repair: it is written up as the `RESIDUAL` receipt above, with the trigger capability that would
-  //    close it. A chain of `Rc<Node>` is a recursion over the syntax tree, not over values, and the core's
-  //    chain was `Value::drop` frames — so this row says nothing about whether a deep `Node` chain releases.
-  //
-  // 5. WHAT IS AND IS NOT CLAIMED ABOUT THE REPAIR. #15500's controls show the `Env`-shaped chains
-  //    releasing at the depths those controls name; this row claims nothing further — not that every
-  //    closure shape now releases, not what the drain costs, and not that the abort is unreachable by any
-  //    other carrier. The arithmetic that settled the sharing question for `#15360` (a shared carrier's
-  //    release is a decrement that frees nothing, so only unique ownership can ever reach the recursion)
-  //    is the standing reason sharing is not the mechanism here.
 
   evidence: [
     decl_ref(module_path: "gunbc.recurring_failure_mode.recursion_over_value_depth_uncounted_by_the_call_limit", decl_name: "recursion_over_value_depth_uncounted_by_the_call_limit"),

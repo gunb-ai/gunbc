@@ -9,26 +9,6 @@ import product.p4261.e1_position_receipts { PositionReceipt, e1_position_receipt
 import extdeps.nvidia.ranger_tray { RangerCable, ranger_management_cables, ranger_power_cable, ranger_cable_text, is_high_speed_link, ranger_tray }
 import extdeps.nvidia.p4261_k1_chassis { K1ChassisRiser, k1_chassis_riser }
 
-// THE P4261 E1'S INTERFACES, ONE ROW EACH. The 2026-11-03 atlas admitted twenty-six connector designators
-// and the two switch packages (product.p4261.e1_position_receipts), while the board's management-I/O
-// survey (product.p4261.e1_b, management_io) still lists one header and one edge receptacle. This registry
-// gives every admitted connector and each switch pole a row saying what is established about it, what is
-// only a candidate, what behaviour has been seen and in which state, and what would tell the candidates
-// apart without probing everything. A position on the board is the atlas's fact; nothing here adds one.
-//
-// A row's function is established only by a reading or a run that showed it. A candidate names its basis
-// and stays a candidate; an unread function is said to be unread, never guessed from a connector's shape.
-// Behaviour is recorded with its board and its state, because a switch that did nothing in one state is
-// not thereby inert (the review of 2026-11-16, forwarded by the operator).
-//
-// A FUNCTION ESTABLISHED IN A NAMED EXTERNAL INTEGRATION IS NOT A FINDING ON A BOARD HELD HERE, and it is not
-// a rumour either. The Ranger tray's factory cable map (extdeps.nvidia.ranger_tray) establishes which
-// baseboard sockets that tray's controller reaches on an E1. A row that rests on it carries the cable row
-// itself, so the cable, its far end and its kind are the tray model's and are never restated here. It holds
-// for an E1 in that tray; it is not a pinout of every P4261, and it says which socket a cable goes to, not
-// what any contact carries. What is known only of another revision's chassis is kept as that, and gives an
-// E1 socket no function.
-
 type InterfaceKind
   = PowerInput
   | ModuleReceptacle
@@ -61,14 +41,10 @@ fn unread(name: NonEmptyStr) -> BoardInterface {
   BoardInterface { designator: designator_of(verbatim: name), part: Absent, kind: KindUnknown, form: Absent, function: FunctionUnread, observed: Absent, next_discriminator: Absent, not_to_infer: Absent }
 }
 
-// A connector whose form the atlas's inventory describes and whose function nothing has read. The forms
-// are the atlas pass's descriptions of its photographs (the 2026-11-07 inventory), not measurements.
 fn form_only(name: NonEmptyStr, form: NonEmptyStr) -> BoardInterface {
   BoardInterface { designator: designator_of(verbatim: name), part: Absent, kind: KindUnknown, form: Present { value: form }, function: FunctionUnread, observed: Absent, next_discriminator: Absent, not_to_infer: Absent }
 }
 
-// The registry row for a socket the tray's cable map names: the form is the atlas's, the function is the
-// tray model's cable row.
 fn ranger_socket(cable: RangerCable, form: NonEmptyStr) -> BoardInterface {
   BoardInterface {
     designator: cable.baseboard.designator, part: Absent, kind: if is_high_speed_link(c: cable) { HighSpeedData } else { ManagementControl }, form: Present { value: form },
@@ -79,7 +55,6 @@ fn ranger_socket(cable: RangerCable, form: NonEmptyStr) -> BoardInterface {
   }
 }
 
-// The atlas's forms for those sockets, by designator.
 fn ranger_socket_form(cable: RangerCable) -> NonEmptyStr {
   let d = designator_text(designator: cable.baseboard.designator) as String
   if d == "J7" { "fine-pitch connector with hold-down pegs, the same type as J8" } else { if d == "J8" { "fine-pitch connector with hold-down pegs" } else { if d == "J13" { "tall fine-pitch two-row vertical receptacle, the same type as J14" } else { "tall fine-pitch two-row vertical receptacle" } } }
@@ -130,8 +105,6 @@ data p4261_e1_interfaces: List<BoardInterface> = concat(map(ranger_management_ca
   switch_pole(package: "S2", pole: "pole 2", seen: s2_seen),
 ])
 
-// ── THE JOIN AGAINST THE ATLAS ──────────────────────────────────────────────────────────────────────
-
 fn admitted(receipts: List<PositionReceipt>, d: Designator) -> Bool {
   any(receipts, r => designator_eq(a: r.designator, b: d))
 }
@@ -140,12 +113,10 @@ fn has_row(rows: List<BoardInterface>, d: Designator) -> Bool {
   any(rows, i => designator_eq(a: i.designator, b: d))
 }
 
-// Names with no row: an interface the registry lost.
 fn names_without_rows(rows: List<BoardInterface>, names: List<NonEmptyStr>) -> List<NonEmptyStr> {
   filter(names, n => !has_row(rows: rows, d: designator_of(verbatim: n)))
 }
 
-// Rows whose designator the atlas did not admit: a position the registry would be inventing.
 fn rows_not_admitted(rows: List<BoardInterface>, receipts: List<PositionReceipt>) -> List<BoardInterface> {
   filter(rows, i => !admitted(receipts: receipts, d: i.designator))
 }
@@ -169,8 +140,6 @@ fn is_in_external_integration(i: BoardInterface) -> Bool {
     FunctionUnread => false
   }
 }
-
-// ── WHAT IT PRINTS ──────────────────────────────────────────────────────────────────────────────────
 
 fn optional_words(label: String, v: NonEmptyStr?) -> String {
   match v {
@@ -205,7 +174,6 @@ fn interface_lines() -> List<String> {
   map(p4261_e1_interfaces, i => interface_line(i: i))
 }
 
-// The registry, one interface to a line, into a file.
 fn write_interface_registry(path: NonEmptyStr) -> ProcessExit {
   let written = Filesystem.Write(path: path as String, content: join(concat(interface_lines(), [""]), "\n"))
   if written.success { ExitSuccess } else { exit_failure(reason: written.error) }
