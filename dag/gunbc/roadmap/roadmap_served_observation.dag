@@ -9,7 +9,7 @@ import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, St
 import gunbc.roadmap.roadmap_work_item_projection {
   roadmap_projection_document_for_read, roadmap_work_item_projection_refusal_json,
 }
-import gunbc.roadmap.roadmap_intention_binding { roadmap_intention_bindings }
+import gunbc.planning.positions { plan_positions }
 import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_json, roadmap_standings_document_refusal_json, ServedReleaseIdentity }
 import gunbc.roadmap.roadmap_claim_balance_document { roadmap_claim_balance_document_json, roadmap_claim_balance_document_refusal_json }
 import gunbc.roadmap.roadmap_event_carrier {
@@ -403,7 +403,7 @@ fn served_observation_projection_surface_for_instance(instance: HostDashboardIns
         Present { value: findings } => ServedObservationSurface {
           kind: ProjectionJson, status: 200,
           body: serialize_json(v: roadmap_projection_document_for_read(
-            nodes: map(roadmap_intention_bindings, b => b.node),
+            nodes: map(plan_positions, b => b.node),
             read_on_date: read_on_date,
             workers: belt_capacity_of_instance(instance: instance),
             findings_count: findings,
