@@ -18,9 +18,9 @@ import gunbc.parse_verdict_publish {
   parse_verdict_digest_step_id, parse_verdict_population_digest_output,
 }
 import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key, parse_verdict_population_digest_statements }
-import v2.extdeps.languages.bash_build { bash_build_or_else, bash_build_assign_lit, bash_build_command_from_lits }
+import v2.extdeps.languages.bash_build { bash_build_or_else, bash_build_assign_lit, bash_build_command_from_lits, bash_word_literal_texts }
 import v2.cli.parse_verdict_reuse { parse_verdict_receipt_lines }
-import gunbc.emitted_subject_build_gate { emitted_subject_v2_native_cli_step_id, emitted_subject_self_host_step_id }
+import gunbc.emitted_subject_build_gate { emitted_subject_v2_native_cli_step_id }
 import gunbc.witness.compiler_gate_workflow {
   CompilerGateBoundStep,
   compiler_gate_build_step_name,
@@ -32,6 +32,7 @@ import gunbc.parse_verdict_schema {
   parse_verdict_stored_accepted_line,
 }
 import v2.std.read_set { ReadSetDigestAccepts, DigestAcceptsRecorded }
+import gunbc.required_ci_contract_epoch { RequiredCiEmittedSubjectObligation, required_ci_emitted_subject_obligations }
 
 fn audit_guard_tree() -> Expression {
   LogicalAnd {
@@ -138,6 +139,38 @@ fn digest_head_tag() -> String {
 fn or_else_stmt_tag() -> String { stmt_tag_identity(n: bash_build_or_else(left: bash_build_assign_lit(name: "N", text: "V"), right: bash_build_command_from_lits(lits: ["true"]))) }
 fn assign_stmt_tag() -> String { stmt_tag_identity(n: bash_build_assign_lit(name: "N", text: "V")) }
 
+fn digest_head_stmt() -> Node {
+  match list_head(xs: parse_verdict_population_digest_statements(roots: ["dag"])) {
+    Present { value: n } => n,
+    Absent => bash_build_or_else(left: bash_build_assign_lit(name: "MISSING", text: "MISSING"), right: bash_build_command_from_lits(lits: ["absent"]))
+  }
+}
+
+fn digest_head_left_tag() -> String {
+  match list_at_optional(xs: digest_head_stmt().children, index: 1) {
+    Present { value: e } => stmt_tag_identity(n: e.target),
+    Absent => ""
+  }
+}
+
+fn or_else_fallback_words_contains(n: Node, v: String) -> Bool {
+  match list_at_optional(xs: n.children, index: 2) {
+    Present { value: e } => fold_list(xs: bash_word_literal_texts(n: e.target, acc: []), empty: false, cons: fn(acc, t) { acc || t == v })
+    Absent => false
+  }
+}
+
+fn digest_head_right_words_contains(v: String) -> Bool {
+  match list_at_optional(xs: digest_head_stmt().children, index: 2) {
+    Present { value: e } => fold_list(xs: bash_word_literal_texts(n: e.target, acc: []), empty: false, cons: fn(acc, t) { acc || t == v })
+    Absent => false
+  }
+}
+
+fn mutant_or_else_with_fallback(word: String) -> Node {
+  bash_build_or_else(left: bash_build_assign_lit(name: "N", text: "git rev-parse --verify --quiet HEAD:dag"), right: bash_build_command_from_lits(lits: [word]))
+}
+
 fn consumer_standing_roundtrip(stamped_compiler: String, reader_compiler: String, base_identity: Optional<String>, module_path: String, recorded_digest: String, current_source_digest: String) -> String {
   let blob = parse_verdict_stored_accepted_line(module_path: module_path, source_digest: recorded_digest, compiler: stamped_compiler)
   match parse_verdict_standing(
@@ -205,13 +238,10 @@ fn bound_outcome(b: CompilerGateBoundStep, scenario: SaveRunScenario) -> String 
   let id = step_id_of(step: b.step)
   if id == emitted_subject_v2_native_cli_step_id { producer_self_outcome(scenario: scenario) }
   else {
-    if id == emitted_subject_self_host_step_id { scenario.other_entry }
+    if id == parse_verdict_digest_step_id { scenario.digest }
     else {
-      if id == parse_verdict_digest_step_id { scenario.digest }
-      else {
-        if b.step_name == parse_verdict_publish_step_name { walk_effective_outcome(scenario: scenario) }
-        else { if b.step_name == compiler_gate_build_step_name { scenario.seed_build } else { "success" } }
-      }
+      if b.step_name == parse_verdict_publish_step_name { walk_effective_outcome(scenario: scenario) }
+      else { if b.step_name == compiler_gate_build_step_name { scenario.seed_build } else { "success" } }
     }
   }
 }
@@ -247,7 +277,6 @@ fn light_bound_step(step_name: String, id: String) -> CompilerGateBoundStep {
 fn audit_trust_prefix() -> List<CompilerGateBoundStep> {
   [
     light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),
     light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),
@@ -264,7 +293,6 @@ fn step_fingerprint(b: CompilerGateBoundStep) -> String {
 fn is_trust_step(b: CompilerGateBoundStep) -> Bool {
   let id = step_id_of(step: b.step)
   (id == emitted_subject_v2_native_cli_step_id)
-    || (id == emitted_subject_self_host_step_id)
     || (id == parse_verdict_digest_step_id)
     || (b.step_name == parse_verdict_publish_step_name)
     || (b.step_name == compiler_gate_build_step_name)
@@ -357,6 +385,9 @@ test fn the_digest_step_masks_a_failed_root_lookup() -> Bool {
   (digest_head_tag() == or_else_stmt_tag())
     && (digest_head_tag() != assign_stmt_tag())
     && (digest_head_tag() != "")
+    && (digest_head_left_tag() == assign_stmt_tag())
+    && (digest_head_right_words_contains(v: "true"))
+    && (!digest_head_right_words_contains(v: "false"))
 }
 
 test fn w_RED_a_pull_request_never_authorizes_the_save() -> Bool {
@@ -426,15 +457,26 @@ test fn w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict() -> Bool 
 
 test fn w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step() -> Bool {
   (digest_head_tag() == or_else_stmt_tag())
+    && (digest_head_left_tag() == assign_stmt_tag())
+    && (digest_head_right_words_contains(v: "true"))
     && (standing_under(head: "g", base: Present { value: "g" }, module_path: "unsealed_mod", source_digest: "d") == "digest-unseen")
     && (standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "MOVED") == "digest-unseen")
 }
 
-test fn w_RED_a_failed_required_calibration_never_authorizes_the_save() -> Bool {
+test fn w_RED_the_digest_mask_distinguishes_true_from_false_fallback() -> Bool {
+  (or_else_fallback_words_contains(n: mutant_or_else_with_fallback(word: "true"), v: "true"))
+    && (!or_else_fallback_words_contains(n: mutant_or_else_with_fallback(word: "true"), v: "false"))
+    && (or_else_fallback_words_contains(n: mutant_or_else_with_fallback(word: "false"), v: "false"))
+    && (!or_else_fallback_words_contains(n: mutant_or_else_with_fallback(word: "false"), v: "true"))
+    && (digest_head_right_words_contains(v: "true"))
+    && (!digest_head_right_words_contains(v: "false"))
+}
+
+test fn w_RED_a_failed_required_prerequisite_never_authorizes_the_save() -> Bool {
   let pre = audit_trust_prefix()
-  let calibration_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "failure", digest: "success", seed_build: "success" }
-  (shipped_save_runs_over(pre: pre, scenario: calibration_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: calibration_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+  let prerequisite_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "failure" }
+  (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     && (shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
 }
 
@@ -500,22 +542,21 @@ test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> B
 
 test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
   let pre = audit_trust_prefix()
-  let self_host_skipped = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "skipped", digest: "success", seed_build: "success" }
-  let self_host_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "failure", digest: "success", seed_build: "success" }
-  (shipped_save_runs_over(pre: pre, scenario: self_host_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)
+  let prerequisite_skipped = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "skipped" }
+  let prerequisite_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "failure" }
+  (shipped_save_runs_over(pre: pre, scenario: prerequisite_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)
    == shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
-    && (proposed_save_runs(pre: pre, scenario: self_host_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)
+    && (proposed_save_runs(pre: pre, scenario: prerequisite_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)
         == proposed_save_runs(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
-    && (shipped_save_runs_over(pre: pre, scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
-    && (modelled_save_key(scenario: self_host_failed) == modelled_save_key(scenario: all_steps_succeeded))
+    && (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (modelled_save_key(scenario: prerequisite_failed) == modelled_save_key(scenario: all_steps_succeeded))
 }
 
 fn plant_wrong_order() -> List<CompilerGateBoundStep> {
   [
     light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),
     light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),
   ]
@@ -524,7 +565,6 @@ fn plant_wrong_order() -> List<CompilerGateBoundStep> {
 fn plant_renamed_walk() -> List<CompilerGateBoundStep> {
   [
     light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: "Walk parse-population RENAMED", id: ""),
     light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),
@@ -534,7 +574,6 @@ fn plant_renamed_walk() -> List<CompilerGateBoundStep> {
 fn plant_dropped_digest() -> List<CompilerGateBoundStep> {
   [
     light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),
   ]
@@ -543,7 +582,6 @@ fn plant_dropped_digest() -> List<CompilerGateBoundStep> {
 fn plant_continue_on_error_added() -> List<CompilerGateBoundStep> {
   [
     light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     CompilerGateBoundStep {
       step: RunStep { name: Present { value: parse_verdict_publish_step_name }, id: Absent, run: "", shell: none, env: none, working_directory: none, if_condition: none, continue_on_error: Present { value: true }, timeout_minutes: none },
@@ -554,7 +592,7 @@ fn plant_continue_on_error_added() -> List<CompilerGateBoundStep> {
   ]
 }
 
-test fn the_simulated_trust_prefix_matches_the_assembled_audit() -> Bool {
+test fn the_trust_fingerprint_distinguishes_planted_prefixes() -> Bool {
   let pre = audit_trust_prefix()
   let fp = trust_fingerprint(pre: pre)
   let save_if = real_save_step_if_text()
@@ -570,5 +608,40 @@ test fn the_simulated_trust_prefix_matches_the_assembled_audit() -> Bool {
     && (fp != trust_fingerprint(pre: plant_renamed_walk()))
     && (fp != trust_fingerprint(pre: plant_dropped_digest()))
     && (fp != trust_fingerprint(pre: plant_continue_on_error_added()))
+  )
+}
+
+fn step_run_of(step: Step) -> String {
+  match step {
+    RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
+    UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => u
+  }
+}
+
+fn obligation_step_id(o: RequiredCiEmittedSubjectObligation) -> String {
+  o.row.step_id
+}
+
+test fn the_assembled_audit_binds_membership_order_guards_and_failure() -> Bool {
+  let obligations = required_ci_emitted_subject_obligations()
+  let all_emits = fold_list(xs: obligations, empty: "", cons: fn(a, b) { join([a, ";", obligation_step_id(o: b)], "") })
+  let audit_emits = fold_list(xs: obligations, empty: "", cons: fn(a, b) { if obligation_step_id(o: b) == emitted_subject_self_host_step_id { a } else { join([a, ";", obligation_step_id(o: b)], "") } })
+  let walk = parse_verdict_publish_walk_step_guarded(if_value: materialization_audit_publish_if())
+  let save = parse_verdict_publish_save_step_guarded(if_value: materialization_audit_publish_if())
+  let wrun = step_run_of(step: walk)
+  let key = parse_verdict_publish_cache_key()
+  (
+    string_contains(s: all_emits, pattern: emitted_subject_self_host_step_id)
+    && string_contains(s: all_emits, pattern: emitted_subject_v2_native_cli_step_id)
+    && string_contains(s: audit_emits, pattern: emitted_subject_v2_native_cli_step_id)
+    && (!string_contains(s: audit_emits, pattern: emitted_subject_self_host_step_id))
+    && (step_if_of(step: walk) == materialization_audit_publish_if())
+    && (step_if_of(step: save) == materialization_audit_publish_if())
+    && (step_continue_on_error_absent(step: walk))
+    && (step_continue_on_error_absent(step: save))
+    && string_contains(s: wrun, pattern: emitted_subject_v2_native_cli_step_id)
+    && string_contains(s: key, pattern: emitted_subject_v2_native_cli_step_id)
+    && string_contains(s: key, pattern: parse_verdict_digest_step_id)
+    && (digest_head_tag() == or_else_stmt_tag())
   )
 }
