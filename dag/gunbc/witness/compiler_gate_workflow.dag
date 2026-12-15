@@ -72,6 +72,7 @@ import gunbc.emitted_subject_build_gate {
   emitted_subject_build_rows,
   emitted_subject_build_command,
   emitted_subject_build_step_name,
+  emitted_subject_self_host_step_id,
   native_fault_experiment_env_name,
   emitted_subject_fault_experiment_expression,
   native_product_reuse_env_name,
@@ -566,6 +567,22 @@ fn compiler_gate_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep>
   })
 }
 
+fn compiler_gate_audit_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep> {
+  list_map(
+    xs: filter(
+      required_ci_emitted_subject_obligations(),
+      subject => subject.row.step_id != emitted_subject_self_host_step_id,
+    ),
+    f: fn(subject) {
+      CompilerGateBoundStep {
+        step: compiler_gate_emit_build_step(subject: subject),
+        role: consumes_only(capabilities: [CargoCapability]),
+        step_name: emitted_subject_build_step_name(row: subject.row),
+      }
+    },
+  )
+}
+
 data compiler_gate_v1_unit_test_step_id: String = "typecheck_v1_unit_tests"
 
 data compiler_gate_v1_unit_test_step_name: String =
@@ -817,7 +834,7 @@ fn compiler_gate_parse_verdict_audit_bound_steps() -> Outcome<List<CompilerGateB
       ),
     ),
     concat(
-      compiler_gate_emit_build_subject_bound_steps(),
+      compiler_gate_audit_emit_build_subject_bound_steps(),
       [
         CompilerGateBoundStep {
           step: parse_verdict_publish_walk_step_guarded(if_value: materialization_audit_publish_if()),
