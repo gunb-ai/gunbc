@@ -104,3 +104,9 @@ test data struct_naming_a_key_bounded_carrier_and_its_fn_signature_propagate_the
 
 test data struct_generic_outside_every_key_position_stays_unbounded: CompileFixtureRow =
   row_with_emitted_text(w_struct_generic_outside_every_key_position_stays_unbounded(), "src/map_key_witness_struct_unkeyed.rs", ["pub struct Plain<"], ["std::hash::Hash"])
+
+test data map_key_forwarding_pairs_named_arguments_by_formal_name: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module map_key_witness.forward_only\n\ntype Box<T> {\n  inner: T\n}\n\nfn keyed_inner<K>(tag: Box<K>, key: K) -> Map<K, Int> {\n  { key: 1 }\n}\n\nfn keyed_forwarder<A, B>(tag: Box<A>, probe: B) -> Bool {\n  (keyed_inner(key: probe, tag: tag) |> count) > 0\n}\n")), "src/map_key_witness_forward_only.rs", ["fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>"], ["fn keyed_forwarder<A: Clone, B", "fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone>"])
+
+test data map_key_three_link_chain_forwards_through_the_stored_row: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module map_key_witness.relation_three_link\n\ntype Box<T> {\n  inner: T\n}\n\nfn keyed_inner<K>(tag: Box<K>, key: K) -> Map<K, Int> {\n  { key: 1 }\n}\n\nfn keyed_forwarder<A, B>(tag: Box<A>, probe: B) -> Bool {\n  (keyed_inner(key: probe, tag: tag) |> count) > 0\n}\n\nfn keyed_outside<A, B>(tag: Box<A>, probe: B) -> Bool {\n  keyed_forwarder(tag: tag, probe: probe)\n}\n")), "src/map_key_witness_relation_three_link.rs", ["fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>", "fn keyed_outside<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>"], ["fn keyed_forwarder<A: Clone, B", "fn keyed_outside<A: Clone, B"])

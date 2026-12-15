@@ -3,8 +3,15 @@ module test.claim.fn_equality_bound_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureCheck,
   CompileFixtureRow,
+  RunnerFixtureManifest,
+  compile_fixture_check,
+  compile_fixture_row,
+  emitted_text_expected,
   inline_fixture_module,
+  inline_fixture_module_at,
+  manifest_fixture,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -30,3 +37,144 @@ test data two_hop_caller_inherits_the_equality_bound: CompileFixtureRow =
 
 test data two_hop_caller_of_an_unbounded_callee_stays_bare: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.two_hop_bare\n\ntype ShapeTag = ShapeAlpha | ShapeBeta\n\ntype Admission<A, B> {\n  target: A\n  subject: B\n  shape: ShapeTag\n}\n\nfn admission_shape_is<A, B>(x: Admission<A, B>, shape: ShapeTag) -> Bool {\n  x.shape == shape\n}\n\nfn admission_shape_count<A, B>(xs: List<Admission<A, B>>, shape: ShapeTag) -> Int {\n  fold(xs, init: 0, f: (acc, x) => if admission_shape_is(x: x, shape: shape) { acc + 1 } else { acc })\n}\n\nfn admission_shape_present<A, B>(xs: List<Admission<A, B>>, shape: ShapeTag) -> Bool {\n  admission_shape_count(xs: xs, shape: shape) > 0\n}\n")), "src/fn_equality_witness_two_hop_bare.rs", ["fn admission_shape_present"], ["A: Clone + PartialEq", "B: Clone + PartialEq", "A: PartialEq", "B: PartialEq"])
+
+// THE CAPTURED RELATION KEEPS THE AUTHORITIES IT CAPTURED (roadmap ci-emit-call-relations,
+// v1.compiler.emit_rust v1_fn_call_forwarding_relation, v1_call_forwarding_pairing and
+// v1_call_site_forwarded_param_names_from_site). Both bound classes now solve against ONE relation
+// captured by one pre-order walk per body, so the four rows below are the controls that say the
+// capture is the SAME relation the per-round walk was: each is authored so that a cheaper relation --
+// one that paired actuals by ARGUMENT ORDER, or identified a pair by its SPELLING, or admitted a
+// generic merely because the body mentions it -- lands a WRONG bound rather than merely a different
+// one. They are the ticket's red control: swapped named arguments, a forwarded function value, a
+// shadowed name, and a generic no call reaches.
+// ACTUAL-TO-FORMAL IS THE FORMAL'S NAME, NOT THE ARGUMENT'S POSITION (call_args_by_name). The
+// callee bounds only B, and the caller spells its three named arguments in an order that matches NO
+// formal order. Pairing the callee formals with the argument nodes in source order -- the cheap
+// relation -- pairs `box: Box<B>` (bounded) with the caller's `tag: Box<A>`: it binds A, which the
+// callee never required, and leaves B, which the callee DID require, bare. rustc would then refuse
+// the callee's own comparison at this instantiation (E0277 on B) while the emitted signature also
+// tightens A, which breaks every caller instantiating A with a non-Eq type. Both halves of that
+// verdict are asserted: the bound the callee owes is PRESENT on B, and no bound appears on A.
+test data swapped_named_arguments_pair_by_formal_name: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.swapped\n\ntype Box<T> {\n  inner: T\n}\n\nfn pair_probe<A, B>(tag: Box<A>, probe: B, box: Box<B>) -> Bool {\n  box.inner == probe\n}\n\nfn pair_probe_caller<A, B>(tag: Box<A>, probe: B, box: Box<B>) -> Bool {\n  pair_probe(probe: probe, box: box, tag: tag)\n}\n")), "src/fn_equality_witness_swapped.rs", ["fn pair_probe_caller<A: Clone, B: Clone + PartialEq>"], ["A: PartialEq", "A: Clone + PartialEq", "fn pair_probe_caller<A: Clone + PartialEq, B>"])
+
+// A FORWARDED FUNCTION VALUE FORWARDS ITS ARROW, POSITION BY POSITION
+// (v1_arrow_arg_type_names and v1_positional_bound_forwarded_names, carried on the pairing as
+// callee_arrow_names/arg_arrow_names). The shape is built so the ARROW IS THE ONLY CARRIER: the
+// callee's bounded generic K reaches the caller's T at exactly one formal, `decide: fn(K) -> Bool`,
+// and the callee's other generic formal receives a literal, so nothing else in the pair can move a
+// bound from K to T. A capture that stored only the resolved type head and type arguments -- or that
+// dropped the arrow half -- leaves T bare and rustc refuses the callee's `==` at this instantiation
+// (E0277). The bare spelling is asserted absent as well, so a row that passed because T was bounded
+// for some other reason cannot masquerade as this one.
+test data forwarded_function_value_forwards_its_arrow: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.fn_value\n\nfn key_probe<K>(decide: fn(K) -> Bool, seed: K) -> Bool {\n  decide(seed) && (seed == seed)\n}\n\nfn key_probe_arrow_only<T>(decide: fn(T) -> Bool) -> Bool {\n  key_probe(decide: decide, seed: 7)\n}\n")), "src/fn_equality_witness_fn_value.rs", ["fn key_probe_arrow_only<T: Clone + PartialEq>"], ["fn key_probe_arrow_only<T>", "fn key_probe_arrow_only<T: Clone>"])
+
+// A PAIR'S IDENTITY IS ITS RESOLVED TYPE, NEVER ITS SPELLING. The callee's formals are spelled
+// first/second/also, and the caller's OWN parameters are spelled first/second/also -- but with the
+// type arguments CROSSED: the callee's `first` and `also` (its bounded V) receive the caller's
+// `second` and `also` (its V), while the caller's `first` carries the callee's unbounded L. A
+// relation that identified a pair by NAME -- caller parameter spelling matched against callee formal
+// spelling -- would pair callee `first` (bounded V) with caller `first` (L) and bind L to
+// PartialEq, tightening a signature the callee never demanded and breaking every caller that
+// instantiates L with a non-PartialEq type. The named arguments are also written in an order that
+// matches no formal order, so this row does not lean on the swapped row beside it for that half.
+// That is why the refusal asserts L's bounded spellings are ABSENT rather than only asserting V's is
+// present: the row above (forwarding_caller_inherits_callee_equality_bound) carries the positive half.
+test data shadowed_name_forwards_nothing_by_spelling: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.shadowed\n\ntype Box<T> {\n  inner: T\n}\n\nfn compare_probe<L, V>(first: Box<V>, second: Box<L>, also: Box<V>) -> Bool {\n  first.inner == also.inner\n}\n\nfn shadow_caller<L, V>(first: Box<L>, second: Box<V>, also: Box<V>) -> Bool {\n  compare_probe(also: also, first: second, second: first)\n}\n")), "src/fn_equality_witness_shadowed.rs", ["fn shadow_caller<L: Clone, V: Clone + PartialEq>"], ["L: PartialEq", "L: Clone + PartialEq"])
+
+// A GENERIC NO BOUNDED CALL REACHES STAYS UNBOUND. U is handed to a callee (`count`) that owes
+// nothing, while M is handed to one that owes its generic: a relation keyed on 'the body passes a
+// generic somewhere' -- rather than on the stored (callee formal, actual) pair joined against the
+// callee's own bound row -- bounds U too, and an over-tightened signature is a real break, not a
+// cosmetic one (the note at the head of this file).
+test data unused_generic_stays_unbound: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.unreached\n\nfn card_matches<K>(a: K, b: K) -> Bool {\n  a == b\n}\n\nfn forwards_one_generic_of_two<M, U>(m: M, us: List<U>) -> Bool {\n  card_matches(a: m, b: m) && (us |> count) > 0\n}\n")), "src/fn_equality_witness_unreached.rs", ["fn forwards_one_generic_of_two<M: Clone + PartialEq, U: Clone>"], ["U: PartialEq", "U: Clone + PartialEq"])
+
+// THE STORED PROPAGATION IS THE RELATION'S OTHER HALF (roadmap ci-emit-call-relations, handback:
+// "the relation, not a re-derivation"). A one-hop control passes even when the table a caller reads is
+// not the table the previous hop WROTE: it re-derives from the body and never depends on a stored row.
+// The chain below has three links, and the bound the outermost fn earns exists in its own body nowhere:
+// `pair_cmp` compares both type params and so seeds A and B; `pair_count` forwards its own A and B into
+// those formals -- spelled (tag, y, x) against formals (x, y, tag), so this hop also holds the
+// formal-name authority over the middle link -- and `pair_present` forwards into `pair_count` with a
+// signature that contains no comparison and no call to `pair_cmp` at all. Its bound is therefore the
+// fixpoint reading `pair_count`'s STORED row, which is what the relation is FOR: the middle hop's pairs
+// are captured once and every round joins them. Both hops are asserted bound in one row, and the
+// Clone-only spellings are asserted absent, so neither line can be satisfied by the Clone class's own
+// derivation. The two-hop negative for this shape is already in this file
+// (two_hop_caller_of_an_unbounded_callee_stays_bare); it stays the over-approximation guard.
+test data three_link_chain_forwards_the_equality_bound_through_the_stored_row: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.relation_three_link\n\ntype ShapeTag = ShapeAlpha | ShapeBeta\n\ntype Pair<A, B> {\n  left: A\n  right: B\n}\n\nfn pair_cmp<A, B>(x: Pair<A, B>, y: Pair<A, B>, tag: ShapeTag) -> Bool {\n  x.left == y.left && x.right == y.right\n}\n\nfn pair_count<A, B>(xs: List<Pair<A, B>>, probe: Pair<A, B>, tag: ShapeTag) -> Int {\n  fold(xs, init: 0, f: (acc, x) => if pair_cmp(tag: tag, y: probe, x: x) { acc + 1 } else { acc })\n}\n\nfn pair_present<A, B>(xs: List<Pair<A, B>>, probe: Pair<A, B>, tag: ShapeTag) -> Bool {\n  pair_count(xs: xs, probe: probe, tag: tag) > 0\n}\n")), "src/fn_equality_witness_relation_three_link.rs", ["fn pair_count<A: Clone + PartialEq, B: Clone + PartialEq>", "fn pair_present<A: Clone + PartialEq, B: Clone + PartialEq>"], ["fn pair_count<A: Clone, B", "fn pair_present<A: Clone, B"])
+
+// ── THE CALLER IS A DECLARATION, NOT A LEAF NAME (roadmap ci-emit-call-relations, P1) ──────────
+// THE RELATION'S DOMAIN IS THE CALLER'S IDENTITY, AND A LEAF NAME IS NOT AN IDENTITY. The index the
+// emitter indexes by (`EmitGraphInfo.fn_decl_items`) keeps ONE declaration per leaf name --
+// `map_insert(state.fn_decl_items, decl_name, item)` in v1.compiler.infer_emit_info's
+// add_emit_item_summary -- so two modules each declaring `wrap<T>` share one slot: whichever module the
+// fold wrote last is the body the walk saw.
+// Keying the captured relation by that leaf therefore hands ONE module's forwarded bound to BOTH --
+// an over-tight signature for the module that forwards nothing (a real break: it tightens every
+// caller that instantiates its T with a non-PartialEq type) and a missing bound for the module that
+// forwards to an equality-owing callee (rustc E0277). Before the capture, signature emission walked
+// THIS declaration's own body, so the leaf collision could not reach a bound. These rows are the
+// control that keeps it out: same leaf name in two modules, one forwarding to a callee that owes
+// PartialEq on its type param and one forwarding nothing, asserted in BOTH manifest orders so the
+// verdict cannot depend on which module the fold happened to reach last. Each row checks both files,
+// so a capture keyed by the leaf goes red whichever module wins the slot.
+data alpha_owner_source: String = "module fn_equality_witness.alpha_owner\n\ntype ShapeTag = ShapeAlpha | ShapeBeta\n\ntype AlphaRow<T> {\n  shape: ShapeTag\n  item: T\n}\n\nfn row_equal<T>(x: AlphaRow<T>, y: AlphaRow<T>, tag: ShapeTag) -> Bool {\n  x.shape == tag && x.item == y.item\n}\n\nfn wrap<T>(row: AlphaRow<T>, other: AlphaRow<T>, tag: ShapeTag) -> Bool {\n  row_equal(x: row, y: other, tag: tag)\n}\n"
+
+data beta_owner_source: String = "module fn_equality_witness.beta_owner\n\ntype BetaRow<T> {\n  item: T\n}\n\nfn wrap<T>(row: BetaRow<T>) -> Bool {\n  true\n}\n"
+
+fn alpha_then_beta_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: "fx/alpha.dag", content: alpha_owner_source),
+      inline_fixture_module_at(path: "fx/beta.dag", content: beta_owner_source)
+    ],
+    entry: "fx/alpha.dag"
+  )
+}
+
+fn beta_then_alpha_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: "fx/beta.dag", content: beta_owner_source),
+      inline_fixture_module_at(path: "fx/alpha.dag", content: alpha_owner_source)
+    ],
+    entry: "fx/beta.dag"
+  )
+}
+
+// THE TWO ASSERTIONS BOTH ORDERS MUST SATISFY. `wrap` is one leaf name in two modules; the alpha
+// one forwards its T into a callee formal that owes PartialEq, the beta one forwards nothing, and
+// the bare spelling asserted absent on beta's side is exactly the over-tightening the leaf key
+// produces. `row_equal`'s own bound is the seed the alpha row forwards from, asserted in the same
+// file so a red cannot be read as 'the callee never earned it'.
+fn owner_identity_checks(fixture: RunnerFixtureManifest) -> List<CompileFixtureCheck> {
+  [
+    compile_fixture_check(
+      fixture: fixture,
+      expectation: emitted_text_expected(
+        emitted_file: "src/fn_equality_witness_alpha_owner.rs",
+        includes: ["fn row_equal<T: Clone + PartialEq>", "fn wrap<T: Clone + PartialEq>"],
+        excludes: ["fn wrap<T>("]
+      )
+    ),
+    compile_fixture_check(
+      fixture: fixture,
+      expectation: emitted_text_expected(
+        emitted_file: "src/fn_equality_witness_beta_owner.rs",
+        includes: ["fn wrap<T>("],
+        excludes: ["fn wrap<T: Clone"]
+      )
+    )
+  ]
+}
+
+test data same_leaf_name_in_two_modules_forwards_only_the_one_that_calls: CompileFixtureRow =
+  compile_fixture_row(checks: owner_identity_checks(fixture: alpha_then_beta_manifest()))
+
+test data same_leaf_name_in_two_modules_forwards_only_the_one_that_calls_beta_first: CompileFixtureRow =
+  compile_fixture_row(checks: owner_identity_checks(fixture: beta_then_alpha_manifest()))
