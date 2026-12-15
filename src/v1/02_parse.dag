@@ -2948,7 +2948,7 @@ fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String
     let tokens = skip_newlines(tokens: rid.tokens)
     let rv = parse_variant_fields(tokens: tokens, ctx: ctx, vname: first_name, vname_span: first_name_span)
     if has_err(err: rv.err) { return ItemResult { item: dummy, tokens: rv.tokens, ctx: rv.ctx, err: rv.err } }
-    let rest = parse_more_variants_acc(tokens: rv.tokens, ctx: rv.ctx, acc: [rv.variant])
+    let rest = parse_variant_list(first: rv)
     if has_err(err: rest.err) { return ItemResult { item: dummy, tokens: rest.tokens, ctx: rest.ctx, err: rest.err } }
     let type_children = rest.variants |> map(v => variant_to_child_node(variant: v, source_indices: ctx.source_indices))
     let sole = parsed_sole_constructor_properties(ctx: rest.ctx, enabled: is_sole_constructor, span: start_span, at: sole_at)
@@ -2966,8 +2966,7 @@ fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String
     if tok_is_lbrace(tok: token_stream_first(stream: tokens)) || tok_is_lparen(tok: token_stream_first(stream: tokens)) || tok_is_pipe(tok: token_stream_first(stream: tokens)) {
       let r = parse_variant_fields(tokens: tokens, ctx: ctx, vname: first_name, vname_span: first_name_span)
       if has_err(err: r.err) { return ItemResult { item: dummy, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-      let first_variant = r.variant
-      let rest = parse_more_variants_acc(tokens: r.tokens, ctx: r.ctx, acc: [first_variant])
+      let rest = parse_variant_list(first: r)
       if has_err(err: rest.err) { return ItemResult { item: dummy, tokens: rest.tokens, ctx: rest.ctx, err: rest.err } }
       let variants = rest.variants
       let type_children = variants |> map(v => variant_to_child_node(variant: v, source_indices: ctx.source_indices))
@@ -3204,7 +3203,15 @@ fn parse_variant_fields(tokens: TokenStream, ctx: ParseContext, vname: String, v
   }
 }
 
-fn parse_more_variants_acc(tokens: TokenStream, ctx: ParseContext, acc: List<Node>) -> VariantsResult {
+// Both spellings of the first variant (with or without a leading pipe)
+// start one name scope. Payload fields start their own scope per arm.
+fn parse_variant_list(first: VariantResult) -> VariantsResult {
+  let initial: Map<String, SourceSpan> = empty_map()
+  let seen = map_insert(initial, first.variant.name, node_name_span(n: first.variant))
+  parse_more_variants_acc(tokens: first.tokens, ctx: first.ctx, acc: [first.variant], seen: seen)
+}
+
+fn parse_more_variants_acc(tokens: TokenStream, ctx: ParseContext, acc: List<Node>, seen: Map<String, SourceSpan>) -> VariantsResult {
   let tokens = skip_newlines(tokens: tokens)
   match eat(tokens: tokens, expected: ExpectPipe) {
   EatConsumed { token: _, tokens: __ec } =>
@@ -3213,7 +3220,9 @@ fn parse_more_variants_acc(tokens: TokenStream, ctx: ParseContext, acc: List<Nod
     if has_err(err: r.err) { return VariantsResult { variants: [], tokens: r.tokens, ctx: ctx, err: r.err } }
     let r2 = parse_variant_fields(tokens: r.tokens, ctx: ctx, vname: r.name, vname_span: r.span)
     if has_err(err: r2.err) { return VariantsResult { variants: [], tokens: r2.tokens, ctx: r2.ctx, err: r2.err } }
-    parse_more_variants_acc(tokens: r2.tokens, ctx: r2.ctx, acc: list_push(acc, r2.variant))
+    let duplicate = duplicate_member_error(ctx: ctx, seen: seen, name: r.name, span: r.span, role: VariantDeclarationName)
+    if has_err(err: duplicate) { return VariantsResult { variants: [], tokens: r2.tokens, ctx: r2.ctx, err: duplicate } }
+    parse_more_variants_acc(tokens: r2.tokens, ctx: r2.ctx, acc: list_push(acc, r2.variant), seen: map_insert(seen, r.name, r.span))
   EatUnchanged { tokens: __eu } =>
     VariantsResult { variants: acc, tokens: tokens, ctx: ctx, err: none }
   }
@@ -3453,10 +3462,10 @@ fn maybe_optional(tokens: TokenStream, ctx: ParseContext, te: Node, start_span: 
 }
 
 fn parse_field_list(tokens: TokenStream, ctx: ParseContext) -> FieldsResult {
-  parse_field_list_acc(tokens: tokens, ctx: ctx, acc: [])
+  parse_field_list_acc(tokens: tokens, ctx: ctx, acc: [], seen: empty_map())
 }
 
-fn parse_field_list_acc(tokens: TokenStream, ctx: ParseContext, acc: List<Node>) -> FieldsResult {
+fn parse_field_list_acc(tokens: TokenStream, ctx: ParseContext, acc: List<Node>, seen: Map<String, SourceSpan>) -> FieldsResult {
   let tokens = skip_newlines(tokens: tokens)
   let tok = token_stream_first(stream: tokens)
   if tok_is_rbrace(tok: tok) || tok_is_rparen(tok: tok) || tok_is_eof(tok: tok) {
@@ -3465,10 +3474,13 @@ fn parse_field_list_acc(tokens: TokenStream, ctx: ParseContext, acc: List<Node>)
     if tok_is_ident(tok: tok) || tok_is_keyword_name(tok: tok, env: ctx.env) {
       let r = parse_field(tokens: tokens, ctx: ctx)
       if has_err(err: r.err) { return FieldsResult { fields: [], tokens: r.tokens, ctx: r.ctx, err: r.err } }
+      let span = node_name_span(n: r.field)
+      let duplicate = duplicate_member_error(ctx: ctx, seen: seen, name: r.field.name, span: span, role: FieldDeclarationName)
+      if has_err(err: duplicate) { return FieldsResult { fields: [], tokens: r.tokens, ctx: r.ctx, err: duplicate } }
       let tokens = r.tokens
       let e = eat(tokens: tokens, expected: ExpectComma)
       let tokens = skip_newlines(tokens: match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => tokens })
-      parse_field_list_acc(tokens: tokens, ctx: r.ctx, acc: list_push(acc, r.field))
+      parse_field_list_acc(tokens: tokens, ctx: r.ctx, acc: list_push(acc, r.field), seen: map_insert(seen, r.field.name, span))
     } else {
       FieldsResult { fields: acc, tokens: tokens, ctx: ctx, err: none }
     }
@@ -6704,12 +6716,7 @@ fn parse_field_init_list_acc(tokens: TokenStream, ctx: ParseContext, acc: List<N
     let r = parse_field_init(tokens: tokens, ctx: ctx)
     if has_err(err: r.err) { return FieldInitsResult { fields: [], tokens: r.tokens, ctx: r.ctx, err: r.err } }
     let key = r.field.name
-    let duplicate: ErrorNode? = match map_get(seen, key) {
-      Present { value: first_span } =>
-        if key == "_" { none }
-        else { Present { value: parse_error(msg: duplicate_field_init_message(ctx: ctx, field: key, first: first_span, again: r.field.span), span: r.field.span) } }
-      Absent => none
-    }
+    let duplicate = duplicate_member_error(ctx: ctx, seen: seen, name: key, span: r.field.span, role: FieldInitializerName)
     if has_err(err: duplicate) { return FieldInitsResult { fields: [], tokens: r.tokens, ctx: r.ctx, err: duplicate } }
     let e = eat(tokens: r.tokens, expected: ExpectComma)
     let tokens = skip_newlines(tokens: match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => r.tokens })
@@ -6717,18 +6724,30 @@ fn parse_field_init_list_acc(tokens: TokenStream, ctx: ParseContext, acc: List<N
   }
 }
 
-// The refusal is located at the SECOND assignment; the message carries both positions as
-// line:col in that same file, so a reader can find both assignments and choose between them.
-fn duplicate_field_init_message(ctx: ParseContext, field: String, first: SourceSpan, again: SourceSpan) -> String {
-  concat("duplicate field '", field, "' in record literal: first at ", field_init_position(ctx: ctx, span: first), ", again at ", field_init_position(ctx: ctx, span: again))
+type ParsedMemberRole = FieldDeclarationName | VariantDeclarationName | FieldInitializerName
+
+// Reject at the second name, before anyone can choose the first or last
+// member by lookup order. Only a literal can repeat a discard initializer.
+fn duplicate_member_error(ctx: ParseContext, seen: Map<String, SourceSpan>, name: String, span: SourceSpan, role: ParsedMemberRole) -> ErrorNode? {
+  match map_get(seen, name) {
+    Absent => none
+    Present { value: first } =>
+      if role == FieldInitializerName && name == "_" { none }
+      else {
+        let subject = match role {
+          FieldDeclarationName => concat("duplicate field '", name, "' in declaration")
+          VariantDeclarationName => concat("duplicate variant '", name, "' in declaration")
+          FieldInitializerName => concat("duplicate field '", name, "' in record literal")
+        }
+        Present { value: parse_error(
+          msg: concat(subject, ": first at ", member_position(ctx: ctx, span: first), ", again at ", member_position(ctx: ctx, span: span)),
+          span: span
+        ) }
+      }
+  }
 }
 
-// ONE RENDERER FOR BOTH POSITIONS IN THIS MESSAGE, and the one place that decides what an
-// unlocatable position SOUNDS LIKE. The `Absent` arm used to print `byte <offset>`, which puts a
-// byte count where a reader expects `line:col` -- the same wrong-unit class as the lane line, and
-// a lie about being a position. The authority's unlocated arm keeps the file and says the position
-// is not there.
-fn field_init_position(ctx: ParseContext, span: SourceSpan) -> String {
+fn member_position(ctx: ParseContext, span: SourceSpan) -> String {
   match locate_span(span: span, source_indices: ctx.source_indices) {
     Located { at: at } =>
       concat(int_to_string(value: at.start_line), ":", int_to_string(value: at.start_col))
