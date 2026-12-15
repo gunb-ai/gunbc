@@ -1,0 +1,84 @@
+module test.claim.dfiattr.probe;
+
+// READ-ROUTE PROBE (verification-only, never merged to a PR branch; durable home
+// refs/heads/verify/lens-demand-minimize-probe). Six legs, one per read-carrying route in
+// v2.lens.module_graph, so a runner-output Filesystem.Read count attributes reads per route
+// (#18042 demand-minimization evidence; run-output evidence, not a claim).
+
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import v2.lens.module_graph {
+  module_import_names,
+  module_declaration_facts_via_read,
+  load_reference_derived_pool,
+  emit_reference_edges_for_importer
+}
+
+fn leg_names() -> ProcessExit {
+  let ns = module_import_names(module_name: "std.unicode.scalar")
+  if std.algebra.is_empty(xs: ns) {
+    ExitFailure { code: 1, reason: "empty" }
+  } else {
+    ExitSuccess
+  }
+}
+
+fn leg_door() -> ProcessExit {
+  let rows = module_declaration_facts_via_read(module_name: "std.unicode.scalar")
+  if std.algebra.is_empty(xs: rows) {
+    ExitFailure { code: 1, reason: "empty" }
+  } else {
+    ExitSuccess
+  }
+}
+
+fn leg_walk() -> ProcessExit {
+  let facts = module_declaration_facts_via_read(module_name: "std.unicode.scalar")
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: facts, pool_roots: ["dag"]) {
+    v2.std.diagnostic.Accepted { value: es, diagnostics: _ } =>
+      if std.algebra.is_empty(xs: es) { ExitFailure { code: 1, reason: "refused" } } else { ExitSuccess }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ExitFailure { code: 1, reason: "refused" }
+  }
+}
+
+fn leg_pool() -> ProcessExit {
+  let facts = module_declaration_facts_via_read(module_name: "std.unicode.scalar")
+  match v2.lens.module_graph.load_reference_derived_pool(declared: facts, pool_roots: ["dag"]) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => ExitSuccess
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ExitFailure { code: 1, reason: "refused" }
+  }
+}
+
+fn leg_emit() -> ProcessExit {
+  let facts = module_declaration_facts_via_read(module_name: "std.unicode.scalar")
+  match v2.lens.module_graph.load_reference_derived_pool(declared: facts, pool_roots: ["dag"]) {
+    v2.std.diagnostic.Accepted { value: pool, diagnostics: _ } => emit_all_ok(facts: facts, pool: pool)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ExitFailure { code: 1, reason: "pool refused" }
+  }
+}
+
+fn emit_all_ok(facts: List<ModuleDeclarationFact>, pool: v2.lens.module_graph.ReferenceDerivedPool) -> ProcessExit {
+  let ok = std.algebra.fold_list(
+    xs: facts,
+    empty: true,
+    cons: fn(acc, f) {
+      match emit_reference_edges_for_importer(fact: f, pool: pool) {
+        v2.std.diagnostic.Accepted { diagnostics: _ } => acc
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    }
+  )
+  if ok { ExitSuccess } else { ExitFailure { code: 1, reason: "emit refused" } }
+}
+
+fn leg_full() -> ProcessExit {
+  let facts = module_declaration_facts_via_read(module_name: "std.unicode.scalar")
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: ["dag"],
+    importers: facts,
+    exclude_substrings: []
+  ) {
+    v2.std.diagnostic.Accepted { value: es, diagnostics: _ } =>
+      if std.algebra.is_empty(xs: es) { ExitFailure { code: 1, reason: "no edges" } } else { ExitSuccess }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ExitFailure { code: 1, reason: "refused" }
+  }
+}
