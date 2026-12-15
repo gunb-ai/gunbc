@@ -10078,7 +10078,38 @@ fn annotate_pattern_parent_enums(pattern: MatchPattern, scrutinee_subject: Patte
             if is_coproduct {
               PatternParentReading { parent_enum: Present { value: scrutinee_name }, identity: variant_parent_identity_of(owner: Present { value: resolved_scrut_node }, scope: scope) }
             } else {
-              PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+              // ALIAS FOLLOW (gunbc#17945 side-chat round 3 P1; roadmap node
+              // emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0). A scrutinee
+              // stamped with an ALIAS of a coproduct (`type PlacementAlias = Placement`) resolves to
+              // the alias node, whose connective is not Disj, so this arm used to answer Unrecovered
+              // and let the emitter ask the LEAF set about the pattern -- where a disagreeing
+              // same-spelling homonym poisons the answer (measured: a fielded arm over a marked
+              // Placement emitted with no Rc handling, rustc E0308 at fx_unrec_marked.rs:46:5 while
+              // the same position in a twin-free closure answered Rc). A declaration is readable HERE,
+              // so the position is routed through the SAME identity authority every other identity
+              // question uses -- declaration_ref_of_declaration_node, settled_head_of_declaration
+              // (the chain walk, same fuel convention as its other in-file caller), and
+              // declaration_node_of_ref -- and a coproduct head answers through
+              // variant_parent_identity_of on the HEAD node. The alias position then carries the
+              // resolved declaration's OWN marking and never consults the leaf set. A non-coproduct
+              // head, an unreadable ref, and a chain exhaustion all keep the old located Unrecovered.
+              match declaration_ref_of_declaration_node(decl: resolved_scrut_node, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+                Absent => PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+                Present { value: d } =>
+                  match settled_head_of_declaration(d: d, source_indices: scope.type_env.source_indices, env: scope.type_env, fuel: 16) {
+                    Absent => PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+                    Present { value: head } =>
+                      match declaration_node_of_ref(d: head, env: scope.type_env) {
+                        Absent => PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+                        Present { value: target } =>
+                          if target.connective == Disj {
+                            PatternParentReading { parent_enum: Present { value: authored_name_at(source_indices: scope.type_env.source_indices, node: target) }, identity: variant_parent_identity_of(owner: Present { value: target }, scope: scope) }
+                          } else {
+                            PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+                          }
+                      }
+                  }
+              }
             }
           }
         PatternDynamic { span: _ } => PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's type is dynamic" as NonEmptyStr } }
