@@ -55,13 +55,6 @@ import gunbc.git_diff_change_window {
 import gunbc.roadmap.roadmap_dashboard_instance { srv2_lab_dashboard_instance }
 
 
-// GREEN-BY-CONSTRUCTION witness for the exact-head verification model. The fixture supplies every
-// required subject field, one structural validation operation, one realized program-plus-argv
-// command, and separated exit/stdout/stderr evidence. The discriminating RED changes only head_sha:
-// the old receipt remains readable and passed, but verification_evidence_moves_lamp refuses it for
-// the new head. The legacy control supplies the old decoder's most favourable value, passed, and
-// still cannot move the lamp because no subject can be recovered from it.
-
 fn subject_at(head: CommitSha) -> VerificationSubject {
   VerificationSubject {
     node_identity: "node-identity-019" as NonEmptyStr as RoadmapNodeIdentity,
@@ -86,10 +79,6 @@ fn exact_head_receipt(head: CommitSha) -> VerificationReceipt {
         command: ModeledValidationCommand {
           label: "gunbc-claim" as NonEmptyStr,
           program: "/opt/gunbc/bin/gunbc" as FilePath,
-          // THE ROUTE SHAPE, NAMING THE CLAIM THE ROW ALREADY DECLARES. This is fixture input for the receipt
-          // model, never spawned: `dag/test/claim/exact_head_test.dag` exists nowhere in the corpus (recorded
-          // rather than invented here), and the words now say what a migrated caller would say -- the claim is
-          // named by its label, and the entrypoint is `test`.
           args: [
             "test", "--source-root", "dag", "--source-root", "src/v2",
             "//test/claim/exact_head_test:exact_head_holds",
@@ -213,9 +202,6 @@ test fn change_window_refused_verdict_round_trips_through_json_codec() -> Bool {
       match decoded.verdict {
         ValidationRefused { cause } =>
           validation_refusal_cause_key(cause: cause) == "change-window-refused"
-            // THE CAUSE COMES BACK WITH ITS OWN FIELDS, not with placeholders: the path and the
-            // git-side reason the receipt was written with are what a reader forks on, and the old
-            // decoder filled them from the rendered sentence (or not at all).
             && (match cause {
               ValidationChangeWindowRefused {
                 cause: ChangeWindowPersistenceRefused { path, cause: inner },
@@ -232,9 +218,6 @@ test fn change_window_refused_verdict_round_trips_through_json_codec() -> Bool {
   }
 }
 
-// THE HAND-IN'S EXECUTED POPULATION IS A FIELD OF THE DOCUMENT. v3 is the first schema that carries
-// it; a v2 document -- which lists an `executions` array and says nothing about whether it is what ran
-// -- is refused at the parse rather than read as a receipt whose population is settled.
 test fn verification_receipt_schema_is_v3_and_a_v2_document_does_not_parse() -> Bool {
   let receipt = exact_head_receipt(head: head_a)
   let wire = verification_receipt_json(receipt: receipt)
@@ -268,9 +251,6 @@ fn cited_receipt(head: CommitSha) -> VerificationReceipt {
   }
 }
 
-// THE RECEIPT CARRIES THE SHARED COMPUTATION THROUGH ITS CODEC. RED against a codec that drops the
-// citation (the head and the compute subject would no longer be joined in what is persisted) or that
-// reads a present-but-broken citation as no citation.
 test fn a_compute_citation_round_trips_and_a_broken_one_makes_the_receipt_unreadable() -> Bool {
   let wire = verification_receipt_json(receipt: cited_receipt(head: head_a))
   let round_trips = match verification_receipt_decode(receipt: wire) {

@@ -16,22 +16,8 @@ import product.host_identity { host_identity_eq }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.live_deploy.emit { release_locus_workspace_root_environment }
 
-// THE AWS SPOT DEMAND FILLER AS A SERVICE OF SRV1 (gunbc.plans.aws_spot_serving, roadmap leaf
-// aws-spot-unattended). It replaces the transient `systemd-run --user` unit that ran from a
-// hand-synced, non-git copy (~/gunbc-flex-run, 2026-11-25), which survived no reboot and ran whatever was last
-// copied: the unit is installed by the srv1 deploy, runs THE DEPLOYED REVISION from the approval broker's
-// release locus (the same tree, binary and service user the broker and its sidecar run from), and starts at
-// boot. It must run on the router's host: the pass converges the router's files and reads its stats there.
-//
-// THE LOOP IS BOUNDED BY ITS OWN TICKS AND RESTARTED: run_loop resolves once and ticks for a bounded count,
-// then exits 0, and Restart=always starts it again on the same revision (gunbc.fleet.flex_aws_pass run_loop).
-// A failed tick exits non-zero with its cause and is restarted after RestartSec the same way. Its receipts
-// and per-card files live in the flex custody directory (gunbc.flex_aws_credential), not in the release.
-
 data flex_aws_loop_unit_name: NonEmptyStr = "gunbc-flex-aws-loop.service"
 
-// WHO RUNS IT: the deployment that owns srv1's approval broker (the loop rides that release), on srv1 (the
-// router's host). Apply converges the unit on every run, and retract tears it down, under this one predicate.
 fn flex_aws_loop_hosted_by(spec: DeploymentSpec) -> Bool {
   deployment_owns_the_host_approval_broker(spec: spec) && host_identity_eq(a: spec.target.host.identity, b: operator_host_srv1)
 }
@@ -43,21 +29,11 @@ fn flex_aws_loop_unit_path() -> NonEmptyStr {
 data flex_aws_loop_entry: String = "dag/gunbc/fleet/flex_aws_pass.dag"
 data flex_aws_loop_function: NonEmptyStr = "run_loop" as NonEmptyStr
 
-// The operator's admitted run: Apply, at most three cards (gunbc.design_ruling
-// aws_spot_three_card_ceiling_2026_11_25), demand from the router, 120 ticks 30 seconds apart.
 data flex_aws_loop_arguments: List<String> = ["mode=apply", "cards=3", "router=on", "ticks=120", "interval_seconds=30"]
 
-// The transient unit's whole-life peak was 3.8 GiB over 1 h 52 min on srv1 (systemd, 2026-11-25, resolve
-// included); four times that bounds the interpreter, and swap stays off so the bound is real memory.
 data flex_aws_loop_memory_max: ByteSize = byte_size(16 * 1073741824)
 data flex_aws_loop_memory_swap_max: ByteSize = byte_size(0)
 
-// WHERE THE PASS FINDS THE AWS CLI (review of e50999ce follow-up, found deploying it: a transient unit on srv1
-// started without the user's PATH answered `env: aws: No such file or directory` for every call). The pass invokes
-// the CLI by name (extdeps.cloud.aws_cli aws_cli_program), and srv1's CLI (aws_cli_pinned_version) is installed by
-// AWS's installer into the service user's ~/.local/bin (read 2026-11-26: /home/<user>/.local/bin/aws), which a
-// system unit's default PATH does not carry. The unit names that directory first, then the system directories.
-// /home/<user> is the service user's home by the account's own entry on srv1 (getent passwd, 2026-11-26).
 data flex_aws_cli_bin_subdir: String = ".local/bin"
 
 fn flex_aws_loop_path(spec: DeploymentSpec) -> NonEmptyStr {

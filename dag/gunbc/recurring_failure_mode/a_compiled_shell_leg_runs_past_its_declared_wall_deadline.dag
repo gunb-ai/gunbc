@@ -5,23 +5,6 @@ import gunbc.recurring_failure_mode { AtCeiling, FoundOnRung, RecurringFailureMo
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// A compiled (emitted-Rust) shell leg ran past the per-leg wall-clock ceiling its own transport
-// block declared, and could not report that it did: the compiled lowering armed no timer from the
-// declared `wall_deadline` field, and v1.compiler.emit::shell_channel_realized_by_target refused the
-// `overran` and `wall_deadline_seconds` channels for the rust target instead of answering them. The
-// class was carried as gunbc.guarantee_stall::compiled_shell_leg_deadline_enforcement_stall at
-// Mitigatable (a refusal, not a bound) with ceiling MechanicallyPreventable and blocker
-// ClimbableButUnbuilt -- unbuilt because no live compiled caller of a shell transport existed to
-// discriminate the second lowering. This row carries the class now that the lowering is built. The
-// compiled shell lowering (emit_shell_call, the `deadline_taken` branch in v1.compiler.emit_rust) now
-// spawns the argv in its own process group (process_group(0)), runs ONE timer armed from the block's
-// declared `wall_deadline`, and on trip SIGKILLs the whole group via libc::killpg (the target crate
-// carries libc); `overran` becomes true and `wall_deadline_seconds` echoes the declared ceiling,
-// mirroring the interpreter's map_shell_outputs. exit_code and success on an overrun come from the
-// `__overran` binding (exit_code -1), never from a synthesized status. shell_channel_realized_by_target
-// now realizes the two channels for the rust target (target_is_rust), so a compiled program answers
-// the ceiling it declared rather than running unbounded.
-
 data a_compiled_shell_leg_runs_past_its_declared_wall_deadline: RecurringFailureMode = RecurringFailureMode {
   identity: "a_compiled_shell_leg_runs_past_its_declared_wall_deadline" as NonEmptyStr,
 

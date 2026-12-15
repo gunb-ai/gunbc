@@ -22,12 +22,6 @@ import gunbc.fleet.printer_mint_at_use { printer_federated_workload_mint }
 import gunbc.action_use_admission { google_auth_action }
 import extdeps.cloud.gcp.gcp { cloud_platform_scope }
 
-// A step requests a Google credential iff its `uses` is the admitted Google auth action —
-// matched on the ACTION IDENTITY only, never on the correctness fields (id, main-ref condition,
-// service account, provider). A rogue auth step with a different id, a missing condition, or a
-// wrong service account is still a UsesStep on this action, so this check catches every shape;
-// the old witness matched on the correctly-configured step's fields, which let a mis-configured
-// reintroduction escape a zero-count assertion.
 fn requests_google_credential(st: Step) -> Bool {
   match st {
     UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
@@ -36,10 +30,6 @@ fn requests_google_credential(st: Step) -> Bool {
   }
 }
 
-// The printer job performs NO Google credential request of any shape. Minting the printer's GCP
-// token before the operator's approval tap is the defect the mint-at-use route removed: the token
-// is minted inside start_authorized, after the decision, via gunbc.fleet.printer_mint_at_use
-// (guarded by the mint claims in operator_approval_window_witness).
 test fn separate_job_uses_dedicated_identity() -> Bool {
   match outcome_accepted_value(fleet_converge_printer_job()) {
     Absent => false
@@ -49,12 +39,6 @@ test fn separate_job_uses_dedicated_identity() -> Bool {
   }
 }
 
-// POSITIVE counterpart: the replacement mint asks for THE PRINTER'S OWN identity, derived from the
-// printer federation authority — the same service account the retired job-level auth step asked for,
-// the audiences derived from the printer's own workload-identity provider resource, the canonical
-// cloud-platform scope, and the printer mint lifetime. A mint repointed at another account, another
-// audience spelling, or another scope fails this. No restated literals: every expectation is read
-// from the federation's declared values.
 test fn mint_requests_the_printers_own_identity() -> Bool {
   let m = printer_federated_workload_mint()
   m.service_account == printer_service_account
@@ -67,7 +51,6 @@ test fn mint_requests_the_printers_own_identity() -> Bool {
 test fn observer_has_no_fleet_ssh_demand() -> Bool {
   match fleet_converge_mode_fleet_ssh_key_demand(mode: PrinterWorkflow) { FleetSshKeyNotConsumed => true _ => false }
 }
-// The trusted-checkout conjuncts live once in test.claim.fleet.fleet_converge_checkout_trust; #14690's three per-file copies were consolidated there, the literal shared-job exclusion included.
 test fn trusted_code_cannot_be_replaced_by_dispatch_revision() -> Bool {
   fleet_converge_checkout_trust_holds()
     && fleet_converge_shared_job_runs_all_but(excluded: PrinterWorkflow)
@@ -84,7 +67,6 @@ test fn printer_identity_reads_only_the_two_printer_secrets() -> Bool {
     any(printer_access_code_loci,p=>(p.secret.secret as String)==(g.target.secret as String)))
 }
 
-// The merge combines independent dispatch additions; neither side may erase the other.
 test fn printer_and_main_workspace_modes_remain_dispatchable() -> Bool {
  all(["printer","workspace_commissioning_plan","r2_workspace_object_read_mint","r2_workspace_object_write_mint"],mode=>count(filter(fleet_converge_mode_options,m=>m==mode))==1)
 }

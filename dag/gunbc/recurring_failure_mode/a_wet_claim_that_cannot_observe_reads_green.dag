@@ -6,25 +6,9 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, Recurri
 import gunbc.guarantee_rung { StructurallyGuaranteed }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A WET CLAIM THAT COULD NOT EXERCISE THE THING IT SET OUT TO MEASURE MUST NOT PRINT PASS. Claims on the wet
-// lane return Bool, so a claim has two ways to answer a host that lacks a capability it needs, and both are
-// wrong: print true with an explanatory stage line (a green whose cost was the shape of a run that never
-// happened), or print false and bury a host limitation among real defects. Found 2026-11-07 while measuring the
-// cost shape of the helper-locus install fold for PR #15794: the whole-tree fold claim PASSED locally in 430,047
-// eval steps where the same claim on a host that could elevate cost 27.47M -- because without sudo the fold
-// refuses at its elevation probe BEFORE it touches a file, and the claim accepted that refusal as a host fact and
-// reported success. Every local "N PASS" number that lane produced was counting greens that had observed nothing.
-
 data a_wet_claim_that_cannot_observe_reads_green: RecurringFailureMode = RecurringFailureMode {
   identity: "a_wet_claim_that_cannot_observe_reads_green" as NonEmptyStr,
 
-  // OUTSIDE THE LADDER, on gunbc.design_argument::guarantee_ladder's rule that wrongness with no observable has no rung: no claim in the
-  // corpus goes red when a claim's subject never ran, because the only thing a reader could test -- "did the thing
-  // I meant to measure actually happen" -- lives in the claim's own head and is reported as the same Bool as a
-  // real green. The ceiling is structural, not procedural: a third verdict on the lane makes the distinction part
-  // of the claim's TYPE, so a claim cannot print PASS without having produced an observation, instead of every
-  // author remembering to annotate. ClimbableButUnbuilt, because the carrier already exists in the sibling lane
-  // and only the wet runner has to accept it.
   rung: RungRead {
     found_at: FoundBelowTheLadder,
     standing: BelowCeiling {
@@ -45,10 +29,6 @@ data a_wet_claim_that_cannot_observe_reads_green: RecurringFailureMode = Recurri
     "Not claimed by this row: that the interim marker is a verdict. It is a log line a runner counts. A claim that stopped writing it, or wrote it while returning true, would be caught only by the S1 script's tally -- which is not a claim, and not a gate on any other host.",
   ],
 
-  // evidence names DECLARATIONS (List<DeclarationRef>), so the measurement prose does not belong here:
-  // it moved to receipts, where a reader can read the numbers, and evidence points at the declarations
-  // that produced them -- the two install-half cost claims whose gap IS the defect, the marker that
-  // carries the distinction today, and the carrier the wet lane lacks.
   evidence: [
     DeclarationRef { module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_install_fold_alone_over_the_whole_tree_reports_its_cost", field: WholeDeclaration },
     DeclarationRef { module_path: "test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness", decl_name: "the_install_fold_alone_over_a_thousand_planted_files_reports_its_cost", field: WholeDeclaration },

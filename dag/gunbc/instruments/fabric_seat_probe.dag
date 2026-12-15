@@ -31,31 +31,6 @@ import gunbc.fabric.fabric_event_log {
   event_log_append, event_log_refusal_wire, head_loss_wire,
 }
 
-// TWO LIVE RECEIPTS FOR THE SEAT TRANSACTION ON THE PLACED EVENT LOG.
-//
-// fabric_seat_probe: the harness path end to end on this host -- bind a seat on a serving group
-// through the real placement, write the grant to a receipt file, release. Run as
-//
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/fabric_seat_probe.dag --function fabric_seat_probe \
-//     --arg receipt=<file to write>
-//
-// IT PROBES THE QUALITY-SENSITIVE POOL, and the choice is the conservative one rather than an
-// arbitrary one: that pool has a ceiling of one, so a probe run against it exercises the compare-
-// and-set race this instrument exists to observe, and it cannot itself land beside a turn somebody
-// is reading. A probe on the tolerant pool would usually just find headroom and prove nothing. The
-// receipt now records the class and the model the placement bound, because with two classes and two
-// routes "which seat did I get" is no longer answered by the partition name alone.
-//
-// fabric_seat_collision_probe: the contention the operator asked for -- a one-seat pool on a probe
-// partition at a caller-named fabric DB endpoint, one acquisition per run, so two hosts started
-// together from the same head produce exactly one grant and one typed full (or a stale that
-// re-folds into a full). Run on each host as
-//
-//   gunbc run ... --entry dag/gunbc/instruments/fabric_seat_probe.dag \
-//     --function fabric_seat_collision_probe --arg endpoint=<fabric DB endpoint> \
-//     --arg partition=<name> --arg receipt=<file to write>
-
 fn fabric_seat_probe(receipt: NonEmptyStr) -> ProcessExit {
   let host = os.Hostname.ReadShort()
   let short = if host.success { trim(s: host.value) } else { "" }
@@ -115,12 +90,6 @@ fn fabric_seat_collision_probe(endpoint: NonEmptyStr, partition: NonEmptyStr, re
   }
 }
 
-// THE FORCED COLLISION: read and propose now, hold the proposal until a shared start second, then
-// append. Two hosts given the same start second push against the same observed head within the
-// same second, so exactly one append is admitted and the other is STALE by the store's own
-// verdict; the stale side then re-folds through the ordinary transaction, which lands on full.
-// The hold is a bounded sequence of one-second sleeps that ends when the clock reaches the start
-// second, never a spin.
 fn wait_until_epoch(go_at: Int, max_seconds: Nat) -> Bool {
   let reached = fold(nat_range_inclusive(lo: 1, hi: max_seconds), init: false, f: (done, _i) =>
     if done { true } else {

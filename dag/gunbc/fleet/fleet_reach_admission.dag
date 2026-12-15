@@ -21,15 +21,6 @@ import gunbc.fleet.fleet_enrollment {
 }
 import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmission, HostReachAdmitted, HostReachRefused }
 
-// THE REACH VERDICT OF ONE ENROLLMENT ROW, kept apart from the recovery machinery that consumes it
-// (gunbc.runner.runner_connectivity_recovery::host_reach_admission_for_fleet_host looks the row up and asks here), so a
-// reader of the verdict -- a witness supplying a row, a derivation checking the row it builds -- does not pay for the
-// runner and slot closure the recovery module carries.
-// ONE ROW'S VERDICT, asked of the row itself so a supplied row and an enrolled one meet the same gate. An admission
-// stands on its evidence (gunbc.fleet.fleet_enrollment ReachAdmissionEvidence): a fleet read's receipt admits; the
-// pre-receipt arm admits only a row its named variant covers, and refuses every other row by name -- the closed
-// population of gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13 is enforced here,
-// on the one path every reach decision takes, not by a list a witness re-reads.
 fn reach_admission_for_enrollment(intent: HostEnrollmentIntent) -> HostReachAdmission {
   match intent.reach_policy {
     HostKeyLoginRefused { reason: reason } => HostReachRefused { host: intent.host, reason: reason }
@@ -49,9 +40,6 @@ fn reach_admission_for_enrollment(intent: HostEnrollmentIntent) -> HostReachAdmi
   }
 }
 
-// WHICH ROWS EACH PRE-RECEIPT VARIANT COVERS: the four owned machines by identity, the Hetzner guest rows by the guest
-// bindings they are derived from, and the rented-allocation row by the provider its guest route names. A variant
-// covers the rows its own authoring site writes, so a seventh row naming one of them still refuses.
 fn pre_receipt_row_covers(row: PreReceiptAdmittedRow, intent: HostEnrollmentIntent) -> Bool {
   match row {
     PreReceiptSrv1 => intent.host == operator_host_srv1
@@ -66,4 +54,3 @@ fn pre_receipt_row_covers(row: PreReceiptAdmittedRow, intent: HostEnrollmentInte
       }
   }
 }
-

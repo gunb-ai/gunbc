@@ -19,23 +19,6 @@ import gunbc.runner.runner_microvm { runner_microvm_workspace_grant }
 
 data floor_cold_build_receipt_disposition: ConstructionMechanism = SingleAuthority
 
-// THE COLD-BUILD RECEIPT: PLANNED HERE, TAKEN BY THE FIRST FLOOR ATTEMPT INSIDE A GUEST.
-//
-// Every figure the guest shape rests on was measured on a shared host slot with sccache reachable
-// (gunbc.floor.floor_demand: the memory receipts, the wall receipt) or on a foreign architecture (the
-// storage proxy components). A guest has none of that: CARGO_HOME is wiped by the job's own
-// isolation step, sccache is on the host's network and not the guest's, and the object code is
-// arm64. So the guest's first floor is also a measurement, and this module says in advance what it
-// measures, from where, and what answer would refuse the shape -- so the receipt is read against a
-// verdict written before the run rather than fitted to it afterwards (gunbc.design_argument::earliest_unjustified_boundary: measurement as
-// adversary, the prediction stated first).
-//
-// THREE READINGS, ALL FROM THE HOST. The rule the lifecycle controller lives under is that a guest
-// event may trigger teardown and never establishes anything; the same rule governs a receipt. The
-// whole-job wall comes from the Actions job's own timestamps, the memory peak from the attempt
-// cell's memory.peak read by the controller after the VMM exits, and the workspace's used bytes
-// from the allocated blocks of the sparse work image read before it is deleted. Nothing the guest
-// prints is a reading.
 type ColdBuildSubject {
   architecture: Architecture
   cargo_home_wiped: Bool
@@ -55,12 +38,6 @@ type ColdBuildReceipt {
   workspace_bytes_used: ByteSize
 }
 
-// THE VERDICT IS DECIDED AGAINST THE ROWS THAT WOULD HAVE TO MOVE, AND EACH ARM NAMES ONE.
-// A wall past the lane timeout is a run GitHub cancels before it reports, so it refuses the whole
-// arrangement rather than a size; a peak past the cell is the cell row; a workspace past the
-// grant is the grant. A receipt taken under a subject that is not cold is refused BEFORE any
-// figure is read, because a warm reading answers a different question and would be cited as this
-// one.
 type ColdBuildVerdict
   = ColdBuildWithinShape
   | ColdBuildSubjectNotCold { subject: ColdBuildSubject }
@@ -111,19 +88,6 @@ fn cold_build_receipt_verdict(
   }
 }
 
-// THE PLAN: subject, instruments, the warm baseline the cold figures are compared against, and
-// the rows a taken receipt revises. It is data a reader and the cutover lane both consume, and
-// the verdict fold above is its acceptance -- with production inputs, through
-// gunbc_floor_cold_build_verdict below.
-//
-// THE INSTRUMENTS ARE NAMED PRODUCERS, NOT DESCRIPTIONS (gunbc.design_argument::how_to_work; review 68382). Each reading
-// cites the declaration that re-derives it: the whole-job wall is the Actions job record's own
-// started_at/completed_at (extdeps.github.workflow_runs WorkflowJobRun); the memory peak is the
-// attempt cell's memory.peak file (extdeps.linux.cgroup_v2_memory CgroupMemoryInterfaceFile, the
-// MemoryPeak arm), read on the host by the lifecycle controller after the VMM exits and before the
-// cell is judged sane; the workspace's used bytes are the sparse work image's allocated blocks
-// (extdeps.tools.stat stat_allocated_blocks_command), read on the host before the image is
-// deleted. Nothing the guest prints is a reading.
 type ColdBuildReceiptPlan {
   subject: ColdBuildSubject
   instruments: List<DeclarationRef>
@@ -151,15 +115,6 @@ fn gunbc_floor_cold_build_receipt_plan() -> ColdBuildReceiptPlan {
   }
 }
 
-// WHAT THE WARM BASELINE PREDICTS, STATED BEFORE THE COLD RUN SO THE RUN CAN FALSIFY IT. The
-// warm receipt (gunbc.floor.floor_demand gunbc_floor_job_wall_receipt_2026_09_19) took 2788 s with a
-// 198 s build step; the same build cold on a 6-vCPU x86_64 executor
-// (gunbc_cold_build_step_wall_x86_64_2026_09_19, the row beside the proxy storage components it
-// was measured with) took 267 s. A cold arm64 build is therefore expected to move the build step
-// by minutes, not the whole job by an hour: the witnesses lane that dominates the wall does not
-// compile. The prediction is that the cold wall stays under twice the warm wall. A cold receipt
-// over that line falsifies the reading that the build step is the only cold cost, and is a
-// finding about the guest rather than about the toolchain.
 fn cold_wall_prediction_ceiling(warm: FloorJobWallReceipt) -> Second {
   second(count: second_count(warm.whole_job_wall) * 2)
 }
@@ -177,10 +132,6 @@ fn gunbc_floor_cold_build_verdict(receipt: ColdBuildReceipt) -> ColdBuildVerdict
   )
 }
 
-// NO RECEIPT HAS BEEN TAKEN, AND THIS ROW SAYS SO RATHER THAN CARRYING A FIGURE. The first guest
-// floor attempt is the cutover lane's; when it lands, this standing becomes
-// ColdBuildReceiptTaken with the verdict gunbc_floor_cold_build_verdict returns for it, and the
-// rows the plan names are revised from the receipt.
 fn gunbc_floor_cold_build_receipt_standing() -> ColdBuildReceiptStanding {
   ColdBuildReceiptPending { plan: gunbc_floor_cold_build_receipt_plan() }
 }

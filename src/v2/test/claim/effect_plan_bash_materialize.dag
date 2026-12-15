@@ -81,11 +81,6 @@ import v2.workflow.effect_plan_bash_materialize {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// Model-only Wave A executable model surface. These witnesses read real extdeps operation
-// declarations, encode actual Bash grammar Nodes, and emit those Nodes through the grammar
-// serializer. No production workflow imports the materializer. The poison cases live only here and
-// discriminate every refusal arm requested by the charter.
-
 fn operation_ref(path: String, service: String, operation: String) -> OperationRef {
   OperationRef {
     path: path,
@@ -266,12 +261,6 @@ test fn effect_plan_bash_metacharacters_and_newline_remain_one_quoted_word() -> 
       expected: "'test' '-f' '/tmp/line-one\nline-two'"
     )
 }
-
-// This is also the CI-enforcing receipt for the language's Unicode escape: keep the production
-// guard pattern authored with the Unicode escape while constructing the poison input independently
-// with std.unicode.scalar "\u{0}". If the tokenizer regresses to passthrough, the pattern becomes printable
-// text, no longer matches this real NUL, and this witness reds. Rewriting the guard pattern to
-// a computed spelling would make both sides share a constructor and remove this discrimination.
 
 test fn effect_plan_bash_RED_nul_is_located_and_refused() -> Bool {
   let nul = "\u{0}"
@@ -501,8 +490,6 @@ fn unsupported_step_refuses(
   }
 }
 
-// For, While and Retry are the arms nothing demands; they keep refusing with their unchanged
-// causes, and this control pins that the If/Let/Call climb did not widen to them.
 test fn effect_plan_bash_RED_for_while_retry_still_refuse_with_unchanged_causes() -> Bool {
   let predicate = StrEq { lhs: "a", rhs: "a" }
   unsupported_step_refuses(
@@ -519,9 +506,6 @@ test fn effect_plan_bash_RED_for_while_retry_still_refuse_with_unchanged_causes(
     )
 }
 
-// Permanent regression controls (gunbc.design_argument::guarantee_ladder (dissolution on climb)): these three assertions were the expecting-red
-// probes for UnsupportedIf / UnsupportedLet / UnsupportedCall. The wall landed, the arms deleted
-// with it, and each probe flips to asserting the step MATERIALIZES.
 fn step_materializes(
   step: v2.std.effect_plan.EffectPlanStep<BashPlanEffect>
 ) -> Bool {
@@ -564,8 +548,6 @@ fn refuses_at_step_with(
     _ => false
   }
 }
-
-// ---- Let ----
 
 test fn effect_plan_bash_let_lit_var_and_cmdsubst_emit_through_the_assign_rows() -> Bool {
   emitted_source_is(
@@ -654,8 +636,6 @@ test fn effect_plan_bash_RED_let_value_with_nul_refuses_typed() -> Bool {
     )
 }
 
-// ---- Call ----
-
 test fn effect_plan_bash_call_emits_the_command_row_with_every_arg_one_quoted_word() -> Bool {
   emitted_source_is(
     plan: call_plan(callee: "run_one", args: ["dag/x.dag", "f g"]),
@@ -696,8 +676,6 @@ test fn effect_plan_bash_RED_call_callee_is_a_name_never_a_command_line() -> Boo
       }
     )
 }
-
-// ---- If ----
 
 fn then_plan() -> EffectPlan<BashPlanEffect> {
   call_plan(callee: "printf", args: ["then"])
@@ -987,13 +965,6 @@ test fn effect_plan_bash_empty_fail_fast_plan_is_total() -> Bool {
   emitted_source_is(plan: empty_plan(), expected: "")
 }
 
-// The decimal contract walks host text by host operations (length, prefix, slice) plus the alphabet
-// fold, never an Empty/Cons pattern over a kernel String (gunbc.rung_drop text_boundary_identity_wall,
-// match-pattern-over-host-text population). These rows are SEMANTIC-PRESERVATION controls over the
-// repaired walk, not a discriminating RED: the interpreter already answered these inputs correctly, and
-// the original defect was the emitted crate's build. Contract: "" and "-" refuse, "0" and "007"
-// (leading zeros) admit, "-5" admits one leading sign, "12a" and "-5x" refuse a non-digit anywhere,
-// "--5" and "+5" refuse a second or a different sign.
 test fn effect_plan_bash_decimal_digits_contract_holds() -> Bool {
   effect_plan_bash_decimal_digits_ok(s: "0")
     && effect_plan_bash_decimal_digits_ok(s: "007")

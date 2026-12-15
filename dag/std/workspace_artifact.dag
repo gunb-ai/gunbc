@@ -2,20 +2,6 @@ module std.workspace_artifact
 
 import std.types { String, List }
 
-// THE SHAPE OF A TOOL'S FILESYSTEM FOOTPRINT, agnostic over which tool.
-//
-// Onboarding a concept (an extdeps product, a repo tool) includes declaring what files and
-// directories it introduces into a working tree, what each one means, and the REASON the
-// repository does or does not track it. The declarations live with their producers — an
-// extdeps module declares its own product's footprint beside its citation, a repo tool
-// declares its own outputs — and consumers (the .gitignore projection, deploy scoping,
-// hygiene lenses) fold over the join. This module owns only the shape; it enumerates no
-// concrete product (extdeps hub rule: agnostic shapes only).
-
-// WHY a path is untracked — the fact the old model kept only as per-group prose. A closed
-// vocabulary so a census over reasons is a fold, not a text scan. SupersededAuthority names
-// the canonical home that replaced the ignored path, so "this directory is dead, its facts
-// live at X" is data rather than a comment.
 type IgnoreReason
   = RegenerableFromSource
   | LocalCacheState
@@ -39,19 +25,12 @@ fn ignore_reason_label(r: IgnoreReason) -> String {
   }
 }
 
-// One file, directory, or glob a producer introduces. `pattern` is gitignore-grammar for now
-// (trailing `/` = directory, leading `/` = repo-root anchor, `*` = glob); decomposing the
-// pattern grammar into typed grain/anchor is a later step against extdeps.git.gitignore.
-// `meaning` says what the path IS — the "what does this X introduce" half of onboarding.
 type WorkspaceArtifact {
   pattern: String
   meaning: String
   reason: IgnoreReason
 }
 
-// Who introduces the artifacts: a cited upstream product (the extdeps module that declares
-// the footprint carries the real citation anchor; `upstream` here is the rendered pointer),
-// or a tool of the repository itself, named by the module that owns it.
 type FootprintProvenance
   = CitedUpstream { display: String, upstream: String }
   | RepoTool { display: String, owner_module: String }

@@ -10,18 +10,6 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.linux.proc_pid_stat { ProcPidStatStartTime, StartTimeObserved, StartTimeCommUnterminated, StartTimeFieldAbsent, StartTimeUnparseable, proc_pid_stat_start_time }
 import gunbc.machine_intake.sol_hold
 
-// A BACKGROUND PROCESS THIS RUN STARTED, OWNED BY (pid, start time). The launch publishes
-// "<pid> <starttime>" (proc(5) field 22 at spawn, written to a temporary name and renamed) beside the
-// process's own log, kills the child it started if that record cannot be published, and appends the
-// child's exit status and instant to the log when it ends. Standing is read from the record against
-// /proc/<pid>/stat: a pid the kernel has handed to another process fails the start-time join, so it
-// reads Foreign, never Running. Release is gunbc.machine_intake.sol_hold's owned release (TERM, then
-// KILL, each only while (pid, start time) still match), and release is OBSERVED afterwards, never
-// assumed from the signal.
-//
-// This is the lifecycle the SOL collector hold already runs, lifted out so the KVM observer and the
-// loopback BMC transport hold their processes the same way; gunbc.machine_intake.mtcollins1_boot_run
-// reads the SOL collector's record through owned_process_record too, so the record format has one parser.
 data owned_process_launch_scaffold: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
   bind: DeclarationRef {
@@ -41,12 +29,6 @@ data owned_process_unpublished_survived_line: String = "gunbc-owned: pid not pub
 
 data owned_process_unpublished_unobservable_line: String = "gunbc-owned: pid not published; child state UNOBSERVABLE after KILL (cleanup unresolved)"
 
-// WHEN THE RECORD CANNOT BE PUBLISHED the launch still owns the child it started (it is that child's
-// parent and has not reaped it), so it drives it to an OBSERVED end: TERM, up to two seconds, KILL, up
-// to one more second, each step observing the child as running, gone (no /proc/<pid>, or a zombie) or
-// UNOBSERVABLE (/proc/<pid> exists but its stat cannot be read). Only an observed gone ends a wait or
-// skips KILL, and only an observed gone is written as stopped; a child still running, or whose state
-// cannot be observed, after KILL is written as an unresolved cleanup, never as stopped.
 data owned_process_launch_script: String = "pf=\"$1\"; lg=\"$2\"; ep=\"$3\"; ug=\"$4\"; us=\"$5\"; uu=\"$6\"; shift 6; ( \"$@\" >> \"$lg\" 2>&1 < /dev/null & p=$!; obs() \{ if [ ! -e /proc/$p ]; then o=gone; return; fi; s=$(cat /proc/$p/stat 2>/dev/null) || \{ if [ -e /proc/$p ]; then o=unobservable; else o=gone; fi; return; \}; s=$\{s##*) \}; case \"$s\" in Z*) o=gone;; *) o=running;; esac; \}; st=$(cat /proc/$p/stat 2>/dev/null) && st=$\{st##*) \} && set -f && set -- $st && printf \"%s %s\\n\" \"$p\" \"$\{20\}\" > \"$pf.tmp\" && mv -T \"$pf.tmp\" \"$pf\" || \{ rm -f \"$pf.tmp\"; kill \"$p\" 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do obs; [ \"$o\" = gone ] && break; sleep 0.2; done; if [ \"$o\" != gone ]; then kill -9 \"$p\" 2>/dev/null; for i in 1 2 3 4 5; do obs; [ \"$o\" = gone ] && break; sleep 0.2; done; fi; case \"$o\" in gone) printf \"%s\\n\" \"$ug\" >> \"$lg\";; running) printf \"%s\\n\" \"$us\" >> \"$lg\";; *) printf \"%s\\n\" \"$uu\" >> \"$lg\";; esac; \}; wait \"$p\"; echo \"$ep$? at=$(date -u +%Y-%m-%dT%H:%M:%SZ)\" >> \"$lg\" ) > /dev/null 2>&1 &"
 
 service gunbc.owned_process.launch {
@@ -84,9 +66,6 @@ fn owned_process_record(content: String) -> OwnedProcessRecord {
   }
 }
 
-// Each observation is kept as itself: a stat that does not exist is Gone; one that cannot be read
-// (permission, I/O) is Unreadable; one that reads but cannot be parsed is Unparseable. Neither of the
-// last two is ever read as Gone.
 type OwnedProcessStanding
   = OwnedRunning { pid: String, start_time: String }
   | OwnedGone { pid: String }
@@ -127,9 +106,6 @@ fn owned_process_standing(pid_path: String) -> OwnedProcessStanding {
   }
 }
 
-// RELEASE, OBSERVED. Only an owned, running process is signalled; a gone, foreign or unrecorded one is
-// reported as such and left alone. The standing is read again after the release, so a process that
-// survived it is ReleaseFailed, not a success.
 type OwnedRelease
   = OwnedReleased { pid: String }
   | OwnedAlreadyGone { pid: String }
@@ -173,4 +149,3 @@ fn owned_release_text(r: OwnedRelease) -> String {
     OwnedReleaseUnresolved { pid: p, standing: st } => concat("RELEASE UNRESOLVED for pid ", concat(p, concat(": ", owned_process_standing_text(s: st))))
   }
 }
-

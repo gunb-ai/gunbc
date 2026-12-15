@@ -1,18 +1,5 @@
 module test.claim.machine_intake.machine_intake_bmc_account_state_live_witness
 
-// THE LIVE ACCOUNT-STATE READ, WITNESSED (PXE 1c PR B real-wet half, sharp-crane-14).
-// gunbc.machine_intake.bmc_account_state_live bmc_account_state_live_read is the bound observation the
-// arrival door binds for the BmcSecure step: it commits nothing itself and runs nothing -- it composes
-// assemble_account_state_transport (decode-from-bytes, #16295) and supplied_transport_read_bmc_account_state
-// (mint + observer instants + DERIVED published retirement, #16263). Each half is witnessed on its own;
-// THESE witnesses hold the ENTRY point: over a faithful committed capture set with the goal's break-glass
-// reference and a grounded policy row it mints (the composition reaches the reader), an ungrounded policy
-// refuses THROUGH the entry (never a published probe -- the OpenBMC 3.22.00 lockout-budget floor), and an
-// undecodable capture refuses with the ASSEMBLER's own typed cause, not a laundered missing-policy
-// diagnosis (review 93258). The commit primitive commit_captured_response is exercised on the way, so the
-// digest the 1d-b arrival-door dispatch is required to use (its production consumer, trigger '1d-b lands')
-// is what carries the captures -- until that dispatch lands this primitive runs only on the witness route.
-
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.decl_ref { decl_ref }
 import std.scoped_authorization { AttemptIdentity }
@@ -40,7 +27,6 @@ import gunbc.machine_intake.bmc_account_state_capture {
   BmcAccountStateCaptures, RedfishSurfaceUndecodable,
 }
 
-// ── lab context (the srv15 row, as DATA -- no per-host literal inside the reader) ──────────────────
 data lab_unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "LAB-ROOT-0001" }
 data lab_assembly: AssemblyManifest = AssemblyManifest {
   chassis_part_number: "CH-LAB-ROOT",
@@ -73,7 +59,6 @@ fn root_ref() -> ManagedCredentialReference {
 fn policy_row() -> BmcCredentialPolicyKey? { Present { value: asrock_altrad8ud_openbmc_3_22_00_key() } }
 data served_surfaces: List<CredentialSurface> = [RedfishBasicOrSession]
 
-// ── faithful committed captures (grounded bytes; commit_captured_response builds them -- the digest the 1d-b arrival-door dispatch will reuse, trigger '1d-b lands') ──────
 fn members() -> List<IpmiChannelCensusMember> {
   [ipmi_lan_channel_member(channel: 1, medium: IpmiMedium8023Lan, address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248))]
 }
@@ -87,8 +72,6 @@ fn root_census() -> BmcRedfishAccountCensusReading {
   BmcRedfishCensusServed { accounts: [BmcRedfishAccountCensusEntry { name: "root", enabled: true, is_managed_account: true }] }
 }
 
-// A faithful capture set whose every byte is committed by the PRODUCTION commit_captured_response, with the
-// service-root body parameterized so the undecodable-surface red can hand a plaintext one.
 fn live_captures(surface_body: String) -> BmcAccountStateCaptures {
   BmcAccountStateCaptures {
     channel: 1,
@@ -102,10 +85,6 @@ fn live_captures(surface_body: String) -> BmcAccountStateCaptures {
   }
 }
 
-// GREEN (composition reaches the reader and mints). Over the faithful committed captures, the goal's
-// break-glass reference (root is both on this shared-account board) and a grounded policy row, the entry
-// returns a minted observation -- and that observation carries the SURFACE FACT the assembler decoded from
-// the ServiceRoot body, proving the commit->decode->mint chain is wired through the entry, not short-circuited.
 test fn the_live_read_mints_the_same_observation_the_composed_parts_produce() -> Bool {
   match bmc_account_state_live_read(
     captures: live_captures(surface_body: surface_capture), subject: lab_subject(), endpoint: lab_endpoint,
@@ -120,9 +99,6 @@ test fn the_live_read_mints_the_same_observation_the_composed_parts_produce() ->
   }
 }
 
-// RED (lockout-budget floor). An ungrounded credential-policy row makes the entry REFUSE -- the published
-// credential is never probed to find out. This is the OpenBMC 3.22.00 / ALTRAD8UD-1L2T budget guard seen
-// THROUGH the arrival-door entry: the refusal surfaces as a reader refusal, not a mint.
 test fn an_ungrounded_policy_refuses_through_the_live_read_never_a_published_probe() -> Bool {
   match bmc_account_state_live_read(
     captures: live_captures(surface_body: surface_capture), subject: lab_subject(), endpoint: lab_endpoint,
@@ -137,9 +113,6 @@ test fn an_ungrounded_policy_refuses_through_the_live_read_never_a_published_pro
   }
 }
 
-// RED (fail_closed / review 93258). An undecodable capture -- a plaintext service-root body -- refuses at the
-// ASSEMBLE step, and the entry surfaces the assembler's OWN typed cause (RedfishSurfaceUndecodable), never a
-// laundered missing-policy diagnosis. Proves the entry keeps the two refusal sources distinct.
 test fn an_undecodable_capture_refuses_with_the_assembler_cause_not_a_laundered_diagnosis() -> Bool {
   match bmc_account_state_live_read(
     captures: live_captures(surface_body: "<!DOCTYPE html><html><body>404 Not Found</body></html>"),

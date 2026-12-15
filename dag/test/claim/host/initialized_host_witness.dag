@@ -29,14 +29,6 @@ import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_executio
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE INITIALIZED-HOST RECORD (gunbc.host.initialized_host) at its one interface. Its three inputs are supplied
-// values built from mtcollins1's REAL producers: the binding over its real anchored row and real fleet transport
-// route, and the running-OS reading from the runner medium's real readback (runner_host_running_os) of the subject
-// admitted over its real boot medium. Two values are fixtures: the pinned key, because mtcollins1's production pin
-// is absent until boot 7 reads it back, and the console capture, the same closed envelope the runner medium's
-// witness reads. The pin-absent RED runs the production route itself.
-
-// the boot the fixture capture names (test.claim.runner.runner_host_medium_witness begin_line / end_line).
 data captured_boot: String = "aaaaaaaa-0000-4000-8000-000000000001"
 
 data later_boot: String = "bbbbbbbb-0000-4000-8000-000000000002"
@@ -52,8 +44,6 @@ fn mtcollins1_fleet_transport() -> HostEffectTransport? {
   }
 }
 
-// THE BINDING over mtcollins1's real row with the fixture pin; presented_matches presents the pin's own line,
-// otherwise another key.
 fn mtcollins1_binding(presented_matches: Bool) -> AnchoredHostBinding {
   let row = anchored_fixture_row()
   match row.anchor {
@@ -72,8 +62,6 @@ fn mtcollins1_binding(presented_matches: Bool) -> AnchoredHostBinding {
   }
 }
 
-// THE RUNNING-OS READING mtcollins1's Ephemeral row produces: its admitted subject over its real boot medium, read
-// back from a closed runner-host-up capture.
 fn mtcollins1_running_os() -> RunningOsReading {
   match subject_with(medium: mtcollins1_boot_medium) {
     Absent => RunningOsUnobserved { cause: "mtcollins1's boot medium was not admitted as a boot subject" }
@@ -81,9 +69,6 @@ fn mtcollins1_running_os() -> RunningOsReading {
   }
 }
 
-// THE HOST KEY mtcollins1's boot printed, as the boot run's real readback takes it out of the same closed capture
-// (gunbc.runner.runner_host_medium runner_host_up_readback, RunnerHostUp host_key): the key the running-OS receipt
-// carries and the per-boot pin is minted from.
 fn mtcollins1_host_key() -> CheckedHostKey? {
   match subject_with(medium: mtcollins1_boot_medium) {
     Absent => none
@@ -94,7 +79,6 @@ fn mtcollins1_host_key() -> CheckedHostKey? {
   }
 }
 
-// The same public key, checked on a LATER boot: what a receipt from another boot run would carry.
 fn mtcollins1_host_key_on_later_boot() -> CheckedHostKey? {
   match mtcollins1_host_key() {
     Absent => none
@@ -106,9 +90,6 @@ fn boot_read(stdout: String) -> HostOperationOutcome {
   HostOperationObserved { stdout: stdout, success: true, stderr: none }
 }
 
-// POSITIVE CONTROL, AND THE SHAPE THE mtcollins1 ROUTE PRODUCES: the record names mtcollins1, reaches it at its row's
-// address, runs the delivered artifact whose digest is mtcollins1's boot medium's, and is on the boot the readback
-// observed, and the reading names the host its capture was bound to -- each asserted against its producer, not only "constructed".
 test fn mtcollins1_s_route_yields_an_initialized_host_with_its_own_facts() -> Bool {
   match initialized_host_over(binding: mtcollins1_binding(presented_matches: true), running: mtcollins1_running_os(), read: boot_read(stdout: concat(captured_boot, "\n"))) {
     HostInitialized { host: h } =>
@@ -121,9 +102,6 @@ test fn mtcollins1_s_route_yields_an_initialized_host_with_its_own_facts() -> Bo
   }
 }
 
-// RED, ON THE PRODUCTION ROUTE: with no host key from the boot's running-OS receipt there is no per-boot pin, so the
-// live route refuses at the anchored transport, contacting nothing, and no record exists. A host with no pin is never
-// initialized; the static anchor is not consulted (operator decision 2026-11-08).
 test fn a_host_with_no_pinned_key_is_refused_before_any_effect() -> Bool {
   match initialized_host_live(host: operator_host_mtcollins1, attempt_raw: "witness", running: mtcollins1_running_os(), host_key: none) {
     HostNotInitialized { refusal: InitializedHostUntrusted { cause: c } } =>
@@ -132,9 +110,6 @@ test fn a_host_with_no_pinned_key_is_refused_before_any_effect() -> Bool {
   }
 }
 
-// RED, ON THE PRODUCTION ROUTE: a pin printed at another boot than the one the running-OS reading observed is refused
-// as a pin from another boot BEFORE the operator's go is even read -- the cause is the boot, not the gate -- so a
-// receipt pairing one boot's reading with another boot's key authenticates nothing.
 test fn initialization_refuses_a_pin_from_another_boot_before_any_effect() -> Bool {
   match mtcollins1_host_key_on_later_boot() {
     Absent => false
@@ -146,9 +121,6 @@ test fn initialization_refuses_a_pin_from_another_boot_before_any_effect() -> Bo
   }
 }
 
-// THE SAME-BOOT PIN IS ADMITTED UP TO THE OPERATOR'S GO: mtcollins1's real key on the boot its reading observed passes
-// the pin's checks, and the route then stops at the go (unset in a witness), still contacting nothing. With the
-// RED above, this shows the boot comparison discriminates rather than refusing every pin.
 test fn a_pin_of_the_observed_boot_reaches_the_operators_go_and_contacts_nothing() -> Bool {
   match mtcollins1_host_key() {
     Absent => false
@@ -160,7 +132,6 @@ test fn a_pin_of_the_observed_boot_reaches_the_operators_go_and_contacts_nothing
   }
 }
 
-// RED: a running OS that was not observed is refused before the transport is even prepared.
 test fn an_unobserved_running_os_is_refused_before_any_effect() -> Bool {
   match initialized_host_live(host: operator_host_mtcollins1, attempt_raw: "witness", running: RunningOsUnobserved { cause: "supplied" }, host_key: mtcollins1_host_key()) {
     HostNotInitialized { refusal: InitializedHostRunningOsUnobserved { cause: c } } => c == "supplied"
@@ -168,7 +139,6 @@ test fn an_unobserved_running_os_is_refused_before_any_effect() -> Bool {
   }
 }
 
-// RED: a key that is not the pin is not trust, whatever else reads true.
 test fn a_presented_key_that_is_not_the_pin_is_not_initialized() -> Bool {
   match initialized_host_over(binding: mtcollins1_binding(presented_matches: false), running: mtcollins1_running_os(), read: boot_read(stdout: captured_boot)) {
     HostNotInitialized { refusal: InitializedHostUntrusted { cause: _ } } => true
@@ -176,7 +146,6 @@ test fn a_presented_key_that_is_not_the_pin_is_not_initialized() -> Bool {
   }
 }
 
-// RED: trusted, but the kernel did not answer with a boot id.
 test fn a_trusted_host_whose_boot_id_is_unread_is_not_initialized() -> Bool {
   match initialized_host_over(binding: mtcollins1_binding(presented_matches: true), running: mtcollins1_running_os(), read: boot_read(stdout: "not-a-boot")) {
     HostNotInitialized { refusal: InitializedHostBootUnread { cause: c } } => string_contains(s: c, pattern: "not a uuid")
@@ -184,7 +153,6 @@ test fn a_trusted_host_whose_boot_id_is_unread_is_not_initialized() -> Bool {
   }
 }
 
-// RED: the readback observed the artifact on one boot and the host is now on another, so it is not credited with it.
 test fn a_host_that_rebooted_after_its_readback_is_not_initialized() -> Bool {
   match initialized_host_over(binding: mtcollins1_binding(presented_matches: true), running: mtcollins1_running_os(), read: boot_read(stdout: later_boot)) {
     HostNotInitialized { refusal: InitializedHostBootDisagrees { running_observed_on: s, read_over_transport: r } } =>
@@ -193,9 +161,6 @@ test fn a_host_that_rebooted_after_its_readback_is_not_initialized() -> Bool {
   }
 }
 
-// RED: the same reading, with the same artifact and the same boot id, but of another machine. The transport
-// authenticated mtcollins1, the boot id it read agrees, and still nothing attributes mtjade1's OS to mtcollins1.
-// The positive control runs this reading with its real host, so only the host differs.
 fn running_os_of_another_host() -> RunningOsReading {
   match mtcollins1_running_os() {
     RunningOsObserved { running: r, observed_host: _, observed_on: seen } => RunningOsObserved { running: r, observed_host: operator_host_mtjade1, observed_on: seen }

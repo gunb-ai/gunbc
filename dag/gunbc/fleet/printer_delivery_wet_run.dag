@@ -21,64 +21,10 @@ import gunbc.fleet.printer_project_delivery {
 }
 import extdeps.cloud.gcp.secret_ref { secret_ref_secret_resource }
 
-// THE FIRST WET RUN OF THE DELIVERY PATH, as an ACTUATOR rather than a witness.
-//
-// This is deliberately not a test: it performs real effects against a real machine, so it belongs
-// behind an explicit entry point a person invokes, not on the floor where it would run unattended on
-// every push. It exercises the whole modelled chain -- identity to endpoint, payload copy and digest,
-// access-code locus, credential resolution, curl -- and reports whichever arm it reaches.
-//
-// EVERY ARM IS SPELLED OUT so the run says WHICH leg answered. A single "it failed" would leave the
-// reader unable to tell a missing endpoint from a refused credential from a rejected transfer, and
-// those have entirely different remedies.
-//
-// SUCCESS EXITS ZERO, AND AN EARLIER REVISION DID NOT. The delivered arm returned exit_failure with a
-// "DELIVERED remote=..." reason, because exit_failure is the arm that carries a printable string and
-// this actuator exists to report which leg answered. That made a SUCCESSFUL delivery exit non-zero:
-// fabricated failure, which gunbc.design_argument::fail_closed forbids in the same breath as fabricated success, and worse here
-// because a caller wiring this into anything would read the exit code and conclude the transfer
-// failed while the file sat on the printer.
-//
-// INFORMATION IS LOST BY DROPPING THE RECEIPT, AND AN EARLIER REVISION DENIED IT. That revision said
-// the remote filename is "derivable from the payload at any time" because it is
-// remote_name_for_digest of the content -- which contradicts the very protection this delivery path
-// is built around. identify_project_payload copies the caller's file into a PRIVATE OWNED
-// REALIZATION and hashes THAT COPY, precisely because the caller path is mutable; once the
-// realization is removed, rehashing the original path need not reproduce the same digest, because
-// its bytes may have changed. So the exact run identity is not reconstructible from a mutable
-// source, and justifying the discard that way used a claim this module's own design refutes.
-//
-// THE HONEST STATEMENT: this actuator's public result is ProcessExit ONLY. A successful run
-// deliberately exposes no receipt metadata -- a person watching a wet run wants to know THAT it
-// landed, and the exit code carries that. A caller that needs the exact remote name must consume
-// ProjectDelivery and its ProjectUploadReceipt directly rather than scraping this surface.
-//
-// The refusal arms keep their reasons for a different and still-valid reason: WHICH leg refused is
-// information no caller can re-derive from anything, mutable or not.
-// THE PAYLOAD IS NAMED BY THE INVOKER, NOT BY THIS FILE. An earlier revision carried one author's
-// scratchpad path as a literal, which is a machine fact wearing a module's name: it is false for
-// every other operator and it rots the moment a scratchpad is cleared. The variable is read rather
-// than defaulted, because a default here could only be a guess at a file, and delivering the wrong
-// geometry to a printer is a physical, hour-long, filament-spending error.
-// THIS ACTUATOR CARRIES NO VERIFIED MATERIALIZATIONS, AND THAT IS WHY IT REFUSES RATHER THAN
-// PRINTS. A verification can only be minted by add_initial_version's agreeing arm, so a
-// delivery-only entry point has none to offer and will reach PROVISION REQUIRED for any printer
-// whose credential this process did not just write. The fix is not to hand this file a population
-// -- there is nowhere honest to get one -- but to invoke provisioning and delivery as ONE run, which
-// is the next cut. Until then this empty list is a true statement about this entry point.
 data no_wet_run_materializations: List<VerifiedVersionForAttempt> = []
 
 data wet_run_payload_env: NonEmptyStr = "PRINT_N_WET_PAYLOAD"
 
-// THE PRINTER IS NAMED BY THE INVOKER FOR THE SAME REASON THE PAYLOAD IS. This actuator carried
-// printer_01 as a literal, which is the same machine-fact-wearing-a-module's-name defect the payload
-// path above already fixed: a second printer exists, the module cannot reach it, and the literal
-// reads as a modelled decision rather than as the accident it was.
-//
-// THE UNKNOWN ARM REFUSES RATHER THAN DEFAULTING, and that is the whole reason this is a match and
-// not a lookup with a fallback. Defaulting an unrecognized name to printer_01 would send a payload
-// to a machine the invoker did not name -- delivering the wrong geometry to a printer is a physical,
-// hour-long, filament-spending error, exactly as the payload annotation says.
 data wet_run_printer_env: NonEmptyStr = "PRINT_N_WET_PRINTER"
 
 type WetRunPrinterSelection

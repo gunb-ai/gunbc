@@ -7,16 +7,6 @@ import extdeps.uri { Uri, Https }
 import extdeps.oasis.mqtt { MqttEndpoint, MqttTopic, MqttOverTls, MqttQos, ExactlyOnce, AtLeastOnce }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_object, json_string, json_bool, json_array, json_int, serialize_json }
 
-// THE LAN CONTROL PROTOCOL OF BAMBU LAB PRINTERS IN LAN-ONLY MODE, modeled because the delivery leg
-// already speaks FTPS and the leg that STARTS a job speaks MQTT -- and that second leg was
-// previously actuated by a hand-written client outside the substrate, which is the out-of-band
-// actuation gunbc.design_argument::how_to_work names.
-//
-// THIS IS NOT A PUBLISHED SPECIFICATION AND THE CITATION SAYS SO. Bambu documents LAN mode as a
-// feature; the request topic and command payloads are established by the community-maintained
-// reference and by observation of the machines this repository owns. Citing the vendor page as
-// though it specified the wire format would attribute to a source a fact it does not contain, which
-// is the nicknaming failure aimed at an authority rather than a symbol.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -43,10 +33,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [extdeps.printing.bambu_lab_lan_protocol.bambu_lan_wire_reference],
 }
 
-// THE TOPIC IS DERIVED FROM THE SERIAL, NEVER AUTHORED. A printer's request topic is
-// "device/<serial>/request", so carrying the topic as its own datum would be a second spelling of
-// the serial that drifts the moment a machine is replaced. The serial already lives in the fleet's
-// physical inventory as an observed fact about a specific machine.
 fn bambu_request_topic(serial: NonEmptyStr) -> MqttTopic {
   concat(concat("device/", serial as String), "/request") as MqttTopic
 }
@@ -55,8 +41,6 @@ fn bambu_report_topic(serial: NonEmptyStr) -> MqttTopic {
   concat(concat("device/", serial as String), "/report") as MqttTopic
 }
 
-// THE LAN BROKER IS TLS ON 8883, AND THE CHAIN IS VERIFIED. What the peer presents, and what pins
-// it, is recorded once beside the CA at bambu_printer_ca_bundle_source below.
 data bambu_lan_mqtt_port: Port = 8883
 data bambu_lan_mqtt_user: NonEmptyStr = "bblp"
 
@@ -64,23 +48,10 @@ fn bambu_lan_mqtt_endpoint(host: NonEmptyStr) -> MqttEndpoint {
   MqttEndpoint { host: host, port: bambu_lan_mqtt_port, security: MqttOverTls }
 }
 
-// THE START COMMAND NAMES A FILE ALREADY ON THE MACHINE. project_file does not carry the payload --
-// the .3mf must already have been transferred, which is what the FTPS leg does -- so this command is
-// meaningless unless delivery has completed, and the sequencing is a real dependency rather than a
-// convention.
-//
-// THE TRAY IS A FIELD OF THE COMMAND, NEVER A CONSTANT OF THE PAYLOAD. An earlier revision emitted
-// ams_mapping [0] for every start on the strength of one operator reading of slot 1 (2026-10-03),
-// which started a PETG recipe from whatever PLA sat in slot 1 the day the loading changed. Which tray
-// to name is a SELECTION over what each printer's AMS holds (gunbc.fleet.printer_ams_loading); this
-// module owns only the wire shape: the single project filament maps to one zero-indexed tray.
 type BambuAmsTray sole_constructor {
   index: Int
 }
 
-// The AMS lite has four slots. The operator speaks in 1-based slots and the wire in 0-based trays;
-// this checked constructor is the one place the off-by-one lives, and a slot outside the four has no
-// tray rather than a clamped one.
 fn bambu_ams_tray_of_slot(slot: Int) -> BambuAmsTray? {
   if slot >= 1 && slot <= 4 { Present { value: BambuAmsTray { index: slot - 1 } } } else { none }
 }
@@ -98,9 +69,6 @@ fn bambu_sd_file_url(remote_name: NonEmptyStr) -> NonEmptyStr {
   concat("file:///sdcard/", remote_name as String) as NonEmptyStr
 }
 
-// ONE PLATE, NAMED EXPLICITLY. A sliced Bambu project can carry several plates; the command must say
-// which, and defaulting silently to the first would start whichever plate the slicer happened to
-// order first rather than the one the caller meant.
 data bambu_first_plate_gcode: NonEmptyStr = "Metadata/plate_1.gcode"
 
 data bambu_project_file_command: NonEmptyStr = "project_file"
@@ -116,51 +84,8 @@ fn bambu_start_command(remote_name: NonEmptyStr, ams_tray: BambuAmsTray) -> Bamb
   }
 }
 
-// A START COMMAND IS PUBLISHED AT LEAST ONCE, AND THE CHOICE IS ARGUED RATHER THAN INHERITED.
-// AtMostOnce may be dropped silently by the broker, so a start command would never arrive and
-// nothing would report why. ExactlyOnce is what a caller reaches for to avoid a duplicate job, but
-// QoS 2 governs delivery of the PACKET and not the semantics of the ACTION, so choosing it would
-// buy a guarantee that does not exist at the layer that matters -- and would read, at every call
-// site, as an exactly-once print guarantee. AtLeastOnce is therefore the honest selection.
-//
-// THE DUPLICATE RISK IS REAL AND UNRESOLVED, AND SAYING OTHERWISE IS WHAT THIS PARAGRAPH USED TO DO.
-// It claimed duplicate-start protection came from "the PRINTER's state machine refusing a second job
-// while one is running, which is an external fact this module observes rather than assumes." Nothing
-// here observed it. The cited wire reference establishes only that sequence_id is incremented and
-// echoed back; it does not establish sequence-id deduplication or a refused second start. That was a
-// justification supplied beside the thing it was meant to justify -- the same failure the netrc
-// module records one directory over -- and it would have hardened into an accidental exactly-once
-// guarantee that no layer provides.
-//
-// Nor is it cheaply measurable: the only test is to publish a second project_file while a job runs
-// and watch, which IS the duplicated actuation the claim was supposed to rule out. So the two facts
-// stay separate and the second stays open:
-//   SUPPORTED -- one publish was accepted by the MQTT receiver.
-//   NOT SUPPORTED -- that this publication can cause at most one project_file action.
-// gunbc.fleet.printer_job_start therefore has no automatic retry on any arm, and its
-// start_may_be_replayed is false everywhere. Reading device/<serial>/report can establish what the
-// printer says happened; it cannot retroactively un-duplicate an actuation, which is why the wall is
-// "never republish" rather than "republish if the report looks wrong".
 data bambu_start_command_qos: MqttQos = AtLeastOnce
 
-// THE PAYLOAD IS BUILT AS STRUCTURE AND SERIALIZED, NOT SPLICED TOGETHER AS TEXT.
-//
-// The first version of this function hand-built the object out of literal fragments -- "{\"print\":{\"sequence_id\":\"" and friends -- and dropped caller-supplied values between the quotes,
-// with a local bool_json re-implementing boolean rendering beside it. That was a SECOND AUTHORITY for
-// how JSON is produced, in a repository that already owns the medium: extdeps.languages.json.emit
-// declares JsonValue, json_object, json_string and json_bool, and serialize_json carries a real
-// escape_json_string. gunbc.design_argument::single_authority names this exactly -- a second name for one concept -- and
-// section 2's test is that net concepts must not grow by re-invention. bool_json was the tell: a
-// four-line function whose whole content already existed one import away.
-//
-// IT IS ALSO A REFUSAL PROBLEM AND THAT IS THE HALF THAT COULD BITE. A quote or a backslash in
-// subtask_name or sequence_id produced a malformed or attacker-shaped payload with nothing to say
-// so -- the string-concat route has no arm in which a value can be rejected, because it never
-// examines one. Neither field is caller-authored today (the remote name is digest-derived and the
-// sequence id is a mktemp path), which is why nothing has broken; that is an accident of the current
-// callers rather than a property of this function, and it is exactly the shape section 5 asks to
-// make unwritable rather than validated. Going through json_string means the escape is applied by
-// construction and there is no spelling of this function that emits an unescaped value.
 fn bambu_start_payload_json(command: BambuPrintStartCommand, sequence_id: NonEmptyStr) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "print", value: json_object(members: [
@@ -184,32 +109,6 @@ fn bambu_start_payload_json(command: BambuPrintStartCommand, sequence_id: NonEmp
   ]))
 }
 
-// THE PRINTER'S CERTIFICATE IS ISSUED BY A REAL CA. An earlier revision of this file asserted the
-// opposite two declarations above -- that the machine presents a self-signed certificate which
-// cannot be chain-verified, so the transport should skip verification the way the FTPS leg does --
-// and that paragraph is DELETED rather than left standing beside its own correction, because a
-// reader who stops at the first statement gets the wrong answer and this branch has already been
-// bitten by stale prose outliving the fact it described. It was inference from the shape of the
-// situation: a consumer device on a LAN, addressed by IP. Measured: the leaf is CN=<serial>, its
-// issuer is
-// C=CN, O=BBL Technologies Co., Ltd, CN=BBL CA, and the printer serves the CA alongside it. What
-// openssl reports as "self-signed certificate in certificate chain" is the ROOT being self-signed,
-// which is true of every root CA and is not a statement about the leaf.
-//
-// So the honest transport VERIFIES, and the CA is pinned rather than trusted from the connection it
-// is meant to verify. Trusting the CA the printer itself served would be circular: it would accept
-// any peer that presented a consistent chain of its own making. The bundle is fetched from an
-// independent distributor -- OrcaSlicer ships Bambu's printer CAs so its own LAN transport can
-// verify them -- and the two were compared: the CA the printer served has SHA-256 fingerprint
-// 03:0B:CA:81:CE:CE:18:B7:EF:F3:CF:D2:B7:5D:09:D3:EF:CA:89:3B:C0:69:60:9E:37:FA:04:25:7F:E4:D8:40,
-// and a certificate with that exact fingerprint is present in the upstream bundle. The corroboration
-// is what makes the pin real; without it the digest below would only record what this repository
-// downloaded.
-//
-// THE REF IS A COMMIT, NOT A BRANCH. A raw URL naming `main` resolves to different bytes over time,
-// so a digest pinned against it is a check that goes red on any upstream edit and tells the reader
-// nothing about whether the change mattered. The commit is the last one to touch this path, and
-// re-pinning is then a deliberate act with a diff to look at.
 data bambu_printer_ca_bundle_source: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -230,16 +129,6 @@ fn bambu_status_snapshot_payload() -> String {
   ]))]))
 }
 
-// A PRINTER WITH NO JOB IN PROGRESS: idle, or its last job finished. Bambu Studio's
-// MachineObject::is_printing_finished counts FINISH and FAILED alike as a finished job (FAILED is
-// also what a job stopped from the printer leaves), and is_in_printing_status names the job states
-// PAUSE, RUNNING, SLICING and PREPARE. Its can_print refuses only RUNNING; this admits fewer, so an
-// unrecognized state stays refused. This is job readiness, never bed-clear evidence.
-// https://github.com/bambulab/BambuStudio/blob/58a36385bf78ae1583071c22d962dd5bc1c915c7/src/slic3r/GUI/DeviceManager.cpp
 fn bambu_completed_or_idle_state(state:String) -> Bool {state=="IDLE"||state=="FINISH"||state=="FAILED"}
 
-// 83935249 is 0x0500C011. Bambu's collaborator calls this a non-existent error
-// that should be deleted; the vendor error table has a blank description for it.
-// https://github.com/bambulab/BambuStudio/issues/4495#issuecomment-2275068828
-// This exact wire value is classified, not all nonzero codes or all blank UI messages.
 fn bambu_start_error_nonblocking(code:String) -> Bool {code=="0"||code=="83935249"}

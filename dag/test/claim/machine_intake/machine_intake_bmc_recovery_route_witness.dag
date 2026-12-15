@@ -7,11 +7,6 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.bmc.ipmi {
   IpmiCompletionCode, ipmi_completion_code_invalid_data_field,
 }
-// THE RECEIPT SHELF, NOT THE VENDOR MODULE. The measurements -- the capture digest, the
-// Get Device ID reading, what the firmware answered -- are read from the observing layer's own shelf,
-// which is where production reads them too. extdeps.boards.asrock_rack keeps only what ASRock Rack
-// publishes, and the witness's remaining import there is exactly that: the board's release capability
-// rows. No receipt crosses that boundary in either direction.
 import gunbc.machine_intake.bmc_inband_recovery_receipts {
   PublishedFactoryPasswordWritePolicy, FirmwareRefusesPublishedPassword, NotMeasured,
   asrock_altrad8ud_inband_recovery_capture, asrock_altrad8ud_1l2t_inband_device_identity,
@@ -20,8 +15,6 @@ import gunbc.machine_intake.bmc_inband_recovery_receipts {
   asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog,
   recovery_inband_channel_instant,
 }
-// AN OBSERVATION'S TIME IS A BAND. The carrier and the fold that reads its bounds live in the clock
-// authority; this witness imports them rather than restating either (single_authority).
 import extdeps.clock { captured_instant_band }
 import std.interval { interval_high, interval_low }
 import extdeps.boards.asrock_rack {
@@ -55,9 +48,6 @@ import v2.std.node { symbol_lexeme }
 import std.algebra { string_contains }
 import std.decl_ref { DeclarationRef, decl_ref }
 import extdeps.ssh.known_hosts { openssh_standard_port }
-// THE NAME-TO-PATH RULE, asked directly: the pending census walks the directory THAT RULE resolves a
-// trigger's module to (see recovery_trigger_pool_roots), so the population is derived from the trigger,
-// never from a hand-kept list of directories this file could quietly keep stale.
 import gunbc.source_layout { layout_module_storage_path }
 import std.filesystem { path_parent_directory }
 import gunbc.machine_intake.bmc_recovery_route {
@@ -97,29 +87,6 @@ import std.algebra { Cons, Empty, length, list_append }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ── THE IN-BAND RECOVERY ROUTE, JUDGED WHERE ITS LOAD-BEARING FACTS LIVE ──────────────────────
-//
-// The route module deliberately does not carry these assertions, and not for tidiness. Every fact
-// under test here belongs to ANOTHER module: the per-release firmware write policy lives in
-// extdeps.boards.asrock_rack (it is a vendor-build fact, not an OpenBMC fact, and the route only ever
-// ASKS the catalog for it), the completion code belongs to extdeps.bmc.ipmi (a byte out of the IPMI
-// specification's completion-code list, with the English kept as its description), and the
-// authorization pattern belongs to gunbc.auth.privileged_effect_registry -- which is the module that
-// answers which pattern a write is admitted under. Asserting any of them inside
-// gunbc.machine_intake.bmc_recovery_route would make the route vouch for its own upstream, which is
-// exactly how a firmware policy stops being a measured fact and starts being an assumption. Each test
-// here fails in the module that owns the fact it judges.
-
-// ── 1. THE PER-RELEASE WRITE POLICY, WHICH IS WHAT MAKES THE RESET NECESSARY ─────────────────
-//
-// The recovery actuates a factory reset because the firmware refuses a write of the published
-// factory password. That refusal is a property of ONE build, so the two ways it can be wrongly
-// generalized are the two ways it has to be refused: a release nobody measured, and a neighbouring
-// completion code.
-
-// THE LOOKUP IS CALLED THROUGH, NOT MERELY DESCRIBED. A witness that only checks names stays green when
-// the thing it names is absent; the release-keyed lookup answers with an arm of this coproduct, so calling
-// it and matching the answer is what makes the "no default" claim real.
 test fn a_release_the_catalog_never_measured_refuses_to_ground_a_reset() -> Bool {
   let measured = asrock_altrad8ud_published_factory_password_write_policy_for(
     firmware: asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
@@ -127,11 +94,6 @@ test fn a_release_the_catalog_never_measured_refuses_to_ground_a_reset() -> Bool
   let unmeasured = asrock_altrad8ud_published_factory_password_write_policy_for(
     firmware: asrock_altrad8ud_openbmc_3_06_00_capabilities.firmware,
   )
-  // MATCHED AS ARMS, NEVER AS A BOOLEAN: the two arms demand opposite actions -- one authorizes a
-  // destructive reset, the other refuses the route -- so a Bool would collapse "measured refusing" and
-  // "nobody ever looked" into one bit a reader cannot interrogate. Matching happens HERE, in the claim,
-  // where the arms are visible; a `_ => false` helper that names one variant true is the same Bool under
-  // another name.
   (match measured {
     FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => true
     NotMeasured { firmware: _ } => false
@@ -140,9 +102,6 @@ test fn a_release_the_catalog_never_measured_refuses_to_ground_a_reset() -> Bool
       FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => false
       NotMeasured { firmware: _ } => true
     })
-    // The refusal has to say WHICH firmware it could not measure -- a NotMeasured that forgets the
-    // release is indistinguishable from a catalog that lost its rows, and the route reports this one
-    // to the operator as "this firmware was never read".
     && match unmeasured {
       NotMeasured { firmware: f } => f.version.major == 3 && f.version.minor == 6
       FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => false
@@ -158,51 +117,22 @@ fn policy_refusal_completion_code(policy: PublishedFactoryPasswordWritePolicy) -
 
 test fn a_completion_code_beside_the_measured_one_is_not_the_refusal() -> Bool {
   let firmware = asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware
-  // 0xC7 "Request data length invalid" is the code a reader confuses with 0xCC. It indicts the LENGTH
-  // of the request and not the firmware's policy on the value -- and a route that read it as the
-  // policy refusal would spend a destructive ResetAll on a unit whose firmware would have accepted
-  // the write. Damage for nothing, on arriving metal.
-  // 0xC7 in the arm a refusal is written in is NOT the measured refusal: the identity is the typed
-  // numeric code alone, so a row pointing at the length complaint is a different fact, not a refusal
-  // with a stale label. (The deleted predicate let the text vouch for the code; the text now lives with
-  // the code in extdeps.bmc.ipmi as the spec's description of it and is not carried on the row at all.)
   refuses_that_code(policy: FirmwareRefusesPublishedPassword {
     firmware: firmware,
     completion_code: IpmiCompletionCode { code: 199 },
     capture: asrock_altrad8ud_inband_recovery_capture,
     measured_under: asrock_altrad8ud_1l2t_inband_device_identity,
   }) == false
-    // and the codes stay distinct as numbers -- 204 is the rejected field, 199 the length complaint.
-    // Compared with == : a named equality predicate over two of these would restate == with the byte
-    // hidden behind its name and would exist for no caller but this test, which is what gunbc.design_argument::consumption
-    // counts as dangling.
     && (ipmi_completion_code_invalid_data_field == IpmiCompletionCode { code: 204 })
     && (ipmi_completion_code_invalid_data_field == IpmiCompletionCode { code: 199 }) == false
     && (ipmi_completion_code_invalid_data_field == IpmiCompletionCode { code: 203 }) == false
 }
 
-// AN ORACLE WITH SOMETHING TO FAIL AGAINST. Comparing a data row's text against a literal copy of itself
-// stays green when the row and the test are edited together, so it detects nothing -- and the row's English
-// is the IPMI specification's description of the code, with no referent inside this repository to check it
-// against. So no claim is made about the wording. What CAN be checked is the NUMBER.
-//
-// What CAN be checked against something independent is the NUMBER, because the spec publishes it in hex and
-// hex digits are a DERIVATION rather than a copy: 0xCC is 12*16+12 and 0xC7 is 12*16+7, with C=12 and 7=7
-// coming from the notation and not from the constant under test. A row edited to any other byte -- 203, or
-// 199 for both -- fails here. That is precisely the substitution that would spend a destructive ResetAll on
-// a unit whose firmware would have accepted the write.
 test fn the_measured_completion_code_is_the_number_the_specification_publishes() -> Bool {
   (ipmi_completion_code_invalid_data_field.code as Int) == 12 * 16 + 12
-    // and it is NOT the length complaint a reader confuses it with, whose byte derives the same way:
-    // 0xC7 is 12*16+7. Written as a value here rather than as a named row, because nothing in the
-    // product reads 0xC7 -- the one refusal this repository measured was 0xCC.
     && (ipmi_completion_code_invalid_data_field.code as Int) != (12 * 16 + 7)
 }
 
-// THE ROW'S OWN CODE, AS A DECISION AND NOT A SHAPE. A refusal arm that points at 0xC7 is a different
-// fact, not "the refusal with a stale label": the identity is the typed byte alone (the deleted
-// predicate had let the English vouch for the code). Compared with == against the constant, which keeps
-// the byte being demanded in plain sight.
 fn refuses_that_code(policy: PublishedFactoryPasswordWritePolicy) -> Bool {
   match policy_refusal_completion_code(policy: policy) {
     Present { value: c } => c == ipmi_completion_code_invalid_data_field
@@ -223,38 +153,23 @@ test fn the_measured_row_is_keyed_by_the_catalog_version_and_not_by_a_rerollable
   }
 }
 
-// AN AMBIGUOUS CATALOG MUST NOT BLAME THE MEASUREMENT. The fold used to test
-// `list_length(matches) != 1` and answer ControllerNeverMeasured for BOTH zero and two matches -- so a
-// catalog with a duplicated row reported itself as never measured, while the sum declared a distinct arm
-// for the case and nothing could ever produce it. The fold is asked here at its own interface (the catalog
-// is a parameter, so nothing is invented in the FILED rows: the same measured row appears twice, which is
-// exactly what a duplicated catalog gives the fold -- it cannot tell a duplicate from two identical rows,
-// and that indistinguishability IS the defect being refused). The pair is what makes this a test and not a
-// restatement: zero rows must still say never-measured, so the ambiguity arm cannot be reached by making
-// everything ambiguous.
 test fn a_duplicated_catalog_reports_ambiguity_and_never_blames_the_measurement() -> Bool {
   let one = asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy
   let reading = asrock_altrad8ud_1l2t_inband_device_identity
-  // TWO refusal rows answer the one reading: ambiguity, with the disagreeing rows attached
   (match asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
     catalog: [one, one],
     observed: reading,
   ) {
     CatalogAmbiguousForController { observed: o, matched: matched } =>
       o == reading
-        // the refusal is COUNTABLE and locatable: it carries both rows, not a sentence about them
         && length(xs: matched) == 2
-        // every row the fold handed back is a measured refusal (none of them a NotMeasured placeholder)
         && length(xs: filter(matched, p => refuses_that_code(policy: p))) == length(xs: matched)
     ControllerNeverMeasured { observed: _ } => false
     RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
     CatalogIndexesDisagree { firmware: _, observed: _ } => false
-    // A row that refused its own filing is neither of the answers this arm-set is about.
     RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
-    // A row that refused its own filing is neither of the two answers this claim is about.
     RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
   })
-  // ZERO rows is still the other failure, and stays the other failure
   && (match asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
     catalog: [],
     observed: reading,
@@ -263,11 +178,8 @@ test fn a_duplicated_catalog_reports_ambiguity_and_never_blames_the_measurement(
     CatalogAmbiguousForController { observed: _, matched: _ } => false
     RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
     CatalogIndexesDisagree { firmware: _, observed: _ } => false
-    // A row that refused its own filing is neither of the answers this arm-set is about.
     RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
   })
-  // and the filed catalog, which holds ONE row, still lands on the measured refusal: the two arms above
-  // did not become the only reachable answers
   && (match asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
     catalog: [one],
     observed: reading,
@@ -276,18 +188,9 @@ test fn a_duplicated_catalog_reports_ambiguity_and_never_blames_the_measurement(
     ControllerNeverMeasured { observed: _ } => false
     CatalogAmbiguousForController { observed: _, matched: _ } => false
     CatalogIndexesDisagree { firmware: _, observed: _ } => false
-    // A row that refused its own filing is neither of the answers this arm-set is about.
     RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
   })
 }
-
-// ── 2. BOTH WRITES ARE CENSUSED, AND THE DESTRUCTIVE ONE CANNOT DODGE OPERATOR APPROVAL ───────
-//
-// The route claims its two writes run through gunbc.auth.authorization_pattern_selection with
-// gunbc.auth.privileged_effect_registry rows. Claimed is not done: these tests read the CENSUS and
-// require the rows to exist, to conform, and -- for the reset -- to have selection land on
-// OperatorApprovedCapability. The pattern is what the effect's characteristics force, so a row cannot
-// realize a friendlier pattern than its own effect permits.
 
 data recovery_in_band_site_name: String = "gunbc.machine_intake.bmc_recovery_route::admit_recovery_in_band_password_write"
 
@@ -307,9 +210,6 @@ fn verdict_for(wanted: String) -> SiteVerdict? {
 
 test fn both_in_band_recovery_writes_are_rostered_sites_of_the_census() -> Bool {
   length(xs: recovery_site_verdicts()) == 2
-    // Each row's conformance is MATCHED. A bare `Diverges` carries no reason, which forks the authority,
-    // so it is refused outright; a reasoned divergence is allowed to pass with its reason attached. The two
-    // need different fixes, so they are not flattened to one false.
     && (match verdict_for(wanted: recovery_in_band_site_name) {
       Present { value: verdict } =>
         match verdict.conformance {
@@ -332,23 +232,6 @@ test fn both_in_band_recovery_writes_are_rostered_sites_of_the_census() -> Bool 
     })
 }
 
-// ── 1b. A CENSUS ROW MUST POINT AT A DECLARATION THAT EXISTS ─────────────────────────────────
-//
-// Review 81115 #1 found both recovery rows filed against function names the module never declared -- and
-// the witness above stayed green, because comparing a site-name STRING to itself can never notice an
-// absent symbol. gunbc.design_argument::single_authority makes that decidable from the Node tree, so this asks the parse-only
-// declaration census of the live corpus: for each row, the declaration its `site` names must be declared.
-// The names asked for below are written by hand and the answers come from the census of the live tree,
-// so this cannot be satisfied by the census agreeing with itself: deleting or renaming a gate, or editing
-// a row's decl_name, turns it red from either side.
-
-// BOTH ROWS LAND ON THE OPERATOR-APPROVED CAPABILITY, AND THE CLAIM SAYS SO RATHER THAN HOPING ONE
-// DOES NOT. Review 81176 found the password row realizing that pattern while its profile said the
-// selection could not produce it -- a divergence with no reason, gunbc.design_argument::conformance's only red. Two ways to close
-// that fork existed: change `realized`, or make the profile honest about what the write does. The profile
-// was wrong, so both rows now select the same pattern and this claim checks the SEPARATION that actually
-// matters -- each row's own characteristics force its own selection, so neither is claiming a pattern the
-// other's effect happens to produce.
 test fn both_recovery_writes_are_admitted_only_under_an_operator_approved_capability() -> Bool {
   (match verdict_for(wanted: recovery_reset_site_name) {
     Present { value: verdict } =>
@@ -378,12 +261,6 @@ test fn both_recovery_writes_are_admitted_only_under_an_operator_approved_capabi
     })
 }
 
-// WHY EACH ROW SELECTS WHAT IT DOES, ASSERTED AT THE CHARACTERISTICS SELECTION READS. The reset is
-// irreversible because nothing it destroys can be reissued; the password write is irreversible for a
-// DIFFERENT reason -- it leaves an enabled account holding a secret the run never stored, and writing the
-// password again does not close that window (the same reasoning route_qualification_effect already
-// carries). If either reason were softened the pattern would move, and this witness goes red rather than
-// shipping a recovery run admitted under a grant nobody approved.
 test fn each_row_is_forced_to_its_pattern_by_its_own_effect_characteristics() -> Bool {
   (match recovery_manager_reset_to_defaults_effect().reversibility {
     IrreversibleEffect { what_is_lost: _ } => true
@@ -393,12 +270,8 @@ test fn each_row_is_forced_to_its_pattern_by_its_own_effect_characteristics() ->
       IrreversibleEffect { what_is_lost: _ } => true
       ReversibleByReapply => false
     })
-    // the two irreversibilities are DIFFERENT losses, not one fact copied: only the reset destroys
-    // something no later act can restore
     && recovery_manager_reset_to_defaults_effect().reversibility
       != recovery_in_band_set_user_password_effect().reversibility
-    // the password write mints a device-scoped credential; the reset mints none. This is the second,
-    // independent force that puts the write under an attended pattern.
     && match recovery_in_band_set_user_password_effect().minted_reach {
       MintsResourceScopedCredential => true
       _ => false
@@ -407,20 +280,9 @@ test fn each_row_is_forced_to_its_pattern_by_its_own_effect_characteristics() ->
       MintsNoCredential => true
       _ => false
     }
-    // and neither write takes a credential into OUR store: the route terminates by handing the factory
-    // credential to the existing factory-login-then-rotate path, so no secret is kept here
     && recovery_in_band_set_user_password_effect().minted_reach
       != recovery_manager_reset_to_defaults_effect().minted_reach
 }
-
-// ── 3. AN UNCATURED WRITE PROVES AN ATTEMPT AND NOTHING MORE ─────────────────────────────────
-//
-// Both privileged writes of the captured recovery were watched on the operator's terminal and never
-// byte-captured: the temporary password was wiped by the reset before it could be re-read, and the
-// ResetToDefaults exchange was observed without saving bodies. The model has to hold that state
-// honestly -- an executed-but-uncaptured write may satisfy "was this attempted, against the arm the
-// route names" and must NEVER satisfy "did this succeed". Anyone who later wants the reset to count
-// from its own exit code has to break this test first.
 
 test fn an_executed_write_without_byte_capture_can_prove_an_attempt_but_never_a_success() -> Bool {
   let uncaptured_reset = ExecutedWithoutByteCapture {
@@ -434,19 +296,11 @@ test fn an_executed_write_without_byte_capture_can_prove_an_attempt_but_never_a_
     detail: "the other arm of the same run, presented as the reset",
   }
   recovery_write_was_attempted(record: uncaptured_reset, kind: recovery_reset_actuation())
-    // THE SUCCESS SIDE, MATCHED AS THE ARMS THEY ARE. No predicate is consulted: the claim itself asks
-    // which arm can ground a success, and only one can. ExecutedWithoutByteCapture
-    // satisfies "was this attempted, against the arm the route names" and must NEVER satisfy "this
-    // happened and was recorded", which is the distinction the field exists to keep.
     && (match uncaptured_reset {
       ExecutedWithCapturedExchange { kind: _, request: _, response: _, observed_at: _ } => false
       ExecutedWithoutByteCapture { kind: _, observed_exit: _, detail: _ } => true
       NotExecuted { kind: _ } => false
     })
-    // BOTH FIXTURE WRITES ARE OBSERVED-ONLY, AND THE CAPTURE SAYS SO FOR EACH. 00_README.txt records
-    // write 1 as "NOT reproducible and was not saved as bytes" (the reset wiped the temporary password)
-    // and write 2 as "Response bodies were not saved"; so neither module fixture may present itself as a
-    // captured exchange, and a fixture that started doing so without a capture behind it turns this red.
     && (match recovery_in_band_write_record() {
       ExecutedWithCapturedExchange { kind: _, request: _, response: _, observed_at: _ } => false
       ExecutedWithoutByteCapture { kind: _, observed_exit: _, detail: _ } => true
@@ -455,22 +309,8 @@ test fn an_executed_write_without_byte_capture_can_prove_an_attempt_but_never_a_
     && recovery_write_was_attempted(record: wrong_kind, kind: recovery_reset_actuation()) == false
 }
 
-// ── 4. THE ARRIVAL SEAM HAS A CONSUMER ────────────────────────────────────────────────────────
-//
-// Review 81115 #2 found the new AccessDiscover arm produced by nothing: `access_discover` never reached
-// the recovery route, so the arm was a dangling declaration -- gunbc.design_argument::consumption's "the only red, however well
-// modeled". These claims run the real step over the real capture and require the arm to be the outcome
-// when a locked recovery standing for THAT unit is present. Judged in the seam's own module would let the
-// seam vouch for its own wiring; judged only inside the route module it would miss that the consumer is on
-// the other side.
-
 data recovery_witness_run: ConvergenceRunId = "inband-recovery-witness-run" as ConvergenceRunId
 
-// THE SAME UNIT THE ROUTE FIXTURES STAND ON, ON PURPOSE: the guard in access_discover compares the
-// standing's unit key against the step instance's, so a witness key that did not name the fixture's unit
-// would make every "the arm fires" claim false. It was not hypothetical: while this entry refused to
-// compile, no claim body executed at all, so a key mismatch that made all of these false was never
-// observed. The foreign-unit key below is what a genuine cross-wire looks like.
 data recovery_witness_unit_key: StepSubjectKey = "bmc-recovery-fixture-unit" as StepSubjectKey
 
 data recovery_other_unit_key: StepSubjectKey = "some-other-unit-inband-witness" as StepSubjectKey
@@ -504,9 +344,6 @@ fn access_refusal_is_the_recovery_arm(o: StepOutcome<ArrivalStepReceipt, Arrival
   }
 }
 
-// WHICH ARM THE STEP REFUSED WITH, so a claim can insist on the MISTAKE rather than on "some refusal". A
-// claim that only asked for "not the recovery arm" would stay green when a crossed wire was silently
-// dropped, which is precisely the behaviour that used to be the defect.
 fn access_refusal_is_wrong_unit_arm(o: StepOutcome<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
   match step_outcome_refusal(outcome: o) {
     Present { value: AccessDiscoverRecoveryStandingForAnotherUnit { standing_unit: _, step_unit: _ } } => true
@@ -514,8 +351,6 @@ fn access_refusal_is_wrong_unit_arm(o: StepOutcome<ArrivalStepReceipt, ArrivalSt
   }
 }
 
-// THE PAIRING, READ OUT OF THE REFUSAL. Both keys travel in the carrier, so the claim can check WHICH two
-// units were crossed rather than settling for "a refusal happened".
 fn access_wrong_unit_pair(o: StepOutcome<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
   match step_outcome_refusal(outcome: o) {
     Present { value: AccessDiscoverRecoveryStandingForAnotherUnit { standing_unit: s, step_unit: u } } =>
@@ -540,18 +375,11 @@ test fn access_discover_produces_the_locked_credential_arm_when_an_in_band_route
     locked: Present { value: recovery_locked_standing_on_a_release_nobody_measured() },
   )
   access_refusal_is_the_recovery_arm(o: armed)
-    // the arm carries the route's OWN typed requirement, so the reader gets the next physical action
-    // (measure this controller) rather than a retry: the cause is not collapsed into "unavailable", and
-    // it carries the Get Device ID answer that failed to match, so the refusal can be checked against the
-    // capture without re-running the route
     && access_refusal_cause(o: armed)
       == Present { value: RecoveryControllerNeverMeasured { observed: recovery_unmeasured_identity() } }
-    // with no recovery observed the step behaves exactly as before this arm existed -- the same read
-    // still establishes its out-of-band route, so the arm is not a trap door on every locked board
     && access_refusal_is_the_recovery_arm(
       o: access_discover(key: key, read: read_mtjade1_current_manager_read(), locked: none),
     ) == false
-    // a recovery that COMPLETED does not get the arm: a recovered unit is not a locked one
     && access_refusal_is_the_recovery_arm(
       o: access_discover(
         key: key,
@@ -559,7 +387,6 @@ test fn access_discover_produces_the_locked_credential_arm_when_an_in_band_route
         locked: Present { value: recovery_completed_standing() },
       ),
     ) == false
-    // and a standing belonging to ANOTHER unit does not purchase the arm for this one
     && access_refusal_is_the_recovery_arm(
       o: access_discover(
         key: step_instance_key(run: recovery_witness_run, step: access_discover_step_ref, subject: recovery_other_unit_key),
@@ -569,28 +396,16 @@ test fn access_discover_produces_the_locked_credential_arm_when_an_in_band_route
     ) == false
 }
 
-// THE CROSS-WIRE IS REFUSED LOUDLY, NOT DROPPED SILENTLY. The check above only insists that a foreign
-// standing does not purchase the recovery arm -- which a silent `none` also satisfied, and satisfying it
-// that way was the defect: the caller handed in an observation and the step behaved as though none had
-// been supplied. So the pairing gets its own refusal, and this claim asks for THAT one and for both unit
-// keys inside it. A unit-key mismatch is a defect in whoever wired the fold, and gunbc.design_argument::fail_closed's "a failure arm
-// refuses, never widens" means the run stops rather than continuing down the out-of-band path.
 test fn a_recovery_standing_wired_to_the_wrong_unit_refuses_naming_both_units() -> Bool {
-  // one standing, two wirings: the ONLY difference between the two calls below is which unit the step
-  // instance names, so the pair of refusals is entirely about the pairing
   let standing = recovery_locked_standing_on_a_release_nobody_measured()
   let crossed = access_discover(
     key: step_instance_key(run: recovery_witness_run, step: access_discover_step_ref, subject: recovery_other_unit_key),
     read: read_mtjade1_current_manager_read(),
     locked: Present { value: standing },
   )
-  // it IS a refusal, it is the wrong-unit one, and the carrier names which two units were crossed
   access_refusal_is_wrong_unit_arm(o: crossed)
     && access_wrong_unit_pair(o: crossed)
-    // it is NOT the recovery arm: a foreign standing still buys nothing for this board
     && access_refusal_is_the_recovery_arm(o: crossed) == false
-    // the SAME standing against the unit it names still gets the recovery arm -- so the new refusal has
-    // not swallowed the case it was added beside, which is the way this kind of guard usually goes wrong
     && access_refusal_is_the_recovery_arm(
       o: access_discover(
         key: step_instance_key(run: recovery_witness_run, step: access_discover_step_ref, subject: recovery_witness_unit_key),
@@ -600,11 +415,6 @@ test fn a_recovery_standing_wired_to_the_wrong_unit_refuses_naming_both_units() 
     )
 }
 
-// EVERY REFUSAL TELLS SOMEONE WHAT TO DO NEXT, AND NO TWO SAY THE SAME THING. A cause with no
-// operator-facing action is a dead end wearing a name; two causes sharing one sentence is the same dead end
-// for a different reason (it means one of them was never thought about). Both are checked rather than
-// asserted in prose, and the refusals are built with the same constructors the route builds them with -- so
-// renaming an arm, or copying one string into two arms, fails here.
 test fn each_recovery_refusal_carries_its_own_next_action() -> Bool {
   let host = recovery_route_next_action(unavailable: NoReachableRescueHost {
     cause: NoRescueHostAddressResponded { address: recovery_rescue_host_address(), ssh_port: openssh_standard_port },
@@ -615,17 +425,11 @@ test fn each_recovery_refusal_carries_its_own_next_action() -> Bool {
     observed: recovery_measured_identity(),
   })
   let readback = recovery_route_next_action(unavailable: RecoveryReadbackInconclusive { gap: ReadbackBodyCouldNotBeRead { why: "no body was saved" as NonEmptyStr } })
-  // The body is a PARENTHESISED expression. Left bare, a leading `&&` after the last `let` is parsed as a
-  // continuation of that let's own initializer -- which is how this claim once failed to resolve with
-  // "undefined variable 'readback'" inside the definition of `readback`.
   (
-    // each refusal yields advice
     string_length(s: host) > 0
       && string_length(s: measure) > 0
       && string_length(s: filing) > 0
       && string_length(s: readback) > 0
-      // and all four differ: "go measure this controller" cannot be the sentence you give someone whose own
-      // filing is broken -- different people, different work
       && host != measure
       && host != filing
       && host != readback
@@ -634,11 +438,6 @@ test fn each_recovery_refusal_carries_its_own_next_action() -> Bool {
       && filing != readback
   )
 }
-
-// THE TWO ABSENCES ARE ROSTERED, AND THE ROSTER IS WHAT MAKES THEM VISIBLE. The route's missing production consumer and the missing hold-owning pairing used to be
-// stated only in `//` text, which gunbc.design_argument::consumption does not accept as a classification and gunbc.design_argument::source_annotations
-// does not accept as evidence. They are rows now, and a row differs from a comment in one way that
-// matters: it is read by a fold, so it can turn red.
 
 fn recovery_reset_interlock() -> PrivilegedEffectInterlock? {
   filter(
@@ -649,14 +448,6 @@ fn recovery_reset_interlock() -> PrivilegedEffectInterlock? {
     |> first()
 }
 
-// THE CENSUS NO LONGER CLAIMS A HOLD-OWNING ROOT THE FOLD DOES NOT ACQUIRE. The reset interlock used to
-// roster converge_in_band_recovery as acquiring the unit's durable hold at unit_hold_acquire. It does
-// not: the fold receives both write admissions as parameters and calls neither the store's acquire nor
-// either gate, so the roster attested to a pairing no code performs -- gunbc.design_argument::source_annotations again, a status
-// in a carrier the fold never reads. The honest state is an EMPTY roster plus the obligation row, which
-// is what this asserts: no root, the hold the premise is about still named, and the pairing frontier
-// present in the same roster. A change that fills the roster without deleting the row keeps this green
-// and takes its red from the frontier's own fold -- the arrangement working, not failing.
 test fn the_reset_interlock_rosters_no_root_the_fold_cannot_show() -> Bool {
   match recovery_reset_interlock() {
     Absent => false
@@ -670,16 +461,6 @@ test fn the_reset_interlock_rosters_no_root_the_fold_cannot_show() -> Bool {
   }
 }
 
-// A NOTEBOOK BAND REACHING A POINT POSITION REFUSES, AND NOTHING NARROWS IT BEHIND THE FIELD.
-// bmc_recovery_route used to write the recapture window -- 06:50:00 to 06:59:59, the span the capture
-// README licenses -- into BmcAccessObservation.observed_at, which was typed EpochMs: one instant. The
-// declared-type wall refused the write, and the honest reading of that refusal is that the FIELD was the
-// unjustified boundary: an EpochMs there claims a millisecond the notebook never recorded ("no accessor
-// hands out one instant"). The field now carries extdeps.clock::CapturedInstant, and this claim holds the
-// two halves of what that must mean for the in-band route's controller reading: the observation's time IS
-// the licensed window, bound for bound, and it is a window -- its bounds differ, so no point can be read
-// out of it and no reader may quietly collapse the nine minutes to a second.
-// RED before the field was widened: the writing was refused, so the observation could not be built at all.
 test fn the_recovery_controller_observation_carries_the_window_and_no_instant() -> Bool {
   let observation_band = captured_instant_band(instant: recovery_test_controller_observation().observed_at)
   let licensed_band = captured_instant_band(instant: recovery_inband_channel_instant())
@@ -696,55 +477,6 @@ test fn the_recovery_controller_observation_carries_the_window_and_no_instant() 
 }
 
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// THE NAMED DECLARATIONS THE ROUTE POINTS AT ARE DECLARED -- restored on the keyed read.
-//
-// Layer 0 (3839fd3e9b7 / gunbc#17517, node layer-zero-bounded-checks-are-ported-to-the-keyed-read)
-// deleted three identities from this file -- `each_recovery_census_row_points_at_a_declaration_the_live_tree_has`,
-// `every_convergence_step_names_a_declaration_the_tree_actually_contains` and
-// `the_recovery_obligations_are_rostered_as_pending_frontiers` -- because each of them reached the tree
-// through `v2.std.decl_index.decl_facts(pool_roots: ["dag/gunbc/machine_intake"])`, a directory census.
-// What they asked about was never the directory: it was a SHORT LIST OF NAMED DECLARATIONS IN THREE NAMED
-// HOMES -- the two recovery gates and the two census sites (gunbc.machine_intake.bmc_recovery_route), the
-// six convergence steps and four handoff preconditions (the same home), and the three frontier rows'
-// subjects and dissolution triggers (bmc_recovery_route again, plus gunbc.machine_intake.arrival_converge
-// and gunbc.machine_intake.bmc_secure). A bounded population over named files is a PORT, not a retirement,
-// so all three come back on `v2.compiler.module_file_read.home_module_read` (which since gunbc#17623
-// refuses a file whose own header names a DIFFERENT module, so a sibling cannot stand in for a promised
-// home). No deleted host reader returns and no pool root is passed anywhere: the population is DERIVED
-// from the production rosters themselves -- the census rows' own `site`, the two step rosters, the frontier
-// rows' own subjects and triggers -- so the witness cannot keep a stale list of homes the way the deleted
-// `recovery_live_pool_roots` could.
-//
-// ONE ACQUISITION, THREE IDENTITIES (gunbc.design_argument::witness_one_interface, and the manager's
-// instruction for this node that ONE real acquisition drives every live obligation rather than two
-// identities each paying a read). `each_recovery_census_row_points_at_a_declaration_the_live_tree_has` is
-// this module's ONE inhabitance claim: the only claim that opens a real home, and it opens each derived
-// home EXACTLY ONCE under ONE prepared front end
-// (gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run). It carries the live half of
-// ALL THREE restored identities, because the three populations overlap in the same home and a home is
-// never read twice in one module. The other two identities are restored with their names as the
-// FALSIFICATION controls of the same decisions: they run the same functions over supplied populations
-// shaped exactly like the read's output, each carrying a planted defect that must make the decision
-// REFUSE. There is no cache, no memo and no module-scope data row of read output;
-// `recovery_pool_observations` is called from the one claim alone. The ledger for this file therefore
-// records: 3 restored identities, 1 live acquisition (all tree-answered conjuncts of all three), 2
-// shared-decision controls, plus the roster conjuncts of the two controls which are tree-independent and
-// run live on production rows.
-//
-// FAIL CLOSED, INCLUDING ON THE READ ITSELF. A trigger's ABSENCE is what makes a frontier row pending, and
-// an absence is only established when the tree has really said nothing: a home that parsed and does not
-// bind the name is `TriggerAbsent`, and a home whose NAME derives no file at all is `TriggerAbsent` too
-// (the deleted claim's own rule -- "a name the storage rule refuses cannot be declared anywhere"). A home
-// that EXISTS but refused -- unreadable, tokenize, parse, normalize, or a header naming somebody else --
-// yields `TriggerObservationWithheld`, which WITH HOLDS the conclusion: the row is not credited as pending.
-// The deleted census could not tell "no such declaration" from "the walk failed", and reported pending for
-// both. Nothing here survives a read it could not make.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-// WHAT ONE READ ESTABLISHES about one named home: that it opened, the names it binds at its root (fn, data
-// and type alike -- the census indexed types too, and `InBandRecoveryOutcome` is one), and, when it
-// refused, the CAUSE the reader carried.
 type RecoveryHomeObservation {
   home: String
   read: Bool
@@ -752,18 +484,11 @@ type RecoveryHomeObservation {
   declarations: List<String>
 }
 
-// THE THREE STANDINGS A TRIGGER OBSERVATION CAN LEAVE THE CLAIM IN. `TriggerObservationWithheld` is the
-// third class the fail-closed rule requires: it withholds the pending conclusion rather than surviving it.
 type RecoveryTriggerStanding
   = TriggerDeclared { home: String, decl: String }
   | TriggerAbsent { home: String, decl: String }
   | TriggerObservationWithheld { home: String, decl: String, cause: String }
 
-// THE POPULATION IS WHAT THE HOME DECLARES, by provenance and not by spelling: the edges whose own
-// `declaration` field is DeclaresAt, through v2.compiler.lexical_scope module_root_declaration_bindings
-// (built on v2.std.node edge_declared). v2.compiler.module_root_bindings keeps every AUTHORED-labelled
-// root edge, which resolution needs and a bounded declaration claim does not: an edge the surface parse
-// stamped carries no declaring token, so it may not be credited as a declaration the file authors.
 fn recovery_declaration_names(declarations: List<ModuleRootBinding>) -> List<String> {
   fold(declarations, init: [], f: fn(acc, binding) {
     Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
@@ -788,9 +513,6 @@ fn recovery_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedL
   recovery_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
 }
 
-// EVERY DECLARATION REFERENCE THE THREE IDENTITIES ASK ABOUT, gathered from the production rosters and not
-// restated here: the two census sites as the registry writes them, the six convergence steps, the four
-// handoff preconditions, and each frontier row's subject and dissolution trigger.
 fn recovery_cited_refs() -> List<DeclarationRef> {
   let from_rows = filter(registry_verdicts(), v =>
     declaration_ref_display_key(v.site) == recovery_in_band_site_name
@@ -827,9 +549,6 @@ fn recovery_cited_refs() -> List<DeclarationRef> {
   )
 }
 
-// THE HOMES THE CITATIONS NAME, deduplicated: two steps into one home are ONE parse. Derived from the
-// citations above, so a roster that starts pointing at another module is read there, and a module that
-// cannot be named is a refusal the claim sees rather than a hole it walks past.
 fn recovery_cited_homes() -> List<String> {
   fold(recovery_cited_refs(), init: [], f: fn(acc, reference) {
     if any(acc, h => (h as String) == (reference.module_path as String)) {
@@ -840,26 +559,6 @@ fn recovery_cited_homes() -> List<String> {
   })
 }
 
-// ONE CITED HOME IS REFUSED BY THE KEYED READ TODAY, AND THE WITHHOLDING IS NAMED, NOT SILENT.
-// gunbc.machine_intake.arrival_converge comes back HomeModuleUnread carrying
-// `normalize dag/gunbc/machine_intake/arrival_converge.dag: body_lowering_reason_uses_clause_unmodeled`
-// -- measured at head 296c86febf498bd4c2617008d67e65079591c0bc by a throwaway single-read diagnostic, not
-// inferred. The class is gunbc.recurring_failure_mode::uses_clause_has_no_carrier: the file carries fns
-// with a `uses` clause (for instance `mtjade1_identity_bind_inputs ... uses fs: std.resources.Filesystem`,
-// dag/gunbc/machine_intake/arrival_converge.dag:1518 onward), and body lowering refuses the WHOLE module for
-// any fn carrying one. Its owner is roadmap node node://xl2-body-lowering, whose outstanding boundary is
-// 'a fn with a uses clause refuses its module at lowering' and whose first slice is 'a fn declaring a uses
-// clause lowers to a carrier instead of refusing its module'. It is NOT the large-module frontier: the file
-// is 106 KB, the smallest of the three homes, and nothing here is excused by size.
-//
-// THE CAUSE IS CARRIED ON THE ROSTER AND PINNED IN THE CLAIM, so a refusal of the same home for a
-// DIFFERENT reason is a different frontier and goes red rather than borrowing this one's cover.
-//
-// WHAT THE REFUSAL WITHHOLDS is exactly one thing: the CONSUMER frontier row's dissolution-trigger standing.
-// Pending means ABSENT, and a home the reader never opened answers nothing -- so the row is never credited
-// as pending on a refusal (gunbc.design_argument::fail_closed; a HomeModuleUnread is never an observed
-// absence). Everything else that row carries still runs live over the homes that did open: its subject must
-// be declared in the home the row names, and its trigger must name the arrivals module.
 type RecoveryWithheldHome {
   home: String
   cause: String
@@ -878,8 +577,6 @@ fn recovery_home_is_withheld(home: String) -> Bool {
   any(recovery_withheld_homes(), row => (row.home as String) == home)
 }
 
-// REFUSED, AND FOR THE CAUSE THE ROSTER NAMES. Equality, not containment: a different refusal of the same
-// home is not this frontier.
 fn recovery_pool_home_is_refused_with_cause(
   pool: List<RecoveryHomeObservation>,
   home: String,
@@ -892,8 +589,6 @@ fn recovery_pool_home_is_refused_with_cause(
   )
 }
 
-// NOTHING IS CREDITED ON A HOME THAT DID NOT OPEN, AND NOTHING IS WITHHELD UNNAMED: every home in the
-// population is either open and answering with names, or named in the roster above.
 fn recovery_every_home_open_or_named(pool: List<RecoveryHomeObservation>) -> Bool {
   all(pool, observation =>
     (observation.read && length(xs: observation.declarations) > 0)
@@ -901,13 +596,6 @@ fn recovery_every_home_open_or_named(pool: List<RecoveryHomeObservation>) -> Boo
   )
 }
 
-// THE EXPECTED STEP SPELLINGS, AUTHORED HERE AND NOT DERIVED. This used to fold the two rosters and take
-// the names out of them, which is the census agreeing with itself: the probe at
-// b098fc7b8877719528ee1dc9d592b41eea70723f renamed `recovery_route_proof_step`'s decl_name to a name the
-// tree never declared and this claim stayed green, because whatever the roster said became the answer key.
-// A key written by the thing under test cannot go red, so the six names below are written out and the
-// rosters are checked against THEM; the live half of the same obligation (the names really declared in the
-// home) is the inhabitance claim, which reads the file once.
 fn recovery_step_names() -> List<String> {
   [
     "recovery_host_refusal",
@@ -929,8 +617,6 @@ fn recovery_pool_observations(
   })
 }
 
-// THE SHARED DECISIONS. Both the live claim and the two controls call these, so no control is ever judged
-// by a different rule than the one that decides the wall.
 fn recovery_name_is_declared(pool: List<RecoveryHomeObservation>, reference: DeclarationRef) -> Bool {
   any(pool, observation =>
     (observation.home as String) == (reference.module_path as String)
@@ -943,10 +629,6 @@ fn recovery_home_is_open(pool: List<RecoveryHomeObservation>, home: String) -> B
   any(pool, observation => (observation.home as String) == (home as String) && observation.read)
 }
 
-// THE TRIGGER STANDING, in the three classes above. Order matters: a home that DECLARED the trigger is
-// decided first, so no other reading can override it; a home that exists but refused outranks the absence
-// conclusion; only a parsed home that does not bind the name, or a name that derives no file at all, is an
-// absence.
 fn recovery_trigger_standing(pool: List<RecoveryHomeObservation>, reference: DeclarationRef) -> RecoveryTriggerStanding {
   let home = reference.module_path as String
   let decl = reference.decl_name as String
@@ -983,8 +665,6 @@ fn recovery_trigger_is_pending(pool: List<RecoveryHomeObservation>, row: Frontie
         TriggerDeclared { home: _, decl: _ } => false
         TriggerObservationWithheld { home: _, decl: _, cause: _ } => false
       }
-    // An UnboundDissolution is a description: nothing can discharge it, and a row that carries one is not
-    // pending -- it is the shape these rows were written to avoid.
     UnboundDissolution { description: _ } => false
   }
 }
@@ -992,8 +672,6 @@ fn recovery_trigger_is_pending(pool: List<RecoveryHomeObservation>, row: Frontie
 fn recovery_frontier_subject_is_declared(pool: List<RecoveryHomeObservation>, row: FrontierRow) -> Bool {
   match row.subject {
     DeclSubject { ref: r } => recovery_name_is_declared(pool: pool, reference: r)
-    // A PATH SUBJECT is not an obligation with a carrier: this file has no authority that reads a file
-    // listing, so it is refused rather than credited (the deleted claim said the same).
     PathSubject { path: _ } => false
   }
 }
@@ -1005,8 +683,6 @@ fn recovery_frontier_trigger_module(row: FrontierRow) -> String {
   }
 }
 
-// THE ONE INHABITANCE CLAIM: the module's only keyed read, and the live half of all three restored
-// identities.
 test fn each_recovery_census_row_points_at_a_declaration_the_live_tree_has() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -1014,16 +690,9 @@ test fn each_recovery_census_row_points_at_a_declaration_the_live_tree_has() -> 
       let lex = dag_prepared_lex()
       let homes = recovery_cited_homes()
       let pool = recovery_pool_observations(homes: homes, prepared: prepared, lex: lex)
-      // the acquisition opened every named home, or named the ONE it withholds: a keyed-read refusal is a
-      // TYPED REFUSAL carried with its cause, never an observed absence, and never silently skipped --
-      // recovery_withheld_standing_is_named below pins the home, the exact cause and the standing it costs.
       length(xs: pool) == length(xs: homes)
         && length(xs: homes) == 3
         && recovery_every_home_open_or_named(pool: pool)
-        // ---- identity A's own obligations: the two gates and the two census rows, each answered in the
-        // home the registry's OWN site names. The gate must be the site's own declaration, so the gate name
-        // is not merely found somewhere in a directory (what the deleted `recovery_declares_gate` accepted)
-        // but declared exactly where the census says it is.
         && match verdict_for(wanted: recovery_in_band_site_name) {
           Absent => false
           Present { value: verdict } =>
@@ -1038,45 +707,27 @@ test fn each_recovery_census_row_points_at_a_declaration_the_live_tree_has() -> 
               && (verdict.site.decl_name as String) == "admit_recovery_manager_reset_to_defaults"
               && recovery_name_is_declared(pool: pool, reference: verdict.site)
         }
-        // a site name that was never declared is refused, exactly as before
         && (match verdict_for(wanted: "gunbc.machine_intake.bmc_recovery_route::no_such_recovery_gate") {
           Absent => true
           Present { value: verdict } => recovery_name_is_declared(pool: pool, reference: verdict.site) == false
         })
-        // ---- identity B's live half: every ref in BOTH convergence rosters is declared in the home it
-        // names, and the two rosters are genuinely different lists.
         && all(recovery_convergence_steps(), step => recovery_name_is_declared(pool: pool, reference: step))
         && all(recovery_proof_requires(), step => recovery_name_is_declared(pool: pool, reference: step))
         && length(xs: recovery_convergence_steps()) != length(xs: recovery_proof_requires())
-        // ---- identity C's live half: three groups, exactly one row each, each subject declared, each
-        // trigger pending against the tree, and the two named trigger modules still the ones they must be.
-        // Pairing and onboarding run their FULL obligation over the homes that opened; the consumer row runs
-        // everything except its dissolution standing, which is withheld at the named frontier and pinned
-        // (home, exact cause, standing) by the conjunct after it.
         && recovery_open_frontier_groups_are_rostered(pool: pool)
         && recovery_withheld_standing_is_named(pool: pool)
     }
   }
 }
 
-// THE CONSUMER ROW'S OBLIGATIONS THE OPEN HOMES CAN ANSWER: its subject is declared in the home the row
-// itself names, and its dissolution trigger names the module that owns arrivals. This mirrors the consumer
-// arm of recovery_frontier_groups_are_rostered MINUS the standing, so the live claim can run the settled
-// half while the standing is withheld at the named frontier; the un-weakened authority itself is untouched,
-// so the supplied control keeps exercising the whole obligation including its 'a refused read withholds the
-// conclusion' arm.
 fn recovery_consumer_row_shape_is_rostered(
   pool: List<RecoveryHomeObservation>,
   row: FrontierRow,
 ) -> Bool {
   recovery_frontier_subject_is_declared(pool: pool, row: row)
-    // the named consumer is a future arrival entry, in the module that owns arrivals
     && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.arrival_converge"
 }
 
-// THE THREE GROUPS AS THE LIVE CLAIM RUNS THEM, with the ONE withheld standing substituted: pairing and
-// onboarding carry their full obligation over the homes that opened; the consumer row carries everything
-// except its trigger standing, which recovery_withheld_standing_is_named carries as a NAMED withholding.
 fn recovery_open_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation>) -> Bool {
   let consumer = bmc_recovery_route_consumer_frontier_rows()
   let pairing = bmc_recovery_route_pairing_frontier_rows()
@@ -1094,19 +745,10 @@ fn recovery_open_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation
     && any(xs: onboarding, predicate: fn(row) {
       recovery_trigger_is_pending(pool: pool, row: row)
         && recovery_frontier_subject_is_declared(pool: pool, row: row)
-        // the dissolve trigger is the fold this row exists to demand: a bmc_secure fold, which does not
-        // exist today -- if someone repoints the trigger at a live declaration this goes red, and the row's
-        // pending status stops being something the module can quietly wish away.
         && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.bmc_secure"
     })
 }
 
-// THE WITHHELD HALF, NAMED AND PINNED. The consumer row's standing is withheld ONLY while every one of
-// these holds in THIS run: the roster names exactly one home; that home is one the citations name; that
-// home really is REFUSED by the read FOR THE EXACT CAUSE THE ROSTER CARRIES; and the standing the row would
-// need really comes back TriggerObservationWithheld against a home on the roster. When node://xl2-body-
-// lowering lands the home opens, the refusal conjunct and the standing conjunct both go red, and the roster
-// has to be edited -- which is how a withheld obligation cannot quietly become a passed one.
 fn recovery_withheld_standing_is_named(pool: List<RecoveryHomeObservation>) -> Bool {
   let consumer = bmc_recovery_route_consumer_frontier_rows()
   length(xs: recovery_withheld_homes()) == 1
@@ -1126,11 +768,8 @@ fn recovery_withheld_standing_is_named(pool: List<RecoveryHomeObservation>) -> B
             pool: pool,
             reference: dissolution_trigger_ref(trigger: t),
           ) {
-            // withheld, and withheld BY THE NAMED HOME -- not by an accident of the acquisition order
             TriggerObservationWithheld { home: h, decl: _, cause: _ } =>
               recovery_home_is_withheld(home: h as String)
-            // an absence is never credited as pending from a home that was refused, and a declared trigger
-            // is not pending either: both stay red here.
             TriggerAbsent { home: _, decl: _ } => false
             TriggerDeclared { home: _, decl: _ } => false
           }
@@ -1139,8 +778,6 @@ fn recovery_withheld_standing_is_named(pool: List<RecoveryHomeObservation>) -> B
     })
 }
 
-// THE FRONTIER GROUPS, judged by the shared decisions. Split out so the control below can run the SAME
-// function over a supplied population with a planted defect.
 fn recovery_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation>) -> Bool {
   let consumer = bmc_recovery_route_consumer_frontier_rows()
   let pairing = bmc_recovery_route_pairing_frontier_rows()
@@ -1151,7 +788,6 @@ fn recovery_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation>) ->
     && any(xs: consumer, predicate: fn(row) {
       recovery_trigger_is_pending(pool: pool, row: row)
         && recovery_frontier_subject_is_declared(pool: pool, row: row)
-        // the named consumer is a future arrival entry, in the module that owns arrivals
         && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.arrival_converge"
     })
     && any(xs: pairing, predicate: fn(row) {
@@ -1161,26 +797,14 @@ fn recovery_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation>) ->
     && any(xs: onboarding, predicate: fn(row) {
       recovery_trigger_is_pending(pool: pool, row: row)
         && recovery_frontier_subject_is_declared(pool: pool, row: row)
-        // the dissolve trigger is the fold this row exists to demand: a bmc_secure fold, which does not
-        // exist today -- if someone repoints the trigger at a live declaration this goes red, and the row's
-        // pending status stops being something the module can quietly wish away.
         && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.bmc_secure"
     })
 }
-
-// ---- SUPPLIED CONTROLS: the falsification halves of the other two restored identities. Each runs the
-// SHARED decisions over populations shaped exactly like what `recovery_observe_read` hands over, with a
-// defect planted that must make the decision refuse.
 
 fn recovery_supplied_home(home: String, read: Bool, cause: String, declarations: List<String>) -> RecoveryHomeObservation {
   RecoveryHomeObservation { home: home, read: read, cause: cause, declarations: declarations }
 }
 
-// THE CONVERGENCE ROSTER IS CHECKED, NOT ASSUMED. Under a population that omits one step, or that never
-// opened the home, the same decision the live claim runs must REFUSE -- and under the full population it
-// must accept, so the refusal above is the omission and not the machinery. The roster itself comes from
-// production (`recovery_convergence_steps()` / `recovery_proof_requires()`), so what is planted here is the
-// tree's answer, never the list.
 test fn every_convergence_step_names_a_declaration_the_tree_actually_contains() -> Bool {
   let steps = recovery_convergence_steps()
   let requires = recovery_proof_requires()
@@ -1196,26 +820,17 @@ test fn every_convergence_step_names_a_declaration_the_tree_actually_contains() 
     ),
   ]
   let unread_pool = [recovery_supplied_home(home: home, read: false, cause: "unreadable dag/gunbc/machine_intake/bmc_recovery_route.dag: io", declarations: [])]
-  // the home was never opened at all: a different module read, and nothing for these refs to be found in
   let no_roster_pool = [recovery_supplied_home(home: "gunbc.machine_intake.something_else", read: true, cause: "", declarations: all_names)]
   all(steps, step => recovery_name_is_declared(pool: full_pool, reference: step))
     && all(requires, step => recovery_name_is_declared(pool: full_pool, reference: step))
     && (all(steps, step => recovery_name_is_declared(pool: one_step_missing, reference: step)) == false)
     && (all(steps, step => recovery_name_is_declared(pool: unread_pool, reference: step)) == false)
     && (all(steps, step => recovery_name_is_declared(pool: no_roster_pool, reference: step)) == false)
-    // the two rosters are genuinely different lists: equal lengths would mean the ordering law had
-    // collapsed into one list. Tree-independent, so it runs live here as well as in the acquisition.
     && length(xs: steps) != length(xs: requires)
-    // and the rosters are not empty, which is how a "declared" wall usually starts lying
     && length(xs: steps) == 6
     && length(xs: requires) == 4
 }
 
-// THE PENDING STATUS IS THE TREE'S ANSWER, NOT THIS FILE'S. Three plantings, all through the shared
-// decision: a trigger the home DECLARES must make the row not-pending (the repoint the deleted comment
-// warned about); a home that exists but REFUSED must withhold the conclusion rather than read as pending;
-// and only a parsed home that does not bind the name -- or a name that derives no file -- counts. Plus the
-// tree-independent roster conjuncts (one row per group, the two named trigger modules), which run live.
 test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
   let consumer = bmc_recovery_route_consumer_frontier_rows()
   let pairing = bmc_recovery_route_pairing_frontier_rows()
@@ -1223,7 +838,6 @@ test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
   let arrival_home = "gunbc.machine_intake.arrival_converge"
   let route_home = "gunbc.machine_intake.bmc_recovery_route"
   let secure_home = "gunbc.machine_intake.bmc_secure"
-  // the honest population: the three homes parsed, and none of the three triggers bound.
   let pending_pool = [
     recovery_supplied_home(
       home: arrival_home,
@@ -1244,7 +858,6 @@ test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
       declarations: ["bmc_secure_rotate_credential"],
     ),
   ]
-  // the repoint: somebody lands the pairing fold the row demands and leaves the row rostered anyway.
   let trigger_landed_pool = [
     recovery_supplied_home(
       home: arrival_home,
@@ -1260,7 +873,6 @@ test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
     ),
     recovery_supplied_home(home: secure_home, read: true, cause: "", declarations: []),
   ]
-  // the read that cannot establish an absence: the file is there and the reader refused it.
   let refused_pool = [
     recovery_supplied_home(
       home: arrival_home,
@@ -1271,27 +883,18 @@ test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
     recovery_supplied_home(home: route_home, read: true, cause: "", declarations: ["converge_in_band_recovery"]),
     recovery_supplied_home(home: secure_home, read: true, cause: "", declarations: []),
   ]
-  // and the one absence that is legitimately the tree's: the name derives no file at all.
   let no_file_pool = [
     recovery_supplied_home(home: arrival_home, read: false, cause: "no-derived-file for gunbc.machine_intake.arrival_converge: the name derives no file", declarations: []),
     recovery_supplied_home(home: route_home, read: true, cause: "", declarations: ["converge_in_band_recovery"]),
     recovery_supplied_home(home: secure_home, read: true, cause: "", declarations: []),
   ]
   recovery_frontier_groups_are_rostered(pool: pending_pool)
-    // a declared trigger is NOT pending -- the row must go red rather than keep its pending cover.
     && (any(xs: consumer, predicate: fn(row) { recovery_trigger_is_pending(pool: trigger_landed_pool, row: row) }) == false)
-    // a refused read WITHHOLDS the conclusion: the row is not credited as pending.
     && (any(xs: consumer, predicate: fn(row) { recovery_trigger_is_pending(pool: refused_pool, row: row) }) == false)
-    // an unread subject home is not a declared subject either: the pairing row's subject is only in the
-    // home the refused read never got names out of.
     && (any(xs: pairing, predicate: fn(row) {
       recovery_frontier_subject_is_declared(pool: refused_pool, row: row)
     }) == false)
-    // a name whose home derives no file really is absent: that alone makes the row pending.
     && any(xs: consumer, predicate: fn(row) { recovery_trigger_is_pending(pool: no_file_pool, row: row) })
-    // THE THREE STANDINGS ARE GENUINELY THREE, named directly: a home that binds the trigger is
-    // TriggerDeclared, a parsed home that does not is TriggerAbsent, and a home that exists but refused is
-    // TriggerObservationWithheld -- never collapsed into the absence.
     && (match recovery_trigger_standing(
       pool: trigger_landed_pool,
       reference: decl_ref(module_path: arrival_home, decl_name: "altrad8ud_1l2t_6_arrival_entry"),
@@ -1313,8 +916,6 @@ test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
       TriggerObservationWithheld { home: _, decl: _, cause: _ } => true
       _ => false
     })
-    // the roster conjuncts are tree-independent, so they run here as well as in the acquisition: exactly
-    // one row per group, and the two trigger modules the rows are required to name.
     && length(xs: consumer) == 1
     && length(xs: pairing) == 1
     && length(xs: onboarding) == 1

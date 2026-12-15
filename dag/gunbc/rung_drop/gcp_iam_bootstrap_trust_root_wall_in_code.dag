@@ -5,15 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, ReplacementStaged, Enumerated }
 import gunbc.guarantee_rung { StructurallyGuaranteed, MechanicallyPreventable }
 
-// THE TRUST ROOTS ARE WALLED ONLY IN CODE (gunbc.design_argument::guarantee_ladder (no silent regression)). iam-bootstrap's role holds setIamPolicy on
-// every account and pool in the project, and neither deny nor allow conditions can name these
-// resources, so the five trust roots -- iam-converge, iam-observe and iam-bootstrap, and the two pools
-// whose principal sets reach them -- are kept out of every delta only by the route's refusal
-// (gunbc.auth.gcp_iam_bootstrap_model iam_bootstrap_cell_owner). Denial conditions recognize resource
-// tags (https://cloud.google.com/iam/docs/deny-overview, read 2026-10-18) and service accounts take
-// tags while workload identity pools are not listed
-// (https://cloud.google.com/resource-manager/docs/tags/tags-supported-services, read 2026-10-18), so the
-// three accounts can climb; the two pools are a separate residual (gunbc.rung_drop gcp_iam_bootstrap_trust_pool_untaggable).
 data gcp_iam_bootstrap_trust_root_wall_in_code: RungDrop = RungDrop {
   identity: "gcp_iam_bootstrap_trust_root_wall_in_code" as NonEmptyStr,
   subject: "iam-bootstrap writing the policy of a trust-root account",

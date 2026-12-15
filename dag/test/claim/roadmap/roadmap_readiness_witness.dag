@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_readiness_witness
 
+import gunbc.planning.piece { owed_tests }
 import std.types { String, Int, List, Bool, NonEmptyStr }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapEdge, NodeParent, Closes }
 import gunbc.roadmap.roadmap_status { TicketFields }
@@ -26,28 +27,8 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// READINESS IS ONE VALUE (operator ruling, 2026-09-30), witnessed on a PLANTED graph so every clause
-// discriminates on a constructed input rather than the live authority:
-// (1) all facts present => Dispatchable, and the launch admission ADMITS and the page reads Ready;
-// (2) an absent fact => NotReady naming exactly that fact, at the admission AND on the page, for
-//     each of parent and root (an undeclared project); there is no per-row plan fact, so (1) is
-//     also the red for any plan gate brought back (gunbc.design_ruling
-//     centering_is_a_periodic_check_not_a_planning_input): its node carries no plan text;
-// (3) the closing-contract minting mints the "write the closing check" task for the one node whose
-//     ONLY missing fact is its contract, and for nothing else -- not the root, not the stubbed
-//     project -- and the minted task's lineage resolves through its target (Closes) to the root.
-// The positive control (1) comes first, so an inert predicate that refuses everything cannot pass.
-
 fn rw_fields(headline: String) -> TicketFields {
-  fields(
-    headline: headline,
-    boundary: "planted readiness fixture",
-    displaced_cost: "none",
-    first_slice: "none",
-    red_control: "its own readiness",
-    out_of_scope: "everything",
-    handback: "none",
-  )
+  TicketFields { headline: headline, produces: [], needs: [], checks: [owed_tests(module_path: "test.claim.fixture")] }
 }
 
 fn rw_root() -> RoadmapNode {
@@ -136,7 +117,6 @@ fn page_missing_exactly(id: String, gap: String) -> Bool {
   }
 }
 
-// (1) POSITIVE CONTROL: every fact present -- the admission admits and the page reads ready.
 test fn a_node_with_every_fact_is_dispatchable_at_admission_and_on_the_page() -> Bool {
   (match admit(id: "rw-ready") {
     LaunchAdmitted { identity: _ } => true
@@ -148,7 +128,6 @@ test fn a_node_with_every_fact_is_dispatchable_at_admission_and_on_the_page() ->
       })
 }
 
-// (2) Each absent fact is named, by the same value, at both surfaces.
 test fn a_missing_parent_is_named_at_admission_and_on_the_page() -> Bool {
   admission_missing_exactly(id: "rw-orphan", gap: "parent")
     && page_missing_exactly(id: "rw-orphan", gap: "parent")
@@ -164,8 +143,6 @@ test fn a_missing_contract_is_named_at_admission_and_on_the_page() -> Bool {
     && page_missing_exactly(id: "rw-only-contract", gap: "contract")
 }
 
-// A stubbed container supplies no dispatch binding and no contract: it is never ready, and the
-// page names both rather than calling it ready or merely blocked.
 test fn a_stubbed_project_is_not_ready_on_its_missing_facts() -> Bool {
   match page(id: "rw-project") {
     SchedulingNotReady { missing } => labels(missing: missing) == ["dispatch binding", "contract"]
@@ -173,7 +150,6 @@ test fn a_stubbed_project_is_not_ready_on_its_missing_facts() -> Bool {
   }
 }
 
-// (3) Minting: exactly the only-contract-missing node mints, and nothing else does.
 test fn only_a_node_missing_just_its_contract_mints_a_closing_check_task() -> Bool {
   let minted = closing_contract_candidates(nodes: rw_nodes(), edges: [], accepted: [], withheld: [])
   count(minted) == 1
@@ -181,8 +157,6 @@ test fn only_a_node_missing_just_its_contract_mints_a_closing_check_task() -> Bo
     && !any(minted, n => (n.node as String) == "rw-root" || (n.node as String) == "rw-project")
 }
 
-// The minted task is rooted through its target, so it is itself ready to dispatch: its lineage is
-// [task, the target's projects..., root].
 test fn the_minted_task_resolves_through_its_target() -> Bool {
   let task = closing_contract_task_for(n: rw_only_contract())
   let universe = concat(rw_nodes(), [task])
@@ -198,21 +172,12 @@ test fn the_minted_task_resolves_through_its_target() -> Bool {
     })
 }
 
-// Accepting the node's prerequisite gate is what the deps fact reads: an unmet declared edge keeps
-// an otherwise only-contract-missing node from minting.
 test fn an_unmet_prerequisite_keeps_the_closing_check_task_unminted() -> Bool {
   let edges = [RoadmapEdge { child: "rw-only-contract" as NonEmptyStr as RoadmapNodeId, parent: "rw-ready" as NonEmptyStr as RoadmapNodeId }]
   count(closing_contract_candidates(nodes: rw_nodes(), edges: edges, accepted: [], withheld: [])) == 0
     && count(closing_contract_candidates(nodes: rw_nodes(), edges: edges, accepted: ["rw-ready" as NonEmptyStr as RoadmapNodeId], withheld: [])) == 1
 }
 
-// THE SAME EDGE, THE PARENT HELD OFF THE FRONTIER. A parent the log retired has left the plan, and the
-// frontier says so by putting it in withheld (roadmap_model node_ids_held_off_active_frontier unions the
-// log's retired ids); roadmap_spawner node_closes_dependency states what follows for a child: with its
-// edge gone it stops being a parent the child must wait on. So the claim above's edge, with the parent
-// withheld, MUST mint: the child's only remaining gap is its contract. Before the parent index was built
-// over the graph the plan shows, this read 0 -- the node whose parent was retired never got its closing
-// check while the board showed it as startable, which is one question answered two ways.
 test fn a_parent_held_off_the_frontier_still_mints_the_closing_check_task() -> Bool {
   let edges = [RoadmapEdge { child: "rw-only-contract" as NonEmptyStr as RoadmapNodeId, parent: "rw-ready" as NonEmptyStr as RoadmapNodeId }]
   count(closing_contract_candidates(nodes: rw_nodes(), edges: edges, accepted: [], withheld: ["rw-ready" as NonEmptyStr as RoadmapNodeId])) == 1

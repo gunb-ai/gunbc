@@ -13,19 +13,6 @@ import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_intent { fleet_intent_known_hosts, compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
 import gunbc.live_deploy.serving_child_observations { user_work_request_footprint_of, user_work_serving_census_headroom }
 
-// WHAT ONE RESTRICTED COMPILE REQUEST HOLDS, AND HOW MANY A HOST RUNS AT ONCE. This is the capacity half of
-// the restricted compile route (gunbc.compute.restricted_compile_units renders the units, and
-// gunbc.compute.restricted_compile_serve serves the requests): the per-build limits, the approved values
-// of them, and the derivation of the count of builds at once from a host's pool, serving residency and
-// CPU. It sits below the capacity ledger (gunbc.compute.host_capacity), which prices a restricted host's
-// seats and slices by it, so it imports nothing of the route's units or serving.
-
-// ── THE LIMITS ──────────────────────────────────────────────────────────────────────────────────────
-//
-// ONE BUILD'S LIMITS. Their maximums and the rule that the final values may only be lower live with the
-// units (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums). The per-command time is not
-// one of them: it is the time rule's, derived at setup (gunbc.compute.restricted_compile_time_rule) and supplied
-// to the units and the serving child beside these, so it follows a clock change at the next setup.
 type RestrictedCompileLimits {
   memory: RestrictedCompileMemoryLimit
   cpu: HardwareThreadCount
@@ -35,14 +22,6 @@ type RestrictedCompileLimits {
   free_disk_floor: ByteSize
 }
 
-// ONE BUILD'S MEMORY LIMIT IS A COUNT OF WHOLE 64 KiB GRANULES, NEVER A BYTE COUNT (gunbc.design_ruling
-// page_aligned_restricted_compile_memory_operator_approved_2026_12_06). The kernel stores a cgroup's memory
-// limit in whole pages, rounding a written value down, so a limit that is not a whole number of pages is
-// installed as a different number than the units declare and than the build's own start step reads back.
-// The carrier holds granules, so a byte count that is not a multiple of the granule has no spelling here.
-// 64 KiB is the largest base page Linux runs on the route's architectures (arm64's translation granules are
-// 4, 16 and 64 KiB -- Linux arch/arm64/Kconfig ARM64_4K_PAGES, ARM64_16K_PAGES, ARM64_64K_PAGES; x86-64 runs
-// 4 KiB), so a multiple of it is whole pages under every page size a host of the route may run.
 data restricted_compile_memory_granule_bytes: Nat = 65536
 
 type RestrictedCompileMemoryLimit {
@@ -53,10 +32,6 @@ fn restricted_compile_memory_bytes(memory: RestrictedCompileMemoryLimit) -> Byte
   byte_size(count: memory.granules * restricted_compile_memory_granule_bytes)
 }
 
-// THE PLAN'S SECTION 5 MEMORY FORMULA: the highest measured unit peak plus 25%, rounded UP to whole
-// granules -- never down, which would grant less than the measurement asked for. A zero granule has no
-// quotient; it is answered as a zero limit, which the limits' maximums refuse
-// (gunbc.compute.restricted_compile_units restricted_compile_limits_within_maximums), never as a guess.
 fn restricted_compile_memory_limit_for_peak(peak: ByteSize) -> RestrictedCompileMemoryLimit {
   let asked = byte_size_count(b: measure_scale_fraction_ceil(m: peak, num: 5, den: 4))
   RestrictedCompileMemoryLimit {
@@ -64,68 +39,12 @@ fn restricted_compile_memory_limit_for_peak(peak: ByteSize) -> RestrictedCompile
   }
 }
 
-// THE HIGHEST UNIT PEAK MEASURED AT 8 JOBS, one build at a time, three misses and a hit on each of two
-// hosts (run directories srv4-cutover and butch-concurrency/run3): the input the final memory limit is
-// derived from.
 data restricted_compile_measured_memory_peak: ByteSize = byte_size(count: 4244680704)
 
-// THE THREADS THE ROUTE HOLDS BACK ON EVERY HOST: no build, and no number of builds, takes them.
 data restricted_compile_reserved_threads: Int = 8
 
-// THE FINAL LIMITS, OPERATOR-APPROVED 2026-12-04, from three measured builds on the host by the plan's
-// formula: memory is the highest peak plus 25%, rounded up to a GiB; the per-command time is the slowest
-// build plus 25%; tasks are twice the highest process count; the returned output is four times the largest
-// answer. The CPU, stop time and free-disk floor are unchanged: the build used about two threads, the stop
-// was not exercised, and twice the measured disk use stays within the least floor.
-// THE PER-COMMAND TIME RAISED 2026-12-05 by the same formula over eight builds run at once: the slowest
-// cargo command took 565 s, and 565 s plus 25% is 706.25 s, rounded up to 707. Builds share the host's
-// threads when they run together, so a time measured one build at a time does not bound a command that
-// runs beside seven others.
-//
-// THE FINAL LIMITS AT 8 JOBS, OPERATOR-APPROVED 2026-12-06 (gunbc.design_ruling
-// restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06), replacing the provisional
-// measurement row of 2026-12-05 (restricted_compile_provisional_measurement_limits_2026_12_05). The values
-// above were measured while cargo ran 2 jobs; the build now runs as many as its CPU bound (8). Measured
-// again one build at a time at 8 jobs, three misses and a hit on each of two hosts (run directories
-// srv4-cutover and butch-concurrency/run3), by the same formula:
-//   - memory is the highest unit peak plus 25%, rounded up to whole 64 KiB granules: 4,244,680,704 bytes
-//     (the higher host) times 1.25 is 5,305,850,880, which is not whole granules; rounded up it is 80,961
-//     granules, 5,305,860,096 bytes (restricted_compile_memory_limit_for_peak above, rounding added
-//     2026-12-06 by gunbc.design_ruling page_aligned_restricted_compile_memory_operator_approved_2026_12_06);
-//   - the per-command time is the slowest build unit plus 25%: 346.7 s (the slower host) times 1.25 is
-//     433.375 s, rounded up to 434;
-//   - tasks are twice the highest process count: 63, so 126.
-// CPU stays 8 threads and cargo 8 jobs. The stop time, the returned output and the free-disk floor are
-// unchanged. The per-command time is measured one build at a time; builds at once each keep their own CPU
-// quota within the host's CPU budget (the count below), so it is not shared down the way the 2-job time of
-// 2026-12-05 was. A burst of the derived count at once on the host is the check that it holds.
-// THE PER-COMMAND TIME LEFT THIS ROW ON 2026-12-07 (gunbc.design_ruling
-// restricted_compile_time_limits_are_a_rule_2026_12_07): the 434 s above is replaced by the time rule's build unit
-// time (gunbc.compute.restricted_compile_time_rule restricted_compile_build_seconds), derived at setup.
 data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: hardware_thread_count(count: 8), tasks: 126, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
 
-// ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
-//
-// THE COUNT IS DERIVED, NEVER SET (gunbc.design_ruling restricted_compile_concurrent_builds_operator_approved_2026_12_04).
-// One served request occupies three things at once: its build unit, bounded by the unit's own MemoryMax
-// and CPUQuota (the approved limits); the serving process that prepared the request and waits on it,
-// resident in the user-work slice for the whole request; and the door waiting on that process. Each axis
-// is priced at what bounds it:
-//   - MEMORY is the fleet's one per-request footprint (gunbc.live_deploy.serving_child_observations
-//     user_work_request_footprint_of) with the unit's ceiling as its grant and the host's serving
-//     residency beside it, against the host's ruled build pool less the slice's fixed census headroom --
-//     the same terms the fleet's other pools are divided by;
-//   - CPU is the unit's quota plus the serving side's threads, against the host's own CPU budget: its
-//     surveyed threads less the ones the route holds back (restricted_compile_cpu_budget_for).
-// The count is the smaller of the two floors. A build admitted past the memory floor is the kernel's to
-// kill; one admitted past the CPU floor runs with fewer threads than its per-command time limit was
-// measured with, and fails a build that would have passed. Disk is not a count: its floor is read live
-// at each admission (gunbc.compute.restricted_compile_serve restricted_compile_disk_admission), for this
-// many builds at once.
-//
-// THE SERVING SIDE'S THREADS FOR ONE REQUEST: it prepares the request on one thread, then waits.
-// Measured on the host on 2026-12-04 through the socket, three misses: the serving scope used about 480 s
-// of CPU over a preparation of about 490 s, and none while it waited on the build.
 data restricted_compile_serving_threads: HardwareThreadCount = hardware_thread_count(count: 1)
 
 type RestrictedCompileConcurrency {
@@ -144,9 +63,6 @@ fn restricted_compile_request_threads(limits: RestrictedCompileLimits) -> Hardwa
   measure_add(a: limits.cpu, b: restricted_compile_serving_threads)
 }
 
-// PURE over the limits, the pool, the serving residency and the CPU budget, so a witness can hand it any
-// host and the host's own rows reach it through gunbc.compute.host_capacity. A pool that cannot keep its
-// headroom fits no build, and a zero count is no build at all: the units refuse to render it.
 fn restricted_compile_concurrency_of(limits: RestrictedCompileLimits, pool: ByteSize, serving_residency: ByteSize, cpu_budget: HardwareThreadCount) -> RestrictedCompileConcurrency {
   let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_residency)
   let threads = restricted_compile_request_threads(limits: limits)
@@ -158,10 +74,6 @@ fn restricted_compile_concurrency_of(limits: RestrictedCompileLimits, pool: Byte
   RestrictedCompileConcurrency { slots: nat_min(a: memory_fit, b: cpu_fit), memory_fit: memory_fit, cpu_fit: cpu_fit, footprint: footprint, threads: threads }
 }
 
-// THE CPU BUDGET OF ONE HOST: the threads its hardware census reads (gunbc.fleet.fleet_intent
-// compute_host_cpu_threads), less the threads the route holds back for the host itself. Per host, never one
-// machine's figure for all: a host the census has not read, or one with no more threads than are held back,
-// has no budget and runs no build.
 fn restricted_compile_cpu_budget_for(host: HostIdentity) -> HardwareThreadCount? {
   match first_where(fleet_intent_known_hosts, h => h.identity == host) {
     Absent => none
@@ -177,23 +89,14 @@ fn restricted_compile_cpu_budget_for(host: HostIdentity) -> HardwareThreadCount?
   }
 }
 
-// THE SERVING SIDE OF ONE REQUEST: everything the request holds outside its build unit -- the serving
-// process and the door -- which lives in the serving account's user-work slice, not in root's build slice.
 fn restricted_compile_serving_side(serving_residency: ByteSize) -> ByteSize {
   user_work_request_footprint_of(unit_memory_max: byte_size(count: 0), child_residency: serving_residency)
 }
 
-// THE SERVING ACCOUNT'S SLICE FOR THIS MANY REQUESTS: their serving sides and the slice's fixed census
-// headroom. Root's build slice holds the same count of build units (restricted_compile_slice_bounds), so
-// the two slices together are exactly the count's footprints plus the headroom -- within the host's pool,
-// never the pool twice.
 fn restricted_compile_user_slice_memory(serving_residency: ByteSize, slots: Nat) -> ByteSize {
   measure_add(a: byte_size(count: byte_size_count(b: restricted_compile_serving_side(serving_residency: serving_residency)) * slots), b: user_work_serving_census_headroom)
 }
 
-// ROOT'S OWN COPY OF THE LIMITS FOR ALL THE BUILDS AT ONCE. The slice carries the count's worth of each
-// per-build limit, so the slice bounds what the socket admits even if every service record were wrong;
-// each unit still carries its own per-build limits.
 type RestrictedCompileSliceBounds {
   memory: ByteSize
   cpu: HardwareThreadCount
@@ -207,4 +110,3 @@ fn restricted_compile_slice_bounds(limits: RestrictedCompileLimits, slots: Nat) 
     tasks: limits.tasks * (slots as Int),
   }
 }
-

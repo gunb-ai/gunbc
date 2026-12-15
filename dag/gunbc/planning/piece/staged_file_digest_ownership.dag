@@ -1,0 +1,11 @@
+module gunbc.planning.piece.staged_file_digest_ownership
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+
+data staged_file_digest_ownership: Piece = Piece {
+  id: pid(s: "staged-file-digest-ownership"),
+  name: "One owner verifies a staged file's digest before URL or Spark publication",
+  produces: [changes(module_path: "gunbc.spark.spark_file_blob", decl_name: "spark_file_blob_verify_staged")],
+  needs: [],
+  checks: [seed_tests(module_path: "test.claim.url_file_acquisition_witness", anchor: "w_a_revision_keyed_subject_is_refused_on_both_paths"), seed_tests(module_path: "test.claim.spark.fabric_blob_peer_witness", anchor: "the_peer_source_pulls_the_digest_from_the_rail_into_staging")],
+}

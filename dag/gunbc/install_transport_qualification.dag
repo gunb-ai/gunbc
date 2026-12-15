@@ -5,36 +5,11 @@ import std.algebra { length }
 import product.host_identity { HostIdentity }
 import gunbc.machine_intake.access { BootDeliveryTarget, same_boot_delivery_target }
 
-// WHY THIS MODULE EXISTS, in one sentence: an omitted capability was being read
-// as an observed absence, and the two are different facts with different
-// remedies.
-//
-// The incident. srv3's BMC was upgraded 2.07.00 -> 3.22.00. The catalogued
-// 3.22.00 capability row lists neither CapabilityVirtualMedia nor
-// CapabilityNbdProxyVirtualMedia, and the retired gunbc.os_install_mechanism
-// firmware_has_capability reads list non-membership as false, so the solver
-// concluded srv3 had no delivery mechanism and refused. Thirteen witnesses
-// reddened. The refusal was TRUE as a statement about the catalog and FALSE as a
-// statement about the hardware: srv4 runs that same firmware and was installed
-// over the configfs USB-gadget transport, and srv3 was then observed carrying
-// every element of that transport live.
-//
-// The defect is not the row's contents. It is that BmcFirmwareCapabilityRow has
-// no way to say "nobody probed this", so a hand-authored list that simply never
-// mentioned configfs is indistinguishable from a probe that looked and found it
-// missing. This module makes that distinction representable, at the grain where
-// it is decidable: not one flag per firmware, but one standing per requirement
-// the transport actually rests on.
 type TransportRequirementStanding
   = RequirementObservedPresent { observation: TransportProbeObservation }
   | RequirementObservedAbsent { observation: TransportProbeObservation }
   | RequirementUnobserved
 
-// The axes the configfs USB-gadget path rests on. Deliberately NOT one
-// "configfs virtual media" flag: each is separately observable, separately
-// breakable, and a host can satisfy some and not others. Naming them
-// individually is what lets an unqualified path report WHICH probes it still
-// owes instead of a bare no.
 type ConfigfsTransportRequirement
   = ConfigfsMounted
   | UsbGadgetFrameworkPresent
@@ -56,17 +31,10 @@ data configfs_transport_requirements_all: List<ConfigfsTransportRequirement> = [
   NoForeignGadgetOrNbdAttachment,
 ]
 
-// A probe either found the thing or found it missing. There is no third arm
-// here on purpose: "we did not look" is the ABSENCE of an observation, not an
-// outcome one can record, and giving it a variant would let an unrun probe be
-// authored as though it had run.
 type TransportProbeOutcome
   = ProbeFoundPresent
   | ProbeFoundAbsent
 
-// A receipt, in the observing layer. It carries what was run and what came back
-// so a standing can be re-derived by someone who doubts it, rather than being
-// asserted by a Bool whose provenance is a memory.
 type TransportProbeObservation {
   host: HostIdentity
   requirement: ConfigfsTransportRequirement
@@ -76,17 +44,6 @@ type TransportProbeObservation {
   observed_at: EpochMs
 }
 
-// THE LAW THIS MODULE ENFORCES, and the whole reason it exists:
-//
-//   observed absent  -> Refused       (a probe looked and the thing is missing)
-//   unobserved       -> Unestablished (nobody looked; the answer is owed)
-//   all present      -> Established
-//
-// Unestablished names the probes still owed, so the remedy is legible: run
-// them. Refused names what was found missing, so the remedy is different: fix
-// or choose another transport. The collapse of the second into the third is the
-// defect; the collapse of the third into the second would be worse, because it
-// would let an unprobed path read as usable.
 type ReinstallPathStanding
   = ReinstallPathEstablished {
       qualified_by: List<TransportProbeObservation>,
@@ -147,10 +104,6 @@ fn requirements_unobserved(
   )
 }
 
-// ABSENCE OUTRANKS IGNORANCE. A path with one requirement observed missing is
-// Refused even if others are unprobed, because running the remaining probes
-// cannot change the verdict — the missing one already decides it. Reporting
-// Unestablished there would send someone to run probes that answer nothing.
 fn configfs_reinstall_path_standing(
   observations: List<TransportProbeObservation>,
 ) -> ReinstallPathStanding {
@@ -165,15 +118,6 @@ fn configfs_reinstall_path_standing(
   }
 }
 
-// THE STANDING, BOUND TO AN INTAKE TARGET (ruling 4 §1, refined by the
-// 2026-08-30 re-review). A TransportProbeObservation carries a HostIdentity,
-// which cannot be joined honestly to an intake subject and controller; so each
-// observation is bound to the target it was taken for AT THE OBSERVATION, and
-// the producer below derives the standing from that bound population itself.
-// A caller cannot hand an authored ReinstallPathEstablished beside a target:
-// the only constructor path to a bound standing runs through the probe fold,
-// an empty population is Unestablished with every probe missing, and an
-// observation bound to another target refuses the whole binding.
 type TargetBoundTransportProbeObservation {
   target: BootDeliveryTarget
   observation: TransportProbeObservation
@@ -214,10 +158,6 @@ fn target_bound_reinstall_path(
   }
 }
 
-// A HOST BEING INSTALLED AND A HOST BEING REINSTALLABLE ARE INDEPENDENT, and
-// conflating them is how "srv4 has no modeled install path" came to sound like
-// "srv4 is not installed". srv3 and srv4 are both installed and running right
-// now while neither has a qualified reinstall path.
 type HostInstalledOsStanding
   = InstalledOsRunning { observed_at: EpochMs }
   | InstalledOsNotRunning { observed_at: EpochMs }

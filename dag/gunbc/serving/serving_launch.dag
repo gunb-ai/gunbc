@@ -18,11 +18,6 @@ import gunbc.host.host_effect_argv_stdio { host_effect_argv_stdio_remote_command
 import gunbc.serving.serving_key_grant { ServingKeyGrant, serving_key_grant_name }
 import extdeps.ninfer.ninfer_serve { NinferServeLaunch, NinferModelsList, NinferModelsAdvertised, NinferModelsUnreadable }
 
-// THE SERVE-LAUNCH LEG IS CONVERGENCE, NOT A SCRIPT (gunbc.design_argument::selection_precedes_convergence). Before it acts it takes an independent
-// readback from the lab of the port the engine listens on: whether anything answers health, and which model
-// ids it serves. The decision is a caller-supplied requirement (the launch's model id) judged over that
-// readback and nothing else: an engine already serving the pinned model is a Noop, only an observed absence
-// starts one, and a mismatch or an unreadable answer refuses typed. There is never a blind second launch.
 type ServingServeReading
   = ServingServeNotListening
   | ServingServeAnswering { healthy: Bool, models: NinferModelsList }
@@ -45,21 +40,10 @@ fn serving_serve_decision(launch: NinferServeLaunch, reading: ServingServeReadin
   }
 }
 
-// THE SERVE API KEY IS A GRANT BOUND TO THE ALLOCATION, never a literal (gunbc.serving.serving_key_grant;
-// gunbc.serving.rented_host_grant is the ssh-access authorization and not this key). The bound arm carries the
-// grant and never the key text (the leg and ninfer_serve_launch_argv have no key field, so the key cannot reach argv by construction), and no secret source delivers the key yet, so a bound launch still refuses
-// typed on the missing delivery. An unbound launch refuses as before. The detach mechanism is likewise a host
-// fact nobody has read (whether the card's PID 1 is systemd), so it is a typed refusal and not an assumption.
 type ServingServeKeyBinding
   = ServingServeKeyUnbound { grant_name: NonEmptyStr }
   | ServingServeKeyBound { grant: ServingKeyGrant }
 
-// THE DETACH IS setsid --fork WITH STDOUT AND STDERR SET TO THE SERVE LOG. The card's PID 1 is bash and its
-// systemd manager reports offline, so systemd_run (extdeps.systemd.systemd_run) cannot start a transient unit
-// there; setsid detaches the engine, and the engine's stdout and stderr go to the log named by the store roots
-// (run.sh's `> serve.log 2>&1`, truncating) so the ssh channel is not held open and the engine does not die on
-// SIGPIPE. The leg carries the one remote command string the login shell re-parses
-// (gunbc.host.host_effect_argv_stdio host_effect_argv_stdio_remote_command), or the typed cause the render refused.
 type ServingDetachLeg
   = ServingDetachRendered { remote_command: NonEmptyStr }
   | ServingDetachRefusedLogPath { path: NonEmptyStr }
@@ -76,7 +60,6 @@ fn serving_detach_leg(roots: ServingStoreRoots, launch_argv: List<String>) -> Se
   }
 }
 
-// THE LEG REFUSES FOR THE UNMET KEY GRANT AND CARRIES THE DETACH COMMAND IT WOULD RUN beside it.
 type ServingLaunchLeg
   = ServingLaunchNoop
   | ServingLaunchRefusedReadback { cause: String }
@@ -96,8 +79,6 @@ fn serving_launch_leg(roots: ServingStoreRoots, launch: NinferServeLaunch, launc
   }
 }
 
-// THE WHOLE PROGRAM IN ORDER: the placement legs first, the launch leg last, so a refusal at the launch leg
-// still shows the earlier legs were emitted and not skipped.
 type ServingPlacement
   = ServingPlacementCommands { commands: List<ArgvCommand> }
   | ServingPlacementRefusedLinkUnreadable { cause: NonEmptyStr }
@@ -139,8 +120,6 @@ data serving_serve_launch_frontier_rows: List<FrontierRow> = [
   ),
 ]
 
-// THE VERSIONED RECEIPT (the runner_guest_image standing shape): the program's rendered text, one placement
-// command per line then the launch leg's standing, so a reader sees what the lab would run and where it stops.
 fn serving_detach_text(detach: ServingDetachLeg) -> String {
   match detach {
     ServingDetachRendered { remote_command: c } => c as String

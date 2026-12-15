@@ -37,14 +37,6 @@ import gunbc.runner.runner_slot_allocation {
 
 data compile_permit_scope_observe_scope_disposition: ConstructionMechanism = SingleAuthority
 
-// WHAT THIS MODULE READS, AND WHAT IT MUST NOT SAY. gunbc.compile_permit_scope derives whether
-// cancellation is safe; this module reports the realization the host's committed runner slots are
-// running. An observation that labelled itself safe would be the self-certifying carrier that
-// module already refused. Complete absence of host-pool evidence plus a CARGO_BUILD_JOBS bound is
-// InvocationLocalCargo. ANY surviving jobserver evidence -- MAKEFLAGS, CTRL_JOBSERVER_FIFO, or an
-// After/Wants on the retired ctrl-jobserver.service -- is a unit the model no longer renders, read as
-// unreadable and therefore not safe; a mixed set across slots is unreadable too.
-
 fn realizations_agree(a: CompileParallelismRealization, b: CompileParallelismRealization) -> Bool {
   match a {
     InvocationLocalCargo { jobs_per_slot: j1 } =>
@@ -128,10 +120,6 @@ fn read_permit_scope_property(
   }
 }
 
-// WHAT WAS READ, NOT THE SLOT'S DESIRED WIDTH. Completely absent fifo evidence is
-// InvocationLocalCargo only when CARGO_BUILD_JOBS is present in the unit text. Filling
-// jobs_per_slot from gunbc_runner_cores_per_slot would mint Observed from a model row the
-// host never advertised, which is a Safe-capable fabricated default (review 65466).
 fn local_jobs_from_environment(tokens: List<String>) -> HardwareThreadCount? {
   match env_assignment_value(
     tokens: tokens,
@@ -244,9 +232,6 @@ fn observe_fleet_compile_cancellation_observations() -> List<HostCompileCancella
   map(fleet_hosts(), h => observe_host_compile_cancellation_for_fleet_host(host: h))
 }
 
-// WET ENTRY. Hermetic evaluation of this fn classifies mock ssh stdout as unreadable, which is
-// NotSafe. A session with fleet SSH identity reaches the live units. Do not bind this into
-// fleet_compile_cancellation_standing: that row is consumed by witnesses.yml emit.
 fn observe_fleet_compile_cancellation_standing() -> FleetCompileCancellationStanding {
   fleet_cancellation_standing(
     eligible_hosts: fleet_hosts(),

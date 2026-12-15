@@ -1,22 +1,5 @@
 module test.claim.deployment_gate_answer_witness
 
-// WITNESS FOR THE STAGE-2 ROUTE gunbc.fleet.deployment_gate_answer (the phase chain, ending in review_phase).
-//
-// WHAT THESE CLAIMS ARE OVER, STATED PLAINLY (gunbc.design_argument::witness_one_interface, "a witness discriminates at one interface").
-// Every input below is a SUPPLIED WIRE FACT at the route's interface: the responses GitHub would return,
-// the run record, the wait, the filed claim and the tapped capability. Nothing here performs HTTP, so
-// no claim in this file establishes that a REAL transport produces those facts. That real-producer claim
-// is the declared frontier recorded in gunbc.plans.ntfy_deployment_gate_approval (deleted 2026-11-08) ("Stage 2's declared
-// frontier"): the route's consumer is the later actuator change, and the inhabitance claim becomes
-// executable on the real I/O path when it lands.
-//
-// WHAT EACH CLAIM STILL EXECUTES: the REAL route. The honest-path claims drive the real confined mints
-// (observe_gate_installation, observe_rule_ownership, admit_broker_answer, clear_review, review_request_of, mint_accepted_rule_review) through the chain, and
-// the receipts they assert on can only have been built by the mint, so deleting the route's integration
-// of the mints makes the inhabitance claims go red.
-//
-// THE REDS: forged binding, crossed run id, crossed environment, broker denied, dark state, and the two
-// body-binding reds (a sent body for the sibling environment; a DENY proposal sent as Approved).
 import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 import std.types { Int, Bool, List, NonEmptyStr, HttpStatus, Timestamp, String }
 import std.measure { minute }
@@ -200,7 +183,6 @@ fn in_flight_run(run_id: GitHubWorkflowRunId) -> WorkflowRunRecord {
   }
 }
 
-// The protection read of a gate whose reviewer has been removed, and of one that still has it.
 fn protection_read_of(
   named: String,
   reviewers: Bool,
@@ -227,7 +209,6 @@ fn protection_with(reviewers: Bool) -> ProtectionReadResponse {
   )
 }
 
-// THE WIRE FACTS, as the three responses would arrive, with the request each says was sent.
 data honest_installation_read: InstallationReadResponse = InstallationReadResponse {
   sent: SentRequest { method: GET, path: "/repos/gunb-ai/gunbc/installation" },
   status: 200,
@@ -285,10 +266,6 @@ fn review_sent(
   }
 }
 
-// THE CHAIN UNDER TEST, every input a supplied fact. No mint is called from this file: the phases are the
-// only callers, which is what the confinement admits. The simulated transport sends exactly the request the
-// protection phase produced unless `sent_override` is Present, in which case it sends THAT (the hostile
-// transport of the two body-binding reds and the crossed-path red).
 type Through
   = ChainStopped { outcome: GateAnswerOutcome }
   | ChainAdmitted { admission: BrokerAdmission, next: SentRequest }
@@ -407,9 +384,6 @@ fn honest_route(run_id: GitHubWorkflowRunId, decision: ProposedDecision) -> Gate
   )
 }
 
-// INHABITANCE, over the route: the honest wire facts, with the reviewer gone, produce a receipt that only
-// the mint can have built, naming the run, the environment, the DECISION THE TAP CARRIED and the rule and
-// installation the two reads established.
 test fn the_honest_wire_facts_are_answered_with_a_receipt_from_the_mint() -> Bool {
   (match honest_route(run_id: run_a, decision: ProposeApprove) {
      Answered { receipt: r } =>
@@ -428,10 +402,7 @@ test fn the_honest_wire_facts_are_answered_with_a_receipt_from_the_mint() -> Boo
       })
 }
 
-// RED 1, FORGED BINDING: the rule id or the installation the reads show differ from what was claimed or
-// requested. No receipt, and the outcome is Waiting.
 test fn a_forged_binding_yields_no_receipt_and_waits() -> Bool {
-  // The installation read shows another installation than the operator typed.
   (match route(
      boundary: srv1_deployment_gate_boundary,
      protection_read: protection_with(reviewers: false),
@@ -456,7 +427,6 @@ test fn a_forged_binding_yields_no_receipt_and_waits() -> Bool {
      Answered { receipt: _ } => false
      BrokerDeclined { because: _ } => false
    })
-  // The enabled rule belongs to another App than the one observed.
   && (match route(
         boundary: srv1_deployment_gate_boundary,
         protection_read: protection_with(reviewers: false),
@@ -473,7 +443,6 @@ test fn a_forged_binding_yields_no_receipt_and_waits() -> Bool {
         Answered { receipt: _ } => false
         BrokerDeclined { because: _ } => false
       })
-  // The rule row's id is not the rule id the caller requested to answer.
   && (match route(
         boundary: srv1_deployment_gate_boundary,
         protection_read: protection_with(reviewers: false),
@@ -490,7 +459,6 @@ test fn a_forged_binding_yields_no_receipt_and_waits() -> Bool {
         Answered { receipt: _ } => false
         BrokerDeclined { because: _ } => false
       })
-  // The read was not the installation route: the response says it hit another path.
   && (match route(
         boundary: srv1_deployment_gate_boundary,
         protection_read: protection_with(reviewers: false),
@@ -513,8 +481,6 @@ test fn a_forged_binding_yields_no_receipt_and_waits() -> Bool {
       })
 }
 
-// RED 2, CROSSED RUN ID: the run record GitHub returned is for run B while the filed claim is for run A.
-// Refused by the broker's decision BEFORE the mint is reached.
 test fn a_run_record_for_another_run_is_refused_before_the_mint() -> Bool {
   match route(
     boundary: srv1_deployment_gate_boundary,
@@ -534,10 +500,6 @@ test fn a_run_record_for_another_run_is_refused_before_the_mint() -> Bool {
   }
 }
 
-// RED 3, CROSSED ENVIRONMENT, both halves. (a) A claim for another environment than the boundary's is a typed
-// Waiting, compared ONCE and early, and the mint is handed the boundary's environment, never the claim's
-// (the mint's own refusal of a crossed environment is witnessed by the stage-1 witnesses). (b) A pair of REAL receipts, answered honestly on srv1-production, unlocks nothing for
-// the sibling lane's boundary: the admission refuses with TrialArmIsOnAnotherEnvironment.
 test fn a_crossed_environment_is_refused_by_the_mint_and_by_the_admission() -> Bool {
   (match route(
      boundary: srv1_deployment_gate_boundary,
@@ -577,9 +539,6 @@ test fn a_crossed_environment_is_refused_by_the_mint_and_by_the_admission() -> B
       })
 }
 
-// A BROKER THAT DECLINES OVER A CROSSED WAIT: an APPROVE tap whose pending wait names the sibling
-// environment while the claim names the gated one. Not an operator denial. The specific refusal arm is
-// matched by name, with both environments it carries.
 test fn a_wait_naming_another_environment_is_declined_by_the_broker_with_its_typed_arm() -> Bool {
   match route(
     boundary: srv1_deployment_gate_boundary,
@@ -601,9 +560,6 @@ test fn a_wait_naming_another_environment_is_declined_by_the_broker_with_its_typ
   }
 }
 
-// THE OPERATOR'S DENIAL, its own red: a ProposeDeny tap on otherwise honest facts is Answered, the receipt
-// the mint built carries state Rejected, and the review body the route builds for it is state rejected.
-// The comment is Absent: ApprovalCapabilityClaims carries no denial reason, so none is invented.
 test fn an_operator_denial_is_answered_with_a_rejected_receipt_and_a_rejected_review_body() -> Bool {
   (match honest_route(run_id: run_a, decision: ProposeDeny) {
      Answered { receipt: r } => r.state == Rejected && r.run_id.value == 35447067113 && r.environment_name == gated_env
@@ -612,7 +568,6 @@ test fn an_operator_denial_is_answered_with_a_rejected_receipt_and_a_rejected_re
    })
 }
 
-// ROUTE BINDING, enabled-rule read: a rule read sent to another environment's path is not the route.
 test fn a_rule_read_sent_to_another_environment_is_not_the_route() -> Bool {
   match route(
     boundary: srv1_deployment_gate_boundary,
@@ -636,8 +591,6 @@ test fn a_rule_read_sent_to_another_environment_is_not_the_route() -> Bool {
   }
 }
 
-// ROUTE BINDING, review response: a 204 recorded against another run's review path is not the route and
-// yields no receipt.
 test fn a_review_response_recorded_against_another_runs_path_is_not_the_route() -> Bool {
   match route(
     boundary: srv1_deployment_gate_boundary,
@@ -657,10 +610,6 @@ test fn a_review_response_recorded_against_another_runs_path_is_not_the_route() 
   }
 }
 
-// RED 5, DARK: with required reviewers present the protection phase yields the stop, ReviewNotCleared, and NO
-// ReviewRequest value exists, so no transport response can be considered. The control above (reviewers gone)
-// is Answered on the same facts, so the only thing this red varies is the reviewer requirement. The second
-// half calls the protection phase itself, so the stop is the phase's yield and not the driver's.
 test fn while_required_reviewers_stand_the_route_only_waits() -> Bool {
   (match route(
     boundary: srv1_deployment_gate_boundary,
@@ -701,8 +650,6 @@ test fn while_required_reviewers_stand_the_route_only_waits() -> Bool {
       })
 }
 
-// BODY BINDING (a): boundary, claim and capability all name srv1, the route and status are correct, and the
-// SENT BODY names the sibling environment. No receipt of either state.
 test fn a_sent_body_naming_the_sibling_environment_is_not_the_request() -> Bool {
   (match route(
      boundary: srv1_deployment_gate_boundary,
@@ -722,8 +669,6 @@ test fn a_sent_body_naming_the_sibling_environment_is_not_the_request() -> Bool 
    })
 }
 
-// BODY BINDING (b): the operator proposed DENY; the transport sent state Approved and got a 204. No receipt
-// of either state.
 test fn a_deny_proposal_sent_as_approved_yields_no_receipt() -> Bool {
   match route(
     boundary: srv1_deployment_gate_boundary,
@@ -743,8 +688,6 @@ test fn a_deny_proposal_sent_as_approved_yields_no_receipt() -> Bool {
   }
 }
 
-// THE PROTECTION READ IS THE STAGE-1 SEALED READ. A response that names another environment is refused by
-// observe_environment_protection and the route carries that refusal's `because` unchanged.
 test fn a_protection_response_naming_another_environment_waits_with_its_own_refusal() -> Bool {
   match route(
     boundary: srv1_deployment_gate_boundary,
@@ -773,8 +716,6 @@ test fn a_protection_response_naming_another_environment_waits_with_its_own_refu
   }
 }
 
-// THE ENVIRONMENT GET IS BOUND TO ITS EXACT ROUTE, like the other two reads: the same facts sent from the
-// sibling environment's path wait as ReadWasNotTheRoute, not as an answer.
 test fn a_protection_read_from_another_route_is_not_the_route() -> Bool {
   match route(
     boundary: srv1_deployment_gate_boundary,
@@ -799,7 +740,6 @@ test fn a_protection_read_from_another_route_is_not_the_route() -> Bool {
   }
 }
 
-// A non-200 environment read is not a read.
 test fn a_protection_read_that_did_not_answer_waits() -> Bool {
   match route(
     boundary: srv1_deployment_gate_boundary,
@@ -824,8 +764,6 @@ test fn a_protection_read_that_did_not_answer_waits() -> Bool {
   }
 }
 
-// EACH READ PATH IS ITS TEMPLATE ROW WITH THE PLACEHOLDERS FILLED, and a segment that would be filled a
-// second time (a brace) is refused rather than substituted.
 test fn each_read_path_is_its_template_with_the_placeholders_filled() -> Bool {
   (match installation_readback_path_built_for(owner: "gunb-ai", repo: "gunbc") {
      BuiltRoutePathOk { path: p } => p == replace(replace(installation_readback_endpoint_path as String, "\{owner\}", "gunb-ai"), "\{repo\}", "gunbc")
@@ -848,12 +786,6 @@ test fn each_read_path_is_its_template_with_the_placeholders_filled() -> Bool {
       })
 }
 
-// A FOREIGN OWNERSHIP RIDING THE ADMISSION. The ownership is built through the chain for ANOTHER boundary
-// (the same environment name in another repository, honestly read), then handed to broker_phase and
-// protection_phase for srv1-production. The broker already refuses an ownership read for another
-// ENVIRONMENT (refusal_from_the_ownership); nothing before clear_review compares owner and repo with the
-// boundary, so only that one comparison (subject_comparison) refuses this:
-// ReviewNotCleared{OwnershipIsAboutAnotherBoundary} by name, and no ReviewRequest is produced.
 data fork_boundary: DeploymentGateBoundary = DeploymentGateBoundary {
   repository: Repository {
     owner: "gunb-ai",

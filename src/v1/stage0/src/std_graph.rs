@@ -377,15 +377,15 @@ pub fn is_lexicographic_descent(mut __tco_loop_evidence: Rc<Vec<DescentEvidence>
                     break false;
                 }
                 Some(e) => match e.clone() {
-                    DescentEvidence::Strict => {
+                    crate::std_termination::DescentEvidence::Strict => {
                         break true;
                     }
-                    DescentEvidence::NonIncreasing => {
+                    crate::std_termination::DescentEvidence::NonIncreasing => {
                         let __tco_0 = crate::std_algebra::skip(evidence, 1);
                         __tco_loop_evidence = __tco_0;
                         continue;
                     }
-                    DescentEvidence::DescentUnknown => {
+                    crate::std_termination::DescentEvidence::DescentUnknown => {
                         break false;
                     }
                 },

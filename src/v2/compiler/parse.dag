@@ -1,9 +1,10 @@
 module v2.compiler.parse
 
+import extdeps.languages.dag.syntax { dag_parse_environment, module_refuses_source_comments }
 import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 import std.types { List, SourceSpan, Map }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic { Accepted, ByteRange, Diagnostic, Diagnostics, ExternalContractUnknown, Locus, NonEmptyDiagnostics, None, Outcome, Rejected, Some, Textual, Unavailable, UserInputBoundary, WholeFile, diagnostics_singleton, node_locus, outcome_accepted, declaration_locus, invariant_port_locus, port_refusal_locus, source_port_locus }
+import v2.std.diagnostic { Accepted, ByteRange, Diagnostic, Diagnostics, ExternalContractUnknown, Locus, NonEmptyDiagnostics, None, Outcome, Rejected, Some, Textual, Unavailable, UserInputBoundary, WholeFile, bind_outcome, outcome_rejected, diagnostics_singleton, node_locus, outcome_accepted, declaration_locus, invariant_port_locus, port_refusal_locus, source_port_locus }
 import v2.std.grammar_choice_ambiguity { GrammarChoiceAmbiguityRow }
 import v2.std.node { Atom, Conj, Edge, Authored, Node, Symbol, TypeNode, node_synthetic, node_with_occurrence_id, well_formed, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.occurrence_id { alloc_occurrence_id, occurrence_id_allocator_initial }
@@ -12,7 +13,8 @@ import std.source_annotation { AnnotationRegion, AnnotationScope, FileScope, Nor
 import v2.std.provenance { DerivedBy, OriginEvent, SpanIndex, node_occurrence_id_optional, origin_event_from_source, span_index_empty, span_index_extent, RecordedSourceExtent, SourceExtentKnown, SourceExtentUnrepresentable, span_index_record_extent_unrepresentable, span_index_record, span_index_record_extent }
 import std.algebra { empty_map, list_at_optional, map_insert, map_lookup, Cons, Empty, list_append, list_snoc_item, contains, fold_list, fold_list_right, is_empty, length, list_head, list_reverse, list_tail, skip, unique, zip_eq, collection_count_shape, collection_map_shape }
 import v2.std.witness { map_get_checked, Holds, Violates, Witness, witness_from_optional }
-import v2.extdeps.languages.dag { dag_float_literal_node_from_lexeme, dag_int_literal_node_from_lexeme, dag_string_literal_node_from_lexeme, dag_string_template_part_class, dag_string_template_part_node_from_lexeme }
+import v2.std.qualified_name { qualified_name_to_dotted_string }
+import v2.extdeps.languages.dag { dag_node_is_module_surface, qualified_name_from_module_node, dag_float_literal_node_from_lexeme, dag_int_literal_node_from_lexeme, dag_string_literal_node_from_lexeme, dag_string_template_part_class, dag_string_template_part_node_from_lexeme }
 import v2.std.compilers.lexing { LexArtifact, UnboundSourceAnnotation, LineBreakAnswer, LineBreakInGap, LineBreakUnknownWithoutSource, Lexeme, NoLineBreakInGap, StreamLayout, Token, TokenStream, token_stream_line_break_before, token_stream_remaining, token_stream_remaining_count, token_stream_layout }
 import v2.std.parse_refusal_reason { LayoutUnknownWithoutSource, NonAssociativeOperatorChain, ParseRefusalReason, TokenStartsNotIncreasing, parse_refusal_reason_symbol }
 import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup }
@@ -20,28 +22,11 @@ import v2.std.grammar { parse_production_emitted_identity_optional, AfterLineBre
 import std.roster_frontier { FrontierRow, PathSubject }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-// THE PARSE'S PROVENANCE IS ONE PATH'S STATE. Every backtracking construct restores the whole
-// value on a failed attempt, so the allocator and the span index describe exactly the surviving
-// path: an id minted on an abandoned attempt is minted again by the next one and recorded once.
-// Nothing is served across paths -- the packrat memo that did so was deleted (operator ruling R2,
-// 2026-10-08; gunbc.recurring_failure_mode parse_memo_hit_serves_occurrences_minted_on_an_abandoned_path).
 type ParseProvenanceState {
   alloc: OccurrenceIdAllocator
   facts: List<ParseFact>
 }
 
-// THE FACTS A PARSE PATH PUBLISHES, AS AN APPEND-ONLY LOG OWNED BY THE PATH. One entry per minted id,
-// oldest first: the id and its OriginEvent (terminal: FromSource locus; composite: DerivedBy with the
-// ids of the children it was built from). An append touches one chunk of a persistent vector and shares the rest
-// (a cons chain was tried first and overflowed the stack when dropped on a 1.5 MB file), where the persistent SpanIndex map it
-// replaces copy-on-wrote its HAMT path on every insert made while a pre-choice snapshot was alive
-// (measured: 99.9985% of 608,013 inserts on a 8000-decl file). A failed attempt restores the prior
-// value, so the log holds exactly the surviving path, as the index did.
-// THE LOG IS NOT A SECOND INDEX. It is the producer-side input of the one SpanIndex authority
-// (v2.std.provenance): `parse_artifact_span_index` folds it, oldest entry first, through the same
-// producers (span_index_record, span_index_record_extent*) and composes each composite's extent
-// from its children's published extents exactly as the threaded index did, once, at the point a
-// consumer demands the index. Nothing else reads the log.
 type ParseFact {
   id: OccurrenceId
   event: OriginEvent
@@ -55,9 +40,6 @@ fn parse_fact_log_apply(log: List<ParseFact>, index: SpanIndex) -> SpanIndex {
   fold_list(xs: log, empty: index, cons: fn(acc, fact) { parse_fact_apply(index: acc, fact: fact) })
 }
 
-// A fact is recorded as the threaded parse recorded it: the event always; for a composite also the
-// extent composed from the ids it was built from. Those children were minted before it, so their
-// facts are already in `index` when this one is applied.
 fn parse_fact_apply(index: SpanIndex, fact: ParseFact) -> SpanIndex {
   let recorded = span_index_record(index: index, id: fact.id, event: fact.event)
   match fact.event {
@@ -66,44 +48,10 @@ fn parse_fact_apply(index: SpanIndex, fact: ParseFact) -> SpanIndex {
   }
 }
 
-// THE SPAN INDEX OF A PARSE, BUILT WHERE IT IS DEMANDED. The parse verdict reads none of it, so a
-// parse that only decides Accepted/Refused never pays for it.
 fn parse_artifact_span_index(artifact: ParseArtifact) -> SpanIndex {
   parse_fact_log_apply(log: artifact.facts, index: span_index_empty())
 }
 
-// THE ALLOCATOR RIDES BESIDE THE FACT LOG, AND THE INDEX IS DERIVED FROM IT. They stay one fact in
-// the sense that matters: both are rolled back together by every backtracking construct, so the ids
-// `alloc` hands out and the origins the log holds describe the same surviving path. What changed is
-// only that the log is a persistent vector whose append is cheap under sharing, and the
-// SpanIndex map is no longer a field the path carries: it is built from the log on demand
-// (`parse_artifact_span_index`). `facts` says where each
-// occurrence this parse minted came from; `alloc` says which ids this parse consumed, so the NEXT
-// parse in the same source graph can continue rather than restart. `std.occurrence_identity`
-// `occurrence_identity_scope_law` names "module-local allocator reset" a FORBIDDEN identity input
-// and requires that "a production source graph threads one allocator across every parsed source" --
-// a per-file reset makes two files' occurrence #3 the same value with different meanings, which is
-// the meaning fork of gunbc.design_argument::single_authority at the identity layer, and it is what makes the ingest-wide
-// span index unbuildable: merging two files' indices would silently take one file's locus for the
-// other file's node. Carrying the high-water mark here is what lets the assembly fold seed each
-// file from the previous file's next id, so an occurrence id is unique across the whole ingest and
-// the join from a node to its file is a LOOKUP.
-//
-// A STANDALONE PARSE IS STILL AN ISOLATED SCOPE, which the same law admits: the unseeded entry
-// points below are projections that pass `occurrence_id_allocator_initial()`, so a caller that
-// parses one file alone is unchanged.
-//
-// WHAT THAT DOES NOT SAY, DELIBERATELY, IS THAT EVERY UNSEEDED CALLER PARSES ONE FILE. The door
-// cannot enforce its own precondition: an unseeded call states "this is a fresh scope", and whether
-// that is TRUE is a fact about the caller, not about this declaration. An earlier revision of this
-// annotation claimed the corpus had no multi-file unseeded caller, and the corpus did have one
-// (review 69644) -- prose asserting a property of code it cannot see, which is the same class as
-// review 69607 against this branch. The obligation belongs to each fold that walks an ingest, and
-// the two that do -- `v2.compiler.program_assembly` `program_assembly_fold_step` and
-// `v2.compiler.00_compile` `native_test_context_fold_step` -- both thread the mark. A NEW ingest
-// fold that calls the unseeded door is a defect this annotation cannot catch; making that
-// structurally unwritable would mean a carrier that distinguishes "a scope" from "a file", which is
-// a modeling change larger than this one and is not claimed here.
 type ParseArtifact {
   tree: ParseTree
   facts: List<ParseFact>
@@ -125,28 +73,11 @@ fn authored_parse_annotations(artifact: AuthoredParseArtifact) -> SourceAnnotati
   artifact.annotations
 }
 
-// THE REGION ROSTER OF A v2 PARSE (std.source_annotation AnnotationRegion). A region is a grammar
-// production or an infix application (parse_node_is_source_region). Everything between two regions
-// -- sequence and repeat spines, projection edges, the identity atom, terminals -- is parser
-// scaffolding and is projected transparently, so a region's direct source-syntax children are the
-// regions nearest beneath it. Each region's
-// extent is the one the parser recorded (v2.std.provenance span_index_extent, roadmap
-// parse-node-source-extent), never rebuilt. A production that consumed nothing has no extent and no
-// region; one whose extent is Unrepresentable, or is recorded as anything but a byte range, is collected so the authored parse refuses rather than
-// silently re-parenting the comments inside it to its parent.
 type AuthoredRegionWalk {
   regions: List<AnnotationRegion>
   unrepresentable: List<OccurrenceId>
 }
 
-// A SOURCE REGION IS A CONSTRUCT THE GRAMMAR NAMED, recognised by STRUCTURE rather than by what its
-// marker holds: a production wrapper (it carries the production-identity edge, whatever node the
-// grammar emitted as its marker) or an infix application (it carries the infix-left edge -- the node
-// parse_stamp_infix_application builds for `a op b`, which no production wraps). Without the second,
-// `1 + 2 * 3` would have no region for `2 * 3`, and a comment before it would get `2` as its neighbour.
-// Presence is all the walk reads. A node carrying the edge twice is ambiguous, but it is still a
-// node the grammar emitted that projection for, so it remains a region; refusing malformed
-// projections is the grammar's job, not attachment's.
 fn parse_node_has_authored_edge(node: Node, name: Symbol) -> Bool {
   match named_child_lookup(root: node, name: name) {
     NamedChildFound { target: _ } => true
@@ -234,14 +165,6 @@ fn authored_parse_region_unrepresentable_diagnostic() -> Diagnostic {
   }
 }
 
-// THE AUTHORED SIBLING OF parse_module: the same semantic parse of the artifact's tokens, plus every
-// capture attached to its gap by std.source_annotation attach_annotations -- the SAME fold the v1
-// realization calls. `annotation_text` is the language's delimiter stripping (for .dag,
-// extdeps.languages.dag.syntax strip_line_comment_delimiter); the parse itself names no annotation
-// syntax. It refuses only when a production consumed input no single range covers, because then the
-// comments inside it would have no region to land in.
-// The parameter is not named `normalize`: see gunbc.recurring_failure_mode
-// function_parameter_call_emitted_as_a_same_named_top_level_fn.
 fn parse_module_authored(artifact: LexArtifact, grammar: ParseGrammar, annotation_text: fn(String) -> String) -> Outcome<AuthoredParseArtifact> {
   match parse_module(tokens: artifact.tokens, grammar: grammar) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -274,19 +197,6 @@ type ParseStampResult {
   prov: ParseProvenanceState
 }
 
-// THE FURTHEST POSITION A REJECTED ALTERNATIVE REACHED, which is where a refusal is located.
-// `parse_g0_tokens_remain` used to report the FIRST LEFTOVER token: the start of the module item
-// whose production failed as a whole, after `repeat` stopped. That names the symptom item, not
-// the refusal -- a `test fn` whose body holds one unadmitted construct was reported at `test`
-// (gunbc.design_argument::earliest_unjustified_boundary). The rejection that went furthest into the stream is the earliest token no
-// admitted production could consume, so it is the locus. A join over one monotone order: the later
-// token wins, end of input beats every token, and the empty value is the unit -- so the POSITION
-// is independent of the order alternatives were tried in.
-//
-// A POSITION MAY CARRY ONE EXPECTATION: the reason of a `v2.std.grammar` `Expect` whose element
-// began exactly there and failed. Only the position decides which record survives; at a tie the
-// expectation recorded FIRST in parse order wins (ordered choice tries left before right), so the
-// label is deterministic, and a later plain failure at the same position never erases it.
 type ParseFurthestFailure
   = FurthestNone
   | FurthestAtToken { token: Token, expectation: Optional<ParseRefusalReason> }
@@ -352,19 +262,6 @@ fn parse_grammar_not_well_formed_diagnostic(at: Locus) -> Diagnostic {
   }
 }
 
-// Located at the furthest rejection when one reached past the first leftover token; otherwise at
-// that token. A furthest record at end of input locates at the last token's end, zero-width.
-// When the furthest record carries a grammar expectation, the refusal IS that expectation: its
-// reason, located at the token the expected element was to follow (the last leftover token before
-// the furthest position). An expectation whose anchor is not among the leftover tokens cannot be
-// located on the leftover item, so the generic reason stands, located as before.
-//
-// THE LAST TOKEN IS CARRIED IN, NEVER WALKED FOR HERE. The entry order scan
-// (parse_token_start_order_check) held the stream's final token the moment it finished, and what a
-// parse leaves is a suffix of that same stream, so the stream's final token and the last leftover
-// token are the same token. Recovering it here cost a pass to count the leftover tokens and another
-// to index the last one, over a value the parse run was already holding
-// (roadmap v2-parse-final-token-retained).
 fn parse_g0_tokens_remain_diagnostic_at(
   tokens: List<Token>,
   furthest: ParseFurthestFailure,
@@ -390,9 +287,6 @@ fn parse_g0_tokens_remain_diagnostic_at(
           }
         FurthestAtEnd { expectation: expectation } =>
           match final_token {
-            // A stream with a token left always has its final token here: the entry order scan saw
-            // every token of the stream. The Absent arm is the empty stream's, which leaves no token
-            // to be leftover, and it locates exactly as before.
             Absent => parse_g0_tokens_remain_diagnostic(tokens: tokens)
             Present { value: last } =>
               match expectation {
@@ -407,7 +301,6 @@ fn parse_g0_tokens_remain_diagnostic_at(
   }
 }
 
-// The last token that ends at or before `start`: the token an expected element was to follow.
 fn parse_token_before(tokens: List<Token>, start: Int) -> Optional<Token> {
   fold_list(
     xs: tokens,
@@ -424,9 +317,6 @@ fn parse_token_before_step(acc: Optional<Token>, tok: Token, start: Int) -> Opti
   }
 }
 
-// THE GRAMMAR-AUTHORED REFUSAL. `reason` is a variant of the closed parse-stage vocabulary
-// (`v2.std.parse_refusal_reason`), refusing under its declared diagnostic identity, and the locus
-// is the source span of the token the expected element was to follow.
 fn parse_expectation_diagnostic(reason: ParseRefusalReason, anchor: Token) -> Diagnostic {
   Diagnostic {
     reason: parse_refusal_reason_symbol(reason: reason),
@@ -501,8 +391,6 @@ fn parse_e1_syntax_error_diagnostic(at: Locus) -> Diagnostic {
   }
 }
 
-// FIND, DO NOT BUILD. This is called once per nonterminal reference at every parse step, and the
-// previous form allocated a filtered copy of the whole production list to take its first element.
 fn grammar_first_production_named(
   root: GrammarRoot,
   name: Symbol
@@ -534,31 +422,6 @@ fn grammar_lookup_production(root: GrammarRoot, name: Symbol) -> Witness<Grammar
       }
   }
 }
-
-// grammar_lookup_production is an O(P) filter scan over the full production list; it is the
-// well-formedness/analysis authority, run once per grammar at prepare_grammar time (gunbc.design_argument::how_to_work
-// already-hoisted cost) and is correct to keep as the single-authority derivation of the index
-// below. grammar_lookup_production_indexed is the per-dispatch consumer: every nonterminal
-// reference during recursive-descent parsing calls it (parse_nonterminal), so
-// the P=204-production dag grammar turned this into the dominant cost of parsing even a trivial
-// source under the tree-walking v1 interpreter (measured: ~12s to parse a 3-line source, PR #8478).
-// productions_by_name is that lookup's index, built once by grammar_production_index and carried on
-// ParseTable exactly like nullable_set/first_rows already are (parse_table_carry_analysis threads
-// all three through every table mutation) — one Map<Symbol,GrammarProduction>, not a second
-// production roster (gunbc.design_argument::single_authority). Every ParseTableRealization construction site
-// (parse_table_for_stream_analyzed, the real-parse path; parse_table_empty; the furthest and
-// refusal updates, which pass it through) populates this field, so
-// the O(P)->O(1) change is not opt-in per call site. Measured effect (this host,
-// dag/test/claim/long/dag_arrow_lambda_witness.dag witness_single_param_lambda_parses via
-// `gunbc run --claim-run`, fix stashed vs applied around the identical whole-process invocation):
-// 78.023s -> 74.006s wall. That delta undercounts the fix's effect on the specific fold it repairs,
-// because the invocation's wall time is dominated by up-front module-load/typecheck of the full v2
-// closure — a cost this change does not touch — rather than by the repeated per-dispatch grammar
-// lookup inside the parse itself; the O(204)->O(1) asymptotic claim is the primary evidence
-// (grammar_lookup_production is a linear filter, so every nonterminal dispatch paid the full scan),
-// not the crude wall-clock ratio. This is the class
-// docs/plans/measurements/floor-slow-rows-2026-08-18.md records dag_arrow_lambda_witness_test's
-// rows landing 1-4ms over its 1552ms ceiling for.
 
 fn grammar_production_index(productions: List<GrammarProduction>) -> Map<Symbol, GrammarProduction> {
   fold_list(
@@ -648,8 +511,6 @@ fn parse_table_join_furthest(table: ParseTable, furthest: ParseFurthestFailure) 
   parse_table_with_furthest(table: table, furthest: parse_furthest_join(left: table.furthest, right: furthest))
 }
 
-// THE FIRST REFUSAL STANDS. A table that already refused keeps its refusal; one that has not takes
-// the incoming one.
 fn parse_table_join_refusal(table: ParseTable, refusal: Optional<Diagnostic>) -> ParseTable {
   match table.refusal {
     Present { value: _ } => table
@@ -686,8 +547,6 @@ fn parse_table_for_production_analyzed(
   )
 }
 
-// The stream's layout rides on the table so a layout-conditioned production can ask its question at
-// the point of use (v2.std.compilers.lexing token_stream_line_break_before).
 fn parse_table_for_stream_analyzed(
   validated: ValidatedGrammarRoot,
   analysis: GrammarFirstAnalysis,
@@ -716,7 +575,6 @@ fn parse_table_for_production(
   )
 }
 
-// A test-only constructor with no analysis to carry: no productions, no FIRST rows, no layout.
 fn parse_table_empty() -> ParseTable {
   ParseTableRealization {
     furthest: FurthestNone,
@@ -786,15 +644,6 @@ fn parse_mint_from_source(
   }
 }
 
-// A PROJECTED OCCURRENCE IS NOT A PARSE MINT, and this function's denominator is parse's own
-// mints -- the ids parse_mint_from_source allocated and recorded in this run's SpanIndex. A
-// projector-created occurrence carries a real id, but it was allocated by a projector against a
-// scoped reference and parse recorded no span for it; returning it here would put an id into a
-// list whose consumers read as "parse stamped this", which is the fabricated answer. Empty is the
-// answer to a different question than OccurrenceSynthetic's -- nothing was minted at all there --
-// and both are correctly empty for this one.
-// Snoc-built, never append-per-node: list_append(acc, [id]) re-folds the accumulator per
-// element (O(n^2) per captured repeat), list_snoc_item is the primitive push (O(log n)).
 fn parse_minted_id_snoc(acc: List<OccurrenceId>, n: Node) -> List<OccurrenceId> {
   match n.occurrence_id {
     OccurrenceMinted { id: id } => list_snoc_item(xs: acc, item: id)
@@ -916,8 +765,6 @@ fn parse_stamp_derived_conj(
   }
 }
 
-// ONE OPERATOR APPLICATION (v2.std.grammar InfixTable): its left operand, the operator's terminal and
-// its right operand, under one minted id derived from the three.
 fn parse_stamp_infix_application(
   left: Node,
   operator: Node,
@@ -992,18 +839,6 @@ fn parse_stamp_derived_repeat(
   }
 }
 
-// THE PARSE TREE'S PROJECTION EDGES, AS A CLOSED ROSTER OWNED BY THEIR PRODUCER. A parse tree
-// carries exactly seven Named edges that are parse-projection structure rather than authored
-// program data: the production identity and captured pair stamped by parse_wrap_production_captured,
-// the sequence left/right pair stamped by the sequence and list spines, and the left/operator/right
-// triple of one operator application stamped by parse_stamp_infix_application. Every later stage that
-// must see through projection structure (namespace_graft, name_resolve, symbol_index_fill) asks
-// THIS predicate. It was a lexeme-suffix test on "_node_projection" before, and a suffix is a
-// heuristic (gunbc.design_argument::closed_grounded_substrate): an authored fn or data declaration whose name ends in
-// `_node_projection` (v2.std.runtime runtime_value_node_projection and its siblings) matched it and
-// was dissolved at the module body -- one such declaration vanished SILENTLY, two collided into an
-// ill-formed Conj. The roster is what the grammar_named_edge sites below actually mint; a projection
-// edge added there is added here, and a name outside it is program data by construction.
 fn parse_tree_projection_edge(name: Symbol) -> Bool {
   (name == ^grammar_production_identity_node_projection)
     || (name == ^grammar_production_captured_node_projection)
@@ -1054,13 +889,6 @@ fn parse_wrap_production_captured(
   }
 }
 
-// A COMPOSED NODE PUBLISHES ITS EXTENT when its fact is applied to the index (parse_fact_apply, oldest
-// fact first), from its direct children's extents, which were themselves published when THEIR facts
-// were applied -- the same values, in the same order, that publishing at stamp time produced: it starts where its first child with an extent
-// starts and ends where its last one ends. That is exact because every accepted parse result that
-// consumed input keeps a capture whose extent is recorded -- a terminal (FromSource) or a composite
-// recorded here -- so no consumed token sits only under a child without one. It reads direct children only, never descendants. A composite none of whose children has
-// an extent consumed nothing and records nothing, rather than a zero-width range at a guessed place.
 fn parse_composite_extent(index: SpanIndex, id: OccurrenceId, children: List<OccurrenceId>) -> SpanIndex {
   match fold_list(xs: children, empty: ParseExtentNoneYet, cons: fn(acc, child) { parse_extent_span_step(acc: acc, index: index, child: child) }) {
     ParseExtentSpan { file: file, start: start, end: end } =>
@@ -1070,12 +898,6 @@ fn parse_composite_extent(index: SpanIndex, id: OccurrenceId, children: List<Occ
   }
 }
 
-// THE FOLD OVER A COMPOSITE'S CHILDREN, as a closed sum: nothing read yet, a same-file byte range,
-// or a child whose extent this cannot compose. A child in another file, a WholeFile locus or a
-// non-textual locus, or a child itself recorded unrepresentable, is UNREADABLE and absorbing: the
-// parent then records itself unrepresentable -- so ITS parent refuses too -- rather than a range
-// that silently omits that child (gunbc.design_argument::fail_closed: a failure arm refuses, never narrows). A child with no
-// extent at all consumed nothing and leaves the fold unchanged.
 type ParseExtentFold
   = ParseExtentNoneYet
   | ParseExtentSpan { file: Symbol, start: Int, end: Int }
@@ -1136,11 +958,6 @@ fn parse_tokens_drop(tokens: List<Token>, count: Int) -> List<Token> {
   }
 }
 
-// A NONTERMINAL IS PARSED WHERE IT IS DEMANDED, every time it is demanded. The table and the
-// provenance thread straight through the production's prepared expression: the furthest-failure
-// record is a join (parse_furthest_join is associative), so accumulating it across the subparse is
-// the same value the deleted memo's reset-then-join computed, and the provenance is the surviving
-// path's own -- nothing minted on another path is served here.
 fn parse_nonterminal(
   all_tokens: List<Token>,
   tokens: List<Token>,
@@ -1217,8 +1034,6 @@ fn compute_nullable_step(ns: List<Symbol>, p: GrammarProduction) -> List<Symbol>
   }
 }
 
-// ONE ROUND of the nullable fixpoint: every production gets a chance to join the set given what
-// the set already holds.
 fn compute_nullable_round(root: GrammarRoot, ns: List<Symbol>) -> List<Symbol> {
   fold_list(
     xs: root.productions,
@@ -1229,20 +1044,6 @@ fn compute_nullable_round(root: GrammarRoot, ns: List<Symbol>) -> List<Symbol> {
   )
 }
 
-// THE CONVERGENCE MEASURE. The carrier is the enumeration itself — a `List<Symbol>` — so the
-// monotone measure is its length directly: `compute_nullable_step` only ever inserts, so the
-// number of names the set carries rises until a round adds nothing, and equal counts across a
-// round mean equal sets (insertion is de-duplicated by `set_symbol_insert`, so growth is
-// membership, never repetition).
-
-// ITERATE TO CONVERGENCE, BOUNDED BY THE SAME COUNT THE OLD SHAPE SPENT UNCONDITIONALLY.
-//
-// The previous form ran exactly `length(productions)` rounds every time — the outer fold ignored
-// its element and existed only to repeat the inner one — because that many rounds is the standard
-// worst-case bound for this fixpoint. It is a bound, not a cost: on the live `.dag` grammar the
-// set stops growing at round 4 of 38, so 34 rounds recomputed an answer that could no longer
-// change. `fuel` keeps that worst case exactly (never more), and the count check leaves as soon as
-// a round adds nothing, so the RESULT is identical and only the redundant rounds are gone.
 fn compute_nullable_fixpoint(
   root: GrammarRoot,
   ns: List<Symbol>,
@@ -1271,13 +1072,6 @@ fn compute_nullable_set(root: GrammarRoot) -> List<Symbol> {
   )
 }
 
-// A FIRST ELEMENT IS A CLASS, OR ONE EXACT WORD OF A CLASS. The second arm exists for
-// `v2.std.grammar` `LiteralTerminal`: marker words (`input`, `output`, `exit`, ...) are all idents,
-// and alternatives led by different words share EVERY class prefix -- `input {` and `output {` are
-// both [ident, lbrace, ident, colon, ...] -- so no lookahead depth over classes can tell them
-// apart. The word has to be part of the key. Equality, overlap and token admission are each
-// defined ONCE below; a second definition that ignored the word would dispatch to the wrong
-// alternative with every claim still green.
 type FirstKey
   = FirstAnyOfClass { token_class: Symbol }
   | FirstExactWord { token_class: Symbol, lexeme: Symbol }
@@ -1289,7 +1083,6 @@ fn first_key_class(key: FirstKey) -> Symbol {
   }
 }
 
-// Identity: the same key, word included.
 fn first_key_eq(left: FirstKey, right: FirstKey) -> Bool {
   match left {
     FirstAnyOfClass { token_class: lc } =>
@@ -1305,8 +1098,6 @@ fn first_key_eq(left: FirstKey, right: FirstKey) -> Bool {
   }
 }
 
-// Overlap: some single token satisfies both keys. Any-of-class overlaps every word of its class;
-// two exact words overlap only when they are the same word.
 fn first_key_overlaps(left: FirstKey, right: FirstKey) -> Bool {
   if first_key_class(key: left) == first_key_class(key: right) {
     match left {
@@ -1322,7 +1113,6 @@ fn first_key_overlaps(left: FirstKey, right: FirstKey) -> Bool {
   }
 }
 
-// Admission: this key can start on a token of this class carrying this word.
 fn first_key_admits_word(key: FirstKey, token_class: Symbol, word: String) -> Bool {
   match key {
     FirstAnyOfClass { token_class: c } => c == token_class
@@ -1349,25 +1139,6 @@ type GrammarExprFirstFold {
   nullable: Bool
 }
 
-// THE NULLABLE CARRIER IS AN ENUMERATION, NOT A PREDICATE — the same repair
-// `GrammarRoot.sync_tokens` already took (v2.std.grammar). A grammar's nullable set is a finite
-// subset of its production names, fully known at prepare time; carrying it as a
-// `PointwisePower<Symbol>` characteristic function made every membership read walk a nested
-// closure chain, and made the whole `PreparedGrammar` NON-PORTABLE: the cross-claim pure tier's
-// publication walk refuses a closure at any depth (ServeCacheValueNotPortable), so the one fill
-// every parse of `.dag` source demands could never store, and every demanding claim recomputed
-// it until its own CPU budget stopped the fill mid-flight. The field is the enumeration it
-// always was; `first_rows` beside it was already enumeration-shaped.
-// THE PRODUCTION INDEX IS A ONCE-PER-GRAMMAR FACT AND LIVES HERE, beside the FIRST analysis it was
-// already computed next to. Before this carrier held it, parse_table_for_production_analyzed
-// re-derived it (and the grammar digest the deleted parse memo keyed on) on EVERY parse call --
-// an O(P) map build for a value prepare_grammar had fixed before the first token was read; the
-// required floor's cross-claim demand census (main run 34556223550) named the per-call rebuild.
-// prepared_exprs is the precedent: a per-grammar derivation carried once and read per parse.
-// The same per-parse rebuild had a second site: parse_production_prepared derived the grammar's
-// own locus eagerly (node_locus over grammar_to_node of the whole grammar) although only the
-// rejection arm that carried no diagnostic of its own ever read it; it is now derived on that
-// arm alone.
 type GrammarFirstAnalysis {
   nullable_set: List<Symbol>
   first_rows: Map<Symbol, List<FirstKey>>
@@ -1398,7 +1169,6 @@ fn first_list_union(left: List<FirstKey>, right: List<FirstKey>) -> List<FirstKe
   )
 }
 
-// The keys of `left` that some key of `right` overlaps -- a token could start both.
 fn first_list_intersect(left: List<FirstKey>, right: List<FirstKey>) -> List<FirstKey> {
   filter(
     xs: left,
@@ -1460,8 +1230,6 @@ fn expr_first_fold_optional(element: GrammarExprFirstFold) -> GrammarExprFirstFo
   GrammarExprFirstFold { terminals: element.terminals, nullable: true }
 }
 
-// A not-predicate consumes nothing, so it contributes no FIRST key and is nullable; the expression
-// after it in a sequence supplies the sequence's FIRST.
 fn expr_first_fold_predicate() -> GrammarExprFirstFold {
   GrammarExprFirstFold { terminals: grammar_empty_terminal_list(), nullable: true }
 }
@@ -1496,8 +1264,6 @@ fn expr_first_fold(
   )
 }
 
-// A table is its operand followed by any number of `guard operator operand` continuations; the guard
-// is a predicate, so a continuation begins with one of the rows' operator classes.
 fn expr_first_fold_infix(operand: GrammarExprFirstFold, operators: List<InfixOperatorRow>) -> GrammarExprFirstFold {
   expr_first_fold_sequence(
     left: operand,
@@ -1545,11 +1311,6 @@ fn compute_production_first_rows_round(
   )
 }
 
-// The same monotone measure as the nullable fixpoint, one level down: a FIRST row only ever gains
-// terminals (`first_list_union` inserts, never removes), so the total across all rows rises until
-// a round adds nothing. Measured on the live `.dag` grammar this one needs MORE than four rounds —
-// unlike nullable — which is why the stopping rule is a measured convergence rather than a
-// constant anybody picked.
 fn production_first_rows_total(root: GrammarRoot, rows: Map<Symbol, List<FirstKey>>) -> Int {
   fold_list(
     xs: root.productions,
@@ -1599,18 +1360,11 @@ fn compute_production_first_rows(
   )
 }
 
-// A prepared grammar expression is the parse-time carrier for FIRST knowledge and for the
-// execution plan of each ordered Choice. Nested binary Choice spines are flattened here into one
-// ordered alternative list; runtime interprets that plan and does not scan FIRST, flatten, or
-// inspect authored production names.
 type TokenPrefixRow {
   prefix: List<Symbol>
   next: PreparedChoicePlan
 }
 
-// `ChoiceByWord` dispatches on the token's WORD inside one token-class bucket. `on_word` holds, per
-// exact word some alternative starts with, every alternative that can start on that word (the exact
-// ones and every any-of-class one, in authored order); `on_other` holds the any-of-class ones alone.
 type PreparedChoicePlan
   = ChoiceByToken {
       on_token: Map<Symbol, PreparedChoicePlan>
@@ -1657,11 +1411,6 @@ type PreparedExprFold {
   residue: List<GrammarChoiceAmbiguityRow>
 }
 
-// list_head Present { value: alt } on List<PreparedExprFold> / List<TokenPrefixRow> types alt as T,
-// so a field read is unwritable. fold_list over GrammarProduction instantiates (p.name in
-// compute_grammar_first_analysis_given). These projectors instantiate the record at a typed
-// parameter; they are not a second meaning of the fields. Class:
-// gunbc.recurring_failure_mode.list_head_bound_record_element_stays_t.
 fn prepared_expr_fold_tree(alt: PreparedExprFold) -> PreparedGrammarExpr { alt.tree }
 fn prepared_expr_fold_first(alt: PreparedExprFold) -> GrammarExprFirstFold { alt.first }
 fn prepared_expr_fold_residue(alt: PreparedExprFold) -> List<GrammarChoiceAmbiguityRow> { alt.residue }
@@ -1680,8 +1429,6 @@ fn concat_prepared_alt_residue(alts: List<PreparedExprFold>) -> List<GrammarChoi
   }
 }
 
-// An Expect around a Choice stays ONE alternative: the label belongs to the whole choice, so
-// flattening through it would move its reason onto every branch.
 fn flatten_choice_exprs(expr: GrammarExpr) -> List<GrammarExpr> {
   match expr {
     Choice { left: left, right: right } =>
@@ -1842,14 +1589,10 @@ fn choice_alts_union_first_from(
   }
 }
 
-// The token CLASSES any alternative can start on; words are dispatched inside a class bucket.
 fn choice_alts_terminal_universe(alts: List<PreparedExprFold>) -> List<Symbol> {
   first_keys_classes(keys: choice_alts_union_first(alts: alts).terminals)
 }
 
-// Flattened n-way: a token bucket is every alternative that can start on that token, in authored
-// order, plus every nullable alternative (they match empty after a FIRST-alt rejects). Ordered
-// Choice is try-left-then-right; a nullable sibling is not dropped because the nullable count is 1.
 fn choice_alts_for_present_token(alts: List<PreparedExprFold>, token_class: Symbol) -> List<PreparedExprFold> {
   match list_head(xs: alts) {
     Absent => std.algebra.Empty
@@ -1901,8 +1644,6 @@ fn choice_alt_trees(alts: List<PreparedExprFold>) -> List<PreparedGrammarExpr> {
   }
 }
 
-// A class-only prefix cannot represent an exact word, so a literal terminal refuses the token-prefix
-// row form; its word was already dispatched by ChoiceByWord.
 fn prepared_terminal_prefix(expr: PreparedGrammarExpr, need: Int) -> Optional<List<Symbol>> {
   if need == 0 {
     optional_present(value: std.algebra.Empty)
@@ -2112,36 +1853,10 @@ fn expr_first_fold_from_prepared(
   }
 }
 
-// THE CHOICE-OVERLAP PROOF READS A DECLARED k TOKENS OF LOOKAHEAD, AND A GUARD COUNTS ONLY WHERE IT
-// IS PROVED TO COVER. (operator zero_ambiguity_ruling 2026-10-02, stern-bear-500 ruling A.) A
-// single-token FIRST overlap is the candidate row; the row is removed only when the k-prefix sets of
-// the alternative and of every alternative after it are disjoint. A leading not-predicate `!G X`
-// subtracts from X's prefixes exactly the prefixes every string of which begins with a string of G,
-// and only when G is a PLAIN guard (lookahead_guard_strings): a finite set of token strings whose PEG
-// success is membership. Where one position of a prefix is a whole token class and G names one word
-// of it, the class is narrowed to the class less that word -- the k=1 shape
-// `!('none' | 'opaque') type_list`. The guard is also carried on the prefixes it heads, and a pair of
-// prefixes is disjoint when one alternative's prefix is covered by the other's guard: the guarded
-// alternative then fails on every input that prefix denotes, however short its own prefix is (the
-// `name: e | !(name :) e` shape, whose positional side can be one token). Every undecidable arm -- a cycle without consumption, a missing
-// production, a guard that is not plain, a guard string longer than the prefix it would cover --
-// answers by subtracting nothing or by LookaheadUnknown, and Unknown keeps the row. So the proof
-// removes rows and never widens: a guard that misses one prefix is the near miss that keeps its row.
-// THE DECLARED LOOKAHEAD: every candidate site is read at the base depth, and a site whose
-// alternatives still share a prefix there is read again only as deep as its own longest proved-plain
-// guard, never past the cap. Depth is therefore the guard's own claim, made where it is authored: an
-// unguarded site pays two tokens, and a guard of three tokens (`{ name :` against a block, `( name ,`
-// against a grouped expression) buys exactly the read that can prove it. Read at the cap everywhere,
-// the walk tripled the grammar's preparation, paid at every unguarded site that could not use it.
 fn grammar_choice_lookahead_depth() -> Int { 2 }
 
 fn grammar_choice_lookahead_depth_cap() -> Int { 3 }
 
-// `honour_guards`: a not-predicate narrows the prefixes it heads only where it heads one of the
-// SITE'S OWN alternatives -- the only place a guard decides that site. Inside a production the walk
-// expands, a guard is read as what it consumes (nothing) and narrows nothing: that keeps more
-// prefixes, so it can only keep a row, never clear one wrongly. Honouring nested guards re-derived
-// every guard of `expr` and `stmt` at each of their many expansions and dominated the analysis.
 type LookaheadContext {
   productions: Map<Symbol, GrammarProduction>
   nullable_set: List<Symbol>
@@ -2154,8 +1869,6 @@ fn lookahead_context_nested(ctx: LookaheadContext) -> LookaheadContext {
   LookaheadContext { productions: ctx.productions, nullable_set: ctx.nullable_set, first_rows: ctx.first_rows, honour_guards: false, follow: ctx.follow }
 }
 
-// `follow` restricts the token AFTER the site's first one, and only while the walk is still at the
-// site's first position: consuming a token hands it over as the next head and clears it.
 fn lookahead_context_with_follow(ctx: LookaheadContext, follow: Optional<List<FirstKey>>) -> LookaheadContext {
   LookaheadContext { productions: ctx.productions, nullable_set: ctx.nullable_set, first_rows: ctx.first_rows, honour_guards: ctx.honour_guards, follow: follow }
 }
@@ -2170,16 +1883,11 @@ fn lookahead_head_after(ctx: LookaheadContext, used: Int) -> Optional<List<First
 
 fn lookahead_keys_unrestricted() -> Optional<List<FirstKey>> { Absent }
 
-// One position of a prefix: the FirstKey it reads, less the exact words of its class a proved
-// guard removed. `excluded` is empty unless `key` is FirstAnyOfClass.
 type LookaheadKey {
   key: FirstKey
   excluded: List<Symbol>
 }
 
-// `complete`: the alternative can END after `keys`, so a following sequence element extends it.
-// `guards`: the strings of the proved-plain not-predicates standing at the prefix's first token. An
-// input that begins with one of them is refused by this alternative, whatever follows.
 type LookaheadPrefix {
   keys: List<LookaheadKey>
   complete: Bool
@@ -2243,7 +1951,6 @@ fn lookahead_token(key: FirstKey, head_keys: Optional<List<FirstKey>>) -> Lookah
   }
 }
 
-// One token left and no head restriction: the production's FIRST row already answers it.
 fn lookahead_from_first(first: List<FirstKey>, nullable: Bool) -> LookaheadPrefixes {
   let singles = fold_list(
     xs: first,
@@ -2308,7 +2015,6 @@ fn lookahead_prefixes(
   }
 }
 
-// A production re-entered before any token is consumed is a cycle the bounded walk cannot decide.
 fn lookahead_nonterminal(
   name: Symbol,
   depth: Int,
@@ -2435,8 +2141,6 @@ fn lookahead_truncated(prefix: LookaheadPrefix) -> LookaheadPrefixes {
   }
 }
 
-// Extend each prefix that ended early by the prefixes of what follows. The head restriction and the
-// cycle set hold only while nothing has been consumed.
 fn lookahead_extend_one(
   prefix: LookaheadPrefix,
   right: GrammarExpr,
@@ -2485,8 +2189,6 @@ fn lookahead_extend(
   }
 }
 
-// Zero or more: the empty prefix, and each consuming iteration extended by the repeat again. An
-// iteration that consumed nothing adds nothing the empty prefix does not already say.
 fn lookahead_repeat(
   element: GrammarExpr,
   depth: Int,
@@ -2524,10 +2226,6 @@ fn lookahead_repeat_one(prefix: LookaheadPrefix, element: GrammarExpr, depth: In
   }
 }
 
-// A PLAIN GUARD'S STRINGS. A guard is plain when its PEG success is exactly "the input begins with one
-// of these token strings": a token, a choice of plain guards, or a single-token set followed by a
-// plain guard. A choice that is not last in a sequence is not plain -- `(x / x y) z` fails on
-// `x y z` under ordered choice -- so it answers Absent and the guard subtracts nothing.
 fn lookahead_guard_strings(expr: GrammarExpr, visiting: List<Symbol>, ctx: LookaheadContext) -> Optional<List<List<FirstKey>>> {
   match expr {
     Terminal { token_class: c, stamp: _ } =>
@@ -2588,7 +2286,6 @@ fn lookahead_guard_strings(expr: GrammarExpr, visiting: List<Symbol>, ctx: Looka
   }
 }
 
-// A set of single tokens, each alternative consuming exactly one token.
 fn lookahead_guard_token_set(expr: GrammarExpr, visiting: List<Symbol>, ctx: LookaheadContext) -> Optional<List<FirstKey>> {
   match expr {
     Terminal { token_class: c, stamp: _ } => Present { value: Cons { head: FirstAnyOfClass { token_class: c }, tail: std.algebra.Empty } }
@@ -2680,9 +2377,6 @@ fn lookahead_subtract_string(prefixes: List<LookaheadPrefix>, guard: List<FirstK
   )
 }
 
-// Every string the prefix denotes begins with the guard string (GuardCoversAll), or does so exactly
-// when one class position holds one named word (GuardCoversButOneWord, that word excluded). A guard
-// string longer than the prefix covers nothing the bounded walk can see.
 fn lookahead_guard_coverage(keys: List<LookaheadKey>, guard: List<FirstKey>) -> GuardCoverage {
   match list_head(xs: guard) {
     Absent => GuardCoversAll
@@ -2730,7 +2424,6 @@ fn lookahead_guard_coverage_at(key: LookaheadKey, guard_key: FirstKey, rest: Gua
   }
 }
 
-// The guard key matches every token the prefix key admits.
 fn lookahead_guard_key_covers(guard_key: FirstKey, key: FirstKey) -> Bool {
   match guard_key {
     FirstAnyOfClass { token_class: gc } => first_key_class(key: key) == gc
@@ -2738,7 +2431,6 @@ fn lookahead_guard_key_covers(guard_key: FirstKey, key: FirstKey) -> Bool {
   }
 }
 
-// The guard names one word of a class the prefix admits whole.
 fn lookahead_guard_word_of_class(guard_key: FirstKey, key: FirstKey) -> Optional<Symbol> {
   match guard_key {
     FirstAnyOfClass { token_class: _ } => Absent
@@ -2770,8 +2462,6 @@ fn lookahead_key_overlaps(left: LookaheadKey, right: LookaheadKey) -> Bool {
     && !lookahead_key_excludes(key: right, other: left.key)
 }
 
-// Two prefixes overlap when every position both read could be one token. A shorter prefix overlaps
-// any longer one it agrees with, so a short alternative is never proved disjoint by its brevity.
 fn lookahead_prefix_keys_overlap(left: List<LookaheadKey>, right: List<LookaheadKey>) -> Bool {
   match list_head(xs: left) {
     Absent => true
@@ -2785,10 +2475,6 @@ fn lookahead_prefix_keys_overlap(left: List<LookaheadKey>, right: List<Lookahead
   }
 }
 
-// One alternative's prefix is refused by the other's guard when a guard string covers it: every
-// input that begins with the prefix begins with that string. This is the ruling's direction -- the
-// guarded alternative fails on every input the other alternative's prefix denotes -- and it holds
-// whatever length the guarded alternative's own prefix has.
 fn lookahead_prefix_refused_by(prefix: LookaheadPrefix, guards: List<List<FirstKey>>) -> Bool {
   any(
     xs: guards,
@@ -2802,8 +2488,6 @@ fn lookahead_prefix_refused_by(prefix: LookaheadPrefix, guards: List<List<FirstK
   )
 }
 
-// The empty prefix (a nullable alternative) is the both-nullable row's question, not this one's, so
-// it is not compared here -- exactly as the single-token FIRST check never counted it.
 fn lookahead_prefix_pair_overlaps(left: LookaheadPrefix, right: LookaheadPrefix) -> Bool {
   !is_empty(xs: lookahead_prefix_keys(p: left))
     && !is_empty(xs: lookahead_prefix_keys(p: right))
@@ -2841,11 +2525,6 @@ fn lookahead_alternatives_overlap(
   }
 }
 
-// A SITE'S READ AT ONE DEPTH, and the first and second tokens of the prefix pairs that overlapped
-// there. A deeper read is restricted to them: a prefix whose first two tokens begin no overlapping
-// pair cannot overlap at any greater depth, so walking its continuations changes no answer. Measured on
-// the dag grammar, restarting the deeper read from the site's whole head set cost most of the
-// grammar's preparation (the `expr` site re-walked every identifier-led binary expression).
 type LookaheadSiteRead
   = SiteDisjoint
   | SiteOverlaps { heads: List<FirstKey>, follow: Optional<List<FirstKey>> }
@@ -2855,7 +2534,6 @@ fn lookahead_max_int(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 
 fn lookahead_min_int(a: Int, b: Int) -> Int { if a < b { a } else { b } }
 
-// The longest string of an alternative's leading proved-plain guard; 0 when it has none.
 fn lookahead_leading_guard_length(expr: GrammarExpr, ctx: LookaheadContext) -> Int {
   match expr {
     Sequence { left: left, right: _ } =>
@@ -2932,8 +2610,6 @@ fn lookahead_site_read_of(left: List<LookaheadPrefix>, right: List<LookaheadPref
   lookahead_site_read_of_acc(acc: acc)
 }
 
-// The first and second tokens of the overlapping prefixes. A prefix shorter than two leaves the
-// second position unrestricted (`bounded` false): a deeper read may not narrow it.
 type LookaheadOverlapAcc {
   heads: List<FirstKey>
   follow: List<FirstKey>
@@ -2995,11 +2671,6 @@ fn ordered_backtrack_emit(alts: List<PreparedExprFold>) -> PreparedChoicePlan {
   ChoiceOrderedBacktrack { alternatives: choice_alt_trees(alts: alts) }
 }
 
-// A ROW STANDS UNLESS THE DECLARED LOOKAHEAD PROVES THE ALTERNATIVES DISJOINT. The single-token
-// overlap is the candidate; a candidate is dropped only when the k-prefix sets of the alternative
-// and of the alternatives after it share no prefix (lookahead_alternatives_overlap). Every arm of
-// that proof that cannot decide answers "overlap", so the proof can remove a row and never adds
-// a route: a guard that does not cover keeps its row, and an ordering never stands for a proof.
 fn authored_choice_site_residue(
   alts: List<PreparedExprFold>,
   raw_alts: List<GrammarExpr>,
@@ -3055,12 +2726,6 @@ fn lookahead_site_overlaps(
   }
 }
 
-// THE DEEPEST TOKEN PEEK A CHOICE PLAN MAKES BEFORE IT ATTEMPTS AN ALTERNATIVE. A token-prefix plan
-// selects its row by the classes of the next `need` tokens, and a stream with fewer than `need` left
-// rejects the choice outright, so how far past what a parse consumes it may examine is a fact of
-// this number. It is named here, once, so the reader that bounds a production's examination
-// (v2.compiler.grammar_reach) takes the plan's own depth and not a copy of it. The by-token and
-// by-word plans peek one token, a shared-prefix plan none beyond its prefix.
 fn grammar_choice_plan_peek_depth() -> Int { 2 }
 
 fn compile_choice_alts(
@@ -3115,7 +2780,6 @@ fn compile_choice_alts(
   }
 }
 
-// The exact words of one class that some alternative starts with, in authored order, deduplicated.
 fn class_bucket_words(alts: List<PreparedExprFold>, token_class: Symbol) -> List<Symbol> {
   fold_list(xs: alts, empty: empty_symbol_list(), cons: fn(acc, alt) {
     fold_list(xs: prepared_expr_fold_first(alt: alt).terminals, empty: acc, cons: fn(acc2, k) {
@@ -3128,7 +2792,6 @@ fn class_bucket_words(alts: List<PreparedExprFold>, token_class: Symbol) -> List
   })
 }
 
-// Alternatives in the bucket that can start on `word` of this class, or match empty.
 fn class_bucket_alts_for_word(alts: List<PreparedExprFold>, token_class: Symbol, word: String) -> List<PreparedExprFold> {
   filter(xs: alts, predicate: fn(alt) {
     let first = prepared_expr_fold_first(alt: alt)
@@ -3138,7 +2801,6 @@ fn class_bucket_alts_for_word(alts: List<PreparedExprFold>, token_class: Symbol,
   })
 }
 
-// Alternatives in the bucket that can start on ANY word of this class, or match empty.
 fn class_bucket_alts_for_other(alts: List<PreparedExprFold>, token_class: Symbol) -> List<PreparedExprFold> {
   filter(xs: alts, predicate: fn(alt) {
     let first = prepared_expr_fold_first(alt: alt)
@@ -3148,8 +2810,6 @@ fn class_bucket_alts_for_other(alts: List<PreparedExprFold>, token_class: Symbol
   })
 }
 
-// One token-class bucket. With no exact word in it, this is compile_choice_alts unchanged, so a
-// grammar with no LiteralTerminal compiles exactly the plan it compiled before.
 fn compile_class_bucket(
   alts: List<PreparedExprFold>,
   token_class: Symbol,
@@ -3226,8 +2886,6 @@ fn compile_choice_plan(
   }
 }
 
-// An operator table's rows become an index keyed by token class, so selecting the operator at a
-// continuation is one lookup; no Choice is prepared and no choice-site residue can arise.
 fn prepare_grammar_expr(
   expr: GrammarExpr,
   nullable_set: List<Symbol>,
@@ -3368,13 +3026,6 @@ fn parse_table_token_dispatch(table: ParseTable, production: Symbol) -> Bool {
   }
 }
 
-// The on-the-fly arm for tables whose analysis did not carry prepared trees
-// (`parse_table_empty` and test-built tables). Token dispatch is compiled only when
-// this production is a key in `first_rows`. An empty map is not "every nonterminal
-// has empty FIRST / not nullable" — that would mint `ChoiceByToken { on_token: {},
-// on_other: ChoiceReject }` and reject NT-headed Choice with empty diagnostics.
-// When the key is absent the Choice plan is ordered backtrack, the pre-cutover
-// interpreter. Analyzed tables always resolve Present here.
 fn parse_table_prepared_expr(table: ParseTable, production: GrammarProduction) -> PreparedGrammarExpr {
   match map_get_checked(m: table.prepared_exprs, key: production.name) {
     Accepted { value: Present { value: prepared }, diagnostics: _ } => prepared
@@ -3463,9 +3114,6 @@ fn grammar_choice_ambiguity_count(root: GrammarRoot) -> Int {
   length(xs: grammar_choice_ambiguity_roster(root: root))
 }
 
-// A grammar choice whose alternatives overlap is refused AT THE PRODUCTION that owns the choice.
-// There is no accepting arm: an ordered choice resolved by authoring order is a reading the grammar
-// does not declare, so a grammar carrying one is not a grammar the parser may run.
 fn parse_grammar_choice_ambiguity_row_diagnostic(row: GrammarChoiceAmbiguityRow) -> Diagnostic {
   Diagnostic {
     reason: ^parse_grammar_choice_ambiguity,
@@ -3579,19 +3227,6 @@ fn left_corner_list_union(left: List<Symbol>, right: List<Symbol>) -> List<Symbo
   )
 }
 
-// ONE RELATION, NOT ONE CLOSURE PER PRODUCTION.
-//
-// Left recursion asks, of every production, whether it is reachable from itself through left
-// corners. That is ONE reachability relation over the grammar, and every production's answer is a
-// lookup in it. The previous form asked the question 38 separate times on the live `.dag` grammar
-// — a complete transitive closure rebuilt from scratch per production, each running a fixed number
-// of rounds with no convergence check, and each step re-finding a production by filtering the whole
-// list. Measured, that was 7272ms of an 11.7s grammar preparation, and the preparation runs on
-// every parse.
-//
-// The rows below are seeded with each production's DIRECT left corners and then expanded to their
-// fixpoint. The result per production is the same set the per-production closure produced — the
-// transitive closure of the same edge relation — so this is the identical question asked once.
 fn left_corner_direct_rows(root: GrammarRoot, nullable_set: List<Symbol>) -> Map<Symbol, List<Symbol>> {
   fold_list(
     xs: root.productions,
@@ -3683,9 +3318,6 @@ fn left_corner_rows(root: GrammarRoot, nullable_set: List<Symbol>) -> Map<Symbol
   )
 }
 
-// The nullable set is a parameter here because `grammar_validate_and_analyze` already computes it
-// for the FIRST analysis: the previous shape recomputed it inside this check, so one preparation
-// paid for the same fixpoint three times over.
 fn grammar_has_left_recursion_given(root: GrammarRoot, nullable_set: List<Symbol>) -> Bool {
   let rows = left_corner_rows(root: root, nullable_set: nullable_set)
   any(
@@ -3740,11 +3372,6 @@ fn grammar_has_undefined_nonterminals(root: GrammarRoot) -> Bool {
   }
 }
 
-// AN OPERATOR TABLE NAMES EACH TOKEN CLASS ONCE (v2.std.grammar InfixTable). Its rows are an index
-// keyed by class, so a class named twice would be two answers for one lookup -- the overlap an
-// ordered choice would carry, here refused where the grammar is validated rather than resolved by
-// row order. With every class distinct the rows are disjoint by construction, and the table holds no
-// Choice for the overlap roster to inspect.
 fn grammar_infix_tables_well_formed(expr: GrammarExpr) -> Bool {
   fold_grammar_expr(
     expr: expr,
@@ -3802,9 +3429,6 @@ fn parse_diags_to_non_empty(diags: List<Diagnostic>, default: Diagnostic) -> Non
   }
 }
 
-// ONE nullable fixpoint for the whole preparation. The left-recursion check and the FIRST analysis
-// both need the nullable set, and computing it here rather than inside each of them is the
-// difference between one fixpoint per preparation and three.
 fn grammar_validate_and_analyze(root: GrammarRoot, at: Locus) -> Outcome<PreparedModeledGrammar> {
   if grammar_has_undefined_nonterminals(root: root) {
     Rejected { diagnostics: diagnostics_singleton(d: parse_grammar_undefined_nonterminal_diagnostic(at: at)) }
@@ -3891,12 +3515,6 @@ fn parse_expr_terminal_stamped(
   }
 }
 
-// A STRING VALUE CARRIES ITS DECODED VALUE (v2.extdeps.languages.dag
-// dag_string_literal_node_from_lexeme), refusing located on an unframed lexeme or a malformed
-// escape, exactly as the int-literal arm of parse_expr_terminal decodes its magnitude. Every string
-// terminal is decoded here, whatever its stamp: a quoted field-init key is the class-stamped terminal
-// of its own production (v2.extdeps.languages.dag dag_grammar_field_init_string_key_expr), so there is
-// no spelling-stamped string terminal left to keep apart.
 fn parse_expr_string_literal_value(
   tok: Token,
   remaining: List<Token>,
@@ -4007,16 +3625,6 @@ fn parse_expr_string_template_part_value(
   }
 }
 
-// THE INT-LITERAL WRAP IN THIS FUNCTION IS LOAD-BEARING. minted.id is a raw OccurrenceId;
-// Node.occurrence_id is the NodeOccurrenceIdentity coproduct, so the mint has to be lifted into
-// OccurrenceMinted before it can inhabit a Node. #8833 removed that lift, reading it as a spurious
-// wrap against a callee that declared the raw type -- but the callee's declaration was the defect,
-// and dropping the lift put a value outside the coproduct into every int-literal node the parser
-// built, which the required floor reported as a non-exhaustive match at run time.
-//
-// The declaration-bound direct-call judgment now runs in v2.* callers and mechanically refuses
-// the unwrapped form. Keep the explanation because the lift remains semantic rather than cosmetic;
-// the former module-wide exemption that made this site review-only has been deleted.
 fn parse_expr_terminal(
   token_class: Symbol,
   stamp: TerminalStampMode,
@@ -4166,8 +3774,6 @@ fn parse_expr_sequence(
   }
 }
 
-// A predicate side captured nothing (v2.std.grammar grammar_expr_not_predicate), so the sequence
-// captures its other side; v2.std.grammar grammar_emit_sequence reads the same rule backward.
 fn parse_sequence_capture(
   left: PreparedGrammarExpr,
   right: PreparedGrammarExpr,
@@ -4426,12 +4032,6 @@ fn parse_expr_optional(
   }
 }
 
-// PROGRESS IS READ OFF THE STREAM POSITION, not off two list lengths. `rest` is a suffix of
-// `acc.remaining`, so the element consumed a token exactly when the position changed, and
-// parse_current_position is the authority that identifies a stream position. Comparing lengths walked both lists on every accepted iteration -- O(n)
-// per iteration, O(n^2) over a long repeat -- to answer a question the head token answers. A
-// position identifies one token because the parse admits only strictly increasing starts
-// (parse_token_start_order_violation).
 fn parse_expr_repeat_step(
   element: PreparedGrammarExpr,
   all_tokens: List<Token>,
@@ -4517,11 +4117,6 @@ fn parse_expr_repeat(
   }
 }
 
-// AN EXPECTATION CHANGES NO ACCEPTED TREE. The element is parsed exactly as it would be bare, and
-// an acceptance is returned untouched. On rejection the element's own furthest record has already
-// been joined in; the expectation is then joined AT THE ELEMENT'S START as the right operand, so
-// it labels that position only if nothing earlier in parse order labelled it and nothing reached
-// further (parse_furthest_join).
 fn parse_expr_expect(
   element: PreparedGrammarExpr,
   reason: ParseRefusalReason,
@@ -4543,11 +4138,6 @@ fn parse_expr_expect(
   }
 }
 
-// A MATCH THAT IS A REFUSAL. Where the element matches, the parse refuses with `reason` located at
-// the first token of the match, and the table carries that refusal from here on: every later
-// attempt rejects at once (parse_expr_with_first), so no alternative can succeed around it, and the
-// production door reports it as the outcome. Where the element does not match, this is an ordinary
-// failed alternative.
 fn parse_expr_refuse_on_match(
   element: PreparedGrammarExpr,
   reason: ParseRefusalReason,
@@ -4570,12 +4160,6 @@ fn parse_expr_refuse_on_match(
   }
 }
 
-// THE NOT-PREDICATE NEVER CONSUMES (v2.std.grammar grammar_expr_not_predicate). The element is
-// attempted at this position; where it fails the predicate accepts with the input, provenance and
-// capture it was given (the empty capture), and where it matches the predicate rejects. Either way
-// the attempt was speculative, so the furthest-failure record is returned to what it was before the
-// attempt: a probe reaching past this position is not the place the parse stopped. A refusal it
-// raised is kept, since a refusal stops the parse.
 fn parse_expr_not_predicate(
   element: PreparedGrammarExpr,
   first: GrammarExprFirstFold,
@@ -4592,9 +4176,6 @@ fn parse_expr_not_predicate(
   }
 }
 
-// AN ELEMENT THAT CANNOT START HERE CANNOT MATCH HERE. Where the next token is outside the element's
-// FIRST set and the element is not nullable, the element fails without being attempted, so the
-// predicate succeeds at once -- the same FIRST reading the prepared choice plans dispatch on.
 fn parse_first_admits_next(first: GrammarExprFirstFold, tokens: List<Token>) -> Bool {
   first.nullable || match parse_token_first(tokens: tokens) {
     Absent => false
@@ -4625,11 +4206,6 @@ fn parse_expr_not_predicate_attempt(
   }
 }
 
-// A MATCH CONDITIONED ON LAYOUT. The element is parsed first, so a layout question is asked only of
-// a match; then the stream's layout decides (v2.std.compilers.lexing token_stream_line_break_before) whether a
-// line break separates the token before the match from its first token. No line break: an ordinary
-// failed alternative. A stream that carries no source cannot answer, and the parse refuses with
-// LayoutUnknownWithoutSource rather than assume one line.
 fn parse_expr_after_line_break(
   element: PreparedGrammarExpr,
   tokens: List<Token>,
@@ -4658,9 +4234,6 @@ fn parse_expr_after_line_break(
   }
 }
 
-// The gap before the first token of `tokens`, answered by the stream's layout (a lookup by that
-// token's start). An empty remainder has no first token and so no gap; it answers NoLineBreakInGap, a
-// failed match rather than a layout question.
 fn parse_line_break_before_first(tokens: List<Token>, layout: Optional<StreamLayout>) -> LineBreakAnswer {
   match parse_token_first(tokens: tokens) {
     Absent => NoLineBreakInGap
@@ -4668,8 +4241,6 @@ fn parse_line_break_before_first(tokens: List<Token>, layout: Optional<StreamLay
   }
 }
 
-// A refusal is located at the first token of the match it refuses; with no token left it is located
-// zero-width at the end of the last token.
 fn parse_refusal_at(reason: ParseRefusalReason, tokens: List<Token>, all_tokens: List<Token>) -> Diagnostic {
   match parse_token_first(tokens: tokens) {
     Present { value: tok } => parse_refusal_reason_diagnostic(reason: reason, file: tok.file, start: tok.start, end: tok.end)
@@ -4693,8 +4264,6 @@ fn parse_refusal_reason_diagnostic(reason: ParseRefusalReason, file: Symbol, sta
   }
 }
 
-// A PreparedLiteralTerminal is a MATCH constraint in front of an ordinary class terminal: it
-// captures and publishes exactly what a StampClass terminal of that class does, never its own text.
 fn parse_expr_with_first(
   expr: PreparedGrammarExpr,
   tokens: List<Token>,
@@ -4852,13 +4421,6 @@ fn parse_expr_dispatch(
   }
 }
 
-// PRECEDENCE CLIMBING (v2.std.grammar InfixTable). One operand is parsed; then, at each continuation,
-// the guard runs, the next token's class is LOOKED UP among the rows, and an operator whose binding
-// power reaches `min_power` is consumed and its right operand climbed at the power the row's
-// associativity demands. An operand with no operator after it returns as itself: nothing is attempted
-// or stamped for the precedence levels it does not use. Where an operator was consumed and its right
-// operand fails, the continuation is abandoned BEFORE the operator, with the input, capture and
-// provenance it had, exactly as a Repeat abandons an element that fails.
 type PreparedInfixClimb {
   operand: PreparedGrammarExpr
   continuation_guard: PreparedGrammarExpr
@@ -4893,16 +4455,6 @@ fn parse_expr_infix_climb(
   }
 }
 
-// THE ONE RECOGNITION ENTRY FOR EVERY PREDICATE ATTEMPT. A predicate path answers only whether a
-// sub-parse would match -- the infix continuation guard at each continuation point (and, where it
-// stands for a layout refusal such as the dag newline-minus guard, to raise), a NotPredicate at its
-// FIRST test, a RefuseOnMatch when its element would match -- and none of them keeps the node its
-// attempt captures: the guard and RefuseOnMatch discard their capture and provenance, and NotPredicate
-// returns only the table. A predicate attempt therefore must recognize without minting, and EVERY
-// predicate routes its attempt through THIS entry: it runs `parse_expr_with_first` in recognize mode,
-// whose minting leaves are not entered, so an accepted attempt returns the allocator it was handed
-// unchanged. It is a distinct operation from materialization, not a rollback of it: the speculative
-// rollback of a FAILED alternative (the operand climb) is unchanged and still restores prov.
 fn parse_predicate_recognize(
   element: PreparedGrammarExpr,
   tokens: List<Token>,
@@ -4914,8 +4466,6 @@ fn parse_predicate_recognize(
   parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: true)
 }
 
-// `chained_power` is the binding power of a NON-ASSOCIATIVE operator just applied at this level: a
-// second operator of that power refuses with NonAssociativeOperatorChain at the second operator.
 fn parse_expr_infix_continue(
   table_expr: PreparedInfixClimb,
   min_power: Int,
@@ -5031,9 +4581,6 @@ fn parse_expr_infix_apply(
   }
 }
 
-// Compat entry for callers holding a raw GrammarExpr (grammar tests, stall probes): prepares
-// the expression on the fly from the table's carried analysis — the same folds the production
-// path reads from its prepared map — then dispatches on the prepared tree.
 fn parse_expr(
   expr: GrammarExpr,
   tokens: List<Token>,
@@ -5103,24 +4650,6 @@ fn parse_production_prepared_seeded(
   }
 }
 
-// THE PREFIX DOOR: the same production parse as parse_production_prepared, asked for the longest
-// prefix of the stream the production consumes instead of for the whole stream. The two doors are one
-// parse run (parse_production_run) and differ only in what they owe the tokens the production left:
-// the whole door refuses them (parse_g0_tokens_remain), this one hands back the artifact of what was
-// consumed and leaves them unread. It is generic -- any prepared production, any stream -- and names
-// no production: what a prefix IS is the grammar's, and a caller that needs a fact the grammar puts at
-// the start of a stream (a module's header) reads it here instead of re-deriving where that fact ends.
-//
-// EVERY REFUSAL OF THE WHOLE DOOR THAT IS NOT ABOUT THE TAIL IS STILL A REFUSAL HERE: the token-order
-// check, an unknown production, a refusal recorded anywhere in the run and a production that does not
-// match the stream's start all reject with the diagnostics the whole door gives. Only the leftover
-// tokens differ, so a stream the whole door accepts is accepted here with an artifact equal to its own.
-//
-// THE UNREAD COUNT IS THE DOOR'S, NOT THE CALLER'S. A caller handing this door a stream that is itself
-// a window of a longer one needs to know whether the parse read only inside the window, and what
-// the production left unread is the one fact that answers it. The caller could recompute it as the
-// stream length less a consumed count only by re-deriving where the production ended, which is the
-// second authority on a prefix's end this door exists to remove.
 fn parse_production_prefix_prepared(
   tokens: List<Token>,
   validated: ValidatedGrammarRoot,
@@ -5141,24 +4670,11 @@ fn parse_production_prefix_prepared(
   }
 }
 
-// WHAT THE PREFIX DOOR RETURNS: the artifact of the consumed tokens and the number of tokens of the
-// stream the production left unread.
 type ParsePrefix {
   artifact: ParseArtifact
   unread: Int
 }
 
-// A STREAM POSITION IS ITS TOKEN'S START, so the parse admits only a stream whose starts strictly
-// increase (v2.std.compilers.lexing Token). parse_current_position decides repeat progress by that
-// start; two tokens at one start would be one position, and a repeat could stop or continue on the
-// wrong one with no diagnostic. The order is checked once here, at the parse's entry, and a stream
-// that violates it refuses located at the first offending token.
-//
-// THE SCAN RETURNS ITS ACCUMULATOR WHOLE, not the violation field alone. The accumulator's `previous`
-// is the stream's FINAL TOKEN the moment the scan ends, and the end-of-input arm of the
-// tokens-remain diagnostic needs exactly that token (parse_g0_tokens_remain_diagnostic_at), so
-// returning the field alone threw away a value this same parse run later asked for and sent that
-// reader walking the leftover tokens to find it again (roadmap v2-parse-final-token-retained).
 fn parse_token_start_order_check(tokens: List<Token>) -> ParseStartOrderAcc {
   fold_list(
     xs: tokens,
@@ -5181,32 +4697,15 @@ fn parse_token_start_order_check(tokens: List<Token>) -> ParseStartOrderAcc {
   )
 }
 
-// WHAT THE ENTRY ORDER SCAN CARRIES OUT: the first out-of-order token, and the last token it read.
 type ParseStartOrderAcc {
   previous: Optional<Token>
   violation: Optional<Token>
 }
 
-// ONE RUN OF A PRODUCTION OVER A STREAM, before anything is decided about the tokens it left. The
-// whole door (parse_production_prepared_seeded) and the prefix door (parse_production_prefix_prepared)
-// both begin here, so the checks that precede a parse and the refusals recorded during it cannot
-// differ between them.
-//
-// THE PARSED BRANCH CARRIES THE STREAM'S FINAL TOKEN, the one the entry order scan (above) already
-// held when it finished walking the stream. It is carried, not recomputed: the whole door's
-// leftover-token diagnostic needs exactly this token at its end-of-input arm, and recovering it there
-// meant walking the leftover tokens a second time (roadmap v2-parse-final-token-retained).
 type ProductionRun
   = ProductionRunRefused { diagnostics: NonEmptyDiagnostics }
   | ProductionRunParsed { parsed: ParseExprResult, production: GrammarProduction, root: GrammarRoot, final_token: Optional<Token> }
 
-// THE ENTRY PRODUCTION IS READ OFF THE PREPARED GRAMMAR, never re-derived per parse: its lookup is
-// the analysis's productions_by_name index and its prepared tree (choice plans, FIRST unions) is the
-// analysis's prepared_exprs row, exactly as every nested nonterminal already reads it
-// (parse_nonterminal). Routing the entry through parse_expr re-ran prepare_grammar_expr --
-// choice-plan compilation plus the authored-choice overlap residue, which the parse then discarded --
-// and an O(P) non-short-circuiting fold over every production, on EVERY parse, re-deriving a
-// property of the grammar that prepare_grammar already computed once.
 fn parse_production_run(
   tokens: List<Token>,
   validated: ValidatedGrammarRoot,
@@ -5254,10 +4753,6 @@ fn parse_production_run(
   }
 }
 
-// A REFUSAL RECORDED ANYWHERE IN THE PARSE IS THE OUTCOME, whether or not the rest of the input
-// happened to parse around it: RefuseOnMatch names source the seed refuses although another reading
-// succeeds, so an Accepted here would be exactly the success it exists to deny. Only an unrefused
-// parse reaches the ordinary accept / leftover-token / no-match reading below.
 fn parse_production_unrefused(
   parsed: ParseExprResult,
   production: GrammarProduction,
@@ -5287,9 +4782,6 @@ fn parse_production_unrefused(
   }
 }
 
-// THE PREFIX READING OF THE SAME RESULT: the artifact of the tokens the production consumed, whatever
-// followed them. The tokens left are not examined, so they are not diagnosed either -- that is the
-// one thing the whole reading above adds.
 fn parse_production_prefix_unrefused(
   parsed: ParseExprResult,
   production: GrammarProduction,
@@ -5357,8 +4849,6 @@ fn parse_production_tree(
   }
 }
 
-// PreparedGrammar is the once-per-grammar carrier: well-formedness, validation and the FIRST
-// analysis run here once, and every parse of every module reads the result.
 fn prepare_grammar(grammar: ParseGrammar) -> Outcome<PreparedGrammar> {
   let grammar_node = grammar_to_node(grammar: grammar)
   let at = node_locus(node: grammar_node)
@@ -5381,7 +4871,24 @@ fn prepare_grammar(grammar: ParseGrammar) -> Outcome<PreparedGrammar> {
   }
 }
 
-// The unseeded door: one file, its own isolated occurrence scope.
+fn parse_module_with_comment(artifact: ParseArtifact, at: Locus) -> Outcome<ParseArtifact> {
+  if dag_node_is_module_surface(node: artifact.tree) {
+    bind_outcome(o: qualified_name_from_module_node(root: artifact.tree), f: fn(name) {
+      if module_refuses_source_comments(env: dag_parse_environment, module_name: qualified_name_to_dotted_string(qn: name)) {
+        outcome_rejected(d: Diagnostic {
+          reason: ^source_comment_forbidden,
+          at: at,
+          correction: Unavailable { reason: UserInputBoundary }
+        })
+      } else {
+        outcome_accepted(value: artifact)
+      }
+    })
+  } else {
+    outcome_accepted(value: artifact)
+  }
+}
+
 fn parse_module_prepared(
   tokens: TokenStream,
   prepared: PreparedGrammar
@@ -5393,11 +4900,6 @@ fn parse_module_prepared(
   )
 }
 
-// THE SEEDED DOOR, WHICH IS THE ONE AN INGEST USES. `seed` is the allocator the PREVIOUS file in
-// the same source graph left behind, so this file's occurrence ids continue where that one stopped
-// and no two files in one ingest mint the same id. The returned artifact carries the mark this
-// parse reached, which is what lets the assembly fold thread it to the next read. The unseeded
-// projection above is every other caller: one file, its own isolated scope.
 fn parse_module_prepared_seeded(
   tokens: TokenStream,
   prepared: PreparedGrammar,
@@ -5419,7 +4921,7 @@ fn parse_module_prepared_seeded(
         }
       }
     PreparedModeled { modeled: modeled } =>
-      parse_production_prepared_seeded(
+      let parsed = parse_production_prepared_seeded(
         tokens: token_stream_remaining(stream: tokens),
         validated: modeled.validated,
         analysis: modeled.analysis,
@@ -5427,6 +4929,12 @@ fn parse_module_prepared_seeded(
         seed: seed,
         layout: token_stream_layout(stream: tokens)
       )
+      match tokens.first_comment_at {
+        Absent => parsed
+        Present { value: at } => bind_outcome(o: parsed, f: fn(artifact) {
+          parse_module_with_comment(artifact: artifact, at: at)
+        })
+      }
   }
 }
 

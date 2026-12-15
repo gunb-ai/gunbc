@@ -24,19 +24,6 @@ import extdeps.languages.css.properties {
   RawProperty,
 }
 
-// FieldList: a list of labelled facts at one row pitch, the product's issue metadata sidebar
-// (extdeps.google.issue_tracker issue_tracker_measured_field_rail). A row is a label in a fixed
-// column and ONE value on one line: a value longer than its column is cut with an ellipsis, never
-// wrapped, and its full text stays in the DOM for assistive technology and in `title` for the
-// pointer. Every control a value holds (a disclosure, a link, a button) has a hit area of at least
-// the small button height and a drawn height inside the row pitch, so every closed row is the same
-// height whatever it holds. An opened disclosure grows its own row; nothing else does.
-//
-// The value is a closed set of arms, chosen by the caller from the fact it has; the element never
-// inspects a string to decide how to draw it.
-
-// A person, as a face and the identity text beside it. `full` is the complete identity (name and
-// address) when it says more than `identity`.
 type FieldPerson {
   face: Fragment
   identity: String
@@ -49,8 +36,6 @@ type FieldLink {
   full: String?
 }
 
-// How a disclosure opens: below its summary (the summary stays as the heading of what it shows),
-// or in place of it (the summary is the resting value and the panel is its editor).
 type FieldDisclosureOpen
   = FieldOpensBelow
   | FieldOpensInPlace
@@ -91,7 +76,6 @@ data field_list_panel_class: String = "el-field-list-panel"
 data field_list_value_attribute: String = "data-field-value"
 data field_list_open_attribute: String = "data-field-open"
 
-// What an absent value draws. "--" means absent and nothing else (element spec 5c).
 data field_list_absent_mark: String = "--"
 
 fn field_value_key(value: FieldValue) -> String {
@@ -121,16 +105,10 @@ fn field_full_or(full: String?, text: String) -> String {
   }
 }
 
-// Text the eye does not see and assistive technology reads: the full value where the visible
-// text is an abbreviation of it.
 fn field_assistive(text: String) -> Fragment {
   el_attrs("span", [attr(name: "class", value: field_list_assistive_class)], [txt(text)])
 }
 
-// One line of text. Where the caller abbreviated the value, the abbreviation is hidden from
-// assistive technology and the full value is read instead.
-// A line that is not itself inside a control takes keyboard focus, so the full value it may cut
-// is disclosed on focus as well as on hover (element spec 5c: a title is reachable by keyboard).
 fn field_text_attributes(title: String, focusable: Bool) -> List<Attribute> {
   concat([attr(name: "class", value: field_list_text_class), attr(name: "title", value: title)], if focusable { [attr(name: "tabindex", value: "0")] } else { [] })
 }
@@ -162,7 +140,6 @@ fn field_links_title(links: List<FieldLink>, unlinked: List<String>) -> String {
   join(concat(map(links, l => field_full_or(full: l.full, text: l.text)), unlinked), ", ")
 }
 
-// Links and the related names no link can be made for, in order, on one line.
 fn field_links_nodes(links: List<FieldLink>, unlinked: List<String>) -> List<Fragment> {
   let parts = concat(map(links, l => field_link_node(link: l)), map(unlinked, u => txt(u)))
   fold(parts, init: [] as List<Fragment>, f: (acc, p) => if count(acc) == 0 { [p] } else { concat(acc, [txt(", "), p]) })
@@ -227,9 +204,6 @@ fn field_list(input: FieldList) -> Fragment {
   el_attrs("dl", [attr(name: "class", value: field_list_class)], map(input.rows, r => field_row(row: r)))
 }
 
-// Rules. A link keeps the line's height and reaches the hit area through its inline padding;
-// the face slot sizes whatever face it is given to the slot.
-
 fn field_selector(class_name: String) -> String {
   join([".", class_name], "")
 }
@@ -238,11 +212,6 @@ fn field_negative(t: String) -> String {
   join(["calc(", t, " * -1)"], "")
 }
 
-// The label column is one fixed width, the measured maximum, shared by every row of a list (each
-// row is a subgrid of the list), so a value starts at the same x in every list on every page. A
-// label is one line and is never cut; a label wider than the column is a wording problem to report,
-// not a layout to absorb. The product's 23% clamp resolves to its minimum at the rail's width and
-// would make the column follow the labels, so neither the percentage nor the content width is used.
 fn field_label_column() -> String {
   scale_var(t: field_label_max)
 }
@@ -265,10 +234,6 @@ fn field_focus_rule(class_name: String) -> BuildRule {
   ] }
 }
 
-// Under a coarse pointer every control a value holds is a touch target (gunbc.site.element
-// touch_target), and the list keeps one row pitch by taking the target as its pitch: a row that
-// holds a control and a row that holds text stay the same height, and a disclosure's summary fills
-// its row instead of sitting inside it with the fine-pointer margins.
 fn field_touch_pitch_rule(class_name: String) -> BuildRule {
   MediaRule { condition: coarse_pointer, selector: ClassSelector { name: class_name }, decls: [
     decl(prop: MinHeight, value: scale_var(t: height_control)),

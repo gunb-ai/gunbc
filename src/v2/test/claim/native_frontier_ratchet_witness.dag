@@ -35,19 +35,6 @@ import v2.workflow.native_frontier_ratchet {
   native_frontier_integrity_refusals, native_frontier_row_line, native_frontier_report_lines, native_frontier_proposal
 }
 
-// WHAT THIS FILE DISCRIMINATES. The ratchet's boundary is a pair of supplied values, a roster
-// standing and one run's readings, plus the admission and pattern that decide whether the run is a
-// measurement at all. Each claim supplies them (gunbc.design_argument::single_authority: a witness discriminates at one
-// interface). The real producer of the readings is the emitted binary's `adjudicate` mode, whose
-// execution is the `//gunbc/instruments:v2-native-frontier` instrument. That instrument is this
-// boundary's inhabitance run: it executes `native_frontier_verdict` over a real receipt, and it
-// cannot be satisfied by anything this file supplies.
-//
-// THE REDS ARE THE CONTRACT. New debt, a stage regression, a subject that left without a
-// disposition, a cause change at a fixed rank, a narrower pattern and a failed integrity clause
-// must each refuse. The two greens (held and advanced) show those reds are not firing on
-// everything.
-
 data subject_a: NativeRouteTestIdentity = NativeRouteTestIdentity { module: "v2.test.alpha", declaration: "holds" }
 data subject_b: NativeRouteTestIdentity = NativeRouteTestIdentity { module: "v2.test.beta", declaration: "holds" }
 data subject_c: NativeRouteTestIdentity = NativeRouteTestIdentity { module: "v2.test.gamma", declaration: "holds" }
@@ -86,8 +73,6 @@ fn debt_row(identity: NativeRouteTestIdentity, stage: NativeTestStage, cause: Na
   NativeFrontierDebtRow { identity: identity, debt: DebtRefused { stage: stage, cause: cause } }
 }
 
-// No owned flips: every claim that does not name the flip authority judges under the empty one,
-// so the growth arm cannot be what makes it pass.
 fn judge(standing: NativeFrontierRosterStanding, readings: List<NativeProgressObservedReading>) -> NativeFrontierVerdict {
   judge_under(authority: NativeFrontierFlipAuthority { owners: [], flips: [] }, standing: standing, readings: readings)
 }
@@ -118,8 +103,6 @@ fn lost_with(v: NativeFrontierVerdict, prefix: String) -> Bool {
   }
 }
 
-// ═══ the greens ═══
-
 test fn equality_holds() -> Bool {
   match judge(
     standing: minted(universe: [subject_a, subject_b], rows: [debt_row(identity: subject_a, stage: NativeTestStagePrepare, cause: entry_cause)], dispositions: []),
@@ -134,8 +117,6 @@ test fn equality_holds() -> Bool {
   }
 }
 
-// A CLEARED ROW IS AN ADVANCE, AND ITS PROPOSAL IS THE ROSTER WITHOUT IT. This is the shrink the
-// nightly opens a pull request for.
 test fn a_cleared_row_advances_and_the_proposal_drops_it() -> Bool {
   match judge(
     standing: minted(universe: [subject_a], rows: [debt_row(identity: subject_a, stage: NativeTestStagePrepare, cause: entry_cause)], dispositions: []),
@@ -154,8 +135,6 @@ test fn a_cleared_row_advances_and_the_proposal_drops_it() -> Bool {
   }
 }
 
-// A LATER-STAGE REFUSAL IS ALSO AN ADVANCE, and the proposal carries the row at its new stage
-// rather than dropping it: the identity still owes debt, just less of it.
 test fn a_later_stage_refusal_advances_and_keeps_the_row() -> Bool {
   match judge(
     standing: minted(universe: [subject_a], rows: [debt_row(identity: subject_a, stage: NativeTestStagePrepare, cause: entry_cause)], dispositions: []),
@@ -170,8 +149,6 @@ test fn a_later_stage_refusal_advances_and_keeps_the_row() -> Bool {
   }
 }
 
-// A SUBJECT THAT LEFT WITH ITS DISPOSITION IS NOT A LOSS, AND NOT EQUALITY EITHER: the roster still
-// names it, so the run proposes the roster without it.
 test fn a_deleted_subject_with_its_disposition_advances() -> Bool {
   match judge(
     standing: minted(
@@ -190,10 +167,6 @@ test fn a_deleted_subject_with_its_disposition_advances() -> Bool {
   }
 }
 
-// ═══ the reds ═══
-
-// ZERO ADDITIONS. An identity the roster says agrees, observed refusing, is new debt whether it
-// regressed from a pass or landed refusing.
 test fn w_RED_an_unrostered_refusal_is_new_debt() -> Bool {
   lost_with(
     v: judge(standing: minted(universe: [], rows: [], dispositions: []), readings: [refused(identity: subject_b, stage: NativeTestStageEntry, cause: entry_cause)]),
@@ -221,7 +194,6 @@ test fn w_RED_an_earlier_stage_refusal_regresses() -> Bool {
   )
 }
 
-// A ROW REMOVED BY THE UNIVERSE, WITH NO DISPOSITION BESIDE IT, REFUSES.
 test fn w_RED_a_vanished_subject_without_a_disposition_refuses() -> Bool {
   lost_with(
     v: judge(
@@ -239,8 +211,6 @@ test fn w_RED_a_cause_change_at_a_fixed_stage_needs_a_transition_row() -> Bool {
   ))
 }
 
-// UNMINTED IS NOT A PASS. The complete run proposes its debt, and the verdict word is one the
-// instrument refuses.
 test fn w_RED_an_unminted_roster_proposes_and_does_not_pass() -> Bool {
   let v = judge(standing: RosterUnminted, readings: [refused(identity: subject_a, stage: NativeTestStagePrepare, cause: entry_cause), agreed(identity: subject_b)])
   match v {
@@ -287,11 +257,6 @@ test fn w_RED_an_integrity_clause_makes_the_run_not_a_measurement() -> Bool {
   }
 }
 
-// ═══ the persisted universe and renames (review, 2026-09-25) ═══
-
-// THE HOLE THE PERSISTED UNIVERSE CLOSES. The mint saw A agree and B refuse, so only B is a debt row.
-// A is then deleted. The run finds only B, and B matches its row. Before the universe was
-// persisted, that read as equality.
 test fn w_RED_an_agreed_subject_that_vanished_without_a_disposition_refuses() -> Bool {
   lost_with(
     v: judge(
@@ -312,8 +277,6 @@ test fn w_RED_an_agreed_subject_now_refusing_is_not_silently_new_debt_either() -
   )
 }
 
-// THE RENAME THE GUARD ADMITS IS NOT NEW DEBT. A refused at prepare and was renamed to C. C still
-// refuses at prepare with the same cause, so it holds A's bar. Before the join, C was NEW DEBT.
 test fn a_rename_target_holding_the_bar_is_not_new_debt() -> Bool {
   match judge(
     standing: minted(
@@ -332,7 +295,6 @@ test fn a_rename_target_holding_the_bar_is_not_new_debt() -> Bool {
   }
 }
 
-// ...AND A RENAME TARGET BELOW THE BAR IS STILL A LOSS: the join admits the rename, not the drop.
 test fn w_RED_a_rename_target_below_the_bar_refuses() -> Bool {
   is_lost(v: judge(
     standing: minted(
@@ -344,8 +306,6 @@ test fn w_RED_a_rename_target_below_the_bar_refuses() -> Bool {
   ))
 }
 
-// A NEW SUBJECT THAT AGREES IS NOT DEBT, BUT THE ROSTER'S UNIVERSE LACKS IT, so the run is not
-// equality: it advances, and the proposal enrols it.
 test fn a_new_agreeing_subject_enrols_rather_than_holding() -> Bool {
   match judge(standing: minted(universe: [subject_a], rows: [], dispositions: []), readings: [agreed(identity: subject_a), agreed(identity: subject_b)]) {
     FrontierAdvanced { advanced: _, proposal: p } => length(xs: p.universe) == 2 && is_empty(xs: p.rows)
@@ -357,8 +317,6 @@ test fn a_new_agreeing_subject_enrols_rather_than_holding() -> Bool {
   }
 }
 
-// ═══ a lost run proposes nothing (review, 2026-09-25) ═══
-
 fn proposes_nothing(v: NativeFrontierVerdict) -> Bool {
   match native_frontier_proposal(v: v) {
     Absent => true
@@ -366,8 +324,6 @@ fn proposes_nothing(v: NativeFrontierVerdict) -> Bool {
   }
 }
 
-// A REGRESSION IS REPORTED IN FULL AND PROPOSES NO ROSTER. A fell from eval to prepare. A proposal
-// taken from this run would carry A at prepare, and applying it would ratchet the regression in.
 test fn w_RED_an_earlier_stage_regression_has_findings_and_no_proposal() -> Bool {
   let v = judge(
     standing: minted(universe: [subject_a], rows: [debt_row(identity: subject_a, stage: NativeTestStageEval, cause: entry_cause)], dispositions: []),
@@ -381,8 +337,6 @@ test fn w_RED_new_debt_has_findings_and_no_proposal() -> Bool {
   lost_with(v: v, prefix: "NEW DEBT") && proposes_nothing(v: v)
 }
 
-// THE PROPOSALS THAT REMAIN ARE THE THREE ADMITTED KINDS: the initial mint, a strictly monotone
-// advance, and an admitted identity reconciliation (a rename). Each still proposes.
 test fn mint_advance_and_rename_still_propose() -> Bool {
   let mint = judge(standing: RosterUnminted, readings: [agreed(identity: subject_a)])
   let advance = judge(
@@ -400,17 +354,11 @@ test fn mint_advance_and_rename_still_propose() -> Bool {
   (proposes_nothing(v: mint) == false) && (proposes_nothing(v: advance) == false) && (proposes_nothing(v: rename) == false)
 }
 
-// ═══ complete measurement, not all-pass ═══
-
-// DEBT-CLASS CLAUSES DO NOT MAKE A RUN INADMISSIBLE, and integrity-class ones do. Both directions
-// are asserted, so neither classification can collapse into the other.
 test fn debt_clauses_are_not_integrity_refusals() -> Bool {
   is_empty(xs: native_frontier_integrity_refusals(admission: NativeRouteRefused { causes: [DivergencesPresent, UnattributedExclusionsPresent] }))
     && length(xs: native_frontier_integrity_refusals(admission: NativeRouteRefused { causes: [DivergencesPresent, EmittedBuildNotClean] })) == 1
 }
 
-// A PASS AGAINST THE FLOOR'S PASS EXPECTATION READS AS AGREEMENT. The reading goes through the
-// same disposition admission uses. A non-Boolean return reads as a divergence.
 test fn a_member_row_reads_through_admissions_disposition() -> Bool {
   let pass = native_frontier_reading(row: NativeRouteMemberRow { identity: subject_a, verdict: NativeTestPassed, module_frontier: optional_absent() }, expected_red: [], route_gap: [])
   let other = native_frontier_reading(row: NativeRouteMemberRow { identity: subject_a, verdict: NativeTestReturnedOther, module_frontier: optional_absent() }, expected_red: [], route_gap: [])
@@ -418,8 +366,6 @@ test fn a_member_row_reads_through_admissions_disposition() -> Bool {
   let other_diverges = match other.row.attained { AttainDiverged { cause: _ } => true  _ => false }
   pass_agrees && other_diverges
 }
-
-// ═══ the proposal is the roster's own spelling ═══
 
 test fn a_proposed_row_spells_its_constructors() -> Bool {
   native_frontier_row_line(row: debt_row(identity: subject_a, stage: NativeTestStagePrepare, cause: entry_cause))
@@ -432,12 +378,6 @@ test fn a_lost_run_names_every_finding() -> Bool {
     readings: [refused(identity: subject_a, stage: NativeTestStagePrepare, cause: entry_cause), refused(identity: subject_b, stage: NativeTestStagePrepare, cause: entry_cause)]
   ))) == 2
 }
-
-// ═══ debt that grows from an owned correctness flip ═══
-//
-// The fixture flip is shaped like the caret flip (gunbc#12392): a cause that makes a silently wrong
-// acceptance refuse at a located site. The fixture uses its own symbol so these claims do not
-// depend on that row landing in v2.workflow.compile_door_cause_ownership.
 
 data flip_cause: NativeRouteExclusionCause = CompilerFrontierAttributed { reason: ^fixture_correctness_flip_cause }
 
@@ -458,7 +398,6 @@ fn owned_and_declared() -> NativeFrontierFlipAuthority {
   NativeFrontierFlipAuthority { owners: [flip_owner], flips: [flip_declaration] }
 }
 
-// A: agreed at the mint and refusing now. B: new to the universe and refusing. Both under the flip.
 fn flip_standing() -> NativeFrontierRosterStanding {
   minted(universe: [subject_a], rows: [], dispositions: [])
 }
@@ -467,9 +406,6 @@ fn flip_readings() -> List<NativeProgressObservedReading> {
   [refused(identity: subject_a, stage: NativeTestStagePrepare, cause: flip_cause), refused(identity: subject_b, stage: NativeTestStagePrepare, cause: flip_cause)]
 }
 
-// ADMITTED: both added identities are owed debt under an owned, declared flip, so the run does not
-// lose. It is not equality either: it proposes the roster with both rows, each carrying its owner
-// and pull request, under a word the instrument reads as holding.
 test fn an_owned_correctness_flip_increase_is_admitted() -> Bool {
   let v = judge_under(authority: owned_and_declared(), standing: flip_standing(), readings: flip_readings())
   match v {
@@ -487,11 +423,6 @@ test fn an_owned_correctness_flip_increase_is_admitted() -> Bool {
   }
 }
 
-// THE SAME INCREASE, UNOWNED, IS A LOSS. Two ways to lack the authority, each the same run: no
-// declaration, and a declaration whose cause has no owning row (the third way, an owning row at the
-// wrong grain, left with the grain itself in advisories steps 3+4).
-// Each loses on both identities, under the guard's accept-to-refuse finding and this module's new
-// debt, and proposes nothing.
 fn loses_both(authority: NativeFrontierFlipAuthority) -> Bool {
   let v = judge_under(authority: authority, standing: flip_standing(), readings: flip_readings())
   lost_with(v: v, prefix: "ACCEPT-TO-REFUSE") && lost_with(v: v, prefix: "NEW DEBT") && proposes_nothing(v: v)
@@ -502,9 +433,6 @@ test fn w_RED_the_same_increase_with_an_unowned_cause_is_lost() -> Bool {
     && loses_both(authority: NativeFrontierFlipAuthority { owners: [], flips: [flip_declaration] })
 }
 
-// A MIXED SET REFUSES EXACTLY ITS UNOWNED PART. A falls under the owned flip; B lands refusing with
-// a cause nobody declared. The run is lost, a finding names B, and no finding names A: the owned
-// identity is not collateral, and the unowned one is not carried in on its neighbour's authority.
 test fn w_RED_a_mixed_set_refuses_the_unowned_part() -> Bool {
   let v = judge_under(
     authority: owned_and_declared(),
@@ -524,8 +452,6 @@ test fn w_RED_a_mixed_set_refuses_the_unowned_part() -> Bool {
   }
 }
 
-// AN EXISTING DEBT ROW IS NOT AN ADDED IDENTITY. A carried debt at eval and now refuses at prepare
-// under the owned flip: that is a regression of debt already carried, and the flip does not excuse it.
 test fn w_RED_an_owned_flip_does_not_excuse_a_carried_rows_regression() -> Bool {
   lost_with(
     v: judge_under(
@@ -537,9 +463,6 @@ test fn w_RED_an_owned_flip_does_not_excuse_a_carried_rows_regression() -> Bool 
   )
 }
 
-// THE GRANT ENDS AT THE NEXT MINT (review 71692). The same owned, declared flip, judged against a
-// roster minted from a different tree (a re-mint after the flip landed): the declaration reconciles
-// a mint that is no longer the baseline, so the same growth is a loss again.
 test fn w_RED_a_flip_declared_for_an_earlier_mint_admits_nothing() -> Bool {
   loses_after_remint(
     standing: RosterMinted {

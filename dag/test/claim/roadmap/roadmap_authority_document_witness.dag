@@ -15,13 +15,6 @@ import test.claim.roadmap.roadmap_authority {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE AUTHORITY-WIDE HALF OF THE PAGE CLAIMS, AS A CENSUS THAT DOES NOT RENDER. The page claims read
-// the served folds over a projection holding a few named declared rows
-// (test.claim.roadmap.roadmap_authority_subtree_fixture); what made rendering the whole authority
-// look necessary was that the rows they read are the rows the real projection carries. That is an
-// identity join over the projection, so it is stated here once: the projected document carries
-// every active declared row (the completeness half -- witness_rendered_nodes_are_declared_or_derived
-// is the soundness half), and every row a subtree claim names is one of them.
 fn projected_document_id_set(doc: RoadmapDocument) -> Map<String, Bool> {
   let empty: Map<String, Bool> = empty_map()
   fold(doc_all_nodes(doc: doc), init: empty, f: (acc, n) => map_insert(m: acc, key: n.node as String, value: true))
@@ -32,10 +25,6 @@ fn projected_document_carries(ids: Map<String, Bool>, id: String) -> Bool {
 }
 
 test fn witness_authority_document_carries_every_active_declared_row() -> Bool {
-  // THE SCENARIO: nothing accepted and nothing retired, so EVERY declared row is active and the census is
-  // a census -- the projected document must carry all of them, none may be silently dropped from the page
-  // it belongs on, and every row a subtree claim names must be among them. A non-empty frontier would
-  // make the claim smaller, not stronger: an accepted row is absent from the page by design.
   match scenario_envelopes(label: "authority-document-census", events: []) {
     Absent => false
     Present { value: envs } => match scenario_authority(envs: envs) {

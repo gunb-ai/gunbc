@@ -109,11 +109,6 @@ fn path_matches_any_substring(path: String, subs: List<String>) -> Bool {
 
 data consumer_for_explicit_rosters_cadence_fork_removed_note: String = "THE FORK THIS FUNCTION CARRIED WAS A FAIL-OPEN, NOT A STALE VALUE (2026-08-26, dashboard node adhoc-a660c665-d46). The first arm read `if falsifier_self_host_wet_cadence_is_active() { FalsifierSelfHostWet } else { OfflineLocalRecipe }`. Both arms are answers to the question this function asks -- WHICH POLICY CLAIMS THIS ROW -- but the flag they switched on answered a different question entirely: does that policy currently execute. Mixing them made the classification move when the schedule moved, and it moved in the wrong direction: FalsifierSelfHostWet has no scheduled route, so it derives DeclaredCadenceUnrealized and reads as uncovered, while OfflineLocalRecipe has a route by definition and reads as COVERED. A dark lane therefore promoted its own rows to covered. That is gunbc.design_argument::fail_closed's absorbing fallback -- a failure arm that widens instead of refusing -- and it is why the flag was deleted at its root rather than set to its honest value (v2.compiler.self_host.wet_receipt_enrollment falsifier_self_host_wet_cadence_flag_deleted_note). Membership on the roster now decides the cadence, full stop; whether that cadence runs is decided once, in std.witness_admission witness_cadence_has_scheduled_route, and read here only by witness_execution_standing_for_row."
 
-// THE NARROWER CLAIM WINS, AND IT IS FIRST. Every local-repo wet member is also a `bin_wet` row,
-// so if this branch sat below the BinWitnessWet one the new cadence would classify nothing and its
-// `witness_cadence_has_scheduled_route` = true would be a claim about an empty population --
-// gunbc.design_argument::guarantee_ladder rung inflation. The membership authority is the schedule the required floor's
-// executor decodes, so the classification and the execution cannot disagree about who is claimed.
 fn local_repo_wet_lane_claims(entry: String, function: String) -> Bool {
   any(
     xs: local_repo_wet_schedule(),
@@ -315,15 +310,6 @@ fn witness_execution_standing_for_row_declared(
   }
 }
 
-// THE TWO GATES, and why they must not be one function. witness_has_executing_consumer is the
-// COVERAGE question — is this behavior actually exercised anywhere — and it admits exactly one arm,
-// so a frozen legacy row answers NO and every downstream reader of coverage gets no rather than an
-// admission success. witness_floor_admission_holds is the MIGRATION RATCHET — may the floor proceed
-// with this row today — and it additionally tolerates LegacyFrozenPathDeferral while the baseline
-// axis holds, so the tree stays green through the migration without anything claiming the frozen
-// population executes. Collapsing them is precisely the defect this split repaired: the first shape
-// returned one success arm for both and then read the green gate as evidence of coverage.
-
 fn witness_has_executing_consumer(standing: WitnessExecutionStanding) -> Bool {
   match standing {
     WitnessHasExecutingConsumer { cadence: _ } => true
@@ -356,16 +342,6 @@ fn witness_floor_admission_holds(
     DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
   }
 }
-
-// THE SECOND DIRECTION OF THE JOIN, without which the freeze rots into a permission slip. A frozen
-// row records that one exact (entry, function) was already path-deferred when the wall landed; if
-// that witness leaves the tree — file deleted, test decl renamed, or its path no longer matching
-// any OfflineLocalRecipe pattern — the row survives as a standing exemption for an identity nothing
-// checks, and the next witness to take that name inherits it. So a frozen identity absent from the
-// discovered path-deferred population REFUSES. The discovered population is supplied by the caller
-// rather than read here, because the live walk is the host's (its source roots decide what exists)
-// and this fold is the mechanism the fixture witnesses exercise: identity join, not count equality
-// — a size comparison would go green on any pair of compensating edits.
 
 fn frozen_path_deferral_row_functions_all_discovered(
   row: FrozenPathDeferral,
@@ -477,18 +453,6 @@ fn string_eq(a: String, b: String) -> Bool {
 
 data witness_exclusion_no_consumer_control_pattern: String = "synthetic_orphan_admission_witness.dag"
 
-// THE SEPARATION WALL. witness_exclusion_frontier is a PATH POLICY carrier, so a
-// QuarantineProbeExpectRed row is malformed IN IT — not reconciled against a roster, refused. That
-// classification names an exact executing consumer for one witness, which is an admission and
-// belongs on gunbc.explicit_witness_admission; expressing it as a substring pattern is the fusion
-// whose weakness this lane removed, since a pattern can only ever be checked for CONTAINMENT
-// against a schedule row and containment proves neither identity nor multiplicity nor reverse
-// coverage. The remaining executing cadences (BinWitnessWet, FalsifierRehomedBinWet,
-// FalsifierSubstrateLongLane, FalsifierSelfHostWet) are still writable here and still reconciled by
-// containment — a counted migration frontier, named in explicit_witness_admission_separation_note,
-// whose dissolve-on is each roster moving to the admission authority and this predicate widening to
-// refuse its cadence too.
-
 fn witness_exclusion_row_well_formed(row: WitnessExclusionRow) -> Bool {
   !witness_exclusion_row_is_discovery_selection(row: row)
     && !witness_exclusion_row_is_known_red(row: row)
@@ -519,13 +483,6 @@ fn schedule_entries_cover_pattern(xs: List<ScheduleWitnessEntry>, pattern: Strin
   )
 }
 
-// CONTAINMENT IS ALL THIS FUNCTION CAN ASK, AND FOR THE LOCAL-REPO LANE IT IS NOT THE WALL.
-// The reconciliation above proves only that some schedule entry's path contains the row's pattern.
-// For LocalRepoWetLane the real coverage check is the required floor's identity-grain join
-// (v2.workflow.wet_evidence wet_evidence_validate, reached for this lane through
-// v2.workflow.local_repo_wet_terminal local_repo_wet_finalize), which refuses a missing,
-// duplicated, unscheduled terminal or one whose prepared subject differs. This arm exists so the new classification is not
-// silently unreconciled here while its members sit on a roster this function never reads.
 fn local_repo_wet_schedule_covers_pattern(pattern: String) -> Bool {
   any(
     xs: local_repo_wet_schedule(),
@@ -567,18 +524,6 @@ fn witness_exclusion_explicit_roster_rows_consistent_holds() -> Bool {
   )
 }
 
-// THE SKIP ARM IS GONE, AND IT WAS THE MORE DANGEROUS HALF OF THE DELETED CADENCE FLAG. This check
-// asserts a ROSTER CONSISTENCY property -- every exclusion row classified FalsifierSelfHostWet is
-// actually covered by an entry on falsifier_self_host_wet_entries() -- and that property is about
-// two rosters agreeing with each other. Whether anything EXECUTES those rosters is a different
-// question with a different authority (std.witness_admission witness_cadence_has_scheduled_route).
-// Until 2026-08-26 the check opened with `if !falsifier_self_host_wet_cadence_is_active() { true
-// }`, so a dark lane made it return true over every row without examining any: a check whose RED
-// becomes unreachable exactly when the lane it guards stops running is a decoration, and
-// gunbc.design_argument::guarantee_ladder rates that worse than absent because it is still cited as coverage. The flag stood at
-// true, so the real check was running and removing the arm changes no result measured today; what
-// it removes is the state in which this function silently stops checking.
-
 fn witness_exclusion_falsifier_rows_consistent_holds() -> Bool {
   !any(
     xs: witness_exclusion_frontier,
@@ -601,25 +546,6 @@ fn witness_whole_tree_resolve_exclusion_concat_authority_holds() -> Bool {
     )
   )
 }
-
-// THE WALLS OVER THE ADMISSION AUTHORITY, and what each one replaces. (1) EXACTLY ONE ADMISSION PER
-// WITNESS — explicit_witness_admission_duplicate_count() == 0. The old reconciliation could not
-// state this at all: it asked whether SOME schedule row's entry contained an exclusion pattern,
-// which two rows satisfy as easily as one. (2) EVERY ADMISSION NAMES AN EXECUTING CADENCE —
-// explicit_witness_admissions_well_formed(), which refuses DiscoverySelection, OfflineLocalRecipe,
-// FixtureExplicitRoster and NoConsumer on an admission row, so an admission cannot satisfy the
-// has-a-consumer wall while executing nowhere. (3) EVERY ADMISSION IS REACHED BY ITS CADENCE'S
-// ROSTER — witness_admission_manifest_covers_row over the derived rosters, which is now a tautology
-// in the safe direction and that is the point: the roster IS the projection, so a row cannot be
-// admitted and unscheduled. (4) EXCLUSION IS DERIVED, NOT AUTHORED —
-// witness_row_excluded_from_discovery reads the admission rows directly and
-// v2.workflow.floor_discovery_producer drops exactly those (entry, function) pairs, so there is no
-// second place where an exclusion could disagree. (5) NO UNCONSUMED WITNESS UNDER AN EXCLUSION —
-// the Phase 0(b) deferred-row refusal, unchanged in mechanism but strengthened by exact grain: a
-// sibling of an admitted witness is no longer swept out with it, so it either runs per-PR or is
-// refused by name. The reverse-coverage and atomic-deletion properties the old check lacked are not
-// new checks here — they are consequences of there being one row: a deletion removes the admission,
-// the roster entry and the exclusion in one edit, which is the merge hazard #7688 paid for by hand.
 
 fn explicit_witness_admission_uniqueness_holds() -> Bool {
   explicit_witness_admission_duplicate_count() == 0

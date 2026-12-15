@@ -27,14 +27,6 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE SEALS ON std.native_test_realization, MEASURED RATHER THAN ASSERTED. Composition independence
-// narrows a verdict's lookup key to its semantic identity, so evidence a caller could write by hand
-// would let any caller drop the crate from the key; a product identity a caller could write would skip
-// the canonical declaration order. Both records are sole_constructor, and the evidence mint admits only
-// its named callers. These fixtures compile against the live checkout: a foreign literal of either
-// record and a foreign call to the mint must refuse, and a lawful foreign use -- naming the types and
-// matching the standing -- must refuse nothing, so the reds are the forgery and not an import failure.
-
 data forged_evidence_literal_source: String = "module probe_ntr_forged_evidence_literal\nimport std.native_test_realization { CompositionIndependenceEvidence, CompositionStanding, CompositionIndependenceAdmitted, RustNativeRealization }\nimport std.content_hash { ContentHash }\nfn forged(h: ContentHash) -> CompositionStanding {\n  CompositionIndependenceAdmitted { evidence: CompositionIndependenceEvidence { realization: RustNativeRealization { generator: h, target_model: h, toolchain: h }, partition: h, build_configuration: h, population: [h], adversarial_controls: [] } }\n}\n"
 
 data forged_mint_call_source: String = "module probe_ntr_forged_mint_call\nimport std.native_test_realization { CompositionEvidenceAdmission, RustNativeRealization, admit_composition_independence_evidence }\nimport std.content_hash { ContentHash }\nimport std.types { NonEmptyStr }\nfn forged(h: ContentHash) -> CompositionEvidenceAdmission {\n  admit_composition_independence_evidence(realization: RustNativeRealization { generator: h, target_model: h, toolchain: h }, partition: h, build_configuration: h, population: [h], adversarial_controls: [\"glob_import\" as NonEmptyStr])\n}\n"
@@ -43,39 +35,10 @@ data forged_product_literal_source: String = "module probe_ntr_forged_product_li
 
 data lawful_source: String = "module probe_ntr_lawful\nimport std.types { Bool }\nimport std.native_test_realization { CompositionStanding, CompositionIndependenceUnadmitted, CompositionIndependenceAdmitted, RealizationProductIdentity }\nfn admitted(s: CompositionStanding) -> Bool {\n  match s {\n    CompositionIndependenceUnadmitted => false\n    CompositionIndependenceAdmitted { evidence: _ } => true\n  }\n}\nfn passes(p: RealizationProductIdentity) -> RealizationProductIdentity { p }\n"
 
-// -1 on the NotRunnable arm, so a harness that never ran satisfies no witness below: every assertion
-// compares against a non-negative quantity.
-
-// THE TWO POSITIVE CONTROLS ARE DIFFERENTIAL, NOT ZERO-TOTAL, AND THAT IS THE SURFACE'S OWN RULE.
-// gunbc.compile_diagnostic_census states in its own annotation that CensusObserved carries every
-// diagnostic the compile produced, THE IMPORTED CLOSURE INCLUDED, so on any fixture that imports a
-// production module `blocking_total == 0` is a property of the corpus rather than of the probe, and
-// it names a check whose RED is unauthorable a decoration rather than a weak wall
-// (gunbc.design_argument::guarantee_ladder). Measured here, not quoted: a fixture importing only
-// std.content_hash (10-source closure) censuses 0 blocking, while a fixture of the same shape
-// importing std.materialization_provider (340-source closure) censuses >= 1 -- and BOTH fixtures
-// compile with no blocking diagnostic through `gunbc compile --entry`, which resolved the same two
-// closures at 10 and 340 sources. The extra row is the closure's, carried by the import, and the
-// census path is the stricter of the two doors by design (see
-// gunbc.recurring_failure_mode.probe_keys_a_diagnostic_class_its_fixture_shape_does_not_emit, whose
-// census-only stricter arm turns an unlisted-import finding blocking). So the exact form for
-// "naming and matching the seal provokes nothing" is the DIFFERENTIAL the module names as exact:
-// two fixtures that differ on exactly one axis -- here, whether the sealed records are named and
-// matched -- over the SAME import list, so the shared closure cancels and only the sealing axis is
-// measured. The baselines below keep the import lists identical for that reason; whether the unused
-// names there are advisory is irrelevant, because the comparison is over blocking rows.
-//
-// THE CONTROLS ARE NOT VACUOUS: ntr_comparator_detects_a_blocking_row_on_a_broken_lawful_fixture
-// runs the SAME comparator over a lawful fixture with one deliberate type error injected, and
-// requires it to refuse equality. An equal-histograms comparator that could not see a real
-// diagnostic would fail that control rather than pass these two.
-
 data lawful_baseline_source: String = "module probe_ntr_lawful_baseline\nimport std.types { Bool }\nimport std.native_test_realization { CompositionStanding, CompositionIndependenceUnadmitted, CompositionIndependenceAdmitted, RealizationProductIdentity }\nfn idle(s: Bool) -> Bool { s }\n"
 
 data lawful_emitted_fn_manifest_baseline_source: String = "module probe_ntr_lawful_emitted_fn_manifest_baseline\nimport std.types { Bool }\nimport std.native_test_realization { EmittedFnManifestAdmission, EmittedFnManifestAdmitted, EmittedFnManifestRefused, NativeModuleEmittedFnManifest }\nfn idle(s: Bool) -> Bool { s }\n"
 
-// The same lawful fixture with ONE injected defect: `admitted` returns an Int where a Bool is
-// declared. This is the negative control on the comparator itself.
 data lawful_source_with_injected_defect: String = "module probe_ntr_lawful_injected\nimport std.types { Bool }\nimport std.native_test_realization { CompositionStanding, CompositionIndependenceUnadmitted, CompositionIndependenceAdmitted, RealizationProductIdentity }\nfn admitted(s: CompositionStanding) -> Bool {\n  match s {\n    CompositionIndependenceUnadmitted => 0 - 1\n    CompositionIndependenceAdmitted { evidence: _ } => 0\n  }\n}\nfn passes(p: RealizationProductIdentity) -> RealizationProductIdentity { p }\n"
 
 
@@ -86,9 +49,6 @@ fn rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
   }
 }
 
-// The unrunnable arm made VISIBLE rather than silently empty: returning [] there would make
-// could-not-measure and observed-nothing the same value, the fail-open the census API was reshaped
-// to prevent. A claim below requires zero rows at this key, so a census that never ran fails.
 fn unrunnable_sentinel_row() -> CompileDiagnosticCensusRow {
   CompileDiagnosticCensusRow {
     diagnostic_class: "CENSUS-NOT-RUNNABLE",
@@ -120,9 +80,6 @@ test fn ntr_RED_a_hand_written_product_identity_literal_refuses() -> CompileFixt
   row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_product_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-// The positive control: a foreign module names both sealed types and matches the standing, and
-// provokes no blocking row BEYOND the one its own import closure already carries. Differential form,
-// per the annotation above; both censuses must actually have run.
 test fn ntr_naming_and_matching_the_sealed_records_from_a_foreign_module_is_admitted() -> CompileFixtureRow {
   row_census_pair(
     fixture: single_module_fixture(source: inline_fixture_module(content: lawful_source)),
@@ -130,12 +87,6 @@ test fn ntr_naming_and_matching_the_sealed_records_from_a_foreign_module_is_admi
     relation: census_relation_blocking_histograms_equal()
   )
 }
-
-// THE REALIZATION-GRAIN ROSTER IS SEALED THE SAME WAY. `cargo test` names a result by its function
-// name, so a roster a caller could write by hand could bind two tests to one fn (or one test to two)
-// and misattribute a verdict without ever calling the injectivity-enforcing mint. Its forgery is the
-// hand-written literal; naming the record and matching its admission from a foreign module stays clean,
-// so the red below is the forgery and not an import failure.
 
 data forged_emitted_fn_manifest_literal_source: String = "module probe_ntr_forged_emitted_fn_manifest\nimport std.native_test_realization { NativeModuleEmittedFnManifest, PerTestEmittedFnBinding }\nimport std.content_hash { ContentHash }\nimport std.types { NonEmptyStr }\nfn forged(h: ContentHash) -> NativeModuleEmittedFnManifest {\n  NativeModuleEmittedFnManifest { module: h, rows: [PerTestEmittedFnBinding { test: \"t1\" as NonEmptyStr, emitted_fn: \"test_t1\" as NonEmptyStr }] }\n}\n"
 
@@ -145,9 +96,6 @@ test fn ntr_RED_a_hand_written_emitted_fn_manifest_literal_refuses() -> CompileF
   row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_emitted_fn_manifest_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-// The positive control for the roster: a foreign module names the sealed record and matches its
-// admission -- naming and matching must refuse nothing BEYOND what its own import closure already
-// refuses, so the red above is the forgery. Differential form, both censuses run.
 test fn ntr_naming_and_matching_the_emitted_fn_manifest_from_a_foreign_module_is_admitted() -> CompileFixtureRow {
   row_census_pair(
     fixture: single_module_fixture(source: inline_fixture_module(content: lawful_emitted_fn_manifest_source)),
@@ -156,10 +104,6 @@ test fn ntr_naming_and_matching_the_emitted_fn_manifest_from_a_foreign_module_is
   )
 }
 
-// THE COMPARATOR CAN SEE A DIAGNOSTIC. Without this, the two positives above could be satisfied by
-// a comparator blind to any blocking row. The fixture is the lawful one with one injected type
-// error (an Int returned where Bool is declared), over the SAME import list, so the only difference
-// from the baseline is the injected defect -- and equality must refuse.
 test fn ntr_comparator_detects_a_blocking_row_on_a_broken_lawful_fixture() -> Bool {
   census_ran(source: lawful_source_with_injected_defect)
     && census_ran(source: lawful_baseline_source)

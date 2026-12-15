@@ -70,8 +70,6 @@ fn fixture_doc(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapDoc
   }
 }
 
-// THE FRONTIER AND THE DISPATCHER AGREE, from the same document. The parent is in the plan, so it
-// is a parent the child waits on; the child's own readiness is decided the same way by both readers.
 test fn witness_ready_matches_next_spawnable() -> Bool {
   let node_a = sized_derivable(id: "parent-active", prs: [100], title: "Parent")
   let node_b = sized_derivable(id: "child-ready", prs: [200], title: "Child Ready")
@@ -113,11 +111,6 @@ test fn witness_merged_unsigned_parent_does_not_unblock_child() -> Bool {
     && !any(frontier.ready, n => n.node == child.node)
 }
 
-// THE CLOSURE IS THE WITHDRAWAL, NOT A ROW'S WORD. When the log ends a node — an acceptance, or a
-// retirement — the node leaves the plan and its edges stop gating, so the child is left with nothing
-// to wait on. The two asks below are the same document and the same merged set; the only difference
-// is what the log has taken off the plan, which is what makes the pair mean withdrawal rather than a
-// fixture that never had a parent.
 test fn witness_withdrawn_parent_leaves_the_child_ready() -> Bool {
   let parent = sized_derivable(id: "closing-parent", prs: [700], title: "Closing Parent")
   let child = sized_derivable(id: "after-close", prs: [701], title: "After Close")
@@ -158,14 +151,6 @@ test fn witness_buckets_are_disjoint() -> Bool {
     && !any(frontier.upcoming, n => n.node == roadmap_frontier_nid(s: "c-alone"))
 }
 
-// THE BAND BOUNDARY, SUPPLIED: the workspace view built from the document's rows by the same
-// work_row_view / daily_workspace_view the page uses, without the program-progress strip and the
-// live family roster (whole-authority reads that cost ~190k steps and carry nothing about bands),
-// then serialized through workspace_markup -- the fragment the page embeds. The page composition
-// itself is exercised by the page witnesses; these claims are about which band a row lands in.
-// The fixture states the event log's decision and hands the SAME two lists to both producers in the view: the
-// launch context and the rows. Passing literals to one of the two would let the page's launch cells and its
-// readiness cells answer from different populations, which is the split this witness now also checks.
 fn fixture_workspace_view(
   doc: RoadmapDocument,
   merged: List<Int>,
@@ -206,13 +191,6 @@ fn daily_workspace_header_html() -> String {
   }
 }
 
-// THE BAND VOCABULARY WITHOUT THE BAND SURFACE (owner ruling 2026-09-25, "just copy buganizer";
-// the sized fixture is a complete node -- rooted, centered, bound -- so the page reads it ready):
-// the frontier's four buckets — ready / upcoming / done / superseded — no longer render as
-// frontier-bucket sections; they survive as the table's row vocabulary: the flat rows carry the
-// band in data-band (the band chips filter on it) in the same bucket order the view derived, and
-// the band CHIPS render for the filter. The forest that presented the buckets retired with the
-// tree/bands view tabs.
 test fn witness_page_renders_four_buckets() -> Bool {
   let node_a = sized_derivable(id: "ready-node", prs: [10], title: "Ready Title")
   let doc = fixture_doc(nodes: [node_a], edges: [])
@@ -238,8 +216,6 @@ test fn witness_page_places_ready_node_in_ready_bucket() -> Bool {
     && !string_contains(s: h, pattern: "class=\"status status-open\"")
 }
 
-// Every band entry carries its node ids, whatever shape it has: a family or a project tree is not a place a
-// row can hide, so asking a band whether it holds a node asks all three variants.
 fn band_row_ids(e: WorkBandEntry) -> List<String> {
   match e {
     BandRow { row: r } => [r.node_id]
@@ -252,18 +228,6 @@ fn band_has(entries: List<WorkBandEntry>, id: String) -> Bool {
   any(entries, e => any(band_row_ids(e), k => k == id))
 }
 
-// THE PAGE'S BANDS AND THE FRONTIER MOVE A CHILD ON THE SAME DECISION. This is the page-bucket sibling of
-// gunbc.roadmap.roadmap_spawner's claim that the spawner and the row scheduler answer from one population:
-// that one compares per-row scheduling against next_spawnable, this one compares the page's OWN typed buckets
-// (DailyWorkspaceView.ready / .not_ready, which is what the bands are made of) against spawn_frontier, and it
-// moves a parent between open and accepted — the standing no other claim here pairs with the page. It exists
-// because the readiness graph the bands came from used to subtract accepted parents on its own, and no claim
-// joined what the page printed to what the frontier said.
-//
-// THE FIXTURE, ONCE. Both readers are handed the SAME document and the SAME accepted list, so the only thing
-// that can differ between them is what they decide. The accepted list is taken FROM the document rather than
-// rebuilt: the node the log accepts has to be the node the page and the frontier are reading, and a fixture
-// reconstructed per arm is a fixture that starts disagreeing with itself by accident.
 fn page_pair_doc() -> RoadmapDocument {
   fixture_doc(
     nodes: [
@@ -274,17 +238,6 @@ fn page_pair_doc() -> RoadmapDocument {
   )
 }
 
-// ONLY THE PARENT'S PR IS MERGED, and that is the whole point of the line. The page's band is the dispatcher's
-// readiness (gunbc.roadmap.roadmap_presentation: "READY IS THE DISPATCHER'S READINESS … the same value the
-// launch admission refuses with"), and readiness_state_gaps (gunbc.roadmap.roadmap_readiness) turns a
-// DerivableLine whose PRs are all merged into GapInReview — a row whose code is written is not waiting for a
-// worker. The frontier keeps that same row in `ready`, which is established model behavior, not an accident:
-// witness_merged_unsigned_node_stays_ready_for_acceptance above is green on exactly that. So a child with a
-// MERGED PR answers a different question than the one this pair is asked — the two readers legitimately differ
-// there (item_is_done, gunbc.roadmap.roadmap_status.dag:108) — and the claim would report that difference as if
-// the log's acceptance had failed to move the page. With the child's PR unmerged, its six gap sources are clear
-// except its parent, so the ONLY thing that can move it between the bands is the event log's accepted set: which
-// is the decision this claim exists to pair.
 fn page_pair_merged() -> List<Int> { [700] }
 
 fn page_pair_parent_accepted() -> List<RoadmapNodeId> {
@@ -306,8 +259,6 @@ fn page_pair_frontier(accepted: List<RoadmapNodeId>) -> SpawnFrontier {
   )
 }
 
-// Compared by node identity through the file's own coercion, never by a cast: RoadmapNodeId is a String brand
-// (gunbc.roadmap.roadmap_model), and 'x as String' on anything that is not one is a compile error.
 fn frontier_ready_has(f: SpawnFrontier, id: String) -> Bool {
   any(f.ready, n => n.node == roadmap_frontier_nid(s: id))
 }
@@ -316,17 +267,6 @@ fn frontier_upcoming_has(f: SpawnFrontier, id: String) -> Bool {
   any(f.upcoming, n => n.node == roadmap_frontier_nid(s: id))
 }
 
-// ONE DECISION PER CLAIM, then the conjunction. The eight conjuncts were written inline in one claim, and when
-// it went false the runner could only report the WHOLE fact false — which reader, at which standing, was
-// unknowable from the output. Each arm below is one reader at one standing, so a failure says whether it is the
-// page's band or the frontier that disagrees before anybody reaches for a model change. The combined claim
-// stays, because "one event moves both surfaces" is itself the fact this file exists to hold.
-//
-// A body's FIRST item carries no '&&'. A line that begins with '&&' is glued by the parser onto the statement
-// above it, so a chain written entirely with leading '&&' silently became the initializer of the 'let' above it
-// and read the name that let was binding — the compiler said 'undefined variable' at a line that looks
-// innocent, under a 'let' that looks innocent. This is the file's own shape (see
-// witness_merged_unsigned_parent_does_not_unblock_child): one expression, then indented '&&' lines.
 fn page_band_holds_the_child_back() -> Bool {
   band_has(entries: page_pair_view(accepted: []).not_ready, id: "page-child")
     && !band_has(entries: page_pair_view(accepted: []).ready, id: "page-child")
@@ -363,14 +303,6 @@ test fn witness_frontier_moves_the_child_when_its_parent_is_accepted() -> Bool {
   frontier_moves_the_child_when_its_parent_is_accepted()
 }
 
-// THE DIFFERENCE THIS PAIR MUST NOT COLLAPSE, pinned instead of assumed. With the parent accepted and the
-// child's PR MERGED, the frontier calls the child ready and the page puts it in not-ready — and that is right on
-// both sides: the frontier's `ready` is "the next thing to act on", which includes a row waiting to be accepted
-// (witness_merged_unsigned_node_stays_ready_for_acceptance), while the page's band is the dispatcher's readiness,
-// where a row whose code is already written answers GapInReview (readiness_state_gaps over item_is_done,
-// gunbc.roadmap.roadmap_status.dag:108) and must not be handed a worker. Pinning it here is what keeps the claim
-// above honest: it is the confound that arm holds constant, and if anyone later unifies the two `ready`s, this
-// claim is the one that has to be deleted on purpose, with the reason written down.
 test fn witness_a_merged_row_is_in_review_for_the_page_and_ready_to_the_frontier() -> Bool {
   let accepted = page_pair_parent_accepted()
   let ws = fixture_workspace_view(
@@ -382,8 +314,6 @@ test fn witness_a_merged_row_is_in_review_for_the_page_and_ready_to_the_frontier
     && band_has(entries: ws.not_ready, id: "page-child")
 }
 
-// A child rendered nowhere at all would pass a "not in ready" test for the wrong reason, so each blocked arm
-// asks for it BY NAME in the band it must be in — absence is never the evidence.
 test fn witness_page_buckets_and_frontier_move_a_child_on_the_same_decision() -> Bool {
   page_band_holds_the_child_back()
     && frontier_holds_the_child_back()

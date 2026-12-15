@@ -13,39 +13,6 @@ import product.acoustic_ceiling {
 }
 import gunbc.fleet.fleet_physical_inventory { operator_site }
 
-// THE SITE'S ACOUSTIC INTENT, WHICH IS A POLICY THE OPERATOR STATES AND NOT A NUMBER ANYTHING READ.
-//
-// The machines sit in the operator's own residence. On 2026-09-18 the constraint was stated in behavioural terms
-// -- no sustained full-duty fans while testing -- and this module carried it as a 60 % duty ceiling, which it
-// called a conservative reading of that sentence and not a figure the operator gave. On 2026-12-06 the operator
-// stated the constraint as a level instead: four tiers, and no machine shape may ever breach the second. A sound
-// level is what the sentence was about all along; the duty was a stand-in for it, and a stand-in that held one
-// number for every fan (a 60 mm 11,000 rpm cooler fan at 60 % is far louder than a 120 mm 1,200 rpm chassis fan at
-// 100 %). So the 60 % row and its verdict were deleted in the change that added these rows, not kept beside them:
-// the duty a fan group may run at is now DERIVED per shape (gunbc.fleet.fleet_fan_tier_policy), and two duty
-// ceilings answering one question would be the fork a replacement migration exists to prevent.
-//
-// THE SITE IS THE ONE ALREADY DECLARED. gunbc.fleet.fleet_physical_inventory operator_site is where these
-// machines are; minting a second identity for the same place - "operator-residence" beside
-// "operator-lab" - would be the gunbc.design_argument::single_authority fork, arrived at from the direction where both spellings look
-// reasonable.
-//
-// AND AN ALIAS ROW IS THAT FORK, which this module argued against and then committed anyway. It
-// carried `data operator_residence_site: SiteIdentity = operator_site` directly beneath the
-// paragraph above - a second name for one concept, with no consumer at all, so it was gunbc.design_argument::single_authority nicknaming
-// and gunbc.design_argument::consumption dangling at once. Deleted rather than wired up: a caller that needs this site imports
-// operator_site, which is the name that already exists.
-// THE TIER SCALE (operator 2026-12-06): dead quiet at or below 25 dB(A), quiet across the room at or below 32,
-// audible at or below 45, extremely audible above. The figures are the operator's, accepted as "fine for now"
-// with the ask that they be easy to tune later, so they live in this one row and nothing else spells them.
-//
-// THEY ARE PARAMETERS, NOT THE INTENT, since 2026-12-07. gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07
-// supersedes the reading that no machine shape may breach the second tier as the governing constraint: disruption is
-// judged as experienced -- level, kind of sound, duration and recurrence, per room with each machine's share visible
-// -- and the dB edges below are one tunable input to that judgement. Retuning a figure here does not reopen the
-// intent, and the intent is not restated here. Nothing derived from these rows changed with the supersession: the
-// frozen gunbc.fleet.fleet_fan_tier_policy still reads the second edge until cut 1 of
-// gunbc.plans.host_thermal_operating_point replaces it.
 data operator_site_tier_scale: AcousticTierScale = AcousticTierScale {
   site: operator_site,
   dead_quiet_at_most: tenths_dba(250),
@@ -55,22 +22,6 @@ data operator_site_tier_scale: AcousticTierScale = AcousticTierScale {
   basis: OperatorStatedTolerance { statement: "operator 2026-12-06: four tiers -- dead quiet 25, quiet across the room 32, audible 45, extremely audible above -- and no machine shape may breach the second; 'the tiers are fine for now, I would focus on making them easy to tune later'. The never-breach reading is superseded as the governing constraint by gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07 (2026-12-07); the figures stand as tunable parameters" },
 }
 
-// THE SITE'S LISTENING OFFSET, CALIBRATED 2026-12-09 (gunbc.design_ruling::site_listening_offset_calibrated_from_the_operators_tier_report_2026_12_09
-// carries the operator's words and is this row's provenance). Until then it was 0 dB, assumed: the loudest reading.
-//
-// The operator reported the room, at the duties the five ALTRAD8UD boards ran that day, as "a soft breeze from across
-// the room" -- the second tier's own descriptor -- so the room was in tier 2 at the listener (above 25.0, at most
-// 32.0). Those duties sum to 51.3 dB(A) at 1 m by product.acoustic_ceiling levels_sum (every fan group of srv1, srv2,
-// srv3, srv4 and butch, srv2's hand-held CPU fan at 100), so any offset from 19.3 dB up to but not including 26.3 dB
-// agrees with the report. The row takes the SMALLEST whole decibel in that interval, 20 dB: it predicts the room as
-// loud as the report allows, so a cap checked against it errs loud. Today's room then sits at 31.3 dB(A) at the
-// listener, the top of tier 2, with 13.7 dB below tier 3's edge.
-//
-// WHO READS IT: the room-sum cap of cut 1 of gunbc.plans.host_thermal_operating_point (I7, I9), a declared frontier
-// whose trigger is cut 1 landing. The frozen gunbc.fleet.fleet_fan_tier_policy does NOT read it: that module budgets
-// each fan group alone and never sums the room, so it keeps the offset it was built against as its own pinned input
-// (fan_tier_policy_frozen_listening_offset there), and the divergence is stated at that pin. A meter reading at the
-// listening position replaces this row.
 data operator_site_listening_offset: ListeningOffset = ListeningOffset {
   attenuation: AWeightedLevelDifference { tenths_dba: 200 },
   basis: ListeningOffsetCalibratedFromTierReport {
@@ -81,29 +32,6 @@ data operator_site_listening_offset: ListeningOffset = ListeningOffset {
   },
 }
 
-// THE LONGEST ONE ALLOWANCE DRAW MAY LAST, 2026-12-09 (gunbc.design_ruling::thermal_allowance_episode_lasts_at_most_ten_minutes_2026_12_09
-// carries the operator's words and is this row's provenance). An allowance draw is the bounded, rare excursion above
-// the steady state that gunbc.design_ruling::thermal_allowance_draw_is_rare_and_an_error_2026_12_07 admits (about once
-// a day, each draw an incident); under gunbc.design_ruling::disruption_is_hard_capped_at_the_tier_bands_2026_12_08 a
-// draw may reach tier 3 and never tier 4. This row bounds ONE draw's duration. The operator called the figure "a nod
-// to having a policy at that level": it is a tunable parameter, not an engineering limit derived from a part, and
-// retuning it does not reopen the ruling. The cumulative bound stays unset by design.
-//
-// WHO READS IT: the allowance charge of cut 3 of gunbc.plans.host_thermal_operating_point (M3, C7), a declared
-// frontier whose trigger is the capability: a draw that is charged, persists across a restart and is read by the
-// next selection. Until then a draw is refused, not admitted (that plan's cut-3 acceptance).
 data thermal_allowance_episode_at_most: Second = second(count: 600)
 
-// THE OBSERVATION-SIDE ROUTE IS STILL A DECLARED FRONTIER (gunbc.design_argument::consumption).
-//
-// product.fan_policy_standing fan_policy_against_ceiling bounds an observed standing by a dB(A) ceiling and
-// carries the typed refusal for a family whose converge route is unbound. The site now has its ceiling (the
-// second tier's edge above) and the fleet has modeled fan parts, but that fold compares ONE fan's level, and an
-// observed host is several fans summed: the per-shape derivation in gunbc.fleet.fleet_fan_tier_policy is the
-// consumer of the ceiling, and it bounds duty, which is what an observation reports. What the observation side
-// still lacks is a per-header attribution of an observed reading to its fan group on a host the observing lane
-// reaches; the only host it reaches today (mtcollins1) is out of the policy while powered off.
-//
-// TRIGGER, stated as the CAPABILITY: an observing lane that reaches a host in the tier policy and attributes each
-// header's reading to that host's fan group, so the group's derived level, not one fan's, is what is compared.
 data residence_acoustic_ceiling_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when an observing lane reaches a host in gunbc.fleet.fleet_fan_tier_policy and attributes each header's reading to the host's fan group, at which point product.fan_policy_standing fan_policy_against_ceiling compares the group's summed level rather than one fan's; the site ceiling itself is no longer missing (operator_site_tier_scale), so a ceiling alone retires nothing")

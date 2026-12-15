@@ -327,9 +327,6 @@ test fn frontier_self_trigger_is_red() -> Bool {
   )
 }
 
-// THE PRODUCTION ROUTE. bind_canonical_protocol is what gunbc.fleet.fleet_converge_plan_cli
-// gates on. It binds with two honest rows and one row openly awaiting; the census
-// asserts the ROUTE, so an awaiting row read as honest (or a third honest row) is red.
 test fn canonical_protocol_binds_with_apply_awaiting() -> Bool {
   match bind_canonical_protocol() {
     CanonicalProtocolBound { frontiers: fs } => two_honest_one_awaiting(ss: fs)
@@ -383,8 +380,6 @@ test fn apply_row_is_awaiting_never_honest() -> Bool {
     }
 }
 
-// THE GATE'S REDS. Each fixture differs from the production roster by one row, and each
-// goes through the same bind_declared_frontiers and canonical_protocol_gate the CLI runs.
 fn fx(name: String) -> DeclarationRef {
   decl_ref(module_path: "test.claim.host_convergence_protocol_witness", decl_name: name)
 }
@@ -412,7 +407,6 @@ fn gate_admits(rows: List<ProtocolFrontierRow>, evidence: FrontierPresenceEviden
   }
 }
 
-// The row C4 replaced: consumer and trigger the same declaration.
 test fn gate_refuses_self_referential_trigger() -> Bool {
   gate_refuses(
     rows: roster_with(row: FrontierConsumerNamed {
@@ -440,7 +434,6 @@ test fn gate_refuses_trigger_is_declaration() -> Bool {
   )
 }
 
-// Awaiting + Fired: the capability arrived and the row was never discharged.
 test fn gate_refuses_awaiting_whose_discharge_fired() -> Bool {
   gate_refuses(
     rows: roster_with(row: FrontierConsumerAwaiting { declaration: fx(name: "decl"), discharge: bound_dissolution(ref: fx(name: "arrived")) }),
@@ -448,7 +441,6 @@ test fn gate_refuses_awaiting_whose_discharge_fired() -> Bool {
   )
 }
 
-// The paired positive: the same bound row with its capability absent binds.
 test fn gate_admits_awaiting_whose_discharge_is_pending() -> Bool {
   gate_admits(
     rows: roster_with(row: FrontierConsumerAwaiting { declaration: fx(name: "decl"), discharge: bound_dissolution(ref: fx(name: "arrived")) }),
@@ -456,7 +448,6 @@ test fn gate_admits_awaiting_whose_discharge_is_pending() -> Bool {
   )
 }
 
-// A bound discharge answered against no population refuses rather than reading Pending.
 test fn gate_refuses_bound_discharge_without_population() -> Bool {
   gate_refuses(
     rows: roster_with(row: FrontierConsumerAwaiting { declaration: fx(name: "decl"), discharge: bound_dissolution(ref: fx(name: "arrived")) }),

@@ -63,29 +63,8 @@ import gunbc.auth.secret_rotation {
 import gunbc.clock_read { clock_now_probed_at_or_unknown }
 import std.algebra { fold_list }
 
-// THE FIRST REAL SUBJECT OF gunbc.auth.secret_rotation: the gunbai-ci GitHub App private key
-// (gunbc.auth.github_apps gunbai_ci_app_pem_secret). It is the root of trust for every org-admin
-// action CI takes — the fleet-converge preludes read it, sign an App JWT, and exchange that for an
-// installation token — so a compromise of it has exactly as much reach as CI does, and until this
-// module nothing recorded when it must be rotated, what to do when it is lost, or how its restore
-// is rehearsed.
-//
-// The replacement is RECEIVED OUT OF BAND. GitHub mints App private keys only in the App's settings
-// page ("Generate a private key"); the REST surface for an App exposes the App, its installations
-// and installation tokens, and no endpoint creates or lists private keys. GeneratedInWorkflow would
-// therefore name a generator that does not exist. The channel is the settings locator itself, so
-// the intent says where the bytes come from in the same vocabulary the loss remedy uses.
-//
-// Retirement is DisableOnly. The prior version's bytes are never destroyed by this subject's
-// rotation: a disabled version is restored by one enable, and the brief that bound this subject
-// forbids the irreversible arm.
-
 data ci_app_key_consumer_id: ConsumerId = "ci-app-installation-token-mint" as ConsumerId
 
-// The contract the key owes between rotations. The deadline is POLICY, authored here and moved
-// forward by the operator who completes a rotation; the verifier below reads it on every run and
-// refuses once it has passed, so an overdue key reds the one instrument that exercises it rather
-// than sitting in a row nobody opens.
 data ci_app_key_contract: RotationSubjectContract = RotationSubjectContract {
   subject: gunbai_ci_app_pem_secret,
   rotate_by: "2026-12-18T00:00:00Z" as Rfc3339Timestamp,
@@ -93,11 +72,6 @@ data ci_app_key_contract: RotationSubjectContract = RotationSubjectContract {
   restore_test: RestoreTestBinding { consumer: ci_app_key_consumer_id },
 }
 
-// The rotation intent for this subject, for a replacement already added as `new_version`. The
-// consumer roster is the real one: the installation-token mint, pinned to the EXACT new version.
-// A consumer pinned by number that reports success is proven on that number by the kernel's own
-// rule, and the verifier below reports the resolved identity besides, so the proof does not rest
-// on the pin alone.
 fn ci_app_key_rotation_intent(
   intent_id: NonEmptyStr,
   prior_version: SmResolvedVersionIdentity,
@@ -119,31 +93,10 @@ fn ci_app_key_rotation_intent(
   }
 }
 
-// ---------------------------------------------------------------------------
-// The verifier: does the key in version N actually mint?
-// ---------------------------------------------------------------------------
-
-// The verifier is the restore test the contract owes and the consumer evidence the rotation needs,
-// and it is ONE thing because both ask the same question of the same bytes. The mint itself runs in
-// the fleet-converge mint step (gunbc.auth.github_app_credential_step gunbc_ci_app_key_version_verify_mint_script, whose
-// spec is app_key_version_verify_mint and whose verdict half is
-// gunbc_ci_app_key_version_verify_verdict_invoke) through the same prelude the org-admin step mints
-// with — there is one place key material is written, and this module never touches it. What arrives here is an OBSERVATION RECORD: the HTTP status Secret
-// Manager answered for the exact version, the resource name it said it answered about, and the
-// status line GitHub answered to the installation-token exchange. None of those is credential
-// material. The verdict is decided here, over that record, so every refusal is typed and located
-// rather than a shell exit status.
-//
-// The selector is admitted before anything else, and the alias is refused rather than resolved:
-// `latest` means whatever is newest at the instant it resolves, so a mint through it is compatible
-// with every version the secret has ever held and proves nothing about the one being made live.
-
 data app_key_version_env_name: NonEmptyStr = "APP_KEY_VERSION"
 data app_key_verify_record_env_name: NonEmptyStr = "APP_KEY_VERIFY_RECORD"
 data app_key_verify_receipt_path: String = "target/app-key-version-verify-receipt.txt"
 
-// The record's keys, spelled once and read by the step that writes them
-// (gunbc.auth.github_app_credential_step).
 data app_key_record_key_status_key: String = "key_http_status"
 data app_key_record_resolved_name_key: String = "resolved_name"
 data app_key_record_token_status_key: String = "token_status_line"
@@ -221,9 +174,6 @@ fn decode_app_key_mint_record(record: String) -> AppKeyMintObservation {
   }
 }
 
-// GitHub answers a successful installation-token exchange 201 Created
-// (extdeps.github.org_admin_auth installation_token_citation); the status line carries the code as
-// its second word, so the test is on that word rather than on a substring of the whole line.
 fn status_line_is_created(line: String) -> Bool {
   match split(s: line, delimiter: " ") |> skip(n: 1) |> first {
     Present { value: code } => code == "201"
@@ -231,16 +181,6 @@ fn status_line_is_created(line: String) -> Bool {
   }
 }
 
-// The order is the order of the evidence: a version that could not be read has no resolved name to
-// check, and a resolved name that is not the requested version has signed nothing worth reporting
-// on. Each arm names what the operator must inspect, and none reports `unverified` as a pass.
-//
-// THE ALIAS RESOLUTION IS REFUSED HERE RATHER THAN ADMITTED, and that is this consumer's policy and
-// not the resolver's. A rotation proves a mint on ONE named version, so the subject it verifies is
-// always an exact number -- verify_app_key_version is reached only after the selector refused an
-// alias -- and an answer that arrived by alias semantics would mean the request was not the one this
-// verdict claims to be about. The shared resolver admits both because the credential FETCH legitimately
-// asks for `latest`; deciding what each arm MEANS is the caller's, which is why it is a match here.
 fn verify_app_key_version(
   secret: SecretRef,
   version: NonEmptyStr,
@@ -297,10 +237,6 @@ fn verify_app_key_version(
   }
 }
 
-// THE ROUTE INTO THE KERNEL. The verdict is consumer evidence for the rotation's census: a mint on
-// version N is ResolvedVersionObserved naming the identity Secret Manager answered about, and every
-// refusal is ConsumerUnreachable carrying its cause — never success-only, and never absent, so a
-// failed verification is a named refusal in the rotation's receipt rather than a missing row.
 fn app_key_verdict_evidence(verdict: AppKeyVersionVerdict) -> ConsumerVersionEvidence {
   match verdict {
     AppKeyVersionMints { version: v } =>
@@ -374,10 +310,6 @@ fn app_key_verify_receipt_text(requested: String, verdict: AppKeyVersionVerdict,
   ], "")
 }
 
-// The outcome a run reports: the key must mint on the exact version AND the contract's deadline must
-// not have passed. A key that mints past its deadline is still a finding the operator owes a
-// rotation for, so it refuses rather than passing with a note; an undecidable deadline refuses
-// too, because an instant that cannot be ordered against the deadline is not known to be before it.
 fn app_key_verify_exit(verdict: AppKeyVersionVerdict, deadline: RotationDeadlineStanding) -> ProcessExit {
   match verdict {
     AppKeyVersionRefused { cause: c } => exit_failure(reason: app_key_refusal_text(cause: c))
@@ -399,13 +331,6 @@ fn env_or_empty(name: NonEmptyStr) -> String {
   }
 }
 
-// The record read is a typed outcome, never a silently defaulted value (gunbc.design_argument::fail_closed). The facts a
-// supplied record path can produce are kept apart: the record is absent (the directory listing
-// establishes that nothing is there -- the mint step wrote no record), the record's content could
-// not be obtained (a refused read establishes nothing about existence by itself), and the record
-// decoded. The presence claim is only ever licensed by #12982's observation authority, never
-// inferred from a failed read -- DP-M5's defect is mirrored here if a refused read is allowed to
-// speak about what exists.
 type AppKeyMintRecordRead
   = AppKeyMintRecordDecoded { observation: AppKeyMintObservation }
   | AppKeyMintRecordMissing { cause: NonEmptyStr }

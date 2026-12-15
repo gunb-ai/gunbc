@@ -1,23 +1,5 @@
 module test.claim.live_deploy.deploy_artifact_closure_witness
 
-// Roadmap node: deploy-intent-owns-artifact-closure (node://adhoc-3e6e9bfb-d59, identity
-//   rn_Z0G9G30XDNQJG7QYJ0M6NAVY0T, dag/gunbc/roadmap/roadmap_authority.dag, landed by #16504).
-//   red_control 2 (this witness): "A deploy whose intent omits an artifact a unit reads refuses
-//   before any unit is enabled; RED for each artifact the closure does not yet own."
-//   The controls verify the artifact-closure PRIMITIVE (generic verdict + gate + inventory), its
-//   integration with the deploy enable authority (gunbc.live_deploy.spec deployment_owned_steps via
-//   deployment_artifact_read_rows), and the first closed unit — the attempt-unit DRAIN — whose READ
-//   derives from its own module (gunbc.roadmap.attempt_system_unit_launch attempt_unit_drain_read_paths).
-//   The drain's INSTALLED/OWNED snapshot is fed to the gate by the named follow-up (wire gate last,
-//   over the fully-closed roster), where it is derived from the apply-leg install authority; the
-//   drain gate controls below exercise the gate against an explicit installed set for that reason.
-//
-//   CONTROLS (true = PASS, false = reject): each returns true when the guarantee holds.
-//
-//   EVIDENCE (receipt, also in the pull request): controls run with one
-//   `gunbc run --source-root dag --source-root src --claim-run` per function on the authorized
-//   base-matched seed (Rust = branch base da9e9f5, no src delta), sha256 900599bd3a81...
-
 import std.types { CommitSha, NonEmptyStr }
 import std.algebra { fold_list, list_append, list_map, non_empty, string_contains }
 import std.list { list_member, list_cover, first_where }
@@ -74,19 +56,12 @@ import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, ReleaseRevisio
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, HostDashboardInstance }
 import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_dir, attempt_system_unit_launcher_helpers_root }
 
-// ── row / verdict helpers ──
-
 fn eq_str(a: String, b: String) -> Bool { a == b }
 
 fn row_located(row: DeployReadRow) -> String {
   match row { ReadRow { located: l, reads: _ } => l }
 }
 
-// Witness-side decoders over the ONE halt list the gate folds (deploy_closure_halts). The gate no
-// longer produces a single three-valued verdict; it produces EVERY halt cause at once, so these read
-// the cause list. is_allowed == no cause; is_refused == some MissingArtifact; is_unclosed == some
-// UnclosedRead; refused_names == some MissingArtifact naming (located, artifact). The controls'
-// assertions ("a missing read names the artifact") are preserved verbatim against the cause list.
 fn is_allowed(halts: List<DeployHaltCause>) -> Bool {
   fold(halts, init: true, f: (b, _c) => false)
 }
@@ -116,8 +91,6 @@ fn row_path_list(rows: List<DeployReadRow>) -> List<String> {
   list_map(xs: rows, f: fn(r) { row_located(r) })
 }
 
-// ── srv1 fixtures (hermetic; the gate's installed set is the intent-owned set, no host snapshot) ──
-
 fn srv1_inst() -> HostDashboardInstance { srv1_live_dashboard_instance() }
 
 fn srv1_spec() -> DeploymentSpec { deployment_spec_srv1() }
@@ -133,8 +106,6 @@ fn srv1_rows() -> List<DeployReadRow> {
   deployment_artifact_read_rows(steps: srv1_steps(), spec: srv1_spec(), instance: srv1_inst(), revision: srv1_rev())
 }
 
-// ── step-kind helpers (source-of-truth checks against the model's total match) ──
-
 fn kind_is_serve(s: DeploymentArtifactStep) -> Bool {
   match s.kind { UpsertOwned { kind: ServeBinary } => true, _ => false }
 }
@@ -143,8 +114,6 @@ fn kind_is_drain(s: DeploymentArtifactStep) -> Bool {
   match s.kind { UpsertOwned { kind: AttemptUnitDrainPathUnit } => true, _ => false }
 }
 
-// Fixtures for the typed read/owned model (kind, path). FileContent is the installed-file kind; a spool/queue
-// directory (a .path unit's watched dir) is DirectoryExists. Declared/Owned carry the kind the gate matches on.
 fn ownb(paths: List<String>) -> List<OwnedArtifact> { list_map(xs: paths, f: fn(p) { OwnedArtifact { path: p, kind: FileContent } }) }
 fn ownd(paths: List<String>) -> List<OwnedArtifact> { list_map(xs: paths, f: fn(p) { OwnedArtifact { path: p, kind: DirectoryExists } }) }
 fn declb(paths: List<String>) -> List<DeclaredRead> { list_map(xs: paths, f: fn(p) { DeclaredRead { path: p, kind: FileContent } }) }
@@ -175,9 +144,6 @@ fn serve_read_is_binary_and_tree(s: DeploymentArtifactStep) -> Bool {
   if kind_is_serve(s) { read_is_exactly(deployment_artifact_read_set(step: s, spec: srv1_spec(), instance: srv1_inst(), revision: srv1_rev()), [s.path as String, srv1_inst().repo_root as String]) } else { true }
 }
 
-// The serve binary loads `gunbc run --entry` from its WorkingDirectory (svc.repo_root = instance.repo_root),
-// so the tree MUST be a Declared read on the serve row — a deploy that installs the tree elsewhere, or not
-// at all, must go red. This control is what keeps the serve→tree dependency counted (review 95615).
 fn serve_read_declares_the_tree(s: DeploymentArtifactStep) -> Bool {
   if kind_is_serve(s) {
     let tree = srv1_inst().repo_root as String
@@ -208,10 +174,6 @@ fn drain_read_is_its_snapshot(s: DeploymentArtifactStep) -> Bool {
   let snap = attempt_system_unit_launcher_dir(instance: srv1_inst(), revision: srv1_rev())
   if kind_is_drain(s) { read_is_exactly(deployment_artifact_read_set(step: s, spec: srv1_spec(), instance: srv1_inst(), revision: srv1_rev()), [snap]) } else { true }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────────
-// GENERIC MECHANISM CONTROLS (rows built directly — test the primitive)
-// ─────────────────────────────────────────────────────────────────────────────────
 
 test fn allowed_when_every_declared_read_is_installed() -> Bool {
   let row = ReadRow { located: "/srv/gunbc/bin/gunbc", reads: Declared { reads: declb(["/srv/gunbc/bin/gunbc", "/opt/gunbc/helpers"]) } }
@@ -265,13 +227,9 @@ test fn inventory_maps_every_row_to_derived_noread_or_unclosed() -> Bool {
          InstalledArtifactRow { located: _ } => true
          UnclosedRow { located: _, reason: _ } => true
        } })
-    // The NoRead row is located at its unit; it carries no free-form reason (the allow is not justified by a
-    // String — it rests on the owner's derived construction).
     && any(inv, fn(r) { match r { NoReadRow { located: loc } => loc == "/t", _ => false } })
 }
 
-// NoReadOfRecord is ALLOWED by the closure and halts nothing: a deploy whose only unit makes a derived
-// no-read PROCEEDS, proving the third arm is not secretly treated as Unclosed.
 test fn a_no_read_of_record_row_allows_the_deploy_gate() -> Bool {
   let row = ReadRow { located: "/var/lib/tailscale/serve", reads: NoReadOfRecord }
   match deploy_gate(rows: [row], installed: ownb([])) {
@@ -280,11 +238,6 @@ test fn a_no_read_of_record_row_allows_the_deploy_gate() -> Bool {
   }
 }
 
-// A no-read is NOT a fallback for an unmodeled kind: from the REAL adapter over the srv1 roster, the tailscale
-// mapping yields a NoReadRow (allowed) while an enabled-but-unmodeled kind (the tree-remote unit, still
-// NotYetModeled until its module exports its ExecStart) yields an UnclosedRow. Both are unconditional roster
-// members, so this checks the REAL adapter on kinds srv1 always enables: a no-read kind cannot silently borrow
-// another's assertion, because the adapter has a distinct, explicit arm per kind.
 test fn no_read_is_never_a_fallback_for_an_unmodeled_kind() -> Bool {
   let steps = srv1_steps()
   let tailscale_step = first_where(xs: steps, keep: fn(s) { match s.kind { UpsertOwned { kind: TailscaleServeMapping } => true, _ => false } })
@@ -292,10 +245,6 @@ test fn no_read_is_never_a_fallback_for_an_unmodeled_kind() -> Bool {
     Present { value: ts } =>
       match deploy_artifact_inventory_row(row: ReadRow { located: ts.path as String, reads: deployment_artifact_read_set(step: ts, spec: srv1_spec(), instance: srv1_inst(), revision: srv1_rev()) }) {
         NoReadRow { located: _ } =>
-          // The unmodeled contrast. The tree-remote was the original unmodeled example, but the ExecStart
-          // extractor (#16541) makes its unit file DECLARE reads, so it is now DerivedRow -- it is modeled, not
-          // unmodeled. The guarantee (a not-yet-modeled read is never silently a no-read) is exercised directly
-          // on the adapter's unmodeled arm: a NotYetModeled read set must map to UnclosedRow, never NoReadRow.
           match deploy_artifact_inventory_row(row: ReadRow { located: "/srv/unmodeled", reads: NotYetModeled { reason: "genuinely unmodeled, not a no-read of record" } }) {
             UnclosedRow { located: _, reason: _ } => true
             _ => false
@@ -306,14 +255,6 @@ test fn no_read_is_never_a_fallback_for_an_unmodeled_kind() -> Bool {
   }
 }
 
-// ── the tailscale serve mapping (the gate's one honest no-read) ──
-
-// THE TAILSCALE SERVE MAPPING IS HONESTLY A NO-READ because its declared endpoint's BACKEND is a PROXY.
-// RED if the backend-derived classifier (extdeps.tailscale.serve tailscale_serve_backend_target, over the
-// endpoint named by spec.names.tailscale_serve_endpoint) says a file/directory target or cannot classify: the
-// adapter must agree the mapping reads NOTHING of the deployment. Single authority: no hand-written path
-// list, and ServeCli (the CLI surface that CONFIGURES a mapping) is no longer the decision (side-chat F1 —
-// the #16538 rule, restored).
 test fn the_tailscale_no_read_is_derived_from_the_declared_backend() -> Bool {
   let proxy_declared = match tailscale_serve_backend_target(endpoint: srv1_spec().names.tailscale_serve_endpoint) {
     ServeBackendProxyTarget => true
@@ -328,12 +269,6 @@ test fn the_tailscale_no_read_is_derived_from_the_declared_backend() -> Bool {
   }
 }
 
-// A FILESYSTEM BACKEND IS A DECLARED READ, AND THE GATE ENFORCES IT. RED any way: the classifier not calling
-// a file/directory backend a filesystem target; the adapter not DECLARING exactly that target as the mapping's
-// read (a second no-read, an extra read); or the gate Halting without naming the target when it is NOT
-// installed, or Halting at all when it IS (a declared read the gate does not enforce). Discriminating: the ONLY
-// deltas are the backend word and the installed set. (Side-chat F1: main's file-target negative control,
-// adapted to deploy_gate — it must Halt.)
 fn file_backend_is_declared_read(backend: NonEmptyStr) -> Bool {
   let variant = srv1_over_backend(backend: backend)
   match mapping_step_of(steps: variant.steps) {
@@ -361,18 +296,10 @@ test fn the_tailscale_filesystem_backend_is_a_declared_read_of_the_target() -> B
   file_backend_is_declared_read(backend: "/srv/gunbc/static" as NonEmptyStr)
 }
 
-// A PATH-SHAPED BACKEND WITH '://' STILL INSIDE IT IS A FILESYSTEM TARGET, NOT a proxy and not
-// unclassifiable: the classifier tests the leading '/' BEFORE '://' (the #16538 fix in
-// tailscale_serve_backend_target). Through the real adapter and the gate: exactly this target as a
-// FileContent read, Halt naming it when uninstalled, Proceed when installed.
 test fn the_tailscale_backend_with_scheme_marker_is_still_a_filesystem_target() -> Bool {
   file_backend_is_declared_read(backend: "/srv/gunbc/a://b" as NonEmptyStr)
 }
 
-// AN UNCLASSIFIABLE BACKEND HALTS, IT IS NEVER A SILENT NO-READ (fail_closed: the no-read cannot survive the
-// classifier unable to place the backend; a bare word like 'static' -- neither an absolute path nor a
-// URL -- must not slip through as an EndpointDependency with no halt cause — side-chat F1 counterexample). RED unless the read set is
-// NotYetModeled with a non-empty reason. (Main's unclassifiable-target control, adapted to deploy_gate.)
 test fn the_tailscale_unclassifiable_backend_is_not_yet_modeled() -> Bool {
   let variant = srv1_over_backend(backend: "static" as NonEmptyStr)
   match mapping_step_of(steps: variant.steps) {
@@ -384,8 +311,6 @@ test fn the_tailscale_unclassifiable_backend_is_not_yet_modeled() -> Bool {
   }
 }
 
-// srv1 with its tailscale serve endpoint's backend word OVERRIDDEN, everything else identical. The step is
-// rebuilt through the population authority itself (deployment_owned_steps) so only the backend differs.
 fn srv1_over_backend(backend: NonEmptyStr) -> ServeBackendVariant {
   let base = srv1_production_desired_deployment()
   let names = base.names
@@ -424,11 +349,6 @@ fn mapping_step_of(steps: List<DeploymentArtifactStep>) -> DeploymentArtifactSte
   first_where(xs: steps, keep: fn(s) { match s.kind { UpsertOwned { kind: TailscaleServeMapping } => true, _ => false } })
 }
 
-// The tree-remote unit's closure read is the SAME argv[0]/WorkingDirectory the deploy writes to the host. Both
-// trace to repository_convergence_placement.convergence_oneshot_service_unit_file, but this control compares
-// the CLOSURE read against the SERIALIZED HOST TEXT (convergence_oneshot_unit_text): it goes red if the
-// ExecStart/WorkingDirectory readers drift from what the serialization emits. srv1 admits the convergence
-// slice so the unit is Declared; a refused slice (Absent => false) is never silently green.
 test fn the_tree_remote_read_set_matches_the_emitted_host_text() -> Bool {
   let spec = srv1_spec()
   let remote = first_where(xs: srv1_steps(), keep: fn(s) { match s.kind { UpsertOwned { kind: DeployedTreeRemoteUnit } => true, _ => false } })
@@ -447,11 +367,6 @@ test fn the_tree_remote_read_set_matches_the_emitted_host_text() -> Bool {
   }
 }
 
-// The serve unit's read-set gains the OIDC config document it reads at startup, and that path is the SAME string
-// as the INSTALLED OidcConfigArtifact step's path — both come from deployment_oidc_config_steps (tracker_web
-// placement cfg.config_path), so serve's read and the owned artifact can never drift and the gate can see the
-// read is satisfied by what the deploy installs. srv1 has OIDC placed, so the artifact step is present; Absent
-// is a failure (a control that silently checks nothing when OIDC is off is a decoration, guarantee_ladder).
 test fn the_serve_unit_read_set_includes_the_oidc_config_it_reads() -> Bool {
   let inst = srv1_inst()
   let steps = srv1_steps()
@@ -470,8 +385,6 @@ test fn the_serve_unit_read_set_includes_the_oidc_config_it_reads() -> Bool {
   }
 }
 
-// OidcConfigArtifact is a written, installed artifact — NOT a modeled reader and NOT the false NotYetModeled
-// TODO label. Its row maps to InstalledArtifactRow (located, countable), never Declared or Unclosed.
 test fn the_oidc_config_artifact_is_an_installed_artifact_not_a_reader() -> Bool {
   let oc = first_where(xs: srv1_steps(), keep: fn(s) { match s.kind { ComposeOwned { kind: OidcConfigArtifact } => true, _ => false } })
   match oc {
@@ -483,10 +396,6 @@ test fn the_oidc_config_artifact_is_an_installed_artifact_not_a_reader() -> Bool
     Absent => false
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────────
-// INTEGRATION CONTROLS (driven by the deploy enable authority — srv1 roster)
-// ─────────────────────────────────────────────────────────────────────────────────
 
 test fn the_deploy_roster_is_one_read_row_per_enabled_step() -> Bool {
   let steps = srv1_steps()
@@ -507,18 +416,11 @@ test fn the_serve_binary_step_read_is_declared_binary_and_tree() -> Bool {
 }
 
 test fn the_serve_binary_step_read_declares_the_source_tree() -> Bool {
-  // Discriminating for review 95615: if the serve row dropped the tree read, the gate could pass a
-  // deploy that installs the tree where serve does not read it. Serve MUST declare instance.repo_root.
   let steps = srv1_steps()
   any(steps, fn(s) { kind_is_serve(s) }) && all(steps, fn(s) { serve_read_declares_the_tree(s) })
 }
 
 test fn the_source_tree_step_is_an_installed_artifact_never_a_self_read() -> Bool {
-  // The source-tree step is an ARTIFACT, not a reader: its content is read by the ServeBinary / tree-remote /
-  // roadmap / door rows, which carry the TreeContent read at repo_root themselves. A self-read of its own path
-  // would restate the install fact (rung inflation); NotYetModeled would be a false TODO. The truthful arm is
-  // InstalledArtifact (Allowed, never in the gate population). Non-vacuous via any(): requires a source-tree
-  // step and refuses if it is a Declared self-read.
   let steps = srv1_steps()
   any(steps, fn(s) { kind_is_source_tree(s) }) && all(steps, fn(s) { source_tree_read_is_installed_artifact(s) })
 }
@@ -526,10 +428,6 @@ test fn the_source_tree_step_is_an_installed_artifact_never_a_self_read() -> Boo
 test fn every_enabled_step_is_declared_or_not_yet_modeled_with_a_reason() -> Bool {
   all(srv1_steps(), fn(s) { reason_is_present(deployment_artifact_read_set(step: s, spec: srv1_spec(), instance: srv1_inst(), revision: srv1_rev())) })
 }
-
-// ─────────────────────────────────────────────────────────────────────────────────
-// DEPLOY-GATE CONTROLS — an Unclosed read halts through deploy_gate (via deploy_closure_halts), not a comment.
-// ─────────────────────────────────────────────────────────────────────────────────
 
 test fn unclosed_reads_halt_the_deploy_gate_never_proceeds() -> Bool {
   let row = ReadRow { located: "/etc/gunbc/oidc.json", reads: NotYetModeled { reason: "reader read-set not declared" } }
@@ -551,14 +449,6 @@ test fn the_fresh_host_gate_halts_the_roster_never_proceeds() -> Bool {
   match deploy_gate(rows: srv1_rows(), installed: ownb([])) { Proceed => false, Halt { causes: _ } => true }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────
-// DRAIN CLOSURE (first closed unit) — the drain's READ derives from its own module
-// authority (attempt_unit_drain_read_paths / launcher dir); the drain gate control feeds
-// the gate an explicit installed set (the installed/owned side is the gate wiring's job,
-// derived from the apply-leg install authority in the follow-up), so omitting the read
-// refuses without depending on a read-derived owned list (red_control 2).
-// ─────────────────────────────────────────────────────────────────────────────────
-
 fn drain_step() -> DeploymentArtifactStep {
   DeploymentArtifactStep { kind: UpsertOwned { kind: AttemptUnitDrainPathUnit }, path: "/etc/systemd/system/gunbc-attempt-unit-drain.path" as NonEmptyStr }
 }
@@ -577,29 +467,14 @@ test fn the_drain_gate_allows_when_snapshot_installed_and_refuses_when_absent() 
 }
 
 test fn the_drain_step_read_is_its_snapshot_when_present_in_the_roster() -> Bool {
-  // Requires a drain step in the REAL srv1 roster (any) AND that every drain step reads its launcher
-  // snapshot — so it cannot pass vacuously if the drain step disappears from the roster (the srv1 lab_plan
-  // does select the system-manager launcher, so any() is satisfied; the drain step is a real roster member).
   any(srv1_steps(), fn(s) { kind_is_drain(s) }) && all(srv1_steps(), fn(s) { drain_read_is_its_snapshot(s) })
 }
-
-// ─────────────────────────────────────────────────────────────────────────────────
-// EXEC-START-DERIVED READ CONTROLS (item 1). The service units' argv[0] (ExecStart
-// binary) and WorkingDirectory are read from the typed SystemdUnitFile the deploy
-// emits, through gunbc.live_deploy.unit_standing (service_directive_exec_start /
-// service_directive_working_directory) — NOT re-spelled here. The (B) controls assert
-// the closure's per-unit accessor and the real emitted file agree, so a drift in the
-// emit path goes red rather than letting the gate read a binary nobody installs.
-// ─────────────────────────────────────────────────────────────────────────────────
 
 fn kind_is_systemd_unit(s: DeploymentArtifactStep) -> Bool { match s.kind { ComposeOwned { kind: SystemdUnit } => true, _ => false } }
 fn kind_is_broker(s: DeploymentArtifactStep) -> Bool { match s.kind { UpsertOwned { kind: ApprovalBrokerFrontDoor } => true, _ => false } }
 fn kind_is_tailnet_door(s: DeploymentArtifactStep) -> Bool { match s.kind { ComposeOwned { kind: TailnetDoorServeUnit } => true, _ => false } }
 fn kind_is_agent_door(s: DeploymentArtifactStep) -> Bool { match s.kind { ComposeOwned { kind: AgentDoorServeUnit } => true, _ => false } }
 
-// The installed serve binary: the path the ServeBinary step installs. Every deploy service unit runs
-// `gunbc run --entry ...`, so its ExecStart argv[0] is THIS binary. If a unit names another binary,
-// that read is not an installed artifact and the gate must refuse — the discriminating check below.
 fn installed_serve_binary() -> String {
   match first_where(xs: srv1_steps(), keep: fn(s) { kind_is_serve(s) }) {
     Present { value: s } => s.path as String
@@ -607,12 +482,6 @@ fn installed_serve_binary() -> String {
   }
 }
 
-// THE WHOLE-DIRECTIVE CHECK MUST ACTUALLY SEE DIRECTIVES (side-chat F2 discriminating check). One side of
-// an agreeing pair loses one Environment directive (the OIDC Environment directives are the reason wholly
-// matters); unit_files_agree_wholly must answer FALSE. With the corrected extractor (the declared
-// ServiceUnitFile { unit, service, install } coproduct variant, side default for non-service files) the
-// comparison reads the service list, so a dropped directive is a disagreement. If this ever answers true,
-// the directive comparison is vacuous.
 type EnvDropAcc {
   dropped: Int,
   kept: List<SystemdServiceDirective>,
@@ -653,11 +522,6 @@ test fn unit_files_agree_wholly_discriminates_a_missing_environment_directive() 
   door_emitted_with_one_environment_dropped()
 }
 
-// TWO INDEPENDENT ACCESSORS (moved OUT of gunbc.live_deploy.unit_standing per side-chat F2: production
-// functions with only witness consumers; the move into the test oracle resolved #16535 review 95797). The
-// closure WITNESS cross-checks the read set against the raw emitted unit WITHOUT calling the same derivation
-// the gate uses (an oracle must not reuse its subject). The read SET itself derives from
-// service_directive_required_reads, NOT from these. Each reads the unit's OWN [Service] directives directly.
 fn exec_start_binary_of_unit_file(file: SystemdUnitFile) -> String? {
   match file {
     ServiceUnitFile { unit: _, service: ds, install: _ } =>
@@ -688,9 +552,6 @@ fn unit_wd(f: SystemdUnitFile) -> String {
   match working_directory_of_unit_file(f) { Present { value: w } => w, Absent => "" }
 }
 
-// The broker's REQUIRED EnvironmentFile path, spelled independently of the read-set classifier: it comes
-// straight from the device-crypto digest-env authority over the broker's own repo root -- the SAME authority
-// the emitted unit's EnvironmentFile= directive uses. This is the oracle for the env-read controls.
 fn unit_env() -> String {
   device_crypto_deployed_digest_env_file_path(root: srv1_spec().approval_broker.repo_root as String, revision: srv1_rev())
 }
@@ -706,34 +567,16 @@ fn unit_service_directives(f: SystemdUnitFile) -> List<SystemdServiceDirective> 
   }
 }
 
-// WHOLE-DIRECTIVE AGREEMENT (#16535, side-chat F2): accessor and emitter must agree on the COMPLETE
-// [Service] directive list -- ExecStart, WorkingDirectory, Environment (the OIDC pair), EnvironmentFile,
-// User/Group and every other directive -- not just the read-bearing subset. This is the door units'
-// contract; the broker's accessor feeds only an Environment directive difference, so it keeps agree_on_reads.
 fn unit_files_agree_wholly(a: SystemdUnitFile, b: SystemdUnitFile) -> Bool {
   unit_files_agree_on_reads(a: a, b: b) && unit_service_directives(a) == unit_service_directives(b)
 }
 
-// THE SERVE UNIT reads the installed serve binary (its own argv[0]). RED if its ExecStart names a
-// binary the deploy does not install.
 test fn the_serve_unit_reads_the_installed_serve_binary() -> Bool {
   let want = installed_serve_binary()
   let f = live_deploy_serve_unit_file_over(spec: srv1_spec(), revision: srv1_rev(), oidc_env: [])
   want != "" && unit_argv0(f) == want
 }
 
-// THE BROKER runs its OWN serve binary (serve_binary_path over spec.approval_broker's source), which on
-// the srv1 fixture is NOT the served ServeBinary step path — so the honest item-1 property is that the
-// adapter records exactly what the broker emits: its argv[0], its WorkingDirectory, and its REQUIRED
-// EnvironmentFile= -- the device-crypto digest env the unit hard-depends on (the classifier maps
-// EnvironmentFile= to a required FileContent). The digest env is NOT hand-declared; it is a live required
-// read of record, refused when the deploy omits it
-// (the_broker_refuses_when_its_required_env_file_is_absent). The broker is an always-enabled role singleton,
-// so srv1 MUST own an ApprovalBrokerFrontDoor
-// step — a missing step is a fixture defect (false), not a silent pass (guarantee_ladder: no decoration).
-// RED if the adapter drops any of the three or fabricates a different path. Whether the intent OWNS
-// that binary is the wired gate's concern (item 5): a broker naming a binary no step installs must then
-// be refused, not silently allowed here.
 test fn the_broker_read_set_is_derived_from_its_own_unit_file() -> Bool {
   let f = live_deploy_approval_broker_unit_file_for_closure(spec: srv1_spec(), revision: srv1_rev())
   let want = [unit_argv0(f), unit_wd(f), unit_env()]
@@ -743,25 +586,12 @@ test fn the_broker_read_set_is_derived_from_its_own_unit_file() -> Bool {
   }
 }
 
-// (B) THE BROKER CLOSURE ACCESSOR == THE EMITTED FILE on argv[0]/WorkingDirectory. The accessor and
-// the deploy wrapper share one producer (live_deploy_approval_broker_unit_file_on); the closure's
-// sentinel broker_base_url feeds only an Environment directive, so agreement proves the closure reads
-// the SAME process the deploy installs.
 test fn the_broker_closure_accessor_equals_the_emitted_file_reads() -> Bool {
   let accessor = live_deploy_approval_broker_unit_file_for_closure(spec: srv1_spec(), revision: srv1_rev())
   let emitted = live_deploy_approval_broker_unit_file(spec: srv1_spec(), revision: srv1_rev(), broker_base_url: "https://broker.invalid" as NonEmptyStr)
   unit_files_agree_on_reads(a: accessor, b: emitted)
 }
 
-// (B) THE TAILNET DOOR CLOSURE ACCESSOR == THE EMITTED FILE, ON EVERY DIRECTIVE (side-chat F2: the
-// weakening to argv[0]/WorkingDirectory is reversed — the OIDC Environment directives are part of the
-// contract). The expectation is tied to the ROSTER (the
-// enable authority): a tailnet door the roster enables MUST be admitted by the emitter and compared WHOLLY
-// (unit_files_agree_wholly: ExecStart, WorkingDirectory, the OIDC Environment pair, everything) — a fixture
-// that stops admitting (NotDeployed/Refused) while the roster still
-// enables the door is a fixture defect and goes RED, it is never a silent pass. Only when the roster does
-// NOT enable the door may the emitter be NotDeployed, and then the accessor must be absent too (they share
-// the socket gate). A Present/Emitted disagreement is red.
 test fn the_tailnet_door_closure_accessor_agrees_with_the_emitter() -> Bool {
   let roster_enables = any(xs: srv1_steps(), predicate: fn(s) { kind_is_tailnet_door(s) })
   let emitted = live_deploy_tailnet_door_unit_file(spec: srv1_spec(), revision: srv1_rev(), now_epoch: claim_oidc_now_for(spec: srv1_spec()))
@@ -776,8 +606,6 @@ test fn the_tailnet_door_closure_accessor_agrees_with_the_emitter() -> Bool {
   }
 }
 
-// (B) THE AGENT DOOR CLOSURE ACCESSOR == THE EMITTED FILE, ON EVERY DIRECTIVE (side-chat F2). Same
-// roster-tied contract as the tailnet door.
 test fn the_agent_door_closure_accessor_agrees_with_the_emitter() -> Bool {
   let roster_enables = any(xs: srv1_steps(), predicate: fn(s) { kind_is_agent_door(s) })
   let emitted = live_deploy_agent_door_unit_file(spec: srv1_spec(), revision: srv1_rev(), now_epoch: claim_oidc_now_for(spec: srv1_spec()))
@@ -792,9 +620,6 @@ test fn the_agent_door_closure_accessor_agrees_with_the_emitter() -> Bool {
   }
 }
 
-// THE ROSTER AGREEMENT (adapter wiring, not just the extractor): the always-on serve unit the roster
-// enables reports a Declared read-set containing the installed serve binary (its own argv[0]). RED if
-// the adapter stops sourcing the serve unit's ExecStart, or its binary drifts off the installed one.
 test fn the_serve_unit_row_reads_the_installed_serve_binary() -> Bool {
   let want = installed_serve_binary()
   all(srv1_steps(), fn(s) {
@@ -810,26 +635,9 @@ test fn the_serve_unit_row_reads_the_installed_serve_binary() -> Bool {
   })
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────
-// .path UNIT READ CONTROLS (item 2). A .path unit has no ExecStart, but it is NOT no-read: a
-// DirectoryNotEmpty= level trigger fires only when the watched dir exists, so the watched dir IS its
-// read of record and a missing one is a real outage. What each control PROVES: the adapter's declared
-// read equals the DirectoryNotEmpty= dirs of the unit's OWN rendered file, i.e. the read-set arm and the
-// renderer are wired to one source (live_deploy_*_path_read_paths -> spool_watched_roles + spool_role_dirs)
-// and cannot drift — the single-authority property the gate relies on. What it does NOT prove: that the
-// chosen watched ROLES are correct; both sides trace to spool_role_dirs, so a wrong spool_watched_roles
-// choice would move them together. That correctness is owned by spool_queue's own controls, not here
-// (rung honesty: state the guarantee the check actually gives).
-// ─────────────────────────────────────────────────────────────────────────────────
-
 fn kind_is_belt(s: DeploymentArtifactStep) -> Bool { match s.kind { UpsertOwned { kind: BeltEventPathUnit } => true, _ => false } }
 fn kind_is_publication(s: DeploymentArtifactStep) -> Bool { match s.kind { UpsertOwned { kind: PublicationHelperPathUnit } => true, _ => false } }
 
-// THE BELT exit .path unit's declared read equals the DirectoryNotEmpty dirs of its own rendered unit
-// file (and is non-empty). srv1 MUST own a BeltEventPathUnit step (a deploy whose units watch the exit
-// spool); if it ever stops owning one this check goes RED rather than silently passing — a check whose
-// step could be absent is a decoration (guarantee_ladder). RED also if the adapter stops sourcing the
-// watched dirs or they drift off what the unit actually watches.
 test fn the_belt_path_unit_reads_its_watched_dirs() -> Bool {
   match first_where(xs: srv1_steps(), keep: fn(s) { kind_is_belt(s) }) {
     Present { value: s } =>
@@ -839,9 +647,6 @@ test fn the_belt_path_unit_reads_its_watched_dirs() -> Bool {
   }
 }
 
-// THE PUBLICATION helper .path unit's declared read equals the DirectoryNotEmpty dirs of its own
-// rendered unit file (and is non-empty). srv1 MUST own a PublicationHelperPathUnit step; absence is a
-// defect and goes RED. Same contract as the belt unit.
 test fn the_publication_path_unit_reads_its_watched_dirs() -> Bool {
   match first_where(xs: srv1_steps(), keep: fn(s) { kind_is_publication(s) }) {
     Present { value: s } =>
@@ -850,11 +655,6 @@ test fn the_publication_path_unit_reads_its_watched_dirs() -> Bool {
     Absent => false
   }
 }
-
-// ─── MIGRATED MAIN CONTROLS (review 95811 item 1) ─────────────────────────────────
-// Migrated from main's #16513 parent-alone control onto the gate route: the old
-// deploy_closure_verdict/Refused assertion is now deploy_gate -> Halt{MissingArtifact} naming it
-// (review 95811: "Refused naming an artifact => Halt{MissingArtifact} naming it").
 
 fn drain_not_admitted_by_parent(s: DeploymentArtifactStep) -> Bool {
   let snap = attempt_system_unit_launcher_dir(instance: srv1_inst(), revision: srv1_rev())
@@ -875,18 +675,6 @@ test fn the_attempt_drain_release_is_not_admitted_by_the_shared_parent_alone() -
   any(srv1_steps(), fn(s) { kind_is_drain(s) && drain_not_admitted_by_parent(s) })
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────
-// CONVERGER KIND (review 95919): decided FAIL-CLOSED from the unit's OWN [Service]
-// directives. The tree-remote converger confers TreeContent ownership only for a kind the
-// gate DERIVES from the unit -- never a guessed default. A present unit file with NO Type=
-// line is NOT a guess: systemd.service(5) makes it `simple` (LongRunning), or `oneshot` when
-// there is no ExecStart= (and no Type= and no BusName=); this model carries no BusName= so
-// ExecStart= presence decides. Only a MISSING unit file is a genuine unknown, and the gate
-// refuses it (the gate turns ConvergerKindMissingUnitFile into a located halt naming the
-// converger; it NEVER Proceeds on an undecided kind). These four controls fix the decision.
-// ─────────────────────────────────────────────────────────────────────────────────
-
-// [Service] Type=oneshot (tree-remote's real kind, #16544) -> Oneshot: a start/restart leg, not an enable.
 test fn the_converger_kind_is_oneshot_for_a_oneshot_unit_file() -> Bool {
   let uf = ServiceUnitFile { unit: [], service: [Restart { policy: "always" as NonEmptyStr }, ServiceType { mode: OneshotMode }, ExecStart { command: "/bin/true" as NonEmptyStr }], install: NotInstallable }
   match converger_kind_of(unit_label: "tree-remote", unit: Present { value: uf }) {
@@ -895,8 +683,6 @@ test fn the_converger_kind_is_oneshot_for_a_oneshot_unit_file() -> Bool {
   }
 }
 
-// Type= MISSING but ExecStart= present -> the CITED systemd.service(5) default `simple` -> LongRunning (an
-// enable leg brings it up). This is a cited upstream default APPLIED, not a fabricated guess.
 test fn the_converger_kind_is_simple_when_type_absent_and_exec_start_present() -> Bool {
   let uf = ServiceUnitFile { unit: [], service: [ExecStart { command: "/bin/true" as NonEmptyStr }], install: NotInstallable }
   match converger_kind_of(unit_label: "tree-remote", unit: Present { value: uf }) {
@@ -905,7 +691,6 @@ test fn the_converger_kind_is_simple_when_type_absent_and_exec_start_present() -
   }
 }
 
-// Type= MISSING and NO ExecStart= -> the same cited default `oneshot` -> Oneshot (a start leg, not an enable).
 test fn the_converger_kind_is_oneshot_when_type_and_exec_start_absent() -> Bool {
   let uf = ServiceUnitFile { unit: [], service: [Restart { policy: "always" as NonEmptyStr }], install: NotInstallable }
   match converger_kind_of(unit_label: "tree-remote", unit: Present { value: uf }) {
@@ -914,28 +699,12 @@ test fn the_converger_kind_is_oneshot_when_type_and_exec_start_absent() -> Bool 
   }
 }
 
-// No unit of record at all is NOT defaulted -- it is refused (the gate never Proceeds on an undecided kind).
-// RED if an absent unit file is ever folded to a guessed kind instead of refused.
 test fn the_converger_kind_is_refused_when_the_unit_file_is_absent() -> Bool {
   match converger_kind_of(unit_label: "tree-remote", unit: Absent) {
     ConvergerKindMissingUnitFile { unit: u } => u == "tree-remote"
     _ => false
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────────
-// CUSTODY-OWNED SECRET (review 95811 item 5 + E/#16591): a read covered by the fleet's ONE
-// custody roster leaf, not by an install leg. The OIDC secret_file a serve/door unit opens is
-// installed by FLEET CUSTODY (gunbc.fleet.host_credential_custody_roster), never by the deploy,
-// so the gate counts a required FileContent read whose path the host's custody roster DECLARES
-// -- through the leaf's OWN predicate (custody_roster_declares), the same one converge's custody
-// preflight uses, with no gate-local roster copy. The coverage PROVES CUSTODY IS DECLARED on the
-// roster, NOT that the file is present (same rung honesty as a covered TreeContent proving a
-// converger RUNS). Both controls run through the ROUTE: the PROCEEDS control is the real srv1
-// deploy gate (the secret arrives as a declared read of the real serve row and the gate proceeds
-// on the roster's strength); the HALTS control asks the gate's own custody fold with a route row
-// and refuses what no row declares -- a declaration check, never a presence check.
-// ─────────────────────────────────────────────────────────────────────────────────
 
 fn row_declares_path(r: DeployReadRow, path: String) -> Bool {
   match r {
@@ -946,14 +715,6 @@ fn row_declares_path(r: DeployReadRow, path: String) -> Bool {
   }
 }
 
-// THE REAL srv1 ROUTE CARRIES THE SECRET AND THE GATE PROCEEDS: with the full install plan, the
-// serve row's declared reads include the OIDC client secret (the placement authority puts it
-// there -- asserted, not assumed), NO install leg ever writes it (custody owns the byte), and the
-// gate still proceeds because srv1's custody roster declares the path. Before E this read was
-// absent from the route (Codex P2): a serve whose login is dead on arrival could be admitted.
-// srv1-LIVE's placement authority is the STAGE environment, so the route's secret is the STAGE
-// client secret path -- the control asserts exactly that path, the one the custody roster carries
-// for srv1; the lab/test secret belongs to the srv1-lab instance and is not this route's read.
 test fn the_gate_covers_a_custody_declared_secret_and_proceeds() -> Bool {
   let spec = srv1_spec()
   let plan = deploy_witness_full_install_plan(spec: spec)
@@ -967,11 +728,6 @@ test fn the_gate_covers_a_custody_declared_secret_and_proceeds() -> Bool {
   }
 }
 
-// WHEN THE ROSTER DOES NOT DECLARE THE PATH, THE GATE'S CUSTODY FOLD CONFERS NOTHING: asked with a
-// route row carrying the rostered secret AND an unrostered one, the fold covers only the rostered
-// path, and the closure halts naming the unrostered secret. Proves custody is a DECLARATION check
-// through the leaf -- not a presence check, and not a blanket covering of FileContent reads (had the
-// fold covered everything, this control would Proceed and fail).
 test fn the_gate_halts_a_secret_read_the_custody_roster_does_not_declare() -> Bool {
   let rostered = tracker_web_test_oauth_client_secret_host_path as String
   let unrostered = "/etc/gunbc-oidc/not-rostered-secret"
@@ -988,24 +744,11 @@ test fn the_gate_halts_a_secret_read_the_custody_roster_does_not_declare() -> Bo
   }
 }
 
-// THE ANY-RUNNER-HOST ROW DECLARES ITS PATH WHEREVER THE DEPLOY RUNS (side-chat's non-blocking note
-// on #16591): the leaf folds CustodyAnyRunnerHost through custody_target_host to the EXECUTING host,
-// so one row covers the path on every host -- checked on two distinct hosts through the leaf's own
-// predicate, the exact one the gate's custody fold asks.
 test fn a_custody_any_runner_host_row_declares_its_path_on_any_host() -> Bool {
   let row = host_credential_custody_row(c: TailscaleFleetAuthKey)
   custody_roster_declares(host: operator_host_srv1, path: row.path as String)
     && custody_roster_declares(host: operator_host_srv14, path: row.path as String)
 }
-
-// ─────────────────────────────────────────────────────────────────────────────────
-// BROKER ENV (item 3): the required EnvironmentFile= is REFUSED and NAMED when the deploy
-// omits it. The broker unit hard-depends on its device-crypto digest env (EnvironmentFile=),
-// derived as a required FileContent read. On the gate route, installing the broker's binary and
-// working directory but NOT the env must halt, naming the env file (Halt{MissingArtifact} whose
-// artifact is the env path); installing the env must let the gate Proceed. Migrated from main's
-// the_broker_refuses_when_its_required_env_file_is_absent to this gate route (review 95811).
-// ─────────────────────────────────────────────────────────────────────────────────
 
 fn owns_of(reads: List<DeclaredRead>) -> List<OwnedArtifact> {
   list_map(xs: reads, f: fn(r) { OwnedArtifact { path: r.path, kind: r.kind } })
@@ -1020,11 +763,8 @@ test fn the_broker_refuses_when_its_required_env_file_is_absent() -> Bool {
       let read_set = deployment_artifact_read_set(step: s, spec: srv1_spec(), instance: srv1_inst(), revision: srv1_rev())
       let derived_reads = match read_set { Declared { reads: rs } => rs, _ => [] }
       let row = ReadRow { located: loc, reads: read_set }
-      // The digest env IS a required read of record (otherwise this control would prove nothing).
       let env_is_a_read = list_member(xs: paths_of(derived_reads), x: env, eq: eq_str)
-      // partial: install every required read EXCEPT the env (correct kinds, env dropped).
       let partial = owns_of(filter(derived_reads, fn(r) { r.path != env }))
-      // complete: install every required read, the env included.
       let complete = owns_of(derived_reads)
       let partial_halts = deploy_closure_halts(rows: [row], installed: partial)
       env_is_a_read

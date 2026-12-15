@@ -12,9 +12,6 @@ import gunbc.serving.caller_retry_contract {
 }
 import gunbc.harness.harness_cli { harness_placement_pending_exit }
 
-// THE SUBJECT IS THE BACKLOG STANDING FOLD: a durable caller backlog exists only when EVERY durable-retry
-// property is established; one unestablished row makes it an external retry obligation naming that row,
-// and an empty roster is not "nothing missing" but every property unmet. Rows are supplied here.
 fn w_est(p: DurableRetryProperty) -> DurableRetryPropertyRow { DurableRetryPropertyRow { property: p, standing: RetryPropertyEstablished { basis: "fixture" as NonEmptyStr } } }
 
 fn w_unmet_count(s: CallerBacklogStanding) -> Nat {
@@ -33,9 +30,6 @@ test fn w_every_property_established_is_a_durable_backlog_and_one_missing_is_not
     && w_unmet_count(s: caller_backlog_standing(rows: [] as List<DurableRetryPropertyRow>)) == length(durable_retry_properties)
 }
 
-// THE MODEL'S ROSTER IS DURABLE; THE ROUTE'S CALLERS STILL HOLD AN EXTERNAL RETRY OBLIGATION,
-// and the pending exit -- the real path a caller reads -- says so by name. Establishing the
-// serving-route rows without the harness calling the folds would make the pending exit lie.
 test fn w_the_pending_exit_names_the_external_retry_obligation() -> Bool {
   (match modeled_caller_backlog() { DurableCallerBacklog => true  ExternalRetryObligation { unmet: _ } => false  CallerBacklogRosterMalformed { duplicated: _ } => false })
     && (match serving_route_caller_backlog() { DurableCallerBacklog => false  ExternalRetryObligation { unmet: us } => length(us) > 0  CallerBacklogRosterMalformed { duplicated: _ } => false })
@@ -45,8 +39,6 @@ test fn w_the_pending_exit_names_the_external_retry_obligation() -> Bool {
     })
 }
 
-// COMPLETENESS IS AGAINST THE CANONICAL SEVEN (side-chat review): one established row is not a durable
-// backlog -- the six properties with no row are unmet -- and two rows for one property refuse as malformed.
 test fn w_a_partial_roster_is_not_durable_and_a_duplicate_roster_is_malformed() -> Bool {
   w_unmet_count(s: caller_backlog_standing(rows: [w_est(p: PersistBeforeOffer)])) == length(durable_retry_properties) - 1
     && (match caller_backlog_standing(rows: concat(map(durable_retry_properties, p => w_est(p: p)), [w_est(p: RetriableRefusal)])) {

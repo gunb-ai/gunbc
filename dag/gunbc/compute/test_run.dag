@@ -27,20 +27,10 @@ import gunbc.compute.test_selection {
   WitnessStanding, WitnessPlanned, WitnessDeclined, home_policy_decline_text, module_pattern,
 }
 
-// THE CANONICAL TEST PROCESS, EFFECTFUL HALF: `gunbc test <pattern>` for a worker, until the CLI verb
-// admits patterns. The subject is a SNAPSHOT of the worker's worktree -- the tree it has on disk,
-// staged and written as a dangling commit that moves no ref -- so a worker that may not commit can
-// still test exactly the bytes it will hand back, and the verifier that later tests the committed
-// head lands on the same identity when the trees agree. Every selected module runs as one RunClaims
-// request through the exact work contract, so the build is shared and the run is deduplicated.
-
 type SnapshotResolution
   = SnapshotResolved { commit: String }
   | SnapshotRefused { step: String, detail: String }
 
-// The snapshot, the tree listing and the file read need only a git program, not an instance, so they
-// take the program: the local route passes its instance's git (test_git_program), and the remote-build
-// client (gunbc.compute.remote_build_client), which runs where no instance is declared, passes its own.
 fn test_git_program(instance: HostDashboardInstance) -> String {
   dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
 }
@@ -49,24 +39,6 @@ fn test_exec(git: String, workdir: String, args: List<String>) -> gunbc.compute.
   gunbc.compute.work_provider_local.compute_exec(program: git, workdir: workdir, args: args)
 }
 
-// Stage everything, write the tree, wrap it in a dangling commit parented on HEAD. `git add -A` is
-// the same staging the belt performs when it commits the attempt, so the snapshot IS the tree the
-// belt would commit; the commit object is reachable only by its id and is garbage the moment nothing
-// names it, which is what "moves no ref" means.
-//
-// THE STAGING HAPPENS IN A PRIVATE INDEX, NEVER IN THE WORKTREE'S OWN. The snapshot is an observation
-// of the worktree, and an observation that stages the developer's every change into their own index
-// has changed what they will commit next: a lab user who ran a remote compile found their whole tree
-// staged. git's interface for "operate on this index" is GIT_INDEX_FILE (extdeps.git
-// git_temporary_index_env_binding), so every staging step runs under it, against a copy of the
-// worktree's index made for this one snapshot. Copying -- rather than reading HEAD into an empty one --
-// keeps every bit the worktree's index carries (skip-worktree entries of a sparse checkout, the stat
-// cache), so the tree written is exactly the tree `git add -A` on the real index wrote before; a
-// worktree that has no index yet starts the private one empty, which is also what `add -A` did, and
-// only an absent index does: one that exists and could not be copied refuses. The
-// copy lives in a fresh directory under the repository's own git directory, so it is never a shared
-// name and never appears in the worktree, and it is removed on every path; one that cannot be removed
-// refuses the snapshot rather than leave a stray index behind.
 type SnapshotPrivateIndex
   = SnapshotIndexReady { directory: String, index: String }
   | SnapshotIndexRefused { step: String, detail: String }
@@ -131,17 +103,9 @@ fn snapshot_in_private_index(git: String, worktree: String, index: String) -> Sn
   }
 }
 
-// THE SNAPSHOT COMMIT'S IDENTITY IS MODELED, NEVER AMBIENT. `git commit-tree` needs an author and a
-// committer; a box with no git user.name/user.email -- a GitHub-hosted runner, a fresh machine -- kills the
-// snapshot outright ('empty ident name ... not allowed', run 45003889136). The snapshot moves no ref and is
-// garbage when the run ends, so WHO signs it is a modeled constant, not a fact about the machine: passed as
-// `-c` config on the invocation itself, the snapshot is identical on every box and cannot be steered by a
-// hostile ambient config. (The same class bit ctrl's isolated dashboard tests; ctrl commit 79cacb5f.)
 data compute_snapshot_author_name: String = "gunbc compute snapshot"
 data compute_snapshot_author_email: String = "snapshot@compute.gunbc.invalid"
 
-// THE ONE commit-tree argv shape for attempt snapshots. Pure and checkable (the witness pins it);
-// snapshot_worktree is the only caller.
 fn snapshot_commit_tree_args(tree: String, message: String) -> List<String> {
   ["-c", join(["user.name=", compute_snapshot_author_name], ""), "-c", join(["user.email=", compute_snapshot_author_email], ""), "commit-tree", tree, "-p", "HEAD", "-m", message]
 }
@@ -159,8 +123,6 @@ fn snapshot_worktree(git: String, worktree: String) -> SnapshotResolution {
   }
 }
 
-// The subject tree's file list, from git rather than a directory walk, so the selection is over the
-// exact snapshot and not over whatever the filesystem holds a moment later.
 type TreeListing
   = TreeListed { paths: List<String> }
   | TreeListingRefused { detail: String }
@@ -179,11 +141,6 @@ fn show_file(git: String, worktree: String, commit: String, path: String) -> Str
   }
 }
 
-// THE CANDIDATES A PATTERN CAN REACH, READ FROM THE SNAPSHOT. The layout bounds which files are read
-// (gunbc.compute.test_selection claim_candidate_paths); each is read from the snapshot, not the working tree, so what
-// is selected is what runs. A candidate the snapshot cannot show refuses the selection rather than being skipped:
-// skipping it would report a narrower selection as the pattern's. Shared by this route and the remote one
-// (gunbc.compute.remote_build_client), so the two read the same candidates the same way.
 type CandidateReading
   = CandidatesRead { candidates: List<ClaimCandidate> }
   | CandidateUnreadable { path: String }
@@ -199,9 +156,6 @@ fn read_claim_candidates(git: String, worktree: String, commit: String, paths: L
   })
 }
 
-// One selected module's result in the report. A module whose every named claim the home policy declined is reported
-// beside the modules that ran; a selection in which EVERY named claim is declined never reaches here -- it is refused
-// at selection (gunbc.compute.test_selection SelectionAllDeclined).
 type ModuleRun
   = ModuleRan { label: String, module_path: String, planned: List<String>, declined: List<WitnessStanding>, ending: String, identity: String, document: String, host_record: String }
   | ModuleAllDeclined { label: String, module_path: String, declined: List<WitnessStanding> }
@@ -223,12 +177,6 @@ fn run_selected_module(instance: HostDashboardInstance, commit: String, m: Claim
   }
 }
 
-// A HOST-RECORD LOSS COUNTS AGAINST THE MODULE'S VERDICT, and that is the point of carrying it this
-// far. The worker CLIs are where a compute result stops being a value and becomes an exit code, so a
-// loss that reaches here and is not counted is a loss nobody ever hears about: the dependent request
-// dropped it at one seam (compute_provide_dependent) and these two consumers dropped it at the next
-// (side-chat review at f5344b28). The work's own ending is still reported verbatim in the receipt --
-// what changes is only whether the run is called clean.
 fn module_run_succeeded(r: ModuleRun) -> Bool {
   match r {
     ModuleRan { label: _, module_path: _, planned: _, declined: _, ending, identity: _, document: _, host_record: record } => ending == "succeeded" && record == ""
@@ -321,9 +269,6 @@ fn test_run_succeeded(r: TestRunReport) -> Bool {
   }
 }
 
-// THE COMMAND A WORKER RUNS, spelled once here so the guidance that tells the worker and the CLI that
-// answers it cannot disagree. The pattern is the worker's to choose: the package under dag/test/claim
-// that mirrors what it changed, as a subtree pattern in `gunbc test`'s label space (the declared module path).
 data test_process_receipt_name: String = ".gunbc-test-receipt.json"
 data test_process_pattern_placeholder: String = "//test/claim/<package>/..."
 
@@ -331,9 +276,6 @@ fn test_process_receipt_path(worktree: String) -> String {
   join([worktree, "/", test_process_receipt_name], "")
 }
 
-// COMPILING A CLOSURE IS THE SAME SHAPE: snapshot the worktree, ask the provider for CompileEntry of
-// the snapshot, hand back the outcome. The bar a worker reads from the receipt is the compiler's own:
-// zero blocking diagnostics (advisories are not the bar, and the count of them is not a score).
 data compile_process_receipt_name: String = ".gunbc-compile-receipt.json"
 data compile_process_entry_placeholder: String = "<entry .dag whose closure includes your change, e.g. dag/gunbc/roadmap/roadmap_serve.dag>"
 
@@ -370,11 +312,6 @@ fn compile_entry_cli(repo_root: String, worktree: String, entry: String, receipt
   }
 }
 
-// THE CLI. `pattern` is a claim pattern as `gunbc test` reads one (`//test/claim/roadmap/...`,
-// `//test/claim/roadmap/roadmap_verify_witness:all`, `//test/claim/roadmap/roadmap_verify_witness:<fn>`).
-// The report is written to receipt_path; the exit is zero only when at least one claim was planned and
-// every selected module ran green or was wholly declined by the floor's home policy. A pattern that
-// plans nothing is refused at selection with the reason (gunbc.compute.test_selection TestSelectionRefusal).
 fn test_pattern_cli(repo_root: String, worktree: String, pattern: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: r } => ExitFailure { code: 2, reason: join(["gunbc test: no dashboard instance is rooted at ", r], "") }

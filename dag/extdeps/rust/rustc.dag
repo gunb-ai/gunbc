@@ -27,30 +27,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// rustc reads a crate from STANDARD INPUT when the input filename is `-`, the cited interface this
-// operation binds. Beyond convenience: the alternative materializes a candidate's emitted source as
-// a file inside the tree, and the batch executor builds its module index ONCE at startup, so a file
-// appearing mid-run is invisible to that index at best and poisons later entries at worst. stdin
-// keeps a candidate a value rather than a tree mutation.
-
-// THE SCRIPT IS A FIXED LITERAL WITH POSITIONAL PARAMETERS, WHICH IS THE PROPERTY THAT MATTERS, AND
-// THE SIMPLER SPELLINGS WERE TRIED RATHER THAN ASSUMED AWAY (review 54507 flagged the shape).
-// Source and edition arrive as $1 and $2 and are never spliced into the script body, so no
-// candidate can escape a quote — the discipline extdeps.shell already applies to its own multi-step
-// operations (FilesAndSymlinksWithMode, FilesByNameSorted), the precedent this row follows.
-//
-// WHY EACH SHORTER FORM FAILS, MEASURED ON THIS HOST: rustc writes its temporaries BESIDE its
-// output path, so `-o /dev/null` and `--emit=metadata=/dev/null` both fail with `could not create a
-// temp dir` — and by printing an `error:` line, which an observer reading the diagnostic stream
-// would have read as the CANDIDATE being rejected. A fixed output path under /tmp removes the temp
-// dir but races concurrent scoring, which a best-of-N harness does constantly. So the
-// per-invocation directory is what makes the observation attributable to the candidate.
-//
-// WHAT WOULD DISSOLVE IT: a modeled composition primitive over the shell surface — a pipe and a
-// scoped temporary directory expressible as nodes — at which point this row is those nodes and the
-// literal goes. None exists today, so this is the honest bottom transport rather than a
-// routed-around one, recorded as an observation, not a self-approved deferral.
-
 service rustc.Check {
   operation CheckSourceText {
     requires none
@@ -74,11 +50,6 @@ service rustc.Check {
     }
   }
 
-  // THE FILE-BACKED SIBLING OF CheckSourceText, for a consumer whose claim is about a WRITTEN file
-  // (v2-emitter-direct-rust-door: the handback owes the source on disk and rustc's result ON THAT
-  // FILE). Same fixed-literal script and the same per-invocation scoped output directory; the only
-  // difference is that the path arrives as positional $1 and is read by rustc instead of stdin, so
-  // the observation is attributable to the bytes at that path, not to a string held in memory.
   operation CheckSourceFile {
     requires none
     input { path: String, edition: String = "2021" }
@@ -102,12 +73,6 @@ service rustc.Check {
   }
 }
 
-// rustc reports its own identity in a KEYED, LINE-ORIENTED form under `--version --verbose`: the
-// first line is the human release line, and every later line is `<key>: <value>`. That format is
-// what this operation binds, and it is bound rather than the bare `--version` line because the bare
-// line omits the host triple and the commit hash — the two facts that decide whether one
-// measurement may be compared to another at all. Nothing here composes those fields into a
-// repository-specific identity string: which fields a consumer joins on is the consumer's fact.
 service rustc.Identity {
   operation VersionVerbose {
     requires none
@@ -124,9 +89,6 @@ service rustc.Identity {
   }
 }
 
-// The verbose output's keyed lines are read by KEY, never by position. rustc's own release notes
-// have added fields to this block, so an index would silently name a different field after a
-// toolchain bump, while a key that stops being emitted returns Absent and refuses.
 fn rustc_version_verbose_release_line(stdout: String) -> String {
   match split(s: stdout, delimiter: "\n") |> first {
     Present { value: line } => line
@@ -141,8 +103,6 @@ fn rustc_version_verbose_field(stdout: String, key: String) -> String? {
     |> first
 }
 
-// `rustc --version` of a specific rustc binary: prints `rustc <semver> (<commit> <date>)`, the
-// toolchain that binary IS, read from the binary rather than from any configuration naming it.
 fn rustc_program_at(path: NonEmptyStr) -> ProgramIdentity = uncataloged_program(invocation: path)
 
 fn rustc_version_command(rustc: String) -> ArgvCommand {

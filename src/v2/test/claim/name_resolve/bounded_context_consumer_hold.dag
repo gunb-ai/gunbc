@@ -1,65 +1,13 @@
 module v2.test.claim.name_resolve.bounded_context_consumer_hold
 
-// =================================================================================================
-// claim_all conjoins EVERY cell (a claim_all that leaves cells out is a green that skips work);
-// no stub cell may remain at land time.
-//
-// LEAF (b) of node namespace-reference-derived-producer-bounded (plan gunbc.plans.names_without_imports,
-// compiler-core split of #17984).
-//
-// THE PROPERTY (leaf b): the bounded door (v2.compiler.name_resolve
-// resolution_context_of_importer_roots_and_census_roots, leaf (a), PR #18017) HOLDS EVERY CONSUMER of
-// v2.compiler.name_resolve resolve_in_context: for every read a consumer makes of a context or its
-// resolved output, the bounded construction (name-table side as CensusTrees) answers IDENTICALLY to the
-// full construction (name-table side as NormalizedTrees), except that a read of content census entries
-// genuinely do not carry (fn/test-fn body expressions, data values -- parsed normalize_census_node) is
-// answered Absent by the consumer's OWN lookup path with its own named cause. A census entry ever
-// SERVING such a read is the defect (gunbc.design_argument::fail_closed). No production refusal arm is
-// added by this file: the refusal is Absent surfacing through the existing readers.
-//
-// THE POPULATION AND THE ORACLE are still-crab-611's, called BY FULL PATH from
-// v2.test.claim.name_resolve.bounded_context_census_entries (all_full_roots, importer_roots,
-// census_side_roots, census_roster_from_full): the roster never derives from either index's shape and
-// is never a hand-list. This file lowers nothing, reads no file directly, and adds no by-spelling
-// binder. Zero import lines: every non-kernel reference is a full path, per the names_without_imports
-// operator rule.
-//
-// LEG SET:
-//   C1-C3  v2.compiler.infer's index readers: symbol_index_lookup (whole declaring Node),
-//          symbol_index_declared_type_params_at, symbol_index_declares_service_payload_at
-//          (realization_entries) answer identically bounded-vs-full over the census roster.
-//   C4     RED fixture: a consumer read of census-dropped content answers Absent with its own cause;
-//          claim-side fixture only.
-//   B1     v2.compiler.resolve lexical selection (symbol_index_candidate_category) verdicts identical.
-//   A1     importer-side subject resolves through the bounded door exactly as through the full door
-//          (closure_declarations_demand reads importer roots only; census roots never enter roots).
-//   D1     v2.compiler.source_root_eval import-target attribution: a refusal naming a census-side
-//          import target carries the same target on both sides.
-//   F1     v2.lens.service_operation_visibility markers for a census-side operation identical.
-//   AL1-3  alias expansion over census entries through the fixed-point pending bind
-//          (symbol_index_bind_pending_round defers, never drops): captured AliasBindingRow re-export
-//          chains, alias-declaration rows scanned from census shells, and the cross-boundary DEFERRED
-//          row binding at the fixed point, order-free. RED twin: alias target absent from both sides
-//          refuses WITH the provider's standing clause on the bounded side.
-//   E1     v2.lens.module_graph edge-fold Node-discard + per-key digest equality discriminant: served
-//          by a per-key digest, owned by the producer-rewrite lane (still-crab-611's
-//          before/after edge-projection digests), named here so the consumer map is complete.
-// =================================================================================================
-
 data rcch_prefix: String = "[rcch]"
 
-// The importer subject for A1: the FIRST importer module of still-crab-611's fixed population
-// (their data importer_modules = [v2.lens.visibility, v2.lens.determinism]). Claim-side fixture data,
-// not a binder.
 data rcch_importer_home: String = "v2.lens.visibility"
 
 fn rcch_mark(field: String, value: String) -> Bool {
   gunbc.instruments.reference_derived_projection_support.mark_under(prefix: rcch_prefix, field: field, value: value)
 }
 
-// THE BOUNDED CONTEXT: leaf (a)'s door, one fill route, membership decided by the caller (still-crab-611's
-// population). Full side: resolution_context over the same population as full trees. Both are built
-// exactly as the leaf (a) claim file builds them.
 fn rcch_bounded_context() -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext> {
   v2.compiler.name_resolve.resolution_context_of_importer_roots_and_census_roots(
     lm: v2.extdeps.languages.dag.dag_language_model(),
@@ -89,9 +37,6 @@ fn rcch_digest_of(n: Node) -> String {
   to_string(value: v2.std.node.content_hash(n: n))
 }
 
-// CELL C1: infer's whole-declaring-Node reader answers identically on both sides for every
-// census-roster key (symbol_index_lookup is what v2.compiler.infer asks at its path for the whole
-// declaring declaration). Equality is the served Node's canonical digest, never the authored text.
 fn rcch_pair_digest(b: v2.compiler.name_resolve.ResolutionContext, f: v2.compiler.name_resolve.ResolutionContext, k: v2.std.qualified_name.QualifiedName) -> Int {
   let lb = v2.std.symbol_index.symbol_index_lookup(index: b.symbol_index, qualified_path: k)
   let lf = v2.std.symbol_index.symbol_index_lookup(index: f.symbol_index, qualified_path: k)
@@ -109,14 +54,6 @@ fn rcch_pair_digest(b: v2.compiler.name_resolve.ResolutionContext, f: v2.compile
   }
 }
 
-// CELL C1: symbol_index_lookup (the whole-declaration-node reader) across the doors.
-// Importer-side keys: the SAME node both sides (importer roots fold fully in both contexts) --
-// required to hold. Census-side keys: the answer is recorded, not demanded -- the census
-// side folds from census_tree_binding_source (the lowered tree), so a key may answer on the full
-// fold and be Absent on the bounded fold; the per-outcome counts are the consumer-map datum for this
-// reader (still-crab-611's entry shape), keyed by the roster: equal digests, both-present-differing
-// digests (the lowered census-tree payload versus the full-fold node), and presence flips between
-// the doors (which must not occur -- the bounded construction keeps every census key).
 fn rcch_lookup_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -188,9 +125,6 @@ fn rcch_lookup_identity_v() -> Bool {
   }
 }
 
-// CELL C2: the ONE genuine per-entry structure infer reads -- declared type parameters
-// (symbol_index_declared_type_params_at) -- identical bounded-vs-full, read through the resolved entry,
-// never the authored spelling.
 fn rcch_type_params_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -215,9 +149,6 @@ fn rcch_type_params_identity_v() -> Bool {
   }
 }
 
-// CELL C3: the realization fact (realization_entries), read by infer's
-// symbol_index_declares_service_payload_at and by v2.lens.service_operation_visibility, answers
-// identically.
 fn rcch_service_payload_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -242,20 +173,6 @@ fn rcch_service_payload_identity_v() -> Bool {
   }
 }
 
-// CELL C4: RETIRED (with the reason, per the drop-with-reason rule). The fixture pinned "a consumer
-// read of census-dropped content answers Absent with its own named cause", but the split agreement has
-// not yet NAMED a production consumer that makes that read at this grain: there is no production read
-// path to aim the fixture at, and a claim-side stand-in would pin a synthetic arm no consumer owns --
-// the ORACLE side was wrong (no named read exists to witness), so removal is correct. The census-dropped
-// CONTENT stays witnessed as data by C1's census_only_full / present_diff marks, and the residency
-// refusals by C6/C7. If the split agreement names the read, the cell returns with the named consumer.
-
-// CELL B1: v2.compiler.resolve's lexical-selection reader (v2.std.symbol_index.symbol_index_candidate_category)
-// answers identically bounded-vs-full for every roster key and every importer-roster key. The category is
-// read through the index (declared payload + namespace-body presence), never off authored text: the census
-// shells carry exactly those facts (C2/C3 hold them identical), so a category flip between the doors is the
-// defect. The candidate node is a fixed synthetic: the reader keys on candidate.path only (:880), and the
-// node field never enters the verdict -- pinned here so a second key on the node would show as red.
 fn rcch_b1_candidate(k: v2.std.qualified_name.QualifiedName) -> v2.std.symbol_index.LexicalBindingCandidate {
   v2.std.symbol_index.LexicalBindingCandidate {
     path: k,
@@ -302,15 +219,6 @@ fn rcch_lexical_selection_identity_v() -> Bool {
   }
 }
 
-// CELL A1: an importer-side subject still resolves through the bounded door exactly as
-// through the full door: closure_declarations_demand reads importer roots only, so bounding the
-// name-table side must not move the subject's verdict. Admission built by the shared producer
-// (v2.lens.reference_deps admission_from_module_root) from the subject's own full root.
-// CELL A1: bounding the name table must not MOVE an importer-side subject's verdict. The door
-// contract (still-crab-611): resolve_in_context folds only what the roots give it, so a
-// subject with off-roster imports refuses on BOTH sides with the same reason; the cell asserts
-// verdict equality (both accept, or both refuse with the same resolve_module_not_found presence),
-// not a required accept.
 fn rcch_side_verdict(ctx: v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext>, admission: v2.compiler.name_resolve.Admission) -> Int {
   match ctx {
     v2.std.diagnostic.Rejected { diagnostics: _ } => -2
@@ -344,14 +252,6 @@ fn rcch_importer_subject_resolves_both_v() -> Bool {
   }
 }
 
-// CELL D1: source_root_eval's import-target attribution (v2.compiler.source_root_eval.
-// native_import_target_attribution) across the doors, per module of the validated roots. The attribution
-// reads roots.by_name (the fold the reader consults) with the SAME import_binding_capture both doors
-// captured, so: an importer-side module (fully folded on both sides) must attribute IDENTICALLY; a
-// census-side module either attributes identically or the bounded side answers its OWN unreadable
-// attribution with its OWN named cause (native_import_target_module_not_indexed) while the full side
-// serves it -- the leaf (b) Absent-with-cause clause. A bounded refusal naming any other reason, or a
-// full-side unreadable answered by the bounded side, is the defect.
 fn rcch_d1_attribution(ctx: v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext>, module: v2.std.qualified_name.QualifiedName) -> String {
   let context = v2.compiler.source_root_eval.NativeTestContext {
     resolution: ctx,
@@ -403,11 +303,6 @@ fn rcch_import_attribution_identity_v() -> Bool {
   }
 }
 
-// CELL F1: v2.lens.service_operation_visibility's marker read (module_service_operation_identities_over_roots)
-// answers identically for every module of the validated roots, the bounded root list against the full one.
-// The markers derive from the resolved tree's realization entries -- C3 pins those identical between the
-// doors -- so a marker set that moved between the doors is the defect. Equality is the canonical digest of
-// the whole read (candidates in fold order), never an authored label.
 fn rcch_f1_read(roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>, home: v2.std.qualified_name.QualifiedName) -> String {
   to_string(
     value: v2.lens.service_operation_visibility.module_service_operation_identities_over_roots(
@@ -495,16 +390,6 @@ fn rcch_visibility_markers_identity_v() -> Bool {
   }
 }
 
-// CELLS AL1 and AL3 (folded into one digest leg): every binding row the doors captured -- the census
-// modules' re-export rows (x as y) and the importer rows -- enters the fixed-point binder
-// (v2.compiler.symbol_index_fill.symbol_index_bind_pending_round) on both sides, and the OUTCOME SET of
-// the round must agree order-free: each row either BINDS -- its target then reads in the round's index
-// with the same declaration digest on both doors -- or is DEFERRED with the same target on both doors
-// (the round defers, never drops). The join is a set containment in both directions over the entry
-// texts, so a fold-order difference between the constructions cannot move the verdict (AL3, order-free);
-// a row bound on one door and deferred on the other, or bound to different declarations, is the defect
-// (AL1). Rows whose target is absent from BOTH sides are pinned in the same digest as deferred twice --
-// the RED twin still-crab-611's standing clause covers.
 fn rcch_alias_entries(side: v2.compiler.name_resolve.ResolutionContext) -> String {
   std.algebra.fold_list(
     xs: side.roots.roots,
@@ -535,9 +420,6 @@ fn rcch_alias_entries(side: v2.compiler.name_resolve.ResolutionContext) -> Strin
   )
 }
 
-// Entry helpers for the door comparison. An entry line is `bind;<target>;<digest>` or
-// `defer;<target>` (built by rcch_alias_entries). ';' never occurs inside a dotted target,
-// so a ';' split recovers kind and target exactly.
 fn rcch_entry_kind(e: String) -> String {
   if std.algebra.string_contains(s: e, pattern: "bind;") {
     "bind"
@@ -554,17 +436,6 @@ fn rcch_entry_target(e: String) -> String {
   std.algebra.fold_list(xs: one, empty: "", cons: fn(acc, seg) { acc + seg })
 }
 
-// The consumer-hold comparison for the alias/reexport fold (bounded entries a, full entries bb):
-//   full BINDS are owed verbatim (target + digest) on the bounded side;
-//   a full DEFER may be bound by the bounded door (door holds the content -- that is the door's
-//     job) or still deferred, but must never be silently DROPPED;
-//   a bounded DEFER must exist on the full side too (a bounded-only defer means the bounded
-//     side invented a target the full fold never saw);
-//   a bounded BIND the full fold never saw must be one the full side deferred (bounded may not
-//     mint binds out of nothing).
-// b is the BOUNDED side's context: a full defer absent from the bounded fold is a drop UNLESS
-// the bounded door's symbol index serves the target -- a door-prebound target never becomes a
-// pending row, so its absence from the pending fold is the door holding content, not a drop.
 fn rcch_door_holds(index: v2.std.symbol_index.SymbolIndex, t: String) -> Bool {
   match v2.std.symbol_index.symbol_index_lookup(
     index: index,
@@ -593,10 +464,6 @@ fn rcch_alias_door_agrees_v(a: String, bb: String, b: v2.compiler.name_resolve.R
         if std.algebra.string_contains(s: a, pattern: "bind;" + t + ";") || std.algebra.string_contains(s: a, pattern: "defer;" + t) || rcch_door_holds(index: b.symbol_index, t: t) {
           acc
         } else {
-          // TOLERATED, COUNTED: the pending fold is door-fed -- an import the admission never
-          // admitted never enters the bounded fold (door construction, cf. cell A1), so its defer
-          // row legitimately vanishes. The consumer-facing duty for such a target is the LOCATED
-          // refusal, pinned by census_subject_refused_in_bounded / absent_probe_refusal_leg.
           let _d1 = rcch_mark(field: "door_full_defer_absent_bounded", value: t)
           acc
         }
@@ -653,18 +520,6 @@ fn rcch_alias_reexport_identity_v() -> Bool {
   }
 }
 
-// AL2 (alias DECLARATION inside a census root, kept unlowered, binds with the same declaring path):
-// RETIRED. still-crab-611's rcl claim_all rows (executed 02:55:09Z, binary 9f616ba00832, tree
-// bdd870cc3d8+patch = exactly what merged as #18017) cover the alias-declaration bind population
-// (agree 141/141/141, c1-c6 true); a claim-side duplicate of that executed coverage would be a second
-// binder's worth of machinery for a fact already witnessed, and the runner contract retires such cells
-// with the manager's blessing (still-crab-611 msg, 21-floor ruling). The rows, sha and head are banked
-// beside the PR.
-
-// CELL AL3: the round's DEFERRED set is the fixed-point fuel -- a row deferred on one door must be
-// deferred on the other with the same target (defers, never drops), and the bound set must carry the
-// same declaration digests. The AL1 digest leg folds this in; this leg pins the deferred COUNT
-// separately so a drop shows as a count change, not a digest reshuffle.
 fn rcch_alias_cross_boundary_deferred_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -686,9 +541,6 @@ fn rcch_alias_cross_boundary_deferred_v() -> Bool {
             empty: 0,
             cons: fn(acc, e) { if std.algebra.string_contains(s: e, pattern: "defer;") { acc + 1 } else { acc } }
           )
-          // The hold is the SUBSET: every bounded defer is also a full defer (a bounded-only
-          // defer means the bounded fold invented a pending row the full fold never saw).
-          // Full-only defers are the door holding content full lacks -- expected, not a move.
           let only_b = std.algebra.fold_list(
             xs: std.host_text.string_split_on(s: eb, delimiter: "
 "),
@@ -713,11 +565,6 @@ fn rcch_alias_cross_boundary_deferred_v() -> Bool {
   }
 }
 
-// CELL E1: RETIRED (comment-only; never a cell). The v2.lens.module_graph edge fold answers from the
-// bounded door (lookups discard the Node; the one equality discriminant served by a per-key digest).
-
-// THE CELLS AS LEGS: the host maps only ProcessExit to a verdict; one entry per cell, per-cell rc and
-// stdout recorded by the roster runner, binary sha beside each row.
 fn lookup_identity_over_census_roster() -> std.process.ProcessExit {
   if rcch_lookup_identity_v() {
     std.process.ExitSuccess
@@ -766,22 +613,8 @@ fn importer_subject_resolves_both() -> std.process.ProcessExit {
   }
 }
 
-// (C4's leg retired with its cell; see the retirement note above.)
-
-// THE CENSUS-SIDE SUBJECT: v2.lens.mock_totality -- a census-roster module with ZERO import lines.
-// Executed on main's binary over this tree: an import-bearing census subject is refused by BOTH
-// doors for its off-roster import target (c7_not_found=true on the full side too), which would
-// confound the residency discriminator; the import-less subject isolates the refusal reason to
-// the subject's residency (mock_bounded_not_found=true bounded, refusal only there). The roster
-// tie cell binds this fixture to the LIVE census roster so a roster move changes its meaning loudly.
 data rcch_census_subject_home: String = "v2.lens.mock_totality"
 
-// Ordered prefix test on the dotted text: the segment state machine walks the split ONCE from the
-// head, requiring [v2, lens, leaf] as the FIRST three segments (state only advances in order, any
-// mismatch parks the fold). Segment reads go through qualified_name_to_dotted_string +
-// string_split, not the tail-side last_segment readers (which read from the END of the spine).
-// The delimiter is the unicode scalar 46 ('.'), the value of v2.std.qualified_name's own
-// qualified_name_dotted_delimiter (std.types.Char is branded Int).
 fn rcch_qn_under_leaf(key: v2.std.qualified_name.QualifiedName, leaf: String) -> Bool {
   let segs = std.host_text.string_split_on(
     s: v2.std.qualified_name.qualified_name_to_dotted_string(qn: key),
@@ -825,11 +658,6 @@ fn rcch_census_subject_in_live_roster_v() -> Bool {
   )
 }
 
-// Residency pair over ONE admission from the ONE producer: the bounded door must refuse a
-// census-side module at the provider with the standing resolve_module_not_found clause (the
-// census rows never turn the name table into a compiler), and the full side must resolve it --
-// or refuse for some reason OTHER than module-not-found, which is resolution depth, not scope
-// (still-crab-611's twin semantics for the scope leg).
 fn rcch_census_subject_refused_in_bounded_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
     Absent => false
@@ -904,8 +732,6 @@ fn census_subject_resolves_in_full() -> std.process.ProcessExit {
   }
 }
 
-// Probe (diagnostic, not in claim_all): step-by-step residency refusal with door accessors, the
-// the scope-leg idiom still-crab-611's rows use. Marks name the last completed step on refusal.
 fn rcch_probe_bounded_residency_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
     Absent => false
@@ -958,8 +784,6 @@ fn probe_bounded_residency() -> std.process.ProcessExit {
   }
 }
 
-// Residency probe on the import-less census subject (mock_totality): isolates the refusal reason
-// to the subject itself, no import lines in the admission.
 fn rcch_mock_residency_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: "v2.lens.mock_totality") {
     Absent => false
@@ -997,10 +821,6 @@ fn mock_residency() -> std.process.ProcessExit {
   }
 }
 
-// Census key census (diagnostic for still-crab-611's roster maintenance, not in claim_all): per
-// census module, how many keys census_roster_from_full() returns over THIS tree. Segment prefix
-// test uses the reader route (init/last_segment + symbol_eq); module list mirrors the
-// seven names in still-crab-611's claim data at 3e40b2cdd2e.
 fn rcch_count_under(leaf: String) -> Int {
   std.algebra.fold_list(
     xs: rcch_census_keys(),
@@ -1029,10 +849,6 @@ fn census_key_counts() -> std.process.ProcessExit {
     std.process.exit_failure(reason: "rcch: census_key_counts unreachable branch")
   }
 }
-
-// The consumer-side retention floor on the door: total-node order of the whole context,
-// non-fabrication for an off-roster probe key, and roster-scoped held-node order. These mirror the
-// still-crab-611 retention legs from the CONSUMER side and reuse their oracle verbatim by full path.
 
 fn rcch_total_nodes_order_v() -> Bool {
   match rcch_bounded_context() {
@@ -1134,9 +950,6 @@ fn claim_all() -> std.process.ProcessExit {
   }
 }
 
-// NATIVE-DISCOVERABLE CELLS: the v2 native test lane (:all) adjudicates test fns; each delegates to
-// the same _v() checker the claim-route claim_all() conjunction consumes. One rule, two routes.
-
 test fn c1_lookup_identity_over_census_roster() -> Bool { rcch_lookup_identity_v() }
 test fn c2_declared_type_params_identity() -> Bool { rcch_type_params_identity_v() }
 test fn c3_service_payload_identity() -> Bool { rcch_service_payload_identity_v() }
@@ -1151,10 +964,6 @@ test fn d1_import_attribution_identity() -> Bool { rcch_import_attribution_ident
 test fn f1_visibility_markers_identity() -> Bool { rcch_visibility_markers_identity_v() }
 test fn al1_alias_reexport_identity() -> Bool { rcch_alias_reexport_identity_v() }
 test fn al3_alias_cross_boundary_deferred() -> Bool { rcch_alias_cross_boundary_deferred_v() }
-
-// RUN-ROUTE LEGS for the filled cells: ProcessExit verdicts so the per-cell run route (sc611 contract)
-// (gunbc run --entry <file> --function <cell> --source-root dag --source-root src/v1 --source-root src/v2)
-// prints held/did-not-hold with the [rcch] marks beside head+binary sha.
 
 fn lexical_selection_identity_leg() -> std.process.ProcessExit {
   if rcch_lexical_selection_identity_v() {

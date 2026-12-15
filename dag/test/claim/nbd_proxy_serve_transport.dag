@@ -23,16 +23,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FIELD GRAIN. Every assertion below reads the described commands' fields -- the program
-// against the cited identity row, argument words by membership -- and NONE of them joins the words
-// into a surface to search. The joined-string oracle this module used to assert through
-// (extdeps.bmc.webui.nbd_proxy_serve nbd_proxy_serve_argv_surface_text and
-// nbd_proxy_serve_has_no_shell_supervision_grammar, with the marker detector and its red control)
-// retired with the raw word lists it guarded: the no-supervision law it enforced (operator ruling
-// 2026-07-14, no trap/&/$! ShellStmt vocabulary) is now structural -- the realization takes
-// command words into a systemd transient unit (gunbc.host.host_effect_nbd_proxy_serve) and offers no
-// shell-statement vocabulary at all, so there is no surface a detector could meaningfully read.
-
 fn words_contain(words: List<String>, word: String) -> Bool {
   fold(words, init: false, f: (acc, w) => acc || w == word)
 }
@@ -101,9 +91,6 @@ fn nbd_proxy_serve_cited_tool_names_includes_socat() -> Bool {
   )
 }
 
-// THE RETIRED SCAFFOLD'S STANDING. The row was a Scaffold bound to the raw websocat word list; the
-// dispatch it dissolved into landed and the legs are described commands, so it is Terminal with a
-// reason that names both facts and the one obligation that moved with the header word.
 test fn nbd_proxy_serve_systemd_realization_standing_is_terminal() -> Bool {
   match nbd_proxy_serve_systemd_realization_disposition {
     Terminal { reason: why } =>
@@ -138,12 +125,6 @@ fn witness_bmcweb_session_login_command_fields_hold() -> Bool {
 test fn nbd_proxy_serve_host_role_is_nbd_server() -> Bool {
   nbd_proxy_serve_requires_host_as_nbd_server()
 }
-
-// host_effect_nbd_proxy_serve's dissolution trigger DISSOLVED (both conditions met): observe-side
-// port/unit read-back is grounded on gunbc.systemctl_is_active_read (cited extdeps.systemd.systemctl
-// IsActive), and actuate-side typed argv dispatch (gunbc.systemd_run_transient,
-// gunbc.systemctl_stop_run) retired the WitnessBin systemd-run/systemctl scaffolding. These witnesses
-// exercise both halves.
 
 fn nbd_proxy_observe_port_test_scope() -> ProcessPortScope {
   ProcessPortScope {
@@ -183,10 +164,6 @@ test fn nbd_proxy_observe_port_inactive_capture_yields_port_absent() -> Bool {
   }
 }
 
-// This is the empty-observation-narrow guard (DESIGN.md recurring failure modes): a refused
-// observation ("I could not observe") must never render as PortInaccessible ("the port was
-// observed and is genuinely wrong") -- those are different facts with different remedies, and
-// collapsing them hides a systematically-broken read-back behind a plausible-looking answer.
 test fn nbd_proxy_observe_port_capture_refusal_yields_port_observation_refused_not_answer() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
   let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
@@ -230,11 +207,6 @@ test fn witness_systemd_run_transient_operation_argv_matches_authority() -> Bool
   }
 }
 
-// THE EMPTY POPULATION ABOVE CANNOT SEE A PROPERTY THAT NEVER REACHES THE EXECUTED WORDS, which is
-// exactly the defect measured on this seam: an operation may DECLARE a property input while its
-// transport template ignores it, and every empty-population caller stays green while a bounded unit
-// is launched unbounded. This control carries a real population so the materialized argv and the
-// extdeps authority must agree on the property word itself.
 test fn witness_systemd_run_transient_property_reaches_materialized_argv() -> Bool {
   match systemd_run_transient_unit_command(
     unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
@@ -246,11 +218,6 @@ test fn witness_systemd_run_transient_property_reaches_materialized_argv() -> Bo
   }
 }
 
-// THE WHITESPACE ARM IS THE ONE THE OLD COMPARISON COULD NOT SEE. join(a," ")==join(b," ") cannot
-// distinguish one word carrying a space from the words it would split into, so a value like a path
-// with a space passed the predicate whether or not the transport tokenised it correctly. Carrying
-// such a value here means the control fails if argv agreement is ever weakened back to a text
-// comparison: the words still join to the same text, and only cardinality separates them.
 test fn witness_systemd_run_property_value_with_space_keeps_token_identity() -> Bool {
   match systemd_run_transient_unit_command(
     unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
@@ -262,20 +229,12 @@ test fn witness_systemd_run_property_value_with_space_keeps_token_identity() -> 
   }
 }
 
-// THE ENCODING'S OWN PRECONDITION IS ASSERTED, not assumed. argv_exact_token_equal is injective
-// only while no word contains the separator; a word that does must refuse rather than compare.
 test fn witness_argv_exact_token_equal_separates_split_words() -> Bool {
   !argv_exact_token_equal(left: ["a b"], right: ["a", "b"])
     && argv_exact_token_equal(left: ["a b"], right: ["a b"])
     && !argv_exact_token_equal(left: ["a\nb"], right: ["a\nb"])
 }
 
-// A PREDICATE THAT ONLY EVER RETURNS TRUE IS NOT A CONTROL. The two witnesses above compare one
-// authority against one materialization; if the transport template silently dropped the property
-// words, BOTH sides would drop them together only if the authority also stopped rendering them --
-// which this asserts it does not. The property word must be present in the authority's own output.
-// POSITIVE CONTROL FOR THE CUTOVER: the wire name reaches the projected words untransformed, in
-// position, in the non-wait start the nbd proxy's serve path actually runs.
 test fn witness_systemd_run_property_argv_renders_the_wire_name() -> Bool {
   match systemd_run_transient_unit_command(
     unit: "nbd-proxy-witness.service",
@@ -297,18 +256,6 @@ test fn witness_systemctl_is_active_operation_argv_matches_authority() -> Bool {
   systemctl_is_active_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr)
 }
 
-// ---- THE BMCWEB SESSION TOKEN READ (gunbc.host.host_effect_nbd_proxy_serve) ----
-//
-// The wet reader runs Filesystem.List and Filesystem.Read against the real token path; these
-// claims hold the POLICY seam that consumes what they reported. The observations below are built
-// through the filesystem observation fold over authored channel values, which is what the wet path
-// hands it. What they deliberately do not establish is that the host emits those bytes for /tmp --
-// that is transport coverage the hermetic fold cannot carry, and the fold's own witness
-// (test.claim.filesystem_absence_establishment_witness) records the same boundary.
-//
-// THE TWO RED CELLS ARE THE DEFECT AS FOUND. Before the observation fold, a refused read AND an
-// unreadable-but-present token both answered Absent, and the unit-start caller reported "BMCWEB
-// session token absent" for a file that was there. Both arms now refuse with their cause.
 fn token_observation(
   listing_success: Bool,
   entries: String,
@@ -365,8 +312,6 @@ test fn an_unlistable_token_directory_refuses_instead_of_absent() -> Bool {
   )
 }
 
-// POSITIVE CONTROL, absence arm: the same refused read, over a listing that does not name the
-// file, is the only route to "absent" -- the arms are decided by the LISTING, not the read.
 test fn a_token_absent_from_the_listing_still_refuses_as_absent() -> Bool {
   token_decision_reason(o: token_observation(
     listing_success: true,
@@ -392,8 +337,6 @@ test fn a_listed_and_read_token_starts_the_units() -> Bool {
   }
 }
 
-// The empty content is a third fact and is carried as one: the file exists, was read, and holds
-// no token -- a broken materialization, not an absent one.
 test fn an_empty_token_file_refuses_as_present_not_absent() -> Bool {
   string_contains(
     s: token_decision_reason(o: token_observation(

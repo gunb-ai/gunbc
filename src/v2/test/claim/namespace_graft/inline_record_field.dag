@@ -12,19 +12,8 @@ import v2.std.node { Symbol, symbol_intern_lexeme }
 import v2.std.text { String }
 import std.algebra { Cons, Empty, FreeMonoid }
 
-// A RECORD FIELD WHOSE TYPE IS AN INLINE RECORD IS NOT A NAMESPACE SPINE SEGMENT. The declaration
-// `R { inner: { a: Int } }` is a Conj with one Named edge to a Conj -- exactly the shape of one
-// containment wrapper -- and the spine recognizer once decided by shape alone, so symbol_index_fill
-// descended `inner` without extending the path: `m.R.a` was indexed and `m.R.inner` never was
-// (executed red on main at c890945d1ee). A spine segment is now one whose chain ends at the body the
-// graft stamped (v2.extdeps.languages.dag namespace_graft_spine_body_optional). The Arrow-domain
-// instance keeps its own controls (v2.test.claim.normalize.service_declaration_lowering). Three
-// claims over the one specimen, so a red names which half broke: the field, its nested field, and
-// the absence of the erased path.
 data inline_record_source: String = "module m\ntype R {\n  inner: { a: Int }\n}\n"
 
-// SUPPLIED TOKEN STREAM (v2.test.claim.parse.supplied_token_stream_support), paired below with the
-// fidelity claim that the real tokenizer emits exactly it (gunbc.design_argument::witness_one_interface pairing obligation).
 fn inline_record_stream() -> TokenStream {
   token_stream_new(all: [
     Token { class: ^dag_token_kw_module, lexeme: "module", file: ^inline_record_probe, start: 0, end: 6 },

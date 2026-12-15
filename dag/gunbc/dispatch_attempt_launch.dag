@@ -7,12 +7,6 @@ import extdeps.llm.cli { ReasoningEffort, ProviderModelSelection }
 import gunbc.dispatch_attempt { DispatchAttempt, dispatch_attempts_agree, dispatch_attempt_label }
 import gunbc.dispatch_credential_snapshot { TakenCredentialSnapshot, taken_credential_snapshot_attempt }
 
-// WHAT A LAUNCHED ATTEMPT IS: an executor that reads no attempt snapshot, with the attempt it runs as;
-// or the snapshot the attempt's preparation TOOK, which carries its attempt and its executor itself
-// (gunbc.dispatch_credential_snapshot TakenCredentialSnapshot). "Without an attempt snapshot" is not
-// "without a credential": codex binds its custody CODEX_HOME in place under its lock, and those
-// obligations stay on its own route (gunbc.roadmap.roadmap_dispatch_actuator codex_observed_inventory); the
-// harness has no vendor credential at all.
 type SnapshotFreeExecutor
   = CodexWithoutSnapshot
   | HarnessWithoutSnapshot
@@ -29,15 +23,6 @@ fn attempt_launch_attempt(launch: AttemptLaunch) -> DispatchAttempt {
   }
 }
 
-// THE PREPARED LAUNCH IS THE ONLY THING A LAUNCH LEG CONSUMES, AND IT IS SEALED. The alternatives above
-// are an ordinary coproduct, which the seed route does not seal (f13), so the seal is on this outer
-// record (record literals are refused outside this file on both routes) and its one mint is
-// admit_callers-confined to the one preparation producer, gunbc.roadmap.roadmap_dispatch_actuator
-// attempt_selection_launching, which every draw goes through. The spawn plan, the provider argv and the
-// belt's discard read the executor, the attempt and the snapshot from this value, so three states
-// that used to be runtime refusals at the spawn have no expression there: a Claude or Cursor launch
-// with no snapshot, a Codex or harness launch holding one, and a launch pairing one attempt's
-// snapshot with another attempt's worktree.
 type PreparedAttemptLaunch sole_constructor {
   launch: AttemptLaunch
   effort: ReasoningEffort
@@ -49,11 +34,6 @@ type AttemptLaunchPreparation
   = AttemptLaunchPrepared { prepared: PreparedAttemptLaunch }
   | AttemptLaunchForAnotherAttempt { reason: NonEmptyStr }
 
-// THE ONE JOIN, AT THE ONE BOUNDARY WHERE TWO INDEPENDENT INPUTS MEET. The belt names the attempt it
-// requested; preparation returns what it prepared. They are compared here, once, and a launch whose
-// attempt is not the requested one refuses rather than being relabelled -- an unrelated snapshot
-// never redefines which work is being launched. Past this mint nothing compares again, because
-// nothing downstream receives a second attempt.
 fn prepare_attempt_launch(
   requested: DispatchAttempt,
   launch: AttemptLaunch,
@@ -101,13 +81,6 @@ fn prepared_attempt_process_fingerprint(prepared: PreparedAttemptLaunch) -> NonE
   prepared.process_fingerprint
 }
 
-// WHAT EXECUTED THE ATTEMPT, as a fact of the attempt rather than a property of its provider: a real worker, or the
-// replay of a RECORDED end state (gunbc.dispatch_replay_recording). It is derived here from the same executor
-// value the launch is built from and is a REQUIRED field of the spawn origin the belt writes once per attempt
-// (gunbc.roadmap.roadmap_dispatch_destination DispatchSpawnOrigin), so no attempt record can exist without
-// answering it and a replayed attempt cannot be recorded as a real one: the value that selected the replay
-// executor is the value written. The recording is carried as its typed id (gunbc.dispatch_replay_recording RecordingId),
-// its named parts intact; it becomes text only on the wire, the spawn argv and the spawn-origin document.
 type DispatchExecutorOrigin
   = RealExecutorOrigin
   | ReplayExecutorOrigin { recording_id: RecordingId }

@@ -1,0 +1,11 @@
+module gunbc.planning.piece.aws_spot_unattended
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+
+data aws_spot_unattended: Piece = Piece {
+  id: pid(s: "aws-spot-unattended"),
+  name: "The AWS loop runs unattended on srv1 under its card ceiling",
+  produces: [changes(module_path: "gunbc.serving.flex_aws_router_rows", decl_name: "flex_aws_rented_unplaceable")],
+  needs: [],
+  checks: [seed_tests(module_path: "test.claim.live_deploy.flex_aws_loop_unit_witness", anchor: "the_srv1_deploy_writes_enables_and_restarts_the_loop"), seed_tests(module_path: "test.claim.fleet.flex_aws_pass_witness", anchor: "a_pass_that_cannot_read_its_demand_withholds_the_heartbeat")],
+}

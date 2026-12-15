@@ -24,9 +24,6 @@ import v2.test.claim.type_param_binder_frame { tpb_accepts, tpb_assemble }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Field and io-field where clauses parse and LOWER onto the field type through
-// body_lower_kept_where_clause (the type-variant reader). A malformed neighbour still refuses at parse.
-
 data refined_field_source: String = "module probe.gaps\n\ntype T { n: Int where range(min: 0) }\nfn f() -> Int { 1 }\n"
 data refined_io_field_source: String = "module probe.gaps\n\nservice S {\n  operation Op {\n    input { n: Int where range(min: 0) }\n  }\n}\n"
 data plain_field_source: String = "module probe.gaps\n\ntype T { n: Int }\nfn f() -> Int { 1 }\n"
@@ -174,11 +171,6 @@ test fn a_refinement_without_a_predicate_still_refuses_at_parse_holds() -> Bool 
   refinement_without_predicate_parsed() == false
 }
 
-// Agreement observation, not a wall. Both spellings assemble once `range` is declared in-module
-// (tpb_assemble subject `p`). A violating -1 is not a fatal on either spelling: predicate
-// enforcement is the sibling gunbc.recurring_failure_mode
-// refinement_predicate_enforced_only_where_the_value_is_a_literal. The previous equality of
-// infer_fatal_reason values was vacuous (both resolve_module_not_found when the module was not `p`).
 test fn an_inline_field_and_a_type_alias_assemble_with_declared_range_holds() -> Bool {
   tpb_accepts(o: tpb_assemble(src: inline_field_bad_source))
     && tpb_accepts(o: tpb_assemble(src: alias_field_bad_source))

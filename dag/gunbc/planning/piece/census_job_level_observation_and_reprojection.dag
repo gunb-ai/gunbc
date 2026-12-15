@@ -1,0 +1,12 @@
+module gunbc.planning.piece.census_job_level_observation_and_reprojection
+
+import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.census_installation_token_via_app_jws_route { census_installation_token_via_app_jws_route }
+
+data census_job_level_observation_and_reprojection: Piece = Piece {
+  id: pid(s: "census-job-level-observation-and-reprojection"),
+  name: "Prospect rows derive from job-level observation over every page of every attempt",
+  produces: [creates(module_path: "test.claim.census_job_level_observation_witness")],
+  needs: [census_installation_token_via_app_jws_route.id],
+  checks: [owed_tests(module_path: "test.claim.census_job_level_observation_witness"), seed_tests(module_path: "test.claim.run_attempt_census_witness", anchor: "witness_job_count_alone_decides_execution")],
+}

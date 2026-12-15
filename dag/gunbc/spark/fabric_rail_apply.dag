@@ -26,11 +26,6 @@ import gunbc.spark.fabric_rail_desired { FabricRailDesired, fabric_rail_desired,
 import extdeps.netplan.netplan { NetplanDocumentRendered, NetplanDocumentRefused, netplan_document_rendering_wire }
 import gunbc.spark.fabric_reach { ReachManagementLan }
 
-// APPLY THE RAIL ADDRESSING TO EVERY HOST ON THE FABRIC, over the administrator password session,
-// one privileged script per host made of the desired row: write the rendered netplan document whole,
-// generate and apply it, and read the address back off the leg. The same leg shape as the pair
-// apply, reused rather than re-authored.
-
 data fabric_rail_apply_receipt_path: String = "target/fabric-rail-apply-receipt.txt"
 data fabric_rail_apply_attempt_raw: String = "fabric-rail-apply"
 
@@ -51,8 +46,6 @@ fn fabric_rail_host_plan(d: FabricRailDesired, netplan_text: String) -> SparkPai
   SparkPairHostApplyPlan { host: d.host, unit_name: fabric_rail_connection_name, script: fabric_rail_host_script(d: d, netplan_text: netplan_text) }
 }
 
-// A HOST WHOSE DOCUMENT THE EMITTER REFUSES REFUSES THE WHOLE APPLY, before any leg runs: a rail
-// applied to some hosts and not others is a partial fabric.
 type FabricRailPlans
   = FabricRailPlansReady { plans: List<SparkPairHostApplyPlan> }
   | FabricRailPlansRefused { cause: String }
@@ -80,8 +73,6 @@ fn fabric_rail_all_applied(outcomes: List<SparkPairHostApplyOutcome>) -> Bool {
   all(outcomes, o => spark_pair_host_applied(o: o))
 }
 
-// THE RAIL APPLY ALWAYS TAKES THE MANAGEMENT LAN: it is the run that creates the rail, so the rail
-// is not a path it may depend on.
 fn fabric_rail_apply_legs(trust: FleetOpenSshTrustPolicy, plans: List<SparkPairHostApplyPlan>, administrator: Secret, file: NonEmptyStr) -> List<SparkPairHostApplyOutcome> {
   map(plans, p => spark_pair_privileged_leg(trust: trust, path: ReachManagementLan, plan: p, admin_credential: administrator, admin_credential_file: file))
 }

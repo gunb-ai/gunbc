@@ -29,16 +29,8 @@ import product.capacity.lease { LeasePolicy }
 import std.resource_release_law { QuiescenceRequired }
 import gunbc.compute.host_capacity { host_capacity_seat_writers }
 
-// THE EVENT LOG OVER THE FABRIC DB, by real execution against a store in a temporary directory: the
-// production append and read, through the file binding the placed host uses. This is the route the
-// P0-B hole broke under git -- a partition read that could not see past its tip -- and the claims
-// below assert the ROUTE, not only the answer: the whole chain arrives from the store's own closure.
-
 fn witness_partition() -> PartitionId { "witness-seats" as PartitionId }
 
-// THE SCENARIO IS AN ISOLATED INSTANCE OVER A TEMPORARY DIRECTORY, and every store below is obtained from
-// the ONE mint over the declared chain (test.claim.fabric.fabric_storage_fixture fabric_wet_run): a store
-// that is not standing fails the claim, and no scenario names a store directory.
 fn fresh_instance() -> HostDashboardInstance {
   fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_log.XXXXXX").path as String)
 }
@@ -65,8 +57,6 @@ fn append_id(store: FabricStorageBinding, parent: HeadExpectation, at: EpochSecs
   }
 }
 
-// THE INHABITANCE CLAIM: three chained appends, then one partition read walks all three, oldest
-// first, with ids equal to what each append was answered.
 test fn three_chained_appends_read_back_whole_oldest_first_by_real_execution() -> Bool {
   fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
     let store = FabricStorageLocalFiles { operations: ops }
@@ -130,27 +120,6 @@ test fn an_admitted_event_is_stored_as_exactly_its_wire_text_by_real_execution()
 }
 
 
-// ── CONTENDED SEATS: THE LOCKSTEP SCHEDULE, OVER THE PRODUCTION LOOP AND A REAL STORE ───────────────
-//
-// THE SUBJECT IS THE RETRY BOUND OF THE SEAT TRANSACTION, at the interface where it acts: whether N writers
-// racing for N free seats all get one. 8 builds sent to butch at once refused 3 of themselves under a bound
-// of 3 attempts, so the claim is about the schedule that bound could not survive.
-//
-// THE SCHEDULE IS THE WORST ONE, CONSTRUCTED. In lockstep, every writer still in its transaction reads the
-// partition before any of them appends, then each appends against what it read: the first takes the head
-// and every later one loses it to the first, so writer k wins in round k and needs k attempts. Any real
-// interleaving charges a writer at most as many losses (gunbc.fabric.fabric_event_log HeadLoss). The
-// schedule is the witness's; everything a round does is production's -- the read
-// (event_log_read_partition), the attempt from that read (seat_attempt_on), the loop's own state step and
-// conclusion (seat_attempt_next, seat_attempt_end), the bound (gunbc.compute.host_capacity
-// host_capacity_seat_writers) -- against a real file store, whose compare-and-set decides every race. One
-// read per round stands for every writer's read in it: they read the same head, which is what lockstep is.
-//
-// THE CLAIMS ASSERT THE ROUTE, NOT ONLY THE COUNT: under the derived bound, writer k is granted on exactly
-// attempt k, so the eighth really lost seven times and won anyway; under the old bound of 3, writers 4 to 8
-// are contended, and each names as its last loss the event writer 3 committed. Deleting the derivation (a
-// bound back to 3) turns the first claim red with the second's outcome.
-
 data lockstep_seats: Nat = 8
 
 fn lockstep_pool() -> Pool<Count, One> {
@@ -201,7 +170,6 @@ fn lockstep_acquire(store: FabricStorageBinding, bound: Nat) -> List<SeatAcquisi
   map(finished, w => seat_attempt_end(state: w.state))
 }
 
-// "granted@k", "contended@n:<won>", or the arm's name: one word per outcome, so a whole schedule compares at once.
 fn acquisition_word(a: SeatAcquisition) -> String {
   match a {
     SeatGranted { grant: _, generation: _, attempts_used: n } => join(["granted@", to_string(value: n)], "")
@@ -230,18 +198,6 @@ test fn eight_lockstep_writers_on_eight_free_seats_are_all_granted_within_the_de
   })
 }
 
-// EVERY OBJECT THE STORE HOLDS AFTER CONTENTION IS ON THE PARTITION'S CHAIN (gunbc.recurring_failure_mode
-// an_object_is_written_before_the_compare_and_set_that_commits_it). The same eight lockstep writers under the
-// derived bound -- the seat path, production's loop over a real store -- and then the objects area is listed
-// and compared, by identity, with the chain the partition read walks from its head. The lockstep schedule
-// loses 7 + 6 + ... + 1 = 28 times, and in every one of them the head had moved before the store read it,
-// which is the population the store can answer without writing.
-//
-// THE RED: an append that stores the object before it learns the head moved -- the put-then-advance
-// composition this replaced -- leaves one object per loss, so the objects area holds 36 names against a
-// chain of 8 and the identity join fails. THE CONTROL: the chain itself must be the eight grants, walked
-// whole, so a store that stored nothing (or a read that returned nothing) cannot pass by matching empty
-// against empty.
 fn held_object_names(ops: FabricStorageOperations) -> List<String>? {
   let listing = Filesystem.List(path: ops.objects as String)
   match filesystem_listing_observation(directory: ops.objects as String, success: listing.success, entries: listing.entries, error: listing.error) {
@@ -292,9 +248,6 @@ test fn the_old_bound_of_three_leaves_five_of_the_same_eight_contended_on_writer
   })
 }
 
-// THE RELEASE IS THE SAME LOOP UNDER THE SAME BOUND, and its schedule is the same: eight holders, each
-// returning its seat at once. The seats are taken first one writer at a time (no race, so one attempt
-// each), then released in lockstep.
 type LockstepReleaser {
   k: Nat
   state: SeatReleaseState
@@ -356,9 +309,6 @@ test fn the_old_bound_of_three_leaves_five_of_the_same_eight_releases_contended_
   })
 }
 
-// A STALE ANSWER IS A LOSS ONLY WHEN IT NAMES ANOTHER WRITER'S EVENT. Supplied heads, at head_loss_of's own
-// interface: a move to a new event is a loss charged to it; a move to nothing, or to the head that was
-// expected, names no commit and is refused by the transaction rather than retried.
 test fn a_head_move_that_names_no_other_writer_is_not_a_loss() -> Bool {
   let a = HeadAt { id: "a" as EventId }
   let b = HeadAt { id: "b" as EventId }
@@ -368,8 +318,6 @@ test fn a_head_move_that_names_no_other_writer_is_not_a_loss() -> Bool {
     && (match head_loss_of(expected: a, observed: HeadAbsent) { HeadLostToWriter { loss: _ } => false  HeadMovedByNoWriter { expected: _, observed: _ } => true })
 }
 
-// A ZERO BOUND MAKES NO ATTEMPT AND SAYS SO: it is not a contended outcome, which would claim a loss that
-// never happened.
 test fn a_zero_attempt_bound_refuses_without_claiming_a_loss() -> Bool {
   (match seat_attempt_end(state: seat_attempt_start()) { SeatAcquireRefused { step: s, reason: _, attempts_used: n } => s == "bound" && n == 0  other => false })
     && (match seat_release_end(state: seat_release_start()) { SeatReleaseRefused { step: s, reason: _ } => s == "bound"  other => false })
