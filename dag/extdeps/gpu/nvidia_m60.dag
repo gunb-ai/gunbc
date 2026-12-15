@@ -13,15 +13,6 @@ import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_support
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA Tesla M60 product brief, read 2026-10-28: a dual-slot PCI Express 3.0 x16 board with two
-// Maxwell GPUs, GPU SKU GM204-895-A1, 2,048 CUDA cores and 8 GB GDDR5 per GPU, "160 GB/s x2". Its cooling
-// splits it into TWO BOARDS that share one device: PG402 SKUs 40 and 60 are passive, "Total board power
-// Passive: 300 W default (225 W configurable)"; PG402 SKU 80 is actively cooled at 240 W. Same GPUs, same
-// device id (13f2), same driver name "Tesla M60" -- so a GPU reported under that name cannot by its name
-// alone say which of the two boards it sits on, and the board facts below keep them apart. The brief
-// states no on-board interconnect, so how the two GPUs reach the host is unread. Compute capability 5.2
-// is the Legacy CUDA GPUs page's.
-
 data m60_product_brief_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -37,7 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// The passive board (PG402 SKU 40 / 60): 300 W by default, configurable down to 225 W.
 data nvidia_tesla_m60_passive_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
   vendor: nvidia,
   model: "Tesla M60 GPU (GM204-895-A1)",
@@ -83,8 +73,6 @@ data nvidia_tesla_m60_passive_board_facts: GpuBoardCatalogFacts = GpuBoardCatalo
 
 data nvidia_tesla_m60_passive_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_m60_passive_board_facts)
 
-// The actively cooled board (PG402 SKU 80) and its one stated power, 240 W. Its device row is the
-// passive board's twin: one GM204-895-A1 is one device, whichever board carries it.
 data nvidia_tesla_m60_active_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
   vendor: nvidia,
   model: "Tesla M60 GPU (GM204-895-A1)",
@@ -130,6 +118,4 @@ data nvidia_tesla_m60_active_board_facts: GpuBoardCatalogFacts = GpuBoardCatalog
 
 data nvidia_tesla_m60_active_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_m60_active_board_facts)
 
-// Every board this module declares, in declaration order: the roster test.claim.gpu_board_catalog_witness
-// requires to be admitted, and this module's model-scope subject.
 data nvidia_m60_board_catalogs: List<GpuBoardAdmission> = [nvidia_tesla_m60_passive_board_catalog, nvidia_tesla_m60_active_board_catalog]

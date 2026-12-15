@@ -26,18 +26,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 data conda_forge_channel: NonEmptyStr = "conda-forge"
 
-// conda-forge resolves packages into a prefix the invoking user owns, with no system privilege. Which
-// packages a consumer takes from it is that consumer's choice, not a fact of the channel: the print
-// runtime takes only its Python interpreter here, and the system libraries OCP links against come
-// from the host's apt (product.printing.cad_runtime_spec). An earlier consumer took those libraries
-// from here instead, to work without root in a session container; that consumer is deleted.
-//
-// THE PIN IS THE PREFIX, NOT A COMMAND FLAG. A create names every package and its version in one
-// solve, so the environment either resolves as a whole or refuses as a whole; installing into an
-// existing prefix one package at a time lets a later solve silently move an earlier one.
-
-// NOT sole_constructor: there is no admission decision to make about a name-plus-version pair, and
-// a mint gate that admits everything is a seal claiming a check that does not exist.
 type CondaPackageRequirement {
   package_name: NonEmptyStr
   version: NonEmptyStr

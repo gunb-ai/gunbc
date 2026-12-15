@@ -12,26 +12,6 @@ import extdeps.pricing.object_storage { ByteBasis, BinaryGibibyte, DecimalGigaby
 import extdeps.cloud.vast_ai { VastAiOfferHostResources }
 import gunbc.fleet.fleet_host_backing { GuestEntitlement }
 
-// VAST'S ADAPTER ONTO THE GENERIC GUEST ENTITLEMENT, in the shape of gunbc.fleet.hetzner_cloud_guest. Four
-// of the seven entitlement facts have a Vast source, and three do not. Read 2026-10-17 from
-// docs.vast.ai/api-reference/search/search-offers (the offer page; show-instances gives these names with no
-// units, so it is not a source):
-//  - architecture  <- cpu_arch, "Host machine CPU architecture (Default is amd64)"; only amd64 is stated, so
-//    only amd64 reads (X86_64) and every other string refuses by name;
-//  - vcpus         <- cpu_cores, "Number of virtual CPUs";
-//  - memory        <- cpu_ram, "CPU RAM in MB";
-//  - disk          <- disk_space, "Disk storage space in GB".
-// memory and disk are stated in MB and GB without saying decimal or binary, which is a 4.8 percent and
-// 7.4 percent difference, so the basis is a standing the caller supplies and ByteBasisUnstated refuses (the
-// precedent is extdeps.pricing.object_storage ByteBasisUnstated). A fractional byte floors, the only rounding
-// a capacity may take.
-// UNDOCUMENTED, so each is a standing that refuses until a cited page grounds it, never a guessed value
-// (gunbc.design_argument::epistemic_humility): nested virtualization (search-offers lists only vms_enabled, "Whether the machine is a VM
-// instance", which is a different fact), and the self-identity URL (neither page names a metadata endpoint
-// or an in-container instance id). The standings come in as a record so the real path passes
-// vast_ai_guest_standings and a fixture passes Documented arms; the real path is paired with a claim that it
-// refuses on every undocumented fact.
-
 type VastNestedVirtualizationStanding
   = VastNestedVirtualizationDocumented { available: Bool, citation: ExternalAuthority }
   | VastNestedVirtualizationUndocumented

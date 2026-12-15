@@ -27,29 +27,6 @@ import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reaso
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A CALL ARGUMENT WHOSE VALUE IS A LIST, A NESTED CALL, A RECORD OR A GROUP IS READ WHOLE, AND AN
-// UNDECLARED NAME INSIDE IT REFUSES AT RESOLVE, AT ITS ATOM.
-//
-// THE SUBJECT IS THE NATIVE LANE'S FRONT END AND RESOLVE: native_test_context_from_ingest
-// tokenizes, parses, normalizes and indexes the supplied sources, and native_census_module_resolution
-// resolves one module against it. v2.compiler.body_lowering_fold body_lower_call_arg_value read an
-// argument's value with the operand reader alone. Before gunbc#12145 that reader narrowed any
-// sequence to its left element, so `h(q: a)` read as `h` and `[a]` as `[` and the names inside were
-// silently dropped; after it, the same arguments answered Absent and body_lower_call_arg_value refused
-// the WHOLE module as call_argument_unread. The value is now lowered by body_lower_value_lowered, the
-// reader field initializers and if-conditions use, with the operand reader as its fallback.
-//
-// A MATCH SCRUTINEE IS THE SAME KIND OF VALUE: body_lower_match_scrutinee_optional read it with the
-// operand reader alone, so `match t(p: x) {..}` narrowed to `t` before gunbc#12145 and refused the whole
-// match after it; it now goes through body_lower_value_lowered too. A call scrutinee, a multi-line one and one on a
-// match nested in an arm must resolve; on main each refused the whole module.
-//
-// THE MODULES VARY ONE THING EACH. Seven candidates put an undeclared name inside a named list, a
-// positional list, a nested call, a list inside a nested call, a positional nested call, a record
-// literal and a parenthesised group; on main each refused normalize, before gunbc#12145 each resolved
-// with the name dropped. Three controls must resolve: literal and string lists, an empty list and a
-// nullary call, and declared names in the same positions -- so reading an argument whole is not by
-// itself a refusal. The plain-name module is the neighbour main already read, refusing on both sides.
 data cav_list_named_source: String = "module v2.test.cav_list_named\n\nimport std.types { Bool }\n\ntype CavRecord { f: Bool }\n\nfn cav_h(xs: Bool) -> Bool { xs }\n\nfn cav_g(a: Bool, b: Bool) -> Bool { a }\n\nfn cav_t(p: Bool) -> Bool { p }\n\nfn cav_probe(c: Bool) -> Bool { cav_h(xs: [cav_undeclared_list_named]) }\n"
 
 data cav_list_positional_source: String = "module v2.test.cav_list_positional\n\nimport std.types { Bool }\n\ntype CavRecord { f: Bool }\n\nfn cav_h(xs: Bool) -> Bool { xs }\n\nfn cav_g(a: Bool, b: Bool) -> Bool { a }\n\nfn cav_t(p: Bool) -> Bool { p }\n\nfn cav_probe(c: Bool) -> Bool { cav_h([cav_undeclared_list_positional]) }\n"
@@ -166,9 +143,6 @@ data cav_ingest: SourceRootIngest = Cons {
   }
   }
 
-// ONE FRONT END FOR EVERY CLAIM, enrolled WARM in v2.workflow.floor_pure_producer_share for the
-// reason v2.test.claim.namespace_xl0.sequence_operand_resolve_refusal sqo_outcomes is: the stored
-// value is a verdict per module with no resolution context, Node or closure in it.
 type CavVerdict
   = CavResolved
   | CavRefused { reason: Symbol, at_atom: Optional<Symbol> }
@@ -286,7 +260,6 @@ fn cav_is_resolved(v: CavVerdict) -> Bool {
   }
 }
 
-// Refused at normalize with the named fatal cause.
 fn cav_is_file_refused_for(v: CavVerdict, reason: Symbol) -> Bool {
   match v {
     CavFileRefused { fatal_reason: Present { value: r } } => r == reason
@@ -294,13 +267,6 @@ fn cav_is_file_refused_for(v: CavVerdict, reason: Symbol) -> Bool {
   }
 }
 
-// A list argument is no longer refused at normalize: v2.compiler.body_lowering_fold
-// body_lower_list_literal lowers it as its free-monoid construction and the module REACHES RESOLVE.
-// The verdict is "reached resolve", not "unbound at the element's atom", because this ingest does
-// not carry std.algebra, whose operations the lowered list calls, so which reference resolve
-// reports first is not this claim's subject. That every element is lowered, in order, is claimed
-// on the lowered tree by v2.test.claim.namespace_xl0.list_literal_value_lowering. Before the
-// producer these modules were CavFileRefused under body_lowering_reason_list_literal_unlowered.
 fn cav_reached_resolve(v: CavVerdict) -> Bool {
   match v {
     CavRefused { reason: _, at_atom: _ } => true
@@ -309,7 +275,6 @@ fn cav_reached_resolve(v: CavVerdict) -> Bool {
   }
 }
 
-// Refused at resolve, the first refusal is unbound, and its locus is the name's own atom.
 fn cav_is_unbound_at(v: CavVerdict, spelling: Symbol) -> Bool {
   match v {
     CavRefused { reason: r, at_atom: Present { value: id } } =>
@@ -462,12 +427,6 @@ test fn a_parenthesised_call_operand_resolves() -> Bool {
   }
 }
 
-// A caret operand RESOLVES, and resolve never looks its symbol up. `^cav_left == ^cav_right` names
-// two symbols NO declaration binds, so a lookup of either would refuse the module as unbound: the
-// module resolving is the evidence that v2.compiler.resolve resolve_atom returns a symbol literal
-// whole (dag_symbol_literal_name_optional) rather than reading it as a reference. It refused
-// operator_operand_unread, then (MQ-1 PR-1) caret_symbol_not_lowered at the `^`, before
-// v2.compiler.body_lowering_fold lowered a caret to its symbol literal (MQ-1 PR-2).
 test fn a_caret_symbol_operand_resolves_without_lookup() -> Bool {
   match cav_outcomes() {
     CavOutcomesDecided { list_named: _, list_positional: _, call_named: _, call_list: _, call_positional: _, record: _, record_list: _, group: _, literals: _, empty_list: _, declared_inside: _, plain_name: _, match_scrutinee: _, scrutinee_call: _, scrutinee_multiline: _, nested_match_arm: _, paren_call_operand: _, paren_call_declared: _, caret_operand: v, as_cast_operand: _, else_less_if: _ } =>
@@ -476,11 +435,6 @@ test fn a_caret_symbol_operand_resolves_without_lookup() -> Bool {
   }
 }
 
-// A cast operand RESOLVES: the postfix chain folds `c as Bool` into the typed cast node
-// (Transform[coerce, c] + <cast-target> Bool, v2.compiler.body_lowering_fold body_lower_cast_node)
-// before the operator reader sees it, and resolve binds `Bool` in type role
-// (gunbc.recurring_failure_mode as_cast_has_no_lowered_form). It refused operator_operand_unread,
-// then type_annotation_not_carried at `Bool`, before the node carried the target.
 test fn an_as_cast_operand_resolves() -> Bool {
   match cav_outcomes() {
     CavOutcomesDecided { list_named: _, list_positional: _, call_named: _, call_list: _, call_positional: _, record: _, record_list: _, group: _, literals: _, empty_list: _, declared_inside: _, plain_name: _, match_scrutinee: _, scrutinee_call: _, scrutinee_multiline: _, nested_match_arm: _, paren_call_operand: _, paren_call_declared: _, caret_operand: _, as_cast_operand: v, else_less_if: _ } =>
@@ -489,8 +443,6 @@ test fn an_as_cast_operand_resolves() -> Bool {
   }
 }
 
-// The early-return guard (gunbc.recurring_failure_mode else_less_if_statement_has_no_lowered_form)
-// lowers to Branch(c, arm, rest of the spine), so the statements after it resolve.
 test fn an_else_less_if_guard_resolves() -> Bool {
   match cav_outcomes() {
     CavOutcomesDecided { list_named: _, list_positional: _, call_named: _, call_list: _, call_positional: _, record: _, record_list: _, group: _, literals: _, empty_list: _, declared_inside: _, plain_name: _, match_scrutinee: _, scrutinee_call: _, scrutinee_multiline: _, nested_match_arm: _, paren_call_operand: _, paren_call_declared: _, caret_operand: _, as_cast_operand: _, else_less_if: v } =>

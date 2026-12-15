@@ -51,16 +51,6 @@ import extdeps.bmc.ipmitool_observed_output {
   ipmitool_sel_elist_line,
 }
 
-// THE DRY ADAPTER BETWEEN THE extdeps.bmc INTERFACE AND THE ONE BMC MODEL. For each bound operation
-// it reads the actual inputs the dispatcher bound, asks gunbc.bmc_model for the transition, and
-// ENCODES the resulting world as that operation's transport observation -- the stdout the client
-// would print -- using the extdeps renderer that sits beside the production decoder. It holds no BMC
-// state of its own and decides nothing a production decoder decides: the orchestrator's own decoders
-// read what this renders.
-//
-// An operation the model does not cover is not bound here, so the dispatcher refuses it as unbound;
-// an input this adapter cannot read into the model's vocabulary is a harness fault, never a
-// plausible success.
 data bmc_ipmi_operation_path: String = "dag/extdeps/bmc/ipmi.dag"
 
 data bmc_ipmi_service: String = "diagnostic.ipmi.Tool"
@@ -75,45 +65,16 @@ fn bmc_ipmi_operation(operation: String) -> OperationRef {
   OperationRef { path: bmc_ipmi_operation_path, service: bmc_ipmi_service, operation: operation }
 }
 
-// ONE BMC COMMAND'S RESULT BEFORE IT IS PLACED IN A SCENARIO: the stdout the client would print and the
-// world after it, or a harness fault. Handlers are written over the BMC world alone; bmc_bindings lifts
-// them through a lens into whatever scenario state embeds the world.
-//
-// `stdout` carries NO provenance, and that is deliberate (review 87856, gunbc.design_argument::epistemic_humility). A real ipmitool's
-// stdout is untagged bytes too, so this is the shape consumers have to work with; the alternative was a
-// standing field on the reply, which bmc_lift then shed on the way into ShellProcessExited -- a label that
-// dies at the first boundary is worse than none, because it advertises a guarantee nothing enforces. The
-// standing therefore lives on the ROW that supplies the bytes (extdeps.bmc.ipmitool_observed_output
-// BootdevEchoStanding), where it is consumed: it is what decides whether the model may answer that command
-// on this firmware release at all. From the reply outwards the bytes are untagged, and the rule that keeps
-// them honest is behavioral, not typographic: NO VERDICT IS JUDGED FROM A BOOTDEV ECHO. The verdict of a
-// clear is the parameter-5 readback (`bmc_bootparam_get_reply` above, answering from captured bytes), and
-// mtcollins1_boot_acceptance_matrix `a_lying_bootdev_echo_moves_no_verdict` runs the real route with the
-// clear's echo replaced by a hostile one -- a raw Set System Boot Options prints nothing at all, so every
-// byte that row prints is an invention -- and shows no outcome, receipt, or verdict moves.
-// A CONTROLLER REFUSAL IS AN OBSERVATION, NOT A HARNESS FAULT (v2.std.operation_realization: "a device
-// refusal ... is simply an observation (a nonzero exit, an error body)"). BmcRefused is the controller
-// answering and declining, rendered the way the client renders it; BmcReplyFault is a scenario the model does
-// not carry, which stops the frame.
 type BmcReply
   = BmcReplied { stdout: String, world: BmcWorld }
   | BmcRefused { exit_code: Int, stderr: String, world: BmcWorld }
   | BmcReplyFault { reason: NonEmptyStr }
 
-// A CONTROLLER THAT IS NOT ANSWERING: no RMCP+ session comes up, so ipmitool exits 1. What it prints depends on
-// its verbosity (extdeps.bmc.ipmi_session, source-transcribed from ipmitool 1.8.19): at the default only the bare
-// session line; at one -v, the Get Channel Authentication Capabilities request that got no reply is named first.
-// This is the controller declining to answer (an observation), not a harness fault.
 fn bmc_controller_unanswered(world: BmcWorld, verbose: Bool) -> BmcReply {
   let named = if verbose { join([ipmitool_lanplus_get_auth_caps_no_reply_line, "\n", ipmitool_lanplus_get_channel_auth_caps_issuing_line, "\n"], "") } else { "" }
   BmcRefused { exit_code: 1, stderr: join([named, ipmitool_lanplus_session_unestablished_line, "\n"], ""), world: world }
 }
 
-// THE CLOCK ONE CALL RUNS UNDER, read from the argv the real transport would run (the operation's declaration with the
-// call's own bindings, as bmc_call_raw_request reads a raw request): the coreutils `timeout` deadline that wraps it,
-// and the invocation ipmitool runs after its own defaulting (extdeps.bmc.ipmitool_lanplus_timing). A dry
-// controller that does not answer uses it to answer in the time the client would have spent: a silent controller's
-// stage line comes back only if the client finished waiting before the deadline killed it.
 type BmcLanplusCallClock { invocation: IpmitoolLanplusInvocation, deadline: Second }
 
 fn bmc_call_argv(call: OperationCall) -> List<String>? {
@@ -123,9 +84,6 @@ fn bmc_call_argv(call: OperationCall) -> List<String>? {
   }
 }
 
-// `timeout --kill-after <k> <duration> ...`: the duration is the fourth word, in seconds with an optional "s" suffix
-// (extdeps.tools.gnu_coreutils coreutils_duration_operand renders "<n>s"). The digits are read here, at the argv, and
-// leave as a Second.
 fn bmc_argv_timeout_deadline(argv: List<String>) -> Second? {
   if argv.take(n: 2) == ["timeout", "--kill-after"] {
     match argv.skip(n: 3).first() {
@@ -156,11 +114,6 @@ fn bmc_call_lanplus_clock(call: OperationCall) -> BmcLanplusCallClock? {
   }
 }
 
-// A CONTROLLER THAT DOES NOT ANSWER, AT THE CLIENT'S PACE. Both Get Channel Authentication Capabilities requests go
-// unanswered for every attempt (ipmitool asks twice); if the client's wait for them ends before the deadline, ipmitool prints what it
-// prints for an unanswered controller (bmc_controller_unanswered); otherwise coreutils kills it first and nothing is
-// printed (exit 124). `refused` is a controller whose network stack answers each datagram with an ICMP refusal, which
-// doubles the client's wait. A call whose argv carries no readable clock is a harness fault, never a guess.
 fn bmc_controller_silent(world: BmcWorld, call: OperationCall, refused: Bool) -> BmcReply {
   match bmc_call_lanplus_clock(call: call) {
     Absent => BmcReplyFault { reason: "an unanswered ipmitool call whose argv carries no readable deadline or attempt count" as NonEmptyStr }
@@ -173,8 +126,6 @@ fn bmc_controller_silent(world: BmcWorld, call: OperationCall, refused: Bool) ->
   }
 }
 
-// Whether a call ran ipmitool at one -v, read from the words its verbosity input was bound to. An operation without
-// that input runs at the default.
 fn bmc_call_verbose(call: OperationCall) -> Bool {
   match operation_input_text_list(invocation: call.invocation, name: "verbosity_argv") {
     Present { value: words } => words == ipmitool_verbosity_argv(verbosity: IpmitoolVerboseOnce)
@@ -190,11 +141,6 @@ fn bmc_chassis_status_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   }
 }
 
-// `mc reset cold`: ipmitool prints its sent line and exits 0 (extdeps.bmc.ipmitool_mc_reset), and the modeled
-// controller stops answering shortly after and answers again a minute later (gunbc.bmc_model
-// bmc_controller_cold_reset). The window is THIS ADAPTER'S scenario default, not a vendor figure; a scenario that
-// needs another behavior (a controller that ignores the reset, a reply that exits nonzero after the request left)
-// binds its own handler for this operation.
 data bmc_dry_cold_reset_drop_after: Second = second(count: 2)
 data bmc_dry_cold_reset_back_after: Second = second(count: 60)
 
@@ -231,64 +177,27 @@ fn bmc_bootparam_get_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
     match world.boot_override {
       BootOverrideNone => BmcReplied { stdout: ipmitool_bootparam5_no_override, world: world }
       BootOverrideCdromEfiNextBoot => BmcReplied { stdout: ipmitool_bootparam5_cdrom_efi_next_boot, world: world }
-      // A next-boot PXE override HAS NO CAPTURE OF THIS CONTROLLER'S ANSWER either, and the same rule
-      // that declines parameter 3 below declines synthesizing its bytes here (the SdrElistVerbose
-      // precedent): the model prints only what a committed capture says the controller prints. The arm
-      // exists so a live reading can NAME what it found (smart-crane-730's ruling B -- an unmodeled
-      // target never collapses into None); a dry world that reaches this arm is asking the model to
-      // invent evidence, and it gets a refusal that says the model is declining.
       BootOverridePxeNextBoot => BmcRefused { exit_code: 1, stderr: "gunbc dry world: the next-boot PXE override has no committed capture of this controller's parameter-5 answer; the model does not answer it", world: world }
     }
   } else if input_is(call: call, name: "parameter", expected: "3") {
-    // PARAMETER 3 (valid-bit clearing) HAS NO CAPTURE OF THIS CONTROLLER'S ANSWER, and synthesizing its bytes
-    // would fabricate the evidence the read exists to collect (the SdrElistVerbose precedent below). The read
-    // is diagnostic -- no verdict consumes it -- so the model declines it as an unanswered read, in words that
-    // say it is the model declining, and the lane records it UNREAD. Trigger to model it: the first live read
-    // of parameter 3 is committed (boot 10's stale-clear prints it).
     BmcRefused { exit_code: 1, stderr: "gunbc dry world: boot parameter 3 has no committed capture of this controller's answer; the model does not answer it", world: world }
   } else {
     BmcReplyFault { reason: "the model answers boot parameters 5 and 3 only" as NonEmptyStr }
   }
 }
 
-// The override this controller has been observed to take: cdrom, EFI, next boot only. Any other
-// device or option set is a request the model does not carry, and it refuses rather than guessing.
 fn bmc_bootdev_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   if input_is(call: call, name: "device", expected: "cdrom") && input_is(call: call, name: "options", expected: "efiboot") {
-    // CAPTURED: the cdrom echo is a retained row of the 32-DIMM capture, cited at its source
-    // (ipmitool_bootdev_cdrom_reply_standing); the bytes themselves travel untagged, as any stdout does.
     BmcReplied { stdout: ipmitool_bootdev_cdrom_reply, world: bmc_with_override(world: world, over: BootOverrideCdromEfiNextBoot) }
   } else {
     BmcReplyFault { reason: "the model carries the cdrom boot override with options=efiboot only" as NonEmptyStr }
   }
 }
 
-// THE CLEAR OF THE OVERRIDE -- the one WRITE this lane makes, and the world believes it only as the clear.
-// The five boot-flag data bytes are inputs the caller steers, so they are compared, word by word, against
-// what the model says the clear is (extdeps.bmc.ipmi_boot_selection, cited to the IPMI v2.0 rev 1.1 boot
-// option parameter 5 table); anything else is refused rather than modelled, because a Set that SETS an
-// override belongs to ChassisBootDevWithOptions and printing the clear's outcome over such a write would
-// leave the world and the log disagreeing. `ipmitool raw` echoes no confirmation, so the reply carries NO
-// stdout for anyone to mistake for a verdict: the verdict of a clear is the parameter-5 readback. The world
-// moves to BootOverrideNone, which is what a controller answers when the valid bit is clear --
-// bmc_bootparam_get_reply then prints 'Boot parameter data: 0000000000', 'Boot Flag Invalid' and 'Boot
-// Device Selector : No override' from ipmitool_bootparam5_no_override, bytes that are a capture.
-//
-// THE REQUEST'S LENGTH IS JUDGED ON THE BYTES THE ARGV CARRIES, NOT ON THE INPUTS. The netfn, command and
-// selector are argv literals of the operation, so no input reveals them -- and an earlier revision of the
-// operation carried a stray 0x01 between the selector and the data that this world, reading only the five
-// data inputs, accepted as a clear. So the request is materialized from the operation's own declaration with
-// the call's bindings (std.operation_argv shell_materialize_operation_argv, the argv the real transport would
-// run) and read as ipmitool reads it; a Set System Boot Options for the boot-flags selector whose data is not
-// that parameter's length is answered as a controller answers a request of the wrong length -- completion
-// code 0xC7, rendered on stderr as ipmitool renders it, the world unchanged -- so the clearance verdict above
-// sees exactly what a live refusal would give it.
 fn bmc_boot_options_clear_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   match bmc_call_raw_request(call: call) {
     Absent => BmcReplyFault { reason: "ChassisBootOptionsClear's argv did not materialize as an ipmitool raw request" as NonEmptyStr }
     Present { value: req } =>
-      // THE SELECTOR IS COMPARED AS A NUMBER, unwrapped by match: an optional is not compared against a literal
-      // Present (a number and its optional encoding are two representations, and == does not decide them).
       let is_boot_flags_selector = match req.data.first() {
         Present { value: s } => s == ipmi_boot_flags_parameter_selector
         Absent => false
@@ -309,7 +218,6 @@ fn bmc_boot_options_clear_reply(world: BmcWorld, call: OperationCall) -> BmcRepl
   }
 }
 
-// THE RAW REQUEST A CALL WOULD PUT ON THE WIRE, from the operation's declaration and the call's own bindings.
 fn bmc_call_raw_request(call: OperationCall) -> IpmitoolRawRequest? {
   match shell_materialize_operation_argv(call.invocation.at.path, call.invocation.at.service, call.invocation.at.operation, call.invocation.bindings) {
     ArgvMaterialized { argv: a } => ipmitool_raw_request_of_argv(argv: a)
@@ -317,10 +225,6 @@ fn bmc_call_raw_request(call: OperationCall) -> IpmitoolRawRequest? {
   }
 }
 
-// THE CALL IS THE CLEAR, OR IT IS NOT A CALL THIS OPERATION MAKES. The netfn, command, parameter selector and
-// revision are the operation's own argv literals and cannot be steered; the five data bytes can, so each is
-// compared against the model's byte for that position -- and the model's own bytes have to pass their own
-// decode first, so a drifted literal here reds the witness rather than quietly widening the world.
 fn bmc_boot_options_clear_call_is_the_clear(call: OperationCall) -> Bool {
   if !ipmi_boot_flags_clear_data_states_invalid() {
     false
@@ -337,13 +241,6 @@ fn bmc_sel_elist_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   BmcReplied { stdout: join(map(world.sel, r => ipmitool_sel_elist_line(record_id_hex: r.id_hex, date: r.date, time: r.time, sensor: r.sensor, event: r.event, state: r.state)), ""), world: world }
 }
 
-// `mc info` answers whenever the management controller does, whatever the host's power or SOL state — and it
-// answers from WHAT THE WORLD MODELS OF THIS CONTROLLER, rendered by extdeps.bmc.ipmitool_mc_info's own
-// renderer. This used to hand every dry controller in the repository a stored transcript of ONE real machine's
-// reply (a Mt. Collins `mc info`, two fields deep): a BMC that was never that machine was given another
-// machine's identity, and anything downstream that parsed it learned something true of nobody. A controller the
-// world does not model gets no reply and says so — ipmitool then has nothing to parse, which is the honest
-// outcome, and the first-contact battery records the read as owed rather than answered.
 fn bmc_mc_info_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   if bmc_controller_resetting(world: world) {
     bmc_controller_silent(world: world, call: call, refused: false)
@@ -352,7 +249,6 @@ fn bmc_mc_info_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   }
 }
 
-// The answer itself, from what the world models of this controller.
 fn bmc_mc_info_answer(world: BmcWorld) -> BmcReply {
   match world.record_surfaces.mc_info {
     Present { value: fields } => BmcReplied { stdout: render_ipmitool_mc_info_fields(fields: fields), world: world }
@@ -360,9 +256,6 @@ fn bmc_mc_info_answer(world: BmcWorld) -> BmcReply {
   }
 }
 
-// `sdr type <sensor_type>`: the controller's IPMI sensor records of that type, one line each, in the
-// shape extdeps.bmc.ipmi_sdr decodes. A world that does not model the SDR surface refuses rather than
-// printing an empty table, which a fan reader would take for a controller that publishes no fans.
 fn bmc_sdr_type_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   match world.record_surfaces.ipmi_sdr {
     Absent => BmcReplyFault { reason: "the world does not model the controller's IPMI SDR surface" as NonEmptyStr }
@@ -373,19 +266,12 @@ fn bmc_sdr_type_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   }
 }
 
-// THE COMPONENT TABLE AS THE CONTROLLER PRINTED IT: the one retained capture, a layout fixture of
-// BMC 0.32 (extdeps.bmc.ipmitool_observed_output ipmitool_hpm_check_bmc0_32), not a modeled version.
 fn bmc_hpm_check_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   BmcReplied { stdout: ipmitool_hpm_check_bmc0_32, world: world }
 }
 
 
 
-// THE BOARD INVENTORY AS THE CONTROLLER PRINTED IT: the one retained capture, of boot run
-// 40264233543 (extdeps.bmc.ipmitool_observed_output ipmitool_fru_print_0_mt_collins), not a modeled
-// inventory. The FRU id is checked, not ignored: the capture is of FRU 0, the board FRU the boot's
-// identity rows are read from, and a print of any other id is a request the model does not carry --
-// answering it with FRU 0's bytes would be an invented reading.
 fn bmc_fru_print_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   if input_is(call: call, name: "fru_id", expected: "0") {
     BmcReplied { stdout: ipmitool_fru_print_0_mt_collins, world: world }
@@ -394,7 +280,6 @@ fn bmc_fru_print_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   }
 }
 
-// One IPMI round trip takes one virtual second.
 fn bmc_lift<S>(get: fn(S) -> BmcWorld, put: fn(S, BmcWorld) -> S, reply: fn(BmcWorld, OperationCall) -> BmcReply) -> fn(S, OperationCall) -> OperationStep<S> {
   fn(state, call) {
     match reply(get(state), call) {
@@ -413,10 +298,6 @@ fn bmc_lift<S>(get: fn(S) -> BmcWorld, put: fn(S, BmcWorld) -> S, reply: fn(BmcW
   }
 }
 
-// `sdr elist -v` (SdrElistVerbose, admission-rule capture): NOT REALIZED. A dry reply here would be
-// bytes nobody received - the verbose record shape is vendor output that must come from a committed
-// read, and the thermal-row admission rule is grounded on exactly such a capture (manager
-// msg_4049c507). Fail-closed by construction until then; the wet lane answers the operation.
 fn bmc_sdr_elist_verbose_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
   BmcReplyFault { reason: "SdrElistVerbose has no dry realization: no committed verbose SDR capture exists to ground a reply, and synthesizing vendor record bytes would fabricate the very evidence the admission rule must be grounded on" as NonEmptyStr }
 }
@@ -457,10 +338,6 @@ fn bmc_dry_realization(identity: NonEmptyStr, initial: BmcWorld, epoch: Second) 
   }
 }
 
-// THE MEGARAC MEDIA ROUTES, answered over the media model as curl --fail-with-body sees them: a
-// request with a valid session gets the firmware's body and exit 0; one without gets the 401 body on
-// stdout, curl's own error line on stderr, and exit 22 (curl(1), --fail-with-body). The session probe's
-// `-w "\n%{http_code}"` appends the status line. One request takes one virtual second.
 data megarac_operation_path: String = "dag/extdeps/bmc/megarac.dag"
 
 fn megarac_operation(operation: String) -> OperationRef {
@@ -487,10 +364,6 @@ fn megarac_images_body(media: MegaRacMediaWorld) -> String {
   concat("[", concat(join(map(media.images, i => megarac_image_row(image_name: i.image_name, image_index: i.image_index)), ","), "]"))
 }
 
-// THE CSRF HEADER FILE, READ FROM THE MODELED FILESYSTEM the caller's bracket wrote it into, resolved
-// against the modeled cwd exactly as filesystem_bindings resolves a path. An absent file reads as "" --
-// which no session's canonical header equals -- so an absent file fails the gate the same way a wrong
-// token does, and the session answers 401.
 fn megarac_read_header(fs: ModeledFilesystem, cwd: String, header_file: String) -> String {
   match fs_file(fs: fs, path: fs_resolved(cwd: cwd, path: header_file)) {
     Present { value: f } => f.content
@@ -517,8 +390,6 @@ fn megarac_authenticated<S>(
   }
 }
 
-// The start and stop bodies are the production builders' JSON; the model reads them with the same
-// member readers the production decoders use (gunbc.machine_intake.megarac_media_attach).
 fn body_member_text(call: OperationCall, key: String) -> String? {
   match parse_json_document(s: call_text(call: call, name: "json_body")) {
     JsonDocumentParsed { value: doc } => json_string_member(doc: doc, key: key)

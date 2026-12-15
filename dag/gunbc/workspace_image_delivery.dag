@@ -6,8 +6,6 @@ import gunbc.guest_image_delivery { guest_image_stage_inputs, guest_image_write_
 import gunbc.compute.vm_guest_artifacts { runner_guest_kernel_artifact, runner_guest_base_rootfs_artifact, runner_guest_base_artifact_path }
 import gunbc.runner.workspace_guest_image { workspace_image_build, workspace_image_path }
 
-// Transport is not admission. The administrator installs these exact files, then checks the
-// installed kernel and rootfs against the reviewed pins before commissioning can expose supply.
 data workspace_image_staging_root: String = "target/workspace-image-artifact"
 data workspace_image_artifact_name: String = "workspace-guest-image"
 data workspace_image_build_receipt: String = "target/workspace-image-artifact/build-receipt.txt"
@@ -18,7 +16,6 @@ fn workspace_image_artifact_paths() -> String {
     workspace_image_build_receipt], "\n")
 }
 
-// Run the whole entry under fakeroot, so ownership survives extraction and mke2fs -d.
 fn workspace_image_build_wet() -> ProcessExit {
   let root = workspace_image_staging_root
   match guest_image_stage_inputs(root: root, label: "WorkspaceImageBuildRefused", prepare: [], downloads: [runner_guest_base_rootfs_artifact]) {

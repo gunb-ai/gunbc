@@ -72,11 +72,6 @@ import extdeps.languages.css.properties {
   Height, Margin, MaxWidth, MinHeight, MinWidth, Padding, Width, RawProperty,
 }
 
-// The specimen: every element of the internal tools frontend in every variant, built only from
-// the production element functions, on one page. It is where an element is looked at before a
-// page adopts it, and it is the first consumer of the foundations (the measured upstream facts,
-// the palette, the tokens, the text roles). The classes declared here place and caption the
-// specimens; none of them reaches inside an element.
 data specimen_route_path: String = "/specimen"
 
 data specimen_page_class: String = "specimen-page"
@@ -227,8 +222,6 @@ fn specimen_height_section() -> Fragment {
   specimen_section(label: "Heights", body: map(element_height_rows(), r => specimen_height_row(row: r)))
 }
 
-// The composite: one card with a leading bar and a label row carrying a trailing control, holding
-// a section heading, a chip for every status and a row of buttons.
 fn specimen_composite() -> Fragment {
   card(input: Card {
     edge: CardEdgeBar,
@@ -247,8 +240,6 @@ fn specimen_composite() -> Fragment {
   })
 }
 
-// THE HIERARCHY FIXTURE. Every node below is planted here; the specimen reads no declared roadmap
-// row. Routes come from the one route construction, so a fixture link has the shape a real one has.
 data specimen_issue_header_class: String = "specimen-issue-header"
 data specimen_issue_title_class: String = "specimen-issue-title"
 data specimen_relations_class: String = "specimen-relations"
@@ -280,8 +271,6 @@ fn specimen_self() -> NodePresentation {
   specimen_node(slug: "invocation-argv-model", title: "Model the argv of an invocation as typed parts", status: node_status_derived(status: DisplayBlocked), priority: PriorityP2)
 }
 
-// One node that is both a sub-issue of the fixture issue and one of its blockers: it is the same
-// presentation under both relations.
 fn specimen_shared() -> NodePresentation {
   specimen_node(slug: "argv-quoting-rules", title: "State the quoting rules an argv part obeys", status: node_status_derived(status: DisplayBlocked), priority: PriorityP2)
 }
@@ -338,7 +327,6 @@ fn specimen_relation_sub_issues() -> NodeRelation {
   }
 }
 
-// The same rows with every status derived, so the heading reads closed over total.
 fn specimen_relation_sub_issues_derived() -> NodeRelation {
   let all = specimen_relation_sub_issues()
   NodeRelation { kind: all.kind, rows: all.rows.take(n: 5), undeclared: all.undeclared }
@@ -379,8 +367,6 @@ fn specimen_priority_section() -> Fragment {
   ])
 }
 
-// The row at the grid density, in a bare table of the specimen's own: no production table uses
-// this density until the results grid adopts the row.
 fn specimen_grid_row_section() -> Fragment {
   specimen_section(label: "Node row, grid density", body: [
     el_attrs("table", [attr(name: "class", value: specimen_rows_class)], [
@@ -400,8 +386,6 @@ fn specimen_relation_section() -> Fragment {
   ])
 }
 
-// The hierarchy composite: the head of an issue page (the chain chip over the title) and its
-// Dependencies card, the three relations of the fixture issue one relation-section gap apart.
 fn specimen_issue_composite() -> List<Fragment> {
   [
     el_attrs("div", [attr(name: "class", value: specimen_issue_header_class)], [
@@ -422,13 +406,6 @@ fn specimen_issue_composite() -> List<Fragment> {
   ]
 }
 
-// The compact work summary, over planted attempts. Fixtures that only the round ledger can
-// describe go through the production derivation (gunbc.roadmap.roadmap_build_meter
-// build_meter_view_of), so what is shown is what an attempt with those records would show; the
-// two that carry typed operation kinds are supplied as views, because no producer emits those
-// kinds yet. One fixture is a real run: its rounds were captured from the attempt's event log by
-// issue-tracker-shots/meter/convert-real.cjs and are embedded here unchanged; its stages are
-// planted to match its recorded terminal (the harness's 40-step budget).
 data specimen_meter_class: String = "specimen-meter"
 data specimen_meters_class: String = "specimen-meters"
 data specimen_meter_subject: String = "frontend-elements"
@@ -489,8 +466,6 @@ fn specimen_meter_round(step: Int, tool_calls: Int, files_changed: Int, output_t
   }
 }
 
-// Six rounds of ordinary work: mostly tool calls, one round of reasoning alone, two changed-path
-// rises.
 fn specimen_meter_spell(base: Int, files: Int) -> List<RoundObservation> {
   [
     specimen_meter_round(step: base + 1, tool_calls: 3, files_changed: files, output_tokens: 420),
@@ -510,7 +485,6 @@ fn specimen_meter_segment(kind: WorkflowSegmentKind, state: WorkflowSegmentState
   WorkflowSegment { kind: kind, state: state, detail: detail }
 }
 
-// The six attempt stages with the given states, in order, each with an optional detail.
 fn specimen_meter_stages(states: List<WorkflowSegmentState>, details: List<String>) -> List<WorkflowSegment> {
   map(enumerate([EnvironmentWorkflowSegment, WorkspaceWorkflowSegment, AgentWorkflowSegment, SubmissionWorkflowSegment, VerificationWorkflowSegment, PublicationWorkflowSegment]), pair =>
     specimen_meter_segment(
@@ -523,10 +497,6 @@ fn specimen_meter_running() -> ProviderExecutionState {
   ProviderRunning { activity: "Agent working" }
 }
 
-// THE TYPED SPECIMENS go through the producer the rail uses (gunbc.roadmap.roadmap_build_meter
-// build_meter_view_of): a round ledger plus, per round, the operations the dispatcher recorded by
-// tool (gunbc.harness.harness_tool HarnessTool). Only the four tools the harness has appear: run,
-// read, write and edit. Neither specimen draws a mark itself.
 fn specimen_ops(step: Int, run: Int, read: Int, write: Int, edit: Int) -> BuildMeterRoundOperations {
   BuildMeterRoundOperations { step: step, operations: [
     BuildMeterToolCount { tool: RunCommandTool, count: run },
@@ -541,8 +511,6 @@ data specimen_forty: List<Int> = [
   21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
 ]
 
-// Tool-heavy, mixed: reading dominates the first rounds, then running is the steady beat; a write
-// lands every seventh round and an edit every fourth, with a longer reasoning gap every tenth.
 fn specimen_tool_heavy_ops(i: Int) -> BuildMeterRoundOperations {
   specimen_ops(step: i,
     run: if i <= 6 { i % 2 } else if i % 3 == 0 { 3 } else { 1 + i % 2 },
@@ -562,8 +530,6 @@ fn specimen_tool_heavy_ledger() -> List<RoundObservation> {
   })
 }
 
-// Single tool, forty times: every round ran one command. The marks stay one colour; the rounds
-// differ only in what was recorded about them (output size, and a longer pause every eighth).
 fn specimen_single_tool_ledger() -> List<RoundObservation> {
   map(specimen_forty, i => RoundObservation {
     step: i,
@@ -598,10 +564,6 @@ fn specimen_meter_derived(attempt_key: String, segments: List<WorkflowSegment>, 
   build_meter_view_of(node_id: specimen_meter_subject, attempt_key: attempt_key, segments: segments, rounds: rounds, provider: provider, handoff: handoff, stale: stale)
 }
 
-// THE METER FIXTURES, NAMED, so that each can be drawn on its own (a claim draws one fixture, not a
-// section of them). The pose strip shows five of them, in its order: working, stopped, paused on a
-// stale revision, and the two naps side by side. The BuildMeter section adds the other four: a real
-// run, a single-tool stress run, a legacy attempt and a refusal before the first round.
 type SpecimenMeterFixture
   = SpecimenMeterToolHeavy
   | SpecimenMeterVerificationFailed
@@ -665,10 +627,6 @@ fn specimen_meter_node(row: SpecimenMeter) -> Fragment {
   ])
 }
 
-// THE FIELD LIST, at the rail's width, over a fixture that holds every arm and the cases that
-// used to break the rail: an identity and a link title far longer than the value column, an
-// absent value with its reason, the status control, the assignee control, and a meter whose hover
-// digest names a failure (the longest digest the rail has to keep inside the page).
 data specimen_field_rail_class: String = "specimen-field-rail"
 
 fn specimen_face(initial: String) -> Fragment {
@@ -700,11 +658,6 @@ fn specimen_field_list_section() -> Fragment {
   ])
 }
 
-// THE WORKER AT ITS REAL SIZE. One meter per pose, drawn at the strip's own 22px with no
-// enlargement, so the robot's antenna, eyes, lids and mouth are judged where they are shown:
-// working (deadpan), verification failed (sad), paused on a stale revision (outlined), waiting for a
-// seat (asleep on the floor) and published (content, beside the finish rule). Each is the production meter over a supplied view; the
-// page's theme switch shows the same strip in the other scheme.
 data specimen_pose_strip_class: String = "specimen-pose-strip"
 
 fn specimen_pose_section() -> Fragment {
@@ -713,12 +666,6 @@ fn specimen_pose_section() -> Fragment {
   ])
 }
 
-// THE METER'S CHANGES OF SCENE. One attempt in each scene, each drawn by the server: the production
-// meter over a view from the production derivation. A control hands one drawing to the live meter
-// the way the page's workflow observation hands it a newer rendering
-// (gunbc.site.specimen_meter_client), so what plays here is what a live attempt plays: the facts
-// change at once, a new scene is drawn once it has held for the meter's dwell, a stopped or
-// published one at once, and a flap faster than the dwell is never drawn.
 data specimen_scene_subject: String = "specimen-scenes"
 data specimen_scene_attempt: String = "3b9e0d6c41a7f528"
 
@@ -786,12 +733,6 @@ fn specimen_meter_section() -> Fragment {
   ])
 }
 
-// EACH REGISTERED ELEMENT'S SPECIMEN. Which sections an element has is a total function of the
-// element identity (gunbc.site.element.styles SiteElement), so registering an element without
-// naming its sections does not compile; the sections are a closed set of names, so which sections
-// an element has is a fact apart from drawing them, and each name is drawn by one total match. The
-// page shows them in the registry's order, after the composites and before the foundations (the
-// text roles and the adopted heights).
 type SpecimenSection
   = SpecimenCardSection
   | SpecimenHeadingSection
@@ -851,8 +792,6 @@ fn specimen_content() -> List<Fragment> {
   ]
 }
 
-// What the specimen adds around a role's sample. Code is shown as the product shows inline code:
-// on the subtle ground, with the code radius and a hair of side padding.
 fn specimen_text_setting_decls(role: ElementText) -> List<CssDecl> {
   match role {
     ElementCode => [

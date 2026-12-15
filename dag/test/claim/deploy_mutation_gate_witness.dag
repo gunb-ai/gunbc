@@ -37,8 +37,6 @@ import v2.std.diagnostic { Accepted, Rejected }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.algebra { length }
 
-// Denial subjects are real deployment mutations. The permit pole uses receipt
-// data so exercising authorization never tears down a live deployment.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data mutation_gate_marker: String = "deploy-mutation-gate-marker-c4e2"
@@ -196,11 +194,6 @@ test fn witness_right_host_privileged_may_apply() -> Bool {
   ))
 }
 
-// THE PRE-INSTALL DEMAND IS THE INSTALL'S OWN SPEND, NOT THE ROSTER (#12124 bootstrap, srv1 deploy
-// run 35890035317). A roster row the host's drop-in does not yet carry -- cp, added by #12124 -- is
-// demanded only after gunbc.ci.ci_deploy_sudoers deploy_sudoers_install_shell has installed the drop-in
-// that grants it, and there it still refuses on a miss. Four controls, each able to go red alone.
-
 fn gate_command_paths(access: DeployAccess) -> List<String> {
   map(access.privileged_commands, c => c.grant.command_path as String)
 }
@@ -212,17 +205,12 @@ fn srv1_retract_gate_access() -> DeployAccess {
   )
 }
 
-// RED if the gate before a preamble-carrying effect demands a roster row the preamble installs:
-// the demand is exactly visudo and install, and cp -- in the roster, absent from a pre-#12124 drop-in
-// -- is not demanded before the install.
 test fn witness_preamble_effect_gate_demands_only_the_sudoers_install_spend() -> Bool {
   let paths = gate_command_paths(access: srv1_retract_gate_access())
   paths == [fleet_visudo_binary_path as String, fleet_install_binary_path as String]
     && any(gate_command_paths(access: ci_deploy_srv1_access), p => p == fleet_cp_binary_path as String)
 }
 
-// RED if the narrowed demand leaked to an effect that installs nothing: a dispatch readback carries no
-// preamble, so its gate still demands the whole roster, cp included.
 test fn witness_non_preamble_effect_gate_keeps_the_full_roster() -> Bool {
   let a = live_deploy_pre_mutation_access(
     effect: LiveDeployDispatchReadback { port: deployment_plan_listen_port(spec: deployment_spec_srv1()) },
@@ -231,10 +219,6 @@ test fn witness_non_preamble_effect_gate_keeps_the_full_roster() -> Bool {
   gate_command_paths(access: a) == gate_command_paths(access: ci_deploy_srv1_access)
 }
 
-// RED if a host missing install/visudo reaches mutation: the narrowed gate still refuses an
-// unprivileged actor before the effect, and the refusal names the drop-in's first demanded row
-// (visudo), which only the narrowed scope makes first. The demand is built from the install's spend,
-// not filtered from the principal's roster, so an access carrying no commands still demands both.
 test fn witness_missing_install_or_visudo_still_refuses_before_mutation() -> Bool {
   let empty_roster = DeployAccess {
     principal: ci_deploy_srv1_access.principal,

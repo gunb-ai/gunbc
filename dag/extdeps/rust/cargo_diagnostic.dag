@@ -44,20 +44,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [extdeps.rust.cargo_message.extdeps_external_authority_anchor]
 }
 
-// WHY THIS MODULE IS A SIBLING OF extdeps.rust.cargo_message RATHER THAN A WIDENING OF IT.
-// That module's own boundary note declares its scope deliberately narrow -- it decodes exactly
-// which executable a named target produced, and it says in as many words that a consumer needing
-// compiler-message diagnostics "should model them under its own subject instead of widening this
-// one". This is that subject. The line framing is shared rather than re-coined: cargo_message_lines
-// is imported, so the two decoders cannot disagree about where one message ends.
-//
-// THE SUBJECT IS THE POPULATION, NOT A TOTAL. A count is what rots: two runs reporting 128 say
-// nothing about whether they are the same 128, so nothing downstream can join, dedup, or difference
-// them. Every member therefore carries its own identity (the rustc error code, where rustc issued
-// one) and its own location (the primary span's file and line), and the population is returned as a
-// list rather than summed here. A consumer that wants a histogram folds one; a consumer that wants
-// to know whether ITS defect is still present looks it up.
-
 data cargo_compiler_message_reason: String = "compiler-message"
 data cargo_build_finished_reason: String = "build-finished"
 data cargo_build_finished_success_member: String = "success"
@@ -71,18 +57,10 @@ data cargo_span_line_member: String = "line_start"
 data cargo_span_column_member: String = "column_start"
 data cargo_span_primary_member: String = "is_primary"
 
-// AN UNCODED DIAGNOSTIC IS A MEMBER, NOT AN ABSENCE. rustc issues plenty of errors with no E-code
-// -- a parse failure, `aborting due to N previous errors`, a lint without one -- and dropping them
-// because the identity field is empty would make the population a function of which findings happen
-// to be codeable. The two states are named instead, so a consumer that groups by code can still see
-// how much of the population it is not grouping.
 type RustcDiagnosticIdentity
   = RustcCoded { code: String }
   | RustcUncoded
 
-// LOCATION IS ABSENT FOR REAL DIAGNOSTICS, and it is not the same fact as a diagnostic whose span
-// we failed to read. The first is `spans: []`, which rustc emits for whole-crate messages; the
-// second refuses the scan below and never becomes a member at all.
 type RustcDiagnosticLocation
   = RustcSpan { file: String, line: Int, column: Int }
   | RustcSpanAbsent
@@ -94,19 +72,6 @@ type RustcCodedDiagnostic {
   message: String
 }
 
-// EVERY REFUSAL CARRIES THE LINE IT COULD NOT READ. A stream this decode cannot understand is not
-// an empty population -- reporting it as one is exactly the empty-observation narrow, and it is the
-// failure this whole instrument exists to end, so it may not be reintroduced inside the decoder.
-// Skipping a message whose reason we READ and recognised as something else is a decision; skipping
-// a line we could not read at all is an absorbing fallback.
-// THE TERMINAL MESSAGE IS REQUIRED, AND THIS IS THE INSTRUMENT'S OWN FAILURE MODE TURNED ON ITSELF.
-// cargo closes every run it performed with a `build-finished` message. Without requiring it, ANY
-// nonempty parseable prefix reads as a complete population: cargo emits seventeen messages, the
-// process is SIGKILLed, `build-finished` never arrives, and a killed run's prefix is reported as a
-// finished measurement. That is exactly the fabricated count -- a truncated observation rendered
-// identically to a complete one -- that this whole instrument was built after. So a stream with no
-// terminal message REFUSES, and the terminal message's own `success` member is what says whether
-// the build was clean, rather than a transport exit status observed beside the stream.
 type CargoDiagnosticScan
   = CargoDiagnosticsRead {
       diagnostics: List<RustcCodedDiagnostic>
@@ -150,13 +115,6 @@ fn cargo_diagnostic_int_value(v: JsonValue) -> Int? {
   }
 }
 
-// `is_primary` is read with the same discipline as `code` above and for the same reason. An earlier
-// form of this function answered `false` for every non-boolean shape, which made a MALFORMED flag
-// indistinguishable from a well-formed `false` -- ⊤-as-ignorance rendered as an answer, in the one
-// decoder whose siblings all refuse. It mattered more here than the shape alone suggests: the flag
-// is what selects the primary span, so an unreadable flag routed the element to "not primary" and,
-// if no other element then claimed primacy, the whole diagnostic reported RustcSpanAbsent -- a
-// located finding silently losing its location. Absent now means UNREADABLE, never false.
 fn cargo_diagnostic_bool_value(v: JsonValue) -> Bool? {
   match v {
     JsonBool { value: b } => Present { value: b }
@@ -168,10 +126,6 @@ fn cargo_diagnostic_bool_value(v: JsonValue) -> Bool? {
   }
 }
 
-// `code` is documented as an object carrying its own `code` member, or null where rustc issued
-// none. Both are ordinary readings. Anything else -- a string, a number, a duplicated member -- is
-// cargo's shape having drifted out from under this decode, and it refuses rather than defaulting to
-// uncoded, which would silently reclassify the whole population.
 type RustcCodeRead
   = RustcCodeRead { identity: RustcDiagnosticIdentity }
   | RustcCodeUnreadable
@@ -203,9 +157,6 @@ fn cargo_diagnostic_identity(message: JsonValue) -> RustcCodeRead {
   }
 }
 
-// THE PRIMARY SPAN IS SELECTED BY ITS OWN FLAG, never by position. rustc documents `is_primary`
-// precisely because the first element of `spans` is not reliably the one the message is about; a
-// position-anchored read would be correct by accident and would drift without any edit here.
 type RustcSpanRead
   = RustcSpanRead { location: RustcDiagnosticLocation }
   | RustcSpanUnreadable
@@ -233,9 +184,6 @@ fn cargo_diagnostic_span_of(element: JsonValue) -> RustcSpanRead {
   }
 }
 
-// A member this reader cannot resolve becomes JsonNull, and every caller above treats JsonNull as
-// unreadable rather than as a value -- the refusal happens at the typed read, not here. This exists
-// so the three span members are looked up by ONE route instead of three copies of the same match.
 fn span_member_or_null(element: JsonValue, key: String) -> JsonValue {
   match json_object_unique_member(v: element, key: key) {
     JsonMemberFound { value: v } => v
@@ -342,9 +290,6 @@ fn cargo_diagnostic_member(
   }
 }
 
-// THE TERMINAL MESSAGE'S OWN VERDICT. `build-finished` carries `success`, and that is the honest
-// authority on whether the build was clean: it is emitted BY the run being measured, whereas a
-// process exit status observed beside the stream says nothing about which stream it belongs to.
 fn cargo_diagnostic_terminal(
   doc: JsonValue,
   diagnostics: List<RustcCodedDiagnostic>,
@@ -443,11 +388,6 @@ fn cargo_diagnostic_scan_line(state: CargoDiagnosticScan, line: String) -> Cargo
   }
 }
 
-// An EMPTY STREAM IS NOT AN EMPTY POPULATION, and this is the one place the distinction is cheap
-// enough to get wrong. cargo emits at least a build-finished message on any run it performed, so
-// zero lines means the run did not produce a message stream at all -- a wrapper swallowed it, the
-// process never started, or the caller passed the wrong field. Reading that as "no diagnostics"
-// is precisely the fabricated zero this instrument was built to stop, so it refuses at line 0.
 fn cargo_scan_diagnostics(stdout: String) -> CargoDiagnosticScan {
   if stdout.length() == 0 {
     CargoDiagnosticStreamEmpty
@@ -467,9 +407,6 @@ fn cargo_scan_diagnostics(stdout: String) -> CargoDiagnosticScan {
   }
 }
 
-// A stream that parsed cleanly to its last line and never reached `build-finished` did not finish.
-// The population it carries is a prefix, and a prefix reported as a population is the defect this
-// module exists to refuse, so the read is converted to a refusal here rather than returned.
 fn cargo_scan_require_terminal(scanned: CargoDiagnosticScan) -> CargoDiagnosticScan {
   match scanned {
     CargoDiagnosticsRead { diagnostics: ds, lines_scanned: n, build_succeeded: ok, terminal_seen: seen } =>
@@ -501,9 +438,6 @@ fn rustc_diagnostic_location_text(d: RustcCodedDiagnostic) -> String {
   }
 }
 
-// ONE MEMBER, ONE LINE, IN THE CENSUS IDENTITY ORDER: file:line:column, code, message. `level`
-// remains carried by RustcCodedDiagnostic but is not identity: this frontier compares rustc error
-// identities, and changing presentation severity must not silently create a different location.
 fn rustc_diagnostic_row(d: RustcCodedDiagnostic) -> String {
   concat(
     concat(rustc_diagnostic_location_text(d: d), concat("\t", rustc_diagnostic_code_or_uncoded(d: d))),
@@ -511,10 +445,6 @@ fn rustc_diagnostic_row(d: RustcCodedDiagnostic) -> String {
   )
 }
 
-// The inverse of `rustc_diagnostic_row`, and it lives beside it because the field order is ONE
-// fact: a reader that hard-codes its own index is a second authority for that order, and it stays
-// silently wrong -- an out-of-range index yields Absent, which every consumer reads as "this
-// diagnostic carries no code" rather than "this reader cannot parse the row".
 fn rustc_diagnostic_row_code(row: String) -> String? {
   get(xs: split(s: row, sep: "\t"), index: 1)
 }

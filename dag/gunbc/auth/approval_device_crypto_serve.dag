@@ -32,31 +32,6 @@ import gunbc.auth.approval_device_crypto_wire {
   device_crypto_echoed_answer_json, device_crypto_wire_refusal_body,
 }
 
-// THE DEVICE-CRYPTO VERIFIER SERVICE: the approval broker's verifier for the four obligations of
-// gunbc.auth.approval_device_crypto_realization (DeviceCryptoObligation), served as its own natively
-// emitted unit because the broker itself runs interpreted by the v1 seed, and one interpreted P-256
-// verification is minutes and gigabytes (gunbc.auth.approval_device_redemption
-// ecdsa_verification_realization_frontier). The code that verifies is the .dag folds themselves --
-// extdeps.crypto.signature verify_signature, extdeps.apple.app_attest verify_attestation and
-// verify_assertion, extdeps.crypto.nist_p256 p256_double_scalar -- emitted and run natively as
-// //gunbc/instruments:native-crypto-vectors and :native-app-attest already do; this module only
-// frames them (gunbc.auth.approval_device_crypto_wire) behind the native serve door
-// (gunbc.native_serve), adding no cryptographic decision of its own.
-//
-// DISSOLUTION CONDITION. This module's verifiers dissolve into nothing: they ARE the extdeps folds
-// and stay. What dissolves is the SEPARATE UNIT -- this entry, its wire and its listener -- when the
-// native broker (the native serve door carrying the approval broker's own handler) links the verifier
-// handler in process, at which point the broker calls the folds directly and the wire has no consumer.
-// Until then this entry is the only route by which a device-crypto obligation can be discharged
-// natively. The realization row stays NativeDeviceCryptoUnavailable; flipping it to bound is a later
-// change that consumes the receipt approval_device_crypto_startup mints.
-//
-// THIS MODULE IS AN ORDINARY HANDLER MODULE, NOT AN ENTRY. Which realization serves it is the
-// deployment binding's fact: gunbc.auth.approval_device_crypto_ingress carries the binding
-// constructor and the NativeIngressDriver row, and the program descriptor that names this handler and
-// its startup is gunbc.auth.approval_device_crypto_realization device_crypto_native_ingress
-// (gunbc.plans.converged_ingress (deleted 2026-11-08) M2a).
-
 fn crypto_response(status: Int, body: String) -> ServeWireResponse {
   ServeWireResponse { status: status, content_type_label: native_serve_application_json, body: body, headers: [] }
 }
@@ -65,7 +40,6 @@ fn crypto_answered(verdict: DeviceCryptoVerdict, arm: String, receipt: DeviceCry
   crypto_verified_with(verdict: verdict, arm: arm, payload: NoPayload, receipt: receipt)
 }
 
-// A refusal answers with the fold's own arm and that arm's own members (device_crypto_wire *_wire_arm / *_wire_fields).
 fn crypto_refused_with(verdict: DeviceCryptoVerdict, arm: String, fields: RefusalFields, receipt: DeviceCryptoHandlerReceipt) -> ServeWireResponse {
   crypto_verified_with(verdict: verdict, arm: arm, payload: RefusedPayload { fields: fields }, receipt: receipt)
 }
@@ -74,7 +48,6 @@ fn crypto_verified_with(verdict: DeviceCryptoVerdict, arm: String, payload: Devi
   crypto_response(status: 200, body: device_crypto_echoed_answer_json(a: DeviceCryptoAnswer { verdict: verdict, arm: arm, payload: payload }, receipt: receipt))
 }
 
-// ── Each fold's answer, named by its own arm ──────────────────────────────────────────────────
 fn signature_answer(v: SignatureVerification, receipt: DeviceCryptoHandlerReceipt) -> ServeWireResponse {
   match v {
     SignatureVerified { verified: m } => crypto_verified_with(verdict: CryptoVerified, arm: device_crypto_arm_signature_verified, payload: signed_payload_of(v: m), receipt: receipt)
@@ -110,7 +83,6 @@ fn order_answer(m: P256Multiple, receipt: DeviceCryptoHandlerReceipt) -> ServeWi
   }
 }
 
-// ── Routing ──────────────────────────────────────────────────────────────────────────────────
 fn crypto_unreadable(at: String, cause: String) -> ServeWireResponse {
   crypto_response(status: 400, body: device_crypto_wire_refusal_body(at: at as NonEmptyStr, cause: cause as NonEmptyStr))
 }
@@ -152,10 +124,6 @@ fn approval_device_crypto_handle(method: String, path: String, body: String, tai
   else { crypto_response(status: 404, body: concat("no verifier route ", concat(path, "\n"))) }
 }
 
-// THE STARTUP SELF-CHECK (the program descriptor's startup fold, gunbc.native_serve NativeServeStartup): the rendered main runs this once
-// before it binds, with the octets of this very executable, and refuses to bind when it refuses. Every obligation of
-// device_crypto_obligations is executed on the real folds and the receipt minted over them carries the binary's
-// SHA-256 as its exact revision (gunbc.auth.approval_device_crypto_self_check device_crypto_startup).
 fn approval_device_crypto_startup(executable_octets: List<Int>) -> NativeServeStartup<DeviceCryptoHandlerReceipt> {
   device_crypto_startup(obligations: device_crypto_obligations, executable_octets: executable_octets)
 }

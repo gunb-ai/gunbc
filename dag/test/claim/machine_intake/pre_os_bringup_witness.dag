@@ -102,11 +102,6 @@ import gunbc.machine_intake.mtcollins1_32dimm_bringup_observation {
   mtcollins1_sol_reading,
 }
 
-// THE REGRESSION CORPUS, RUN AS WITNESSES. Each of the observation module's four checks is a test
-// here so a red names the law; the fixtures below then add the discriminating inputs the corpus
-// cannot supply -- an emitting console, an exposed localization source, a window one restart
-// short of the threshold -- so that each arm is shown to move.
-
 fn exit_ok(e: ProcessExit) -> Bool {
   match e {
     ExitSuccess => true
@@ -129,8 +124,6 @@ test fn bounded_terminal_over_the_corpus() -> Bool {
 test fn law_three_opaque_oem_stays_opaque_over_the_corpus() -> Bool {
   exit_ok(e: check_opaque_oem_stays_opaque())
 }
-
-// ── law 1, the arms the corpus does not reach ──────────────────────────────────────────────────
 
 fn proven_collectors() -> List<CollectorStanding> {
   [
@@ -169,8 +162,6 @@ test fn a_missing_liveness_watch_is_named_as_the_gap() -> Bool {
   }
 }
 
-// THE DEADLINE IS CONSUMED BY collectors_ready ITSELF: the positive fixture admits, and the same
-// fixture with the deadline moved to or before the alive instant refuses.
 test fn a_console_deadline_not_after_the_alive_instant_refuses_readiness() -> Bool {
   match collectors_ready(
     attempt: mtcollins1_ac_cycle_attempt,
@@ -250,8 +241,6 @@ fn profile_with(console: ConsoleObservationCapability) -> PreOsObservationCapabi
   }
 }
 
-// THE PROFILE DECIDES WHICH COLLECTORS ARE REQUIRED AND WHETHER A LEASE IS: with no console, an
-// honestly ABSENT lease is not a gap and readiness admits on the two controller-side collectors.
 test fn a_platform_with_no_console_does_not_require_a_console_collector() -> Bool {
   let no_console = profile_with(console: SolAbsent {
     established_by: DeclarationRef { module_path: "test.claim.machine_intake.pre_os_bringup_witness", decl_name: "profile_with", field: WholeDeclaration },
@@ -271,8 +260,6 @@ test fn a_platform_with_no_console_does_not_require_a_console_collector() -> Boo
   }
 }
 
-// THE PROFILE DECIDES WHETHER AN AC CYCLE IS AN ACTUATOR REQUEST: only a declared actuator turns
-// it into one, and it carries the declared realization, never an outlet.
 test fn a_declared_ac_actuator_turns_the_ac_cycle_into_an_actuator_request() -> Bool {
   let with_ac = PreOsObservationCapabilities {
     baseboard: mtcollins1_pre_os_capabilities.baseboard,
@@ -303,8 +290,6 @@ test fn a_declared_ac_actuator_turns_the_ac_cycle_into_an_actuator_request() -> 
   }
 }
 
-// A RAW-ONLY SEL CANNOT HAVE PRODUCED DECODED RESTART ROWS, so the window is refused as
-// undetermined rather than read.
 test fn a_raw_only_sel_profile_refuses_the_window_as_undetermined() -> Bool {
   let raw = PreOsObservationCapabilities {
     baseboard: mtcollins1_pre_os_capabilities.baseboard,
@@ -326,8 +311,6 @@ test fn a_raw_only_sel_profile_refuses_the_window_as_undetermined() -> Bool {
     _ => false
   }
 }
-
-// ── law 2 and the bounded terminal, the arms the corpus does not reach ─────────────────────────
 
 fn restart(id: Int) -> SelWindowEvent {
   SelWindowEvent { record_id: id, bmc_clock_rendering: "t", kind: BootRestart { offset: SystemRestart } }
@@ -399,8 +382,6 @@ test fn progress_after_one_restart_reads_as_progress_even_beside_oem_records() -
   }
 }
 
-// MIXED HISTORY: one good boot followed by a sustained failure run must still reach the terminal
-// (review 64164); a good boot followed by a run BELOW the bound still reads as progress.
 test fn an_early_good_boot_does_not_outvote_a_trailing_failure_run() -> Bool {
   match pre_os_bringup_verdict(
     window: [restart(id: 1), progress(id: 2), restart(id: 3), restart(id: 4), restart(id: 5), restart(id: 6)],
@@ -466,7 +447,6 @@ fn unlocalizable_profile() -> PreOsObservationCapabilities {
   }
 }
 
-// A PLATFORM THAT EXPOSES NO PER-SLOT EVIDENCE GETS THE HONEST ARM, and nothing else.
 test fn a_platform_with_no_per_slot_evidence_reports_localization_unavailable() -> Bool {
   match pre_os_bringup_verdict(
     window: [restart(id: 1), restart(id: 2), restart(id: 3), restart(id: 4)],
@@ -499,8 +479,6 @@ test fn the_corpus_window_holds_twenty_closed_cycles_one_with_progress_and_one_o
     }
 }
 
-// THE OPEN CYCLE IS PENDING, NOT FAILED: two closed failures plus a restart the window cut off
-// stay below the bound (review 64203), while progress already seen in the open cycle counts.
 test fn a_restart_cut_off_by_the_window_end_does_not_count_toward_the_bound() -> Bool {
   match pre_os_bringup_verdict(
     window: [restart(id: 1), restart(id: 2), restart(id: 3)],
@@ -523,10 +501,6 @@ test fn progress_in_the_open_cycle_resets_the_trailing_run() -> Bool {
   }
 }
 
-// ── the OEM association, the arms the corpus does not reach ────────────────────────────────────
-
-// A CANDIDATE THE WINDOW NEVER SHOWS IS REPORTED ABSENT, NOT "NEVER BESIDE"; a payload the window
-// never shows has no first-seen record at all (review 64221).
 test fn a_candidate_absent_from_the_window_is_not_reported_as_never_beside() -> Bool {
   let ghost = OemSelPayload { manufacturer_id_rendering: "00cd3a", oem_bytes_rendering: "ffffffffffff" }
   let assoc = oem_sel_empirical_association(
@@ -551,8 +525,6 @@ test fn a_payload_absent_from_the_window_has_no_first_seen_record() -> Bool {
   }
 }
 
-// A BANNER-ONLY CAPTURE IS "NOTHING OBSERVED" ON EVERY PLATFORM, emitting or not, because the
-// banner is the client's; host bytes that state no terminal beside an empty window are "no restart".
 test fn banner_only_beside_an_empty_window_is_nothing_observed_even_on_an_emitting_console() -> Bool {
   match pre_os_bringup_verdict(
     window: [],
@@ -575,8 +547,6 @@ test fn host_bytes_stating_no_terminal_beside_an_empty_window_are_no_restart() -
   }
 }
 
-// BYTES BEYOND THE BANNER THAT NO FIRMWARE LINE SHAPE EXPLAINS ARE NOT HOST OUTPUT (review 64441):
-// the keystroke probe's own `done rc=0` differs from the banner by digest and is nobody's evidence.
 test fn bytes_beyond_the_banner_with_no_recognized_firmware_line_are_unattributed() -> Bool {
   match sol_capture_reading(
     capture_path: "22-sol-probe.log",
@@ -601,7 +571,6 @@ test fn unattributed_console_bytes_beside_an_empty_window_are_their_own_undeterm
   }
 }
 
-// AN UNREADABLE CAPTURE IS ITS OWN CAUSE, never "no restart" (review 64498).
 test fn an_unreadable_console_capture_is_its_own_undetermined_cause() -> Bool {
   match pre_os_bringup_verdict(
     window: [restart(id: 1), restart(id: 2), restart(id: 3), restart(id: 4)],
@@ -613,11 +582,6 @@ test fn an_unreadable_console_capture_is_its_own_undetermined_cause() -> Bool {
   }
 }
 
-// ── the firmware statement ─────────────────────────────────────────────────────────────────────
-
-// `ERR:` code lines alone state no terminal -- they are undecoded hex, handled exactly like the
-// OEM payload; only an `ERROR:` statement does, and the locus comes from the firmware's own
-// SK[]/MC[] lines with Absent where it named none.
 test fn err_code_lines_without_a_statement_are_undecoded_codes_not_no_terminal() -> Bool {
   match firmware_console_report(lines: ["ERR: 84f05923", "ERR: 8ff0c500", "CP: 3ff00800"]) {
     UndecodedErrorCodesOnly { err_lines: 2 } => true
@@ -632,7 +596,6 @@ test fn checkpoints_alone_state_no_terminal() -> Bool {
   }
 }
 
-// UNDECODED CODES BESIDE AN EMPTY WINDOW ARE NOT "NO RESTART" -- that would read like a pass.
 test fn undecoded_err_codes_beside_an_empty_window_are_their_own_undetermined_cause() -> Bool {
   match pre_os_bringup_verdict(
     window: [],
@@ -644,7 +607,6 @@ test fn undecoded_err_codes_beside_an_empty_window_are_their_own_undetermined_ca
   }
 }
 
-// AN `ERROR:` STATEMENT THIS GRAMMAR HAS NOT SEEN IS NOT A TRAINING REFUSAL (review 64457).
 test fn an_unrecognized_error_statement_is_undetermined_not_a_training_refusal() -> Bool {
   match pre_os_bringup_verdict(
     window: [restart(id: 1), restart(id: 2), restart(id: 3), restart(id: 4)],
@@ -656,8 +618,6 @@ test fn an_unrecognized_error_statement_is_undetermined_not_a_training_refusal()
   }
 }
 
-// LOCUS LINES WITH NO RECOGNISED STATEMENT ARE STILL AN ERROR THE FIRMWARE STATED (review 64514):
-// the two exact line shapes of the cited capture, alone, must not read as "said nothing".
 test fn locus_lines_without_a_recognised_statement_are_an_unrecognised_error_not_nothing() -> Bool {
   match firmware_console_report(lines: ["ERROR:   SK[0]: 00110010", "ERROR:     MC[4]: 00f10081"]) {
     FirmwareErrorStatementUnrecognized { statement: st } => st == "ERROR:   SK[0]: 00110010"
@@ -680,8 +640,6 @@ test fn a_malformed_locus_line_yields_absent_not_a_guess() -> Bool {
   }
 }
 
-// ── the web-log decode derivation ──────────────────────────────────────────────────────────────
-
 fn web_log(oem_records: Int, description: String, oem_bytes_empty: Bool) -> WebEventLogDecodeObservation {
   WebEventLogDecodeObservation {
     artifact_path: "fixture.json",
@@ -693,9 +651,6 @@ fn web_log(oem_records: Int, description: String, oem_bytes_empty: Bool) -> WebE
   }
 }
 
-// THE DECLINE IS READ FROM THE DESCRIPTION AND THE EMPTY BYTES, not from the record count
-// (review 64251): a surface that rendered a description is carried as uncited, and a surface
-// that served no OEM records was not probed.
 test fn a_uniform_unknown_with_empty_oem_bytes_is_the_controller_declining() -> Bool {
   match oem_sel_decode_capability_of_web_log(observation: web_log(oem_records: 67, description: "unknown", oem_bytes_empty: true)) {
     OemDecodeControllerDeclaredUnknown => true

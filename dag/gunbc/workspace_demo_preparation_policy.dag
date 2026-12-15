@@ -29,15 +29,6 @@ import gunbc.workspace_offer_producer { WorkspaceOfferTerms, WorkspaceHostOfferA
 import gunbc.workspace_prepare_convergence { WorkspacePreparationPolicy, WorkspacePreparationEvidence }
 import std.measure { minute_to_second }
 
-// THE FIXED DEMO PREPARATION AUTHORITY, OPERATOR-ONLY, FIRST REVISION. Every WorkspacePreparationPolicy
-// field the convergence consumes is supplied here and nowhere else, so a second request producer or
-// a later timer cannot assemble a different policy. It is a demo authority by name: serving anyone
-// but the enrolled operator is a NEW posture revision, which leaves every sanction below stale.
-//
-// THE FLEET-CI POSTURE IS NOT REUSED, and that is a stated divergence: it serves gunbc's CI jobs and
-// egresses to GitHub; a workspace serves the operator and egresses nowhere. One posture name for
-// both would be the gunbc.design_argument::single_authority meaning fork gunbc.runner.runner_fleet_ci_posture itself names. The TYPES are
-// reused, as that module reuses Spark's.
 data workspace_demo_use_posture: FirstPartySelfUsePosture = FirstPartySelfUsePosture {
   assertion: OperatorAllocation {
     decided_by: "operator approval of escalation msg_62c723e4 (option P, the sentence as written), relayed by the owning parent session snappy-gull-889 in msg_d316d720",
@@ -96,9 +87,6 @@ data workspace_demo_posture: CompliancePostureRevision = CompliancePostureRevisi
   jurisdiction_drop_enrollments: [],
 }
 
-// THE ROUTE IS THE FLEET'S OWN DESIGNATED WORKSPACE SLOTS, cited by declaration: the provider is the
-// slot designation roster, the service is the microVM slot unit, the region is the posture's own
-// assertion of where the hosts are.
 fn workspace_demo_route() -> ProviderRoute {
   ProviderRoute {
     provider: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "workspace_dedicated_slot_designations"),
@@ -115,7 +103,6 @@ fn workspace_demo_on_host_path() -> ProviderPathStanding {
   }
 }
 
-// Every path is on the operator's hosts, as the posture asserts; none is claimed absent.
 fn workspace_demo_route_facts() -> ProviderRouteFacts {
   ProviderRouteFacts {
     route: workspace_demo_route(),
@@ -138,9 +125,6 @@ data workspace_demo_budget_account: BudgetAccountId = "workspace-demo" as Budget
 
 fn workspace_demo_maximum_buy_order() -> MoneyAmountMicro { money_amount_micro(count: 1000000) }
 
-// THE FLEET PRICES ITS OWN CELLS AT NOTHING, as the shakedown does: the budget is a wall against a
-// defect, not a market. That is also why the commercial terms are policy rather than a host
-// observation -- no host-local commercial fact exists to read (a stated divergence from the brief).
 fn workspace_demo_buy() -> BuyTerms {
   BuyTerms { budget_account: workspace_demo_budget_account, currency: Usd,
     reservation_price: money_amount_micro(count: 500000), maximum_buy_order: workspace_demo_maximum_buy_order() }
@@ -175,15 +159,11 @@ fn workspace_demo_evidence(admissions: List<WorkspaceHostOfferAdmission>, reques
     terms: workspace_demo_terms(admission: admission, request: request), route_facts: workspace_demo_route_facts() })
 }
 
-// ONE ATTEMPT PER DEMAND. A retry after commit never reaches this (the durable plan is returned
-// first), so the attempt is a pure function of the demand rather than a fresh mint per pass.
 fn workspace_demo_attempt(demand: Demand<NonEmptyStr>) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
   FabricIdentity { principal: demand.work.principal,
     key: serialize_content_hash(hash: content_hash_of_value(value: concat("workspace-attempt:", demand.id.key as String))) as ExecutionAttemptKey }
 }
 
-// Every first placement is its route's own exercise (product.fabric.route_readiness ExerciseOfRoute),
-// exactly as the shakedown's is; no prior exercise is fabricated.
 fn workspace_demo_policy(request: WorkspaceRequest, submitted_at: String, evidence: List<WorkspacePreparationEvidence>) -> WorkspacePreparationPolicy {
   let demand = workspace_demand(request: request, submitted_at: submitted_at, buy: workspace_demo_buy(), objective: debt_payoff_objective)
   WorkspacePreparationPolicy {

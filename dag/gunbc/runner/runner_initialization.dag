@@ -22,16 +22,6 @@ import gunbc.runner.runner_qualification_revision_admission {
 }
 import gunbc.machine_intake.mtcollins1_boot_receipts { mtcollins1_running_os_receipt_source }
 
-// WHAT A RUNNER NEEDS ON TOP OF AN INITIALIZED HOST (gunbc.plans.physical_machine_boot_program (deleted 2026-11-08) B2): the account its
-// listener runs as and the workload revision it is accepted to run. Neither is a boot prerequisite, so neither is
-// in gunbc.host.initialized_host; a consumer that runs a runner on a host takes this record instead of a host
-// name, a user and a transport looked up by name.
-//
-// sole_constructor, and the only constructor takes an InitializedHost (so the host, its reach, its trust and its
-// running OS on this boot are the record's, never restated), the account the host's realization selects
-// (gunbc.runner.runner_host_listener_account) and the revision's admission
-// (gunbc.runner.runner_qualification_revision_admission over gunbc.fleet.fleet_revision_acceptance). An
-// uninitialized host, an undeclared account or an unaccepted revision has no record.
 type RunnerInitialization sole_constructor {
   host: InitializedHost
   account: NonEmptyStr
@@ -47,8 +37,6 @@ type RunnerInitializationStanding
   = RunnerInitialized { init: RunnerInitialization }
   | RunnerNotInitialized { refusal: RunnerInitializationRefusal }
 
-// THE ONE CONSTRUCTOR, PURE: every input is a supplied value, so each refusal is authorable without a host. The
-// account is the INITIALIZED host's own selection, so it cannot be another host's.
 fn runner_initialization_over(host: InitializedHostStanding, revision: QualificationRevisionAdmission) -> RunnerInitializationStanding {
   match host {
     HostNotInitialized { refusal: r } => RunnerNotInitialized { refusal: RunnerHostNotInitialized { refusal: r } }
@@ -72,7 +60,6 @@ fn runner_initialization_refusal_text(refusal: RunnerInitializationRefusal) -> S
   }
 }
 
-// READERS: projections of the sealed record.
 fn runner_initialization_host(init: RunnerInitialization) -> HostIdentity {
   initialized_host_identity(host: init.host)
 }
@@ -89,23 +76,16 @@ fn runner_initialization_commit(init: RunnerInitialization) -> CommitSha {
   git_object_id_wire_hex(oid: init.revision.revision) as CommitSha
 }
 
-// THE TRANSPORT IS THE ONE THE HOST WAS AUTHENTICATED OVER, carried by the record, never looked up again by name.
 fn runner_initialization_transport(init: RunnerInitialization) -> HostEffectTransport {
   initialized_host_transport(host: init.host).transport
 }
 
-// WHICH BOOT RUN PUBLISHES A HOST'S RUNNING-OS RECEIPT. A host whose boot route publishes none has no running-OS
-// reading in another job, so it is never initialized there: a typed absence, not a default.
 data running_os_receipt_sources: List<RunningOsReceiptSource> = [mtcollins1_running_os_receipt_source]
 
 fn running_os_receipt_source_for(host: HostIdentity) -> RunningOsReceiptSource? {
   first_where(xs: running_os_receipt_sources, keep: s => host_identity_eq(a: s.host, b: host))
 }
 
-// THE PRODUCTION ROUTE: an unaccepted revision refuses first, before anything is read or contacted; then the host's
-// running-OS reading from its boot run's receipt (downloaded from that run), the host initialized over its pinned
-// transport with the boot id re-read live (a receipt from before a reboot or of another host refuses there), and
-// the account.
 fn runner_initialization_live(host: HostIdentity, attempt_raw: String, revision: QualificationRevisionAdmission, token: Secret) -> RunnerInitializationStanding {
   match revision {
     QualificationRevisionRefused { refusal: r } => RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: r } }
@@ -113,10 +93,6 @@ fn runner_initialization_live(host: HostIdentity, attempt_raw: String, revision:
   }
 }
 
-// THE HOST'S BOOT RECEIPT, read once per leg: the running-OS reading and the checked host key of the boot it
-// observed, from the boot run that published it (gunbc.host.running_os_receipt_observed). Every host-directed leg
-// on a runner host reads its pin here: the initialization below, the service-slot start and the lost-boot sweep
-// (runner_host_pinned_binding).
 fn runner_host_receipt_observed(host: HostIdentity, token: Secret) -> RunningOsReceiptObservation {
   match running_os_receipt_source_for(host: host) {
     Absent => RunningOsReceiptUnread { cause: concat("no boot route publishes a running-OS receipt for ", host as String) }
@@ -132,10 +108,6 @@ fn runner_initialization_contacted(host: HostIdentity, attempt_raw: String, revi
   runner_initialization_over(host: initialized, revision: revision)
 }
 
-// THE PINNED TRANSPORT FOR A LEG THAT NEEDS ONLY THE HOST, NOT ITS INITIALIZATION (the service-slot start and the
-// lost-boot sweep): the same receipt, and the per-boot route bound to the key and the boot that receipt observed
-// (gunbc.host.anchored_host_transport anchored_host_transport_for_run). No receipt, or a receipt whose reading is
-// unobserved, is no pin, and nothing is contacted.
 fn runner_host_pinned_binding(host: HostIdentity, prefix: String, token: Secret) -> AnchoredHostBinding {
   match runner_host_receipt_observed(host: host, token: token) {
     RunningOsReceiptUnread { cause: c } => AnchoredBindingAnchorAbsent { cause: concat("no per-boot host-key pin, because the host's running-OS receipt was not read: ", c) }

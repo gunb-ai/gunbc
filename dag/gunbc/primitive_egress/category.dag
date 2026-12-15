@@ -2,11 +2,6 @@ module gunbc.primitive_egress.category
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
 
-// THE SUBJECT CATEGORY OF A PRIMITIVE, AND THE LANE THAT OWNS RETIRING IT. One row per category;
-// the owning child issue of PRIMITIVE-EGRESS-0 (gunbc#11626) is DERIVED from the category by the
-// exhaustive match below, so the census never carries a copied status table -- a disposition row
-// names its category and the owner falls out. Adding a lane is adding an arm here, which the
-// compiler refuses to leave unmatched.
 type PrimitiveCategory
   = TextOps
   | NumericBit
@@ -36,13 +31,6 @@ fn lane(issue: Int, label: String) -> ReplacementLane {
   ReplacementLane { issue: issue, label: label as NonEmptyStr }
 }
 
-// LanguageKernel constructors/eliminators (Some, discriminant, record `with`) were ruled
-// "plausibly irreducible" inside the container ruling on gunbc#11626, so they are owned by the
-// same lane that classifies containers; they are a category of their own because their
-// disposition question (is this a kernel constructor or a modeled operation?) is not the
-// collection question. DemandBinding is the D13/USES-0 lane (gunbc#11562) and FilesystemEffect
-// the EFFECTS-1 lane (gunbc#11624): both pre-date this program and are named as existing owners
-// on gunbc#11626 rather than as children of it.
 fn category_owner_lane(category: PrimitiveCategory) -> ReplacementLane {
   match category {
     TextOps => lane(issue: 11630, label: "TEXT-0")

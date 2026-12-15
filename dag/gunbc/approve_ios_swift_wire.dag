@@ -31,17 +31,9 @@ import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerati
 import v2.extdeps.languages.swift.rows { SwiftRowEmissionRefused, SwiftRowEmitted }
 import gunbc.generated_artifact { ApproveIosWireSwiftArtifact }
 
-// apps/approve-ios/Approve/Wire.swift AS A SWIFT SYNTAX TREE (v2.extdeps.languages.swift.syntax),
-// emitted through the Swift grammar rows (v2.extdeps.languages.swift.rows) into the committed file (gunbc.generated_artifact
-// ApproveIosWireSwiftArtifact). Transcribed from the hand-written file it replaces; deriving the
-// member names, arms and routes from gunbc.auth.approval_device_wire is the later step named by
-// gunbc.approve_ios_app approve_ios_transcribed_swift_frontier.
-
-// ── Local constructors for the shapes this file repeats ──────────────────────────────────────
 fn aw_s() -> SwiftType { sw_t(n: "String") }
 fn aw_ret(t: SwiftType) -> SwiftType? { Present { value: t } }
 
-// throw WireError.refused(at: <at>, cause: <cause>)
 fn aw_refuse(at: SwiftExpr, cause: SwiftExpr) -> SwiftStmt {
   sw_throw(e: sw_call(f: sw_path(b: "WireError", m: "refused"), a: [sw_arg(l: "at", v: at), sw_arg(l: "cause", v: cause)]))
 }
@@ -50,13 +42,10 @@ fn aw_config_missing(message: SwiftExpr) -> SwiftStmt {
   sw_throw(e: sw_call(f: sw_path(b: "WireError", m: "configMissing"), a: [sw_pos(v: message)]))
 }
 
-// path(key)
 fn aw_pathk() -> SwiftExpr { sw_calln(f: "path", a: [sw_pos(v: sw_id(n: "key"))]) }
 
-// try o.string("<key>")
 fn aw_ostr(o: String, key: String) -> SwiftExpr { sw_try(e: sw_call(f: sw_path(b: o, m: "string"), a: [sw_pos(v: sw_str(s: key))])) }
 
-// ("<key>", .string(<value>))
 fn aw_member_string(key: String, value: SwiftExpr) -> SwiftExpr {
   sw_tuple(e: [sw_pos(v: sw_str(s: key)), sw_pos(v: sw_call(f: sw_dot(n: "string"), a: [sw_pos(v: value)]))])
 }
@@ -65,33 +54,26 @@ fn aw_member(key: String, value: SwiftExpr) -> SwiftExpr {
   sw_tuple(e: [sw_pos(v: sw_str(s: key)), sw_pos(v: value)])
 }
 
-// .object([...])
 fn aw_object(members: List<SwiftExpr>) -> SwiftExpr { sw_call(f: sw_dot(n: "object"), a: [sw_pos(v: sw_arr(e: members))]) }
 
-// WireJson.object([...]).serialized
 fn aw_serialized_object(members: List<SwiftExpr>) -> SwiftExpr {
   sw_mem(b: sw_call(f: sw_path(b: "WireJson", m: "object"), a: [sw_pos(v: sw_arr(e: members))]), m: "serialized")
 }
 
-// o.object("<key>", allowed: [...])
 fn aw_oobject(o: String, key: String, allowed: SwiftExpr) -> SwiftExpr {
   sw_call(f: sw_path(b: o, m: "object"), a: [sw_pos(v: sw_str(s: key)), sw_arg(l: "allowed", v: allowed)])
 }
 
-// try WireObject.document(data, allowed: [...])
 fn aw_document(allowed: List<String>) -> SwiftExpr {
   sw_try(e: sw_call(f: sw_path(b: "WireObject", m: "document"), a: [sw_pos(v: sw_id(n: "data")), sw_arg(l: "allowed", v: sw_strs(e: allowed))]))
 }
 
-// try o.expect("<key>", <admitted>, "<cause>")
 fn aw_expect(key: String, admitted: SwiftExpr, cause: String) -> SwiftStmt {
   sw_expr(e: sw_try(e: sw_call(f: sw_path(b: "o", m: "expect"), a: [sw_pos(v: sw_str(s: key)), sw_pos(v: admitted), sw_pos(v: sw_str(s: cause))])))
 }
 
-// o.members["<key>"]
 fn aw_omember(key: String) -> SwiftExpr { sw_sub(b: sw_path(b: "o", m: "members"), a: [sw_pos(v: sw_str(s: key))]) }
 
-// guard let <n> = <v> as? <t>, !<n>.isEmpty
 fn aw_nonempty_cast(n: String, v: SwiftExpr, t: String) -> List<SwiftCondition> {
   [sw_bind(n: n, e: sw_asq(e: v, t: sw_t(n: t))), sw_cond(e: sw_not(e: sw_path(b: n, m: "isEmpty")))]
 }
@@ -100,7 +82,6 @@ fn aw_static_func(n: String, p: List<SwiftParameter>, th: Bool, r: SwiftType, b:
   sw_func(m: [SwiftStaticModifier], n: n, p: p, th: th, r: aw_ret(t: r), b: b)
 }
 
-// The JSONSerialization read both decoders share: `let v: Any` then a do/catch that refuses at "$".
 fn aw_json_read() -> List<SwiftStmt> {
   [
     sw_let_uninit(n: "v", t: sw_t(n: "Any")),
@@ -111,7 +92,6 @@ fn aw_json_read() -> List<SwiftStmt> {
   ]
 }
 
-// ── serialize_json ───────────────────────────────────────────────────────────────────────────
 fn aw_escape_case(code: Int, spelled: String) -> SwiftSwitchCase {
   sw_case(p: [sw_pexpr(e: sw_int(n: code))], s: [sw_expr(e: sw_op(l: sw_id(n: "out"), o: SwiftAddAssignmentOperator, r: sw_str(s: spelled)))])
 }
@@ -177,7 +157,6 @@ fn aw_wire_json() -> SwiftDecl {
   })
 }
 
-// ── Strict readers (wire_object / wire_string) ───────────────────────────────────────────────
 fn aw_wire_error() -> SwiftDecl {
   sw_cmt(c: ["── Strict readers (wire_object / wire_string) ───────────────────────────────────────────────"], d: sw_enum(n: "WireError", i: [sw_t(n: "Error"), sw_t(n: "LocalizedError")], m: [
     sw_case_payload(n: "configMissing", a: [sw_tel(t: aw_s())]),
@@ -195,7 +174,6 @@ fn aw_wire_error() -> SwiftDecl {
   ]))
 }
 
-// guard let v = members[key] else { throw WireError.refused(at: path(key), cause: "missing") }
 fn aw_member_present() -> SwiftStmt {
   sw_guard(c: [sw_bind(n: "v", e: sw_sub(b: sw_id(n: "members"), a: [sw_pos(v: sw_id(n: "key"))]))], e: [aw_refuse(at: aw_pathk(), cause: sw_str(s: "missing"))])
 }
@@ -265,7 +243,6 @@ fn aw_wire_object() -> SwiftDecl {
   )
 }
 
-// ── Crypto carriers and sums ─────────────────────────────────────────────────────────────────
 fn aw_encode_fn(doc: String, n: String, p: String, t: String, members: List<SwiftExpr>) -> SwiftDecl {
   sw_doc(c: [doc], d: aw_static_func(n: n, p: [sw_p_(n: p, t: sw_t(n: t))], th: false, r: sw_t(n: "WireJson"), b: [sw_expr(e: aw_object(members: members))]))
 }
@@ -334,7 +311,6 @@ fn aw_wire_encode() -> SwiftDecl {
   ]))
 }
 
-// ── WireDecode ───────────────────────────────────────────────────────────────────────────────
 fn aw_decode_fn(n: String, p: List<SwiftParameter>, r: SwiftType, b: List<SwiftStmt>) -> SwiftDecl {
   aw_static_func(n: n, p: p, th: true, r: r, b: b)
 }
@@ -343,12 +319,10 @@ fn aw_po() -> List<SwiftParameter> { [sw_p_(n: "o", t: sw_t(n: "WireObject"))] }
 fn aw_pdata() -> List<SwiftParameter> { [sw_p_(n: "data", t: sw_t(n: "Data"))] }
 fn aw_pany() -> List<SwiftParameter> { [sw_p_(n: "v", t: sw_topt(w: sw_t(n: "Any"))), sw_p(n: "at", t: aw_s())] }
 
-// <Type>(<field>: try o.string("<field>"), ...)
 fn aw_construct_strings(t: String, o: String, fields: List<String>) -> SwiftExpr {
   sw_calln(f: t, a: map(fields, f => sw_arg(l: f, v: aw_ostr(o: o, key: f))))
 }
 
-// The sum's kind slot is discarded when the caller binds it to `_`, else bound to `kind`.
 fn aw_sum_kind_pattern(bind: SwiftExpr) -> SwiftPattern {
   match bind {
     SwiftIdentifierExpr { name: _ } => sw_pid(n: "kind")
@@ -377,7 +351,6 @@ fn aw_sum_kind_pattern(bind: SwiftExpr) -> SwiftPattern {
   }
 }
 
-// let (<bind>, o) = try WireObject.sum(v, at: at, arms: ["<kind>": [...]])
 fn aw_sum(bind: SwiftExpr, kind: String, members: List<String>, cause: String) -> SwiftStmt {
   sw_let_pat(
     p: SwiftTuplePattern { elements: [aw_sum_kind_pattern(bind: bind), sw_pid(n: "o")] },
@@ -513,7 +486,6 @@ fn aw_wire_decode() -> SwiftDecl {
   ])
 }
 
-// ── The stored request the operator decides on ───────────────────────────────────────────────
 fn aw_stored_request() -> List<SwiftDecl> {
   [
     SwiftCommentedDecl {
@@ -547,7 +519,6 @@ fn aw_stored_request() -> List<SwiftDecl> {
   ]
 }
 
-// ── Records the wire carries ─────────────────────────────────────────────────────────────────
 fn aw_record(n: String, i: List<String>, fields: List<String>) -> SwiftDecl {
   sw_struct(n: n, i: map(i, x => sw_t(n: x)), m: map(fields, f => sw_field(n: f, t: aw_s())))
 }
@@ -629,7 +600,6 @@ fn aw_records() -> List<SwiftDecl> {
   ]
 }
 
-// ── Paths ────────────────────────────────────────────────────────────────────────────────────
 fn aw_paths() -> List<SwiftDecl> {
   [
     SwiftCommentedDecl {
@@ -674,7 +644,6 @@ fn aw_replace(e: SwiftExpr, of: String, with: String) -> SwiftExpr {
   sw_call(f: sw_mem(b: e, m: "replacingOccurrences"), a: [sw_arg(l: "of", v: sw_str(s: of)), sw_arg(l: "with", v: sw_str(s: with))])
 }
 
-// ── Transport ────────────────────────────────────────────────────────────────────────────────
 fn aw_info(key: String) -> SwiftExpr { sw_sub(b: sw_id(n: "info"), a: [sw_pos(v: sw_str(s: key))]) }
 
 fn aw_server_config() -> SwiftDecl {
@@ -722,7 +691,6 @@ fn aw_server_config() -> SwiftDecl {
   ]))
 }
 
-// try WireDecode.<decode>(await send("POST", <path>, body: WireEncode.<encode>(<arg>)))
 fn aw_post(decode: String, path: SwiftExpr, encode: String, args: List<SwiftArgument>) -> SwiftStmt {
   sw_expr(e: sw_try(e: sw_call(f: sw_path(b: "WireDecode", m: decode), a: [sw_pos(v: aw_send(path: path, encode: encode, args: args))])))
 }

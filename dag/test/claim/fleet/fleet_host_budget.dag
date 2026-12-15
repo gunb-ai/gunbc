@@ -116,8 +116,6 @@ test fn witness_live_plan_fail_closed() -> Bool {
   is_unsound(plan: fleet_host_plan())
 }
 
-// RED (A2): with the jobserver sizing retired, a declared separate compile-pool slice has no sizing
-// authority and refuses; the in-slot placement charges zero.
 test fn witness_a_declared_compile_pool_slice_is_unsized() -> Bool {
   (match compile_pool_bytes_for(placement: CompilePoolSliceDeclared { slice_unit: "gunbc-compile-pool.slice" }) {
     CompilePoolUnresolved { reason: _ } => true
@@ -157,7 +155,6 @@ test fn witness_headroom_at_or_above_floor_resolved() -> Bool {
   }
 }
 
-// The effective runner CPU cap is the host threads less the declared host reserve (8): 128 -> 120.
 test fn witness_runner_cpu_cap_is_cores_minus_reserve() -> Bool {
   match sound_plan() {
     FleetHostPlanDerived { name: _, tree: _, runner_slice_cap: _, effective_runner_cpu_cap: cpu } =>
@@ -206,4 +203,3 @@ test fn witness_runner_slice_cap_drift_red_receipt() -> Bool {
     && !runner_slice_cap_drifted(disk_cap: disk, effective: CapEffective { bytes: disk })
     && runner_slice_cap_drifted(disk_cap: disk, effective: CapEffective { bytes: byte_size(55307438489) })
 }
-

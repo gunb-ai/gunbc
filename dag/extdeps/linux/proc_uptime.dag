@@ -18,27 +18,12 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// /proc/uptime's SHAPE. proc_uptime(5): two numbers in seconds, the system's uptime (including time
-// spent in suspend) and the time spent idle. The kernel prints each as `%lu.%02lu`
-// (fs/proc/uptime.c), so the resolution is one centisecond and the fraction is always two digits.
-// The first value comes from the kernel's boot-based clock, which a wall-clock step (NTP, settimeofday)
-// does not move. That is why a duration between two readings of it is an elapsed interval, while two
-// `date` readings are not. This module owns the file's shape; the read is extdeps.linux.procfs
-// ReadUptime, one transport of N (gunbc.design_argument::single_authority). The reading is carried as std.measure Millisecond:
-// std.measure has no centisecond scale, and the centisecond is a fact of this FORMAT, so the
-// conversion happens here, in the parse, and nowhere downstream.
 type ProcUptimeRead
   = UptimeObserved { uptime: Millisecond }
   | UptimeRefused { detail: String }
 
-// `%02lu`: the fraction counts hundredths of a second (fs/proc/uptime.c).
 data proc_uptime_fraction_units_per_second: Nat = 100
 
-// THE RECORD FRAMING, exactly as the kernel writes it: ONE line, `%lu.%02lu %lu.%02lu\n` -- two
-// fields separated by one space, and the single newline that ends the record. Missing or extra
-// fields, a second record, surrounding blanks and a missing newline are all refused with the text
-// read; only the first field (uptime) is carried, but the idle field must be well-formed too, so a
-// record the kernel could not have written never yields a reading.
 fn proc_uptime_parse(text: String) -> ProcUptimeRead {
   let len = string_length(s: text)
   if len == 0 || substring(s: text, start: len - 1, end: len) != "\n" {
@@ -74,10 +59,6 @@ type ProcUptimeField
   = ProcUptimeFieldRead { value: Millisecond }
   | ProcUptimeFieldRefused { detail: String }
 
-// ONE FIELD, AN UNSIGNED FIXED-DECIMAL: one or more decimal digits, '.', exactly two decimal digits.
-// The grammar is checked on the characters (std.decimal decimal_digits_only) BEFORE any integer is
-// parsed, so a sign, a blank or a third fraction digit refuses here rather than depending on what
-// the signed parse_int happens to accept.
 fn proc_uptime_fixed_decimal(field: String) -> ProcUptimeField {
   let parts = split(s: field, delimiter: ".")
   if count(parts) != 2 {
@@ -115,8 +96,6 @@ fn proc_uptime_fixed_decimal(field: String) -> ProcUptimeField {
   }
 }
 
-// ONE READING THROUGH THE procfs TRANSPORT. A failed read is its own refusal, never a parse of the
-// empty text it left behind.
 fn proc_uptime_read() -> ProcUptimeRead {
   let r = linux.Procfs.ReadUptime()
   if r.success { proc_uptime_parse(text: r.value) } else { UptimeRefused { detail: concat("/proc/uptime read failed: '", r.value, "'") } }

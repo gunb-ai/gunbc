@@ -29,8 +29,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE SUBJECT IS THE CLIENT/V4 HTTP API, not Cloudflare the company and not any one product
-// (R2, Workers, DNS). Those are independently versioned products that speak this envelope.
 data cloudflare_client_v4_edition: NonEmptyStr = "v4"
 
 data cloudflare_client_v4_base: NonEmptyStr = join(
@@ -43,15 +41,6 @@ type CloudflareApiError {
   message: String
 }
 
-// THE ERROR ENVELOPE'S CODES, READ RATHER THAN MATCHED AS SUBSTRINGS. Every client/v4 response
-// carries `errors: [{ code, message }]` (the envelope this module's anchor documents), and a refused
-// status's body is the only place the service says WHICH refusal it made -- a 403 is an
-// authorization refusal and an entitlement refusal alike. A substring search for a code would
-// accept the digits inside a message or an id; reading the array is the discriminator.
-//
-// THE CODES STAY LEXEMES. The envelope's code is a JSON number whose meaning is its identity, not
-// its magnitude, and every consumer compares it to a cited code; parsing it to an Int would add a
-// conversion no consumer demands.
 type CloudflareErrorCodesRead
   = CloudflareErrorCodesListed { codes: List<String> }
   | CloudflareErrorEnvelopeUnreadable { cause: NonEmptyStr }

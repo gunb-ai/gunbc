@@ -37,46 +37,8 @@ import gunbc.source_layout {
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_job_cgroup_ownership }
 import std.measure { byte_size_count }
 
-// THE REQUIRED CI CONTRACT'S DECLARED EFFECTIVE EPOCH, in one place, because both sides of the
-// comparison must read the SAME authority or the comparison is between two independently writable
-// answers rather than between an observation and a requirement.
-//
-// WHY THIS IS ITS OWN MODULE AND NOT A ROW IN EITHER CONSUMER. Two modules need this value for
-// opposite reasons: gunbc.witness.compiler_gate_workflow EMITS it into the workflow the required run
-// executes, so the epoch is observable at the exact commit that ran; gunbc.fleet.fleet_revision_acceptance
-// REQUIRES it, so fleet admission can refuse a contract whose obligations were revised under an
-// unchanged name. Putting the value in either consumer would make the other import its peer for a
-// single datum and would give the emitting side authority over what the judging side requires --
-// which is the layer inversion gunbc.design_argument::single_authority names, and would also make the epoch trivially self-satisfying.
-//
-// WHAT MOVES THIS VALUE. The epoch is a digest of required_ci_obligation_rows after canonicalizing
-// by identity. Each payload is a value the executing fold is handed: the required context name, the
-// product-reuse env and fault-experiment skip/run tokens the subject step emits, the memory
-// requirement and slot sizes plus the effective per-step trip (memory_step_bound over the fleet
-// cgroup-ownership fact), the layout default tree / governed roots / namespace roots
-// repository_storage_layout is handed, and the declared refusal classes parse_population begins
-// with. Adding, removing, or changing those values moves the digest; permuting a list whose order
-// is not semantic does not; a duplicated identity refuses. Do NOT digest the workflow text, env-var
-// names, why-text, or a Bool that names a behaviour the executing path does not read. refuse_oom /
-// refuse_swap stay out until the retained CLI evaluates memory_envelope_verdict. The preimage is a
-// tagged encoding (string / int / list / record) so list boundaries cannot collide with commas.
-//
-// THE HONEST RUNG. A cross-epoch admission is MECHANICALLY PREVENTED by the production join that
-// compares this required value against the observed one. Materiality of the hashed VALUES is
-// derived from those executing authorities. Materiality of what the folds DO with those values
-// (the walk, the parse, OOM/swap refusal in the host mirror) remains the folds themselves —
-// declared-version diligence until acceptance can derive contract materiality from the contract's
-// own surface. Classifying a new step as an obligation row is the residual manual question.
-
-// THE REQUIRED CONTEXT NAME, one spelling. gunbc.witness.compiler_gate_workflow's job id,
-// gunbc.witness.witness_floor_workflow_job_id, and gunbc.repo.repo_ruleset desired_required_contexts
-// all read this. A second literal "v2-bootstrap" beside it is the nickname this module exists to
-// close (operator-approved name, 2026-10-10).
 data required_ci_context_name: NonEmptyStr = "v2-bootstrap" as NonEmptyStr
 
-// ONE ROW PER OBLIGATION, NEVER PER STEP. The arm is the identity class; the payload is the
-// semantic contract the executing authority discharges. Two rows of one singleton class are a
-// duplicated identity, not two obligations.
 type RequiredCiEmittedSubjectObligation {
   row: EmittedSubjectBuildRow
   execution: EmittedSubjectExecutionContract
@@ -378,8 +340,4 @@ fn required_ci_contract_epoch_yaml_value() -> String {
   }
 }
 
-// The env member name the workflow authority emits and the exact-commit reader looks up. It is
-// declared here beside the value because the KEY and the VALUE are one fact about how this epoch is
-// carried: a reader looking up a key the emitter does not write, or an emitter writing a key no
-// reader looks up, is the same fork in two directions.
 data required_ci_contract_epoch_env_key: NonEmptyStr = "GUNBC_REQUIRED_CI_CONTRACT_EPOCH" as NonEmptyStr

@@ -10,12 +10,6 @@ import gunbc.runner.runner_usage_receipt {
   RunnerAttemptSubject, runner_attempt_subject_eq, RunnerInstantPair, RunnerInstantOrderRefusal, runner_instant_order_refusal,
 }
 
-// Expected resources come from the launch allocation, not the observer's discovered population.
-// The microVM product requires all eight declared inventory fields at construction. Coverage of the
-// teardown fold is checked separately by the independent resource fixtures; adding a resource
-// class requires extending both the inventory/readback and that coverage contract. The VMM
-// identity includes boot and start time; names and exit status cannot prove its absence.
-// The cgroup covers its descendants.
 type MicroVmEnvironmentInventory {
   vmm: ProcessIdentity
   cgroup: NonEmptyStr
@@ -27,13 +21,6 @@ type MicroVmEnvironmentInventory {
   firewall_table: NonEmptyStr
 }
 
-// A SLOT IS REALIZED AS A microVM ATTEMPT OR AS A TRANSIENT systemd UNIT ON A MANAGED HOST
-// (gunbc.runner.jit_registration_subject producers), and the teardown is one fold over both. The host-unit arm owns
-// no jail, jail mount, JIT drive, tap or firewall table -- the unit is the host's own process tree
-// in its own cgroup -- so its inventory names only what its launch allocates, rather than filling
-// five fields with paths that never existed. Which classes a teardown positive-controls is derived
-// from the inventory's arm (runner_resource_classes_for), so a host-unit teardown is not refused
-// for a jail it never had, and a microVM teardown still requires all eight.
 type HostUnitEnvironmentInventory {
   unit_process: ProcessIdentity
   unit: NonEmptyStr
@@ -41,12 +28,6 @@ type HostUnitEnvironmentInventory {
   workspace: NonEmptyStr
 }
 
-// A WHOLE BOOT AS THE ENVIRONMENT (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) S7, merry-fox-82's BMC-observer decision of
-// 2026-10-30). On a boot that holds nothing persistent the boot IS the attempt's environment, as the VMM is a
-// microVM's: every unit, cgroup and tmpfs the attempt made lives in its RAM, so the boot ending is the teardown and
-// no per-resource read is owed. That premise is not assumed of a host: the record is minted only from a reading of
-// the boot's own mount table that admits it RAM-only (gunbc.runner.runner_machine_boot_teardown
-// admit_machine_boot_inventory), so a boot with a writable disk cannot be torn down by powering it off.
 type MachineBootEnvironmentInventory sole_constructor {
   host: NonEmptyStr
   boot_id: NonEmptyStr
@@ -64,8 +45,6 @@ type RunnerEnvironmentInventory
   | HostUnitInventory { inventory: HostUnitEnvironmentInventory }
   | MachineBootInventory { inventory: MachineBootEnvironmentInventory }
 
-// THE BOOT THE ENVIRONMENT LIVES ON: the VMM's for a microVM, the unit's main process's for a host unit, and
-// the boot itself for a machine boot.
 fn runner_environment_boot_id(inventory: RunnerEnvironmentInventory) -> String {
   match inventory {
     MicroVmInventory { inventory: m } => m.vmm.boot_id as String
@@ -74,10 +53,6 @@ fn runner_environment_boot_id(inventory: RunnerEnvironmentInventory) -> String {
   }
 }
 
-// AN OBSERVER INSIDE THE ENVIRONMENT CANNOT REPORT IT GONE. For a microVM or a host unit that is the one process
-// whose absence proves the environment gone (the VMM, the unit's main process; both carry boot and start time, so a
-// reused pid cannot stand in). For a machine boot it is ANY process on that boot, because the whole boot is what
-// ends: the observer must be off the machine, which is what makes the BMC the observer.
 fn runner_observer_inside_environment(inventory: RunnerEnvironmentInventory, observer: ProcessIdentity) -> Bool {
   match inventory {
     MicroVmInventory { inventory: m } => process_identity_eq(a: m.vmm, b: observer)
@@ -86,10 +61,6 @@ fn runner_observer_inside_environment(inventory: RunnerEnvironmentInventory, obs
   }
 }
 
-// WHERE THE OBSERVER MUST STAND. A microVM's and a host unit's resources are read by a process on the subject boot
-// (the host that runs them). A machine boot's cannot be: the observer reads the boot from outside it, so this arm
-// requires only what runner_observer_inside_environment already refused, and the boot equality is the
-// environment's and the destroyer's.
 fn runner_observer_boot_admitted(inventory: RunnerEnvironmentInventory, observer: ProcessIdentity, subject_boot: String) -> Bool {
   match inventory {
     MicroVmInventory { inventory: _ } => (observer.boot_id as String) == subject_boot
@@ -98,10 +69,6 @@ fn runner_observer_boot_admitted(inventory: RunnerEnvironmentInventory, observer
   }
 }
 
-// THE ONE INSTRUMENT A MACHINE BOOT'S READING MAY COME FROM. The premise that power-off ends the boot is physics only
-// for a reading of the chassis power line beside the boot's own id (gunbc.runner.runner_machine_boot_teardown
-// machine_boot_reading): an Absent written by any other producer -- a failed SSH read, a fixture -- would carry the
-// physics' conclusion without its evidence. The other arms keep the existing rule (one instrument, unchanged).
 data machine_boot_observation_producer: DeclarationRef = decl_ref(module_path: "gunbc.runner.runner_machine_boot_teardown", decl_name: "machine_boot_reading")
 
 fn runner_instrument_admitted(inventory: RunnerEnvironmentInventory, producer: DeclarationRef) -> Bool {
@@ -124,16 +91,6 @@ type RunnerResourceClass
   | RunnerFirewallTable
   | RunnerMachineBoot
 
-// Parallel representation of RunnerResourceClass, not compiler-enforced enumeration.
-// Adding a variant and a readback_reading arm while omitting this roster can compile and
-// skip the new resource during teardown. The independent eight-class residue/unreadable
-// witness catches omission of a CURRENT class; it does not automatically cover future variants.
-// As in gunbc.systemd_property_directive_overlap.systemd_unit_property_members, a .dag source
-// module has no declared-coproduct variant-enumeration surface. Coverage is mitigated by the
-// independent fixtures, not mechanically prevented by the record or the exhaustive match.
-// NEXT-RUNG TRIGGER: a variant-enumeration surface over a declared coproduct, consumed here
-// to derive RunnerResourceClass coverage and delete this hand-authored roster. Preserve the
-// independent residue/unreadable witnesses after that migration; they establish refusal behavior.
 data runner_resource_classes: List<RunnerResourceClass> = [
   RunnerVmm, RunnerCgroup, RunnerJail, RunnerJailMount, RunnerJitDrive, RunnerWorkspace, RunnerTap, RunnerFirewallTable,
 ]
@@ -168,8 +125,6 @@ type RunnerEnvironmentReadback {
   machine_boot: RunnerResourceReading
 }
 
-// A MACHINE BOOT'S READBACK READS ONE CLASS. The others are not resources of that environment, so they carry an
-// unreadable cause rather than an Absent nobody read: a fold that ever consulted one would refuse, not pass.
 fn machine_boot_readback(reading: RunnerResourceReading) -> RunnerEnvironmentReadback {
   let unread = RunnerResourceUnreadable { cause: "not a resource of a machine-boot environment; only the boot is read" as NonEmptyStr }
   RunnerEnvironmentReadback {
@@ -213,9 +168,6 @@ type RunnerTeardownRefusal
   | TeardownResourceSurvived { resource: RunnerResourceClass }
   | TeardownResourceUnreadable { resource: RunnerResourceClass, cause: NonEmptyStr }
 
-// This is observation of the named inventory, not a containment assertion about the entire host.
-// The observer transport must be independent of the destroyer and preserve its own capture. Merely
-// choosing different pid literals in a fixture does not establish that external independence.
 type RunnerTeardownReceipt<P> sole_constructor {
   request: RunnerTeardownRequest<P>
   before: RunnerEnvironmentObservation<P>

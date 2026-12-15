@@ -11,20 +11,6 @@ import gunbc.spark.first_party_serving { FirstPartySelfUsePosture, FirstPartyUse
 
 data runner_fleet_ci_posture_disposition: ConstructionMechanism = SingleAuthority
 
-// THE FLEET CI CELLS' PROVIDER-USE POSTURE: FIRST-PARTY SELF-USE, WITH ONE NAMED COUNTERPARTY.
-//
-// Every broker candidate carries a ProviderUsePermit, and admit_provider_use mints one only under a
-// posture. The Spark first-party posture (gunbc.spark.first_party_serving) was NOT reused as a row:
-// its material stays on site, while a CI job's logs, artifacts and runner control traffic go to
-// GitHub, so one posture name would carry two materially different contracts -- the section 3
-// meaning fork. Its TYPES are reused, because the shape of a first-party self-use statement is the
-// same fact for both subjects.
-//
-// THE GROUNDING IS A DEFAULT APPROVAL, NOT THE OPERATOR'S WORDS, and the row says so. The sentence
-// below was put to the operator through the dashboard escalation msg_657c16a8 with this wording as
-// the recommended option; nobody answered within its window and it closed APPROVED BY DEFAULT on
-// 2026-09-28. Recording it as something the operator said would present a default as a statement.
-// A later operator statement that differs is a NEW revision, never an edit to this row.
 data fleet_ci_use_posture: FirstPartySelfUsePosture = FirstPartySelfUsePosture {
   assertion: OperatorAllocation {
     decided_by: "dashboard escalation default approval (msg_657c16a8; no operator answer within the window, recommended option P confirmed as written)",
@@ -36,12 +22,6 @@ data fleet_ci_use_posture: FirstPartySelfUsePosture = FirstPartySelfUsePosture {
   hardware_custody: "operator-held. The cells run on the operator's own hosts; no hosting contract stands between us and the hardware.",
 }
 
-// THE ONE COUNTERPARTY'S TERMS. It is the agreement the sanction requires and the jurisdiction the
-// GitHub-bound paths are located at. That second use is a STATED DIVERGENCE: GitHub's processing
-// location and legal jurisdiction are not read here, and this row does not claim them. What the
-// posture permits is the counterparty under our organization's terms, which is what the approved
-// sentence grants; a posture that must name a legal jurisdiction for GitHub is a new revision with
-// a cited source for it.
 data fleet_ci_github_org_terms: FirstPartyUseProfile = FirstPartyUseProfile {
   label: "github-organization-terms",
   basis: "The agreement governing what reaches GitHub from a fleet CI cell is our GitHub organization's terms with GitHub. The approved posture (gunbc.runner.runner_fleet_ci_posture fleet_ci_use_posture) permits logs, artifacts and runner control traffic to reach GitHub under those terms. GitHub's processing location and legal jurisdiction are NOT established by this row.",
@@ -103,8 +83,6 @@ fn fleet_ci_data_handling_profile_ref() -> DeclarationRef {
   decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_data_handling_profile")
 }
 
-// THE POSTURE PERMITS EXACTLY TWO LOCATIONS: the operator's hosts, as the posture's own assertion
-// names them, and GitHub under our organization's terms. A path at any other place refuses.
 data fleet_ci_posture: CompliancePostureRevision = CompliancePostureRevision {
   authority: decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_use_posture"),
   revision: as_content_hash_structural(structural: content_hash_atom(value: "gunbc.fleet-ci.first-party-self-use.2026-09-28" as NonEmptyStr)),

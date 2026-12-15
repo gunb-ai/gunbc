@@ -68,8 +68,6 @@ data dr_p_child_source: String = "module v2.test.dr.p.child\n\ntype R { value: U
 
 data dr_nested_user_source: String = "module v2.test.dr.nested_user\n\nimport v2.test.dr.p.child { R }\nfn f(x: R) -> R { x }\n"
 
-// A COPRODUCT REFUSED THROUGH ONE VARIANT, a user naming only its OTHER variant, and a relay that
-// publishes a declaration mentioning that variant with a user of the relay.
 data dr_sum_source: String = "module v2.test.dr.sum\n\ntype Sum = Good | Bad { value: Nowhere }\n"
 
 data dr_variant_user_source: String = "module v2.test.dr.variant_user\n\nimport v2.test.dr.sum { Good }\nfn f(x: Int) -> Int {\n  let g = Good\n  x\n}\n"
@@ -168,8 +166,6 @@ fn dr_chain_names_cause(v: NativeModuleResolveVerdict, reason: Symbol) -> Bool {
   }
 }
 
-// (a) A listed import of a name whose declaring module refused for dag→v2 is
-// declarer-refused, carrying that module's cross-tree chain, not unbound_symbol.
 test fn an_imported_name_from_a_cross_tree_refused_declarer_is_declarer_refused() -> Bool {
   match dr_verdicts() {
     Absent => false
@@ -180,7 +176,6 @@ test fn an_imported_name_from_a_cross_tree_refused_declarer_is_declarer_refused(
   }
 }
 
-// Construct-tag door: imported Rec { … } from the same refused declarer, not unbound (review 79237).
 test fn an_imported_record_construct_tag_from_a_refused_declarer_is_declarer_refused() -> Bool {
   match dr_verdicts() {
     Absent => false
@@ -191,7 +186,6 @@ test fn an_imported_record_construct_tag_from_a_refused_declarer_is_declarer_ref
   }
 }
 
-// (b) Whole-module import plus listed record type, same tree, declarer resolves.
 test fn a_listed_record_type_binds_beside_a_whole_module_import() -> Bool {
   match dr_verdicts() {
     Absent => false
@@ -199,7 +193,6 @@ test fn a_listed_record_type_binds_beside_a_whole_module_import() -> Bool {
   }
 }
 
-// (c) A name nothing declares stays unbound.
 test fn a_genuinely_undeclared_name_is_unbound() -> Bool {
   match dr_verdicts() {
     Absent => false
@@ -207,8 +200,6 @@ test fn a_genuinely_undeclared_name_is_unbound() -> Bool {
   }
 }
 
-// A HEALTHY NESTED PROVIDER beside a refused parent (v2.test.dr.p dag→v2) still binds.
-// Prefix-join would have attributed v2.test.dr.p.child.R to p.
 test fn a_healthy_nested_provider_beside_a_refused_parent_binds() -> Bool {
   match dr_verdicts() {
     Absent => false
@@ -216,7 +207,6 @@ test fn a_healthy_nested_provider_beside_a_refused_parent_binds() -> Bool {
   }
 }
 
-// AN ACTUAL DECLARING-PROVIDER REFUSAL keeps its chain (control (a) restated against the nested roster).
 test fn an_actual_declaring_provider_refusal_chain_survives() -> Bool {
   match dr_verdicts() {
     Absent => false
@@ -226,9 +216,6 @@ test fn an_actual_declaring_provider_refusal_chain_survives() -> Bool {
   }
 }
 
-// THE TYPED DECLARER (gunbc.design_argument::earliest_unjustified_boundary: born where the resolver finds the refused provider). The
-// fatal diagnostic's correction names the refused declarer's module, so the census attributes by
-// identity. Every other correction, including the one an unbound name carries, reads as no declarer.
 fn dr_fatal_declarer(v: NativeModuleResolveVerdict) -> String {
   match dr_refused_first(v: v) {
     Absent => "none"
@@ -264,11 +251,6 @@ test fn an_unbound_name_carries_no_declarer() -> Bool {
   }
 }
 
-// A VARIANT OF A REFUSED COPRODUCT IS REFUSED WITH IT. The closure records availability per module-root
-// declaration (v2.test.dr.sum.Sum), and a variant's declaring path sits under it (v2.test.dr.sum.Sum.Good),
-// so resolve reads the variant through the coproduct's row (v2.std.symbol_index
-// symbol_index_enclosing_declaration_paths). RED under an exact-path lookup: the user resolved, and its
-// importer refused only at infer, on a declaration body the closure never published.
 test fn a_variant_of_a_refused_coproduct_is_declarer_refused() -> Bool {
   match dr_verdicts() {
     Absent => false
@@ -279,9 +261,6 @@ test fn a_variant_of_a_refused_coproduct_is_declarer_refused() -> Bool {
   }
 }
 
-// A DECLARATION THAT MENTIONS SUCH A VARIANT IS BLOCKED IN THE CLOSURE, so its own users are refused with
-// the relay as declarer (v2.compiler.name_resolve closure_callee_blocking_refusal, the same enclosing read).
-// RED under an exact-path callee lookup: relay published, and relay_user resolved against it.
 test fn a_declaration_mentioning_a_refused_variant_blocks_its_users() -> Bool {
   match dr_verdicts() {
     Absent => false
@@ -291,12 +270,6 @@ test fn a_declaration_mentioning_a_refused_variant_blocks_its_users() -> Bool {
   }
 }
 
-// THE CHAIN ORDER OF A DECLARER-BODY REFUSAL, PINNED (gunbc.recurring_failure_mode
-// cascade_chain_head_names_a_node_the_importer_never_wrote). The declarer v2.test.dr.body_decl refuses for an
-// unbound name inside its own fn body; the importer only calls helper. Today the importer's chain HEAD is the
-// declarer's own diagnostic, whose node is dr_body_nowhere (a name only the declarer wrote), and the LAST link is
-// declarer_refused naming the declarer. A census filing by the last link attributes it correctly; a reader of the
-// head sees a node the importer never wrote. This control goes red on any reorder, so a fix is deliberate.
 fn dr_head_atom(v: NativeModuleResolveVerdict) -> String {
   match dr_refused_first(v: v) {
     Absent => "none"

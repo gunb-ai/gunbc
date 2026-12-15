@@ -46,23 +46,6 @@ import product.build_fulfillment {
   OwnedInventory,
 }
 
-// THE DOMAIN PROJECTOR. std.pareto is the Pareto-assessment spine and knows
-// nothing about hardware; this module is the one place that turns a resolved
-// build into that vocabulary. It projects five axes and never chooses a build
-// — choosing one realization is std.decision. Pipeline:
-// memory_provisioning derives populations, the qualification seam grades them,
-// product.build_fulfillment resolves and prices the lines, and this projects
-// what survives into a comparable field.
-//
-// WHY THE MAGNITUDES ARE DOMAIN-TYPED AND THE SPINE'S ARE NOT. std.pareto's
-// AxisReading carries a bare scalar interval, and that is correct FOR THE SPINE: a fold
-// that compared std.measure carriers would have to enumerate them, which is a
-// universal framework naming its domains. But a projector that reached for the
-// bare scalar directly would lose the unit at exactly the seam where a
-// wattage, a byte count and a money figure sit side by side — so the readings
-// are authored here on their std.measure carriers, and the collapse to the
-// spine's scalar happens in ONE total function that must name the carrier it is
-// reading. A new axis cannot be added without stating what it measures.
 type BuildAxisMagnitude
   = MagnitudeBytes { bytes: ByteSize }
   | MagnitudeMoney { money: MoneyOnce }
@@ -85,18 +68,10 @@ fn magnitude_scalar(m: BuildAxisMagnitude) -> Int {
   }
 }
 
-// THESE MAGNITUDES ARE SHARP, so the reading is the degenerate interval. A wattage read off a
-// declared part, a byte count and a money figure are exact facts about the build as configured, not
-// estimates with a tolerance -- and saying so through degenerate_interval is a CLAIM the spine acts
-// on, since only a degenerate pair can compare Same. A projector whose magnitude were genuinely
-// uncertain would mint a width here through the refusing constructor instead, and its axis would
-// then read as undecided rather than equal.
 fn to_axis_reading(r: BuildAxisReading) -> AxisReading {
   AxisReading { axis: r.axis, interval_micro: degenerate_interval(point: magnitude_scalar(m: r.magnitude)) }
 }
 
-// THE FUNDED AXES, each named by the declaration it projects rather than by a
-// label, so renaming a display string cannot move a candidate.
 data capacity_axis: DeclarationRef = decl_ref(
   module_path: "product.build_selection",
   decl_name: "build_memory_capacity_axis",
@@ -132,10 +107,6 @@ fn build_selection_axes() -> List<SelectionAxis> {
   ]
 }
 
-// ONE CANDIDATE AS THIS DOMAIN HOLDS IT: the recipe's own identity, what its
-// memory adds up to, and the two answers the fulfillment layer produced. The
-// build resolution carries its assessment and purpose once, alongside line
-// answers naming unread or missing supply. The projector consumes both grains.
 type BuildCandidate {
   identity: DeclarationRef
   display_label: NonEmptyStr
@@ -146,33 +117,16 @@ type BuildCandidate {
   cash: CashProjection
 }
 
-// A GAP NAMES THE AXIS IT IS ABOUT, because that is the grain at which std.pareto excuses an
-// absent reading. Cash and ceiling gaps name their own axis. A LINE gap names BOTH cash and
-// ceiling, and neither capacity, wall power nor bandwidth: those three are read off the candidate
-// directly, so a broken line says nothing about them and must not excuse a hole in one.
-//
-// This attribution PRESERVES EVERY VERDICT. compare_pair and entry_standing still block on ANY
-// declared gap, so no candidate becomes comparable that was not; what changes is only that a
-// missing reading on an axis no gap names is now nameable as the projector defect it is.
 fn one_missing(axis: DeclarationRef, name: NonEmptyStr) -> List<AxisGap> {
   [AxisGap { axis: axis, cause: name }]
 }
 
-// A line feeds the two derived axes and no others.
 fn line_gap(name: NonEmptyStr) -> List<AxisGap> {
   [AxisGap { axis: cash_axis, cause: name }, AxisGap { axis: ceiling_axis, cause: name }]
 }
 
 data no_missing: List<AxisGap> = []
 
-// WHAT MAKES A CANDIDATE INCOMPARABLE, stated by the projector rather than
-// substituted for. Every one of these is a fact the candidate does not yet
-// have — an unread compatibility, a line nobody could fill, a refused cash
-// answer, a refused ceiling — and std.pareto's rule is that an entry declaring
-// a missing input is incomparable BY ITS OWN DECLARATION. That is exactly the
-// wall the brief asks for: an unread compatibility yields pending evidence,
-// never a candidate that quietly ranks well because the axis it would lose on
-// could not be computed.
 fn line_missing(acc: List<AxisGap>, r: LineResolution) -> List<AxisGap> {
   match r {
     LineRefused { line: l, cause: _ } =>
@@ -191,13 +145,6 @@ fn line_missing(acc: List<AxisGap>, r: LineResolution) -> List<AxisGap> {
   }
 }
 
-// A CANDIDATE PRICED IN ANOTHER CURRENCY IS PENDING EVIDENCE, NOT A CHEAP ONE.
-// The cash axis collapses to a scalar for the spine, and two scalars in
-// different currencies compare perfectly well and mean nothing. So the field
-// declares its currency once and a candidate priced elsewhere declares that as
-// a missing input rather than being ranked against it — the same wall the
-// deleted memory_part_selection held at its own admission, kept here where the
-// pipeline actually compares.
 fn cash_missing(declared: CurrencyCode, cash: CashProjection) -> List<AxisGap> {
   match cash {
     CashDerived { cash: c } =>
@@ -235,12 +182,6 @@ fn candidate_missing_inputs(candidate: BuildCandidate, declared: CurrencyCode) -
   )
 }
 
-// A build that buys nothing reads ZERO on the cash axis, and that is a real
-// reading rather than a substituted one: CashNoPurchaseLines means every line
-// was owned or included, so the incremental cash genuinely is zero — the arm
-// exists to stop a zero being invented for an UNREADABLE answer, not to stop
-// one being reported for a readable one. A refused cash answer never reaches
-// here at all, because it is a declared missing input above.
 fn cash_reading(cash: CashProjection, declared: CurrencyCode) -> BuildAxisReading {
   match cash {
     CashDerived { cash: c } => BuildAxisReading { axis: cash_axis, magnitude: MagnitudeMoney { money: c } }
@@ -261,11 +202,6 @@ fn cash_reading(cash: CashProjection, declared: CurrencyCode) -> BuildAxisReadin
   }
 }
 
-// A ceiling that no line bounds has no build count to compare, so the entry
-// declares it missing above and this reading is never reached for it. The zero
-// here is unreachable-by-construction rather than a substituted answer: an
-// entry declaring a missing input is incomparable in std.pareto and is excluded
-// as a challenger, so it can neither win nor poison the field.
 fn ceiling_reading(ceiling: ConstructibleCeiling) -> BuildAxisReading {
   match ceiling {
     CeilingDerived { builds: b, bottlenecks: _, bottleneck_units: _ } =>
@@ -310,4 +246,3 @@ fn build_standing(
     sensitivities: [],
   )
 }
-

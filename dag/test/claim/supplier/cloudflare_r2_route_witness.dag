@@ -81,10 +81,6 @@ fn t_agreement() -> DeclarationRef {
   decl_ref(module_path: "test.claim.supplier.cloudflare_r2_route_witness", decl_name: "r2_witness_agreement")
 }
 
-// THE DISCRIMINATOR ROUTE IS MINTED ONLY IN THE READ ARM, SAME CONSTRUCTION AS PRODUCTION.
-// It is not gunbai-fabric-origin: that standing is Unobserved, so no origin route exists to
-// admit. The pair below asks whether admit_provider_use still refuses an unread path and
-// admits once that path is resolved, on a route the coproduct is allowed to mint.
 fn t_read_region() -> ProviderRegionObservation {
   ProviderRegionRead {
     region: decl_ref(module_path: "test.claim.supplier.cloudflare_r2_route_witness", decl_name: "r2_witness_synthetic_region"),
@@ -313,11 +309,6 @@ test fn production_unread_paths_on_a_read_region_route_still_refuse() -> Bool {
   }
 }
 
-// THE REGION DERIVATION OVER SUPPLIED GET BUCKET ANSWERS. The inputs are designed reads at the
-// extdeps.cloudflare.r2_buckets R2BucketRead boundary; the real producer is
-// gunbc.cloudflare.r2_bucket_ensure read_r2_bucket, a live signed call that no witness can make, and
-// its inhabitance is the converge receipt that prints the same field (r2_bucket_read_location_text).
-
 fn t_origin_read(name: String, jurisdiction: String, location: String?) -> R2BucketRead {
   R2BucketPresent {
     bucket: R2BucketResponse { name: name, jurisdiction: Present { value: jurisdiction }, location: location },
@@ -383,7 +374,6 @@ test fn an_absent_bucket_lends_no_region() -> Bool {
   t_region_unread(r: cloudflare_r2_region_from_read(purpose: FabricDurableOrigin {}, read: R2BucketAbsent))
 }
 
-// The observation is keyed by purpose, so a boot-origin row cannot place the durable origin.
 test fn an_observation_of_another_purpose_does_not_place_the_durable_origin() -> Bool {
   let boot = CloudflareR2BucketLocationObservation {
     purpose: FabricBootOrigin {},
@@ -423,7 +413,6 @@ fn t_region_ambiguous(r: ProviderRegionObservation) -> Bool {
   }
 }
 
-// Two valid, conflicting same-purpose reads refuse in BOTH orders: neither enam nor weur by position.
 test fn conflicting_same_purpose_observations_refuse_in_either_order() -> Bool {
   let enam = t_durable_observation(location: "enam")
   let weur = t_durable_observation(location: "weur")
@@ -431,7 +420,6 @@ test fn conflicting_same_purpose_observations_refuse_in_either_order() -> Bool {
     && t_region_ambiguous(r: cloudflare_r2_region_from_observations(purpose: FabricDurableOrigin {}, observations: [weur, enam]))
 }
 
-// A stale row beside a fresh one is the same ambiguity: agreement does not clear it either.
 test fn a_duplicated_observation_refuses_even_when_the_rows_agree() -> Bool {
   let enam = t_durable_observation(location: "enam")
   t_region_ambiguous(r: cloudflare_r2_region_from_observations(purpose: FabricDurableOrigin {}, observations: [enam, enam]))
@@ -444,8 +432,6 @@ test fn a_single_observation_is_read() -> Bool {
   )
 }
 
-// THE CONSULTED CITATIONS ARE THE READINGS THE OBLIGATION NAMES, so durable storage is
-// researched-and-unanswered rather than never-looked.
 test fn durable_storage_cites_the_get_bucket_location_reading_as_consulted() -> Bool {
   match cloudflare_r2_data_paths().durable_storage {
     ProviderPathLocated { operator, jurisdiction, evidence } => false,

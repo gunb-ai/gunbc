@@ -1,15 +1,5 @@
 module test.claim.roadmap.roadmap_belt_base_advance_witness
 
-// THE BELT'S BASE SELECTION AND THE ADVANCE'S RE-BINDING, AT THEIR OWN INTERFACES (the BaseAdvance
-// follow-up to gunbc#13111). belt_scm_advance_fold is the pure half of a base advance: the intake
-// tip's manifest with exactly the external diff applied -- the diff and the bytes at the target
-// revision are SUPPLIED here, because the claim is about the re-binding, not about git; the real
-// route (git observing both revisions, the diff, the reads) is executed by the wet control
-// test.claim.roadmap.roadmap_belt_base_advance_wet_witness. belt_scm_intake_base_for is asked
-// only the questions that need no git: a revision the repository has met answers its own intake
-// commit, and a repository whose commits predate the typed record is refused by name rather than
-// based on its root by position.
-
 import std.types { Bool, String, List, NonEmptyStr, Map }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
@@ -103,8 +93,6 @@ fn advanced_population(changes: List<WorktreeChange>, texts: Map<String, String>
   }
 }
 
-// EXACTLY THE DIFF: a modify re-binds to the target's bytes, an add binds, a delete removes, and every
-// path the diff does not name keeps the tip's bytes.
 test fn an_advance_rebinds_exactly_the_paths_the_diff_names() -> Bool {
   advanced_population(
     changes: [WorktreeBind { path: "src/modified.dag" as NonEmptyStr }, WorktreeBind { path: "src/added.dag" as NonEmptyStr }, WorktreeDelete { path: "src/deleted.dag" as NonEmptyStr }],
@@ -112,8 +100,6 @@ test fn an_advance_rebinds_exactly_the_paths_the_diff_names() -> Bool {
   ) == Present { value: expected(rows: ["src/kept.dag=kept", "src/modified.dag=after", "src/added.dag=new"]) }
 }
 
-// A RE-BOUND PATH WHOSE BYTES WERE NOT READ IS REFUSED, NOT SKIPPED: skipping would leave the tip's
-// bytes at a path the diff says changed, the stale tree the advance exists to end.
 test fn an_advance_bind_without_its_bytes_refuses() -> Bool {
   match advanced_population(
     changes: [WorktreeBind { path: "src/modified.dag" as NonEmptyStr }],
@@ -124,8 +110,6 @@ test fn an_advance_bind_without_its_bytes_refuses() -> Bool {
   }
 }
 
-// A REVISION THE REPOSITORY HAS MET IS ANSWERED BY ITS OWN INTAKE COMMIT, with no git asked (the git
-// program here is one that does not exist).
 test fn a_met_revision_answers_its_own_intake_commit() -> Bool {
   match rev(hex: advance_r0_hex) {
     Absent => false
@@ -146,9 +130,6 @@ test fn a_met_revision_answers_its_own_intake_commit() -> Bool {
   }
 }
 
-// A REPOSITORY THAT PREDATES THE TYPED RECORD IS REFUSED BY NAME, never based on its root by
-// position: the same repository as a v8 belt wrote it (aged through a real v8 document) carries no
-// intake on any commit.
 test fn a_repository_predating_the_typed_record_is_refused_by_name() -> Bool {
   let legacy = mb_commit(build: mb_stage(build: mb_start(), path: "src/a.dag", text: "A"), message: join(["project base: ", advance_r0_hex], ""))
   match legacy {

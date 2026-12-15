@@ -17,16 +17,6 @@ data bmc_assimilate_service_deps: List<GcpService> = [
 
 data bmc_required_gcp_apis: List<String> = map(bmc_assimilate_service_deps, s => gcp_service_api_id(service: s))
 
-// NO SECRET-POLICY LEG. This bootstrap creates the assimilator's identity and federation only. The
-// srv3 secret's IAM cells are the converge's, flowing from the declarer's signed grants
-// (gunbc.assimilate.bmc_wif_delegation_chain bmc_wif_signed_grants, via gunbc.auth.gcp_iam_converge),
-// never from a direct setIamPolicy here under an operator token (writer census, gunbc#14360).
-
-// 🟡 dissolve-on: node auth calls shell.GCloud.AuthPrintAccessToken() directly instead of
-// gunbc.auth.access_token_source.ensure_access_token(source: GcloudPrintToken). DISSOLVES WHEN this
-// pattern routes token acquisition through ensure_access_token and deletes the shell.GCloud node.
-// Authority: gunbc.auth.access_token_source ensure_access_token.
-
 pattern bmc_bootstrap_provision_srv3() -> BmcBootstrapProvision
   uses net: std.resources.Network
 {
@@ -46,17 +36,6 @@ pattern bmc_bootstrap_provision_srv3() -> BmcBootstrapProvision
   }
 }
 
-// ONE REST STEP PER PATTERN, EACH REACHED ONLY FROM THE ANSWERED ARM OF THE STEP BEFORE IT. A node
-// inside one pattern is unconditional, so a chain written as six nodes would perform every later
-// effect after an earlier one refused. Each continuation below therefore holds exactly one node,
-// receives what the earlier steps answered as parameters, and is invoked from the RestAnswered arm
-// alone; a RestRefused arm ends the chain with the step named and the refusal as the transport
-// reported it. The order is the order the single pattern had: enable services, create service
-// account, create pool, create provider.
-//
-// THE REFUSED ARM CLAIMS NOTHING ABOUT WHETHER A MUTATION COMMITTED. It carries the RestRefusal and
-// the step; whether a refused write may have landed is the reader's classification
-// (extdeps.transports.rest classify_rest_refusal), not a fact this result asserts.
 type BmcBootstrapStep
   = BmcBootstrapEnableServices
   | BmcBootstrapCreateServiceAccount

@@ -1,42 +1,5 @@
 module gunbc.roadmap.roadmap_serve_readiness
 
-// IS THIS INSTANCE fit to serve the roadmap surfaces it holds? (gunbc.roadmap.roadmap_serve
-// served_observation_surface_response_for_instance, R6 served-roadmap-surfaces-say-what-they-read
-// leaf L2 readiness.)
-//
-// WHY A SECOND PROBE BESIDE /healthz IS NOT A SECOND ROUTE BESIDE A MODELED ONE. /healthz answers a
-// different question and is answered by a different authority: it is the STARTUP FINGERPRINT — which
-// revision this process is, read out of what it printed at start (gunbc.live_deploy.readiness
-// observe_service_readiness_from_healthz, and healthz_body_verdict's fixed order
-// parse -> identity -> revision -> surface). It stays exactly that; nothing here changes it. What
-// /healthz CANNOT answer is whether the bytes the process will hand out are usable: a process can be
-// up, on the right revision, holding the right bundle, and be about to answer every stored surface
-// with a 503 because the index on disk is absent, unreadable, older than the horizon, or dated after
-// the clock. That is the question the deploy needs answered BEFORE it calls a release good, and
-// today it is answered nowhere: the readiness a deploy reads is the fingerprint alone.
-//
-// TYPED, NOT BOOLEAN, AND NOT A STRING THE CALLER GREPS. The answer is the canonical
-// gunbc.readiness.Readiness coproduct: Ready carries the account (what was read, when, from which
-// source, under which release, folded against which acceptance log, at what age against which
-// declared horizon); Pending carries the located reason NOT YET ready, and each arm says which;
-// Refused carries the located reason that waiting will not fix. Pending and Refused are the two
-// answers the ticket's third red control turns on: a refused authority projection makes this REFUSE,
-// and it may never answer Ready.
-//
-// THE STATUS IS THE COARSE GATE; THE BODY IS THE TYPED TRUTH. Ready answers 200; Pending and Refused
-// both answer 503, because to an orchestrator they both mean "do not put traffic here yet" — and
-// neither can be mistaken for readiness by a caller that reads only the status. Which of the two it
-// is, and why, is in the body, in the arm the reply names. The remedy differs (Pending: wait for the
-// next tick; Refused: go look), and a remedy is never carried in a status code.
-//
-// ONE JUDGEMENT, TWO CALLERS, NO SECOND LAW. The instance answers it at /readyz (this module's
-// roadmap_serve_readiness_response_over), and the deploy reads that same reply back and folds it into
-// the readiness it judges a release on (gunbc.live_deploy.readiness
-// service_readiness_with_served_roadmap_readiness, over the one modeled probe fold
-// live_deploy_healthz_get_for_url's transport family). The reply is a wire contract with a closed
-// vocabulary and its own decode that FAILS CLOSED: a "ready" that cannot name its source is refused,
-// so a truncated or forged answer cannot become a green deploy.
-
 import std.types { String, Int, Bool, NonEmptyStr, CommitSha }
 import std.measure { second_count }
 import std.optional { Present, Absent }
@@ -67,30 +30,16 @@ import gunbc.roadmap.roadmap_served_observation {
   served_provenance_attach,
 }
 
-// THE ROUTE. Declared here, next to the probe it answers, and mounted by
-// gunbc.roadmap.roadmap_serve roadmap_serve_own_route_specs — one route, one handler, one meaning.
 data roadmap_serve_readiness_path: NonEmptyStr = "/readyz"
 
-// The surface name the L1 provenance headers carry for this route
-// (gunbc.roadmap.roadmap_served_observation served_provenance_fields). It is a surface like any
-// other, so the account it states is spelled by the same authority and cannot drift from the
-// surfaces' own.
 data served_readiness_surface_name: String = "serve_readiness"
 
-// THE REPLY CONTRACT. A version member, not a bare shape: the decode below refuses anything else, so
-// an old serve answering an old vocabulary is REFUSED by a new deploy rather than misread as one of
-// the three arms (gunbc.design_argument::fail_closed).
 data served_readiness_schema: String = "roadmap-serve-readiness/v1"
 
 data served_readiness_ready_word: String = "ready"
 data served_readiness_pending_word: String = "pending"
 data served_readiness_refused_word: String = "refused"
 
-// WHAT MAKES A BODY AN ANSWER THIS ROUTE GAVE. The one place the readiness document's identity is
-// spelled, so the probe's fold and the probe's transport routing (gunbc.live_deploy.readiness
-// healthz_effective_read_from_status_body) ask the same question of a body and cannot drift: a body is
-// a readiness reply exactly when it carries this schema member. Everything else on /readyz — a proxy's
-// 502, a foreign listener's page — is not an answer, and is refused as one.
 fn roadmap_serve_readiness_reply_document(body: String) -> Bool {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: _ } => false
@@ -102,12 +51,6 @@ fn roadmap_serve_readiness_reply_document(body: String) -> Bool {
   }
 }
 
-// WHAT A READY ANSWER MUST PROVE. These are the same fields the surfaces state about themselves
-// (served_provenance_fields), reached through the same word-folds, so the probe and the surfaces
-// cannot disagree about what they read: the readiness answer that invents its own account is a
-// second authority over one fact. `acceptance_log` carries the head, or the refusal that stopped the
-// fold from reading it — the fold cannot record both and the index decode refuses a source that does
-// (served_observation_source_of_members), so a Ready here always names exactly one.
 type RoadmapServeReadyEvidence {
   observed_at: String
   snapshot_identity: String
@@ -118,49 +61,23 @@ type RoadmapServeReadyEvidence {
   horizon_secs: String
 }
 
-// THE HORIZON, IN THE ONE SPELLING BOTH SIDES USE. The serve renders this and the deploy requires the
-// reply to name EXACTLY it: a reply that says "ready" against a horizon this process does not read is
-// answering under a law that is not the one belt_cadence declares, and accepting it would let a serve
-// that copied a stale constant, or one from a build before the cadence moved, certify itself ready.
-// Rendered from the declared Second here and nowhere else, so the number is never restated — the rule
-// ctrl gave L1 for the surfaces' own horizon field.
 fn served_readiness_declared_horizon_word() -> String {
   to_string(second_count(s: belt_standings_refresh_staleness_horizon))
 }
 
-// NOT YET, WITH THE REASON THAT EXPLAINS THE WAITING. Every arm here is a state the NEXT TICK can
-// legitimately end; that is what makes it Pending rather than Refused (gunbc.readiness: "Pending is
-// 'not yet' and does not choose a remedy").
 type RoadmapServeReadinessPending
   = ServeBytesAbsent
-  // THE INDEX IS ON DISK AND ITS OWN READER REFUSES IT. Pending, and deliberately so, on a reason
-  // that is only visible from the deploy's side of this route. The fold rewrites the index on every
-  // tick, so the remedy for bytes the reader refuses is the same fold that produced them: waiting
-  // ends it. Making this a Refusal would turn the v3 schema bump into a HARD deploy failure for as
-  // long as a stored v2 index survives (one tick, bounded by belt_standings_refresh_backstop plus
-  // belt_tick_cadence plus belt_tick_run_bound), where the surfaces beside it answer 503 and the
-  // deploy still lands. The located reason the decoder computed is carried, not summarised, so
-  // "served observation schema is unknown" and "identity does not match its members" stay apart, and
-  // a fold that never produces readable bytes still ends at the deploy's own poll bound -- waiting
-  // has a deadline here, it is just not this fold's to set.
   | ServeBytesUnusable { reason: String }
   | ServeBytesStaleByEvent { observed_at: String, newest_event_at: String }
   | ServeBytesOverAge { observed_at: String, horizon_secs: Int }
   | ServeObservedAtUnparseable { observed_at: String }
 
-// NO AMOUNT OF WAITING FIXES THIS. Named apart from Pending because a caller that polled through a
-// refusal is a caller that hid a broken authority behind a timeout. Both arms are a refusal to JUDGE,
-// not a negative answer about the bytes: the authority the answer speaks under refused, or the clock
-// the age law needs could not be read (which includes an index dated after the present -- the next
-// tick stamps it with the same unreadable clock, so waiting is not the remedy).
 type RoadmapServeReadinessRefusal
   = ServeProjectionRefused { detail: String }
   | ServeAgeLawRefused { reason: String }
 
 type RoadmapServeReadiness = Readiness<RoadmapServeReadyEvidence, RoadmapServeReadinessPending, RoadmapServeReadinessRefusal>
 
-// THE ARM, IN ONE WORD, FOR THE BODY AND FOR THE LOG LINE. Total over both coproducts, so a new arm
-// breaks this fold and cannot be silently rendered as "something went wrong".
 fn roadmap_serve_readiness_arm_word(pending: RoadmapServeReadinessPending) -> String {
   match pending {
     ServeBytesAbsent => "bytes_absent"
@@ -178,11 +95,6 @@ fn roadmap_serve_readiness_refusal_word(refusal: RoadmapServeReadinessRefusal) -
   }
 }
 
-// THE LOCATED FACT AND THE REMEDY, IN ONE LINE. Every payload the arm carries is stated, because a
-// not-ready that says only "not ready" is the defect #17829 recorded against /projection.json: an
-// operator reading this must be able to tell WHICH law declined and against WHAT value, and must be
-// able to tell the two negatives apart. The remedy is then a projection of a fact the coproduct
-// already carries -- whether to wait -- not a second judgement.
 fn roadmap_serve_readiness_pending_detail(pending: RoadmapServeReadinessPending) -> String {
   match pending {
     ServeBytesAbsent =>
@@ -237,21 +149,6 @@ fn roadmap_serve_readiness_detail_word(refusal: RoadmapServeReadinessRefusal) ->
   }
 }
 
-// THE PROBE, PURE. Read, event law's verdict, clock instant and the plan this entry was given are all
-// SUPPLIED, so a witness drives every arm — absent, unreadable, stale by event, over age,
-// unparseable, refused clock, refused projection — without a host in sight
-// (gunbc.design_argument::witness_one_interface). The boundary fold below is the only caller that
-// reads a host or a clock.
-//
-// THE ORDER IS THE LAW, AND IT IS WHY A REFUSED PROJECTION CANNOT BECOME READY:
-//  1. the authority first — a plan that refused is not a plan, and nothing read off disk can
-//     substitute for the authority the answer is supposed to speak under;
-//  2. then the bytes — absent is "not yet", anything the decoder refused is "no";
-//  3. then the two freshness laws in the order the surfaces apply them, event law first, and THE AGE
-//     LAW ALWAYS APPLIES HERE. The surfaces apply the age gate to their STATUS only on the two
-//     surfaces ctrl admits roadmap work items against (served_observation_verdict); readiness is not
-//     one of those surfaces and has no status law to protect — answering Ready from bytes older than
-//     the declared horizon would be the exact defect the first red control exists to catch.
 fn roadmap_serve_readiness_probe(
   plan: RoadmapAuthorityProjection,
   read: ServedObservationRead,
@@ -292,27 +189,6 @@ fn roadmap_serve_readiness_probe(
   }
 }
 
-// THE TWO LAWS, COMPOSED FOR A CALLER THAT HAS NO STATUS LAW TO PROTECT. The event law already
-// refused (stale by event, unparseable, unread) answers first and unchanged; only bytes the event law
-// called current go on through the age gate. This is served_observation_verdict's composition with
-// the per-surface kind gate removed — and it is a SEPARATE fn rather than a widened one because that
-// gate is what ctrl admits for the surfaces' statuses, and widening it there would change what
-// /standings.json and / are allowed to answer (the side-chat verdict on this leaf's first head).
-//
-// THE STORED STAMP IS JUDGED HERE, BY READINESS, BEFORE THE EVENT LAW'S VERDICT IS READ. The index
-// decoder requires `observed_at` to be a string and verifies the record's identity, but it does NOT
-// parse the stamp (roadmap_served_observation served_observation_index_of_members), so a stored index
-// can be perfectly digest-consistent and still carry an inadmissible instant. The event law reports
-// that pair as ObservationFreshnessUnread — the two instants cannot be compared — and for a SURFACE
-// that is a 409, which is right: the surface cannot state an age it cannot measure. For READINESS a
-// Refusal would be wrong, because the fold rewrites `observed_at` on every tick: the remedy is the
-// next tick, which is the definition this leaf gives Pending ("not yet", the caller waits). A
-// malformed stored stamp therefore becomes ObservationUnparseable here, which the probe maps to
-// Pending / `observed_at_unparseable`, so the same stamp cannot be Pending when the event log is empty
-// and terminal Refused when it is not. Two things are preserved by the position of this match:
-// projection refusal still takes precedence (the probe judges the plan before calling this fold), and
-// an event-log reader that refused beside a WELL-SPELLED stamp still answers ObservationFreshnessUnread
-// and is still refused — only the stamp's own inadmissibility is re-classified.
 fn served_observation_verdict_for_readiness(freshness: ServedObservationFreshness, observed_at: String, now: ClockUnixMillisRead) -> ServedObservationFreshness {
   match served_observation_admit_instant(text: observed_at) {
     Absent => ObservationUnparseable { observed_at: observed_at }
@@ -324,29 +200,12 @@ fn served_observation_verdict_for_readiness(freshness: ServedObservationFreshnes
   }
 }
 
-// THE HOST BOUNDARY: one read of the index, one read of the events, ONE read of the clock, then the
-// pure probe. Same shape as served_observation_surface_response_for_instance, so the two cannot
-// disagree by measuring "now" twice.
 fn roadmap_serve_readiness_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection) -> RoadmapServeReadiness {
   let read = served_observation_read_for_instance(instance: instance)
   let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
   roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: clock_unix_millis_read())
 }
 
-// THE BODY. `readiness` is the closed three-word vocabulary the decode admits; `arm` is the located
-// fact (bytes_absent, bytes_over_age, age_law_refused, ...) and `detail` the prose that says what to
-// do. A Ready carries the account and no prose: the account IS the proof, and prose beside it is how
-// a fabricated "ready" gets written.
-//
-// THE BODY NAMES NO ANSWERING IDENTITY. Which release and which surface bundle this process is, is
-// /healthz's answer, spelled once at startup from the bytes the ingress rendered
-// (gunbc.running_release_identity running_release_healthz_members, held in
-// gunbc.roadmap.roadmap_ingress HttpIngressBinding.answered_before_evaluation and executed at the real
-// route by test.claim.roadmap.roadmap_serve_healthz_served_plan_witness
-// .every_comparing_party_agrees_on_the_tree_surface_the_process_publishes). This route does not restate
-// it: a per-request restatement of a startup fact means re-rendering the whole tree on every poll, and
-// a poll that outlasts its own deadline answers nothing at all. What this route states is what only it
-// can state — the account of the stored snapshot it read.
 fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness) -> JsonValue {
   match readiness {
     Ready { evidence: e } =>
@@ -386,8 +245,6 @@ fn roadmap_serve_readiness_body(readiness: RoadmapServeReadiness) -> String {
   serialize_json(v: roadmap_serve_readiness_json_value(readiness: readiness))
 }
 
-// THE STATUS: the coarse gate only. Ready is 200; both negatives are 503 — "do not route here" — and
-// which of the two it was is in the body, where the remedy lives.
 fn roadmap_serve_readiness_status(readiness: RoadmapServeReadiness) -> Int {
   match readiness {
     Ready { evidence: _ } => 200
@@ -396,9 +253,6 @@ fn roadmap_serve_readiness_status(readiness: RoadmapServeReadiness) -> Int {
   }
 }
 
-// THE SERVED ANSWER, WITH THE SAME ACCOUNT OF ITSELF the surfaces carry. The provenance mark is the
-// one L1 built; a refused mark downgrades the whole answer to a located 503 rather than serving a
-// surface whose account could not be spelled (served_provenance_attach).
 fn roadmap_serve_readiness_response_over(
   instance: HostDashboardInstance,
   plan: RoadmapAuthorityProjection,
@@ -417,9 +271,6 @@ fn roadmap_serve_readiness_response_over(
   served_provenance_attach(response: answered, mark: mark)
 }
 
-// THE VERDICT THE HEADERS STATE. Readiness applies the age law unconditionally, so the headers state
-// the composed verdict the probe actually judged — not the event law alone, which would let the
-// headers say `current` on bytes the body calls too old.
 fn readiness_verdict_for_mark(freshness: ServedObservationFreshness, read: ServedObservationRead, now: ClockUnixMillisRead) -> ServedObservationFreshness {
   match read {
     ServedObservationPresent { index } => served_observation_verdict_for_readiness(freshness: freshness, observed_at: index.observed_at, now: now)
@@ -427,23 +278,6 @@ fn readiness_verdict_for_mark(freshness: ServedObservationFreshness, read: Serve
   }
 }
 
-// ── THE DEPLOY'S SIDE OF THE CONTRACT ────────────────────────────────────────────────────────────
-//
-// The reply a deploy reads back is EXTERNAL DATA, and it is decoded like one: fail closed, name the
-// gap, never reconstruct the remote's judgement from a word that happened to appear. That is why the
-// not-ready answers below are NOT re-typed into RoadmapServeReadinessPending — the serve's arm is the
-// serve's assertion, quoted (`arm`, `detail`) and passed on, not a fact this process computed and
-// gets to re-name. The only judgement the deploy makes is its own: Ready needs a complete account,
-// and an account with a hole in it is unreadable.
-// THE REPLY CARRIES NO ANSWERING IDENTITY, AND THE ROUTE IS STILL ROUTED AS AN ANSWER. Who is answering
-// is /healthz's fact, from the one startup render; the deploy gates on it there
-// (gunbc.live_deploy.readiness observe_service_readiness_from_healthz, which compares the read identity
-// against the candidate's revision AND surface digest) and does not need it repeated here, at the price
-// of a render per poll. What keeps a 503 readiness reply from being truncated into an answered-unhealthy
-// detail by the one modeled probe fold (gunbc.live_deploy.readiness
-// healthz_effective_read_from_status_body) is instead the schema member the reply always carries: the
-// fold asks roadmap_serve_readiness_reply_document, this module's own spelling of "a reply this route
-// gave", so an answer survives its status without this route claiming an identity it did not compute.
 type RoadmapServeReadinessReply
   = ServeReadinessReplyReady { evidence: RoadmapServeReadyEvidence }
   | ServeReadinessReplyPending { arm: String, detail: String }
@@ -463,9 +297,6 @@ fn served_readiness_missing(reason: String) -> RoadmapServeReadinessReply {
   ServeReadinessReplyUnreadable { reason: reason }
 }
 
-// THE DECODE, TOTAL AND FAIL CLOSED. Every member a ready answer must prove is required non-empty;
-// the first hole names itself. `arm` and `detail` are required on all three answers, so there is no
-// reply this fold renders as a bare status.
 fn roadmap_serve_readiness_of_body(body: String) -> RoadmapServeReadinessReply {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap } =>
@@ -566,8 +397,6 @@ fn served_readiness_not_ready_reply(doc: JsonValue, arm: String, is_pending: Boo
   }
 }
 
-// THE WORDS THE DEPLOY STATES when the probe itself could not be answered — kept here, beside the
-// contract they describe, so the answer to "what did the deploy read?" is one read away.
 fn served_readiness_reply_reason(reply: RoadmapServeReadinessReply) -> String {
   match reply {
     ServeReadinessReplyReady { evidence: e } =>

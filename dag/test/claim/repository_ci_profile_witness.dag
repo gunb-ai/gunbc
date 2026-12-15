@@ -22,32 +22,9 @@ import gunbc.ci.ci_runner_target { CiRunnerTarget, FleetSelfHosted, GithubHosted
 import extdeps.github.hosted_runners { github_hosted_ubuntu_2404_arm_public_catalog }
 import gunbc.runner.runner_group_restriction_ensure { restricted_runner_groups }
 
-// WHAT THESE CLAIMS HOLD.
-//
-// gunbc's CI is described by ONE row (gunbc_repository_ci_profile) and rendered by ONE set of emitters that
-// read identity, runner, timeout and source roots out of that row; the committed bytes are compared with their
-// emission by the authority that owns generated artifacts (dag/gunbc/instruments/tier_o_drift_check.dag). So
-// what is claimed here is what no emitter can vouch for itself: that gunbc's own row is well formed, that the
-// shapes a repository may not declare are refused before a byte is emitted, and that a declared row becomes a
-// step rather than a comment.
 
 
 
-
-// WHAT THESE CLAIMS HOLD.
-//
-// The shared CI emitters (gunbc.ci.repository_ci_profile and the modules that read it) exist so that
-// gunbc's repository and its private mirror are rendered by ONE set of emitters from TWO rows. The risk that
-// substitution creates is the obvious one: the profile row becomes a second description of the repository
-// that its emitters never consult, so it drifts and starts certifying a CI that does not exist. The answer is
-// not a witness holding two descriptions equal - the three workflow emitters read identity, runner, timeout,
-// cadence and source roots out of this row, and the committed bytes are compared with their emission by the
-// authority that owns generated artifacts (dag/gunbc/instruments/tier_o_drift_check.dag). So what is claimed
-// here is what no emitter can vouch for itself: that gunbc's own row is well formed, that the shapes a
-// repository may not declare are refused before a byte is emitted, and that a declared row becomes a step
-// rather than a comment.
-
-// A GitHub-hosted runner, for the controls that move a job off the fleet.
 fn hosted_runner_target() -> CiRunnerTarget {
   GithubHostedRunner { row: github_hosted_ubuntu_2404_arm_public_catalog }
 }
@@ -57,11 +34,6 @@ fn public_profile() -> RepositoryCiProfile {
 }
 
 
-// THE ROW IS CHECKED AGAINST THE RULES THAT DECIDE WHAT A REPOSITORY MAY DECLARE - never against a copy of
-// the strings the emitters print. The three workflow emitters read identity, runner, timeout and source roots
-// out of this row (gunbc.witness.compiler_gate_workflow, gunbc.heal_workflow, gunbc.drift_watch_workflow), so a claim repeating those facts against an
-// emitter constant would be two descriptions held equal by a witness. What only the row can answer is what is
-// checked: that gunbc's own row is well formed, and that the lanes a repository cannot mix are refused.
 test fn the_public_row_is_well_formed_under_the_profile_rules() -> Bool {
   repository_ci_profile_refusal(profile: public_profile()) == no_refusal()
 }
@@ -71,9 +43,6 @@ fn no_refusal() -> Optional<NonEmptyStr> {
 }
 
 
-// THE GATE'S TIMEOUT IS A FACT ABOUT THE GATE, NOT A VIBRANCY. A required check killed before it can
-// report leaves the branch unpromotable with no reason attached, so a non-positive timeout is refused
-// before a byte is emitted rather than surfacing as a job that dies in the night.
 test fn a_zero_timeout_gate_is_refused() -> Bool {
   match repository_ci_profile_refusal(profile: with_roster_timeout(limit: minute(0))) {
     Present { value: reason } => string_contains(s: reason as String, pattern: "timeout")
@@ -82,9 +51,6 @@ test fn a_zero_timeout_gate_is_refused() -> Bool {
 }
 
 
-// A JOB MAY ONLY PIN ITSELF TO A RUNNER GROUP SOMETHING ENSURES. An undeclared group name is a job that
-// never runs: the check stays pending forever, which reads as infrastructure flakiness rather than as a
-// reference to a resource that was never created.
 test fn an_undeclared_runner_group_is_refused_and_a_declared_one_is_accepted() -> Bool {
   let undeclared = repository_ci_profile_refusal(profile: shape_profile_on_group(group: "no-such-runner-group"))
   let declared = repository_ci_profile_refusal(profile: shape_profile_on_group(group: declared_group_name()))
@@ -133,11 +99,6 @@ fn with_roster_timeout(limit: Minute) -> RepositoryCiProfile {
 }
 
 
-// A NEUTRAL WELL-FORMED PROFILE. These fixtures are deliberately not gunbc's real row (public_profile):
-// they carry a fabricated repository name and entry paths so the public corpus does not acquire a second
-// account of any repository, and the claims below are about the SHAPE a profile must have - a roster gate
-// pinned to a runner group. They carry no seed, overlay, cadence
-// or memory budget: those belonged to the private mirror's composed route, which is gone.
 fn shape_profile_on_group(group: NonEmptyStr) -> RepositoryCiProfile {
   shape_profile_on_group_named(group: fleet_runner_group_target(group: group))
 }
@@ -157,9 +118,6 @@ fn shape_profile_on_group_named(group: CiRunnerTarget) -> RepositoryCiProfile {
       timeout: minute(90),
       source_roots: ["dag", "src/v2"]
     },
-    // The only route left: the shape's own checkout, built under the witness floor. The private mirror's
-    // composed-seed route (a compiler checked out from a public seed and built there, over a composed root)
-    // was deleted with the mirror.
     source: Own_checkout_under_witness_floor { required_bins: ["gunbc" as NonEmptyStr] },
     drift: Present {
       value: ProjectionDrift {
@@ -169,10 +127,6 @@ fn shape_profile_on_group_named(group: CiRunnerTarget) -> RepositoryCiProfile {
         job_display_name: "projection-drift",
         runner: FleetSelfHosted,
         timeout: minute(90),
-        // THE MIRROR POLL NOTHING. Its drift check runs on every checkout of a mirror commit, which is
-        // the moment a public seed could have moved; a cadence would only re-run the same comparison.
-        // (gunbc's own drift watch is the opposite shape: it exists to poll, and its emitter refuses a
-        // row with no cadence.)
         cron: Absent,
         check: outcome_accepted(value: DagInvocation { entry: "dag/claim/projections.dag", function: "projection_check" })
       }
@@ -181,21 +135,6 @@ fn shape_profile_on_group_named(group: CiRunnerTarget) -> RepositoryCiProfile {
 }
 
 
-// EVERY GUNBC EMITTER ADMITS THE ROW BEFORE IT RENDERS (review 89604). The emitters that read
-// gunbc's own row used to call no admission at all: a row pinning a job to a runner group no census
-// declared, or carrying a duration that is not positive still produced
-// committed YAML. Each emitter now admits first, and each pair below is a discriminator: the same emitter
-// function refuses the row it does not admit and composes for gunbc's own.
-// THE REQUIRED JOB'S IDENTITY IS THE ADMITTED ROW'S, NOT A GLOBAL ROW'S.
-// The fleet-only conjunct of the capability gate compares two lists: the jobs on the merge path and the
-// jobs the emitted workflow puts on a hosted runner. If the merge-path list is read from some global row
-// while the workflow is built from the profile, the two lists name different repositories and are
-// comparable only by accident: rename the required context and move the job to a hosted runner, and the
-// merge-path list holds a name no job in the workflow has - disjoint lists, conjunct satisfied, and a
-// merge-gating job on a hosted runner lands in a committed workflow, which is what the 2026-09-28 operator
-// ruling exists to prevent. So the renamed-and-hosted row must be refused BY THAT CONJUNCT - the refusal
-// has to name it, so the control cannot be satisfied by some earlier refusal - and the renamed-but-fleet
-// row, the same rename with only the machine changed, must still compose.
 test fn renamed_required_job_on_a_hosted_runner_is_refused_by_the_fleet_conjunct() -> Bool {
   let hosted_row = profile_with_required_context(
     profile: profile_with_roster_runner(
@@ -227,8 +166,6 @@ test fn the_three_gunbc_emitters_admit_the_row_before_rendering() -> Bool {
 }
 
 fn undeclared_group_runner() -> CiRunnerTarget {
-  // A group name no ensure in gunbc.runner.runner_group_restriction_ensure declares - the same name the
-  // mirror-lane control uses, so one fabricated name is the lie in both controls.
   fleet_runner_group_target(group: "group-no-census-declared")
 }
 
@@ -245,12 +182,6 @@ fn drift_row_on_undeclared_group() -> RepositoryCiProfile {
 }
 
 
-// THE SHAPE ALL THREE CONTROLS SHARE: the row is refused BY THE PROFILE CHECK for the group reason, the
-// emitter refuses too and reports the check's own words (not its own paraphrase, not a different
-// conjunct), and gunbc's untouched row still composes through the same emitter.
-// THE PHRASE EVERY GROUP-DECLARATION REFUSAL MUST CARRY: the profile refusal and every emitter's refusal
-// name the runner group by this one phrase, so the claims below can check the emitter refused for the row's
-// reason and not for some other.
 data emitter_group_refusal_phrase: String = "runner group that gunbc.runner.runner_group_restriction_ensure does not declare"
 
 fn emitter_refuses_where_the_row_is_refused(

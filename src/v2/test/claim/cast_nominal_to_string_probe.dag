@@ -8,10 +8,6 @@ import v2.compiler.infer { infer }
 import v2.test.claim.type_param_binder_frame { tpb_accepts, tpb_assemble }
 import v2.test.claim.body_cast_node { bcn_has_reason }
 
-// MEASUREMENT of the v2 cast route for a nominal source cast to String
-// (gunbc.recurring_failure_mode a_nominal_value_reaches_a_string_position_and_renders_host_debug_text).
-// Four sources: a record parameter, a coproduct parameter, a record built by a literal, and an
-// operand with no derived grounding (a generic parameter).
 fn cns_record_param() -> Outcome<ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype P { value: Int }\n\nfn f(x: P) -> String {\n  x as String\n}\n")
 }
@@ -32,9 +28,6 @@ fn cns_int_to_string() -> Outcome<ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f(x: Int) -> String {\n  x as String\n}\n")
 }
 
-// POSITIVE CONTROLS: the routes v2.std.coercion coercion_cast_crossing admits, structural equality
-// (Identity or Exact) and refinement to its declared carrier. A probe source has no imports, so the
-// controls are identity over a kernel type, and identity over a nominal product.
 fn cns_record_identity() -> Outcome<ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype P {\n  value: Int\n}\n\nfn f(p: P) -> P {\n  p as P\n}\n")
 }
@@ -43,7 +36,6 @@ fn cns_int_identity() -> Outcome<ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  x as Int\n}\n")
 }
 
-// ATTEMPT at an underived operand (GroundingNotDerived): a lambda parameter with no annotation.
 fn cns_lambda_param() -> Outcome<ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f() -> String {\n  let g = fn(y) { y as String }\n  g(1)\n}\n")
 }
