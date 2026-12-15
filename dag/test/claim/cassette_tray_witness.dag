@@ -118,16 +118,24 @@ test fn the_rack_review_composes_the_supplied_tray() -> Bool {
 }
 // THE ASSEMBLY STEPS FOLLOW THE CONNECTIONS. The stepped undercut's receiver is lowered over its donor; the
 // others press the donor's tabs down. No step asks for the removed M3 clamps, and a one-piece tray has no tray step.
-test fn the_assembly_steps_follow_each_connections_insertion_motion() -> Bool {
+// THE ASSEMBLY STEPS PLACE EACH MOVING PIECE ONCE (review of gunbc#18089). With every seam the stepped
+// undercut, P2 and P3 are each lowered over P1 and P4 over P2 and P3 together: one step lays P1, one places
+// each of P2, P3 and P4, and P4's step closes both of its connections after P2's and P3's steps. Every
+// connection is made in exactly one step. These interfaces are the tray's own, so no board step appears; the
+// four rear-assembly steps follow. Eight is this fixture's count: one base, three moving pieces, four rear steps.
+fn step_at(steps:List<String>,pattern:String) -> Int {fold(enumerate(steps),init:0-1,f:fn(acc,e){if acc<0 && string_contains(s:e.second,pattern:pattern) {e.first} else {acc}})}
+test fn the_assembly_steps_place_each_moving_piece_once() -> Bool {
  match tray_realization() {
   TrayRealized {parts:_,connections:cs,interfaces:i,dock_holders:_,report:_}=>{
-   let steps=assembly_steps(joints:i)
-   all(cs,c=>match c.lock {
-    SteppedUndercut=>any(steps,x=>string_contains(s:x,pattern:concat("then lower ",c.receiver)))
-    PlainSeat=>any(steps,x=>string_contains(s:x,pattern:concat("straight down into the sockets in ",c.receiver)))
-    SplitSnap=>any(steps,x=>string_contains(s:x,pattern:concat("straight down into the sockets in ",c.receiver)))
-   }) && !any(steps,x=>string_contains(s:x,pattern:"M3")) && count(steps)==count(cs)+4
-    && count(assembly_steps(joints:[]))==4
+   let steps=assembly_steps(connections:cs,joints:i)
+   let p4=step_at(steps:steps,pattern:"Place P4:")
+   all(["P2","P3","P4"],m=>count(filter(steps,x=>string_contains(s:x,pattern:concat("Place ",m))))==1)
+    && step_at(steps:steps,pattern:"Lay P1 flat")==0
+    && all(cs,c=>count(filter(steps,x=>string_contains(s:x,pattern:concat("(",c.id,", "))))==1)
+    && p4>step_at(steps:steps,pattern:"Place P2:") && p4>step_at(steps:steps,pattern:"Place P3:")
+    && any(steps,x=>string_contains(s:x,pattern:"Place P4: in one motion, lower it over the ") && string_contains(s:x,pattern:" tabs on P2 (") && string_contains(s:x,pattern:" tabs on P3 ("))
+    && !any(steps,x=>string_contains(s:x,pattern:"M3")) && count(steps)==8
+    && count(assembly_steps(connections:[],joints:[]))==4
   }
   TrayRefused {reason:_}=>false
  }
@@ -148,8 +156,8 @@ test fn a_brimless_recipe_and_an_unplaceable_join_refuse() -> Bool {
 // A refused tray refuses both cassette roots with its reason; the real tray leaves them ready.
 test fn a_refused_tray_refuses_both_cassette_roots() -> Bool {
  let red=TrayRefused {reason:"tray-red-control"}
- let residential=match residential_assembly_with(seat:altra_seat(),tray:red) {ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") ResidentialAssemblyReady {parts:_,joints:_,pitch:_,cooling:_}=>false}
+ let residential=match residential_assembly_with(seat:altra_seat(),tray:red) {ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:_}=>false}
  let rack=match rack_review_selection_with(seat:altra_seat(),tray:red) {PrintableAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") PrintableAssemblyReady {assembly:_}=>false}
- let real=match residential_assembly_with(seat:altra_seat(),tray:tray_realization()) {ResidentialAssemblyReady {parts:_,joints:j,pitch:_,cooling:_}=>any(j,x=>x.id=="tray-join-P1-P2") && any(j,x=>x.id=="rear-arm-sockets" && any(x.members,m=>m=="P2")) ResidentialAssemblyRefused {reason:_}=>false}
+ let real=match residential_assembly_with(seat:altra_seat(),tray:tray_realization()) {ResidentialAssemblyReady {parts:_,joints:j,connections:_,pitch:_,cooling:_}=>any(j,x=>x.id=="tray-join-P1-P2") && any(j,x=>x.id=="rear-arm-sockets" && any(x.members,m=>m=="P2")) ResidentialAssemblyRefused {reason:_}=>false}
  residential && rack && real
 }

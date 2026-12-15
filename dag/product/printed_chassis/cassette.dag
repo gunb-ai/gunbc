@@ -118,13 +118,13 @@ fn board_support_interface_with(seat:BoardSeat,tray_ids:List<String>) -> Mechani
   BoardSeatRefused {cause:c}=>mechanical_interface(id:"board-support",members:concat(["BOARD"],tray_ids),fastener:BoardSupportPending,quantity:0,status:Unresolved,requirement:concat("The board seat refused: ",c as String))
  }
 }
-fn interfaces() -> List<MechanicalInterface> {interfaces_with(tray_ids:map(tray_parts(),p=>p.id),tray_joints:tray_interfaces(),dock_holders:tray_dock_holders())}
-fn interfaces_with(tray_ids:List<String>,tray_joints:List<MechanicalInterface>,dock_holders:List<String>) -> List<MechanicalInterface> {
+fn interfaces() -> List<MechanicalInterface> {interfaces_with(seat:altra_seat(),tray_ids:map(tray_parts(),p=>p.id),tray_joints:tray_interfaces(),dock_holders:tray_dock_holders())}
+fn interfaces_with(seat:BoardSeat,tray_ids:List<String>,tray_joints:List<MechanicalInterface>,dock_holders:List<String>) -> List<MechanicalInterface> {
  concat(tray_joints,[mechanical_interface(id:"slide-in-arms",members:concat(dock_holders,["E1","E2","S1","S2"]),fastener:M4SocketThroughBolt,quantity:2,status:Proposed,requirement:"Place arms in separate open sockets; retain each socket/arm/tray stack with one M4 through-bolt, washers and nut."),
  mechanical_interface(id:"rear-bank-keys",members:["M1","M2","M3","K5"],fastener:PrintedRetainingPin,quantity:1,status:Proposed,requirement:"Center slides over outer keyed feet; one retainer holds the assembled bank."),
  mechanical_interface(id:"rear-bank-arms",members:["M1","M3","E1","E2","K3","K4"],fastener:PrintedRetainingPin,quantity:2,status:Proposed,requirement:"Seat rear bank on arms and insert two retainers."),
  mechanical_interface(id:"fan-and-guard",members:["M1","M2","M3","G1","G2","G3","F1","F2","F3"],fastener:M4FanThroughBolt,quantity:6,status:OriginalPlateFitOnly,requirement:"Two diagonal bolts per fan; opposite integral pins register it. Nominal 39 mm stack plus washers/nut; final bolt engagement unresolved."),
- board_support_interface_with(seat:altra_seat(),tray_ids:tray_ids),
+ board_support_interface_with(seat:seat,tray_ids:tray_ids),
 
  mechanical_interface(id:"shared-power",members:["PSU","PDB","DC","FEEDS"],fastener:ProtectedDcBranch,quantity:4,status:Unresolved,requirement:"Select rated protected/isolatable branches and fixed shared 12 V supply; no live hot-swap."),
  mechanical_interface(id:"rack-ground",members:["FRAME","SHELF","PSU"],fastener:BondingHardwarePending,quantity:0,status:Unresolved,requirement:"Metal rack joining, runner attachment and permanent protective-earth bond remain hardware interfaces.")])

@@ -257,12 +257,31 @@ fn piece_part(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cs:List<Connection>,
   x:cx,y:0,z:cz,ex:sign(v:cx)*65000,ey:12000,ez:sign(v:cz)*55000,plane:LayOnXZ,
   notes:concat("Generated from the derived partition: one body per bed cell, printed flat without support. Board posts at the confirmed holes, each with a pilot an M3 screw cuts its thread into; the CPU socket backplate stands over an open window. Joins, printed puzzle tabs with no hardware: ",if joins=="" {"none, the whole tray is one body."} else {concat(joins,". Tab size and clearance are proposals.")}))
 }
-// THE ASSEMBLY STEP FOR ONE CONNECTION, from its lock's supported insertion motion (puzzle_join lock_insertion).
-fn connection_step(c:Connection) -> String {
+// HOW ONE CONNECTION IS MADE, from its lock's supported insertion motion (puzzle_join lock_insertion): the
+// piece that moves and what it does to the piece already in place.
+fn connection_mover(c:Connection) -> String {match lock_insertion(lock:c.lock) {DonorPressedDown=>c.donor ReceiverLoweredOver=>c.receiver}}
+fn connection_motion(c:Connection) -> String {
  match lock_insertion(lock:c.lock) {
-  DonorPressedDown=>join(["Join ",c.donor," and ",c.receiver," (",join_lock_name(lock:c.lock),"): press the ",to_string(count(c.tabs))," tabs on ",c.donor," straight down into the sockets in ",c.receiver,"."],"")
-  ReceiverLoweredOver=>join(["Join ",c.donor," and ",c.receiver," (",join_lock_name(lock:c.lock),"): place ",c.donor," first, then lower ",c.receiver," over its ",to_string(count(c.tabs))," tabs. The heads are wider below, so they cannot be pressed down into ",c.receiver,"'s sockets."],"")
+  DonorPressedDown=>join(["press its ",to_string(count(c.tabs))," tabs straight down into the sockets in ",c.receiver," (",c.id,", ",join_lock_name(lock:c.lock),")"],"")
+  ReceiverLoweredOver=>join(["lower it over the ",to_string(count(c.tabs))," tabs on ",c.donor," (",c.id,", ",join_lock_name(lock:c.lock),"; the heads are wider below, so they cannot be pressed down into its sockets)"],"")
  }
+}
+fn connection_step(c:Connection) -> String {join(["Join ",c.donor," and ",c.receiver,": with ",if connection_mover(c:c)==c.donor {c.receiver} else {c.donor}," in place, ",connection_motion(c:c),"."],"")}
+// THE TRAY'S PLACEMENT STEPS: one per piece that moves, making every connection that piece closes in the one
+// motion that seats it. A piece lowered over two placed pieces is lowered once over both (review of
+// gunbc#18089: r10's P4 closes P2-P4 and P3-P4 together and cannot be lowered twice). A piece no connection
+// moves is laid down first. Pieces are taken in the order their first connection appears in partition-edge
+// order, which places every piece before the pieces that move onto it on the A1 mini's 2 x 2 split; this is
+// not a general assembly-order search.
+fn first_appearances(ids:List<String>) -> List<String> {fold(ids,init:[],f:fn(acc,x){if any(acc,y=>y==x) {acc} else {concat(acc,[x])}})}
+fn tray_placement_steps(cs:List<Connection>) -> List<String> {
+ let movers=first_appearances(ids:map(cs,c=>connection_mover(c:c)))
+ let bases=filter(first_appearances(ids:flat_map(cs,c=>[c.donor,c.receiver])),x=>!any(movers,m=>m==x))
+ concat(map(bases,b=>join(["Lay ",b," flat; the pieces below are placed onto it."],"")),
+  map(movers,m=>{
+   let mine=filter(cs,c=>connection_mover(c:c)==m)
+   join(["Place ",m,": ",if count(mine)>1 {"in one motion, "} else {""},join(map(mine,c=>connection_motion(c:c)),", and "),"."],"")
+  }))
 }
 fn connection_interface(c:Connection) -> MechanicalInterface {
  mechanical_interface(id:c.id,members:[c.donor,c.receiver],fastener:PrintedPuzzleTab,quantity:count(c.tabs),status:Proposed,

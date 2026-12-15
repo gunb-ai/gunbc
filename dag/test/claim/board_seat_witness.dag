@@ -3,12 +3,14 @@ import std.types {Bool,Int,List,String}
 import product.printed_chassis.printable_assembly {PrintableAssemblySelection}
 import product.printed_chassis.board_seat {SeatPost,SeatWindow,altra_seat,BoardSeatReady,BoardSeatRefused,seat_posts,seat_windows,admitted_posts,seat_post_diameter,seat_post_pilot_depth}
 import product.printed_chassis.printed_screw_fit {m3_pilot_diameter}
+import extdeps.iso.iso_7045 {iso_7045_m3,iso_7045_row_closes,IsoPanHeadRow}
+import std.measure {micrometer}
 import product.printed_chassis.cassette {printed_parts,interfaces}
 import product.printed_chassis.tray {tray_realization,tray_parts,TrayRealized,TrayRefused,vent_spans,window_keepout}
 import product.printed_chassis.puzzle_join {Connection,RunAlongZ,RunAlongX,join_dimensions,socket_radius}
 import std.measure {micrometer_count}
 import product.printed_chassis.cassette {board_support_interface_for,cassette_revision}
-import product.printed_chassis.cassette_review {review_main_for}
+import product.printed_chassis.cassette_review {review_main_for,assembly_steps}
 import product.printed_chassis.review_realization {program_main_for,bundle_main_for}
 import gunbc.cli_wire {CliWireResponse,CliWirePrintable,CliWireUnprintable}
 import std.process {ExitSuccess,ExitFailure}
@@ -16,7 +18,7 @@ import product.printed_chassis.printable_assembly_selection {select_printable_as
 import product.printed_chassis.printable_assembly {PrintableAssemblyReady,PrintableAssemblyRefused,ResidentialCassette,CassetteRackReview}
 import extdeps.languages.json.emit {serialize_json}
 import product.printed_chassis.residential_review {residential_assembly_for,residential_assembly,ResidentialAssemblyReady,ResidentialAssemblyRefused}
-import product.printed_chassis.assembly_geometry {Unresolved,Proposed}
+import product.printed_chassis.assembly_geometry {Unresolved,Proposed,AssemblyPart,MechanicalInterface,ScrewIntoPrintedPilotHole}
 import product.printed_chassis.assembly_geometry {RoundPrism,Block,ProfilePrism}
 
 // The r07 seat on the ALTRAD8UD tray. Expected values are supplied, not re-derived: each post is the
@@ -83,6 +85,41 @@ test fn the_board_support_interface_counts_the_posts() -> Bool {
  count(filter(interfaces(),i=>i.id=="board-support" && i.quantity==7))==1
 }
 
+// THE BOARD SCREW'S HEAD IS ISO 7045's M3 HEAD (review of gunbc#18089: r10 first read the Type H recess's
+// penetration, 1.8 mm, as the head's height). The row closes -- its recess lies inside its shortest head -- and
+// the same row with the recess depth as its height does not. Each screw's head is drawn at dk max by k max,
+// 5.6 by 2.4 mm (ISO 7045:2011 Table 1), one per post.
+test fn the_board_screw_head_is_the_iso_7045_m3_head() -> Bool {
+ let r=iso_7045_m3
+ let wrong=IsoPanHeadRow {thread:r.thread,head_diameter_max:r.head_diameter_max,head_height_max:micrometer(count: 1800),head_height_min:r.head_height_min,recess_h_penetration_max:r.recess_h_penetration_max,provenance:r.provenance}
+ let heads=flat_map(filter(tray_parts(),p=>string_contains(s:p.id,pattern:"BOARD-M3-")),p=>filter(p.adds,a=>match a {RoundPrism {diameter:d,length:l,axis:_,center:_}=>micrometer_count(m:d)==5600 && micrometer_count(m:l)==2400 Block {size:_,center:_}=>false ProfilePrism {outline:_,axis:_,length:_,center:_}=>false}))
+ iso_7045_row_closes(r:r) && !iso_7045_row_closes(r:wrong) && count(heads)==count(seat_posts())
+}
+
+// EACH CASSETTE ROOT CARRIES THE BOARD'S FASTENING (review of gunbc#18089: the residential root carried the
+// seven screws but not the interface that drives them). The root the print route selects holds exactly one
+// board-support interface, a screw into a printed pilot per post, naming every screw it carries; and its
+// assembly steps screw the board down once. Each root is its own claim, since each builds a whole cassette.
+fn carries_the_board_fastening(parts:List<AssemblyPart>,joints:List<MechanicalInterface>) -> Bool {
+ let b=filter(joints,j=>j.id=="board-support")
+ let screws=map(filter(parts,p=>string_contains(s:p.id,pattern:"BOARD-M3-")),p=>p.id)
+ count(b)==1 && count(screws)==count(seat_posts())
+  && all(b,j=>match j.fastener {ScrewIntoPrintedPilotHole=>true _=>false} && j.quantity==count(seat_posts()) && all(screws,x=>any(j.members,m=>m==x)))
+}
+test fn the_residential_root_carries_the_board_fastening_and_its_step() -> Bool {
+ match residential_assembly() {
+  ResidentialAssemblyReady {parts:p,joints:j,connections:cs,pitch:_,cooling:_}=>carries_the_board_fastening(parts:p,joints:j)
+   && count(filter(assembly_steps(connections:cs,joints:j),x=>string_contains(s:x,pattern:"M3 x 8 pan-head screw")))==1
+  ResidentialAssemblyRefused {reason:_}=>false
+ }
+}
+test fn the_rack_root_carries_the_board_fastening() -> Bool {
+ match select_printable_assembly(root:CassetteRackReview) {
+  PrintableAssemblyReady {assembly:a}=>carries_the_board_fastening(parts:a.parts,joints:a.interfaces)
+  PrintableAssemblyRefused {reason:_}=>false
+ }
+}
+
 // A refused seat stops the line where printing reads it: the residential assembly the print route selects
 // refuses with the seat's cause, and the board-support interface goes Unresolved carrying it, rather than a
 // tray with no posts and no window passing as r07 (review 91282). The real seat is ready, so both pass.
@@ -90,7 +127,7 @@ test fn a_refused_seat_refuses_the_assembly_and_the_interface_names_why() -> Boo
  let refused=BoardSeatRefused {cause:"seat-red-control"}
  let assembly_red=match residential_assembly_for(seat:refused) {ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"seat-red-control") _=>false}
  let interface_red=match board_support_interface_for(seat:refused).status {Unresolved=>string_contains(s:board_support_interface_for(seat:refused).requirement,pattern:"seat-red-control") && board_support_interface_for(seat:refused).quantity==0 _=>false}
- let real=match residential_assembly() {ResidentialAssemblyReady {parts:_,joints:_,pitch:_,cooling:_}=>true _=>false}
+ let real=match residential_assembly() {ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:_}=>true _=>false}
  assembly_red && interface_red && real
 }
 
