@@ -13,25 +13,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// FIRST REAL EXECUTION EVIDENCE FOR repository_converge_wet. The fixture is rebuilt per row from
-// ordinary git commands in a fresh mktemp directory; the function under test then performs its own
-// ForEachRef/WorktreeList/rev-parse/reflog/write-tree/diff/fetch/update-ref/reset/readback chain —
-// none of those answers is authored by this witness. Hermetic execution must refuse this file.
-// Local recipe: claim_batch --wet --source-root dag --source-root src/v2 --entry
-// dag/test/claim/repository_convergence_wet_witness.dag --functions <comma-joined>:
-//   detached_primary_transition_executes_and_preserves_packed_loose_refs_and_linked_worktree,
-//   already_at_candidate_repairs_a_stale_index,
-//   a_legacy_derived_roster_file_is_retired_and_read_back_absent
-// Scratch-repository WET matrix over the real git transport.
-
-// Record/replay receipt recipe (the setup invocation is stable; its recorded stdout carries the
-// original mktemp path into every subsequent operation key): run the roster above with `--wet
-// --record --fixture-store target/repository-convergence-fixtures`; replay the same roster with
-// `--hermetic`; then replay against an EMPTY store. The populated replay must pass all rows and the
-// empty-store control must refuse every row with `missing recorded fixture` — the asymmetry proving
-// replay consumed the recorded observations instead of silently reaching live git.
-// Populated replay passes; empty-store replay refuses every effectful row.
-
 type ScratchRepository {
   root: String
   repo: String
@@ -116,15 +97,6 @@ fn run_scratch(s: ScratchRepository) -> ProcessExit {
   repository_converge_wet(repo: s.repo, remote: "origin", base_ref: "refs/remotes/origin/main", candidate: s.candidate)
 }
 
-// THE WET BOUNDARY RETURNS ProcessExit, NOT RepositoryConvergenceOutcome, so these witnesses
-// discriminate refusal ownership through repository_convergence_detail's rendered cause. The
-// coupling is deliberate: repository_converge_wet consumes the typed outcome internally and exposes
-// only the process contract production receives. Pure witnesses separately match the coproduct
-// arms; changing human-facing text can red these integration witnesses even with adjudication
-// intact, because the exposed process diagnostic is part of the end-to-end contract executed here.
-// WET assertions inspect the only refusal carrier repository_converge_wet exposes:
-// ProcessExit.reason.
-
 test fn detached_primary_transition_executes_and_preserves_packed_loose_refs_and_linked_worktree() -> Bool {
   match scratch_repository(already_candidate: false) {
     Absent => false
@@ -146,13 +118,6 @@ test fn already_at_candidate_repairs_a_stale_index() -> Bool {
     }
   }
 }
-
-// DROPPED CASES: cas_race_is_observed_after_fetch and reset_refusal_after_successful_cas_is_nonzero
-// lived here. Both needed code to run BETWEEN the repository pre-state observation and the reset, and
-// their only interposition point was remote.origin.uploadpack, which the production fetch's explicit
-// --upload-pack overrides (#12279); a lock planted before the run is instead refused by the pre-state
-// observation, a different cause. Both were red on main. Declared at
-// gunbc.rung_drop.convergence_fetch_window_fixture_interposition.
 
 test fn unreadable_head_refuses_before_fetch_or_mutation() -> Bool {
   match scratch_repository(already_candidate: false) {
@@ -190,9 +155,6 @@ test fn wrong_primary_standing_refuses_from_gits_roster() -> Bool {
   }
 }
 
-// A LEGACY DERIVED ROSTER LEFT BY AN OLDER gunbc IS RETIRED BY CONVERGENCE AND READ BACK ABSENT.
-// The fixture plants the file the old binary wrote; convergence must remove it (the loader never
-// does) and only then report success.
 test fn a_legacy_derived_roster_file_is_retired_and_read_back_absent() -> Bool {
   match scratch_repository(already_candidate: false) {
     Absent => false

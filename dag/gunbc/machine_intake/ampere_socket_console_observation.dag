@@ -10,33 +10,6 @@ import extdeps.ampere.ras_error_section {
 }
 import gunbc.machine_intake.ampere_dram_console_observation { ampere_dram_console_line, text_after }
 
-// WHAT ONE BOOT'S CONSOLE SAYS ABOUT EACH SOCKET, from two independent printers, as an observation
-// receipt of this repository.
-//
-// THE FIRMWARE BOOT SUMMARY is the block Ampere's UEFI prints after DRAM initialisation. Its grammar
-// is TRANSCRIBED FROM CAPTURES, not cited: the mtcollins1 SOL capture of fleet-converge run
-// 35810323032 (one socket) and artifacts/bmc/mtcollins1-run-a-sparse-reference-j1-j17-2026-09-13.txt
-// (two sockets). Its shape:
-//
-//   UEFI RC version: 1.08
-//   SCP FW version    : 1.08
-//   Reset status                    : 3
-//       Number of active sockets    : 2
-//       Number of active cores      : 160
-//       Inter Socket Connection 0   : Width: x16 / Speed 25 GT/s
-//       Socket[1]: Core voltage     : 1035
-//
-// A field is kept as its printed name and value text. No value is interpreted here: "Warranty",
-// "RC disable mask" and the voltages have no cited meaning in this corpus, so a difference between
-// two boots is reported as a difference and never as a verdict. A reset loop prints the summary once
-// per boot, and the LAST one is read, for the reason the DRAM block's last one is.
-//
-// THE CPER RECORDS are the Linux kernel's rendering of APEI GHES and BERT error sections
-// (drivers/firmware/efi/cper.c: "section type: unknown, <guid>" then a hex dump). Only a section
-// whose type is Ampere's vendor GUID is decoded, and only its header, through
-// extdeps.ampere.ras_error_section; every other section is counted and not read. A record keeps its
-// first printed dword verbatim beside the decode, so the decode can be re-derived from the receipt.
-
 data ampere_summary_rc_marker: String = "UEFI RC version:"
 
 data ampere_summary_active_sockets: String = "Number of active sockets"
@@ -57,8 +30,6 @@ type AmpereSummarySocketField {
   value: NonEmptyStr
 }
 
-// "Inter Socket Connection <n> : <value>", printed only when a second socket is up. The value is
-// kept as text: its "Width: x16 / Speed 25 GT/s" shape is transcribed, not cited.
 type AmpereSummaryInterSocketLink {
   link: Int
   value: NonEmptyStr
@@ -76,8 +47,6 @@ type AmpereFirmwareSummaryObservation
   = AmpereSummaryNotPrinted
   | AmpereSummaryObserved { summary: AmpereFirmwareBootSummary, summaries_printed: Int }
 
-// WHERE A RECORD CAME FROM. GHES is this boot's firmware-first report; BERT is the firmware's record
-// of the PREVIOUS boot's end, so the two are never pooled into one "this boot" count.
 type CperRecordSource
   = CperFromGhes { source_index: Int }
   | CperFromBert
@@ -90,7 +59,6 @@ type AmpereCperRecord {
   header: AmpereRasSectionHeader
 }
 
-// A section of Ampere's type whose first dword did not parse is kept, never dropped (gunbc.design_argument::fail_closed).
 type AmpereCperMalformed {
   source: CperRecordSource
   line: String
@@ -107,8 +75,6 @@ type AmpereSocketConsoleObservation {
   cper: AmpereCperObservation
 }
 
-// ── the firmware boot summary ──────────────────────────────────────────────────────────────────
-
 type SummaryReadState {
   summaries: List<AmpereFirmwareBootSummary>
   current: AmpereFirmwareBootSummary?
@@ -119,7 +85,6 @@ fn colon_value(line: String) -> String {
   trim(join(parts.skip(n: count(parts) - 1), ":"))
 }
 
-// "Socket[<n>]: <name> : <value>"
 fn summary_socket_field_of(stripped: String) -> AmpereSummarySocketField? {
   match text_after(line: stripped, marker: "Socket[") {
     Absent => none
@@ -205,8 +170,6 @@ fn ampere_firmware_summary_observation(lines: List<String>) -> AmpereFirmwareSum
   }
 }
 
-// ── the CPER records ───────────────────────────────────────────────────────────────────────────
-
 type CperReadState {
   source: CperRecordSource
   severity: String
@@ -214,7 +177,6 @@ type CperReadState {
   observation: AmpereCperObservation
 }
 
-// Eight hex digits, parsed through the one hex-nibble authority the corpus already has.
 fn dword_of(text: String) -> Int? {
   if text.length() != 8 { none } else {
     let values = map([0, 1, 2, 3, 4, 5, 6, 7], i => json_hex_nibble(c: char_at(s: text, pos: i)))
@@ -240,7 +202,6 @@ fn cper_state(s: CperReadState, source: CperRecordSource, severity: String, in_a
   CperReadState { source: source, severity: severity, in_ampere_section: in_ampere, observation: o }
 }
 
-// The first row of the section's hex dump: "00000000: <dword> <dword> ...".
 fn cper_first_row(s: CperReadState, body: String) -> CperReadState {
   let tokens = filter(split(s: trim(join(split(s: body, delimiter: "00000000:").skip(n: 1), "")), delimiter: " "), t => t != "")
   let word = match tokens.first() { Absent => "" Present { value: w } => w }
@@ -291,12 +252,6 @@ fn ampere_cper_observation(lines: List<String>) -> AmpereCperObservation {
   fold(lines, init: init, f: (st, raw) => cper_read_step(state: st, line: ampere_dram_console_line(raw: raw))).observation
 }
 
-// ONE PASS SELECTS THE LINES EITHER FOLD CAN ACT ON. A booted capture is thousands of kernel lines
-// and both folds leave every other line's state untouched, so dropping those lines before the
-// folds changes no result and saves two per-line CR/NUL rewrites on each of them.
-// A line that opens with the kernel's "[    t]" timestamp can only be a CPER line, so it is tested
-// against the two kernel markers alone, both of which contain "Error". Every other line is tested against all six, so a kernel line
-// prefixed by stray console bytes is still seen: the shortcut only narrows, it never drops.
 fn socket_console_relevant(raw: String) -> Bool {
   if starts_with(s: raw, prefix: "[") {
     string_contains(s: raw, pattern: "Error") && (string_contains(s: raw, pattern: kernel_hardware_error_marker) || string_contains(s: raw, pattern: kernel_bert_marker))
@@ -315,9 +270,6 @@ fn ampere_socket_console_observation(lines: List<String>) -> AmpereSocketConsole
   AmpereSocketConsoleObservation { summary: ampere_firmware_summary_observation(lines: relevant), cper: ampere_cper_observation(lines: relevant) }
 }
 
-// ── per-socket projections ─────────────────────────────────────────────────────────────────────
-
-// First-seen order: firmware prints Socket[0] before Socket[1], and GHES sources are numbered.
 fn distinct_in_order(xs: List<Int>) -> List<Int> {
   let empty: List<Int> = []
   fold(xs, init: empty, f: (acc, k) => if any(acc, j => j == k) { acc } else { concat(acc, [k]) })
@@ -331,7 +283,6 @@ fn ampere_cper_is_this_boot(r: AmpereCperRecord) -> Bool {
   match r.source { CperFromBert => false CperFromGhes { source_index: _ } => true CperSourceUnstated => true }
 }
 
-// The sockets that raised at least one of THIS boot's Ampere records (BERT excluded).
 fn ampere_cper_sockets_this_boot(o: AmpereCperObservation) -> List<Int> {
   distinct_in_order(xs: map(filter(o.records, r => ampere_cper_is_this_boot(r: r)), r => r.header.socket))
 }
@@ -343,9 +294,6 @@ fn error_type_key(r: AmpereRasErrorTypeReading) -> Int {
   }
 }
 
-// One identity per this-boot record: socket, type code and subtype. Severity and the payload are
-// deliberately outside the key, so the same source reporting a different status is still the same
-// record for the purpose of "which sockets reported what".
 type AmpereCperRecordKey {
   socket: Int
   type_code: Int
@@ -365,10 +313,6 @@ fn this_boot_keys(o: AmpereCperObservation) -> List<AmpereCperRecordKey> {
   map(filter(o.records, r => ampere_cper_is_this_boot(r: r)), r => ampere_cper_record_key(r: r))
 }
 
-// ── the comparison against a reference boot ────────────────────────────────────────────────────
-
-// WHAT DIFFERS FROM THE REFERENCE, one typed arm per kind. A difference is an observation, not a
-// cause: nothing here says which difference explains a missing socket.
 type AmpereSocketConsoleDifference
   = ActiveSocketsDiffer { reference: Int?, subject: Int? }
   | SummarySocketAbsent { socket: Int }
@@ -421,8 +365,6 @@ fn ampere_socket_console_differences(reference: AmpereSocketConsoleObservation, 
   concat(summary_differences(reference: reference.summary, subject: subject.summary), cper_differences(reference: reference.cper, subject: subject.cper))
 }
 
-// THE COMPARISON AS A READING: the reference is a committed capture read at run time, and a read
-// that failed is carried with its detail rather than rendered as "no difference".
 type AmpereSocketReferenceComparison
   = ComparedWithReference { reference: NonEmptyStr, differences: List<AmpereSocketConsoleDifference> }
   | ReferenceUnavailable { reference: NonEmptyStr, detail: String }
@@ -436,8 +378,6 @@ fn ampere_socket_reference_comparison(reference_path: NonEmptyStr, reference_tex
     ComparedWithReference { reference: reference_path, differences: ampere_socket_console_differences(reference: ampere_socket_console_observation(lines: split(s: reference_text, delimiter: "\n")), subject: subject) }
   }
 }
-
-// ── rendering ──────────────────────────────────────────────────────────────────────────────────
 
 fn optional_count_text(n: Int?) -> String {
   match n { Present { value: v } => to_string(v) Absent => "not-printed" }

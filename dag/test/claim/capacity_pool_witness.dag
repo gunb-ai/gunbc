@@ -34,9 +34,6 @@ fn w_headroom(p: Pool<Count, One>, at: EpochSecs) -> Int {
 
 fn w_ref(i: Nat) -> NonEmptyStr { join(["seat-", to_string(i)], "") as NonEmptyStr }
 
-// THE SEAT POOL: group A's admission count, no replenishment. Thirty-two leases fill it, the
-// thirty-third refuses at the ledger, a release makes room, and a lease under a reference already
-// held refuses as a duplicate rather than doubling the hold.
 fn w_seat_pool() -> Pool<Count, One> {
   pool_of(identity: "group-a-seats" as NonEmptyStr, ceiling: w_seats(n: 32), replenishment: NoReplenishment, release_law: FencedResource)
 }
@@ -65,9 +62,6 @@ test fn the_seat_pool_fills_at_its_ceiling_and_a_release_makes_room() -> Bool {
        })
 }
 
-// EXPIRY IS A VERDICT AT AN INSTANT: the same pool reads full at second 1599 and empty at second
-// 1600, with nothing written in between; settling after the term refuses with the lapse instant;
-// the lapse pass then records the release durably and names the reference it touched.
 test fn a_lease_returns_its_capacity_when_its_term_runs_out_and_cannot_be_settled_after() -> Bool {
   match w_advanced(o: pool_acquire(pool: w_seat_pool(), reference: "turn-1" as NonEmptyStr, amount: w_seats(n: 1), at: 1000, term_seconds: 600)) {
     Absent => false
@@ -87,9 +81,6 @@ test fn a_lease_returns_its_capacity_when_its_term_runs_out_and_cannot_be_settle
   }
 }
 
-// THE GITHUB CORE LIMIT: 5000 per hour, lapsing on the hour, the row every GitHub operation in
-// extdeps declares. A lease that would outlive its window refuses; the next window opens with the
-// full ceiling; an instant before the first known boundary has no window and refuses.
 fn w_core_pool() -> Pool<Count, One> {
   pool_of(
     identity: "github-core" as NonEmptyStr,
@@ -124,8 +115,6 @@ test fn an_instant_before_the_anchor_has_no_window_and_refuses() -> Bool {
     && w_headroom(p: p, at: 7200) == 5000
 }
 
-// AN UPSTREAM READING THAT SAYS LESS SHRINKS THE POOL AS AN ENCUMBRANCE, and a reading that says
-// more changes nothing: the ledger's own outstanding leases are what the upstream cannot see.
 test fn an_upstream_remaining_below_the_prediction_shrinks_headroom_and_above_it_does_not() -> Bool {
   match w_advanced(o: pool_acquire(pool: w_core_pool(), reference: "belt-tick-1" as NonEmptyStr, amount: w_seats(n: 4000), at: 100, term_seconds: 600)) {
     Absent => false

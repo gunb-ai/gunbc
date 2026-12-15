@@ -33,18 +33,6 @@ import gunbc.emit_copy_qualification_fixture_gen {
   shard_case_rows, shard_cardinalities, shard_runner_bin_name
 }
 
-// EMIT-COST-QUAL-0 wet transport: the one transaction that takes a carrier shard from generated
-// .dag source through the PRODUCTION emission door (the real `gunbc compile` binary — never a
-// fixture-side emitter) into a temp crate under target/, arms clippy's clone lint
-// machine-readably, builds once, executes every case identity in one serial runner with per-case
-// counter windows, runs the same driver interpreted, and joins the observations into the typed
-// EmitCopyQualification verdict per case. Every failure arm maps to per-case typed refusals
-// (CaseNotExecutable / ObservationUnavailable) — an execution-blocked case is a refusal row,
-// never an expected-red and never a silent drop from the denominator.
-//
-// The fixture root lives UNDER the workspace root (target/emit_copy_qual/...): the compile door
-// refuses entry paths outside the workspace by design (entry-admission), and its own diagnostic
-// names this pattern — write the fixture under a root, delete it afterwards.
 data ecq_lint_name: String = "clippy::redundant_clone"
 
 type ShardArtifacts {
@@ -78,10 +66,6 @@ fn shard_artifacts(root: String, c: CarrierRealization, mutant: MutantPlan) -> S
   }
 }
 
-// The compile door emits a COMPLETE crate (its own Cargo.toml, lib.rs, main.rs, v1_rt.rs and the
-// module file) — the transport adds only the runner bin and a `[workspace]` isolation line, so
-// the clippy subject stays the pristine emitted fixture plus the declared test transport. The
-// crate name is read from the emitted manifest, never predicted.
 fn manifest_crate_name(manifest: String) -> String? {
   let name_line = split(s: manifest, delimiter: "\n")
     |> filter(l => starts_with(s: l.trim(), prefix: "name"))
@@ -98,9 +82,6 @@ fn manifest_crate_name(manifest: String) -> String? {
   }
 }
 
-// [workspace] keeps the crate out of the repo workspace; the [features] rows declare the
-// cfg names the emitted v1_rt template guards on, so unexpected_cfgs cannot red the fixture
-// build under a -D warnings environment (the emitted manifest carries neither today).
 fn manifest_isolated(manifest: String) -> String {
   let with_ws = if (split(s: manifest, delimiter: "[workspace]") |> count) > 1 { manifest }
     else { concat(manifest, "\n[workspace]\n") }
@@ -108,7 +89,6 @@ fn manifest_isolated(manifest: String) -> String {
   else { concat(with_ws, "\n[features]\ntext_lookup_work_counter = []\ninterp_test_witness = []\ntest_hooks = []\n") }
 }
 
-// ── Line parsing (runner + interpreted driver share one grammar) ─────────────────────────────
 type CaseLineParse
   = CaseResultLine { slug: String, cardinality: Int, result: Int }
   | CaseObservationLine { slug: String, cardinality: Int, result: Int, alloc_ops: Int, alloc_bytes: Int }
@@ -219,7 +199,6 @@ fn observation_at(lines: List<CaseLineParse>, cardinality: Int) -> CaseLineParse
   }
 }
 
-// ── Clippy JSON reading (machine-readable static arm; identity never requires an E-code) ─────
 type ClippyFinding {
   file: String
   line: Int
@@ -262,9 +241,6 @@ fn json_int_of(v: JsonValue) -> Int {
   }
 }
 
-// A diagnostic's lint identity: the code member when present (clippy lints carry
-// "clippy::<name>"), else the message text itself — codeless diagnostics stay in the
-// denominator rather than being filtered on code presence.
 fn clippy_findings_from_stdout(stdout: String) -> List<ClippyFinding> {
   split(s: stdout, delimiter: "\n")
     |> filter(l => (split(s: l, delimiter: "\"compiler-message\"") |> count) > 1)
@@ -322,9 +298,6 @@ fn finding_is_clone_lint(f: ClippyFinding) -> Bool {
     || (split(s: f.message, delimiter: "redundant clone") |> count) > 1
 }
 
-// Attribute a finding to a case by anchoring on the generated sources: a finding lands on the
-// case whose subject-fn anchor is the closest one at or above the finding's line, in whichever
-// generated file the span names.
 type CaseAnchor {
   line: Int
   slug: String
@@ -351,9 +324,6 @@ fn anchor_slug_for_line(anchors: List<CaseAnchor>, line: Int) -> String? {
   eligible |> filter(a => a.line == best_line) |> map(a => a.slug) |> first
 }
 
-// clippy's message spans print crate-relative file names ("src/..."); an absolute path can
-// appear when the compiland sits outside the manifest directory. Identity therefore matches
-// either the exact relative spelling or a "/"-anchored suffix of an absolute one.
 fn finding_file_matches(path: String, relative: String) -> Bool {
   path == relative || path_ends_with(path: path, suffix: concat("/", relative))
 }
@@ -395,7 +365,6 @@ fn static_observation_for_case(
   }
 }
 
-// ── Per-case join inputs from the two executions ─────────────────────────────────────────────
 fn behavior_for_case(
   interp_lines: List<CaseLineParse>,
   native_lines: List<CaseLineParse>,
@@ -462,7 +431,6 @@ fn runtime_for_case(native_lines: List<CaseLineParse>, id: EmitCopyQualification
   gathered
 }
 
-// ── The shard transaction ────────────────────────────────────────────────────────────────────
 type ShardRefusal {
   phase: String
   detail: String
@@ -578,10 +546,6 @@ fn run_emit_copy_qualification_shard(c: CarrierRealization, mutant: MutantPlan) 
   }
 }
 
-// judge_shard: when the startup connectivity control fired (counter=disconnected), no case
-// window ever opened — every case refuses observation-unavailable (the dead-counter precedent
-// made a control), never case-not-executable: the fixture and runner are fine, the INSTRUMENT
-// is not. Otherwise each case joins its parsed behavior/static/runtime observations.
 fn judge_shard(
   rows: List<EmitCopyQualificationCaseRow>,
   emitted_module_suffix: String,
@@ -638,7 +602,6 @@ fn judge_shard(
   }
 }
 
-// ── Receipt rendering (instrument-named lines; numbers live in the run, not in prose) ────────
 fn verdict_receipt_line(q: EmitCopyQualification) -> String {
   match q {
     Qualified { case: id, behavior_agreement: _, clone_minimality: _, expected: _, observed_rows: _, lint_observation: _ } =>
@@ -670,10 +633,6 @@ fn shard_receipt_text(c: CarrierRealization, mutant: MutantPlan, verdicts: List<
   concat(" total=", concat(to_string(total), concat("\n", body)))))))
 }
 
-// One shard transaction plus a persisted receipt: the per-case verdict lines land in
-// target/emit_copy_qual/receipts/<shard>.txt so a failing Bool claim is diagnosable from the
-// run's own artifacts instead of a rerun. The receipt is a diagnostic channel — nothing gates
-// on the write, and the verdict list is returned unchanged either way.
 fn run_shard_with_receipt(c: CarrierRealization, mutant: MutantPlan) -> List<EmitCopyQualification> {
   let verdicts = run_emit_copy_qualification_shard(c: c, mutant: mutant)
   let top = git.Inspect.Toplevel()
@@ -693,10 +652,6 @@ fn run_shard_with_receipt(c: CarrierRealization, mutant: MutantPlan) -> List<Emi
   }
 }
 
-// Emission-only grounding receipt for the DeepCloningSequence inapplicability derivation: emit
-// the persistent-sequence shard fixture through the production door and read the emitted crate
-// root for the structural-sharing sequence alias. No cargo runs here — the receipt is about
-// what the emitter WROTE, so reading the written bytes is the whole observation.
 fn emitted_prelude_grounds_structural_sequence() -> Bool {
   let top = git.Inspect.Toplevel()
   let root = top.path.trim()

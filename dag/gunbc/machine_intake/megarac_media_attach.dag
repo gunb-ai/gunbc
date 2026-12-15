@@ -51,100 +51,14 @@ import extdeps.languages.json.parse {
   some_json_value,
 }
 
-// ATTACHING A REMOTE IMAGE, AS A MODELED OPERATION RATHER THAN A SHELL SCRIPT. extdeps.bmc.megarac
-// described this API in prose for months and carried no transport, so the first attach against a
-// Mt. Collins unit was driven by hand-written curl — the unmodeled realization gunbc.design_argument::how_to_work names, and
-// the reason the netboot lane could not claim its image was procured through .dag. The service rows
-// made the surface reachable; this module is the caller that makes it reached.
-//
-// EVERY STEP READS BACK, AND THAT IS FORCED BY THE CONTROLLER'S OWN BEHAVIOUR rather than chosen for
-// rigour. gunbc.machine_intake.mtcollins1_diskless_boot_receipt records two measured cases of this
-// firmware answering HTTP 500 WHILE THE WRITE TOOK EFFECT: PUT media/general (code 16425) with the
-// share re-mounting anyway, and stop-media (code 1411) with the following attach succeeding. An
-// operation that treated a non-zero exit as refusal would refuse a write that worked, and the caller
-// would then retry or abort against a controller whose state had already moved. So success here is
-// never an exit status; it is the configurations listing naming the image.
-//
-// THE IMAGE INDEX IS RESOLVED, NEVER ASSUMED. start-media takes an image_index, and the controller
-// assigns indices by its own enumeration of the share — the same file was index 0 on one scan and
-// index 1 after another image appeared. A baked index attaches whatever now occupies that slot,
-// which on a share holding a memtest ISO and an installer ISO is a silent wrong-boot rather than a
-// failure. The index is read from the images listing by matching the image NAME.
-//
-// THE IMAGES LISTING ENUMERATES WHAT IS AVAILABLE TO ATTACH, NOT WHAT THE SHARE HOLDS, and an
-// earlier revision of this module got that exactly backwards in a way worth recording because the
-// wrong diagnosis had a dangerous remedy attached to it. Measured on this unit 2026-09-06: with two
-// ISOs in the export, /remote/images listed both; after start-media attached one, the listing
-// returned ONLY THE OTHER, and the survivor's image_index moved from 1 to 0. The attached image had
-// not vanished — it had moved to /remote/configurations, which is where a presented image lives.
-//
-// THE EARLIER READING WAS THAT THE LISTING IS A CACHE THAT GOES STALE, with the remedy "re-assert
-// mount_cd". That remedy appeared to work, and the reason it appeared to work is the problem:
-// toggling mount_cd DETACHES EVERYTHING, which is what returns the image to the available pool. A
-// remedy that works by undoing the desired state is worse than no remedy, and it was written into
-// an operator-facing message on a lane whose entire purpose is hosts booted from that medium.
-//
-// WHAT THE HAZARD IS, AT THE STRENGTH IT WAS ACTUALLY MEASURED, because an earlier revision of this
-// paragraph overstated it in the same breath as retracting an overstatement. It claimed the toggle
-// pulls the running root out from under a booted host. That is the MECHANISM — the presented medium
-// is withdrawn, and casper reads the read-only lower layer from it on demand rather than from RAM,
-// per this lane's own boot receipt — but it is not what was observed. The toggle WAS performed on
-// this unit while it was booted from the medium, and the running installer survived it: measured
-// afterwards over serial console, still interactive at its own menu. The controller is configured
-// rmedia_retry_count 3 / rmedia_retry_interval 15, and the system was idle at a prompt rather than
-// reading, either of which may explain the survival.
-//
-// SO THE HONEST STATEMENT IS THAT THE BLAST RADIUS IS UNQUANTIFIED, not that it is catastrophic and
-// not that it is safe. One observation of one idle host is not evidence that a toggle during heavy
-// reads is survivable, and the remedy is still wrong for the reason that does not depend on any of
-// this: it "fixes" the listing by undoing the attachment the caller asked for.
-//
-// SO THE ORDER OF READS IS LOAD-BEARING AND CONFIGURATIONS COMES FIRST. Asking the available list
-// whether an already-attached image is present is asking the wrong authority a question it answers
-// "no" for the one reason that means SUCCESS. That is what made the operation non-idempotent: a
-// second converge against a correctly-attached host refused, which for a converge step is the
-// failure mode that matters most, since converge is run repeatedly by construction.
-// THE CLEANUP OUTCOME IS CARRIED BESIDE THE ATTACH OUTCOME, never folded into it. Whether the
-// image attached and whether the session was released are different facts with different owners: a
-// successful attach that leaked a session is still a successful attach, and reporting it as a
-// failure would hide the thing that worked while a caller retried it and leaked another. The
-// controller's session table is finite — this lane exhausted one service's sessions by opening one
-// per probe and closing none — so the release has to be observable rather than assumed.
-//
-// A LOST OR UNCLASSIFIED GET IS NOT A RELEASED SESSION. CloseSession's own exit is discarded on
-// purpose (this firmware has answered HTTP 401 on DELETE while an independent probe showed the
-// session gone). The standing is the probe that follows, on a route this firmware serves
-// (ProbeSessionOnMediaRoute), with curl --fail-with-body plus a trailing `%{http_code}` write-out,
-// so a timeout (`000`), a drop, and an HTTP 401 are different stdout. Only a 401/403 after a
-// SUCCEEDING probe before the close, under a parsed X-CSRFTOKEN, is evidence the cookie no longer
-// authenticates; every other outcome, and any probe that used a sentinel header, stays
-// SessionReleaseRefused.
-//
-// NEVER OPENED IS NOT OPENED-AND-NOT-CLOSED. SessionReleaseNotAttempted means OpenSession did not
-// succeed, so nothing was allocated and nothing was owed. A session that WAS opened and whose close
-// never ran -- the CSRF header bracket could not be entered, and the close needs the header file -- is
-// SessionCloseNeverRan: still allocated on the controller, a leak exactly like a refused release. The
-// two used to share the first arm, which read a leaked session as one never opened (side chat on
-// gunbc#16247; the same confusion as the unreadable-token leak below, recorded at SessionCsrfStanding).
 type SessionRelease
   = SessionReleased
   | SessionReleaseRefused { detail: String }
   | SessionReleaseNotAttempted
   | SessionCloseNeverRan { detail: NonEmptyStr }
 
-// WHETHER THE BRACKET THAT STAGED THE CSRF HEADER FILE GOT IT BACK OFF DISK. This is orthogonal to
-// the attach verdict: a session can attach, present, close cleanly, AND still leave its 0600 header
-// file behind (the removal reported non-zero). The receipt keeps the fact separate so a residue is
-// visible rather than folded into success or into the session release -- the same reason the netrc
-// binding's receipt carries its own credential_removed. SecretFileRemoved is the ordinary arm; any
-// residue arm of gunbc.auth.private_secret_file's bracket sets SecretFileResidueRemains.
 type MegaRacSecretFileStanding = SecretFileRemoved | SecretFileResidueRemains
 
-// THE RESIDUE IS READ, NOT ONLY RECORDED. Every admission that reads an attach result's session release
-// reads this beside it -- the boot media gate, the pre-handoff recheck, and the stale-medium power-off --
-// because a look or an attach that left its bearer file on the runner is not a clean state to boot or
-// power off from, any more than one that left its session allocated. One predicate and one rendering,
-// so the three admissions and every diagnostic line say the same thing.
 fn megarac_secret_file_left(result: MegaRacAttachResult) -> Bool {
   match result.secret_file {
     SecretFileRemoved => false
@@ -166,11 +80,6 @@ type MegaRacAttachResult {
   secret_file: MegaRacSecretFileStanding
 }
 
-// THE ONE SUCCESS IS A READY PRESENTATION, AND IT CARRIES HOW IT WAS REACHED AND WHAT WAS SEEN.
-// Already-presented, freshly attached and replaced-then-attached are three ROUTES to the same
-// verdict, and all three pass the same readiness fold (side chat on gunbc#12425): a name match on
-// an already-presented row is not readiness, and was the gap that let a boot power on over a
-// presentation that had not started.
 type MegaRacAttachOutcome
   = MegaRacPresentationReady { route: MegaRacAttachRoute, evidence: MegaRacPresentationEvidence }
   | MegaRacReadinessTimedOut { image_name: NonEmptyStr, route: MegaRacAttachRoute, last: ReadinessLook, deadline: EpochMs, looks: Int, cd_before_any_write: CdErrorReading, cd_at_refusal: CdErrorReading }
@@ -182,41 +91,21 @@ type MegaRacAttachOutcome
   | MegaRacConfigurationsUnreadable { detail: String }
   | MegaRacShareMismatch { expected: MegaRacShareBinding, observed: MegaRacObservedShare }
   | MegaRacShareUnreadable { detail: String }
-  // listing: the /remote/images read the look also takes. It is RECORDED, never judged by the presentation
-  // classifiers: its only reader is the power-off decision before an attach (megarac_boot_media_attach
-  // megarac_stale_power_off_need), which needs it to know whether the attach would cycle the share.
   | MegaRacPresentationObserved { share: ShareBindingStanding, readiness: AttachReadiness, cd_error: CdErrorReading, general: MegaRacRawRead, configurations: MegaRacRawRead, listing: MegaRacRawRead, admitted_route: MegaRacAttachRoute? }
   | MegaRacSessionRefused { detail: String }
   | MegaRacSessionTokenUnreadable { detail: String }
-  // THE BRACKET THAT WOULD STAGE THE CSRF HEADER FILE NEVER ENTERED -- the fresh 0700 dir or the O_EXCL
-  // 0600 file could not be created. OpenSession had ALREADY succeeded, but NOTHING that used the session
-  // ran, CloseSession included, so the session is left allocated (SessionCloseNeverRan upstream). A typed,
-  // located refusal of the whole attach: we never fall back to putting the token on argv. Residue from the
-  // half-made directory is reported separately on the receipt's `secret_file`, not folded into this verdict.
   | MegaRacSecretFileNotEntered { detail: NonEmptyStr }
   | MegaRacImagesUnreadable { detail: String }
   | MegaRacImageListingEmpty
   | MegaRacImageListingUnparseable { detail: String }
-  // offered: every name the listing offered. Reached only when no offered image is one this lane may cycle
-  // to re-enumerate the share (megarac_reenumerate_share), so nothing was written.
   | MegaRacImageNotEnumerated { image_name: NonEmptyStr, offered: List<String> }
-  // THE RE-ENUMERATION'S OWN START DID NOT PRESENT: the start-media of the cycled image was sent and no
-  // configurations look within the readiness window presented it, so there is no row to stop.
   | MegaRacShareCycleNotPresented { image_name: NonEmptyStr, cycled: String, start: MegaRacWriteAnswer, reason: NonEmptyStr, configurations: String }
-  // THE CYCLE WAS NOT ADMITTED: an image of this lane could be cycled, but the caller's detach admission
-  // refused (power on, undecodable or unreadable), so neither its start nor its stop was sent.
   | MegaRacShareCycleNotAdmitted { image_name: NonEmptyStr, cycled: String, reason: NonEmptyStr, offered: List<String> }
-  // THE IMAGE TO CYCLE IS OFFERED UNDER MORE THAN ONE INDEX: which file a start would present is then the
-  // controller's listing order, so nothing was written. image_indices: every index offering that name.
   | MegaRacShareCycleAmbiguous { image_name: NonEmptyStr, cycled: String, image_indices: List<String> }
   | MegaRacImageOfferedAmbiguously { image_name: NonEmptyStr, image_indices: List<String> }
   | MegaRacForeignImagePresented { image_name: String, configurations: String }
   | MegaRacSeveralImagesPresented { configurations: String }
   | MegaRacStaleDetachNotAdmitted { stale_image: String, reason: NonEmptyStr }
-  // THE DESIRED IMAGE'S ROW IS PRESENT BUT GENERAL SETTINGS DO NOT SAY IT IS SERVED (presented_row_serving),
-  // and it was not stopped and re-attached: the detach was not admitted, or the code appeared only during the
-  // no-write readiness wait. Both readings are kept -- the configurations document that presented the row and
-  // the cd_error_code read beside it -- and `not_replaced` says why no stop was made. Nothing was written.
   | MegaRacPresentedRowNotServing { image_name: NonEmptyStr, configurations: String, cd_error: CdErrorReading, not_replaced: NonEmptyStr }
   | MegaRacStaleDetachUnconfirmed { detach: MegaRacDetachEvidence, reason: NonEmptyStr }
   | MegaRacRedirectionUncatalogued { image_name: String, unread: MegaRacRedirectionUnread, refusal: UnreadRowStopRefusal, configurations: String }
@@ -226,10 +115,6 @@ type MegaRacAttachOutcome
   | MegaRacNotEnumeratedAfterRefresh { image_name: NonEmptyStr, detach: MegaRacDetachEvidence, standing: RemoteMediaMountStanding, offered: List<String> }
   | MegaRacOwnSessionEnded { end: OwnSessionEnd }
 
-// THREE INDICES, THREE CONCEPTS, NEVER JOINED. image_list_index is the image's position in
-// /remote/images at the look that resolved it (absent on the already-presented route, where no
-// listing was consulted); media_index is the virtual device slot; session_index is the redirection
-// session. See configuration_row_reading for the nicknaming failure that joining them was.
 type MegaRacAttachRoute
   = RouteAlreadyPresented
   | RouteAttached { image_list_index: String, start: MegaRacWriteAnswer }
@@ -249,24 +134,6 @@ type MegaRacPresentationEvidence {
   in_interval: ReadinessLook
 }
 
-// THE STOP COMMAND'S ANSWER AND THE READ-BACK ARE TWO FACTS AND BOTH ARE KEPT. This firmware has
-// answered 1411 "Error stopping the remote media redirection" to a stop after which configurations
-// read image '' and status 0: the read-back establishes the detach, and the error is retained
-// beside it rather than discarded. A success whose read-back still presents the image, or cannot be
-// read, establishes nothing.
-// WHAT A WRITE'S OWN ANSWER ESTABLISHES, and it is never the effect (side-chat review 5332343434).
-// Four facts, not folded together:
-//   not issued        -- no command ran; the reason says why;
-//   accepted          -- curl exited 0 with the controller's body;
-//   HTTP error answer -- curl exited 22 under --fail-with-body: the controller sent a COMPLETE error
-//                        response, kept verbatim (this build has answered such bodies to writes that
-//                        took effect);
-//   effect uncertain  -- any other exit: a timeout (28), a transport failure, an abort -- with the
-//                        exit code and every byte that did arrive kept, never read as a complete answer.
-// The verdict is keyed on curl's TYPED exit code, the same fact
-// gunbc.machine_intake.megarac_boot_diagnostic_bundle bmc_curl_read_cause keys on (review 71971);
-// stderr is kept as evidence, never parsed for the verdict. In every case the read-back decides the
-// effect.
 type MegaRacWriteAnswer
   = WriteNotIssued { reason: NonEmptyStr }
   | WriteAccepted { body: String }
@@ -288,10 +155,6 @@ fn megarac_write_answer(exit_code: Int, body: String, stderr: String) -> MegaRac
 type MegaRacDetachEvidence {
   stale_image: String
   media_index: String
-  // THE START THAT PRESENTED THE STOPPED ROW, when this attempt presented it itself to re-enumerate the share
-  // (megarac_reenumerate_share); absent when the row was already there (a stale presentation, or this
-  // attempt's own session at its end). Carried on the stop's evidence so every outcome after the stop keeps
-  // the executed start as well as the executed stop.
   share_cycle_start: MegaRacWriteAnswer?
   command: MegaRacWriteAnswer
   readback_read: Bool
@@ -300,41 +163,15 @@ type MegaRacDetachEvidence {
   general_after_stop: MegaRacRawRead
 }
 
-// WHICH PRESENTED IMAGES THIS ATTACH MAY REPLACE, AND WHETHER IT MAY WRITE ANYTHING DESTRUCTIVE
-// NOW. Both are the caller's policy and neither is this operation's to decide: the replaceable set
-// is named by a seeded-media STEM, so recognition is the inverse of the naming authority
-// (extdeps.provisioning.ubuntu_seeded_install_media ubuntu_seeded_install_media_name_digest_prefix)
-// rather than a prefix list authored here; and the admission is established by the caller from its
-// own hold and its own power observation. The admission is consulted ONLY when a destructive step
-// is needed, so a caller whose host is on still converges the already-attached case as a no-op.
-//
-// THE DESTRUCTIVE STEP IS stop-media: against a host running from the medium it withdraws what the
-// host is reading from, which is why the admission names a host that is off and held.
 type MegaRacDetachAdmission
   = MegaRacDetachAdmitted
   | MegaRacDetachNotAdmitted { reason: NonEmptyStr }
 
-// ONE SESSION ROUTE, TWO TASKS. Converging writes; observing only reads, and exists because a
-// presentation observed ready can be lost before or after the boot-device and power handoff that
-// consumes it (side chat on gunbc#12425: a re-read narrows the window, it cannot close it, so the
-// loss after the handoff has to be an observed outcome too). Both go through the same session
-// open, token parse and observed release, so an observation cannot leak a session either.
 type MegaRacSessionTask
   = MegaRacConverge { policy: MegaRacReplacementPolicy }
-  // admitted_route IS THE PROVENANCE THE LOOK IS JUDGED UNDER: the route by which this attempt's attach
-  // admitted the presentation the look re-reads, absent when no attach admitted one (the look before a
-  // stale power-off, an end look after a withheld attach). presentation_still_served applies the serving
-  // law to it, so the pre-handoff recheck holds an already-presented row to cd_error_code 0 exactly as
-  // the initial admission did.
   | MegaRacObserve { share: MegaRacShareBinding, admitted_route: MegaRacAttachRoute? }
   | MegaRacReleaseOwn { policy: MegaRacOwnReleasePolicy }
 
-// THE THIRD TASK ENDS THIS ATTEMPT'S OWN SESSION. Boot run 39868779331 ended with its census row still
-// Started (its end-of-attempt look read status 1) and the host powered off, and every later attempt met
-// that row reading 19: an attempt that leaves its session behind hands the next one a row it may not be
-// able to read. The admission is the caller's, for the reason the replacement's is (a stop withdraws what
-// a running host reads); the stems only classify what else is presented, and nothing they recognise is
-// stopped here.
 type MegaRacOwnReleasePolicy {
   replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>
   detach: MegaRacDetachAdmission
@@ -346,13 +183,6 @@ type MegaRacReplacementPolicy {
   share: MegaRacShareBinding
 }
 
-// THE SHARE AN IMAGE NAME IS RESOLVED IN, AS A TYPED BINDING. The controller presents an image by
-// NAME from whatever share settings/media/general points it at, so every name check in this module
-// is only as good as that pointer: a same-named file on another server or path would pass every one
-// of them. The binding is the caller's fact (which server and export this unit boots from); the
-// member spellings are the controller's (extdeps.bmc.megarac megarac_op_media_config). It is read
-// before any write on every route, including the already-presented one, because a presentation of
-// the right name from the wrong share is the wrong medium.
 type MegaRacShareType
   = MegaRacShareNfs
   | MegaRacShareCifs
@@ -387,24 +217,10 @@ type MediaGeneralShareRead
   = MediaGeneralShareObserved { observed: MegaRacObservedShare }
   | MediaGeneralShareUnreadable { detail: String }
 
-// THE CD ERROR CODE IS AN OBSERVED NUMBER, AND NO MEANING IS ESTABLISHED FOR ANY VALUE.
-// settings/media/general carries cd_error_code beside mount_cd. Boot run 36721915217 (an executed
-// receipt) read 16 before any write, after its own stop and at readiness, while the configurations row
-// read Started with session_index 0. That is a COEXISTENCE: the value was already present before the
-// attempt stopped anything, so it does not show what produced it. No public document or executed
-// receipt gives any value a cause, so the model keeps the raw observation and names none. Two readings:
-//   CdErrorNone    -- 0;
-//   CdErrorNonzero -- any other value, with the firmware it was read from.
-// An UNREAD code is never a reading, and withholds everywhere.
 type MegaRacCdErrorCode
   = CdErrorNone
   | CdErrorNonzero { wire: Int, firmware: BmcFirmwareReleaseIdentity }
 
-// POLICY, NOT A DECODED CAUSE. A nonzero code with nothing presented admits the attach only when it is
-// 16 read from firmware 0.32: boot run 36721915217 read exactly that before it attached, and the
-// attached presentation reached Started and the run proceeded. Admitting it claims that the run
-// proceeded under this reading, not what the code means. Every other nonzero code, and 16 on another
-// build, has no such run behind it, so the fresh-presentation experiment must be admitted first.
 data cd_error_attach_policy_wire: Int = 16
 
 fn cd_error_attach_policy_admits(code: MegaRacCdErrorCode) -> Bool {
@@ -438,9 +254,6 @@ fn cd_error_reading(body: String, firmware: BmcFirmwareReleaseIdentity) -> CdErr
   }
 }
 
-// PURE, over the general-settings document. Every member is required: a document missing one is
-// unreadable, never "matches by default". Empty server/path/type are valid observations (a factory
-// or cleared share). share_binding_standing consumes this decode; it does not re-read the wire.
 fn observe_media_general_share(body: String) -> MediaGeneralShareRead {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: _ } => MediaGeneralShareUnreadable { detail: body }
@@ -477,7 +290,6 @@ fn observe_media_general_share(body: String) -> MediaGeneralShareRead {
   }
 }
 
-// mount_cd must be 1 because a share that is configured but not mounted offers nothing to attach.
 fn share_binding_standing(body: String, expected: MegaRacShareBinding) -> ShareBindingStanding {
   match observe_media_general_share(body: body) {
     MediaGeneralShareUnreadable { detail: d } => ShareUnreadable { detail: d }
@@ -493,10 +305,6 @@ fn share_binding_standing(body: String, expected: MegaRacShareBinding) -> ShareB
   }
 }
 
-// THE CSRF TOKEN IS READ FROM THE PARSED DOCUMENT, not scraped. The shell version matched a regex
-// over the response body, which is a second reading of JSON beside the one this repository already
-// owns; extdeps.languages.json.parse is the single recognition authority and a document it cannot
-// parse is unreadable rather than partially believed.
 fn json_string_member(doc: JsonValue, key: String) -> String? {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberFound { value: v } =>
@@ -531,17 +339,6 @@ fn json_number_member(doc: JsonValue, key: String) -> String? {
   }
 }
 
-// THE INDEX OF A NAMED IMAGE, AND ITS UNIQUENESS, OVER AN ADMITTED POPULATION (side-chat review
-// 5332343434). Every offered row's identity -- one string image_name -- is read BEFORE candidates
-// are counted: a row whose image_name is missing, duplicated or not a string could itself be the
-// image, so it is not "some other image" but an unread member, and the whole listing is unread.
-// Only then is the name counted, and a count above one is ambiguous. Unrelated optional members are
-// not required. A listing that names the image twice is ambiguous
-// and refuses (side-chat review 5331991982): taking the first match would let the controller's
-// enumeration order choose which file is attached. The ambiguity carries every matching row's
-// image_index -- the identities the refusal is about -- so it is reported as what it is, a
-// well-formed listing offering one name twice, and never folded into an unreadable document; a
-// matching row with no numeric image_index is an unread member, exactly as on the unique arm.
 type ImageIndexLookup
   = ImageIndexUnique { image_index: String }
   | ImageIndexAbsent
@@ -583,9 +380,6 @@ fn images_array_elements(doc: JsonValue) -> List<JsonValue>? {
   }
 }
 
-// THE START-MEDIA BODY, rendered here rather than by the caller so image_redirection cannot be
-// omitted by a caller who does not know it is required. extdeps.bmc.megarac records that omitting
-// it makes the firmware refuse, a fact that is lost when a body is assembled at a call site.
 fn start_media_body(image_name: NonEmptyStr, image_index: String) -> NonEmptyStr {
   join([
     "{\"image_name\":\"", image_name as String,
@@ -594,23 +388,6 @@ fn start_media_body(image_name: NonEmptyStr, image_index: String) -> NonEmptyStr
   ], "") as NonEmptyStr
 }
 
-// THE EFFECT SEQUENCE. Session, list, resolve, start, confirm — and the confirmation is a separate
-// read rather than the start call's own answer, for the reason given at the top of this module.
-//
-// THE CREDENTIAL IS A FILE PATH ON EVERY CALL, INCLUDING OpenSession: curl's --data-urlencode
-// password@{password_file} reads the form value from the file, so the password never reaches argv
-// (extdeps.bmc.megarac OpenSession). Every subsequent operation carries no credential at all
-// because the cookie is the bearer.
-//
-// AN OPENED SESSION WHOSE TOKEN CANNOT BE READ IS STILL AN ALLOCATED SESSION. An earlier
-// revision returned SessionReleaseNotAttempted here, which is the leak that saturated this
-// controller: OpenSession succeeded, the cookie was written, and CloseSession never ran because
-// the renderer treated the arm as "never opened". The DELETE still needs an X-CSRFTOKEN header
-// by the upstream contract; the cookie is the bearer, so the header is supplied as a sentinel
-// rather than inventing a second CloseSession shape. A refused or uncertain close remains
-// SessionReleaseRefused, never NotAttempted. HTTP 401 after CloseSession is evidence the cookie
-// no longer authenticates only when the GET presented a parsed X-CSRFTOKEN; a sentinel header
-// makes 401 indistinguishable from header rejection (review 67653).
 type SessionCsrfStanding
   = SessionCsrfParsed
   | SessionCsrfUnreadable
@@ -622,14 +399,6 @@ fn megarac_session_get_writeout_code(get_body: String) -> String {
   }
 }
 
-// WHAT ONE COOKIE-BEARING GET ESTABLISHES, AND NOTHING MORE. The probe is a readonly GET on a
-// route THIS firmware serves (the remote-media configurations route, which OpenSession's cookie
-// succeeds on moments earlier), with the HTTP status as the trailing line. A succeeding GET is a
-// session the controller still recognises; a 401 or 403 is a cookie it no longer names -- the
-// ABSENCE observation. GET /api/session is NOT that route on this unit: it answers 404 with a live
-// cookie (boots 20 and 21, runs 35437393331 and 35445470385), so a 404 here is the route missing,
-// not the session, and is refused as unreadable rather than widened into absent. A mid-body code
-// with a different trailer is not a status either.
 type SessionPresence
   = SessionPresent
   | SessionAbsent { code: String }
@@ -648,13 +417,6 @@ fn megarac_session_presence(get_succeeded: Bool, get_body: String) -> SessionPre
   }
 }
 
-// RELEASE IS A TRANSITION, NOT A STATUS. A 4xx AFTER CloseSession proves the cookie is gone only
-// if the SAME GET succeeded BEFORE CloseSession: a route that 404s regardless of the cookie, or
-// a cookie the controller had already dropped, answers 4xx both times and would otherwise read
-// as a clean release -- the absorbing fallback gunbc.design_argument::fail_closed forbids, one status code wide.
-// So the fold takes both observations and mints SessionReleased for exactly present -> absent.
-// ONE REFUSAL VALUE FOR THE SENTINEL-CSRF CASE, consumed by the re-observation fold and by the
-// unreadable-token arm that closes without probing (review 68789: the arm had re-typed the sentence).
 data megarac_sentinel_csrf_release_refusal: SessionRelease = SessionReleaseRefused { detail: "the session probe around CloseSession used a sentinel X-CSRFTOKEN because the token was unreadable; a refusal here does not prove the cookie is gone" }
 
 fn megarac_session_release_by_reobservation(
@@ -712,14 +474,6 @@ fn megarac_close_and_reobserve(
   return megarac_session_release_by_reobservation(before: before, after: after, csrf: csrf)
 }
 
-// THE SESSION REPLY'S DECODER, a pure function of the body so a claim supplies the body at this
-// interface: the one member read is CSRFToken, and a body that is not a JSON document or lacks it
-// reads as absent, which the caller refuses as MegaRacSessionTokenUnreadable.
-// A TOKEN WITH A LINE BREAK IS NOT A TOKEN THIS MODULE CAN PRESENT. It is staged as ONE header line that curl
-// reads with `-H @FILE`, and curl takes each line of that file as its own header, so a CR or LF inside the
-// value would inject a second header into every authenticated call. It reads as unreadable -- the session is
-// still closed under the sentinel header and refused -- rather than being sent (reviews 93423/93443 on
-// gunbc#16247).
 fn megarac_session_csrf(session_body: String) -> String? {
   let session_doc = match parse_json_document(s: session_body) {
     JsonDocumentParsed { value: v } => some_json_value(v)
@@ -736,9 +490,6 @@ fn megarac_session_csrf(session_body: String) -> String? {
   }
 }
 
-// THE ONE STANDING FOR A SESSION THIS MODULE OPENED AND COULD NOT CLOSE because the header bracket never
-// entered: both sites that open a session and then stage its header file answer it, so neither can say
-// "never opened" for an allocated session.
 fn megarac_close_never_ran(cause: NonEmptyStr) -> SessionRelease {
   SessionCloseNeverRan { detail: concat("the session was opened, but the CSRF header file could not be staged, so CloseSession never ran: ", cause as String) as NonEmptyStr }
 }
@@ -783,12 +534,6 @@ fn megarac_attach_remote_image(
         session_body: session.body,
       )
     Present { value: token } =>
-      // THE TOKEN LEAVES SCOPE HERE, INTO A 0600 FILE. The value parsed off the session document is
-      // consumed once, by megarac_csrf_header_content, to author the header line the bracket stages;
-      // everything that then USES the session -- the whole attach AND the CloseSession plus its
-      // post-close probe inside megarac_attach_then_release -- runs inside `use`, and receives only the
-      // file path. The token is never an argv word on any of them. A bracket that cannot be entered is a
-      // typed, located refusal of the attach; a residue that outlives it is visible on the receipt.
       match with_private_secret_file(
         file_name: megarac_csrf_header_file_name,
         content: megarac_csrf_header_content(token: token) as Secret,
@@ -829,22 +574,12 @@ fn megarac_attach_remote_image(
   }
 }
 
-// THE CLOSE IS OWED, THE PROBES ARE NOT. With a sentinel X-CSRFTOKEN no probe outcome can prove the
-// cookie is gone -- the release fold refuses on SessionCsrfUnreadable before reading either
-// observation -- so this arm closes and refuses without spending two round-trips on the one
-// transport already known to be misbehaving (review 68750).
 fn megarac_release_unreadable_session(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
   session_body: String,
 ) -> MegaRacAttachResult
 {
-  // THE SENTINEL HEADER IS ALSO DELIVERED BY FILE. The deliberately-unknowable X-CSRFTOKEN still never
-  // sits on argv: the same 0600 bracket stages the single line "X-CSRFTOKEN: unreadable" and curl reads
-  // it with `-H @FILE`. The close is still owed and megarac_session_release_by_reobservation still
-  // refuses on the unreadable standing -- only the DELIVERY of the sentinel moved off the command line,
-  // never its behaviour. If the bracket itself cannot be entered the close never ran, which is reported
-  // as the located refusal MegaRacSecretFileNotEntered rather than an argv fallback.
   return match with_private_secret_file(
     file_name: megarac_csrf_header_file_name,
     content: megarac_csrf_header_content(token: "unreadable") as Secret,
@@ -888,9 +623,6 @@ fn megarac_release_unreadable_session(
   }
 }
 
-// THE RELEASE RUNS ON EVERY PATH THROUGH THE ATTACH, which is why the attach outcome is computed
-// first and the close follows it unconditionally rather than sitting inside a success arm. A
-// refusal allocated the same session a success does.
 fn megarac_attach_then_release(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -951,27 +683,6 @@ fn megarac_attach_then_release(
   }
 }
 
-// CONFIGURATIONS IS CONSULTED BEFORE ANYTHING IS WRITTEN, so the converged case performs no write
-// at all. This is not an optimisation: start-media against an already-presented image is a write
-// whose effect on a booted host is unmodelled, and the point of reading first is to not make it.
-//
-// MALFORMED PRESENTED STATE IS UNKNOWN, NOT "NOT ATTACHED". An earlier revision collapsed a
-// JSON parse failure or a non-array document to false, then walked the available-images list
-// and could StartMedia over a controller whose current attachment was unreadable. That is the
-// absorbing-fallback gunbc.design_argument::fail_closed forbids: ignorance rendered as the empty case.
-//
-// THE SHARE IS READ FIRST, before configurations and before any write, so no route — including
-// the no-write already-presented one — can be satisfied by a same-named image from another share.
-//
-// THE OPERATION IS A CONVERGENCE ON ONE DESIRED IMAGE (operator ruling 2026-09-27: "the workflow
-// should be ensuring the correct image"). Boot run 36328950865 refused with the previous census
-// image still presented and the new one missing from the listing although it was in the export:
-// the rmedia daemon enumerates the share when it mounts it. So the step is: the desired image
-// presented goes straight to the readiness fold; another image of the caller's replaceable stem
-// presented is stopped, under the caller's admission, and read back as gone; the listing is
-// re-read and the desired image's CURRENT index resolved; it is attached; and the attach passes the
-// same readiness fold. A presented image outside the replaceable stem is somebody else's and
-// refuses.
 fn megarac_attach_with_token(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1015,13 +726,6 @@ fn megarac_attach_with_token(
   }
 }
 
-// THE BASELINE IS THE TWO READS TAKEN BEFORE ANY WRITE, kept verbatim in the result whatever
-// follows, so every attempt -- and the cd_error_code experiment in particular -- retains what the
-// controller said before this attempt touched it.
-// ONE READ AS OBSERVED: whether it was answered, the bytes verbatim, and the clock beside it (absent
-// when the clock itself could not be read). The cd_error_code experiment is interpreted in time --
-// when the code was 16, when 0 -- so every settings read after the baseline keeps its raw bytes and
-// its instant rather than only the decoded code (side-chat review 5332343434).
 type MegaRacRawRead {
   answered: Bool
   body: String
@@ -1129,21 +833,12 @@ fn megarac_converge_from_baseline(
   }
 }
 
-// EVERY READ IS BOUNDED, not only the window. A configurations or images GET that hangs would
-// otherwise hold the readiness window open past its deadline with no look to judge it by, so each
-// call carries curl's --max-time and a call that runs out is one unanswered look.
 data megarac_media_read_max_time: Second = second(count: 10)
 
 fn megarac_media_read_max_time_operand() -> NonEmptyStr {
   to_string(second_count(s: megarac_media_read_max_time)) as NonEmptyStr
 }
 
-// NOTHING PRESENTED: the listing is consulted. An image it offers is attached. An image it does not offer,
-// beside other images it does, is re-enumerated for ONCE: with nothing presented there is nothing to stop, and
-// stopping a presented image is the only re-enumeration this controller performs (extdeps.bmc.megarac stop-media
-// contract_note; the mount_cd cycle was refused, 16425), so the route presents one offered image of this lane and
-// stops it (megarac_reenumerate_share). Boot run 43578670059 refused here on the first boot after a publish:
-// every newly published image meets this state.
 fn megarac_attach_from_listing(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1194,39 +889,6 @@ fn megarac_attach_from_listing(
   }
 }
 
-// ─── SHARE RE-ENUMERATION (one per run) ───────────────────────────────────────────────────────────
-//
-// THE CONTROLLER ENUMERATES ITS SHARE WHEN A PRESENTED IMAGE IS STOPPED, and at no other time this route can
-// cause: measured on mtcollins1 2026-09-27, the listing offered a newly published image within 15s of a
-// stop-media, while PUT media/general mount_cd 0 then 1 was refused both times (16425). So when nothing is
-// presented and the listing lacks the target, the route presents one offered image of THIS LANE (a name the
-// replaceable stems recognise, never the target), establishes it presented, stops it, establishes the stop by
-// the read-back alone (detach_verdict: a 500 or 1411 answer can accompany a stop that took effect), and then
-// awaits the target in the listing within the declared window (megarac_enumerate_then_attach). The target is
-// attached from the index the post-stop listing gives it, or the run refuses naming what was offered.
-//
-// BOUNDED TO ONE RE-ENUMERATION PER RUN BY CONSTRUCTION: megarac_enumerate_then_attach never returns to the
-// listing route, so no path reaches this function twice.
-//
-// THE CYCLED IMAGE IS NEVER PRESENTED ACROSS A BOOT: this runs inside the attach, before any boot-device or
-// power write, and every outcome other than the target's own readiness withholds the handoff, so no power
-// action can fall between the cycle's start and its stop. A stop that does not establish leaves a row of this
-// lane presented, which the next attempt meets as a stale presentation and replaces only under its own
-// power-off admission.
-//
-// WHY ONLY THIS LANE'S IMAGES ARE CYCLED: presenting a foreign image, even for seconds, is the act this module
-// refuses everywhere else (ConvergeForeignPresented), so the cycle inhabits that rule rather than carving an
-// exception. A listing with no image of this lane refuses with every name it offered.
-//
-// THE CYCLE TAKES THE CALLER'S DETACH ADMISSION BEFORE ITS FIRST WRITE (side chat on gunbc#16475): its stop
-// withdraws a medium, and that a row was presented seconds earlier proves its provenance, not that the host
-// is not reading it. Not admitted refuses MegaRacShareCycleNotAdmitted with neither start nor stop sent. A
-// powered host reaches the admission the way a stale medium does: the boot's one authorized power-off
-// (gunbc.machine_intake.megarac_boot_media_attach megarac_stale_power_off) decides PowerOffForShareCycle
-// from its read-only look by the same pure folds this route runs, powers the host off, reads it back, and
-// hands the attach a fresh reading.
-
-// Every name the listing offers, in its order; an unreadable listing offers nothing nameable.
 fn images_listing_offered_names(body: String) -> List<String> {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: _ } => []
@@ -1244,12 +906,6 @@ type ShareCycleCandidate
   | ShareCycleAmbiguous { cycled: NonEmptyStr, image_indices: List<String> }
   | ShareCycleListingUnreadable { detail: String }
 
-// PURE. The NAME is chosen first: of the names offered that this lane's stems recognise (never the target),
-// the least, so the choice depends on the names and never on the controller's listing order. Its index is
-// then resolved through the one lookup the attach uses (image_index_named) over the WHOLE listing, so a name
-// offered under two indices is ambiguous and a row that cannot be read (no string image_name, or the name
-// without a numeric image_index) makes the listing unreadable -- neither is ever resolved by order, and
-// both refuse before any write.
 fn share_cycle_candidate(listing: String, image_name: NonEmptyStr, replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>) -> ShareCycleCandidate {
   match parse_json_document(s: listing) {
     JsonDocumentUnreadable { gap: _ } => ShareCycleListingUnreadable { detail: listing }
@@ -1281,10 +937,6 @@ type ShareCyclePresentation
   | ShareCycleNotYetPresented
   | ShareCycleRefused { reason: NonEmptyStr }
 
-// PURE: one configurations look after the cycle's start. Exactly one row presenting the cycled image (Started or
-// Connecting) is the row to stop; nothing presented is not yet; anything else -- another image presented, several
-// rows, an unread status, an unreadable document -- refuses before any stop, because the row a stop would name is
-// then not this function's own.
 fn share_cycle_presentation(answered: Bool, body: String, cycled: NonEmptyStr, firmware: BmcFirmwareReleaseIdentity, replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>) -> ShareCyclePresentation {
   if answered == false {
     ShareCycleNotYetPresented
@@ -1309,7 +961,6 @@ type ShareCycleWait
   = ShareCycleWaitPresented { row: PresentingRow }
   | ShareCycleWaitNotPresented { reason: NonEmptyStr, configurations: String }
 
-// Bounded by look count, at the readiness interval: the same bound the readiness wait after a start uses.
 fn megarac_await_cycle_presented(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1373,8 +1024,6 @@ fn megarac_reenumerate_share(
   }
 }
 
-// PURE: the reason the cycle may not run, absent when it may. The cycle's stop withdraws a medium, so it
-// takes the admission every stop takes, before its start: a refusal sends neither.
 fn share_cycle_admission(detach: MegaRacDetachAdmission) -> NonEmptyStr? {
   match detach {
     MegaRacDetachAdmitted => none
@@ -1382,7 +1031,6 @@ fn share_cycle_admission(detach: MegaRacDetachAdmission) -> NonEmptyStr? {
   }
 }
 
-// THE CYCLE, ONLY EVER REACHED UNDER AN ADMITTED DETACH (megarac_reenumerate_share is its one caller).
 fn megarac_cycle_admitted(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1432,9 +1080,6 @@ fn megarac_cycle_admitted(
   }
 }
 
-// THE STOP IS READ BACK BEFORE THE LISTING IS AWAITED, so an attach never follows a stop whose effect
-// is unknown. The command's answer and the read-back are both kept (MegaRacDetachEvidence); only the
-// read-back decides.
 fn megarac_detach_then_attach(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1481,10 +1126,6 @@ fn megarac_detach_then_attach(
   }
 }
 
-// ONE STOP, ONE READ-BACK, for both writers of stop-media: the stale replacement above and the end of an
-// attempt's own session (megarac_release_own_with_token). The answer and the read-back are both kept and
-// neither is judged here; detach_verdict judges the read-back. `stale_image` names the image the stop
-// named, which on the end-of-attempt route is the attempt's own.
 fn megarac_stop_row_and_read_back(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1521,9 +1162,6 @@ fn megarac_stop_row_and_read_back(
   }
 }
 
-// WHAT THE END OF AN ATTEMPT DID WITH ITS OWN SESSION. Only OwnSessionStopped and OwnSessionNothingPresented
-// leave nothing of this attempt behind; the other two are residue the next attempt meets, and the caller
-// reports them as such.
 type OwnSessionEnd
   = OwnSessionNothingPresented { configurations: String }
   | OwnSessionStopped { detach: MegaRacDetachEvidence }
@@ -1534,11 +1172,6 @@ type OwnReleaseStep
   = OwnReleaseStop { row: PresentingRow }
   | OwnReleaseEnd { end: OwnSessionEnd }
 
-// PURE, over the configurations as read with NO stop exception (presented_media's `replaceable` absent),
-// so a row whose status is not catalogued as Started or Connecting never reaches the stop: the one row
-// stopped is this attempt's own image, presenting on a catalogued status, alone, under the caller's
-// admission. Everything else is named and left: another image of this lane is not this attempt's to end,
-// a foreign one is nobody's here, and an unread or unreadable document licenses no write.
 fn own_release_left(reason: String, configurations: String) -> OwnReleaseStep {
   OwnReleaseEnd { end: OwnSessionNotStopped { reason: reason as NonEmptyStr, configurations: configurations } }
 }
@@ -1604,7 +1237,6 @@ fn megarac_release_own_with_token(
   }
 }
 
-// PURE: the stop is established by its read-back alone (detach_verdict), never by stop-media's answer.
 fn own_session_end_of_detach(
   evidence: MegaRacDetachEvidence,
   image_name: NonEmptyStr,
@@ -1621,8 +1253,6 @@ type DetachVerdict
   = DetachEstablished
   | DetachNotEstablished { reason: NonEmptyStr }
 
-// PURE: the detach is established exactly when the read-back was read and presents nothing. The
-// command's success is not consulted, in either direction.
 fn detach_verdict(
   evidence: MegaRacDetachEvidence,
   image_name: NonEmptyStr,
@@ -1641,9 +1271,6 @@ fn detach_verdict(
       ConvergeNothingPresented => DetachEstablished
       ConvergeUnreadable { detail: _ } => still_presenting
       ConvergeUncatalogued { image_name: n, unread: u, refusal: _ } =>
-        // THE STOP'S READ-BACK IS RECORDED, NOT JUDGED. On 0.45.3 no committed reading shows what a
-        // stopped row reads, so a row left after the stop with an unread status does not establish the
-        // stop; the reason carries the wire so this attempt's receipt is the reading that grounds it.
         DetachNotEstablished { reason: join(["the configurations read-back after stop-media carries an unread status on '", n, "': ", redirection_unread_text(unread: u), "; the stop is unestablished until that reading is catalogued"], "") as NonEmptyStr }
       ConvergeDesiredPresented { row: _ } => still_presenting
       ConvergeStalePresented { row: _ } => still_presenting
@@ -1653,16 +1280,6 @@ fn detach_verdict(
   }
 }
 
-// AN EXECUTED DETACH IS A FACT OF THIS ATTEMPT AND IS NEVER DISCARDED BY A LATER ERROR: every
-// outcome reachable after the stop carries its MegaRacDetachEvidence, through its route or its own
-// field (side-chat review 5331738657).
-//
-// STOP-MEDIA IS THE RE-ENUMERATION. Measured on mtcollins1 2026-09-27 with the host off: after
-// stop-media cleared the stale presentation, /remote/images listed the newly published census image
-// within 15s, while PUT /api/settings/media/general with mount_cd 0 and then 1 was REFUSED both
-// times (code 16425, "Error in setting Remote Media Misc Configuration", settings unchanged). So no
-// mount_cd cycle is written here: the listing is awaited after the stop, and the index attached is
-// the one the CURRENT listing gives the name, never one read before the stop.
 fn megarac_enumerate_then_attach(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1704,11 +1321,6 @@ fn megarac_enumerate_then_attach(
   }
 }
 
-// THE STOP-MEDIA BODY. extdeps.bmc.megarac records only that stop-media takes start-media's body
-// shape; which index it wants is not recorded anywhere, so this is a typed bet rather than a fact:
-// the row's media_index, the virtual device the presentation occupies, since the image enumeration
-// index of an attached image is not listed (it has left /remote/images). The read-back decides
-// whether the bet held; a wrong index is StaleDetachUnconfirmed, never a success.
 fn stop_media_body(image_name: String, media_index: String) -> NonEmptyStr {
   join([
     "{\"image_name\":\"", image_name,
@@ -1717,11 +1329,6 @@ fn stop_media_body(image_name: String, media_index: String) -> NonEmptyStr {
   ], "") as NonEmptyStr
 }
 
-// THE RE-ENUMERATION IS A BOUNDED ESTABLISHMENT, folded by gunbc.machine_intake.mount_establishment
-// rather than polled until green: the window is declared before the first look, each look is an
-// evidenced observation, and a close at the deadline is terminal. The budget is the controller's
-// configured retry cadence with margin: rmedia_retry_count 3 at rmedia_retry_interval 15s is 45s,
-// and the measured re-enumeration after stop-media took under 15s (2026-09-27).
 data megarac_refresh_poll_interval: Second = second(count: 5)
 
 data megarac_refresh_enumeration_budget: Second = second(count: 90)
@@ -1730,30 +1337,16 @@ fn megarac_refresh_enumeration_budget_ms() -> Milliseconds {
   (second_count(s: megarac_refresh_enumeration_budget) as Int) * 1000
 }
 
-// One look per interval across the window, plus the look that lands at or past the deadline and
-// closes it, so running out of ticks before the window closes is not a reachable exit.
 fn megarac_refresh_enumeration_ticks() -> Int {
   (second_count(s: megarac_refresh_enumeration_budget) as Int) / (second_count(s: megarac_refresh_poll_interval) as Int) + 2
 }
 
-// ONE READ-ONLY LOOK: session open, the general, configurations and images reads, the close and its two
-// probes -- seven bounded calls. A caller that takes looks around its own effects budgets them with this.
 fn megarac_presentation_look_allowance() -> Second {
   second(count: 7 * (second_count(s: megarac_media_read_max_time) as Int))
 }
 
-// THE BOUNDED CALLS OF THE LONGEST CONVERGENCE ROUTE (replace a stale image, then attach), each
-// capped by megarac_media_read_max_time: OpenSession; the baseline GetMediaGeneral and
-// GetRemoteConfigurations; StopMedia; its configurations read-back and its GetMediaGeneral; StartMedia;
-// the GetMediaGeneral at the end of the readiness wait; and the release -- ProbeSessionOnMediaRoute,
-// CloseSession, ProbeSessionOnMediaRoute. Eleven. The two waits' looks are bounded by their own
-// windows plus one pacing interval and one last bounded read each.
 data megarac_convergence_fixed_calls: Int = 11
 
-// THE SHARE RE-ENUMERATION ADDS TO THE LONGEST ROUTE (megarac_reenumerate_share): its GetRemoteImages and the
-// cycle's StartMedia, two more bounded calls, and the cycle's presentation wait, bounded by look count at the
-// readiness interval with each look a bounded read. Its stop, read-back and general read are the replacement
-// route's own three, already counted above.
 data megarac_share_cycle_fixed_calls: Int = 2
 
 fn megarac_share_cycle_allowance() -> Second {
@@ -1762,8 +1355,6 @@ fn megarac_share_cycle_allowance() -> Second {
     + megarac_readiness_max_looks() * (read + (second_count(s: megarac_readiness_interval) as Int)))
 }
 
-// WHAT THE WHOLE CONVERGENCE MAY SPEND, DERIVED from the route above rather than padded: both windows,
-// each window's last pacing interval and last bounded read, and every fixed call at its bound.
 fn megarac_convergence_allowance() -> Second {
   let read = second_count(s: megarac_media_read_max_time) as Int
   second(count: (second_count(s: megarac_refresh_enumeration_budget) as Int) + (second_count(s: megarac_refresh_poll_interval) as Int) + read
@@ -1779,11 +1370,6 @@ type EnumerationAfterRefresh
   | EnumerationAmbiguous { image_indices: List<String> }
   | EnumerationClockUnreadable { detail: String }
 
-// A LISTING THAT REFUSES IS PENDING, A LISTING THAT PARSES AND LACKS THE NAME IS ABSENT, AND BOTH
-// ARE ONE MISS INSIDE THE WINDOW. extdeps.bmc.megarac records that "Could not mount the remote
-// path" on the images route means the daemon has not mounted yet; a body that answers but is not a
-// JSON array is a protocol failure and refuses at once. The first look is taken at once; the pacing
-// sleep runs only between looks that were still pending.
 fn megarac_await_enumeration(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1830,8 +1416,6 @@ fn megarac_await_enumeration(
   }
 }
 
-// One look's conclusion for a listing that parsed: the loop's self tail-call stays in
-// megarac_await_enumeration, which matches this step exhaustively.
 type ListedEnumerationStep
   = ListedEnumerationDone { result: EnumerationAfterRefresh }
   | ListedEnumerationLookAgain { observations: List<RemoteMediaListingObservation> }
@@ -1865,10 +1449,6 @@ type EnumerationDecision
   = EnumerationDecided { result: EnumerationAfterRefresh }
   | EnumerationLookAgain
 
-// ONLY THE FOLD'S ESTABLISHED STANDING ATTACHES, and only with the index the establishing look read.
-// Pending inside the window looks again; every terminal standing is NotEnumeratedAfterRefresh and
-// carries the standing that closed it, so a contradiction is reported as one rather than as a miss.
-// `offered` is what the deciding look's listing offered, carried on every miss so the refusal names it.
 fn enumeration_decision(standing: RemoteMediaMountStanding, reading: ImagesListingReading, offered: List<String>, remaining: Int) -> EnumerationDecision {
   match standing {
     MountEstablished { established_at: _, establishing_evidence: _ } =>
@@ -1888,8 +1468,6 @@ fn enumeration_decision(standing: RemoteMediaMountStanding, reading: ImagesListi
   }
 }
 
-// THE AVAILABLE-TO-ATTACH LISTING, read once. It lists what may be attached, not what the share
-// holds: an attached image has moved to /remote/configurations (see the top of this module).
 type ImagesListingReading
   = ImagesListingUnparseable { detail: String }
   | ImagesListingEmpty
@@ -1918,8 +1496,6 @@ fn images_listing_reading(body: String, image_name: NonEmptyStr) -> ImagesListin
   }
 }
 
-// A name offered twice IS listed; the await loop refuses on the ambiguity before any look reaches the
-// mount standing, so this arm states presence and decides nothing.
 fn images_listing_presence(reading: ImagesListingReading) -> RemoteMediaListing {
   match reading {
     ImagesListingOffers { image_index: _ } => MediaImageListed
@@ -1930,9 +1506,6 @@ fn images_listing_presence(reading: ImagesListingReading) -> RemoteMediaListing 
   }
 }
 
-// ONE PRESENTING ROW: this CD device is presenting this name, with redirection started or
-// connecting. media_index is the virtual device slot, carried for the stop-media body only and
-// never compared against an image index (the nicknaming note on configuration_row_reading).
 type PresentingRow {
   image_name: String
   media_index: String?
@@ -1941,32 +1514,6 @@ type PresentingRow {
   redirection: MegaRacRedirectionStatus
 }
 
-// THE CONFIRMATION READS EXACT ACTIVE ROWS, not a substring of a body. An earlier form asked
-// whether the configurations text CONTAINED the image name, which admits a stopped configuration
-// that still names it, and admits an error body that happens to mention it.
-//
-// THE INDEX IS DELIBERATELY NOT COMPARED, and an earlier revision of this check did compare it —
-// first reading image_index, which is absent here so every genuine attachment was reported
-// unconfirmed, then reading media_index, which is present and agrees. The second spelling passed,
-// and it was still wrong: media_index is the VIRTUAL CD DEVICE SLOT, alongside session_index, not a
-// position in the image enumeration. It agreed with the resolved image_index only because this unit
-// presents a single CD device, so both are 0. Comparing them is the gunbc.design_argument::single_authority nicknaming failure — two
-// unrelated concepts joined because they share a coincidence and half a name — and it would have
-// started refusing the moment a controller offered a second slot, with a message blaming the image.
-//
-// EVERY ROW IS READ, NOT ONLY THE ONE NAMING THE DESIRED IMAGE, AND ONLY A WELL-FORMED ROW IS IDLE
-// (side-chat review 5331738657). A row is idle exactly when it carries one string image_name, one
-// numeric media_type and one numeric redirection_status, and is either a known-stopped CD row, a
-// known-not-active CD row (no redirection session live on it: extdeps.bmc.megarac RedirectionNotActive), or a
-// non-CD row naming some other image. Anything else -- `{}`, a missing, duplicated or wrongly typed
-// member, an uncatalogued status whether or not the row names an image -- is unread, and one unread
-// row makes the whole document unreadable, so a valid Started row beside it establishes neither
-// readiness nor a detach. The observed cleared rows (image_name "", status 0) are well-formed and
-// idle, which is what lets a real stop establish.
-// WHY A ROW'S STATUS WAS NOT READ, as one of the two lookup arms that leave it unread, each with the
-// firmware the lookup ran on (extdeps.bmc.megarac megarac_redirection_status_of_wire). Both arms
-// used to collapse into one wire Int, so a refusal could not say whether the firmware or the code was
-// the gap; boot run 40038339650 printed "uncatalogued for this firmware" for both.
 type MegaRacRedirectionUnread
   = RedirectionUnreadFirmware { firmware: BmcFirmwareReleaseIdentity, wire: Int }
   | RedirectionUnreadCode { firmware: BmcFirmwareReleaseIdentity, wire: Int }
@@ -1987,29 +1534,12 @@ fn redirection_unread_text(unread: MegaRacRedirectionUnread) -> String {
   }
 }
 
-// AN IMAGE THIS LANE PUBLISHED IS RECOGNISED BY ITS STEM'S NAMING INVERSE, and only by that: a name
-// the inverse rejects for every stem is foreign.
 fn seeded_stems_recognise(stems: FreeSemigroup<NonEmptyStr>, image_name: String) -> Bool {
   (non_empty_to_list(xs: stems) |> filter(st => match ubuntu_seeded_install_media_name_digest_prefix(image_stem: st, image_name: image_name) { Absent => false  Present { value: _ } => true }) |> count) > 0
 }
 
-// THE EVIDENCED RELEASE FOR A STOP: the release this unit's committed hpm read ESTABLISHES -- the
-// observing layer's answer, gunbc.host.bmc_release_capability_catalog
-// megarac_committed_hpm_check_identity, which walks the retained stdout and keeps the refusal causes. NOT
-// the vendor's page label "0.45.3": the label is what the vendor's page calls this build, and no boot ever
-// carries it, so binding the exception to it would bind it to an identity nothing reads. The vendor table
-// keys its 0.45 arm on the release the controller REPORTS (extdeps.bmc.megarac
-// megarac_firmware_0_45_reported); that this unit's read lands on that release is a claim --
-// test.claim.machine_intake.megarac_media_0_45_3_witness
-// w_the_committed_read_lands_on_the_release_the_media_table_catalogues -- not something this file assumes.
-// Absent -- no established read -- means no evidenced release, and the exception does not fire.
 fn evidenced_release_of_a_stop() -> BmcFirmwareReleaseIdentity? = megarac_committed_hpm_check_identity
 
-// THE STOP EXCEPTION IS BOUND TO THE BUILD THE COMMITTED READ NAMES (side-chat HOLD on gunbc#14959): an
-// unread CODE on the build whose catalogue the executed runs ground -- boot run 38789347052's session read
-// 1 on it, and boot run 40258937016 read 1 on the session it then established while the same run
-// machine-read that build. A wholly uncatalogued release has no row of its own read at all, and refuses
-// with no write.
 fn unread_code_on_the_evidenced_release(unread: MegaRacRedirectionUnread) -> Bool {
   match unread {
     RedirectionUnreadFirmware { firmware: _, wire: _ } => false
@@ -2020,14 +1550,6 @@ fn unread_code_on_the_evidenced_release(unread: MegaRacRedirectionUnread) -> Boo
   }
 }
 
-// WHY AN UNREAD ROW WAS NOT STOPPED, ONE ARM PER CONDITION, checked in this order so the refusal names the
-// first condition that failed rather than a disjunction of them. The order runs from the read itself (a
-// readiness look never writes; the release must be the evidenced one) to the row (named, not the wanted
-// image, recognised as this lane's). Boot run 40070230626 refused on the release arm -- its controller was
-// then admitted as 0.32 under
-// gunbc.rung_drop.megarac_operations_admitted_through_a_superseded_build_observation, the drop the
-// 2026-11-01 cutover retired -- while the text it printed named the image as foreign; that is the defect
-// these arms remove.
 type UnreadRowStopRefusal
   = UnreadStopOnReadOnlyLook
   | UnreadStopReleaseNotEvidenced { unread: MegaRacRedirectionUnread }
@@ -2049,13 +1571,6 @@ fn unread_row_stop_refusal_text(refusal: UnreadRowStopRefusal) -> String {
   }
 }
 
-// A CD ROW WHOSE STATUS IS AN UNREAD CODE ON 0.45.3, NAMING AN IMAGE THIS LANE PUBLISHED AND NOT THE
-// ONE WANTED, IS TREATED AS PRESENTING. Presenting is the reading that licenses only StopMedia on it, the conservative
-// write: a stop on a session that was already stopped changes nothing, and the stop is established only
-// by the read-back (detach_verdict), never by the code. An unread row of any other kind stays unread
-// and refuses with the condition that failed: a foreign or unnamed image is never stopped on an unread
-// status, and the WANTED image with an unread status is not stopped either -- that would withdraw the
-// medium this attempt is about. `replaceable` is absent on the readiness reading, which never writes.
 fn unread_row_replaceable(
   row: JsonValue,
   image_name: String,
@@ -2088,15 +1603,6 @@ fn unread_row_replaceable(
   }
 }
 
-// HOW THIS CONTROLLER SPELLS "THE ROW NAMES NO MEDIUM", AND WHAT WE MAKE OF IT. The media table's image_name
-// member comes back as the EMPTY STRING for a leftover row that names no image: the controller has no word
-// for absence, so the spelling is the vendor's and the reading of it is ours. Every reading in this repository
-// turns that answer into `none`, and a non-empty answer into `Present`. The distinction is not cosmetic -- an
-// unread row is stopped only when it names an image this lane published, and a presenting row must name one,
-// so "" must not be able to pose as a name, and ONE SITE spells it: the two functions below are the only
-// readings of the member in this module, and every test of it -- the stoppability of an unread row and the
-// presenting reading -- is written from them (gunbc.design_argument::conformance: this is an observation this repository makes, so it sits here rather
-// than in extdeps).
 fn megarac_media_row_named_medium(name: String) -> NonEmptyStr? {
   if name == "" {
     Absent
@@ -2105,8 +1611,6 @@ fn megarac_media_row_named_medium(name: String) -> NonEmptyStr? {
   }
 }
 
-// THE TEST FORM OF THE SAME READING, so a fold that only needs to know whether the row named anything does not
-// re-spell the vendor's empty answer.
 fn megarac_media_row_names_no_medium(name: String) -> Bool {
   match megarac_media_row_named_medium(name: name) {
     Absent => true
@@ -2137,10 +1641,6 @@ fn configuration_row_reading(
               match parse_int(s: st) {
                 Absent => ConfigurationRowUnreadable { detail: concat("redirection_status is not an integer: ", st) }
                 Present { value: wire } =>
-                  // THE ROW, NOT JUST THE CODE. This controller reports 16 for a stopped/ejected CD and
-                  // 255 where no redirection session is live, and the pair -- not the bare code -- is what
-                  // was read on this build; the index is taken as the row carries it, so an absent or
-                  // unparsable index is never promoted to the no-session marker.
                   let session_index = match json_number_member(doc: row, key: "session_index") {
                     Absent => none
                     Present { value: s } => match parse_int(s: s) {
@@ -2164,14 +1664,7 @@ fn configuration_row_reading(
                       RedirectionStatusKnown { firmware: f, status: status } =>
                         match status {
                           RedirectionStopped => ConfigurationRowIdle
-                          // NO SESSION IS LIVE ON THE ROW, so attaching here withdraws nobody's medium -- and that
-                          // is all this arm concludes. It is NOT stopped and NOT ejected: the lane issues no stop
-                          // on it (there is nothing to stop), and the attempt's own session is still established
-                          // only by readback of a started row naming its image (attach_readiness).
                           RedirectionNotActive => ConfigurationRowIdle
-                          // THE VENDOR SAYS NOTHING ABOUT THIS CODE FOR THIS ROW, and idle is what lets the lane
-                          // attach and, downstream, call StartMedia over a row that may be presenting -- so it is
-                          // unread.
                           RedirectionWireUncatalogued { wire: w } => ConfigurationRowUncatalogued { image_name: name, unread: RedirectionUnreadCode { firmware: f, wire: w } }
                           RedirectionStartedConnectionAccepted => configuration_row_presenting_reading(row: row, name: name, wire: wire, status: status)
                           RedirectionConnecting => configuration_row_presenting_reading(row: row, name: name, wire: wire, status: status)
@@ -2243,11 +1736,6 @@ fn presented_media(
   }
 }
 
-// WHAT IS PRESENTED, RELATIVE TO THE DESIRED IMAGE AND THE REPLACEABLE STEM. The desired image
-// presented goes to the readiness fold, which is where duplicate or mixed rows are judged.
-// Otherwise any presented image the stem's naming inverse does not recognise is foreign and
-// decides the answer; this unit presents one CD device, so two replaceable images presented at
-// once is a state never observed and refuses rather than being stopped in some order.
 type PresentedConvergence
   = ConvergeUnreadable { detail: String }
   | ConvergeUncatalogued { image_name: String, unread: MegaRacRedirectionUnread, refusal: UnreadRowStopRefusal }
@@ -2269,12 +1757,6 @@ fn presented_convergence(
   }
 }
 
-// THE WHOLE POPULATION IS CLASSIFIED BEFORE ANY ROW IS CHOSEN (side-chat review 5331991982). The
-// presenting rows are partitioned into desired, other census images of the stem, and foreign; the
-// answer depends on the counts, never on row order, so no StopMedia index can come from whichever
-// row the controller listed first. Any foreign row refuses. More than one presenting row of any
-// kind -- two desired, desired beside a census image, two census images -- is ambiguous on a
-// single-CD unit and refuses. Only a population of exactly one row names the row a write may use.
 fn presented_population_convergence(
   presenting: List<PresentingRow>,
   image_name: NonEmptyStr,
@@ -2308,15 +1790,6 @@ type ConvergenceStep
   | ConvergeStepDetachStale { row: PresentingRow }
   | ConvergeStepAttachFromListing
 
-// THE DECISION, PURE, so every control is a supplied configurations reading rather than a
-// controller. THE CODE'S DISPOSITION IS EXPLICIT ON EVERY ROUTE (side-chat review 5331991982), and
-// follows the vendor's UI, with one exception the controller's own readings forced: the desired image
-// presented (Started or connecting) goes to the no-write readiness fold only when presented_row_serving
-// admits it, and otherwise is stopped and re-attached as a stale row would be (or refused when the
-// detach is not admitted); nothing
-// presented is attached on a clean code or a named stop reason (the vendor's stopped view leaves Start
-// enabled), and on a code outside the table only under the fresh-presentation admission; an UNREAD
-// code never licenses a write. The admission is read only on the arms that would write.
 fn megarac_convergence_step(
   convergence: PresentedConvergence,
   detach: MegaRacDetachAdmission,
@@ -2367,27 +1840,6 @@ fn megarac_convergence_step(
   }
 }
 
-// AN ALREADY-PRESENTED ROW IS PRESENTATION EVIDENCE ONLY WHEN GENERAL SETTINGS READ cd_error_code 0.
-// Boot run 43040335415 (boot 11) met the desired image's row at redirection_status 1, session_index 0,
-// with general settings reading cd_error_code 16 at the first look and again before the handoff
-// (#gunbc.machine_intake.megarac_media_row_reading::boot_run_43040335415_presented_row, #gunbc.machine_intake.megarac_media_row_reading::boot_run_43040335415_general_before_handoff). The row was admitted as
-// already presented, the host was powered on with the CD override set, and the console shows the
-// firmware walking only network boot options ("Checking Media Presence", PXE over IPv6) and printing
-// "ERROR: Boot option loading failed": no CD was served. Every earlier powered-on handoff that the
-// firmware could boot from read 0. So a nonzero code beside a presented row is not served media, and
-// the row is routed down the stale-row path (stop, read back, re-enumerate, attach) like any other
-// presentation that is not this attempt's medium.
-//
-// cd_image_name WAS CONSIDERED AS A SECOND CLAUSE AND REJECTED. General settings read cd_image_name ""
-// on the one attempt that booted Linux from the CD -- boot run 39010930690, whose console shows GRUB
-// 2.12 and "Booting Linux" with BOOT_IMAGE=/casper/vmlinuz from /cdrom, and whose general settings read
-// cd_image_name "" with cd_error_code 0 at the look, the handoff and the end
-// (artifacts/bmc/mtcollins1-boot-run-39010930690/mtcollins1-boot-diagnostics.txt lines 2009-2011). On this
-// controller that member does not report the presentation, so requiring it would refuse every
-// presentation, the proven one included.
-//
-// Code 0 is NECESSARY, NOT SUFFICIENT: boot run 40258937016 read 0 at handoff and still did not reach
-// Linux. A presented row with code 0 still passes the readiness fold before any handoff.
 fn presented_row_serving(cd: CdErrorReading) -> Bool {
   match cd {
     CdErrorRead { code: CdErrorNone } => true
@@ -2400,8 +1852,6 @@ fn unestablished_before_write(cd_before: CdErrorReading, reason: String) -> Mega
   MegaRacMediaStateUnestablishedBeforeWrite { cd_before_any_write: cd_before, reason: reason as NonEmptyStr }
 }
 
-// A NON-ZERO START IS NOT A REFUSAL, and this firmware is why: the same controller answers HTTP 500
-// on writes that take effect, and its mount daemon is asynchronous. The readiness fold decides.
 fn megarac_start_then_readiness(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -2436,36 +1886,11 @@ fn megarac_start_then_readiness(
   )
 }
 
-// ─── READINESS ────────────────────────────────────────────────────────────────────────────────
-//
-// THE POLICY, AND WHY IT IS NOT THE FIRMWARE'S STATE. Boot run 36330382023 read configurations
-// 0.11s after start-media and powered on 0.7s later; the firmware printed "Boot option loading
-// failed" and fell to the UEFI shell, and configurations afterwards read status 16, session_index
-// 255. So the POLICY here is: only STARTED, on exactly one CD row naming the intended image, with a
-// bound session, is ready. CONNECTING is pending and is observed again within the window. That is a
-// readiness policy, not a claim that 100 never serves: a boot on this unit once reached GRUB from a
-// session that still read 100 (extdeps.bmc.megarac megarac_redirection_presentation_standing keeps
-// Connecting as presenting, and this does not redefine it). The manual re-attach of 2026-09-27 read
-// 100 at +6s and 1 with session_index 0 from +12s, stable to +120s, so waiting for Started costs
-// seconds and buys the state a boot is known to succeed from.
-//
-// NOT PRESENTED is pending only after this attempt's own start-media — the admitted establishment
-// transition. On the already-presented route the row was just seen, so its disappearance is a
-// withdrawal nobody here requested and refuses.
-//
-// UNCATALOGUED, MALFORMED, AMBIGUOUS OR WRONG refuse at once with the evidence: an uncatalogued
-// wire keeps its number, duplicate rows naming the image and a row presenting a different image
-// keep the configurations document. Decoder ignorance is not a retry cue.
 type ReadinessPhase
   = ReadinessAfterStart
   | ReadinessOfPresented
 
 type AttachReadiness
-  // THE THREE ROW-BASED ARMS CARRY THE CONFIGURATIONS THEY WERE READ FROM, as the arms below already do.
-  // They are the answers a successful StartMedia produces -- Started, Connecting, Started-with-no-bound-session
-  // -- which is exactly when the interval between the write and the started reading needs its own record.
-  // Without them the pre-ready look runs, decodes into one of these arms, and its body is dropped before any
-  // receipt can commit it: the read happens and nothing is observed.
   = ReadinessStarted { row: PresentingRow, configurations: String }
   | ReadinessConnecting { row: PresentingRow, configurations: String }
   | ReadinessStartedUnbound { row: PresentingRow, configurations: String }
@@ -2481,10 +1906,6 @@ type ReadinessLook {
   reading: AttachReadiness
 }
 
-// THE SESSION IS BOUND WHEN session_index NAMES A SLOT. 255 is what the failed boot's row carried
-// beside status 16, and an unsigned byte at its maximum is the usual "no slot" sentinel; that it
-// means unbound on this firmware is a typed bet from one observation, not a documented fact, and
-// it errs toward waiting rather than toward powering on.
 data megarac_unbound_session_index: Int = 255
 
 fn presenting_session_bound(row: PresentingRow) -> Bool {
@@ -2498,7 +1919,6 @@ fn presenting_session_bound(row: PresentingRow) -> Bool {
   }
 }
 
-// ONE LOOK, PURE, over one configurations answer, so every control is a supplied body.
 fn attach_readiness(
   answered: Bool,
   body: String,
@@ -2549,9 +1969,6 @@ type ReadinessStanding
   | ReadinessPending
   | ReadinessRefusedAt { look: ReadinessLook }
 
-// THE ONE-LOOK STANDING, pure. Pending is representable only for readings the policy calls
-// transitional, and not-presented only in the start phase. An unanswered GET (curl ran out of its
-// --max-time, or the controller answered 5xx mid-transition) is one miss, not evidence either way.
 fn readiness_standing(look: ReadinessLook, phase: ReadinessPhase) -> ReadinessStanding {
   match look.reading {
     ReadinessStarted { row: _, configurations: _ } => ReadinessEstablished { look: look }
@@ -2577,14 +1994,6 @@ type ReadinessVerdict
   | ReadinessRefusedVerdict { look: ReadinessLook, looks: Int }
   | ReadinessClockIncoherent { opened_at: EpochMs, previous: EpochMs?, look: ReadinessLook, looks: Int }
 
-// THE WINDOW IS HALF-OPEN AND DECLARED BEFORE THE FIRST LOOK: opened_at <= observed_at < deadline,
-// and it is ENFORCED at both ends (side-chat review 5331738657). A look stamped before the window
-// opened, or not strictly after the previous look (the wait sleeps between looks, so an equal or
-// earlier reading is a stalled or backward clock), is a clock that cannot bound this wait: it is
-// ReadinessClockIncoherent, kept with its readings, never judged as ready or pending. The look count
-// is an independent bound, so a clock that never advances cannot hold the wait open either. A
-// Started look at or past the deadline is outside the window and does not establish readiness; a
-// refusal reading refuses whenever it is seen inside a coherent clock.
 fn readiness_verdict(
   opened_at: EpochMs,
   budget: Milliseconds,
@@ -2608,7 +2017,6 @@ fn readiness_verdict(
   }
 }
 
-// The window's looks at the pacing interval, plus the look that reaches the deadline.
 fn megarac_readiness_max_looks() -> Int {
   (second_count(s: megarac_readiness_budget) as Int) / (second_count(s: megarac_readiness_interval) as Int) + 1
 }
@@ -2622,20 +2030,12 @@ fn megarac_readiness_budget_ms() -> Milliseconds {
 }
 
 type ReadinessWait
-  // THE READY ARM KEEPS THE FIRST LOOK, not only the one that found the medium started. The interval this
-  // repository needs is between the StartMedia write and the started reading (megarac_start_media_interval's
-  // read_obligation asks for that look by name), and the loop overwrites its look on every pending pass -- so
-  // without this field the one document the wait cannot recompute is gone the moment the medium comes up, and
-  // the success path is exactly the path that never prints a look.
   = ReadinessWaitReady { look: ReadinessLook, looks: Int, in_interval: ReadinessLook }
   | ReadinessWaitClosed { last: ReadinessLook, deadline: EpochMs, looks: Int }
   | ReadinessWaitRefused { look: ReadinessLook, looks: Int }
   | ReadinessWaitClockUnreadable { detail: String }
   | ReadinessWaitClockIncoherent { opened_at: EpochMs, previous: EpochMs?, look: ReadinessLook, looks: Int }
 
-// THE WAIT: read at once, and pace only between looks that were pending. The window is judged by the
-// clock read beside each look; each look's GET is bounded by --max-time, so no single call can hold
-// the window open.
 fn megarac_await_readiness(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -2659,8 +2059,6 @@ fn megarac_await_readiness(
     ClockUnixMillisRefused { detail: d } => ReadinessWaitClockUnreadable { detail: d }
     ClockUnixMillisObserved { millis: now } => {
       let look = ReadinessLook { observed_at: now, reading: attach_readiness(answered: got.success, body: got.body, image_name: image_name, firmware: firmware) }
-      // The first look of THIS wait: the pending passes carry it forward, so it is never recomputed and
-      // never replaced by the look that happened to find the medium started.
       let first_look = match in_interval {
         Absent => look
         Present { value: earlier } => earlier
@@ -2729,10 +2127,6 @@ fn megarac_readiness_outcome(
   }
 }
 
-// THE ROUTE THE SERVING LAW (presented_row_serving) GATES AT THE END OF THE WAIT. A fresh or replaced
-// attach keeps its existing disposition: the code at readiness is recorded beside the Started row and not
-// gated here. Whether the same law should reach those routes is not decided by boot 11, which met an
-// already-presented row.
 fn attach_route_is_already_presented(route: MegaRacAttachRoute) -> Bool {
   match route {
     RouteAlreadyPresented => true
@@ -2741,11 +2135,6 @@ fn attach_route_is_already_presented(route: MegaRacAttachRoute) -> Bool {
   }
 }
 
-// THE CODE IS READ AT THE END OF THE WAIT WHATEVER THE WAIT ANSWERED, so a refusal carries the code
-// that stood beside the unhealthy presentation, and a ready presentation carries it beside the Started row, as an observation.
-// PURE: the wait's answer as the attach outcome. Only a Started look reaches MegaRacPresentationReady,
-// and the evidence is read from that look's row, so the record a boot is gated on is the row that
-// satisfied the policy.
 fn readiness_wait_outcome(
   wait: ReadinessWait,
   image_name: NonEmptyStr,
@@ -2804,12 +2193,6 @@ fn readiness_wait_outcome(
   }
 }
 
-// ─── OBSERVING A PRESENTATION WITHOUT WRITING ─────────────────────────────────────────────────
-//
-// One look at the three members that together say "this unit is being served this image": the share
-// binding (with its CD error code) and the configurations row. Nothing is written. The readiness
-// reading uses the already-presented phase: at this point the image was observed Started, so its
-// absence is a withdrawal, not a pending start.
 fn megarac_observe_with_token(
   bmc_host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -2846,26 +2229,9 @@ fn megarac_observe_with_token(
   }
 }
 
-// THREE ANSWERS, BECAUSE THEY ARE DIFFERENT FACTS (side-chat review 5331738657). Affirmed: the look
-// was taken and the medium is not being served (a withdrawn or non-Started row, a share mismatch). Unobserved: the
-// look itself failed (session, transport, an unread member, an unread cd_error_code), which says
-// nothing about the medium. A read cd_error_code beside a Started row is recorded as an observation and
-// does not withhold, because a Started row with a bound session is what the readiness policy asks for --
-// EXCEPT under the serving law: when the look re-reads a presentation admitted on the already-presented
-// route, it is admitted only on cd_error_code 0 (presented_row_serving), the same law the initial
-// admission applies, so a code that turns nonzero between the admission and the recheck withholds the
-// handoff (PresentationServingConditionUnsatisfied, merry-fox-82's review of #16339 at f5885ada). That
-// arm says the serving condition is no longer satisfied and carries the code; it does not say the medium
-// was withdrawn, because the row is still Started and bound. A freshly attached route keeps the code as
-// an observation, as at its own admission; an unread code stays Unobserved on every route.
-// And the look's own session must be released: a ready medium observed through a session the
-// controller still holds is a cleanup obligation unmet, exactly as at the initial gate. Only
-// PresentationStillReady admits a handoff; each other answer withholds and says which it was.
 type PresentationStillServed
   = PresentationStillReady
   | PresentationReadyButSessionHeld { held: SessionRelease }
-  // SERVED, SESSION RELEASED, BUT THE LOOK LEFT ITS CSRF HEADER FILE ON THE RUNNER: not admitted, for the
-  // reason a held session is not (megarac_secret_file_left).
   | PresentationReadyButSecretFileLeft
   | PresentationNoLongerReady { reason: NonEmptyStr }
   | PresentationServingConditionUnsatisfied { cd_error: CdErrorReading }
@@ -2940,8 +2306,6 @@ fn presentation_still_served(result: MegaRacAttachResult) -> PresentationStillSe
   }
 }
 
-// THE LOOK IS HELD TO THE SERVING LAW exactly when the presentation it re-reads was admitted on the
-// already-presented route; attach_route_is_already_presented is the one place that route is named.
 fn look_is_held_to_the_serving_law(admitted_route: MegaRacAttachRoute?) -> Bool {
   match admitted_route {
     Absent => false

@@ -1,16 +1,5 @@
 module gunbc.integration_concern.remote_build_probe_unbound_work_scope_stalls_instead_of_refusing
 
-// THE REMOTE CLAIM ROUTE STALLS INSTEAD OF REFUSING WHEN THE SERVING-SIDE WORK-SCOPE PROBE CANNOT BOUND
-// THE CHAIN. A probe leg renders '✗ ... remote-build-v2 probe (exit=6)' with stderr
-// 'user_work_scope: observed-bound arm did not admit (chain-unbounded)' and NO serving-contract header.
-// remote_build_probe_from_exit has no header, so it leaves the Absent branch, exit 6 is neither ssh's 255
-// nor the binary's own {0,1,2}, and the probe decodes as ProbeUnrecognized -> remote_build_probe_answer
-// HostUnknown -> the walk treats the host as "never answered, move on with nothing sent". With one candidate
-// that path does not terminate in a located refusal of the un-boundable work-scope: the run instead proceeds
-// into the build/collect phase and hangs to the wall-clock timeout (rc=124). The refusal this needs is
-// located at the client's user_work_scope admission -- when the observed-bound arm cannot admit a bound chain,
-// refuse the attempt with a reason naming the un-boundable work-scope, do not fall through to a stall.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Absent }

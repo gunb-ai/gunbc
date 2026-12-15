@@ -28,17 +28,6 @@ fn shapes_for(rows: List<RunnerShapeRow>, provider: DeclarationRef, architecture
   filter(rows, r => declaration_ref_eq(a: r.provider, b: provider) && shape_is_architecture(row: r, architecture: architecture))
 }
 
-// THE MEMORY-PER-vCPU READING FOR ONE (provider x architecture), and the whole
-// reason it is a derivation with a refusal rather than a stored number.
-//
-// The reading is a quotient of two figures in the vendor's OWN quoted unit, so
-// it needs no byte-basis conversion — 48 GB over 16 vCPU is 3 GB per vCPU
-// whichever G is meant, and the result is carried as a QuotedByteMagnitude in
-// that same unit rather than as a scale-free number. What it does need is for the provider's sizes to
-// AGREE, and one surveyed provider's do not: GitHub's arm64 sizes are mostly
-// four GB per vCPU but include a 5-vCPU/14 GB size and a 64-vCPU/208 GB size.
-// A provider-level constant would have had to pick one and discard the others,
-// so a non-uniform provider refuses and names a witnessing size instead.
 type MemoryPerVcpuReading
   = UniformMemoryPerVcpu { per_vcpu: QuotedByteMagnitude, sizes_agreeing: Nat }
   | RatioNotUniformAcrossSizes {
@@ -118,11 +107,6 @@ fn memory_per_vcpu(
   }
 }
 
-// The ratio inherits the unit the rows were quoted in, and deliberately stays
-// on the basis-less arm even when the sampled rows carry a stated one: a
-// quotient of two figures is a figure per vCPU in that same unit, and
-// promoting it to a decimal magnitude here would assert a basis the census
-// never needed and cannot check across a mixed sample.
 fn per_vcpu_magnitude(numeral: Nat, unit_label: NonEmptyStr, basis: SampleQuotedBasis) -> QuotedByteMagnitude {
   match basis {
     SampleBasisDecimalGigabytes => QuotedDecimalGigabytes { value: gigabyte(count: numeral) }
@@ -132,27 +116,12 @@ fn per_vcpu_magnitude(numeral: Nat, unit_label: NonEmptyStr, basis: SampleQuoted
   }
 }
 
-// THE SAMPLE'S BASIS TRAVELS WITH ITS RATIO. A quotient of two figures a vendor
-// quoted in one basis is a figure per vCPU in THAT basis, so discarding the basis here was not
-// caution -- it manufactured an unresolvable magnitude out of rows that had already stated their
-// answer, and every consumer wanting bytes then had to re-guess what the census had thrown away.
-// One did, and read decimal gigabytes as gibibytes.
-//
-// The unstated and mixed arms still degrade to the basis-less magnitude, which is the honest
-// reading when the sample genuinely does not agree; quoted_magnitude_bytes refuses on it, so a
-// consumer cannot silently substitute a basis of its own choosing.
 type SampleQuotedBasis
   = SampleBasisDecimalGigabytes
   | SampleBasisBinaryGibibytes
   | SampleBasisUnstated
   | SampleBasisMixed
 
-// THE SAMPLE'S BASIS IS COUNTED, NOT COMPARED PAIRWISE. An earlier revision folded an accumulator
-// and asked whether each row's basis equalled it, which needed a hand-rolled equality over the
-// coproduct and carried the asymmetry every accumulator-versus-element comparison carries -- the
-// first row is privileged and the predicate has to say what "not yet seen" means. Counting each
-// arm removes the predicate and the asymmetry together: unanimity is then a statement about the
-// tallies, decided the same way whichever order the rows arrive in.
 type BasisTally {
   decimal: Nat
   binary: Nat
@@ -185,18 +154,6 @@ fn sample_quoted_basis(rows: List<RunnerShapeRow>) -> SampleQuotedBasis {
   }
 }
 
-// THE SAMPLE'S UNIT WORD, checked for unanimity rather than taken from
-// whichever row the fold happened to visit last.
-//
-// The previous form folded with an arm that overwrote the accumulator
-// unconditionally, so it returned the TAIL row's label while reading like a
-// unanimity check — a mixed sample would have silently relabelled the derived
-// per-vCPU magnitude with whatever came last (review 53633). Both label arms
-// are constructible today, so this was reachable rather than theoretical.
-//
-// A ratio is only meaningful across figures quoted in ONE unit, so a mixed
-// sample is not a labelling nuisance to resolve — it is a sample that has no
-// single ratio, and it refuses.
 type SampleUnitLabel
   = SampleUnitLabelUniform { label: NonEmptyStr }
   | SampleUnitLabelMixed { first_label: NonEmptyStr, divergent_label: NonEmptyStr }

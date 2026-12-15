@@ -4,32 +4,16 @@ import std.optional { Optional }
 import std.types { Bool, List, String }
 import std.algebra { collection_concat_shape }
 
-// THE REPOSITORY'S STORAGE POLICY (gunbc.plans.source_layout_authority (deleted 2026-11-08), R5). Module `a.b.c` lives
-// at `<root(a)>/b/c.dag`: the namespace root decides which tree holds a module and whether the
-// namespace is itself a directory of that tree. The generic rule, the lookup and the check are
-// v2.compiler.source_authority; this module is the POLICY they are handed at the entry boundary
-// (v2.cli.repository_layout turns it into their types). It imports nothing but std.types, so a
-// v2-compiled entry can import it without crossing the tree direction the storage lookup refuses.
-//
-// The namespace rows themselves are gunbc.source_layout_namespaces: one row per namespace that
-// directly contains modules, parents derived, no per-module rows -- the union of one row file per
-// source tree (gunbc.layout_namespace_row, a derived roster below), so a repository whose dag/ is
-// composed into gunbc's declares its own namespaces beside gunbc's. Whether a file is generated is
-// NOT recorded here -- gunbc.generated_artifact_registry is that fact's single authority, and the
-// layout check joins it at file level.
 type LayoutTree
   = LayoutTreeV2
   | LayoutTreeDag
 
-// A namespace whose modules live in a tree other than the default, and whether the namespace is
-// elided from the relative path (the v2 tree is src/v2, not src/v2/v2).
 type LayoutNamespaceRoot {
   namespace: String
   tree: LayoutTree
   elides_namespace: Bool
 }
 
-// The directory, relative to the repository root, a tree is bound to.
 fn layout_tree_directory(tree: LayoutTree) -> String {
   match tree {
     LayoutTreeV2 => "src/v2"
@@ -47,12 +31,8 @@ fn layout_namespace_roots() -> List<LayoutNamespaceRoot> {
   ]
 }
 
-// THE NAME-TO-PATH MAPPING, written once: module `a.b.c` is stored at `<root(a)>/b/c.dag`, where
-// the namespace row names the tree and whether the namespace itself is elided from the relative
-// path. A module in no listed namespace lives in the default tree with its full name.
 fn layout_module_storage_path(module: String) -> Optional<String> {
   let namespaces = layout_namespace_roots() |> map(r => r.namespace)
-  // A bare namespace, or a bare top-level name, has no file: refuse, never fabricate a path.
   if !contains(module, ".") || namespaces |> any(n => n == module) {
     Absent
   } else {
@@ -77,16 +57,6 @@ fn layout_module_storage_path(module: String) -> Optional<String> {
   }
 }
 
-// THE PATH-TO-NAME MAPPING: the INVERSE of the rule above, written beside it and validated against
-// it rather than re-spelled. A path names exactly the module whose storage path is that path -- a
-// candidate name is accepted only when layout_module_storage_path sends it straight back to this
-// path -- so the tree directories and the namespace elision are read from the same rows the forward
-// rule reads and can never drift from them. A path no module maps to (a Rust crate file under
-// src/v1, a workflow, a script, a fixture: `src/v1`, `fixtures/` and `test/` are outside the
-// governed roots by design, as their note below says) names NO module and comes back Absent. A
-// consumer must treat that Absent as a fact it did not establish, not as an empty reach: the caller
-// deciding who reviews a change reads it as "this change touches something no module names, so its
-// reach is unknown" and keeps every reviewer (gunbc.design_argument::fail_closed).
 fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
   if !ends_with(s: path, suffix: ".dag") {
     Absent
@@ -96,8 +66,6 @@ fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
       Present { value: rest } => [rest]
       Absent => []
     })
-    // Each stem spells one name per namespace row (the elided rows re-enter through their namespace)
-    // plus the plain dotted spelling; the forward rule below is what actually decides.
     let candidates = flat_map(rests, rest => concat([dotted_of(rest)], map(layout_namespace_roots(), r => concat(r.namespace, concat(".", dotted_of(rest))))))
     let agreeing = filter(candidates, n => match layout_module_storage_path(module: n) {
       Present { value: p } => p == path
@@ -110,7 +78,6 @@ fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
   }
 }
 
-// The storage directory of a tree, with its trailing separator, stripped from a path stem.
 fn strip_storage_dir(stem: String, dir: String) -> Optional<String> {
   let prefix = concat(dir, "/")
   if starts_with(s: stem, prefix: prefix) {
@@ -120,34 +87,14 @@ fn strip_storage_dir(stem: String, dir: String) -> Optional<String> {
   }
 }
 
-// A relative storage path under a tree is the module name with every separator read as a dot.
 fn dotted_of(relative: String) -> String {
   replace(s: relative, from: "/", to: ".")
 }
 
-// THE GOVERNED ROOTS, written down: the layout check enumerates exactly these two tree
-// directories. src/v1 (the seed's own Rust crate and its mirrors), fixtures/ and test/ are outside
-// by design -- they hold no module the storage rule names, and a malformed non-module byte string
-// belongs there rather than in a governed tree. Leaving them out is therefore a fact of this
-// policy, not something the check merely fails to look at.
 fn layout_governed_roots() -> List<String> {
   [layout_tree_directory(tree: LayoutTreeV2 {}), layout_tree_directory(tree: LayoutTreeDag {})]
 }
 
-// A NAMESPACE WHOSE ROSTER MODULE IS DERIVED, NOT STORED. A one-row-per-file ledger keeps each row in
-// its own module directly under `row_namespace`, and the list of them is a module with no file:
-// `<row_namespace>.roster`, contributed by source acquisition from the sibling modules that declare a
-// `row_type` row under their own stem (the rule, its names and its refusals are
-// v2.compiler.source_authority derived_roster_module and its neighbours; this row is the policy they
-// are handed, the same split as the namespace roots above). A file at the roster's storage path is
-// therefore never a source: it would be a second authority for the ledger's membership, which is
-// why acquisition refuses one it finds. For the two ledgers whose file an older seed wrote on every
-// walk (recurring_failure_mode, rung_drop), .gitignore and gunbc.repo_workspace also retire it;
-// gunbc.guarantee_stall's roster was a committed file that git removes on checkout, so it has no
-// such row.
-//
-// The policy states only what cannot be derived: which namespaces are ledgers, and the declared type
-// that selects a row. The roster's module name and declaration name follow from the namespace.
 type LayoutDerivedRoster {
   row_namespace: String
   row_type: String
@@ -159,6 +106,7 @@ fn layout_derived_rosters() -> List<LayoutDerivedRoster> {
     LayoutDerivedRoster { row_namespace: "gunbc.rung_drop", row_type: "RungDrop" },
     LayoutDerivedRoster { row_namespace: "gunbc.guarantee_stall", row_type: "GuaranteeStall" },
     LayoutDerivedRoster { row_namespace: "gunbc.layout_namespace_row", row_type: "LayoutNamespaceRow" },
-    LayoutDerivedRoster { row_namespace: "gunbc.integration_concern", row_type: "IntegrationConcern" }
+    LayoutDerivedRoster { row_namespace: "gunbc.integration_concern", row_type: "IntegrationConcern" },
+    LayoutDerivedRoster { row_namespace: "gunbc.planning.piece", row_type: "Piece" }
   ]
 }

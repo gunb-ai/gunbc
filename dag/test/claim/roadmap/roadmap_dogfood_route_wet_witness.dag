@@ -50,15 +50,6 @@ import gunbc.roadmap.roadmap_served_observation {
 import test.claim.roadmap.roadmap_authority_subtree_fixture { fx_authority_subtree_projection }
 import gunbc.roadmap.roadmap_belt_actuate { WorkflowAttemptsObserved }
 
-// WET CONTROLS FOR THE DOGFOOD START RECEIPT'S STORE (side-chat ruling on #13077 at e7e9ca9b). Each
-// claim builds a FRESH instance layout under a temporary directory and runs the production recorder
-// against it. The store root is the instance's attempt-state root -- the path the deployment's
-// attempt-state demand converges (gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_dispatch_attempt_state_directory, whose path is
-// the same dashboard_instance_dispatch_attempt_state_root) -- so a claim either leaves it missing,
-// as an unconverged host would, or creates it as the deploy does. On the required floor's
-// local-repo wet lane (v2.workflow.local_repo_wet_terminal local_repo_wet_schedule), with the
-// exclusion row in gunbc.ci.ci_layer_roots naming the temp-directory write.
-
 fn fresh_instance(tag: String) -> HostDashboardInstance {
   let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_dogfood_", tag, ".XXXXXX"], "")).path
   isolated_dashboard_instance(
@@ -75,8 +66,6 @@ fn fresh_instance(tag: String) -> HostDashboardInstance {
   )
 }
 
-// THE ATTEMPT'S LAUNCH RECORD, as the belt writes it at launch: the durable binding a pinned
-// snapshot is judged against (instance, node, attempt and the null launch revision the fixtures use).
 fn request_wire() -> String {
   attempt_request_binding_json(binding: RequestClaimBound { claim: "evt-claim" as NonEmptyStr as RoadmapEventId })
 }
@@ -96,9 +85,6 @@ fn converge_root(instance: HostDashboardInstance) -> HostDashboardInstance {
 
 data head: String = "b04485cffb000000000000000000000000000000"
 
-// THE PINNED EVIDENCE ESTABLISHES G3 AND G4: the live encoder's wire for this attempt over a Final
-// metering record and a published result -- the encoder's own output for observed inputs, so the
-// pinned check reads what production would pin.
 fn final_metering() -> AttemptMeteringRecord {
   AttemptMeteringRecord {
     node_id: "n1", attempt_key: "k1", metered_at: 1000, sealed_roster: Present { value: "seal" },
@@ -162,16 +148,12 @@ fn is_refused(r: DogfoodStartRecord) -> Bool {
   match r { DogfoodStartRefused { reason: _ } => true  DogfoodStartRecorded { receipt: _ } => false  DogfoodStartAlreadyRecorded => false  DogfoodStartNoCompleteAttempt => false }
 }
 
-// DISCRIMINATING RED: an instance whose attempt-state root was never converged refuses -- the store
-// does not create its root, and the recorder does not either -- and the refusal fails the tick.
 test fn an_unconverged_store_root_refuses_the_start_record() -> Bool {
   let r = dogfood_start_record_for_instance(instance: fresh_instance(tag: "unconverged"))
   is_refused(r: r)
     && (match belt_start_record_exit(start: r) { ExitSuccess => false  ExitFailure { code: _, reason: _ } => true })
 }
 
-// THE FRESH-ROOT CONTROL: once the deployment's root exists, the empty slot reads absent, no attempt
-// is complete, nothing is written, and the tick's tail stays successful.
 test fn a_converged_fresh_root_reads_absent_and_the_tick_tail_succeeds() -> Bool {
   let instance = converge_root(instance: fresh_instance(tag: "fresh"))
   let r = dogfood_start_record_for_instance(instance: instance)
@@ -180,15 +162,6 @@ test fn a_converged_fresh_root_reads_absent_and_the_tick_tail_succeeds() -> Bool
     && !dogfood_route_acceptance_holds_on(instance: instance)
 }
 
-// THE TICK TAIL'S ISSUE-QUERY SURFACE RENDERS OVER THE REAL STANDINGS READ: on a converged fresh
-// root the event carrier opens no snapshot, so the standings read is CarrierClosed over an
-// unobserved result; with one declared node on the plan, each row reads its standing, so the surface
-// must take the standings through the snapshot close and render that row, never abort the tick on
-// a carrier record where standings belong.
-// THE STANDINGS ARE NOW THE CALLER'S TO HAND IN: the served tick reads ONE admitted snapshot and hands
-// the same read to every surface that renders standings or events, so the surface no longer opens a
-// snapshot of its own (the side-chat verdict on gunb-ai/gunbc#17910, finding 1). A caller that is not the
-// tick -- this claim, for one -- takes the read itself, through the same close discipline.
 test fn the_issue_query_surface_renders_over_the_carrier_standings_read() -> Bool {
   let instance = converge_root(instance: fresh_instance(tag: "issueq"))
   let surface = served_observation_issue_query_surface(
@@ -202,10 +175,6 @@ test fn the_issue_query_surface_renders_over_the_carrier_standings_read() -> Boo
   (match surface.kind { IssueQueryRows => true  _ => false }) && surface.status == 200 && string_contains(s: surface.body, pattern: "shell-typed-invocation")
 }
 
-// PLANTING THROUGH THE GENERIC STORE, never a dogfood-start writer: the production module exposes
-// no writer but the evidence-derived recorder, so these claims occupy the slot with the CAS primitive
-// itself (its own first-writer and loser behaviour is test.claim.durable_cas_file_store_wet_witness's
-// subject) and ask what the recorder and the acceptance read make of what they find.
 fn plant(root: NonEmptyStr, bytes: String) -> Bool {
   match admit_cas_attempt_for_derived_payload(key: dogfood_start_receipt_key, expected: ExpectSlotAbsent, proposed: bytes as NonEmptyStr) {
     DerivedPayloadKeyNotSlotAddressable { key: _ } => false
@@ -218,10 +187,6 @@ fn plant(root: NonEmptyStr, bytes: String) -> Bool {
   }
 }
 
-// A RECEIPT VALID IN EVERY PINNED FACT IS STILL NOT THIS ATTEMPT'S START WHEN ITS LIVE RECORDS DO NOT
-// AGREE: the pinned evidence is the encoder's wire over a Final meter and a published result, and the
-// attempt has its launch and request records but no live returned-result event, so the instance-bound
-// read refuses at the durable G4 join and acceptance does not hold.
 test fn a_pinned_valid_receipt_without_live_g3_g4_records_is_refused() -> Bool {
   let instance = converge_root(instance: fresh_instance(tag: "recorded"))
   plant_launch(instance: instance)
@@ -230,8 +195,6 @@ test fn a_pinned_valid_receipt_without_live_g3_g4_records_is_refused() -> Bool {
     && !dogfood_route_acceptance_holds_on(instance: instance)
 }
 
-// THE ROUTE, NOT ONLY THE ANSWER: the refusal is the occupied-slot judgment's durable G4 join -- the
-// pinned receipt decoded and its request record matched -- not a decode failure of the pinned wire.
 fn refused_at_the_durable_result_join(r: DogfoodStartRecord) -> Bool {
   match r {
     DogfoodStartRefused { reason } => string_contains(s: reason, pattern: "not this instance's start: the attempt") && string_contains(s: reason, pattern: "returned result")
@@ -241,8 +204,6 @@ fn refused_at_the_durable_result_join(r: DogfoodStartRecord) -> Bool {
   }
 }
 
-// AN INVALID RECEIPT IN THE SLOT IS NOT A START: the recorder refuses rather than reporting a
-// recorded start, and the acceptance read does not hold.
 test fn an_invalid_receipt_in_the_slot_refuses_rather_than_reading_as_recorded() -> Bool {
   let instance = converge_root(instance: fresh_instance(tag: "invalid"))
   plant(root: dogfood_start_store_root(instance: instance), bytes: "{\"schema\": \"dogfood-start-receipt/v3\", \"attempt_key\": \"fabricated\"}")
@@ -250,9 +211,6 @@ test fn an_invalid_receipt_in_the_slot_refuses_rather_than_reading_as_recorded()
     && !dogfood_route_acceptance_holds_on(instance: instance)
 }
 
-// EVIDENCE FROM ANOTHER INSTANCE IS NOT THIS INSTANCE'S START: a receipt whose pinned service evidence
-// names another instance, copied into this instance's slot, is refused by the recorder and does not
-// satisfy the acceptance read, even though node and attempt match.
 test fn a_receipt_pinning_another_instances_evidence_is_not_a_start_here() -> Bool {
   let instance = converge_root(instance: fresh_instance(tag: "foreign"))
   plant_launch(instance: instance)
@@ -262,9 +220,6 @@ test fn a_receipt_pinning_another_instances_evidence_is_not_a_start_here() -> Bo
 }
 
 
-// THE STORE STAYS UNREADY WHILE A LEGACY FLAT RECEIPT REMAINS: a flat dogfood-start-receipt.<gen> in the shared
-// parent root (the layout move has not run) refuses the recorder and the acceptance read, though the member
-// exists and is empty -- never a dual read of both layouts.
 test fn a_legacy_flat_receipt_keeps_the_store_unready_and_acceptance_false() -> Bool {
   let instance = converge_root(instance: fresh_instance(tag: "legacy"))
   let flat = Filesystem.Write(path: join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/dogfood-start-receipt.1"], ""), content: wire(pr: "4242")).success

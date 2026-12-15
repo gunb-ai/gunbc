@@ -21,43 +21,12 @@ import v2.std.fn_index {
   param_names_of
 }
 
-// THE INSTRUMENT BEHIND TWO CLAIMS IN v2.std.fn_index, so that neither is a transcribed number.
-//
-// CLAIM ONE — the depth-one `atom_identities_in_node` is extensionally the fold_node reader that
-// #10156 replaced. `legacy_atoms` below is that reader reconstructed exactly, discarded child atoms
-// and all; `disagreeing_with_legacy` is the count of live declarations on which the two differ, and
-// it is what the exit verdict reads. This is the claim's discriminating control: change either
-// reader's grain and the run refuses.
-//
-// CLAIM TWO — depth one is the wrong grain at a declaration ROOT. `root_callees_lost_to_depth_one`
-// counts live declarations whose callees are invisible to a depth-one read of `decl.output` but
-// visible to a transitive one. It is the population `call_reachable_decls` could not leave before
-// `callees_from_decl` was moved onto `atom_identities_in_subtree`.
-//
-// CLAIM THREE -- the size of the over-approximation the deeper read inherits.
-// `param_collisions` counts live declarations that reference one of their OWN parameters by a
-// lexeme that also names a declaration, which is the one sender in the shared atom channel that
-// `callees_from_decl` can now exclude from declared structure. It is the population that would
-// become false call edges without that exclusion; the residue (record constructors, variant
-// values, non-path literals) is not measurable here for the same reason it is not excludable --
-// the skeleton gives it no distinguishing shape.
-//
-// NOT A FLOOR WITNESS AND DELIBERATELY NOT ONE. It reads `fn_arrow_decl_facts_live` over the two
-// source roots the required lanes pass, and that whole-tree cost is the standing blocker recorded in
-// v2.test.claim.enforcement.determinism_transitive_witness; enrolling a whole-corpus subject on the
-// per-subject line would repeat exactly the finding that file documents. The grain claims are held
-// at the floor by fixture rows there; this is the re-derivation entry point for the corpus numbers.
 data construction_justification: ConstructionJustification = ConstructionJustification {
   class: WallAfterGrounding { dissolves_to: SingleAuthority }
 }
-
-// Next-rung: gunbc.guarantee_stall.fn_index_depth_agreement_floor_enrollment_stall.
 
 data empty_symbol_list: List<Symbol> = []
 data empty_string_list: List<String> = []
 data no_terminal_callees: List<String> = []
 
-// THE SUBJECT IS CALLER-NAMED SINCE gunbc#10245, so this instrument states the pools it measures
-// rather than inheriting whatever the acquisition used to walk. These are the two source roots the
-// required lanes pass, which is the population every claim in this repository is judged over.
 data agreement_pool_roots: List<String> = ["dag", "src/v2"]

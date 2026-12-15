@@ -29,30 +29,6 @@ import extdeps.github.actions_runner { ActionsRunnerRelease }
 
 data runner_microvm_shakedown_disposition: ConstructionMechanism = SingleAuthority
 
-// THE SHAKEDOWN'S WORK, DEMAND AND OFFER, DERIVED ONCE FOR BOTH SIDES OF THE RESERVATION.
-//
-// A microVM attempt is derived from a reservation on the cell (gunbc.runner.runner_microvm_attempt:
-// the attempt id is the reservation's work key and generation), and the reservation is re-read
-// from the host CAS by the slot controller in a LATER PROCESS than the one that placed it
-// (gunbc.fabric.fabric_required_build_cell observe_required_build_cell_wet compares the held owner
-// against fabric_hold_owner(demand, offer)). So the placer and the controller must derive the
-// SAME demand and offer from one authority, or the controller reads a hold it cannot name and
-// refuses every attempt as ReservationPayloadWorkMismatch. This module is that authority.
-//
-// THE WORK IS THE SHAKEDOWN'S OWN, NOT THE REQUIRED FLOOR'S. The required build Work
-// (gunbc.fabric.fabric_witness_run required_witnesses_build_work) is keyed on a verified git commit and
-// tree, which a controller running from a release locus with no repository cannot re-derive. The
-// shakedown's contract is what the guest actually does -- boot the cited image, register the cited
-// runner release under the attempt's JIT credential, serve ONE dispatched GitHub job, exit -- and
-// its REQUIREMENTS are the floor's (memory demand, threads, trust domain, capabilities), so the
-// guest is shaped for the floor job the acceptance sequence ends with, and the planner's
-// reservation arm admits it on the fleet's own trust domain. A smaller job run through this Work
-// proves the LIFECYCLE and not floor fit, exactly as the brief admits it.
-//
-// EVERY IDENTITY BELOW IS DERIVED FROM THE SLOT AND THE CONTRACT, NEVER AUTHORED PER RUN: the
-// work key from the contract and requirements (product.fabric.work derive_work_key), the demand
-// and offer keys from the slot instance name, the executor from the cell's allocation key. Two
-// processes on two days compute the same values, which is the whole point.
 fn microvm_shakedown_contract(image: RunnerGuestImage, vmm: FirecrackerRelease) -> WorkContract {
   WorkContract {
     execution: MaterializedProgram {
@@ -85,11 +61,6 @@ fn microvm_shakedown_work() -> Work<NonEmptyStr> {
   )
 }
 
-// ONE AUTHORITY FOR EVERY JOB A MICROVM CELL IS OFFERED FOR. The shakedown was the first such job and
-// its demand, offer and attempt builders were written for it alone; a revision job
-// (gunbc.runner.runner_revision_job_main) is the same kind of cell offer for another Work, so the
-// builders take the job and the shakedown is one instance of it. The shakedown's identities are
-// byte-identical to what they were: its name is "microvm-shakedown", its region the shakedown slot.
 type MicroVmCellJob {
   name: NonEmptyStr
   work: Work<NonEmptyStr>
@@ -116,10 +87,6 @@ fn microvm_job_offer_id(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> Fabric
   FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-offer-", runner_slot_instance_name(slot: slot)], "") as OfferKey }
 }
 
-// THE ATTEMPT THE CELL IS GRANTED TO, derived like the demand and the offer so the broker that
-// issues the grant and the controller that re-reads it name the same attempt without passing it.
-// One attempt per slot and job: a later grant on the same slot is a different grant because its
-// lease generation differs (product.fabric.grant_issue derive_grant_key), not because the attempt does.
 fn microvm_job_attempt_id(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
   FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-attempt-", runner_slot_instance_name(slot: slot)], "") as ExecutionAttemptKey }
 }
@@ -163,9 +130,6 @@ fn microvm_shakedown_attempt(slot: RunnerSlotIdentity) -> Attempt<NonEmptyStr> {
   microvm_job_attempt(slot: slot, job: microvm_shakedown_job())
 }
 
-// THE MONEY TERMS ARE THE FCI-1 PROBE'S, because the fleet prices its own cells at nothing and the
-// budget is a wall against a fixture defect rather than a market: a reservation refused on money
-// here would be a broken row masquerading as a market answer (the probe's 50/51 split argument).
 data microvm_shakedown_budget_account: BudgetAccountId = "fleet-ci" as BudgetAccountId
 
 fn microvm_shakedown_maximum_buy_order() -> MoneyAmountMicro {
@@ -176,12 +140,6 @@ fn microvm_shakedown_demand(slot: RunnerSlotIdentity) -> Demand<NonEmptyStr> {
   microvm_job_demand(slot: slot, job: microvm_shakedown_job())
 }
 
-// THE ACCOUNT THE BROKER ENCUMBERS IS THE DEMAND'S OWN, appropriated at exactly the demand's maximum
-// buy order: the budget can admit whatever this demand may spend and nothing beyond it. It is a PURE
-// VALUE with no entries, because no ledger for the fleet-ci account is persisted anywhere yet -- the
-// broker's advanced account is reported in its receipt and not stored, which is the same standing the
-// FCI-1 probe's account has. A persisted fleet ledger is not this lane's to model; the offer's quote
-// is zero, so the encumbrance this reservation takes is zero whatever ledger it is taken against.
 fn microvm_shakedown_account() -> MoneyAccount {
   MoneyAccount {
     account: microvm_shakedown_budget_account,
@@ -194,8 +152,6 @@ fn microvm_shakedown_account() -> MoneyAccount {
   }
 }
 
-// THE ROUTE IS THE FLEET'S OWN SLOT, CITED BY DECLARATION: the provider is the fabric slot roster
-// that admits the shakedown slot, the service is the unit that serves it, the region is the slot.
 fn microvm_job_route(job: MicroVmCellJob) -> ProviderRoute {
   ProviderRoute {
     provider: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "fabric_execution_slot_identities"),
@@ -231,4 +187,3 @@ fn microvm_job_offer(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> SupplierO
 fn microvm_shakedown_offer(slot: RunnerSlotIdentity) -> SupplierOffer<NonEmptyStr> {
   microvm_job_offer(slot: slot, job: microvm_shakedown_job())
 }
-

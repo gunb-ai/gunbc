@@ -41,36 +41,12 @@ type DependencyView {
   usage_site: Node
 }
 
-// THE PREREQUISITE RELATION, WITH ITS SUBJECT AS A PARAMETER.
-//
-// A dependency is a direction between two things plus what kind of dependence it is, and that shape
-// does not vary with what the two things are. DependencyView above is the COMPILER'S instantiation
-// of it: its subject is Node and it additionally carries usage_site, an AST occurrence that only
-// means anything when the subject is program structure. Those extra facts are compiler metadata, not
-// part of the relation, which is why the relation is extracted from underneath rather than
-// DependencyView being widened -- widening it would push a Node-shaped carrier onto every consumer
-// of a relation whose subject is not program structure at all.
-//
-// WHY THIS IS EXTRACTED RATHER THAN A SECOND GRAPH. Host convergence needs exactly this relation
-// over planned operations: a unit file must exist before the manager can register it, a runtime must
-// be materialized before a service that runs it can start. Answering that with its own graph would
-// fork readiness, cycle detection and layering -- three things that are easy to reimplement and easy
-// to reimplement subtly wrong -- and would leave two authorities answering one question, which is
-// the violation this module exists on the correct side of. The kinds it needs are already in the
-// closed vocabulary above (ResourceDependsOn for an enduring requirement, BarrierBefore for a
-// procedural one), modelled before any consumer existed.
-//
-// The subject carries no equality constraint. Callers supply one, exactly as the membership spine
-// takes key_eq rather than assuming its members are comparable.
 type DependencyRelation<Subject> {
   prerequisite: Subject
   dependent: Subject
   kind: DependencyKind
 }
 
-// The compiler's view IS a relation over Node once its occurrence metadata is set aside. Naming the
-// projection means the scheduler consumes one shape, and the Node case stays a caller of the general
-// path rather than a parallel implementation of it.
 fn dependency_view_relation(view: DependencyView) -> DependencyRelation<Node> {
   DependencyRelation {
     prerequisite: view.source,
@@ -85,37 +61,17 @@ fn dependency_view_relations(views: List<DependencyView>) -> List<DependencyRela
   })
 }
 
-// ACTIVATION: A SELECTOR AND THE STATICALLY KNOWN ALTERNATIVES IT CHOOSES AMONG (plan section 2.4, D4: a
-// static demand with a runtime selector, never a dynamic edge). `site` demands `selector`, then EXACTLY ONE
-// of `alternatives`, the one the selector's value picks. That "exactly one" is the fact a flat prerequisite
-// row cannot carry -- a row per alternative would make every arm a prerequisite and run the untaken ones --
-// so this is deliberately NOT a DependencyKind and is never projected into DependencyRelation: a consumer
-// that reads only prerequisite rows must not be able to see an alternative as something to schedule. What
-// is demanded unconditionally (the selector) is an ordinary demand of the site; this type carries only the
-// choice.
-//
-// The subject is a parameter exactly as DependencyRelation's is: the compiler instantiates it over Node,
-// the demand engine over demand identity. The selector kind (condition or scrutinee) is not carried: it is
-// the site's own behavior. The alternatives are a FreeSemigroup because a demand carries a real choice: a
-// site with none (a scrutinee-only Match, admitted when inference judges the scrutinee uninhabited) is not
-// an ActivationDemand and gets its own disposition in the deriving module; no alternative is fabricated.
 type ActivationDemand<Subject> {
   site: Subject
   selector: Subject
   alternatives: FreeSemigroup<ActivationAlternative<Subject>>
 }
 
-// ONE ALTERNATIVE: the root that runs if chosen, and what chooses it. `root` is the arm's body for a Match
-// and the then/else node for a Branch.
 type ActivationAlternative<Subject> {
   selected_by: ActivationSelection<Subject>
   root: Subject
 }
 
-// WHAT SELECTS AN ALTERNATIVE, keyed by the child's slot rather than by a bare position or by equality of
-// its node (the normalized tree shares equal nodes, so a node cannot say which role it plays). A Branch's
-// alternative is its then or else slot; a Match's is the arm's pattern, with the arm's ordinal among the
-// site's positional children.
 type ActivationSelection<Subject>
   = SelectedByBranchSlot { slot: BranchSlot }
   | SelectedByPattern { ordinal: ChildOrdinal, pattern: Subject }
@@ -284,10 +240,6 @@ fn dependency_lens(root: Node) -> List<DependencyView> {
   )
 }
 
-// A layer is a set of subjects with no prerequisite among them still outstanding, so it is the same
-// shape whatever the subjects are. Parameterized for the same reason the relation above is: the
-// compiler schedules Nodes and host convergence schedules planned operations, and layering is one
-// concept rather than one per subject.
 type ReadinessLayer<Subject> {
   ready: List<Subject>
 }

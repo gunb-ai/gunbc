@@ -9,17 +9,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WITNESSES THAT THE EXACTNESS VERDICT IS A REACHABILITY CLAIM, NOT A NAMING CLAIM
-// (v2.compiler.module_acquisition acquisition_exactness). The verdict says the read set IS the requested
-// closure, so a member counts as requested only when the entries reach it along the requests of members
-// that are themselves reached. Each RED below is a receipt in which EVERY member is named by some
-// member's request, so a union over all requests certifies it, and no entry reaches the member the
-// verdict must name. Each is paired with a positive control that differs in the one fact that makes the
-// member reachable, so the RED cannot be satisfied by some unrelated refusal.
-//
-// Every receipt reads exactly the members it holds, so read-twice, member-not-read and
-// read-without-member cannot be the cause of a verdict.
-
 fn reach_member(name: String, imports: List<String>) -> AcquiredModule {
   a_member(
     name: name,
@@ -46,8 +35,6 @@ fn from_entry(modules: List<AcquiredModule>) -> String {
   reach_verdict(entries: [entry_name], modules: modules)
 }
 
-// ---- reached: the positive controls -----------------------------------------------------------------------
-
 test fn a_chain_the_entry_reaches_is_exact() -> Bool {
   from_entry(modules: [
     reach_member(name: entry_name, imports: ["v2.test.reach.a"]),
@@ -56,8 +43,6 @@ test fn a_chain_the_entry_reaches_is_exact() -> Bool {
   ]) == "exact"
 }
 
-// A cycle is not the defect; a cycle NO ENTRY REACHES is. Here the entry reaches a, and a and b request
-// each other.
 test fn a_cycle_the_entry_reaches_is_exact() -> Bool {
   from_entry(modules: [
     reach_member(name: entry_name, imports: ["v2.test.reach.a"]),
@@ -94,8 +79,6 @@ test fn every_entry_of_several_reaches_its_own_closure() -> Bool {
   ) == "exact"
 }
 
-// A reference made by a REACHED member selects the module that owns it, and what that module requests is
-// reached in turn.
 test fn a_reference_by_a_reached_member_reaches_the_module_that_owns_it() -> Bool {
   from_entry(modules: [
     reach_member(name: entry_name, imports: ["v2.test.reach.a"]),
@@ -105,9 +88,6 @@ test fn a_reference_by_a_reached_member_reaches_the_module_that_owns_it() -> Boo
   ]) == "exact"
 }
 
-// ---- unreached: the REDs a union over all requests certifies ------------------------------------------------
-
-// RED: A DISCONNECTED CYCLE. a and b request each other and nothing reached requests either.
 test fn a_disconnected_cycle_is_refused() -> Bool {
   from_entry(modules: [
     reach_member(name: entry_name, imports: []),
@@ -116,7 +96,6 @@ test fn a_disconnected_cycle_is_refused() -> Bool {
   ]) == "read-not-requested:v2.test.reach.a"
 }
 
-// RED: A DISCONNECTED SELF-LOOP. s requests itself, which names it and reaches nothing.
 test fn a_disconnected_self_loop_is_refused() -> Bool {
   from_entry(modules: [
     reach_member(name: entry_name, imports: []),
@@ -124,9 +103,6 @@ test fn a_disconnected_self_loop_is_refused() -> Bool {
   ]) == "read-not-requested:v2.test.reach.s"
 }
 
-// RED: A MODULE REQUESTED ONLY BY AN UNREACHABLE MODULE. t is named by u, and u is named by nobody the
-// entry reaches, so t is requested by no reached member; the verdict names t, the first such member in
-// acquisition order, where a union over all requests would have named only u.
 test fn a_module_requested_only_by_an_unreachable_module_is_refused() -> Bool {
   from_entry(modules: [
     reach_member(name: entry_name, imports: []),
@@ -135,8 +111,6 @@ test fn a_module_requested_only_by_an_unreachable_module_is_refused() -> Bool {
   ]) == "read-not-requested:v2.test.reach.t"
 }
 
-// RED: THE OWNER OF A REFERENCE MADE ONLY BY AN UNREACHABLE MODULE. The reference names owner, and the
-// member making it is not reached.
 test fn a_module_referenced_only_by_an_unreachable_module_is_refused() -> Bool {
   from_entry(modules: [
     reach_member(name: entry_name, imports: []),
@@ -145,12 +119,6 @@ test fn a_module_referenced_only_by_an_unreachable_module_is_refused() -> Bool {
   ]) == "read-not-requested:v2.test.reach.owner"
 }
 
-// ---- a reference selects its longest member prefix, and no shorter one ------------------------------------
-
-// RED: BOTH THE LONGEST AND A SHORTER PREFIX WERE READ. The lookup probes longest-first and reads the first
-// file present, so a reference whose longest prefix is a member selected that module; the shorter prefix is
-// a member too, but this reference did not ask for it and nothing else does. A union over every prefix of
-// every reference names it anyway.
 test fn a_shorter_prefix_read_beside_the_longest_is_refused() -> Bool {
   from_entry(modules: [
     reach_referencing(name: entry_name, spelling: "v2.test.reach.owner.value"),
@@ -159,7 +127,6 @@ test fn a_shorter_prefix_read_beside_the_longest_is_refused() -> Bool {
   ]) == "read-not-requested:v2.test.reach"
 }
 
-// Positive: the same two members, with the shorter one asked for by an import of its own.
 test fn a_shorter_prefix_that_something_else_requests_is_exact() -> Bool {
   from_entry(modules: [
     a_member(
@@ -175,7 +142,6 @@ test fn a_shorter_prefix_that_something_else_requests_is_exact() -> Bool {
   ]) == "exact"
 }
 
-// Positive: when the longer prefix is not a member, the reference selects the shorter one.
 test fn a_reference_whose_longer_prefix_is_not_a_member_selects_the_shorter() -> Bool {
   from_entry(modules: [
     reach_referencing(name: entry_name, spelling: "v2.test.reach.owner.value"),

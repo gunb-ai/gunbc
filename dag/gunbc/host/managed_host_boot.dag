@@ -39,54 +39,16 @@ import gunbc.host.bmc_control_binding {
   bmc_control_binding,
 }
 
-// THE BOOT'S ONE-SHOT SELECTION IS BOOT POLICY for the pair (host, boot), so it is decided here and
-// never passed in: gunbc.host.host_reset_boot_selection decides the reset arm's own, and neither
-// admission accepts the other's value. The selection is DERIVED from the host's facts -- the
-// platform architecture its board admits and the controller's virtual-media capability, both read
-// through the release the controller REPORTS -- with no host-name branch: a second machine whose board
-// admits the same SoC and whose controller row carries the same media profile gets the same selection
-// with no code change. A host that cannot have a selection decided for it is not bootable however
-// capable its controller.
-//
-// THERE IS NO SUPPLIED-TABLE SIBLING ANY MORE. It existed so a claim could put a DRIFTED release row
-// under a real host and assert the boot refused; review 81366 removed the drifted state from the model
-// (the catalog derives each row's release from the artifact the entry carries), so there is no such row
-// to supply and a second entry point would only be a path a consumer could be routed around, with no
-// claim left that can go red on it.
-// THE EVIDENCE PARAMETER IS THE CURRENT RELEASE'S AUTHORITY. The host's access observation is consulted
-// for the controller's IDENTITY (endpoint, board) and never for which build it runs: the build comes from
-// the operation evidence, folded by megarac_current_build inside host_capability_row. Threading it here
-// rather than reading it off the host is deliberate -- the access standing is immutable probe evidence, so a
-// reflashed unit's row would otherwise keep naming the build it was probed on. Production passes
-// mtcollins1_megarac_operation_evidence(); there is no default and no fallback to the historical field.
 fn boot_selection(evidence: MegaRacOperationEvidence, host: ManagedHost) -> VirtualMediaBootSelectionOutcome {
   decide_virtual_media_boot_selection(evidence: evidence, access: host.access)
 }
 
-// THE ONE RECORD A BOOT ATTACHES, SELECTS, POWER-CYCLES AND JUDGES. sole_constructor, so admit_boot_subject
-// is its only mint: the host is the managed row the boot is for, the route is its BOUND CONTROL ROUTE
-// (gunbc.host.bmc_control_binding BmcControlBoundRoute, minted by the join beside the endpoint check) --
-// every write reads the endpoint, the account and the observed reading through it -- the selection is the boot arm's policy for that host, and the medium is the value
-// the boot was admitted with. Nothing downstream takes a second copy of any of them, so an attach cannot
-// present one medium while the verdict judges another.
 type AdmittedBootSubject sole_constructor {
   host: ManagedHost
   route: BmcControlBoundRoute
   medium: BootMedium
-  // WHICH BOOT-CONTROL TARGET THE BOOT ARMS (gunbc.boot_artifact_delivery BootControlTarget, the existing
-  // protocol-neutral type; no second sum). The selection is DERIVED from it -- cdrom for removable media,
-  // pxe for the network -- by the one mint. On the network arm `medium` is the boot ARTIFACT whose digest
-  // the edge-served kernel/ISO must equal, not a CD; the delivery's own evidence (an observed PXE offer)
-  // exists only after power-on, so it is minted into the run record and never held here.
   control: BootControlTarget
   selection: IpmiBootSelection
-  // THE CAPABILITY ROW THE SELECTION WAS ADMITTED ON, carried from the one resolution pass
-  // (gunbc.host.virtual_media_boot_selection decide_virtual_media_boot_selection). Downstream
-  // consumers -- boot_drive_handoff and the handoff admission it drives -- answer their capability
-  // questions off THIS row, never off the access observation's firmware: the observation records what
-  // was PROBED at intake, and after a reflash that is the wrong release (the side-chat defect: the
-  // live handoff read the historical 0.32 row while the boot was admitted on 0.45.3). An admitted
-  // subject without its row cannot be written -- sole_constructor, and the only mint binds it.
   capability_row: BmcFirmwareReleaseCapabilityRow
   execution_revision: NonEmptyStr
 }
@@ -124,9 +86,6 @@ fn admit_boot_subject(
   }
 }
 
-// THE NETWORK-BOOT ARM'S ADMISSION: the same binding, the pxe selection and BootFromNetworkPxe. A separate
-// entry because which boot a host takes is boot policy, so the removable-media callers keep their
-// signature and their subject; neither entry accepts the other's selection.
 fn admit_pxe_boot_subject(
   evidence: MegaRacOperationEvidence,
   host: ManagedHost,
@@ -150,8 +109,6 @@ fn admit_pxe_boot_subject(
   }
 }
 
-// THE SAME ADMISSION FOR A HOST NAME, over the rows it is given: a host that is not a managed host is
-// refused by that cause, never booted with defaults.
 fn boot_subject_admission_in(
   evidence: MegaRacOperationEvidence,
   hosts: List<ManagedHost>,
@@ -184,7 +141,6 @@ fn boot_subject_admission_for(
   }
 }
 
-// THE PXE ADMISSION FOR A HOST NAME: the same membership read as boot_subject_admission_for, the pxe selection.
 fn boot_subject_pxe_admission_for(
   evidence: MegaRacOperationEvidence,
   host: HostIdentity,
@@ -203,8 +159,6 @@ fn boot_subject_pxe_admission_for(
   }
 }
 
-// THE ONE DECISION OF HOW A BOOT CONTROL IS ACTUATED. Every actuation step that depends on the control (the media attach and its route step, the handoff) consumes this
-// one value, so a new control variant cannot be routed two ways. Only the virtual-media route issues the attach operations; a network-arm subject never reaches them.
 type BootActuationRoute
   = ActuateViaVirtualMedia
   | ActuateOverNetwork
@@ -218,7 +172,6 @@ fn boot_control_route(control: BootControlTarget) -> BootActuationRoute {
   }
 }
 
-// The reasons a route issues no media attach, each stated once; the virtual-media route has none, so there is no reason function over the whole route.
 data boot_network_no_media_reason: NonEmptyStr = "network boot: this boot presents no virtual medium, so no media attach operation is issued" as NonEmptyStr
 
 data boot_uefi_http_no_media_reason: NonEmptyStr = "UEFI HTTP boot has no actuation route in this lane, so no media attach operation is issued" as NonEmptyStr
@@ -238,7 +191,6 @@ fn boot_subject_refusal_cause_text(cause: BootSubjectRefusalCause) -> String {
   }
 }
 
-// Absent means the boot was admitted; the text is what a refused caller prints.
 fn boot_subject_admission_refusal(admission: BootSubjectAdmission) -> NonEmptyStr? {
   match admission {
     BootSubjectAdmitted { subject: _ } => none
@@ -247,8 +199,6 @@ fn boot_subject_admission_refusal(admission: BootSubjectAdmission) -> NonEmptySt
   }
 }
 
-// THE NAME THE HOST'S CAPTURE ENVELOPE BINDS TO, and the controller the subject drives, read off the
-// admitted binding rather than restated.
 fn boot_subject_machine(subject: AdmittedBootSubject) -> NonEmptyStr {
   subject.host.host as NonEmptyStr
 }

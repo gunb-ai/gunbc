@@ -65,7 +65,6 @@ import gunbc.spark.dgx_procurement {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SPARK-0 green-by-execution proof. The RED control (w_red_admission_without_evidence_refuses) is the deliverable per the brief: constructing a DgxSparkDeployment from vendor catalog data plus procurement intent alone, with no FleetLifecycleEnvelope, must REFUSE -- physical binding evidence (a real device_identity.py observation) is absent, and catalog+intent can never substitute for it. w_admission_with_real_evidence_succeeds is the positive control proving the same function admits once that evidence is supplied, so the RED control is proven to be a real discriminator and not a permanently-broken function. w_red_admission_with_wrong_tool_evidence_refuses is a second RED control (review 49032): presence of ANY FleetLifecycleEnvelope is not sufficient -- an envelope from a different tool (spark_updatectl.py, an UpdateControl observation) must also REFUSE, proving the wall discriminates on evidence identity, not mere presence. w_admission_when_envelope_host_disagrees_records_diagnostic_evidence is the SPARK-ALLOC-LAND-0 control: a disagreeing vendor host string must not block admission; it is recorded as diagnostic evidence on the admitted deployment instead. dgx_spark_catalog_row (extdeps.systems.nvidia) has no witness calling it by name but is exercised indirectly: it constructs nvidia_dgx_spark_1tb_catalog and nvidia_dgx_spark_4tb_catalog as data, and multiple witnesses above dereference both, so its body executes on every run of this file.
 test fn w_catalog_row_nests_gpu_from_grounded_authority() -> Bool {
   nvidia_dgx_spark_1tb_catalog.gpu.model == nvidia_gb10_gpu_catalog.model
     && nvidia_dgx_spark_1tb_catalog.gpu.model == "GB10 Blackwell GPU"
@@ -118,12 +117,6 @@ test fn w_reserved_identities_derive_from_the_router_binding_roster() -> Bool {
     && dgx_spark_reserved_identities() == map(dgx_spark_router_bindings, b => router_binding_identity(binding: b))
 }
 
-// The live state: each unit holds a Static, Active CR1000A reservation, and each slot is ASSIGNED to
-// one of them. This witness pins the assignment as an OperatorAllocation receipt rather than a
-// measurement: it asserts the addresses AND that every binding carries an attributable allocation,
-// so an assignment authored with no named authority reds here. Basis is ascending address order --
-// an arbitrary tie-break between identical units, which is exactly why it must be recorded as a
-// choice someone made.
 test fn w_slots_are_assigned_by_an_attributable_operator_allocation() -> Bool {
   count(observed_dgx_spark_router_reservations) == 0
     && fold(
@@ -137,10 +130,6 @@ test fn w_slots_are_assigned_by_an_attributable_operator_allocation() -> Bool {
     )
 }
 
-// Arrival is DERIVED from the observed reservation rows against the ordered unit count, never
-// stored beside them. The stored-flag version is what let this module claim the units had not
-// arrived while they sat on the LAN: prose cannot be kept in step with facts by discipline alone.
-// Asserted against the derivation's own inputs, so either arm is checked for agreeing with the rows.
 test fn w_arrival_standing_derives_from_the_observed_reservation_rows() -> Bool {
   count(observed_dgx_spark_router_reservations) == 0
     && match dgx_spark_arrival_standing() {
@@ -153,10 +142,6 @@ fn w_sold_on(u: DgxSparkDisposedUnit, date: String) -> Bool {
   match u.disposition { DgxSparkAssetSold { decision: d } => (d.decided_on as String) == date }
 }
 
-// EIGHT PROCURED AND RECEIVED, FOUR DISPOSED, FOUR RETAINED -- AND ONLY THE RETAINED ENTER A FLEET ROSTER.
-// The disposed units are typed sales under one attributable decision; the reserved identities (the
-// roster fleet, convergence, reservations and admission derive from) are exactly the retained bindings,
-// and no disposed unit's former slot is among them.
 test fn w_eight_procured_eight_sold_and_none_is_rostered() -> Bool {
   dgx_spark_procurement_intent.unit_count == 8
     && count(dgx_spark_disposed_units) == 8
@@ -182,7 +167,6 @@ fn synthetic_envelope_for(host: NonEmptyStr) -> FleetLifecycleEnvelope {
   }
 }
 
-// A synthetic reservation fixture, carrying the all-zero MAC so it can never be mistaken for an observed router row (the convention gunbc.network_identity_subsumption's post-install fixture uses). Its only job is to make the router-binding wall a proven discriminator: without a bound fixture the positive control could not exist, and a wall no input can pass proves nothing.
 fn synthetic_bound_binding_for(identity_host: NonEmptyStr, last_octet: Int) -> DgxSparkRouterBinding {
   SlotAssigned {
     identity: identity_host as HostIdentity,
@@ -202,7 +186,6 @@ fn synthetic_bound_binding_for(identity_host: NonEmptyStr, last_octet: Int) -> D
   }
 }
 
-// The dispatch-side facts a real collector run would carry: the SUBJECT it was dispatched against, the endpoint it reached, the attempt that produced these bytes, and a digest of the raw evidence. Every fixture below builds its observation this way, so no witness can accidentally re-introduce the defect the carrier exists to close -- there is no path here that derives a subject from the envelope.
 fn synthetic_observation(
   subject_host: NonEmptyStr,
   envelope_host: NonEmptyStr,
@@ -288,7 +271,6 @@ test fn w_red_admission_with_wrong_tool_evidence_refuses() -> Bool {
   }
 }
 
-// DEFECT 1 control, dispatch half: an observation DISPATCHED against srv9 must not admit a deployment for srv10, and the refusal names the dispatched subject -- the authority fact -- rather than anything the envelope printed.
 test fn w_red_admission_with_mismatched_dispatch_subject_refuses() -> Bool {
   match admit_dgx_spark_deployment(
     identity: operator_host_srv10,
@@ -305,9 +287,6 @@ test fn w_red_admission_with_mismatched_dispatch_subject_refuses() -> Bool {
   }
 }
 
-// SPARK-ALLOC-LAND-0 control: the observation is dispatched against srv10 with correct binding and
-// endpoint, but the unit PRINTED "srv9". Admission must still succeed; the disagreement is recorded
-// as diagnostic evidence on the deployment, never as a refusal.
 test fn w_admission_when_envelope_host_disagrees_records_diagnostic_evidence() -> Bool {
   let o = synthetic_observation(subject_host: "srv10", envelope_host: "srv9", last_octet: 223, attempt_label: "attempt-disagreeing-host")
   match admit_dgx_spark_deployment(
@@ -367,7 +346,6 @@ test fn w_red_admission_with_failed_observation_refuses() -> Bool {
   }
 }
 
-// A valid successful observation of srv3, a real fleet host, with a matching bound binding. It must still refuse: nothing about a valid observation of some host makes that host a machine the operator procured, and admitting one would let the procurement roster be written by whatever answered.
 test fn w_red_admission_of_unreserved_identity_refuses() -> Bool {
   let o = synthetic_observation(subject_host: "srv3", envelope_host: "srv3", last_octet: 221, attempt_label: "attempt-srv3")
   match admit_dgx_spark_deployment(
@@ -385,7 +363,6 @@ test fn w_red_admission_of_unreserved_identity_refuses() -> Bool {
   }
 }
 
-// An UNASSIGNED binding: everything else about this call is valid, so this isolates the assignment requirement as the sole reason for refusal. Both live slots are now decided; this uses a synthetic unassigned binding so the wall stays proven for the next unit that arrives before anyone has decided where it goes.
 test fn w_red_admission_with_pending_router_binding_refuses() -> Bool {
   match admit_dgx_spark_deployment(
     identity: operator_host_srv9,
@@ -419,7 +396,6 @@ test fn w_red_admission_with_mismatched_router_binding_refuses() -> Bool {
   }
 }
 
-// Evidence must arrive from the RESERVED endpoint. The subject, the binding and the envelope all agree here; only the address the collector actually reached differs from the one reserved for that subject, which is the case where a machine answered on an address nobody reserved for it.
 test fn w_red_admission_from_unreserved_endpoint_refuses() -> Bool {
   let o = synthetic_observation(subject_host: "srv9", envelope_host: "srv9", last_octet: 231, attempt_label: "attempt-wrong-endpoint")
   match admit_dgx_spark_deployment(
@@ -437,7 +413,6 @@ test fn w_red_admission_from_unreserved_endpoint_refuses() -> Bool {
   }
 }
 
-// DEFECT 2 control, the one the old first-wins fold silently passed. Two collector attempts against ONE subject, disagreeing (the second reports failure). Selection must report Ambiguous with the candidate count rather than returning whichever the list ordered first, and the wall must refuse on it. Under the previous shape this input admitted a deployment built from attempt-1 while attempt-2's failure was dropped without a trace.
 fn two_conflicting_srv9_observations() -> List<FleetLifecycleObservation> {
   [
     srv9_good_observation(),
@@ -494,7 +469,6 @@ test fn w_red_admission_on_ambiguous_evidence_refuses() -> Bool {
   }
 }
 
-// The three arms of selection are all reachable and distinct: zero candidates, exactly one, and the attempt-exact disambiguation that resolves the ambiguous case above to a unique pick. Naming the attempt is the ONLY way to narrow it -- list position never is.
 test fn w_selection_is_zero_one_many_and_attempt_disambiguates() -> Bool {
   match select_observation_for_subject(subject: operator_host_srv9, observations: []) {
     ObservationMissing { subject: s } => s == operator_host_srv9
@@ -520,7 +494,6 @@ test fn w_selection_is_zero_one_many_and_attempt_disambiguates() -> Bool {
     }
 }
 
-// Selection keys on the DISPATCH subject, not on what the envelope printed: an observation dispatched against srv10 whose envelope says "srv9" must not be selectable as srv9's evidence. This is the selection-side half of DEFECT 1 -- the old fold matched on envelope.host, so this row WAS srv9's evidence.
 test fn w_red_selection_ignores_envelope_host() -> Bool {
   let o = synthetic_observation(subject_host: "srv10", envelope_host: "srv9", last_octet: 223, attempt_label: "attempt-mislabeled")
   match select_observation_for_subject(subject: operator_host_srv9, observations: [o]) {
@@ -530,8 +503,6 @@ test fn w_red_selection_ignores_envelope_host() -> Bool {
   }
 }
 
-// Live convergence: every procured unit is sold. RosterEmpty is the typed arm for that
-// population; Converged is unwritable here (head-plus-tail) so "all deployed" cannot mean "nothing asked".
 test fn w_live_procurement_roster_is_empty_because_every_unit_was_sold() -> Bool {
   match dgx_spark_procurement_convergence() {
     DgxSparkProcurementRosterEmpty { disposed: d } =>
@@ -561,7 +532,6 @@ test fn w_procurement_converges_when_both_units_are_bound_and_observed() -> Bool
   }
 }
 
-// Partial arrival is Pending, not converged: one unit bound and observed, the other still unassigned. The discriminator against a converge that folds with an OR.
 test fn w_red_partial_arrival_does_not_converge() -> Bool {
   match converge_dgx_spark_procurement(
     bindings: [
@@ -594,7 +564,6 @@ test fn w_red_partial_arrival_does_not_converge() -> Bool {
   }
 }
 
-// The dispatcher's own record of the process and the tool's self-reported rc are two independent facts about one execution. A tool that reports success in its payload while the process exited nonzero is precisely the case a single self-reported field cannot express, and it must refuse rather than trusting either side alone.
 test fn w_red_admission_when_execution_receipt_disagrees_with_reported_rc_refuses() -> Bool {
   let o = FleetLifecycleObservation {
     subject: operator_host_srv9,
@@ -682,7 +651,6 @@ data serial_a: DeviceSerialNumber = "FIXTURE-SERIAL-A"
 data serial_b: DeviceSerialNumber = "FIXTURE-SERIAL-B"
 data product_uuid_a: Uuid = "00000000-0000-4000-8000-00000000000a"
 
-// The pair positive control: two units, each individually admitted, carrying DIFFERENT serials. This is the only shape that admits, so every RED below is proven to be a discriminator rather than a permanently-refusing arm.
 test fn w_pair_admits_when_hardware_identities_are_distinct() -> Bool {
   match pair_outcome_for(
     first_hw: DeviceSerial { serial: serial_a },
@@ -694,7 +662,6 @@ test fn w_pair_admits_when_hardware_identities_are_distinct() -> Bool {
   }
 }
 
-// THE CLASS THE OPERATOR NAMED: two envelopes that both claim to be the pair are not evidence of two machines. Both units here are individually impeccable -- correct subject, correct binding, correct endpoint, successful observation, agreeing receipt -- and they came off ONE box, which per-unit admission cannot see and pair admission must refuse.
 test fn w_red_pair_refuses_when_both_observations_share_one_machine() -> Bool {
   match pair_outcome_for(
     first_hw: DeviceSerial { serial: serial_a },
@@ -708,7 +675,6 @@ test fn w_red_pair_refuses_when_both_observations_share_one_machine() -> Bool {
   }
 }
 
-// A serial against a product UUID: two naming schemes for one machine, so their INEQUALITY proves nothing about whether the machines differ. Collapsing this into Distinct would let "I cannot tell" answer the question, which is the failure mode the three-valued comparison exists to prevent -- the same shape and the same reason as std.content_hash's cross-family comparison.
 test fn w_red_pair_refuses_on_incomparable_identity_kinds() -> Bool {
   match pair_outcome_for(
     first_hw: DeviceSerial { serial: serial_a },
@@ -722,7 +688,6 @@ test fn w_red_pair_refuses_on_incomparable_identity_kinds() -> Bool {
   }
 }
 
-// Unobserved hardware identity is not "probably distinct". This is the arm the live population reaches today: no read transport is bound and the per-tool device_identity.py payload is unmodeled, so nothing can supply this field yet, and the pair therefore refuses rather than admitting on the strength of two individually-valid observations.
 test fn w_red_pair_refuses_when_hardware_identity_is_unobserved() -> Bool {
   match admit_dgx_spark_pair_deployments(
     first: unobserved_hw_deployment(subject_host: "srv9", last_octet: 222),
@@ -758,7 +723,6 @@ fn unobserved_hw_deployment(subject_host: NonEmptyStr, last_octet: Int) -> DgxSp
   }
 }
 
-// One subject cannot be its own pair.
 test fn w_red_pair_refuses_when_subjects_are_not_distinct() -> Bool {
   match admit_dgx_spark_pair_deployments(
     first: unobserved_hw_deployment(subject_host: "srv9", last_octet: 222),
@@ -770,7 +734,6 @@ test fn w_red_pair_refuses_when_subjects_are_not_distinct() -> Bool {
   }
 }
 
-// The three distinctness verdicts are each reachable and distinct at the comparison itself, so the pair walls above rest on a proven decision rather than on one arm that happens to fire.
 test fn w_hardware_identity_comparison_is_three_valued() -> Bool {
   match compare_hardware_identity(
     left: DeviceSerial { serial: serial_a },
@@ -798,7 +761,6 @@ test fn w_hardware_identity_comparison_is_three_valued() -> Bool {
     }
 }
 
-// The live pair read: empty sold roster is PairRosterEmpty, not a unit's NoEvidence cause.
 test fn w_live_pair_admission_refuses_because_the_roster_is_empty() -> Bool {
   match admit_dgx_spark_pair(convergence: dgx_spark_procurement_convergence()) {
     DgxSparkPairRefused { reason: PairRosterEmpty { disposed_count: n } } => n == 8

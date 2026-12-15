@@ -1,40 +1,7 @@
 module gunbc.roadmap.roadmap_claim_balance_document
 
-// THE CLAIM-BALANCE DOCUMENT (GET /claim-balance.json): the claim ledger's balance over the roadmap
-// event log, served on the daily workspace BESIDE the standings document
-// (gunbc.roadmap.roadmap_standings_document). Its sibling by name and by read: the same tick, the same
-// one admitted snapshot, the same envelope set the work-item projection folds from
-// (roadmap_served_observation ServedObservationAccount), and the same rule that a log which cannot be
-// read is a located refusal and never an empty ledger (gunbc.design_argument::fail_closed).
-//
-// WHAT IT ANSWERS, and why these numbers and no others. The node boundary
-// (gunbc.roadmap.roadmap_authority, node dispatched-claims-close-with-one-terminal-entry) records that
-// on the 2026-12-10 log 37 claims were re-claimed over an open claim and 9 claims were open with
-// nothing after them. The claim-ledger law (gunbc.roadmap.roadmap_event_log claim_is_open) reads 46
-// claims OPEN over that same log, and 37 + 9 = 46 is exactly the split: the 37 are the open claims a
-// later Claimed took the node up again (the ledger still owes each a ResultReturned naming it —
-// nothing can close them, which is why they block nothing and are reported as debt), and the 9 are the
-// open claims with nothing after them at all. ALL THREE ARE SERVED, kept distinct: `open_claims` is the
-// law's own total, `re_claims_over_open` and `open_never_reclaimed` are the boundary's two figures, and
-// `totals.balances` says every claim sits in exactly one bucket. Suppressing the 46 to reproduce a
-// recorded 9 would be re-deriving settlement in a view; dropping the 9 because the law's total is
-// larger would lose the figure the plan is measured against.
-//
-// IT READS SETTLEMENT ONLY THROUGH THE LAW. This module renders; it decides nothing. Every bucket is
-// `claim_settlement`'s variant read through gunbc.roadmap.roadmap_event_log's projection, and no member
-// here counts terminal kinds.
-//
-// WHY A DOCUMENT OF ITS OWN RATHER THAN A MEMBER OF /standings.json. The standings arm is a closed
-// path with its own witnesses and its own readers (the ctrl session dashboard admits only the schema it
-// knows), and the manager ruling of 2026-11-24 that put /projection.json beside it exists to keep new
-// projections from disturbing it. This surface takes the same shape: rendered at the tick from the
-// tick's own account, refused as its own 503, and never able to fail the standings beside it.
-
 import std.types { String, Int, Bool, List, NonEmptyStr }
 import std.optional { Present, Absent }
-// THE BALANCE'S OWN SHAPES, and the law's answers they carry: the projection is read from
-// gunbc.roadmap.roadmap_claim_balance (the one module that scopes an item's envelopes), and the settlement
-// variants and the unestablished cause stay the claim ledger law's own, in gunbc.roadmap.roadmap_event_log.
 import gunbc.roadmap.roadmap_claim_balance {
   ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, ClaimNodeBalance,
   ClaimBalanceTotals, ClaimLedgerRow, claim_balance_balances, claim_balance_open_ids,
@@ -51,16 +18,8 @@ import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_
 import extdeps.git.object_store { git_object_id_wire_hex }
 import std.content_hash { Fnv1a64Structural }
 
-// v1. The identity members (source_head, release_identity) are present from the first version for the
-// reason the standings document carries them: this body is pre-rendered at the belt tick and served as
-// stored bytes, so a body that names no release identity cannot have its source recovered by a reader
-// (gunbc.recurring_failure_mode.a_prerendered_body_carries_no_identity_of_its_source). Both are echoed
-// from the ONE verified serve-gate binding the tick renders the standings from, never re-spelled here.
 data roadmap_claim_balance_document_schema: String = "roadmap-claim-balance/v1"
 
-// THE REFUSAL IS THE DOCUMENT, located. A log the carrier could not read is `refused` with the reason
-// the read named — never a totals object of zeroes, which is the shape a reader would take as "the
-// ledger is balanced" (gunbc.design_argument::fail_closed).
 fn roadmap_claim_balance_document_refusal_json(observed_at: String, reason: String) -> JsonValue {
   json_object(members: [
     json_kv(key: "schema", value: json_string(s: roadmap_claim_balance_document_schema)),
@@ -79,8 +38,6 @@ fn roadmap_claim_balance_new_claim_word(admission: ReClaimAppendAdmission) -> St
   }
 }
 
-// THE TOTALS, as the law computed them. `balances` is in the document so a reader sees the projection
-// checked itself: false here means a claim fell out of every bucket.
 fn roadmap_claim_balance_totals_json(t: ClaimBalanceTotals) -> JsonValue {
   json_object(members: [
     json_kv(key: "nodes", value: json_int(n: t.nodes)),
@@ -100,8 +57,6 @@ fn roadmap_claim_balance_totals_json(t: ClaimBalanceTotals) -> JsonValue {
   ])
 }
 
-// THE UNESTABLISHED CAUSE, when the row's answer is one. Rendered only when the law refused; a claim
-// the law answered never carries the member.
 fn roadmap_claim_balance_reason_member(row: ClaimLedgerRow) -> List<JsonKeyValue> {
   match row.settlement {
     ClaimHistoryUnestablished { reason } => [json_kv(key: "history_refusal", value: json_string(s: claim_history_unestablished_reason_word(reason: reason)))]
@@ -118,9 +73,6 @@ fn roadmap_claim_balance_node_json(b: ClaimNodeBalance) -> JsonValue {
     json_kv(key: "node", value: json_string(s: b.node as String)),
     json_kv(key: "new_claim_admission", value: json_string(s: roadmap_claim_balance_new_claim_word(admission: b.new_claim))),
   ], match b.new_claim {
-    // WHICH CLAIM A NEW Claimed WOULD HAVE TO SUPERSDE, and what the law said about it: the id the
-    // refusal named, never only the word. A reader told "refused_over_open" without the claim cannot
-    // tell which node owes what.
     ReClaimRefusedOverOpen { latest } => [
       json_kv(key: "new_claim_refused_over", value: json_string(s: latest as String))]
     ReClaimRefusedUnestablished { latest, reason } => concat([
@@ -148,9 +100,6 @@ fn roadmap_claim_balance_node_json(b: ClaimNodeBalance) -> JsonValue {
   ]))
 }
 
-// THE OBSERVED DOCUMENT. The caller (roadmap_served_observation) hands this only a projection it read
-// whole; an unobserved projection renders as the refusal document through
-// roadmap_claim_balance_document_json below, never as these members.
 fn roadmap_claim_balance_document_json(
   observed_at: String,
   log_head: NonEmptyStr,

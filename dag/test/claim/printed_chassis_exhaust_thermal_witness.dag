@@ -11,9 +11,6 @@ fn case(heat_w: Watt, fans: Nat, free_air_fraction: Percent) -> ExhaustCase {
   ExhaustCase { node_heat: heat_w, fans: fans, free_air_fraction: free_air_fraction, inlet: worst_inlet(), margin_required: celsius_delta(count: 10) }
 }
 
-// Hypothetical catalog free-air flow, not installed flow: single-digit rise, PLA Basic's
-// 57 C HDT stays more than ten kelvin away, and the exhaust is nowhere near the 100 C die
-// limit the question was framed around.
 test fn assumed_free_air_case_has_bulk_air_margin_only() -> Bool {
   match assumed_air_margin(case: case(heat_w: watt(count: 300), fans: 3, free_air_fraction: percent(count: 100)), sheet: bambu_pla_basic_tds) {
     AssumedAirBelowHdt { exhaust: e, hdt: _, margin: m } => celsius_count(c: e) < 45 && celsius_delta_count(delta: m) >= 10 && celsius_count(c: e) < celsius_count(c: processor_junction_limit())
@@ -22,8 +19,6 @@ test fn assumed_free_air_case_has_bulk_air_margin_only() -> Bool {
   }
 }
 
-// The same heat at twenty percent free_air_fraction is a different answer: the rise is tens of kelvin and
-// PLA reaches its HDT. The fan floor is a safety input, and the instrument says so by refusing.
 test fn low_free_air_fraction_with_full_load_reaches_the_hdt() -> Bool {
   match assumed_air_margin(case: case(heat_w: watt(count: 300), fans: 3, free_air_fraction: percent(count: 20)), sheet: bambu_pla_basic_tds) {
     AssumedAirMarginInsufficient { exhaust: e, hdt: h, excess: x } => celsius_count(c: e) + 10 > celsius_count(c: h) && celsius_delta_count(delta: x) > 0

@@ -20,16 +20,6 @@ import product.capacity.event_chain {
 import std.durable_compare_and_set { cas_generation }
 import product.capacity.lease { LeasePolicy, LeaseGrant, lease_grant, lease_fence_of }
 
-// THE EVENTS A POOL'S PARTITION CARRIES, AND THE FOLD THAT TURNS A CHAIN OF THEM BACK INTO A POOL.
-// Every transition of product.capacity.pool is one event kind; the fold applies them oldest first
-// from a root pool that is convergence-written authority (identity, ceiling, law). Occupancy is
-// never an event -- it is exactly what the fold derives (operator ruling 2026-09-06). The instant an
-// event speaks at is the chain event's recorded_at, so a payload carries no clock of its own.
-//
-// A CHAIN THAT DOES NOT FOLD IS REFUSED AT THE EVENT THAT BROKE IT. Every event was admitted
-// against its parent's state, so a refusal in the fold means the chain is corrupt or the root the
-// reader supplied is not the root the writers used; either way there is no pool to report.
-
 data pool_event_schema: String = "capacity-pool-event/v1"
 
 type PoolEvent
@@ -140,12 +130,6 @@ fn pool_apply_event<Q, S>(pool: Pool<Q, S>, env: ChainEnvelope<PoolEvent>) -> Po
   pool_apply_payload(pool: pool, payload: env.event.payload, at: env.event.recorded_at, identity: env.id as String as NonEmptyStr)
 }
 
-// THE ONE TRANSITION FUNCTION, shared by replay and by validation before an append
-// (gunbc.fabric.fabric_event_log fabric_pool_transition). An event that would be refused here on replay is
-// refused there before it is written, because both ask this function: a carrier that appended without
-// asking it could commit a transition no later fold can apply, which makes the whole partition
-// unfoldable. The identity names the event -- its id at replay, the head it was decided against
-// before append -- and is what a transition that mints its own hold (an upstream reading) is keyed by.
 fn pool_apply_payload<Q, S>(pool: Pool<Q, S>, payload: PoolEvent, at: EpochSecs, identity: NonEmptyStr) -> PoolOutcome<Q, S> {
   match payload {
     PoolAcquired { reference: r, amount: a, term_seconds: t } => pool_replay_acquire(pool: pool, reference: r, amount: Measure { count: a }, at: at, term_seconds: t)
@@ -183,28 +167,6 @@ fn pool_fold<Q, S>(root: Pool<Q, S>, oldest_first: List<ChainEnvelope<PoolEvent>
   }
 }
 
-// THE SEAT TRANSACTION, PURE: fold the partition, decide against the folded pool, and propose the
-// event with the head it was decided against. The carrier performs the compare-and-set; a stale
-// answer sends the caller back through this function with the new head. A full pool is a typed
-// refusal, never a queue.
-// THE REQUESTED AMOUNT CARRIES ITS DIMENSION, and this is the same repair SeatStandingObservation
-// took for the same reason. A bare Nat was right while every pool reachable through this fold was
-// Pool<Count, One>: seats are dimensionless and the field meant seats. Generalizing the carrier to
-// Pool<Q, S> made the same field mean KiB for a memory pool and seats for a seat pool, with nothing
-// in the type to say which -- so gunbc.compute.host_capacity had to call kibibyte_count to STRIP its
-// Kibibyte on the way in, which is precisely the tell this change diagnoses one boundary over
-// (review 69724 on gunbc#11962).
-//
-// WHERE THE STRIP LEGITIMATELY HAPPENS IS HERE, one layer down, and the difference is not cosmetic:
-// propose_acquire holds the POOL, so the pool's own type parameters prove the request's dimension
-// matches the appropriation it is being adjudicated against. A consumer stripping the carrier is
-// asserting that match; this fold checks it.
-//
-// THE PERSISTED EVENT KEEPS A BARE Nat AND THAT IS NOT THE SAME DEFECT. PoolAcquired is a WIRE
-// RECORD: its dimension is the partition's, and it is restored at both ends from the pool's own
-// parameters -- minted here from a Measure the pool typed, and re-minted at replay by
-// pool_apply_event into the Pool<Q, S> being folded. A JSON integer carrying a magnitude whose unit
-// the surrounding type fixes is a serialization, not a second model of the unit.
 type SeatRequest<Q, S> {
   reference: NonEmptyStr
   amount: Measure<Q, S, Nat>
@@ -216,20 +178,6 @@ type SeatProposal
   = SeatProposed { event: ChainEvent<PoolEvent>, expected_head: HeadExpectation }
   | SeatRefused { wire: String }
 
-// THE ONE SPELLING OF "THE POOL HAD NO ROOM", named because a consumer has to be able to tell that
-// refusal from every other reason an acquire can be refused and the wire is currently the only place
-// the distinction survives. SeatRefused carries a rendered string for all of them, so a consumer
-// that wants "full" versus "the ledger said no" reads THIS row rather than authoring a second
-// literal of its own (gunbc.design_argument::single_authority). The reason it matters is measured: gunbc.compute.host_capacity
-// mapped every SeatRefused onto a capacity refusal, and a DuplicateReference -- a ledger fact with
-// nothing to do with capacity -- was reported to an operator as a full pool on a host with 400 GiB
-// free (srv1, 2026-09-21).
-//
-// THE HONEST FIX IS A TYPED ARM AND IT IS NOT THIS. SeatRefused / SeatFull should carry the
-// distinction in their constructors instead of in rendered text; that widens
-// gunbc.fabric.fabric_event_log.SeatAcquisition and every existing match on SeatFull, so it is its own
-// change. DECLARED FRONTIER (gunbc.design_argument::consumption), trigger: the next consumer that needs a third
-// classification, or the first one that must branch on a refusal this row cannot name.
 data pool_full_wire: String = "pool-full"
 
 fn seat_refusal_wire<Q, S>(r: PoolRefusal<Q, S>) -> String {
@@ -266,8 +214,6 @@ fn propose_acquire<Q, S>(pool: Pool<Q, S>, generation: Nat, head: HeadExpectatio
   }
 }
 
-// THE GRANT IS MINTED FROM THE ADMISSION, never from the proposal: a proposal that lost the
-// compare-and-set mints nothing.
 fn grant_from_admission<Q, S>(request: SeatRequest<Q, S>, admission: AppendDecision, policy: LeasePolicy) -> LeaseGrant? {
   match admission {
     AppendStale { expected: _, observed: _ } => none

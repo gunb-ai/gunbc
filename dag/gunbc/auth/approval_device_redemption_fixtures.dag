@@ -30,15 +30,6 @@ import gunbc.auth.approval_device_redemption { redemption_response_of, DeviceLos
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { ApprovalDeviceVectorsArtifact }
 
-// ── The cross-language byte contract ─────────────────────────────────────────────────────────
-// The iOS app builds the signing input and the enrolment transcript in Swift; the server builds
-// them here. The two must agree BYTE FOR BYTE or every signature fails. The contract is not
-// re-typed in Swift tests: this module renders each vector's EXPECTED bytes through the very
-// functions the server verifies against, and the app's XCTest reads the emitted file. The file is
-// gunbc.generated_artifact ApprovalDeviceVectorsArtifact: the required generated-artifact phase
-// refuses a commit that differs from approval_device_vectors_json, the refusing merge driver guards
-// it, and the app's test refuses the new bytes until its builder follows.
-
 type RedemptionVector {
   name: NonEmptyStr
   input: DeviceRedemptionSigningInput
@@ -51,8 +42,6 @@ type EnrolmentVector {
   point_b64url: NonEmptyStr
 }
 
-// The stored-request texts are real store renderings in shape, and deliberately carry the
-// characters a hand-built Swift string gets wrong: quotes, a backslash, non-ASCII, and a newline.
 fn redemption_vector(name: NonEmptyStr, decision: ProposedDecision, stored_request_text: NonEmptyStr) -> RedemptionVector {
   RedemptionVector {
     name: name,
@@ -125,7 +114,6 @@ fn enrolment_vector_json(v: EnrolmentVector) -> JsonValue {
   ])
 }
 
-// The read transcript an App Attest assertion covers on the three authenticated reads (POSTs).
 type ReadVector {
   name: NonEmptyStr
   path: NonEmptyStr
@@ -151,9 +139,6 @@ fn read_vector_json(v: ReadVector) -> JsonValue {
   ])
 }
 
-// ── Envelopes ────────────────────────────────────────────────────────────────────────────────
-// ONE OF EVERY BODY THE TWO SIDES EXCHANGE, rendered by the wire's own encoders. The app encodes the
-// requests and must produce these bytes; it decodes the responses and must read these values.
 data fx_point: NonEmptyStr = "BHt2Zm9vYmFyYmF6cXV4"
 data fx_push: PushRegistration = ApnsRegistration { environment: ApnsProduction, topic: "ai.gunb.approve", token: "a1b2c3d4e5f6" }
 data fx_read_auth: ReadAuthentication = ReadAuthentication { enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as Timestamp, assertion_b64: "omlzaWduYXR1cmU" }
@@ -167,9 +152,6 @@ type EnvelopeVector {
   body: String
 }
 
-// One envelope per ARM of the enrol route's typed refusal, named by the arm's wire label, so the
-// Swift side decodes each and a new arm without a vector reds the arm-coverage check there.
-// The reason is a fixed string: the vector pins the kind's bytes, not the route's prose.
 fn enrolment_refusal_vector(k: GoogleEnrolmentRefusalWire) -> EnvelopeVector {
   EnvelopeVector { name: ("enrolment_refusal_" + (google_enrolment_refusal_wire_label(k: k) as String)) as NonEmptyStr, body: google_enrolment_refusal_json(reason: "fixture refusal", kind: k) }
 }
@@ -246,9 +228,6 @@ data envelope_vectors_fixed: List<EnvelopeVector> = [
   fx_env_enrollment_path,
 ]
 
-// The body of one named envelope vector, so a claim can drive a route with the same bytes the
-// Swift mirror decodes (review 69752 of gunbc#12000: the writer-gate claim owes an execution on
-// every mutating route). `none` when no vector carries the name.
 fn envelope_vector_body(name: String) -> String? {
   match first(filter(envelope_vectors, v => v.name == name)) {
     Present { value: v } => Present { value: v.body }
@@ -263,12 +242,6 @@ fn envelope_vector_json(v: EnvelopeVector) -> JsonValue {
   ])
 }
 
-// ── Refused push updates ─────────────────────────────────────────────────────────────
-// BODIES THE APP'S STRICT DECODER MUST REFUSE WITH THE SERVER'S OWN LOCATION AND CAUSE. The expected
-// `at` and `cause` are read from decode_push_update, the decoder the server runs, so the app's
-// WireDecode.pushUpdate is checked against the authority and not a hand-typed message. The rows pick
-// the two places the transcription once disagreed: a kind other than apns (the cause names the
-// provider, not a generic kind) and a missing member (located under `push.`, not at the document root).
 type RefusalVector {
   name: NonEmptyStr
   body: String
@@ -282,8 +255,6 @@ data refusal_vectors: List<RefusalVector> = [
   RefusalVector { name: "push_not_an_object", body: "[]" },
 ]
 
-// A body the decoder ACCEPTS is rendered with at "accepted", which no decoder emits, so the app's
-// test fails on it rather than the vector silently vanishing from the contract.
 fn refusal_vector_json(v: RefusalVector) -> JsonValue {
   match decode_push_update(text: v.body) {
     WireRefused { at: a, cause: c } => refusal_vector_object(v: v, at: a as String, cause: c as String)
@@ -300,11 +271,6 @@ fn refusal_vector_object(v: RefusalVector, at: String, cause: String) -> JsonVal
   ])
 }
 
-// ── The HTTP surface ─────────────────────────────────────────────────────────────────────────
-// EVERY NAME THE APP SENDS OR ADDRESSES, from the wire's own rows, so Wire.swift restates none of
-// them: the one method every device operation uses (authentication rides in the body, never in a
-// header), every fixed route and route prefix, and the path segment encoding over specimens of
-// each character class it must handle.
 type SurfaceVector {
   name: NonEmptyStr
   value: NonEmptyStr
@@ -334,12 +300,6 @@ fn segment_vector_json(input: NonEmptyStr) -> JsonValue {
   ])
 }
 
-// THE CHARACTERS THE EMITTER HAS TO ESCAPE, assembled from rows this module already declares rather
-// than spelled again: the U+001F field separator the signing input joins on, every path_segment
-// specimen (non-ASCII, "%2F", "#", "/", "."), and every stored-request purpose (the destructive one
-// carries a quote, a backslash, a newline and non-ASCII). Before this the escape test in
-// ApproveTests spelled its own input and hand-typed its own expected bytes, so it checked one
-// character nobody else named against a string nobody derived.
 data escape_specimens: List<String> = list_append(
   left: list_append(
     left: [signing_field_separator],
@@ -348,10 +308,6 @@ data escape_specimens: List<String> = list_append(
   right: map(stored_request_specimens, r => r.purpose as String)
 )
 
-// One specimen and BOTH bytes the app's emitter must produce for it. The expectations are not typed
-// here: serialize_json is the .dag authority the Swift WireJson mirrors, so asking it for the bytes is
-// asking the thing under comparison. A row that spells a character serialize_json does not escape
-// would put "/" and non-ASCII through literally, which is the other half of the contract.
 fn escape_vector_json(input: String) -> JsonValue {
   json_object(members: [
     json_kv(key: "input", value: json_string(s: input)),
@@ -372,11 +328,6 @@ fn surface_vector_json(v: SurfaceVector) -> JsonValue {
   ])
 }
 
-// ── Stored requests ──────────────────────────────────────────────────────────────────────────
-// THE BYTES THE APP'S DETAIL SCREEN PARSES, rendered by the store's own stored_request_json, so the
-// app's consent-fact reader is checked against the server's rendering and not a hand-typed one.
-// One destructive request, and one whose purpose carries a quote, a backslash, a newline and
-// non-ASCII text.
 fn stored_request_specimen(escalation_id: NonEmptyStr, requester: NonEmptyStr, purpose: NonEmptyStr, destructive: Bool, expires_at: Timestamp) -> StoredApprovalRequest {
   StoredApprovalRequest {
     escalation_id: escalation_id,

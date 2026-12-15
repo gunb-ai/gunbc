@@ -43,8 +43,6 @@ import extdeps.systemd.service_exec {
   exec_full_privileges_prefix, exec_no_substitution_prefix,
 }
 
-// The hook is one typed install -d argv whose last operand -- the record's name -- a POSIX shell composes
-// from the four stop variables in the hook's own environment; the manager substitutes nothing.
 import gunbc.spool_queue { SpoolListed, SpoolListingUnreadable }
 import gunbc.compute.host_capacity { compute_attempt_exit_spool_open, PartitionedSpoolStore, SpoolOpenReady, SpoolOpenUidUnreadable, SpoolOpenUidRoot }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv1_live_dashboard_instance }
@@ -61,14 +59,6 @@ test fn exit_hook_is_an_owned_install_of_the_record_name() -> Bool {
   }
 }
 
-// THE RECORD NAME DOES NOT DEPEND ON THE MANAGER'S SUBSTITUTION (srv1, 2026-12-04). A transient unit's
-// "${NAME}" is passed through literally once a daemon-reload re-reads the unit the manager serialized with its
-// "$" doubled (extdeps.systemd.service_exec exec_stop_operand_command_line_full_privileges), and a hook spelled
-// that way wrote a record the drain refuses. The hook is independent of that exactly when its line (a) carries
-// the no-substitution prefix, which also keeps the serializer from doubling its "$", (b) spells no "${" for the
-// manager and no "$$" (which a reload turns into the shell's process id), and (c) reads every stop variable as
-// "$NAME" from its environment. RED on the hook's line as rendered before this change and on a "$$" spelling;
-// GREEN on the real render for every unit role.
 fn hook_reads_stop_variables_from_its_environment(line: String) -> Bool {
   starts_with(s: line, prefix: join([exec_full_privileges_prefix, exec_no_substitution_prefix], ""))
     && !string_contains(s: line, pattern: join(["$", "{"], ""))
@@ -183,9 +173,6 @@ test fn a_name_that_is_not_seven_parts_or_whose_status_contradicts_its_code_is_m
   short && contradiction && unlisted_code
 }
 
-// The observer's three arms over supplied listings: a record in any stage is found; every stage read
-// and none for this attempt is None (never "never ran"); a stage that could not be read is
-// Unreadable, never None.
 test fn record_found_in_any_stage_none_when_all_read_unreadable_when_one_is_not() -> Bool {
   let other = "other+k9+worker+inv+success+exited+0"
   let mine = "n-1+k1+worker+inv+exit-code+exited+3"
@@ -210,8 +197,6 @@ test fn record_found_in_any_stage_none_when_all_read_unreadable_when_one_is_not(
   found && none_found && unreadable
 }
 
-// The role is part of the subject: a reviewer's record for the same attempt never answers for its
-// worker, and the reviewer's hook names its criterion and head.
 test fn a_records_role_is_part_of_its_subject() -> Bool {
   let only_reviewer = match attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: ["n-1+k1+review.conformance-leasing.abc123+inv+success+exited+0"] }]) {
     AttemptExitRecordNone => true
@@ -231,8 +216,6 @@ test fn a_records_role_is_part_of_its_subject() -> Bool {
   only_reviewer && reviewer_found
 }
 
-// A SIGNAL NAME OUTSIDE signal(7)'s standard set has no constructor, so the record that names one is
-// refused at decode rather than carried as text to the point of use.
 test fn an_unlisted_signal_name_is_refused_at_decode() -> Bool {
   match attempt_exit_entry_decode(entry_name: "n-1+k1+worker+0123456789abcdef0123456789abcdef+signal+killed+RTMIN") {
     AttemptExitEntryMalformed { entry_name: _, reason: _ } => true
@@ -240,8 +223,6 @@ test fn an_unlisted_signal_name_is_refused_at_decode() -> Bool {
   }
 }
 
-// Review 78301: an entry that names this attempt but cannot be decoded (non-numeric status) is its end
-// UNOBSERVED, never absent -- settlement must not free on it. Another attempt's malformed entry is not this one's.
 test fn an_undecodable_entry_for_this_attempt_is_unreadable_and_another_attempts_is_not() -> Bool {
   let mine = "n-1+k1+worker+inv+exit-code+exited+BOGUS"
   let other = "n-2+k9+worker+inv+exit-code+exited+BOGUS"
@@ -254,10 +235,6 @@ test fn an_undecodable_entry_for_this_attempt_is_unreadable_and_another_attempts
   })
 }
 
-// THE SRV1 2026-10-28 ARTIFACT, VERBATIM IN SHAPE: the worker unit's only exit entry spells all four
-// stop variables UNEXPANDED (its audit, obligation and review units wrote expanded records in the same
-// minute). It is malformed, but malformed ABOUT ITS WRITER, and the observer must say which -- reading
-// it as "this attempt's end is unobserved" is what held a 22 GiB seat for twelve days.
 test fn an_unsubstituted_entry_names_its_writer_and_never_its_holder() -> Bool {
   let entry = "n-1+k1+worker+$\{INVOCATION_ID}+$\{SERVICE_RESULT}+$\{EXIT_CODE}+$\{EXIT_STATUS}"
   let spelled = attempt_exit_entry_unexpanded_variables(entry_name: entry)
@@ -269,14 +246,11 @@ test fn an_unsubstituted_entry_names_its_writer_and_never_its_holder() -> Bool {
         && any(variables, v => v == "EXIT_CODE") && any(variables, v => v == "EXIT_STATUS")
     _ => false
   }
-  // A decodable record for the same subject still answers the end; the broken artifact does not hide it.
   let good = "n-1+k1+worker+0123456789abcdef0123456789abcdef+exit-code+exited+3"
   let decodable_still_answers = match attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: [entry, good] }]) {
     AttemptExitRecordFound { record } => record.entry_name == good
     _ => false
   }
-  // Another attempt's unsubstituted entry is not this attempt's, and a name that merely cannot be
-  // decoded (no stop-variable spelling) stays the plain "unobserved" answer it was.
   let foreign = match attempt_exit_record_from_listings(node_id: "n-2", attempt_key: "k9", role: AttemptWorkerRole, listings: [SpoolListed { names: [entry] }]) {
     AttemptExitRecordNone => true
     _ => false
@@ -310,9 +284,6 @@ test fn linux_standard_signal_lookups_invert_the_one_name_and_number_tables() ->
     }
 }
 
-// THE UNIT IS DERIVED, PER ROUTE. Each row decodes a real entry name through the production decoder and
-// compares the record's unit against what THAT ROUTE'S launcher builder returns. One row per route, not a
-// roster-wide all(): delete one builder's use in the decoder and exactly that route's row goes red.
 fn witness_worker_unit(node_id: String, attempt_key: String) -> String {
   match dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key) {
     SystemdUnitNameAdmitted { name } => systemd_unit_name_wire(name: name)
@@ -359,8 +330,6 @@ test fn the_obligation_record_derives_the_obligation_unit() -> Bool {
   }
 }
 
-// A role no launcher declares is refused BY NAME: the decoder never invents a unit name, and a name no
-// launcher can produce is not evidence about any holder.
 test fn a_role_no_launcher_declares_refuses_the_record_naming_that_role() -> Bool {
   match attempt_exit_entry_decode(entry_name: "node-a+key-1+gatekeeper+0123456789abcdef0123456789abcdef+completed+exited+0") {
     AttemptExitEntryDecoded { record: _ } => false
@@ -369,8 +338,6 @@ test fn a_role_no_launcher_declares_refuses_the_record_naming_that_role() -> Boo
   }
 }
 
-// A role that LOOKS like a declared one but has the wrong shape is refused too, rather than guessed at:
-// a reviewer role with no head segment would otherwise be read as a criterion that does not exist.
 test fn a_reviewer_role_with_the_wrong_shape_refuses_naming_that_role() -> Bool {
   match attempt_exit_entry_decode(entry_name: "node-a+key-1+review.conformance-leasing+0123456789abcdef0123456789abcdef+completed+exited+0") {
     AttemptExitEntryDecoded { record: _ } => false
@@ -379,10 +346,6 @@ test fn a_reviewer_role_with_the_wrong_shape_refuses_naming_that_role() -> Bool 
   }
 }
 
-// THE COMPUTE ROUTE SHARES THE DECODER AND THE END RULES, and derives its unit from the identity by
-// calling the SAME builder the launcher used (gunbc.systemd_unit_names compute_unit_name). The literal is
-// the pairing: a launcher that renames its units, or a decoder that starts spelling them itself, turns
-// this row red. A seat runs one unit, so its entry has five parts and no role.
 test fn a_compute_seats_entry_derives_the_units_name_from_its_identity() -> Bool {
   match attempt_exit_entry_decode(entry_name: "0a1b2c3d4e5f6789.occurrence.1793000000+0123456789abcdef0123456789abcdef+completed+exited+0") {
     AttemptExitEntryDecoded { record } =>
@@ -392,10 +355,6 @@ test fn a_compute_seats_entry_derives_the_units_name_from_its_identity() -> Bool
              ComputeAttemptExit { identity, attempt } => identity == "0a1b2c3d4e5f6789.occurrence.1793000000" && (match attempt { ComputeExitAttemptUnnamed => true  ComputeExitAttemptNamed { reference: _ } => false })
              RoadmapAttemptExit { node_id: _, attempt_key: _, role: _ } => false
            })
-        // ONE COPY OF THE INVOCATION. It belongs to the record alone -- the arm says whose seat this is and
-        // carries no second copy -- so the view a consumer matches on can only be reading the record's. Had
-        // the arm kept its own copy, a record whose copies disagree would be constructible, and the door
-        // would match on one while the freeing detail named the other.
         && record.invocation_id == "0123456789abcdef0123456789abcdef"
         && (match attempt_exit_subject_of_record(record: record) {
              ComputeEntrySubject { identity: i, attempt: _, invocation_id: v } =>
@@ -407,16 +366,8 @@ test fn a_compute_seats_entry_derives_the_units_name_from_its_identity() -> Bool
   }
 }
 
-// CONTROL, THE OTHER ROUTE CANNOT BE READ AS THIS ONE: the identity and the invocation are put where an
-// attempt's node and key would sit, so a decoder that filled the roadmap fields positionally -- or a
-// consumer allowed to read a record's subject without answering both arms -- would call this seat's record
-// a worker's exit and settle a seat it does not own.
 test fn a_compute_seats_record_is_never_read_as_an_attempts_worker() -> Bool {
   match attempt_exit_entry_decode(entry_name: "0a1b2c3d4e5f6789.occurrence.1793000000+0123456789abcdef0123456789abcdef+completed+exited+0") {
-    // The role question is answered, not refused by silence: a compute record carries no role part, so it
-    // answers AttemptExitRecordRoleNone naming the identity it came from, which is what makes this row
-    // falsifiable -- a decoder that filled the roadmap role fields positionally, or a role answer that
-    // fabricated a token out of the entry name, would answer RoleOf here and turn this row red.
     AttemptExitEntryDecoded { record } =>
       (match attempt_exit_record_role(record: record) {
          AttemptExitRecordRoleNone { reason } => string_contains(s: reason, pattern: "0a1b2c3d4e5f6789.occurrence.1793000000")
@@ -427,9 +378,6 @@ test fn a_compute_seats_record_is_never_read_as_an_attempts_worker() -> Bool {
   }
 }
 
-// AN IDENTITY THAT CANNOT NAME A UNIT IS REFUSED BY NAME. The decoder never invents a name to carry on
-// with: a name no launcher of this build can produce is not evidence about any holder, so the entry is
-// refused with the identity spelled out for whoever has to read it.
 test fn a_compute_identity_no_launcher_can_name_is_refused_by_name() -> Bool {
   match attempt_exit_entry_decode(entry_name: "seat;identity+0123456789abcdef0123456789abcdef+completed+exited+0") {
     AttemptExitEntryDecoded { record: _ } => false
@@ -438,8 +386,6 @@ test fn a_compute_identity_no_launcher_can_name_is_refused_by_name() -> Bool {
   }
 }
 
-// NEITHER ROUTE, REFUSED WITH THE COUNT IT CARRIED: the part count is what says who wrote an entry, so an
-// entry that is neither route's is not guessed into one of them.
 test fn an_entry_that_is_neither_route_refuses_with_the_count_it_carried() -> Bool {
   match attempt_exit_entry_decode(entry_name: "node-a+key-1+worker+0123456789abcdef0123456789abcdef") {
     AttemptExitEntryDecoded { record: _ } => false
@@ -448,10 +394,6 @@ test fn an_entry_that_is_neither_route_refuses_with_the_count_it_carried() -> Bo
   }
 }
 
-// ROUND TRIP OVER THE ROLE GRAMMAR (review 90324). attempt_unit_role_of is the declared inverse of
-// attempt_unit_role_token, and these rows are what keep the two from drifting: every arm renders, decodes
-// back to an arm, and re-renders to the SAME token. A token the grammar does not name is refused by name --
-// the inverse never guesses a role, and no consumer needs to re-spell a prefix or an offset.
 test fn a_role_token_decodes_back_to_the_role_that_rendered_it() -> Bool {
   let roles = [
     AttemptWorkerRole,
@@ -484,11 +426,6 @@ test fn a_role_token_the_grammar_does_not_name_is_refused_not_guessed() -> Bool 
 }
 
 
-// THE WORKER INVOCATION IS READ ONCE, FROM THE ROLE ARM THE DECODER PRODUCED (review 90556): a first worker
-// is invocation 0, a resumed worker its ordinal, a reviewer/obligation is no worker, and a worker-shaped
-// word that does not decode is a Malformed entry -- never silently an "other role" that drops out of the
-// seat owners and the latest-end reader. The malformed control is RED against a reader that parses the
-// word with parse_int and treats Absent as not-a-worker.
 fn witness_worker_invocation(entry_name: String) -> Int? {
   match attempt_exit_entry_decode(entry_name: entry_name) {
     AttemptExitEntryDecoded { record } =>
@@ -511,18 +448,6 @@ test fn a_worker_role_word_decodes_to_its_invocation_and_a_malformed_one_is_refu
   first && resumed && obligation && malformed
 }
 
-// review 93215 finding 1: the compute-exit hook and reader take the SEALED PartitionedSpoolStore, whose TYPE is
-// the guarantee -- a keyed SpoolStore is a DIFFERENT type and will not compile against them, and the disjoint
-// PartitionedSpoolKind means spool_open can never yield one. The former runtime "refuses a foreign unpartitioned
-// store" witnesses are GONE because the wrong state is now UNREPRESENTABLE, not guarded; the seal witness proves
-// a foreign module cannot even BUILD a PartitionedSpoolStore. These claims cover what the type does NOT already
-// prove: the hook renders through the store's uid partition, refuses an unsafe identity, and the reader is
-// FAIL-CLOSED (a missing done directory is unreadable, never empty) when reading through the sealed store.
-// The sealed store is obtained ONLY through the sole admitting mint, which takes the admitted INSTANCE (never a
-// path or a uid a caller sets -- review 95668). The instance's compute root is srv1's, whose exit spool does not
-// exist on this runner, so the reader's done directory is genuinely absent (the fail-closed case) and the hook
-// renders purely from the store. The mint refuses the root uid; the witnesses run unprivileged, so a real
-// principal uid is admitted. Absent means the witness ran as root -- a false here is a clear environment fault.
 fn sealed_exit_store() -> Optional<PartitionedSpoolStore> {
   match compute_attempt_exit_spool_open(instance: srv1_live_dashboard_instance()) {
     SpoolOpenReady { store } => Present { value: store }
@@ -560,4 +485,3 @@ test fn the_compute_exit_record_listing_is_fail_closed_over_the_partitioned_stor
     Absent => false
   }
 }
-

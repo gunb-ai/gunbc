@@ -34,19 +34,6 @@ fn arm_identity_to_rust_variant(identity: String) -> String {
     |> join(separator: "")
 }
 
-// THE v2 DOMAIN SEGMENT IS DROPPED ONLY WHERE IT IS PRESENT, so no family ever loses a segment it
-// carries. A bridge family under v2 (v2.std.node, v2.std.data_index, ...) names its generated
-// enum/lookup/macro from the path after that segment, as it always has -- the segment is the same for
-// every v2 family and adds nothing; a family in the dag tree (std.host_text, operator ruling H2,
-// 2026-10-17) names them from its WHOLE path, because its first segment is part of its identity.
-// The requirement of the operator correction on PR 7801 (2026-08-04) stands unchanged: a segment is
-// dropped only once it is confirmed to be the domain segment. What that correction's
-// all-families-are-v2 refusal also bought is that the derived names could not collide, and that is
-// now decided directly instead: two DISTINCT family modules deriving one name (v2.std.x and std.x)
-// refuse generation, so neither family's lookup can silently answer for the other. One algorithm,
-// read twice: module_pascal_naming_segments / module_slug_naming_segments mirror
-// arm_identity_to_rust_variant's dot-segment PascalCase fold.
-
 fn expected_bridge_family_domain_segment() -> String {
   "v2"
 }
@@ -157,14 +144,6 @@ fn rust_variant_collision_synthetic_red_control() -> Bool {
   arm_identity_to_rust_variant(identity: "synthetic.one_two") == arm_identity_to_rust_variant(identity: "synthetic.one.two")
     && !("synthetic.one_two" == "synthetic.one.two")
 }
-
-// A ROSTER ROW SPELLING COLLIDES ONLY WITHIN ITS OWN DISPATCH SITE. Two distinct arm identities at
-// one site sharing one authored_spelling would emit two identical match-arm string literals into
-// that site's generated lookup_* function -- Rust's own unreachable-pattern lint would flag it, but
-// a lint is advisory, not a modeled refusal, so generation refuses first. Cross-site reuse of the
-// same spelling is legitimate and already witnessed (lookup is dispatched both by the
-// eval_method_call short-circuit and by the algebra arm it shadows) -- the check is scoped per
-// site, never across the whole roster.
 
 fn rows_with_spelling(site_rows: List<InterpreterPrimitiveDispatchArm>, spelling: String) -> List<InterpreterPrimitiveDispatchArm> {
   site_rows |> filter(r => r.authored_spelling == spelling)
@@ -327,17 +306,6 @@ fn render_site_block(site: InterpreterDispatchEmitSite, rows: List<InterpreterPr
   )
 }
 
-// distinct_dispatch_sites keeps the typed InterpreterDispatchEmitSite carried by each row all the
-// way through grouping -- it never drops to a String key and searches back for the site that
-// produced it. The prior site_for_key/distinct_sites pairing did exactly that
-// (known_dispatch_emit_site_keys() -> site_for_key() re-lookup), and its Absent arm papered over a
-// lookup that structurally cannot fail (every key came from the very rows being searched) by
-// silently returning EvalBuiltinInnerSite -- an absorbing fallback sitting inside the mechanism
-// this closeout removes fallbacks from (operator finding, PR 7801, 2026-08-04). Deduplication still
-// needs a comparable key (dispatch_emit_site_key), but the key is used only to test membership,
-// never to recover a value -- the site itself always comes from the row's own dispatch_emit_site
-// field.
-
 fn distinct_dispatch_sites(rows: List<InterpreterPrimitiveDispatchArm>) -> List<InterpreterDispatchEmitSite> {
   rows
     |> fold(init: [], f: (acc, row) =>
@@ -380,9 +348,6 @@ fn bridge_family_module_of(row: InterpreterPrimitiveDispatchArm) -> Optional<Qua
   }
 }
 
-// Two DISTINCT bridge-family modules whose generated names coincide: the slug names the lookup fn
-// and the Pascal fold names the enum and macro, so a collision in either is a collision. Modules are
-// compared as dotted text, the same reading dispatch_emit_site_key keys a family by.
 fn any_bridge_family_naming_collision(rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
   let modules = rows |> flat_map(r => match bridge_family_module_of(row: r) {
     Present { value: m } => [m]

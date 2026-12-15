@@ -26,48 +26,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// THE PUBLISHED FIGURES ARE A SPEED RANGE AND NOTHING ELSE, AND THAT IS THE WHOLE ROW.
-//
-// The listing gives 200-3000 rpm, 4-pin PWM, 12 V, 1.08 W, an 80 x 80 x 25 mm frame (now declared
-// as arctic_p8_mounting_pattern below rather than left in this sentence), and a noise
-// figure of 0.3 SONES. Two duty points are therefore authorable - the bottom and the top of the
-// controllable range - and neither carries a sound pressure level.
-//
-// 0.3 SONES IS NOT A dBA ANCHOR AND IS DELIBERATELY NOT CONVERTED. Sone is a loudness scale and
-// dBA is a sound pressure level; the mapping between them is psychoacoustic, depends on the
-// spectrum, and inverting it for a single broadband figure requires assumptions the vendor did not
-// publish. Writing tenths_dba(...) here from 0.3 sone would manufacture an anchor - a number that
-// looks like a measurement, is not one, and would then feed the acoustic law as though a vendor had
-// printed it. This lane already made that mistake once in the opposite direction (treating a sone
-// figure as an available dBA anchor) and was corrected in review, which is why the refusal is
-// recorded here rather than left as an omission a later author would try to helpfully fill in.
-//
-// The consequence is visible and intended: fan_acoustic_evidence returns
-// FanAcousticUnderdetermined at published_level_count 0. This fan cannot ground an acoustic law,
-// and the model says so instead of guessing.
-//
-// THE RANGE IS CARRIED AS A RANGE. An earlier revision of this row spelled 200-3000 rpm as two
-// FanPublishedOperatingPoint rows at percent(0) and percent(100). ARCTIC publishes no duty
-// pairing at all, so both duties were invented, and fan_max_speed then read 3000 rpm through a
-// fabricated row - a correct number reached by a route that had manufactured its own premise.
-// Caught in review; the carrier now has no duty field on this arm, so the invention has nowhere
-// to go.
-//
-// THE PAGE ALSO REFUTES THE INVENTED ROW DIRECTLY. The full string is "200-3000 rpm (0 rpm below
-// 5 % PWM)", so at percent(0) this fan reads 0 rpm and not 200 - the fabricated point was not
-// merely unpublished, it was wrong, and the stop behavior is now carried as its own fact.
-// THE MODEL IS "P8 PWM PST", NOT THE PACKAGE AND NOT THE CO VARIANT. The purchase is a five-pack,
-// whose own identifier names a shipment rather than a part; the fan inside it is one model and that
-// is what a header carries. "P8 PWM PST CO" is a separate ARCTIC product with a different bearing
-// intended for continuous operation, and the base name does not imply it - so binding a header to
-// this row asserts the base part specifically.
-//
-// THE BEARING IS PUBLISHED AND AN EARLIER REVISION OF THIS ROW SAID IT WAS NOT. The manufacturer
-// page prints "Fluid Dynamic Bearing" for the ordinary P8 PWM PST; this row previously carried
-// FanBearingUnpublished on the reasoning that only the CO variant's bearing was stated. That was a
-// FABRICATED ABSENCE - the same class as a fabricated value and harder to see, because a missing
-// fact reads as conservatism rather than as a claim. It asserts "the vendor did not say", which is
-// checkable and was false. Caught in review, verified against the cited page.
 data arctic_p8_pwm_pst_catalog: FanCatalogRow = FanCatalogRow {
   model: "P8 PWM PST",
   manufacturer: arctic,
@@ -95,13 +53,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE MOUNTING PATTERN, LIFTED OUT OF THE ANNOTATION ABOVE INTO A ROW A CONSUMER CAN READ.
-//
-// The frame edge is the listing's own 80 mm. The 71.5 mm pitch and 4.4 mm clearance are the 80 mm
-// axial convention and are NOT from the listing, which is why the evidence arm says convention
-// rather than relayed -- the grades differ and collapsing them would report an unverified number as
-// a vendor statement. The first printed fan mount is the discriminating test: the fan bolts up or it
-// does not, and a caliper on a held fan retires the row outright.
 data arctic_p8_mounting_pattern: FanMountingPattern = fan_mounting_pattern(
   frame_edge: micrometer(count: 80000),
   hole_pitch: micrometer(count: 71500),
@@ -111,19 +62,12 @@ data arctic_p8_mounting_pattern: FanMountingPattern = fan_mounting_pattern(
   },
 )
 
-// Published axial frame depth, separate from the conventional mounting-hole pattern.
 data arctic_p8_frame_depth: Micrometer = micrometer(count: 25000)
 
-// ---------------------------------------------------------------------------------------------
-// THE FIGURES A CHASSIS MODEL CONSUMES BEYOND THE SPEED RANGE, each with its own standing.
-//
-// Airflow, mass, current, cable length and ambient range cite the primary PDF
-// directly read 2026-10-04. Maximum free-air flow is not installed airflow.
 data arctic_p8_rated_power: Milliwatt = milliwatt(count: 1080)
 data arctic_p8_rated_power_standing: CitedFigureStanding = CitedToAuthority { authority: extdeps_external_authority_anchor }
 
 data arctic_p8_spec_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"www.arctic.de/media/84/14/68/1697784882/Spec_Sheet_P8_PWM_PST_EN.pdf"}}
-// First-party PDF read 2026-10-04: 39.76 m3/h, not reseller 40.3. Maximum free-air flow.
 data arctic_p8_operating_ambient_max: Celsius = celsius(count:40)
 data arctic_p8_published_airflow: MillilitrePerSecond = millilitre_per_second(count: 11044)
 data arctic_p8_published_airflow_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p8_spec_authority}
@@ -137,11 +81,6 @@ data arctic_p8_rated_current_standing: CitedFigureStanding = CitedToAuthority {a
 data arctic_p8_cable_length: Millimeter = millimeter(400)
 data arctic_p8_cable_length_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p8_spec_authority}
 
-// PWM SHARING TECHNOLOGY: the "PST" in the model name. Each fan carries a pass-through 4-pin
-// socket, so a bank of P8 PWM PST fans chains fan-to-fan and reaches the board on ONE header
-// cable. The chassis harness census counts the bank as one header cable plus (n - 1) short links
-// because of this row. The maximum chain length ARCTIC supports is not stated on the listings
-// read; the header's own current limit is the board's unresolved row, not this one.
 type PwmSharingChain
   = PstPassThrough { max_chained_standing: CitedFigureStanding }
   | NoPassThrough
@@ -152,8 +91,6 @@ data arctic_p8_pwm_sharing: PwmSharingChain = PstPassThrough {
   },
 }
 
-// Publisher mounting drawings visually read on 2026-10-04. Nominal dimensions;
-// drawing tolerance is +/- 0.3 mm on these frame edges and pitches. Printed fit is separate.
 data arctic_p14_mounting_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"support.arctic.de/products/p14-pwm-pst/techdocs/140mm_fan-Mounting_hole_pattern.pdf"}}
 data arctic_p14_mounting_pattern: FanMountingPattern = fan_mounting_pattern(frame_edge:micrometer(count:140000),hole_pitch:micrometer(count:125000),hole_clearance_diameter:micrometer(count:4300),evidence:ReadFromVendorDrawing {authority:arctic_p14_mounting_authority})
 data arctic_p12_mounting_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"support.arctic.de/products/p12-pwm-pst/techdocs/120mm_fan-Mounting_hole_pattern.pdf"}}
@@ -161,12 +98,9 @@ data arctic_p12_mounting_pattern: FanMountingPattern = fan_mounting_pattern(fram
 data arctic_f9_mounting_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"support.arctic.de/products/f9-pwm-pst/techdocs/92mm_fan-Mounting_hole_pattern.pdf"}}
 data arctic_f9_mounting_pattern: FanMountingPattern = fan_mounting_pattern(frame_edge:micrometer(count:92000),hole_pitch:micrometer(count:82500),hole_clearance_diameter:micrometer(count:4300),evidence:ReadFromVendorDrawing {authority:arctic_f9_mounting_authority})
 
-// P14 PWM PST sheet, technical specifications p.1, directly read 2026-10-04.
 data arctic_p14_spec_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"www.arctic.de/media/1d/98/04/1693306037/Spec_Sheet_P14_PWM_PST_EN.pdf"}}
 data arctic_p14_frame_depth: Micrometer = micrometer(count:27000)
 
-// Technical specifications p.1, publisher PDF re-read 2026-10-05. These are
-// P14 rows even where a number happens to equal the P8 specification.
 data arctic_p14_cable_length: Millimeter = millimeter(count:400)
 data arctic_p14_cable_length_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p14_spec_authority}
 data arctic_p14_rated_current: Milliampere = milliampere(count:120)
@@ -178,18 +112,6 @@ data arctic_p14_wiring_model_scope: ExternalModelScope = ExternalModelScope {
  further_citations:[],
 }
 
-// THE P12 PRO REVERSE, the three 120 mm chassis fans in h11-a16 (operator 2026-10-30: "ARCTIC P12 Pro
-// Reverse - 3 Pack - 120 mm ... Reverse Airflow, PWM Fan with Y Cable Splitter, 500-3000 RPM, 0 RPM <5%
-// PWM, hydrodynamic Bearing, 4-Pin"). The row is the single fan, ACFAN00331A (black, no RGB), not the
-// 3-pack: a package is not a model (gunbc.fleet.fleet_fan_wiring), and the Y splitter is the package's
-// wiring, recorded at the header that carries it.
-//
-// THE FIGURES ARE TRANSCRIBED, NOT CITED. Arctic's product page for ACFAN00331A did not render its
-// specification table when read on 2026-10-30, so the speed range, the stop below 5 % PWM and the bearing
-// are the figures the operator's listing and the retailer listings agree on. "Hydrodynamic" in the
-// listing and "fluid dynamic" in the retailer rows name the same bearing; FluidDynamicBearing is that
-// reading, owed to Arctic's sheet like the rest. Reverse is the blade and frame orientation, which is a
-// mounting fact for the chassis, not a catalog figure, so it is not carried here.
 data arctic_p12_pro_reverse_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "www.arctic.de/en/P12-Pro-Reverse/ACFAN00331A" }
 }
@@ -213,12 +135,6 @@ data arctic_p12_pro_reverse_figures_standing: CitedFigureStanding = TranscribedU
   read_obligation: "Read the speed range, the 0 rpm-below-5 %-PWM behaviour and the bearing for ACFAN00331A from Arctic's own specification sheet (www.arctic.de/en/P12-Pro-Reverse/ACFAN00331A or support.arctic.de) and cite it in place of this transcription.",
 }
 
-// THE P12 PRO, ACFAN00305A: the forward-airflow sibling of the installed P12 Pro Reverse, declared so an
-// independent measurement of it has a subject to name (extdeps.cybenetics.fan_evaluation
-// cybenetics_arctic_p12_pro_evaluation). ARCTIC prints no noise figure for it -- the page carries "at just
-// 25 dB(A)" only inside a marketing sentence, which is not a rating at any stated speed -- so the row
-// carries no levels, and its levels live with the lab that measured them rather than here, where they
-// would read as the vendor's.
 data arctic_p12_pro_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "www.arctic.de/en/P12-Pro/ACFAN00305A" }
 }

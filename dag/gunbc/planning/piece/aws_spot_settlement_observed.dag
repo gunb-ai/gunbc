@@ -1,0 +1,11 @@
+module gunbc.planning.piece.aws_spot_settlement_observed
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+
+data aws_spot_settlement_observed: Piece = Piece {
+  id: pid(s: "aws-spot-settlement-observed"),
+  name: "Each AWS card's billed cost is read from a billing record joined by instance id",
+  produces: [creates(module_path: "test.claim.fleet.flex_aws_settlement_witness"), changes(module_path: "gunbc.rung_drop.aws_flex_settlement_unobserved", decl_name: "aws_flex_settlement_unobserved")],
+  needs: [],
+  checks: [owed_tests(module_path: "test.claim.fleet.flex_aws_settlement_witness")],
+}

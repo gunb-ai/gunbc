@@ -1,0 +1,12 @@
+module gunbc.planning.piece.work_exec_3_automatic_sizing
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece.work_exec_2_durable_route_first_consumer { work_exec_2_durable_route_first_consumer }
+
+data work_exec_3_automatic_sizing: Piece = Piece {
+  id: pid(s: "work-exec-3-automatic-sizing"),
+  name: "Work without a stated size is granted a bounded budget from class evidence",
+  produces: [changes(module_path: "gunbc.compute.work_class_grant", decl_name: "work_class_grant_rows")],
+  needs: [work_exec_2_durable_route_first_consumer.id],
+  checks: [seed_tests(module_path: "test.claim.compute.work_class_grant_witness", anchor: "a_grant_is_the_largest_sample_plus_headroom_and_every_shortfall_is_the_ceiling")],
+}

@@ -7,10 +7,6 @@ import gunbc.workspace_ssh_access { WorkspaceSshAccess, WorkspaceSshFromHost }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.workspace_allocation_admission { WorkspaceEnrollmentRoster, WorkspaceOwnerEnrollment, WorkspacePublicKeyCatalogRow, WorkspacePolicyAdmission, workspace_policy_admit, workspace_owner_enrollment, WorkspacePolicyAdmitted, WorkspacePolicyRefused }
 
-// Enrollment is administrator-authored and lands as a reviewed row; the installed release is the
-// root-owned authority the controller reads, so no request, browser or guest can add a row.
-// The operator explicitly confirmed this subject from the existing verified Google session.
-// Email is presentation; this stable subject is the authorization identity.
 fn workspace_operator_principal() -> PrincipalRef {
   PrincipalRef {
     authority: "google-oidc" as NonEmptyStr,
@@ -21,8 +17,6 @@ fn workspace_operator_principal() -> PrincipalRef {
 
 data workspace_operator_public_key_ref: NonEmptyStr = "gunbc.workspace_allocation_policy.workspace_operator_guest_key"
 
-// Generated on srv1 for this workspace only, at the operator's request. The private key remains
-// in the operator's 0600 file there; it is not installed into host authorized_keys or workflow jobs.
 data workspace_operator_guest_key: SshPublicKey = SshPublicKey {
   algorithm: Ed25519,
   material: "AAAAC3NzaC1lZDI1NTE5AAAAIMqh2/pEx3PptwZqnFneipNltQcry0TBF2Emi7g/BjUY",
@@ -41,8 +35,6 @@ fn workspace_enrollment_roster() -> WorkspaceEnrollmentRoster {
   ] }
 }
 
-// Each reference names exactly one enrolled ed25519 key, carried in the extdeps.ssh.keys key model.
-// Guest enrollment is independent of the credentials used to log into a fleet host.
 fn workspace_public_key_catalog() -> List<WorkspacePublicKeyCatalogRow> {
   [
     WorkspacePublicKeyCatalogRow {
@@ -52,8 +44,6 @@ fn workspace_public_key_catalog() -> List<WorkspacePublicKeyCatalogRow> {
   ]
 }
 
-// The one policy every consumer reads: the shipped roster joined to the shipped catalog. A refused
-// join stops each consumer with its typed reason; no consumer falls back to the raw roster.
 fn workspace_installed_policy() -> WorkspacePolicyAdmission {
   workspace_policy_admit(roster: workspace_enrollment_roster(), catalog: workspace_public_key_catalog())
 }

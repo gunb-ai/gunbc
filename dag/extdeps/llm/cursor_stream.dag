@@ -38,9 +38,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// WIRE AUTHORITY for @cursor/sdk local stream vocabulary (messages.d.ts @ 1.0.26). Terminal
-// RunResult and LocalRunStreamEvent envelopes only — no retry, switch, or escalation decisions.
-
 type CursorSdkMessageKind
   = CursorSdkMessageSystem
   | CursorSdkMessageUser
@@ -239,22 +236,6 @@ fn cursor_sdk_stream_reconcile_run_result(raw: String) -> CursorSdkStreamTermina
   }
 }
 
-// FOUR CAUSES BEHIND ONE `none`, IN A CLASSIFIER, WHICH IS THE WORST PLACE FOR IT. A classifier is
-// asked about EVERY line of a stream, so `none` is its ordinary answer and nothing about it looks
-// wrong. That is precisely why an unreadable line hides here: the caller cannot separate the line it
-// was always going to skip from the line it FAILED TO READ, so a stream that became malformed
-// halfway through -- a truncated write, an interleaved writer, a crash mid-line -- looks exactly
-// like a stream of lines this classifier had nothing to say about.
-//
-// THE TWO CLASSIFIERS SHARE ONE VOCABULARY, parameterised by the kind they yield, rather than
-// carrying two identical coproducts under different names. Their failure modes are the same four
-// facts about a JSON line; only the classified payload differs, which is what a type argument is
-// for (gunbc.design_argument::minimize_redundancy, one concept every breadth; section 3, no second name for one concept).
-//
-// NOTE WHAT IS NOT AN ARM HERE: an unrecognised `type` VALUE. Both from_wire functions are total and
-// answer their own unknown-kind variant, so "I read this line and do not know this kind" is already
-// a classified answer and must not be confused with these four, which are all "I could not read the
-// line well enough to ask".
 type CursorSdkLineReading<Kind>
   = CursorSdkLineClassified { kind: Kind }
   | CursorSdkLineUnreadable

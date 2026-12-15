@@ -18,13 +18,6 @@ import extdeps.cadquery.cadquery { stl_export_call }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import std.process { ExitSuccess, exit_failure }
 
-// Follow-on experiments to the existing F-C gauge. These five axis-aligned pairs connect
-// the other five inferred board locations to that pair. J is explicitly excluded by the
-// board authority and S is unobserved; neither earns a support by appearing in a standard.
-// This roster selects experiments, not confirmed holes or structural support positions.
-// The connected graph does not determine all relative angles: inspect against board edges
-// and confirm the whole map in the adjustable fixture before freezing it.
-// Each part uses the existing gauge admission, dimensions, build envelope and emitter.
 type FitGaugePair { name: NonEmptyStr, a: MountingLocationId, b: MountingLocationId }
 
 data follow_on_fit_gauge_pairs: List<FitGaugePair> = [
@@ -40,9 +33,6 @@ fn fit_gauge_admission(pair: FitGaugePair) -> StandoffGaugeAdmission {
     a: pair.a, b: pair.b, margin: gauge_edge_margin, thickness: gauge_thickness)
 }
 
-// This generates a local experiment, not an absolute process-qualification receipt.
-// The measured export knobs are reused without asserting that the unsettled profile is admitted.
-// A refused experiment carries no executable source.
 type FitGaugeSource = FitGaugeSourceReady { source: String } | FitGaugeSourceRefused { cause: NonEmptyStr }
 
 fn fit_gauge_source(pair: String) -> FitGaugeSource {
@@ -68,7 +58,6 @@ fn fit_gauge_source(pair: String) -> FitGaugeSource {
   }
 }
 
-// Machine-readable generated source, without terminal styling or any printer actuation.
 fn main(pair: String) -> CliWireResponse {
   fit_gauge_source_response(result: fit_gauge_source(pair: pair))
 }
@@ -80,8 +69,6 @@ fn fit_gauge_source_response(result: FitGaugeSource) -> CliWireResponse {
   }
 }
 
-// One compiler load prepares the complete experiment set. Any refusal withholds the whole
-// script, so a partial file cannot be mistaken for all five prepared gauges.
 fn batch() -> CliWireResponse {
   let source = fold(follow_on_fit_gauge_pairs,
     init: FitGaugeSourceReady { source: "# Generated follow-on Altra fit gauges; experimental spacing checks.\n" },

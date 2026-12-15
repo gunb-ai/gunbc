@@ -1,0 +1,11 @@
+module gunbc.planning.piece.fabric_admission_and_delegation
+
+import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+
+data fabric_admission_and_delegation: Piece = Piece {
+  id: pid(s: "fabric-admission-and-delegation"),
+  name: "A fill executes only after one admission commits all it needs within its budget",
+  produces: [creates(module_path: "test.claim.fabric.fabric_delegation_witness")],
+  needs: [],
+  checks: [seed_tests(module_path: "test.claim.fabric.fabric_grant_issuance_witness", anchor: "a_budget_that_admitted_beside_a_refused_resource_yields_no_grant"), seed_tests(module_path: "test.claim.fabric.fabric_budget_encumbrance_witness", anchor: "a_reservation_over_the_ceiling_refuses_rather_than_partially_holding"), owed_tests(module_path: "test.claim.fabric.fabric_delegation_witness")],
+}

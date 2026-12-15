@@ -15,10 +15,6 @@ import gunbc.harness.harness_cli {
   harness_seat_policy, harness_request_deadline, harness_seat_release_allowance_seconds,
 }
 
-// A REPLICA AS FIXTURE. No replica is enrolled in production until one is rented, so the seat-ceiling
-// algebra is the subject here and the route is supplied, built through serving_replica_route; the
-// inhabitance that production enrolls none is test.claim.serving_routing_witness
-// no_replica_is_enrolled_until_one_is_rented.
 data w_replica: RentedReplicaIdentity = RentedReplicaIdentity { node: "rental-1" as NonEmptyStr, device_index: 0, served_name: "qwen-first-row" as NonEmptyStr }
 
 data w_route_declared_ceiling: Int = 8
@@ -53,10 +49,6 @@ test fn each_replica_has_its_own_partition() -> Bool {
     == join(["replica-", rented_replica_wire(id: w_replica), "-quality-seat-v1"], "")
 }
 
-// THE SEAT CEILING IS A QUALITY POLICY, NOT A CAPACITY CLAIM, AND NOT THE ROUTE'S ALLOCATION. The
-// quality ceiling is one by product decision about what a turn being read may be subjected to; the
-// route's allocation is a different number for a different class. Asserting them different makes a
-// build that re-read the quality ceiling off the route red.
 test fn the_quality_ceiling_is_one_and_is_not_the_routes_allocation() -> Bool {
   harness_interactive_quality_seats == 1
     && w_ceiling() == 1
@@ -74,8 +66,6 @@ test fn an_unresolved_route_establishes_no_ceiling_and_names_its_replica() -> Bo
    })
 }
 
-// THE SEAT DEADLINE IS THE DECLARED REQUEST DEADLINE PLUS THE RELEASE ALLOWANCE, and the release
-// law is quiescence-required, because the engine cannot fence a superseded holder.
 test fn placement_rounds_are_the_retry_laws_whole_history_bound() -> Bool {
   harness_placement_rounds == harness_seat_retry_law.real_work_failure_bound
 }
@@ -85,18 +75,6 @@ test fn the_seat_policy_is_declared_from_the_request_deadline_and_requires_quies
     && (match harness_seat_policy.release_law { QuiescenceRequired => true  FencedResource => false })
 }
 
-// ── AN ACQUISITION REFERENCE IS UNIQUE FOR THE LIFE OF THE PARTITION ──────────────────────────
-//
-// The pool refuses a duplicate reference against its WHOLE history, released entries included. A
-// reference of actor-plus-epoch-seconds therefore collides with itself the moment one actor places
-// twice inside one second, and stays refused for that partition forever after.
-//
-// THE ROUND ORDINAL IS NOT ENOUGH, and this control says so with the case that proves it: TWO
-// INDEPENDENT PLACEMENTS both start at round one, so an earlier spelling minted one reference twice
-// for the same actor, offer and second and turned an ordinary lost race into a permanent refusal. The
-// head the partition is at is what separates them -- it moves on every append, so the loser
-// re-observes a head the winner wrote. The last pair below is the discriminating one: everything else
-// held equal, two different heads must give two different references.
 test fn an_acquisition_reference_separates_rounds_offers_and_processes() -> Bool {
   let a1 = harness_seat_reference(attempt: "worker:/w/one" as NonEmptyStr, offer_key: "group-a@100.5" as NonEmptyStr, now: 1757200000, round: 1, head: "aaa111" as NonEmptyStr) as String
   let a2 = harness_seat_reference(attempt: "worker:/w/one" as NonEmptyStr, offer_key: "group-a@100.5" as NonEmptyStr, now: 1757200000, round: 2, head: "aaa111" as NonEmptyStr) as String

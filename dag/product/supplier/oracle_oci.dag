@@ -15,19 +15,6 @@ import extdeps.cloud.oracle_oci {
   oci_a1_flex_allowance, oci_e2_micro_allowance, oci_block_volume_allowance,
 }
 
-// ORACLE'S ALWAYS FREE ALLOWANCE AS A FABRIC SUPPLIER: TWO QUESTIONS, ASKED IN ORDER.
-//
-// First: does a planned set of instances fit the allowance? oci_always_free_fit answers that for a
-// plan alone, and oci_always_free_fit_beside answers it beside other usage. Second: can one planned
-// instance become a zero-priced SupplierOffer? bind_oci_always_free_offer answers that, and today the
-// answer is a typed refusal naming the evidence a zero quote needs. Its OfferBinding is the one
-// product.supplier.ubicloud declares, not a second, because a second would be the fork
-// gunbc.design_argument::single_authority forbids.
-//
-// Every vendor figure comes from extdeps.cloud.oracle_oci. Nothing here restates it.
-
-// ── THE PLAN ──────────────────────────────────────────────────────────────────────────────────
-
 type OciInstanceSize
   = A1FlexSize { ocpus: Nat, memory: Gigabyte }
   | E2MicroSize
@@ -39,8 +26,6 @@ fn oci_instance_shape(size: OciInstanceSize) -> OciAlwaysFreeShape {
   }
 }
 
-// Home region and the micro availability domain are facts about THIS tenancy, so the planner states
-// them on each instance. The vendor module cannot know them.
 type OciRegionPlacement
   = InHomeRegion
   | OutsideHomeRegion
@@ -58,14 +43,6 @@ type OciPlannedInstance {
   micro_domain: OciMicroDomainPlacement
 }
 
-// ── THE FIT ───────────────────────────────────────────────────────────────────────────────────
-//
-// Every breach is collected rather than stopping at the first one, so a planner sees the whole
-// distance from a free plan in one reading.
-//
-// CapacityTypeFreeEligibilityUnread: on-demand is the only capacity type the Always Free page
-// describes. For the other four, free eligibility is unread rather than refused, and this arm names
-// the obligation. It must never be read as "Oracle charges for this".
 type OciAllowanceBreach
   = A1OcpusOverAllowance { planned: Nat, allowed: Nat }
   | A1MemoryOverAllowance { planned: Gigabyte, allowed: Gigabyte }
@@ -102,8 +79,6 @@ fn oci_region_breach(i: OciPlannedInstance) -> List<OciAllowanceBreach> {
   }
 }
 
-// The single-domain rule constrains the micro shape only. An A1 instance's micro_domain field is
-// not read.
 fn oci_micro_domain_breach(i: OciPlannedInstance) -> List<OciAllowanceBreach> {
   match i.size {
     A1FlexSize { ocpus, memory } => []
@@ -140,12 +115,6 @@ fn oci_over(planned: Nat, allowed: Nat) -> Bool {
   planned > allowed
 }
 
-// USAGE OUTSIDE THE PLAN. The allowance is TENANCY-wide: block storage counts boot and block volumes
-// combined, across every instance and unattached volume, and A1 and the micros are shared by everything
-// in the tenancy. A plan evaluated alone is only a NOMINAL fit, so the fit adds whatever else the
-// tenancy already holds. oci_no_other_usage is the nominal case: the instance converge uses it to
-// decide whether the operator's own plan is even possible, which is a statement about the plan rather
-// than about the tenancy.
 type OciOtherUsage {
   a1_ocpus: Nat
   a1_memory: Gigabyte
@@ -181,16 +150,12 @@ fn oci_always_free_fit_beside(plan: List<OciPlannedInstance>, other: OciOtherUsa
   if breaches.length() == 0 { FitsAlwaysFree } else { ExceedsAlwaysFree { breaches: breaches } }
 }
 
-// What a breach costs depends on the tenancy tier. On an Always Free tenancy the vendor refuses the
-// excess. On Pay As You Go the excess is billed, and its rate is unread, so the consequence names the
-// obligation and no number. Neither tier makes a breaching plan free.
 type OciBreachConsequence
   = ExcessRefusedByVendor
   | ExcessBilledAtUnreadRate { obligation: DeclarationRef }
 
 data oci_overage_rate_obligation: NonEmptyStr = "The Pay As You Go price of OCI compute and block storage above the Always Free allowance is UNREAD; extdeps.cloud.oracle_oci carries no price row. RESOLVED BY citing Oracle's price list for VM.Standard.A1.Flex OCPU and memory hours and for block volume storage into an extdeps.pricing module."
 
-// The NOMINAL fit: the plan alone, as if the tenancy held nothing else.
 fn oci_always_free_fit(plan: List<OciPlannedInstance>) -> OciAllowanceFit {
   oci_always_free_fit_beside(plan: plan, other: oci_no_other_usage)
 }
@@ -204,27 +169,8 @@ fn oci_breach_consequence(tier: OciTenancyTier) -> OciBreachConsequence {
   }
 }
 
-// ── THE OFFER ─────────────────────────────────────────────────────────────────────────────────
-//
-// THE OPERATOR'S TENANCY HOME REGION IS US EAST (ASHBURN), as the operator stated on 2026-10-05. It
-// is a fact about our tenancy and not about Oracle, so it lives here as an attributable operator
-// statement, bound to the vendor's region row. Always Free compute can be created only in the home
-// region, and identity calls must go there, so gunbc.oracle_oci.api derives its endpoint hosts from
-// this row. If the tenancy is ever recreated, re-read it from the OCI console's Tenancy details.
 data oci_tenancy_home_region: OciRegion = oci_region_us_ashburn_1
 
-// A ZERO-PRICED OFFER IS NOT AVAILABLE YET, AND THE BINDING SAYS SO RATHER THAN MINTING ONE (review on
-// gunbc#13335). A zero quote is true only if the offered plan fits the allowance beside everything else
-// the tenancy holds, and that needs two pieces of evidence nothing here can admit yet:
-//   - usage outside the plan, observed RELATIVE TO THAT PLAN. "Outside the plan" is a relation between
-//     an inventory and one plan, so an observation that does not carry the plan it excluded can be
-//     truthful for one plan and reused for another;
-//   - A1's monthly meter. The allowance is 1,500 OCPU-hours and 9,000 GB-hours a month, and a current
-//     inventory does not say how much of this month's credit is already spent.
-// So the binding decides everything it can decide (the member is in the plan, the plan fits nominally,
-// which includes the home-region rule) and then refuses with the obligation that names both. The nominal
-// calculator stays, because the instance converge uses it, beside tenancy usage it observes itself, to
-// decide whether a launch is possible at all. That is a different claim from a price.
 data oci_tenancy_allocation_unread_obligation: NonEmptyStr = "A zero-priced Always Free offer needs two pieces of evidence this repository cannot yet admit. (1) The tenancy's usage outside the offered plan, derived against THAT plan's member identities, so that an observation made for one plan cannot be reused for another. (2) The A1 month-to-date meter, OCPU-hours and GB-hours consumed in the current billing month against the 1,500 / 9,000 allowance, because a current inventory does not establish remaining credit. RESOLVED BY an allocation observation that carries the excluded plan's identity and the billing month's consumption, and a binding that checks both before minting a quote."
 
 data oci_member_not_in_plan_refusal: NonEmptyStr = "The requested member is not an instance of the offered plan, so nothing can be bound for it under that plan."
@@ -242,11 +188,6 @@ fn oci_refused_binding<P>(member: NonEmptyStr, cause_decl: String) -> OfferBindi
   OfferBindingRefused { runs_on_label: member, cause: decl_ref(module_path: "product.supplier.oracle_oci", decl_name: cause_decl) }
 }
 
-// The member is selected from the plan and the plan's nominal fit is decided here, so neither can be
-// supplied separately and disagree. A member outside the home region never reaches the final arm,
-// because the fit refuses it as NotInHomeRegion. Past
-// them, the binding refuses on the allocation obligation above. It is the offer's single entry point,
-// so the evidence lands here when it exists, rather than in a caller.
 fn bind_oci_always_free_offer<P>(plan: List<OciPlannedInstance>, member: NonEmptyStr) -> OfferBinding<P> {
   match oci_plan_member(plan: plan, member: member) {
     Absent => oci_refused_binding(member: member, cause_decl: "oci_member_not_in_plan_refusal"),

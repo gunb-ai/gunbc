@@ -53,49 +53,12 @@ import gunbc.fleet.fleet_printer_access {
   PrinterCredentialProvisionAmbiguous, observe_printer_secret_container,
 }
 
-// THE LEG THAT STARTS A JOB, WHICH IS THE HALF OF PRINTING THAT WAS NEVER IN THE SUBSTRATE.
-//
-// gunbc.fleet.printer_project_delivery puts a sliced project on the machine over FTPS and stops
-// there, because a Bambu printer in LAN-only mode does not begin a job when a file lands on its
-// card. Something has to publish a start command over MQTT, and until now that something was a
-// hand-written client run beside the modeled path -- the out-of-band actuation gunbc.design_argument::how_to_work
-// names, and the reason the operator's standing request was that the whole chain run through .dag.
-//
-// THE ORDER IS A REAL DEPENDENCY AND NOT A CONVENTION. The start command names a file by SD-card
-// path; it does not carry the payload. Publishing it before delivery completes asks the printer to
-// print a file that is not there, and the printer's refusal arrives on the report topic rather than
-// as a failed publish -- so the publish would succeed and the job would not exist. That is why this
-// function takes the remote name from a delivery RECEIPT rather than as a caller-supplied string:
-// the only way to name a file here is to have moved it.
-//
-// THE CREDENTIAL PATH IS THE SAME ONE DELIVERY WALKS, AND DELIBERATELY THE SAME CODE.
-// printer -> locus -> Secret Manager -> owner-only binding -> publish -> shred. It is not a second
-// resolution written to look like the first: printer_endpoint_address and
-// observe_printer_secret_container are imported from the delivery module rather than re-derived,
-// because two functions answering "where is this printer and which secret holds its code" is the
-// meaning fork that lets one be hardened while the other stays wrong. What differs is only what the
-// credential is spent on, and that difference is one argv builder.
-//
-// gunbc.fleet.fleet_printer_access FORBIDS FALLING BACK TO THE OPERATOR'S FILES ON srv2 WHEN RESOLUTION
-// REFUSES, and this module has no arm that does. Every refusal below ends the attempt.
-
 type PrinterSerialLookup
   = PrinterSerialFound { serial: NonEmptyStr }
   | PrinterSerialUnknown { printer: PhysicalAssetIdentity }
   | PrinterSerialUnrecorded { printer: PhysicalAssetIdentity }
   | PrinterSerialAmbiguous { printer: PhysicalAssetIdentity }
 
-// THE TOPIC IS KEYED ON THE SERIAL, SO THE SERIAL IS RESOLVED FROM THE INVENTORY RATHER THAN PASSED
-// IN. A caller-supplied serial beside a caller-supplied printer identity is the same two-facts-free-
-// to-disagree hole the delivery module already found and closed on its endpoint: it would let
-// `printer_02 + printer_01's serial` fetch one machine's access code and address the other. The
-// roster is joined on the identity, and a printer with no recorded serial refuses rather than
-// falling back to a spelling derived by convention.
-//
-// owned_printer_inventory LIVES IN A PRODUCT MODULE AND IS CONSUMED FROM HERE RATHER THAN COPIED.
-// Its home is arguable -- it reads as a fleet fact -- but the only structural law on the import
-// graph is acyclicity, and a second roster of owned printers would be the duplication that actually
-// costs something. Relocating it is a separate change with its own census.
 fn printer_serial(printer: PhysicalAssetIdentity) -> PrinterSerialLookup {
   let matches = owned_printer_inventory |> filter(a => a.identity == printer)
   match matches |> first {
@@ -112,60 +75,10 @@ fn printer_serial(printer: PhysicalAssetIdentity) -> PrinterSerialLookup {
   }
 }
 
-// THE PINNED CA, FETCHED AND VERIFIED BY DIGEST BEFORE IT IS TRUSTED.
-//
-// The transport must verify the printer's certificate, and the CA the PRINTER SERVES cannot be the
-// thing that verifies it -- that accepts any peer presenting a consistent chain of its own making.
-// So the bundle comes from an independent distributor and its bytes are checked against a digest
-// this repository recorded, which is what makes the pin evidence rather than a download.
-//
-// THE SEAL IS WHAT THE ARGV BUILDER REQUIRES. If mosquitto_publish_command took a bare FilePath, a
-// caller could hand it any file -- including one written from the connection it is about to verify
-// -- and the emitted argv would be identical to the safe one. That is exactly the gap
-// gunbc.auth.netrc_binding records for credentials, in its other direction: there the sealed thing
-// is a secret, here it is a trust anchor, and in both cases an unsealed path makes the guarantee
-// unobservable at the call site.
 type PinnedCaBundle sole_constructor {
   path: FilePath
 }
 
-// THE ATTEMPT IDENTITY IS THE WORKSPACE'S NAME, WHICH IS WHERE THE UNIQUENESS ACTUALLY LIVES.
-//
-// mktemp -d creates a directory the kernel guarantees did not already exist, so its name is distinct
-// from that of every attempt whose workspace is SIMULTANEOUSLY ALLOCATED on this filesystem. That is
-// the whole guarantee, and it is deliberately narrower than the one this paragraph first claimed.
-//
-// THE EXCLUSION ENDS WHEN THE DIRECTORY DOES, WHICH IS BEFORE ANY REPORT IS READ. This leg removes
-// the workspace immediately after the publish, folded into `cleaned`, and returns. So the window in
-// which the filesystem namespace is actually preventing a collision spans mint -> publish -> cleanup,
-// and NOT mint -> publish -> report reconciliation. A first draft of this note asserted the longer
-// window on the grounds that a report can only belong to an attempt whose observer has not finished
-// -- true, and not something the construction underwrites once the name has been released. Random
-// mktemp naming makes reuse very unlikely, and "very unlikely" is exactly the better-odds-as-identity
-// claim rejected two paragraphs up for the millisecond clock. Rejecting it there and accepting it
-// here would be the same error with a different entropy source.
-//
-// WHAT HOLDS TODAY is therefore: two attempts whose publishes overlap cannot share an identity. What
-// does NOT hold is that an attempt which published, cleaned up, and whose report is still in flight
-// cannot be aliased by a later attempt. Nothing consumes the report topic yet, so nothing currently
-// depends on the stronger property -- which is why this is a stated boundary rather than a defect.
-//
-// NEXT-RUNG TRIGGER, NAMING THE CAPABILITY AND NOT AN ARTIFACT: the identity's allocation must be
-// owned by the whole publish-then-observe transaction rather than by the publish alone, so the
-// workspace (or a dedicated name reservation) is released only once report attribution has
-// terminated. A report-topic observer may not be built against the longer window until that lifetime
-// join exists; building one first would make an unheld guarantee load-bearing, which is the shape
-// this module has now corrected three times on this one field.
-//
-// The scope is narrow in two further ways worth stating rather than discovering: two attempts on
-// different hosts, or separated by a cleanup of /tmp, may reuse a name.
-//
-// IT READS THE WORKSPACE THAT ALREADY EXISTS INSTEAD OF MINTING A SECOND ONE. A dedicated mktemp
-// would be a second directory to create, remove, and account for on every arm -- and its removal
-// result would be a third cleanup signal that either joins `cleaned` or gets dropped. The CA
-// workspace is already created, already removed, and already folded into `cleaned`, so taking the
-// identity from it adds no effect and no untracked residue. It also means a failed mint is already
-// refused: CaBundleRefused fires when no workspace could be created, before anything is published.
 fn start_attempt_identity(workspace: FilePath) -> NonEmptyStr {
   workspace as NonEmptyStr
 }
@@ -177,10 +90,6 @@ type CaBundleAcquisition
   | CaBundleRefused { cause: NonEmptyStr }
   | CaBundleRefusedResidueRemains { cause: NonEmptyStr }
 
-// A DIGEST MISMATCH REFUSES AND DOES NOT RETRY ANOTHER SOURCE. There is no second source to fall
-// back to: the alternatives are the printer's own chain, which is circular, and skipping
-// verification, which is the absorbing fallback gunbc.design_argument::fail_closed forbids -- a failure arm that
-// widens instead of stopping. The bytes either match what was recorded or the leg ends.
 fn acquire_pinned_ca_bundle() -> CaBundleAcquisition
 {
   let created = shell.Mktemp.Dir()
@@ -237,10 +146,6 @@ fn ca_bundle_fetch_refusal(workspace: FilePath, what_failed: String) -> CaBundle
   }
 }
 
-// THE START RECEIPT NAMES WHAT WAS PUBLISHED AND WHERE, and is minted only inside the arm of a real
-// publish that exited zero. A publish is not a print: mosquitto_pub returning zero establishes that
-// the broker accepted the packet, and the printer reports whether it accepted the JOB on a separate
-// topic this leg does not read. The receipt is named for what it can support.
 type PrintStartReceipt sole_constructor {
   printer: PhysicalAssetIdentity
   topic: MqttTopic
@@ -248,29 +153,6 @@ type PrintStartReceipt sole_constructor {
   sequence_id: NonEmptyStr
 }
 
-// A LOST CONNECTION IS NOT A REFUSAL, AND THIS ARM EXISTS BECAUSE THE FIRST WET RUN GOT IT WRONG IN
-// THE DIRECTION THAT MATTERS.
-//
-// The publish came back exit 7, "The connection was lost", after two minutes, and this module
-// reported PrintStartRefused -- "the start command was not published". The printer was in fact
-// printing: gcode_state RUNNING on the exact digest-named .3mf the run had just uploaded. At QoS 1 a
-// client waits for a PUBACK it may never see, and the broker may have taken ownership of the message
-// long before the socket died, so a transport loss says nothing whatever about whether the action
-// occurred. Reporting it as a refusal is the same commit-ambiguity collapse the mutation path
-// already refuses to make for a 5xx, in the more dangerous direction: it asserts that nothing
-// happened, which is precisely the premise a retry is built on.
-//
-// AND THE RETRY IS THE HARM. This module has no automatic one, and start_may_be_replayed exists to
-// keep it that way: a second project_file on a machine already printing is the duplicate actuation
-// that AtLeastOnce admits and that nothing in the modeled Bambu protocol is known to suppress. So
-// the unknown arm is terminal, exactly as the deletion's is, and it is reconciled by READING the
-// report topic rather than by publishing again.
-//
-// THE EXIT CODE IS NOT CONSULTED, DELIBERATELY. mosquitto_pub does distinguish an auth failure from
-// a lost connection, and a table mapping its codes to "definitely did not publish" would let this
-// arm shrink -- but that table is one I have not measured, and inferring it from the shape of the
-// situation is what produced the wrong certificate claim two files over. Every non-zero exit is
-// unknown until something establishes otherwise.
 type PrintStart
   = PrintStartPublished { receipt: PrintStartReceipt }
   | PrintStartOutcomeUnknown { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
@@ -279,19 +161,6 @@ type PrintStart
   | PrintStartPublishedCleanupRefused { receipt: PrintStartReceipt, cause: NonEmptyStr }
   | PrintStartRefusedResidueRemains { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
 
-// NO ARM AUTHORIZES A SECOND PUBLISH. The per-arm delivery decision now rides on the one std.delivery carrier
-// (node execution-uncertainty-one-carrier): print_start_delivery classifies each arm onto the carrier's three
-// delivery states, and start_may_be_replayed is the single carrier rule may_resend_non_idempotent read off it
-// -- the duplicated per-arm "=> false" match is deleted (gunbc.design_argument::root_generalization). Totality
-// is preserved where it belongs: print_start_delivery is a total match over the coproduct, so adding a PrintStart
-// arm without deciding its delivery does not compile, exactly as before.
-//
-// NOTHING HERE IS PROVEN-NOT-SENT. Per the note above the exit code is deliberately not consulted: a non-zero
-// mosquitto_pub exit does not establish that nothing published, and treating a refusal as proven-not-sent is the
-// commit-ambiguity collapse this module refuses to make. So every non-Published arm classifies Uncertain -- an
-// open effect settled only by reading the report topic back (that readback is this module's obligation; it is
-// not implemented here, so this consumer is CARRIED, not reconciled). The published arms are Answered, and the
-// residue/cleanup obligation stays on the domain's own arms beside the carrier, not folded into it.
 type PrintStartDelivery = Delivery<PrintStart, NonEmptyStr>
 
 fn print_start_delivery(o: PrintStart) -> PrintStartDelivery {
@@ -309,49 +178,6 @@ fn start_may_be_replayed(o: PrintStart) -> Bool {
   may_resend_non_idempotent(d: print_start_delivery(o: o))
 }
 
-// THE SEQUENCE ID IDENTIFIES THE ATTEMPT, NOT THE PAYLOAD, AND IT IS NO LONGER A PARAMETER.
-//
-// The orchestrator passed the delivery receipt's remote_name for both, and remote_name is derived
-// from the payload's DIGEST -- so every legitimate reprint of the same .3mf carries the same
-// sequence_id. Bambu echoes that value on the report topic, and it is the only handle an observer
-// has for joining a report to the command that caused it, so a payload-keyed id lets a report from
-// an earlier print of the same gauge be attributed to a later invocation. Two things that must be
-// free to differ were spelled from one source.
-//
-// A caller-supplied id would only move the defect: the caller is where the conflation happened. It
-// is minted here, from the clock, because "which attempt" is a fact about THIS execution and there
-// is nothing at the call site that knows it better.
-//
-// A TIMESTAMP IS NOT AN ATTEMPT IDENTITY, AND THE FIRST REPAIR HERE ONLY LOOKED LIKE ONE.
-//
-// The identity itself is start_attempt_identity, declared beside the CA workspace it reads. The
-// previous revision minted the id from clock_now_probed_at, which forwards Clock.Now().timestamp,
-// which is emitted as `date -u +%Y-%m-%dT%H:%M:%SZ` -- ONE-SECOND granularity. Two legitimate start
-// attempts in the same second alias, so the value carried the identity property in its name and not
-// in its construction. That is the same shape as the defect it was introduced to fix: the payload
-// digest was a stable name for the wrong subject, and a second-resolution clock is a distinct name
-// for the wrong grain. Reaching for Clock.UnixMillis would only shrink the window; a finer clock
-// reduces the collision domain and never structurally guarantees uniqueness, so it would leave the
-// same overclaim with better odds.
-//
-// SO THE UNIQUENESS IS TAKEN FROM SOMETHING THAT ACTUALLY HAS IT. mktemp -d creates a directory the
-// kernel guarantees did not already exist, so its name is distinct from every OTHER LIVE ATTEMPT's
-// on this filesystem -- and that is exactly the population a report join can confuse, because a
-// report can only be attributed to an attempt whose publish has happened and whose observer has not
-// yet finished. The guarantee is scoped rather than absolute: two attempts on different hosts, or
-// separated by a cleanup of /tmp, may reuse a name. That scope is stated because a report observer
-// must be built against the guarantee that exists and not the one the field name suggests.
-//
-// THE DIRECTORY IS THE MINT AND IS REMOVED IMMEDIATELY. Nothing is stored in it; what is wanted is
-// the kernel's exclusion, not the storage.
-//
-// A FAILED MINT ALREADY REFUSES, AND IT REFUSES BEFORE ANYTHING IS PUBLISHED. The workspace is the
-// CA bundle's, so a directory that could not be created is CaBundleRefused, reached while the leg
-// still has nothing on the wire. There is no arm that falls back to a constant spelling: one would
-// collide across every attempt and hand an observer an id that looks like data. Refusing costs a
-// print; publishing costs the ability to attribute the report -- and reconciliation by reading that
-// report is the ONLY defence this leg has against the duplicate-actuation risk the protocol module
-// states is unresolved. A start nobody can attribute is the one that must not be sent.
 fn publish_start_with_credential(
   printer: PhysicalAssetIdentity,
   serial: NonEmptyStr,
@@ -413,9 +239,6 @@ fn publish_start_with_credential(
   }
 }
 
-// THE CLEANUP RESULT IS NOT COLLAPSED INTO SUCCESS OR FAILURE, for the reason the delivery module
-// already records: assigning the shred to `_` meant a completed publish whose access code stayed on
-// disk returned the clean arm. A published start with residue is neither, and is spelled as neither.
 fn start_receipt(
   printer: PhysicalAssetIdentity,
   topic: MqttTopic,
@@ -436,19 +259,6 @@ fn start_receipt(
   }
 }
 
-// THE WHOLE PROCESS OUTCOME IS CLASSIFIED HERE, AND PRODUCTION CLASSIFIES NOWHERE ELSE.
-//
-// The effect used to match ProcessOutcome inline, bind exit_code to `_`, and call start_refusal with
-// the stderr alone. That left the enrolled witness pinning the HELPER's semantics rather than the
-// fact it was written to protect: a later edit could branch on exit_code at the call site, produce
-// PrintStartRefused for an auth failure, and every row in the witness file would stay green because
-// none of them can see the call site. A witness is not a consumer, and a pure helper reached through
-// an unwitnessed match is a helper whose caller is free to disagree with it.
-//
-// So the seam takes the ProcessOutcome ITSELF -- exit code included, deliberately unread -- and the
-// effect's body is one call to it. The decision not to consult the exit code is now inside the
-// thing the witness executes, which is what makes "every nonzero result is unknown" a claim about
-// production rather than about a function production happens to use today.
 fn classify_publish_outcome(
   printer: PhysicalAssetIdentity,
   outcome: ProcessOutcome,
@@ -469,9 +279,6 @@ fn classify_publish_outcome(
   }
 }
 
-// THE CAUSE NO LONGER CLAIMS THE COMMAND WAS NOT PUBLISHED, because that sentence was false on the
-// one run that produced it. It says what is actually known -- the client did not confirm -- and it
-// names the reconciliation, which is reading the report topic rather than publishing again.
 fn start_refusal(printer: PhysicalAssetIdentity, stderr: String, cleaned: Bool) -> PrintStart {
   if cleaned {
     PrintStartOutcomeUnknown {
@@ -492,9 +299,6 @@ fn start_refusal(printer: PhysicalAssetIdentity, stderr: String, cleaned: Bool) 
   }
 }
 
-// THE START IS CONFINED BY CONSTRUCTION: only gunbc.fleet.printer_actuation print_claimed_project,
-// behind the approval, readiness and claim checks, may call it; any other caller is refused at
-// compile time, censused or not.
 fn start_print_with_session(session:PrinterCredentialSession,remote_name:NonEmptyStr,ams_tray:BambuAmsTray) -> PrintStart
   admit_callers: [
     decl_ref(module_path: "gunbc.fleet.printer_actuation", decl_name: "print_claimed_project"),

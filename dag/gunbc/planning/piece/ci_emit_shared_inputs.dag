@@ -1,0 +1,15 @@
+module gunbc.planning.piece.ci_emit_shared_inputs
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+
+data ci_emit_shared_inputs: Piece = Piece {
+  id: pid(s: "ci-emit-shared-inputs"),
+  name: "Emission derives each graph-wide or module-wide input once",
+  produces: [
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_rust_selected"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_module_full"),
+    creates(module_path: "test.claim.emit.shared_inputs_witness"),
+  ],
+  needs: [],
+  checks: [owed_tests(module_path: "test.claim.emit.shared_inputs_witness")],
+}

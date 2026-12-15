@@ -57,14 +57,6 @@ import extdeps.accounting.budget { Appropriation }
 import extdeps.accounting.encumbrance { EncumbranceLedger }
 import product.fabric.budget { MoneyAccount, MoneyLease, money_fence_of }
 
-// Persist, overwrite the slot bytes independently, resume through a freshly minted root handle.
-// If resume returned the in-memory persist record it would keep reservation A / generation 2 and
-// fail against the bytes Filesystem.Read just observed. Enrolled on local_repo_wet_schedule
-// (exclusion LocalRepoWetLane, floor_route_gap DirWithTemplate). Not on the required witnesses
-// job (self-host / v2-native-cli); the floor's local-repo wet lane is the executing consumer.
-
-// Build a CasGeneration for a wet fixture presented/committed value. Falls back to the first
-// generation for an out-of-range literal (the brand is not enforced at this boundary).
 fn wet_cas_gen(n: Int) -> CasGeneration {
   match cas_generation(n: n) {
     Present { value: g } => g
@@ -81,9 +73,6 @@ test fn persist_then_resume_reads_the_slot_not_memory_by_real_execution() -> Boo
   let persist_root = root_path as NonEmptyStr
   let work = "logical-work-a" as LogicalWorkId
   let reservation_written = "grant-work-a" as ReservationRef
-  // The generation the in-memory persist wrote. Compared against the resumed record by typed
-  // identity, not an Int: an offer/commit record's generation is a CasGeneration?, and a literal
-  // 2 would compare an optional against a required value with no single meaning.
   let persisted = persist_waiting_durable(
     root: persist_root,
     snapshot: empty_caller_backlog,
@@ -411,9 +400,6 @@ test fn persist_recovery_history_survives_resume_by_real_execution() -> Bool {
     && removed.success
 }
 
-// In-memory PersistIdempotent is not durable success. A second persist_waiting_durable against
-// a snapshot that already holds the waiting record must observe the CAS slot: matching bytes
-// are DurablePersistIdempotent; a deleted slot is written, not reported idempotent.
 test fn persist_idempotent_observes_the_slot_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let root = root_path as NonEmptyStr
@@ -488,8 +474,6 @@ fn wet_account(reservation: ReservationRef, generation: Int) -> MoneyAccount {
   }
 }
 
-// Cancel writes WorkCancelled. A later commit_attempt_durable that still holds the waiting
-// snapshot must observe the cancelled slot, refuse, and leave the durable phase cancelled.
 test fn stale_waiting_snapshot_cannot_commit_over_cancel_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let root = root_path as NonEmptyStr
@@ -571,8 +555,6 @@ test fn stale_waiting_snapshot_cannot_commit_over_cancel_by_real_execution() -> 
   cancelled && stale_commit && still_cancelled && removed.success
 }
 
-// Store-owned recovery: a stale waiting snapshot must not truncate a newer history, and must
-// not revive a terminal bound-exceeded record.
 test fn stale_recovery_cannot_truncate_or_revive_terminal_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let root = root_path as NonEmptyStr
@@ -736,9 +718,6 @@ test fn stale_recovery_cannot_truncate_or_revive_terminal_by_real_execution() ->
     && removed.success
 }
 
-// A real dispatch node id carries a slash (node://session-x). The id derived from it must be a
-// valid slot key: persist succeeds and a fresh resume recovers the same work. Under the earlier
-// raw-JSON derivation this persists as DurablePersistKeyNotSlotAddressable.
 test fn slash_bearing_dispatch_node_derives_a_persistable_resumable_work_id_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let root = root_path as NonEmptyStr
@@ -804,10 +783,6 @@ fn claim_taken(c: HarnessSeatClaim) -> Bool {
   match c { HarnessSeatClaimed => true  HarnessSeatClaimRefused { detail: _ } => false }
 }
 
-// TWO RETRIES OF ONE WORK OVER A REAL SEAT PARTITION: retry A acquires a seat and claims the record; retry B
-// acquires its own seat while A's is still current and its claim is refused, so only A reaches the execution
-// side of HarnessSeatBound. After A's seat is released, a later retry C may claim (the prior grant is retired).
-// The mutation that skips the predecessor proof lets B claim, and this reads RED.
 test fn only_one_of_two_retries_claims_the_seat_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let fabric_wet = fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir.path))
@@ -883,11 +858,6 @@ fn completion_fixture(ordinal: Nat, acquired_at_offset: Int, release_before: Boo
   if cleaned.success { observed } else { "setup: cleanup" }
 }
 
-// PRODUCTION COMPLETION OVER A REAL PARTITION (review 5516084074). A grant acquired now, still current in the
-// partition, completes the work. A grant acquired long ago is expired by the clock read AT COMPLETION: a fence
-// time copied from the acquisition (granted_at) would call it unexpired, so that mutation reads RED. A grant
-// whose seat was released in the partition is refused though the bound grant value still looks valid: a
-// current-grant taken from the bound grant instead of the partition read would admit it, so that mutation reads RED.
 test fn completion_admits_a_current_grant_by_real_execution() -> Bool {
   completion_fixture(ordinal: 1, acquired_at_offset: 0, release_before: false) == "completed"
 }
@@ -900,12 +870,6 @@ test fn completion_refuses_a_grant_the_partition_has_released_by_real_execution(
   completion_fixture(ordinal: 3, acquired_at_offset: 0, release_before: true) == "refused"
 }
 
-// CROSS-CARD FAILOVER OVER TWO REAL PARTITIONS (review 5518160079). A work whose seat was on card A may be retried
-// on card B. The record carries the partition its reservation lives in, so retirement is proved in A's partition
-// (not the new seat's) and the record then moves {A, a} to {B, b} in one compare-and-set. scenario 1: A's seat is
-// live, so B's claim refuses. scenario 2: A's seat released, so exactly one of two retries claims B and the record
-// names B. scenario 3: a record cancelled while on A cannot be revived on B. Reading the new seat's partition for
-// the predecessor (the former behaviour) cannot see A's acquisition and so refuses B in scenario 2.
 fn failover_fixture(scenario: Int) -> String {
   let dir = shell.Mktemp.Dir()
   let fabric_wet = fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir.path))
@@ -980,10 +944,6 @@ fn settle_bound(grant: LeaseGrant, store: FabricStorageBinding, partition: Parti
   }
 }
 
-// TWO ACQUIRED SEATS FOR ONE HOLD THROUGH THE REAL SETTLE ROUTE (review 5518160079, no double execution): both
-// HarnessSeatBound outcomes cross harness_settle_caller_turn; only the one whose claim the durable record admits
-// is returned bound, and the other comes back refused (its seat released). If settle skipped the claim, both
-// would reach the worker turn and this reads RED.
 test fn only_one_of_two_acquired_seats_for_one_hold_leaves_settle_bound_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let fabric_wet = fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir.path))

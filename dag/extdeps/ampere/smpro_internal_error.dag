@@ -7,27 +7,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import extdeps.uri { Uri, Https }
 import extdeps.ampere.smpro_register { smpro_errmon_authority }
 
-// THE SUBJECT IS THE SMpro/PMpro INTERNAL ERROR RECORD: the word set an SMpro exposes in its TYPE,
-// INFO and DATA registers (extdeps.ampere.smpro_register, smpro-errmon), and what Ampere's own
-// OpenBMC host-error monitor says each field means. The record's normative definition is section
-// 5.10 of Ampere's Altra Family SoC BMC Interface Specification, which this corpus does not hold;
-// everything here is transcribed from two OPEN sources at pinned commits, under their own names:
-//
-//   - the Linux driver (smpro_errmon_authority), which reads TYPE, then INFO_HI/INFO_LO and, for an
-//     error with data, DATA_HI/DATA_LO, and prints them as %*phN over the u32 array
-//     {INFO_HI, INFO_LO, DATA_HI, DATA_LO} -- each word's low byte first;
-//   - ampere-misc altra-host-error-monitor (altra_host_error_monitor_authority), whose
-//     prepareInternalErrData parses that line and whose include/internalErrors.hpp names the codes.
-//
-// THE FIELDS, as that parser takes them from the driver's line, restated on the register words:
-// location is the first byte of the line, INFO_HI's low byte; the software image is the next hex
-// digit, INFO_HI bits 15:12; the direction is bit 3 of that byte, INFO_HI bit 11; the error code is
-// the second group byte-reversed (utils.hpp reverseStr = swap2Byte then reverse), which is INFO_LO
-// as the register holds it. INFO_HI bits 10:8 are not read by the parser and are carried raw.
-//
-// AN UNLISTED CODE IS ITS NUMBER. The parser prints 'Unknown location' for a code past its table;
-// here that is an explicit Undefined arm carrying the code, never the nearest name.
-
 data altra_host_error_monitor_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -53,8 +32,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   first_citation: smpro_errmon_authority,
   further_citations: [altra_host_error_monitor_authority, altra_internal_errors_table_authority]
 }
-
-// ── the code tables (internalErrors.hpp imageCodes, localCodes, errorCodes), index = code ─────────
 
 type SmproCodeName {
   code: Int
@@ -328,16 +305,10 @@ fn smpro_error_code_named(code: Int) -> SmproNamedCode {
   }
 }
 
-// ── the record ─────────────────────────────────────────────────────────────────────────────────
-
-// directions[] = {"ENTER", "EXIT"}: one bit, so both values are defined.
 type SmproDirection
   = SmproEnter
   | SmproExit
 
-// Which record TYPE reports, as the driver's bit tests name it: BIT(0) a warning (read from the
-// WARN registers by smpro_internal_warn_read), BIT(1) an error, BIT(2) an error with data;
-// smpro_internal_err_read takes BIT(1) before BIT(2).
 type SmproRecordKind
   = SmproWarning
   | SmproErrorWithoutData
@@ -360,8 +331,6 @@ fn smpro_error_kind_of(type_word: Int) -> SmproRecordKind? {
   else { none }
 }
 
-// One record from its INFO words. DATA is carried only for an error with data; otherwise it is the
-// zero the parser substitutes.
 fn smpro_internal_record_of(kind: SmproRecordKind, info_hi: Int, info_lo: Int, data_hi: Int, data_lo: Int) -> SmproInternalRecord {
   let with_data = match kind { SmproErrorWithData => true SmproErrorWithoutData => false SmproWarning => false }
   SmproInternalRecord {
@@ -376,7 +345,6 @@ fn smpro_internal_record_of(kind: SmproRecordKind, info_hi: Int, info_lo: Int, d
   }
 }
 
-// The error record TYPE reports, or Absent when neither error bit is set.
 fn smpro_internal_error_of(type_word: Int, info_hi: Int, info_lo: Int, data_hi: Int, data_lo: Int) -> SmproInternalRecord? {
   match smpro_error_kind_of(type_word: type_word) {
     Absent => none
@@ -384,7 +352,6 @@ fn smpro_internal_error_of(type_word: Int, info_hi: Int, info_lo: Int, data_hi: 
   }
 }
 
-// The warning record TYPE reports, or Absent when BIT(0) is clear.
 fn smpro_internal_warning_of(type_word: Int, warn_hi: Int, warn_lo: Int) -> SmproInternalRecord? {
   if type_word % 2 == 1 {
     Present { value: smpro_internal_record_of(kind: SmproWarning, info_hi: warn_hi, info_lo: warn_lo, data_hi: 0, data_lo: 0) }
@@ -409,17 +376,6 @@ fn smpro_internal_record_text(r: SmproInternalRecord) -> String {
   )
 }
 
-// ── THE PENDING GATE (smpro-errmon smpro_internal_err_read / smpro_internal_warn_read) ──────────
-
-// The driver reads GPI_RAS_ERR first and returns NO record unless that processor's pending bit is set
-// -- bit 0 for the SMpro, bit 1 for the PMpro -- and only then reads TYPE, INFO and DATA. A record is
-// therefore the driver's only when its gate was read and set. Every other combination is kept as its
-// own arm rather than folded into "a record" or "no record":
-//   NotPending                      the gate was read clear and TYPE reports nothing;
-//   GpiUnavailable                  the gate was not read in the same window: a record TYPE reports is
-//                                   carried UNGATED, never promoted to the driver's record;
-//   PendingWithClearOrMissingType   the gate says pending but TYPE reports nothing or was not read;
-//   TypePresentWithoutPending       TYPE reports a record while the gate was read clear.
 type SmproProcessor
   = SmproProcessorSmpro
   | SmproProcessorPmpro
@@ -442,8 +398,6 @@ fn smpro_any_record(error: SmproInternalRecord?, warning: SmproInternalRecord?) 
   (match error { Present { value: _ } => true Absent => false }) || (match warning { Present { value: _ } => true Absent => false })
 }
 
-// gpi: the GPI_RAS_ERR word read in the same window, if read. error/warning: what TYPE/INFO/DATA
-// decode to, Absent when TYPE reports nothing or its words were not read (type_read says which).
 fn smpro_record_gate(gpi: Int?, processor: SmproProcessor, type_read: Bool, error: SmproInternalRecord?, warning: SmproInternalRecord?) -> SmproRecordGate {
   let any = smpro_any_record(error: error, warning: warning)
   match gpi {

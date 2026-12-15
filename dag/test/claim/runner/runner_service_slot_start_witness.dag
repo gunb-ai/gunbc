@@ -1,10 +1,5 @@
 module test.claim.runner.runner_service_slot_start_witness
 
-// THE SERVICE-SLOT START, AT ITS PURE BOUNDARIES (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F1). The unit each start makes is
-// read off the one command builder; the readback and the run's verdict are folds over supplied answers. Pairing
-// frontier: the start against a live host (the anchored transport and the population of a real boot) runs only on the
-// operator's go, as F5's first live service pass.
-
 import std.types { Bool, Int, List, NonEmptyStr, String, CommitSha }
 import std.contract_identity { ContractEpoch }
 import std.content_hash { Sha1Digest, Sha1DigestHex }
@@ -56,9 +51,6 @@ fn has_word_containing(ws: List<String>, pattern: String) -> Bool {
   ws |> any(w => string_contains(s: w, pattern: pattern))
 }
 
-// EACH UNIT RUNS THE CONTROLLER FROM THE BAKED RELEASE LOCUS: its working directory is releases/<revision>/ under the
-// image's release root, its ExecStop is the stop entry, it restarts after every pass, its stop is bounded, and its
-// environment names the unit and the accepted revision. The command tail is the controller's own ExecStart line.
 test fn each_unit_runs_the_controller_from_the_baked_release_locus() -> Bool {
   let ws = words()
   let locus = service_slot_release_locus(revision: revision)
@@ -74,8 +66,6 @@ test fn each_unit_runs_the_controller_from_the_baked_release_locus() -> Bool {
     && (ws |> any(w => w == "service_slot_controller_main"))
 }
 
-// THE READBACK IS THE MANAGER'S ActiveState: only `active` is a started slot; another state, an unread state, or a start
-// that did not run is named and never counted as started.
 test fn only_an_active_unit_is_a_started_slot() -> Bool {
   (match service_slot_unit_start_of(unit: unit, started: true, start_detail: "", show_stdout: Present { value: "ActiveState=active\n" }) { ServiceSlotUnitActive { unit: _ } => true _ => false })
     && (match service_slot_unit_start_of(unit: unit, started: true, start_detail: "", show_stdout: Present { value: "ActiveState=failed\n" }) { ServiceSlotUnitNotActive { unit: _, state: st } => st == "failed" _ => false })
@@ -83,8 +73,6 @@ test fn only_an_active_unit_is_a_started_slot() -> Bool {
     && (match service_slot_unit_start_of(unit: unit, started: false, start_detail: "systemd-run exited 1: x", show_stdout: none) { ServiceSlotUnitNotStarted { unit: _, cause: c } => string_contains(s: c, pattern: "exited 1") _ => false })
 }
 
-// THE RUN HOLDS ONLY WHEN EVERY MEMBER IS ACTIVE: a refusal before the population, an empty population, or any member not
-// active fails the run.
 test fn the_run_holds_only_when_every_member_is_active() -> Bool {
   match uuid_of(text: "00000000-0000-4000-8000-0000000000a1") {
     Absent => false
@@ -103,12 +91,6 @@ test fn the_run_holds_only_when_every_member_is_active() -> Bool {
   }
 }
 
-// THE REVISION GATE (review side chat, P1b): the run's dispatch SHA is the revision the image baked, so the
-// controller's own check (baked == the accepted value in its environment) would pass; but required CI never succeeded
-// on the merge queue for it, so the revision is not an admitted fleet revision and NO unit is started -- the `start`
-// below, which would start two units at that SHA, is never reached. POSITIVE CONTROL: the same SHA admitted (a
-// merge-queue success, the required epoch, contained in the default branch) reaches `start` at exactly that revision.
-// The admission readings are supplied values; the fold is gunbc.runner.runner_qualification_revision_admission's.
 fn oid(hex: String) -> GitObjectId {
   GitSha1ObjectId { digest: Sha1Digest { hex: hex as Sha1DigestHex } }
 }
@@ -170,12 +152,6 @@ test fn a_baked_dispatch_sha_without_required_ci_admission_starts_no_unit() -> B
   }
 }
 
-// ── the start's argv across the remote boundary (merry-fox-82 side chat at a7bf4f79, P1) ─────────────────────────
-
-// AN INDEPENDENT READER of the string the remote login shell parses, per XCU 2.2.2-2.2.3 for exactly the forms the
-// quoting authority emits: words separated by spaces, each a run of single-quoted segments joined by a
-// backslash-escaped quote. Anything else (a bare character, an unterminated quote) is no reading. It does not call the
-// encoder, so a defect in posix_single_quote or in the join shows here as a word that does not come back.
 data sh_space: Int = 32
 data sh_quote: Int = 39
 data sh_backslash: Int = 92
@@ -213,11 +189,6 @@ fn sh_words(text: String) -> List<String>? {
   sh_words_at(text: text, i: 0, len: length(text), cur: "", started: false, acc: [])
 }
 
-// THE ROUTE PRODUCTION SELECTS FOR THE START (gunbc.host.host_effect_realize run_argv_posix_quoted_over_host_effect_transport,
-// FleetSsh arm -> gunbc.typed_argv_exec typed_argv_exec_over_fleet_ssh_posix): a login-shell proof and covered client and
-// server releases, then fleet_posix_quoted_leg over the command's argv. The proof and releases are SUPPLIED here -- the
-// passwd line of mtcollins1's runner principal shape and the `-V` lines test.claim.fleet.posix_quoted_remote_word_witness
-// supplies; that route's real-execution pairing is test.claim.fleet.posix_quoted_remote_word_real_execution_witness.
 fn remote_string_of(argv: List<String>) -> String? {
   match fleet_ssh_target_at_standard_port(endpoint: "192.0.2.10", principal: "gunbc-runner" as NonEmptyStr) {
     SshTargetRefused { endpoint: _, refusal: _ } => Absent
@@ -239,11 +210,6 @@ fn remote_string_of(argv: List<String>) -> String? {
   }
 }
 
-// THE START'S OWN ARGV SURVIVES THE ROUTE INTACT. The ACTUAL service_slot_unit_start_command output is carried through the
-// quoted leg and the OpenSSH join, and the string the remote shell parses reads back, word for word, as that argv: the
-// full ExecStop command is still one word, and both Environment assignments are still one word. The expected two words
-// are built from their authorities (the controller's stop line, the two env names), not from the argv under test, and
-// each carries a space, so the claim discriminates a route that splits on whitespace.
 test fn the_unit_start_argv_crosses_the_quoted_route_with_its_stop_command_and_environment_intact() -> Bool {
   let ws = words()
   let locus = service_slot_release_locus(revision: revision)
@@ -262,10 +228,6 @@ test fn the_unit_start_argv_crosses_the_quoted_route_with_its_stop_command_and_e
     })
 }
 
-// RED, THE DEFECT THE QUOTED ROUTE REPAIRS: the bare fleet admission refuses the start's argv (it refuses whitespace and
-// never quotes), so a start sent through the bare dispatcher could never reach the host. The ActiveState readback, which
-// stays on the bare route, is admitted. And the reader is not vacuous: a bare word and an unterminated quote are no
-// reading, and a quoted space stays inside its word.
 test fn the_bare_route_refuses_the_start_and_admits_the_readback() -> Bool {
   (match portable_remote_words(raws: words()) { Absent => true Present { value: _ } => false })
     && (match portable_remote_words(raws: argv_words(command: systemctl_show_properties_command(unit: unit, properties: [ActiveState]))) { Present { value: _ } => true Absent => false })

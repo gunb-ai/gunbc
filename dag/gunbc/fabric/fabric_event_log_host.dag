@@ -9,12 +9,6 @@ import gunbc.fabric.fabric_event_log { event_log_binding_for }
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
 import std.optional { Present }
 
-// WHERE THE EVENT LOG IS FROM THE EXECUTING HOST'S POINT OF VIEW: the dashboard instance declared
-// for the host supplies the identity the fabric DB binding is derived against -- in process on the
-// placed host, the served endpoint anywhere else. The executor keeps no copy of the log, so no
-// executor root is involved. Shared by every consumer that transacts on the log from a host -- the
-// harness's seats, the belt's quotas -- so the binding is derived once.
-
 type HostEventLogStore
   = HostStoreResolved { store: FabricStorageBinding, executor: HostIdentity }
   | HostStoreRefused { detail: String }
@@ -30,7 +24,6 @@ fn event_log_store_for_host(short_hostname: String) -> HostEventLogStore {
   }
 }
 
-// The instant a transaction speaks at, read from the executing host's clock as epoch seconds.
 fn now_epoch_seconds() -> EpochSecs? {
   match parse_int(s: trim(s: Clock.UnixSecs().unix_secs)) {
     Present { value: n } => if n < 0 { none } else { Present { value: n } }

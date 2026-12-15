@@ -34,7 +34,6 @@ test fn one_durable_acceptance_allows_only_one_worker_claim() -> Bool {
   let fresh = revision_request_claim_is_current(context: context, claim: held) == Ok { value: true }
   let same = revision_request_claim(context: context, request: request, worker: worker)
   let other = revision_request_claim(context: context, request: request, worker: "worker-b" as NonEmptyStr as DurableHoldOwnerRef)
-  // Same payload at a successor generation still invalidates the old claim.
   let verified = match admit_cas_attempt_for_derived_payload(key: held.key,
     expected: ExpectSlotGeneration { generation: held.generation },
     proposed: revision_request_claim_wire(request: request, worker: worker)) {

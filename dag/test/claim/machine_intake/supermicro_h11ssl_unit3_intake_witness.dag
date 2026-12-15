@@ -1,13 +1,5 @@
 module test.claim.machine_intake.supermicro_h11ssl_unit3_intake_witness
 
-// WITNESSES FOR THE UNIT-3 INTAKE RECEIPTS (the hand-installed H11SSL-i, BMC at 192.168.1.249).
-//
-// What these claims hold is the SHAPE of the receipts: that the rows keep the board's two network ports
-// and two network addresses apart, that this unit is not a re-appearance of unit1 or unit2, that the
-// boot-path standing cites the boot-selection authority it claims to cite and names the same port the
-// NIC row names, and that no figure in the module is stated without a read owed against it. They do NOT
-// hold that any figure is true about the board: none of these figures is a read of the board, and the
-// module says so row by row.
 import std.types { Bool, List, NonEmptyStr }
 import std.algebra { FreeSemigroup, fold_list, length, string_contains }
 import std.decl_ref { DeclarationRef }
@@ -96,10 +88,6 @@ import gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation {
   unit3_install_nic_is_not_the_bmc_port,
 }
 
-// Claims below assert WHICH declaration a row points at, so renaming that row reds here instead of
-// leaving a name inside a paragraph that nothing checks.
-// The register keeps a sighting's account as prose, so the check available is whether some sighting in a
-// concern records the account being looked for. Used only for facts whose carrier is prose.
 fn any_sighting_account_mentions(sightings: FreeSemigroup<ConcernSighting>, wants: String) -> Bool {
   fold_list(
     xs: sightings.tail,
@@ -120,17 +108,11 @@ fn mac_text(mac: Eui48Address) -> String {
   render_mac_address(addr: mac) as String
 }
 
-// UNIT 3 IS NOT UNIT1 AND NOT UNIT2. The unit number is a claim about the corpus of H11SSL boards this
-// repository has receipts for, and it rests on the BMC MAC matching neither known unit. If a future row
-// copies a MAC, this reds instead of quietly making two units one machine.
 test fn witness_unit3_is_a_third_unit_not_a_reappearance() -> Bool {
   (mac_text(supermicro_h11ssl_unit3_bmc_mac) != mac_text(supermicro_h11ssl_unit1_bmc_mac)) &&
     (mac_text(supermicro_h11ssl_unit3_bmc_mac) != mac_text(supermicro_h11ssl_unit2_bmc_mac))
 }
 
-// THE BMC'S PORT AND THE INSTALL NIC ARE DIFFERENT PORTS. Same board, two interfaces; a row that
-// conflated them would aim a PXE install at a controller, which is the confusion the boot-path
-// standing exists to record.
 test fn witness_install_nic_is_not_the_bmc_port() -> Bool {
   unit3_install_nic_is_not_the_bmc_port(
     nic: supermicro_h11ssl_unit3_install_nic_mac,
@@ -138,9 +120,6 @@ test fn witness_install_nic_is_not_the_bmc_port() -> Bool {
   )
 }
 
-// THE BMC'S ADDRESS AND THE INSTALL NIC'S PAIRING ARE DIFFERENT ADDRESSES. The NIC pairing is a stale
-// neighbour entry another host's endpoint row already claims, so no row may let the two addresses stand
-// for one another.
 test fn witness_bmc_address_is_not_the_install_nic_address() -> Bool {
   unit3_bmc_address_is_not_the_install_nic_address(
     bmc: supermicro_h11ssl_unit3_bmc_lan_address,
@@ -148,13 +127,6 @@ test fn witness_bmc_address_is_not_the_install_nic_address() -> Bool {
   )
 }
 
-// THE INSTALL NIC'S ADDRESS IS SUPERSEDED, NOT CONFIRMED (operator decision D4). The standing keeps the address
-// srv1's neighbour table paired with the install NIC and names, as a declaration, the authority that superseded it:
-// ken's tailnet anchor in fleet_host_key_enrollments. Three things must hold together, and each half reds on its
-// own slip: the anchor really carries a row for this unit (so the supersession is not a claim about a row that
-// does not exist), and no topology row gives the unit a LAN address any more (so a re-authored lease row, the
-// shape D4 retired, cannot come back beside the anchor). Mark the standing confirmed and this reds too: a
-// confirmation needs the reads the supersession made unnecessary, and none were taken.
 test fn witness_install_nic_address_is_superseded_by_the_tailnet_anchor() -> Bool {
   match supermicro_h11ssl_unit3_install_nic_address_standing {
     AddressSupersededByTailnetAnchor { address: seen, superseded_by: anchor, account: _ } =>
@@ -166,16 +138,10 @@ test fn witness_install_nic_address_is_superseded_by_the_tailnet_anchor() -> Boo
   }
 }
 
-// THE BOOT-PATH STANDING CITES THE BOOT-SELECTION AUTHORITY, not a private device name: the device the
-// forced boot asked for must be one the authority offers as selectable.
 test fn witness_boot_path_cites_a_device_the_authority_selects() -> Bool {
   unit3_boot_path_cites_a_selectable_device(devices: ipmi_boot_selectable_devices)
 }
 
-// THE STANDING AND THE AUTHORITY AGREE ON WHAT WAS ASKED FOR. The row stores the authority's own
-// rendering of the selection alongside the sightng; if the authority's rendering of a UEFI one-shot PXE
-// override changes, the row cannot silently keep the old wording. And the port the standing says the
-// install needed must be the SAME row as the module's NIC row, not a second copy of the address.
 test fn witness_boot_path_renders_the_selection_as_the_authority_renders_it() -> Bool {
   match supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
     IpxeForcedBootObservedOnOtherPort {
@@ -196,9 +162,6 @@ test fn witness_boot_path_renders_the_selection_as_the_authority_renders_it() ->
   }
 }
 
-// THE FORCED BOOT ASKED FOR PXE, AND THE PORT IT LANDED ON IS NOT THE INSTALL PORT. That difference IS
-// the quirk; if a future edit makes them equal, the standing no longer records anything and should be
-// deleted rather than left standing.
 test fn witness_the_port_that_pxe_landed_on_is_not_the_install_port() -> Bool {
   match supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
     IpxeForcedBootObservedOnOtherPort {
@@ -217,9 +180,6 @@ test fn witness_the_port_that_pxe_landed_on_is_not_the_install_port() -> Bool {
   }
 }
 
-// THE BOOT-PATH STANDING LEAVES ITS CONFOUNDER OPEN. The CMOS battery on this unit is reported as
-// needing replacement, and that is an alternative explanation for the same sightng; a standing that
-// dropped the confounder would be asserting a board property this repository has not read.
 test fn witness_boot_path_keeps_the_cmos_confounder_open() -> Bool {
   match supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
     IpxeForcedBootObservedOnOtherPort {
@@ -236,8 +196,6 @@ test fn witness_boot_path_keeps_the_cmos_confounder_open() -> Bool {
   }
 }
 
-// THE BMC CREDENTIAL STANDS AS FACTORY-IN-FORCE, NOT ROTATED. The rotation route for this controller is
-// not grounded, so a row claiming a rotated credential would be writing an effect that never ran.
 test fn witness_bmc_credential_stands_as_factory_in_force() -> Bool {
   match supermicro_h11ssl_unit3_bmc_credential_standing {
     FactoryCredentialInForce {
@@ -259,8 +217,6 @@ test fn witness_bmc_credential_stands_as_factory_in_force() -> Bool {
   }
 }
 
-// THE BMC ADDRESS BASIS IS UNOBSERVED. Nothing read here says static or DHCP, and the model refuses to
-// guess -- the same refusal mtjade1_factory_network makes for the other units.
 test fn witness_bmc_address_basis_is_unobserved() -> Bool {
   match supermicro_h11ssl_unit3_bmc_address_basis {
     BasisUnobserved { read_obligation: owed } => text(owed) != ""
@@ -269,9 +225,6 @@ test fn witness_bmc_address_basis_is_unobserved() -> Bool {
   }
 }
 
-// EVERY REPORTED FIGURE IN THE MODULE OWES ITS READ. The rows carry operator statements, and the only
-// thing that keeps an operator statement from becoming a fabricated fact is the read named against it.
-// If any of these figures is re-standed as cited-to-authority without a receipt behind it, this reds.
 fn figure_owes_a_read(figure: H11sslReportedFigure) -> Bool {
   match figure.standing {
     TranscribedUncited { read_obligation: owed } => text(owed) != ""
@@ -295,9 +248,6 @@ test fn witness_every_reported_figure_owes_its_read() -> Bool {
   all(figures, figure_owes_a_read)
 }
 
-// THE CAP SETTER POINTS AT THE FIGURE IT EXPLAINS, BY CITATION. A power cap that arrives at boot is only
-// evidence of hand state if the row that says so is bound to the figure it bears on: a rename of the figure
-// must move this row, and the figure must keep owing its read.
 test fn witness_power_cap_setter_names_the_figure_it_bears_on() -> Bool {
   decl_ref_names(
     ref: supermicro_h11ssl_unit3_power_cap_setter_prior_life.bears_on_row,
@@ -308,22 +258,12 @@ test fn witness_power_cap_setter_names_the_figure_it_bears_on() -> Bool {
     && (text(supermicro_h11ssl_unit3_power_cap_setter_prior_life.standing) != "")
 }
 
-// THE PHYSICAL MAINTENANCE ROW AND THE BOOT-PATH STANDING POINT AT EACH OTHER, BY CITATION. The CMOS
-// battery is the operator's action, and the row is only worth keeping because of which standing the
-// missing read depends on: the standing cites this row as its confounder, this row cites the standing as
-// what it bears on, and neither edge is a word inside a sentence that a rename could quietly invalidate.
 test fn witness_cmos_battery_row_names_what_it_bears_on() -> Bool {
   decl_ref_names(ref: supermicro_h11ssl_unit3_cmos_battery_outstanding.bears_on_row, module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing")
     && (text(supermicro_h11ssl_unit3_cmos_battery_outstanding.account) != "")
 }
 
 
-// THE REGISTER CARRIES THE HAND WORK'S THREE GAPS, AND CARRIES THEM AS GAPS. The unit was brought up
-// outside every modeled route, and the model's inability to say so is recorded in the integration
-// register. These rows must stay capability gaps -- the model could not express the subject -- and must
-// not quietly be re-standed as forks (one subject, two authorities) or as settled: the hand-staged
-// artifacts are still on srv4, the host still admits no fleet roster, and the pre-install disk capture
-// is still gone.
 fn gap_stands_open(row: IntegrationConcern) -> Bool {
   match row.kind {
     SuspectedCapabilityGap { model: _, requirement: owed_requirement, standing: _ } =>
@@ -347,10 +287,6 @@ fn matches_open(disposition: ConcernDisposition) -> Bool {
   }
 }
 
-// THE HAND WORK STANDS AS TWO OPEN GAPS AND ONE CLOSED ONE. The roster half and the disk-capture half are still
-// open, and this claim refuses any shape where they are quietly written off. The edge-artifact half closed when the
-// prune fold grew to reach the staging subtree it used to miss -- and it closed ONLY by citing a revision that
-// contains that fold, which is what edge_artifacts_gap_closed_by_the_prune_fold_it_asked_for checks.
 test fn witness_the_register_carries_the_hand_work_as_two_open_gaps_and_one_closed() -> Bool {
   all(
     [
@@ -362,12 +298,6 @@ test fn witness_the_register_carries_the_hand_work_as_two_open_gaps_and_one_clos
     && edge_artifacts_gap_closed_by_the_prune_fold_it_asked_for()
 }
 
-// A CLOSED GAP NAMES THE FOLD THAT CLOSED IT, at a revision a reader can stand on. The replacement must be the
-// ownership fold -- not a receipt, not a prose note -- and integrated_at must be the landing datum, whose exact sha
-// is pinned here so that re-pointing the datum somewhere the fold does not live reddens this claim instead of
-// quietly re-anchoring the closure. The execution results are retained (three) because the closure claims an
-// executed control, and a closure no run discriminates is the failure mode gunbc.design_argument::fail_closed
-// refuses.
 fn edge_artifacts_gap_closed_by_the_prune_fold_it_asked_for() -> Bool {
   match h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.disposition {
     Integrated { evidence: evidence } =>
@@ -388,21 +318,6 @@ fn edge_artifacts_gap_closed_by_the_prune_fold_it_asked_for() -> Bool {
   }
 }
 
-// THE DISK-CAPTURE GAP POINTS AT THE INSTALL SUBJECT'S OWN ADMISSION, so the gap is about the model that
-// demands the capture and not about some unrelated standing.
-// A LATER SIGHTING IS APPENDED TO ITS ROW, never minted as a second row -- the register says so at
-// ConcernSighting itself. The edge gap has grown by SIGHTINGS, never by rows: a second sighting at a
-// different main revision for a second and worse half of the same obstacle (the first says the model cannot
-// show a converge what to delete; the second says a session branch cannot even LOOK at the edge it is
-// proposing to clean -- the read-only observation mode was refused by the workflow's own workload-identity
-// gate, run 43786925157); then the self-correction of that one, then the hold, and now a fifth for what the
-// 2026-11-19 and 2026-11-20 read-only listings found -- residue the prune fold lists and then drops, because
-// the owned-path predicate never reaches the edge's staging/ subtree, and directories a completed removal left
-// empty, which a file-only listing cannot see at all. This claim refuses the shape where any of those halves
-// shows up as another open row: one obstacle, one row, deepened in place.
-// The growth is in the SIGHTINGS (four in the tail) and the row was never duplicated -- and when the gap closed, it
-// closed as Integrated on that SAME row, with the fold it asked for as the replacement. Open here would mean the
-// fold never grew; a second row anywhere would mean the register forgot this obstacle is one thing.
 test fn witness_the_edge_gap_grew_sightings_rather_than_rows() -> Bool {
   (length(h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.sightings.tail) == 4)
     && edge_artifacts_gap_closed_by_the_prune_fold_it_asked_for()
@@ -416,9 +331,6 @@ test fn witness_the_disk_capture_gap_names_the_install_admission_it_cannot_satis
   }
 }
 
-// THE NAME SIGHTING AND THE ADDRESS STANDING AGREE on the one address both sightings carried. Two rows about one
-// address that disagree would be exactly the fork the register exists to catch, so the agreement is asserted rather
-// than assumed -- the supersession retired the address as a reach fact, not the sightings as history.
 test fn witness_the_lan_name_sighting_and_the_address_standing_name_one_address() -> Bool {
   match supermicro_h11ssl_unit3_install_nic_address_standing {
     AddressSupersededByTailnetAnchor { address: seen, superseded_by: _, account: _ } =>
@@ -427,11 +339,6 @@ test fn witness_the_lan_name_sighting_and_the_address_standing_name_one_address(
   }
 }
 
-// THE GPU FIGURE HAS HAD ITS PCI IDS READ AND STILL OWES THE BUS-TO-SLOT PAIRING: the cooling lane cites
-// slots, and a function list without a slot pairing cannot be used by it. The vendor:device pair is read off
-// the unit (domain-prefixed sysfs), so this claim pins BOTH halves: the ids present, the pairing still unread.
-// If someone deletes the read half this reds, and if someone claims the pairing without building the route it
-// reds.
 test fn witness_the_gpu_figure_reads_ids_by_sysfs_and_leaves_the_pairing_unread() -> Bool {
   match supermicro_h11ssl_unit3_gpu_report.standing {
     TranscribedUncited { read_obligation: owed } =>
@@ -443,17 +350,6 @@ test fn witness_the_gpu_figure_reads_ids_by_sysfs_and_leaves_the_pairing_unread(
   }
 }
 
-// THE ROTATION IS NOT RUNNABLE YET, AND WHAT IT IS WAITING ON IS CITED, NOT DESCRIBED. The standing must
-// be the variant that says no route is committed, and it must point by citation at (a) the allocation that
-// supplies the fleet name the credential id is keyed to, (b) the predicate that refuses an ungrounded route,
-// (c) the BmcRotationRouteStanding the controller does not have yet, (d) srv15's secret-ref row and (e) the
-// deployment-environment gate that carries srv15's arrival. Rename any of those and this reds -- a paragraph
-// naming them in prose would not. The credential id is no longer a blank to be filled: the allocation
-// authority drew "ken" for this slot on 2026-11-16, so the row carries bmc-ken-admin, and the claim DERIVES
-// that id from the registry row through canonical_hostname_for_fleet_slot rather than comparing it to a
-// spelled literal -- if the slot is ever renamed, the row goes red instead of keeping a stale secret name.
-// Naming the id is still not custody: the row stays RotationRouteNotYetRunnable, and no SecretRef for this
-// controller is minted in gunbc.secret_provision until the operator places the secret.
 test fn witness_bmc_rotation_is_planned_and_its_secret_id_follows_the_allocation() -> Bool {
   match supermicro_h11ssl_unit3_bmc_credential_standing {
     FactoryCredentialInForce {
@@ -490,11 +386,6 @@ test fn witness_bmc_rotation_is_planned_and_its_secret_id_follows_the_allocation
   }
 }
 
-// A CONCERN FILED OPEN ON A WIRE LINE, THEN CLOSED AS DISTINCT BY READING THE CODE THAT PRINTED IT. The
-// row's first sighting said the absent pinned chainloader "blocks every apply on this edge"; site_pxe_edge_run_succeeded
-// splits the modes and the apply arm never consults run.chains, so that half was mine to correct. Two claims,
-// deliberately not one conjunction: the register must show the correction (Distinct, naming the fns that
-// settled it) AND must not let the correction quietly delete the sighting it refutes.
 test fn witness_the_chainloader_concern_was_closed_as_distinct_by_a_code_read() -> Bool {
   match site_pxe_edge_pinned_chainloader_member_absent_from_srv4.disposition {
     Distinct { reason: why, scope_examined: scope } =>
@@ -511,12 +402,6 @@ test fn witness_the_chainloader_concern_keeps_the_sighting_it_refuted() -> Bool 
   length(site_pxe_edge_pinned_chainloader_member_absent_from_srv4.sightings.tail) == 1
 }
 
-// THE EDGE SIGHTING BINDS THE INSTALL PORT, NOT THE BMC PORT, AND KEEPS THE RUN'S OWN LIMITS IN THE ROW.
-// srv4's request log counts a MAC at the edge; it does not identify the machine behind the MAC, and the run
-// that read it said so itself. A row that quietly promoted "two requests from this MAC" into "this unit
-// asked twice" would be the exact promotion epistemic humility refuses. The paths are kept because they are
-// where the hand-staged seed actually is; the digest is kept because the run printed it with readings=0, and
-// a refusal digest read as a measurement would be a second, quieter promotion.
 test fn witness_the_edge_sighting_binds_the_install_port_and_keeps_the_caveats() -> Bool {
   unit3_install_nic_is_not_the_bmc_port(
     nic: supermicro_h11ssl_unit3_edge_sighting.mac,
@@ -529,14 +414,6 @@ test fn witness_the_edge_sighting_binds_the_install_port_and_keeps_the_caveats()
     && string_contains(s: text(supermicro_h11ssl_unit3_edge_sighting.read_obligation), pattern: "ip -o link")
 }
 
-// THE BASEBOARD ROW IS HELD WITH ITS OBLIGATIONS NAMED, not left as prose. Two claims, kept apart on purpose:
-// conjoining a string probe and a list-length probe in one arm makes THIS entry's typecheck run past fifteen
-// minutes (measured twice), while either alone elaborates in well under a minute -- a fact about the checker that
-// belongs in the record because it changes how claims here have to be written.
-// What the board row owes is asserted BY NAME, not by a count: a count copied from the list is a change
-// detector that a genuine addition trips, and it says nothing about WHICH read is missing. (Its own claim:
-// a string probe conjoined with a length probe in one arm has been measured driving this entry's typecheck
-// past fifteen minutes, while either alone elaborates in well under a minute.)
 fn baseboard_obligation_named(needle: NonEmptyStr) -> Bool {
   supermicro_h11ssl_unit3_baseboard_row_standing.owed_reads.any(r => string_contains(s: r, pattern: needle))
 }
@@ -548,8 +425,6 @@ test fn witness_the_baseboard_row_names_every_obligation_it_owes() -> Bool {
     && baseboard_obligation_named(needle: "GetZoneDuty")
 }
 
-// The name obligation is CLOSED, and a closed obligation must not stay in a list of owed reads -- that list
-// is what the next reader works from.
 test fn witness_the_closed_name_obligation_has_left_the_owed_list() -> Bool {
   !supermicro_h11ssl_unit3_baseboard_row_standing.owed_reads.any(r =>
     string_contains(s: r, pattern: "hostname_allocation"))
@@ -559,11 +434,6 @@ test fn witness_the_baseboard_row_is_held_in_the_right_home() -> Bool {
   string_contains(s: text(supermicro_h11ssl_unit3_baseboard_row_standing.home), pattern: "gunbc.fleet.fleet_intent")
 }
 
-// THE HOLD ON THIS EDGE IS ATTRIBUTED, DATED IN THE RECORD, AND CLAIMS NO AUTHORITY IT DOES NOT HAVE. The hold
-// is a lane instruction from the owner of the site PXE edge lane, not a ruling of the operator: gunbc.design_ruling
-// carries dated rulings OF THE OPERATOR, and this hold has none -- a row there would lend it an authority nobody
-// gave it. So the concern has to say who held it, in which lane, and which repository-side record the hold rests
-// on (the srv15 install NIC row), and it must NOT cite a design_ruling row for it.
 test fn witness_the_edge_hold_is_attributed_without_ruling_authority() -> Bool {
   match h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.kind {
     SuspectedCapabilityGap { model: _, requirement: owed, standing: _ } =>
@@ -576,11 +446,6 @@ test fn witness_the_edge_hold_is_attributed_without_ruling_authority() -> Bool {
   }
 }
 
-// A SIGHTING CARRIES THE HOLD AS A SIGHTING, AND SAYS WHY IT IS NOT A RULING. Five sightings stand on this
-// concern (the original, the branch-ref refusal, the self-correction of the second, the hold, and the edge-
-// residue read of 2026-11-19/20, which is a SIGHTING on the same row rather than a second row about the same
-// residue), and at least one of them states that the hold sits out of gunbc.design_ruling. That is the
-// record's shape for an instruction relayed inside a lane: attributed to the lane, not promoted to a ruling.
 test fn witness_a_sighting_records_the_hold_as_a_lane_instruction() -> Bool {
   let concern = h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model
   length(concern.sightings.tail) == 4
@@ -588,13 +453,6 @@ test fn witness_a_sighting_records_the_hold_as_a_lane_instruction() -> Bool {
     && any_sighting_account_mentions(sightings: concern.sightings, wants: "smart-crane-730")
 }
 
-// THE EDGE-RESIDUE ROW IS THE RECEIPT FOR THREE HAND-STAGED ARTIFACTS IN THREE STATES, and it is read here
-// rather than left as prose on a host. Two of the three are gone BY THE CONVERGE, and the row cites the run's own
-// wire lines for it (stale-install-files=removed over five paths, and the dnsmasq config rendered with
-// outcome=written-and-read-back); the third survived both read-only listings because the owned-path predicate
-// never reaches the edge's staging/ subtree, and the row says so without claiming who put it there. The row also
-// owes the re-read that would turn it into a closure, and names whose authorization that re-read waits on -- so it
-// cannot be read as a removal that has happened.
 test fn witness_the_edge_residue_row_splits_three_artifacts_by_state() -> Bool {
   let row = supermicro_h11ssl_unit3_edge_residue_2026_11_19
   any(row.paths_named, p => string_contains(s: text(p), pattern: "staging/withdrawn-h11new"))
@@ -606,18 +464,6 @@ test fn witness_the_edge_residue_row_splits_three_artifacts_by_state() -> Bool {
     && string_contains(s: text(row.read_obligation), pattern: "no file under staging/")
     && string_contains(s: text(row.read_obligation), pattern: "the operator's to authorize")
 }
-
-// ── THE GATE OPENS ON THE FLEET'S READ, NOT ON THE OPERATOR'S REPORT ────────────────────────────
-//
-// gunbc.fleet.fleet_enrollment holds this unit's reach policy, and that arm is an EFFECT GATE: it is what
-// lets the fleet dispatch at a host (gunbc.runner.runner_connectivity_recovery::
-// host_reach_admission_for_fleet_host). The operator's 2026-11-16 report put the fleet principals' keys on this
-// unit's ubuntu account, and the gate stayed shut on it, because a report is not a read. What opened it is the
-// read the register row named from its first sighting: an administrator-access read dispatched as the
-// fleet-automation principal over the unit's tailnet anchor, whose receipt the enrollment row now carries on
-// the receipt arm (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13). These
-// claims hold that the gate is open on THAT evidence and no other: the row is on the receipt arm, not the
-// pre-receipt arm, and the receipt it carries is the very artifact the closed register row cites.
 
 fn this_unit_is_enrolled() -> Bool {
   fleet_enrollments.any(e => host_identity_eq(a: e.host, b: operator_host_e2d4b7))
@@ -665,8 +511,6 @@ fn sighting_cites_digest(s: ConcernSighting, hex: String) -> Bool {
   evidence_cites_digest(e: s.evidence.head, hex: hex) || s.evidence.tail.any(e => evidence_cites_digest(e: e, hex: hex))
 }
 
-// The digest the enrollment row's receipt names is cited as an artifact by the register row's sightings. A
-// receipt the register never saw, or a register closure citing a different artifact, is the drift this reds on.
 fn register_cites_receipt_digest(hex: String) -> Bool {
   let concern = h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat
   sighting_cites_digest(s: concern.sightings.head, hex: hex) || concern.sightings.tail.any(s => sighting_cites_digest(s: s, hex: hex))
@@ -691,11 +535,6 @@ test fn the_fleet_read_admits_this_unit_on_its_receipt_and_closes_the_no_read_ro
     && the_no_read_row_is_integrated()
 }
 
-// The pair cannot drift in EITHER direction. If the gate is opened -- which only a read returning
-// host-authored output may do -- the register row that says "no read the fleet can repeat" must no longer
-// stand Open, or the model would be carrying a receipt and an admission that deny each other. And while the
-// row is Open the gate must be shut. This is the tripwire that replaces the arm the rework removed: the
-// status is checked on the two rows that hold it, not on a variant minted for one machine.
 test fn an_opened_gate_dissolves_the_no_read_row_or_reds() -> Bool {
   match reach_gate_is_open_for_this_unit() {
     true => the_no_read_row_stands_open() == false && this_unit_reaches_as_refused() == false
@@ -703,9 +542,6 @@ test fn an_opened_gate_dissolves_the_no_read_row_or_reds() -> Bool {
   }
 }
 
-// The keys being placed by hand is recorded ON the route concern, and that concern still stands open: a
-// later sighting exists, it cites the register row that now carries the report, and the disposition is
-// still Open. Promotion to Integrated while the install ROUTE is still unmodeled is what this claim is for.
 test fn the_roster_concern_carries_the_hand_placement_and_stays_open() -> Bool {
   let concern = h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster
   length(concern.sightings.tail) > 0
@@ -715,24 +551,10 @@ test fn the_roster_concern_carries_the_hand_placement_and_stays_open() -> Bool {
     && match concern.disposition { Open => true _ => false }
 }
 
-// ── THE FAN FLOOR, AND THE FACT THAT THE FLEET HOLDS NO ROW FOR THIS HOST ───────────────────────
-//
-// The operator set zones A and B to 100% by hand and reports the board falls back to 20% on every
-// power-off. The two duty rows must stay in the TRANSCRIBED standing -- a citation to an authority, or a
-// receipt, is the only thing that may move them, and neither exists. And the requirement those figures
-// imply is checked where the model keeps requirements: as an open register row against the fan layer,
-// naming the tach-expectation grain it cannot be minted into. The fan layer itself is checked for the row
-// the report implies is missing: this host has no HostFanTachExpectation, which is what
-// gunbc.fleet.fleet_health::host_goal refuses the whole fleet over once a host is rostered.
-
 fn fan_row_belongs_to_this_unit(row: HostFanTachExpectation) -> Bool {
   host_identity_eq(a: row.host, b: operator_host_e2d4b7)
 }
 
-// The grade, not the wording: transcribed today, and a receipt would legitimately promote it. What is NOT
-// allowed for these two rows is a citation to an AUTHORITY -- no Supermicro manual or board document states
-// what duty THIS unit's operator set by hand, so a `CitedToAuthority` standing on these figures would mean a
-// number had been sourced to a document instead of read off the board.
 test fn the_fan_duty_stays_reported_and_the_fleet_holds_no_fan_row_for_this_host() -> Bool {
   match supermicro_h11ssl_unit3_fan_zone_duty_needed_reported.standing {
     TranscribedUncited { read_obligation: _ } => true
@@ -747,10 +569,6 @@ test fn the_fan_duty_stays_reported_and_the_fleet_holds_no_fan_row_for_this_host
     && !fleet_fan_tach_expectations.any(fan_row_belongs_to_this_unit)
 }
 
-// The requirement is registered AGAINST the fan layer: the open row's gap must name the expectation
-// population as the model it is missing, and its standing must still be the un-established one while no
-// board-profile figure or fan-mode row exists for this family. A row quietly promoted to
-// RequirementEstablished, or filed against some other module, reds here.
 test fn the_fan_requirement_is_registered_against_the_fan_layer() -> Bool {
   let gap = h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer
   match gap.kind {
@@ -766,13 +584,6 @@ test fn the_fan_requirement_is_registered_against_the_fan_layer() -> Bool {
     && match gap.disposition { Open => true _ => false }
 }
 
-// ── A SUPPLY ROW IS NOT A SCHEDULE TARGET ───────────────────────────────────────────────────────
-//
-// This unit's ComputeHost row exists so the fleet can state where the machine is, and it is deliberately
-// NOT in gunbc.fleet.fleet_intent::fleet_intent_known_hosts, the population that turns a supply row into
-// fleet work: joining it before the board has a fan expectation would refuse the health check for every
-// host at once. The gate is carried as a register row, and this claim binds the two: while the host is
-// out of that population the gate must stand Open, and the row it gates must be this host's.
 fn known_hosts_holds_this_host(host: ComputeHost) -> Bool {
   (host.identity as String) == (operator_host_e2d4b7 as String)
 }

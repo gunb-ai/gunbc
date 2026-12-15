@@ -76,10 +76,6 @@ import gunbc.fabric.fabric_control_plane {
   fabric_cell_allocation_key, reserve_selected_cell, broker_reserve_for_demand,
   permit_standing_wire, money_refusal_wire, cas_unreadable_wire, cas_store_failure_wire, offer_candidacy_wire,
   bind_fabric_cell_candidate, fabric_hold_owner, fabric_money_reservation_ref,
-  // WAS MISSING: cp_probe_reservation_ref below builds its reservation through this constructor, and
-  // with no import the effect checker has no callee identity for the call, so the whole instrument
-  // refuses to elaborate ("effect summary incomplete"). Nothing on main reached it -- no entry and no
-  // witness drove the reservation legs -- so the un-imported call sat in the module unnoticed.
   fabric_reservation_payload,
 }
 import std.durable_exclusive_hold { DurableHoldHeld, DurableHoldFree, hold_fence_of }
@@ -230,23 +226,6 @@ fn fci1_write_checkpoint_terminal_receipt(token: NonEmptyStr, path: String) -> P
   } else { exit_failure(reason: "checkpoint terminal receipt token refused") }
 }
 
-// The live receipt for the EFFECTFUL half of the broker, which the hermetic witness cannot
-// reach. An entry point rather than a shell script, for the reason DESIGN gives: if a
-// measurement is worth re-deriving it is worth an entry point.
-//
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/fabric_control_plane_live_probe.dag \
-//     --function cp_live_reservation_is_exclusive --arg tree=<an EMPTY directory>
-//
-// The directory is a disposable host-state tree (see THE ENTRIES at the end of this module); the store
-// is minted inside it at <tree>/fabric/allocation.
-//
-// THE SECOND FUNCTION'S ASSERTION IS NOT ITS RETURN VALUE. Run
-// cp_live_nothing_admissible_touches_no_store against a FRESH empty tree and then list the store
-// directory inside it: it must still be empty. A broker that reserved a cell when selection admitted
-// nothing would fabricate a decision the market refused to make, and would still return a
-// plausible-looking outcome -- only the absence of a file catches it.
-
 fn cp_probe_offer_id(key: OfferKey) -> FabricIdentity<NonEmptyStr, OfferKey> {
   FabricIdentity { principal: "gunbc", key: key }
 }
@@ -255,24 +234,6 @@ fn cp_probe_demand_id(key: DemandKey) -> FabricIdentity<NonEmptyStr, DemandKey> 
   FabricIdentity { principal: "gunbc", key: key }
 }
 
-// THE SUBJECT OF THIS INSTRUMENT IS DERIVED FROM THE ROSTER, NOT AUTHORED.
-//
-// This used to be `RunnerSlotIdentity { host: "srv3", slot_index: 6 }`, and nothing in the instrument
-// ever asked gunbc.runner.runner_slot_allocation whether that slot was a fabric execution member -- the
-// slot was a key, a path component and a systemd unit name, and nothing joined it back to the authority.
-// gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci (2026-11-09) returned srv3-06/07 and srv4-06/07
-// to GitHub Actions, and the live read of that date found no cell and no slice on either managed host.
-// A literal subject would have kept driving allocation keys, /opt/fabric-cells paths and `systemctl` at
-// a slot the operator had just committed to Actions -- acting on a CI slot is the failure this closes.
-//
-// So the roster answers WHICH SLOT, and this file answers only what its own legs can serve:
-// `cp_probe_served_host` is a capability of the code below (`srv3_observe_path_owner`,
-// `fabric_cell_probe_wet(host: "srv3")`, the actuator's root-and-hostname legs), not a statement about
-// what the fleet commits. That pairing is what makes the two refusals below discriminating rather than
-// permanent: a roster that commits a member on the served host selects it, a roster that commits nothing
-// refuses with the located cause, and a roster whose member is elsewhere refuses because the legs are not
-// carried there. Making another host FCI-1's fixture is an operator decision with its own evidence trail:
-// re-keying means porting those legs, not editing a string here.
 fn cp_probe_served_host() -> HostIdentity {
   "srv3"
 }
@@ -293,8 +254,6 @@ type CpProbeSubject
   | CpProbeSubjectNoFabricExecutionSlot { cause: CpProbeNoFabricExecutionSlot }
   | CpProbeSubjectHostMachineryUnavailable { cause: CpProbeHostMachineryUnavailable }
 
-// The pure gate, so the refusal is testable without a host: the roster goes in, the subject or the
-// located refusal comes out. `cp_probe_subject()` below is this over the real roster.
 fn cp_probe_no_committed_slot() -> CpProbeSubject {
   CpProbeSubjectNoFabricExecutionSlot {
     cause: CpProbeNoFabricExecutionSlot {
@@ -325,19 +284,10 @@ fn cp_probe_subject() -> CpProbeSubject {
   cp_probe_subject_from(roster: fabric_execution_slot_identities(), served_host: cp_probe_served_host())
 }
 
-// THE MARKER, and the only thing a REFUSAL projects from `cp_probe_slot` below.
-// It is deliberately not a slot. It is deliberately NOT a slot: committed indices
-// start at 1, and its host names no host the fleet has -- so a label built on a refusal cannot name a
-// real cell. It is a STRING, in the field's own type: putting a fake RunnerSlotIdentity or a fake path in
-// those fields would be a sentinel standing in a model field, which is a fork of its own
-// (gunbc.design_argument::continuous_generalization) and a fabricated output
-// (gunbc.design_argument::fail_closed). PR #16137 review round three removed the last of those. Asserted
-// in test.claim.fabric.fabric_ci_fci1_allocation_lifecycle_witness.
 fn cp_probe_no_subject_label() -> NonEmptyStr {
   "no-fabric-execution-slot-committed"
 }
 
-// THE SUBJECT, OR ITS ABSENCE -- never a stand-in. A refusal is Absent; there is no identity to project.
 fn cp_probe_slot_from(subject: CpProbeSubject) -> Optional<RunnerSlotIdentity> {
   match subject {
     CpProbeSubjectSelected { slot } => Present { value: slot }
@@ -346,18 +296,10 @@ fn cp_probe_slot_from(subject: CpProbeSubject) -> Optional<RunnerSlotIdentity> {
   }
 }
 
-// For LABELS ONLY -- allocation keys, report strings, receipt detail. It is not the route to an effect:
-// anything that mutates the market, the allocation store or the host must take cp_probe_authorized_slot
-// and act on the identity BOUND by the Selected arm. The remaining label uses are a declared, bounded rung
-// (gunbc.integration_concern::cp_probe_labels_are_built_from_an_unbound_subject), not a comment.
 fn cp_probe_slot() -> Optional<RunnerSlotIdentity> {
   cp_probe_slot_from(subject: cp_probe_subject())
 }
 
-// THE ALLOCATION KEY FOR THE CURRENT SUBJECT. Under a selection this is the subject's own key; with no
-// subject it is the absence, named in the label's own type. Labels are strings, so naming the absence in a
-// string says exactly what is there -- unlike a placeholder in a path or identity field, which something
-// downstream could read as a real host or directory.
 fn cp_probe_subject_key_label_from(subject: CpProbeSubject) -> NonEmptyStr {
   match cp_probe_slot_from(subject: subject) {
     Present { value: slot } => fabric_cell_allocation_key(slot: slot)
@@ -369,7 +311,6 @@ fn cp_probe_subject_key_label() -> NonEmptyStr {
   cp_probe_subject_key_label_from(subject: cp_probe_subject())
 }
 
-// THE CELL LABEL FOR REPORTS, same discipline: the real cell id under a selection, the absence otherwise.
 fn cp_probe_subject_cell_text_from(subject: CpProbeSubject) -> String {
   match cp_probe_slot_from(subject: subject) {
     Present { value: slot } => fabric_cell_id_for_slot(slot: slot) as String
@@ -385,11 +326,6 @@ type CpProbeAuthorized
   = CpProbeAuthorizedSlot { slot: RunnerSlotIdentity }
   | CpProbeAuthorizedRefused { detail: String }
 
-// THE ONLY ROUTE TO AN EFFECT. Every leg that mutates -- market reservation, CAS attempt, cell
-// observation, systemctl read, host preconditions -- asks this and acts only on the identity BOUND by the
-// roster's Selected arm; the refused arm carries the located cause and the leg returns its own typed
-// refusal. Caller discipline is therefore not what keeps an unauthorized slot from being acted on: the
-// effect functions cannot obtain a slot except through the selection.
 fn cp_probe_authorized_from(roster: List<RunnerSlotIdentity>, served_host: HostIdentity) -> CpProbeAuthorized {
   let subject = cp_probe_subject_from(roster: roster, served_host: served_host)
   match subject {
@@ -402,8 +338,6 @@ fn cp_probe_authorized_slot() -> CpProbeAuthorized {
   cp_probe_authorized_from(roster: fabric_execution_slot_identities(), served_host: cp_probe_served_host())
 }
 
-// A refusal is a reason for whoever runs the instrument, not a stack trace: it names the cause and the
-// ruling that produced it.
 fn cp_probe_subject_refusal(subject: CpProbeSubject) -> String {
   match subject {
     CpProbeSubjectSelected { slot } => join(
@@ -425,21 +359,6 @@ fn cp_probe_subject_refusal(subject: CpProbeSubject) -> String {
   }
 }
 
-// NOTHING OFFERED AND EVERYTHING REJECTED ARE DIFFERENT STATES WITH DIFFERENT REMEDIES, so
-// NoCellAdmissible splits into 50 and 51 rather than one code. `considered` is empty only when
-// the roster was empty -- a binding that refused -- and populated when real offers failed a
-// screen. The first is a broken fixture, the second is the market answering. Read as a single
-// code, a probe offer declaring 1 thread against the floor's required 8 looked exactly like a
-// correct market refusal, and the fixture defect was invisible.
-//
-// A THIRD STATE JOINS THAT SPLIT for the same reason. 52 is "the roster was not empty and
-// admission removed every member across the capacity-class line" -- read as 50 it would look
-// like nothing was offered, sending a reader to find capacity that was there and correctly
-// refused. It is checked FIRST because a refused roster can leave the market with nothing to
-// consider, so 50 and 52 are both true of that state and only 52 says which happened.
-//
-// A commit returns 100 + its generation so it can never be confused with a refusal code; the
-// four refusals stay distinct because their remedies differ.
 fn cp_probe_code(r: CellReservation) -> Int {
   match r {
     CellReserved { offer: _, slot_key: _, generation: g, account: _ } => 100 + g
@@ -454,10 +373,6 @@ fn cp_probe_code(r: CellReservation) -> Int {
   }
 }
 
-// A funded account for the live rows. The ceiling is far above any probe
-// liability on purpose: these rows measure the STORE, and a budget refusal here
-// would be a fixture defect masquerading as a store answer -- exactly the
-// conflation the 50/51 split above exists to prevent, one resource over.
 fn cp_probe_account() -> MoneyAccount {
   MoneyAccount {
     account: "fleet-ci",
@@ -471,8 +386,6 @@ fn cp_probe_account() -> MoneyAccount {
 }
 
 fn cp_probe_reserve(store: FabricAllocationStore) -> Int {
-  // THE RESERVATION IS THE WRITE. It addresses the store by the subject's key, so with no subject there
-  // is nothing to reserve: the code reported is the refusal code, never the reserved code.
   match cp_probe_authorized_slot() {
     CpProbeAuthorizedRefused { detail } => cp_probe_code(
       r: AttemptRefused {
@@ -496,14 +409,6 @@ fn cp_probe_reserve_on(store: FabricAllocationStore, slot: RunnerSlotIdentity) -
   )
 }
 
-// The exclusion itself. A fresh cell reserves at generation 1; a SECOND writer
-// must LOSE rather than overwrite -- that row is the whole point, because it is
-// the case where two brokers ranked the same roster and reached the same answer.
-// A THIRD attempt while the cell is still held also loses: under the shared hold
-// protocol a held slot refuses acquisition even to its own spelling, where the
-// broker used to advance a held slot to generation 2 when handed the right
-// expectation. The advance now needs a release in between: the holder frees the
-// cell at generation 2 and the next reservation lands on generation 3.
 fn cp_live_reservation_is_exclusive_in(store: FabricAllocationStore) -> Bool {
   let first = cp_probe_reserve(store: store)
   let second = cp_probe_reserve(store: store)
@@ -516,14 +421,10 @@ fn cp_live_reservation_is_exclusive_in(store: FabricAllocationStore) -> Bool {
   first == 101 && second == 2 && held_again == 2 && released == 202 && advance == 103
 }
 
-// The empty-roster control for the split above. It must answer 50 -- nothing
-// offered -- and NOT 51, or the two states are still collapsed and the e2e row
-// below cannot tell a broken fixture from a market refusal.
 fn cp_live_empty_roster_reports_nothing_offered_in(store: FabricAllocationStore) -> Bool {
   cp_live_nothing_admissible_touches_no_store_in(store: store) == 50
 }
 
-// The reservation and observation legs must describe the same control-plane test demand.
 fn cp_probe_demand() -> Demand<NonEmptyStr> {
   floor_demand(
     id: cp_probe_demand_id(key: "demand-floor-1"),
@@ -550,9 +451,6 @@ fn fci1_path_owner_matches(path: NonEmptyStr, expected: PosixOwnerSpec) -> Bool 
   }
 }
 
-// No reservation or allocation-store effect is reachable before this entry succeeds. The attempts
-// owner is derived from a separate exact-path observation of the ghrunner home rather than a UID/GID
-// literal. Mode is consumed only as the explicit unobserved boundary; it is not promoted to evidence.
 fn fci1_assert_host_preconditions() -> ProcessExit {
   match cp_probe_authorized_slot() {
     CpProbeAuthorizedRefused { detail } => exit_failure(reason: detail)
@@ -599,8 +497,6 @@ fn fci1_assert_host_preconditions_on(slot: RunnerSlotIdentity) -> ProcessExit {
   }
 }
 
-// FCI-1 instrument leaves the complete typed producer outputs visible. These are functions rather
-// than receipt rows: every invocation re-reads the live CAS slot and cell substrate.
 fn fci1_live_reserve(store: FabricAllocationStore) -> CellReservation {
   match cp_probe_authorized_slot() {
     CpProbeAuthorizedRefused { detail } => AttemptRefused {
@@ -624,15 +520,6 @@ fn fci1_live_reserve_on(store: FabricAllocationStore, slot: RunnerSlotIdentity) 
   )
 }
 
-// THE GENERATION-REPLACEMENT MUTATION IS INJECTED BELOW THE HOLD PROTOCOL, ON PURPOSE.
-//
-// This falsifier exists to move a held slot's generation underneath a reservation and prove the
-// lifetime verdict notices. It used to do that THROUGH the broker, by handing it the held slot's
-// generation as an expectation -- which is exactly the write the shared hold protocol now
-// refuses: a held slot admits no acquisition, not even by its own spelling. So the mutation is
-// what it always was in substance and is now spelled honestly: a compare-and-set at the CAS layer
-// carrying the same owner at the next generation, over the ONE shared codec, bypassing the
-// protocol whose detection it is testing. It is not a reservation and does not return one.
 type Fci1HeldGenerationMutation
   = Fci1HeldGenerationReplaced { slot_key: NonEmptyStr, generation: Int }
   | Fci1HeldGenerationMutationRefused { detail: NonEmptyStr }
@@ -644,9 +531,6 @@ fn fci1_live_replace_held(store: FabricAllocationStore) -> Fci1HeldGenerationMut
   }
 }
 
-// Why a replacement leg stops without a generation to write. The roster's own cause is the
-// reason when no fabric execution slot is committed; anything else that reaches this point is
-// a prestate that simply is not Held.
 fn fci1_replacement_prestate_refusal(observed: Fci1AllocationSlotObservation) -> String {
   match observed {
     Fci1SlotNoSubject { why: why } => join(["no fabric execution slot is committed: ", why as String], "")
@@ -680,7 +564,6 @@ fn fci1_live_replace_held_on(store: FabricAllocationStore, slot: RunnerSlotIdent
     Fci1SlotUnreadable { path: _ } => Fci1HeldGenerationMutationRefused { detail: "the slot is unreadable" }
     Fci1SlotUndecodable { path: _, generation: _, payload: _, content: _ } =>
       Fci1HeldGenerationMutationRefused { detail: "the slot payload is undecodable" }
-    // No subject was selected, so there is no hold anywhere for this instrument to replace.
     Fci1SlotNoSubject { why: why } => Fci1HeldGenerationMutationRefused { detail: why }
   }
 }
@@ -693,16 +576,6 @@ fn fci1_held_generation_mutation_wire(mutation: Fci1HeldGenerationMutation) -> S
   }
 }
 
-// The run boundary carries scalars, not coproduct variants. This total projection preserves the
-// decision made by the reservation producer; the shell may sequence it but cannot recreate it.
-// Every refusal includes a digest of its typed payload, keeping the renderings disjoint and making
-// newly added CellReservation variants a compile-time obligation here.
-// THE FOUR MISMATCHES ARE FOUR DIFFERENT THINGS TO GO AND FIX, so the wire names which one rather
-// than reporting "the permit did not authorise". An offer mismatch is a real admission carried onto
-// the wrong offer; a route mismatch is the same fault one level down; a work or demand mismatch is
-// a permit minted for a different subject than the one being reserved for -- which is exactly the
-// defect this probe had, and a generic string would have hidden it behind the same text as the
-// other three.
 fn fci1_cell_reservation_wire(reservation: CellReservation) -> String {
   match reservation {
     CellReserved { offer: offer, slot_key: slot, generation: generation, account: _ } => join([
@@ -768,8 +641,6 @@ fn fci1_assert_replace_held_in(
     Fci1SlotFree { path: _, generation: _, released_by: _, payload: _, content: _ } => -1
     Fci1SlotUnreadable { path: _ } => -1
     Fci1SlotUndecodable { path: _, generation: _, payload: _, content: _ } => -1
-    // The same "no generation to replace" reading the other non-Held arms give; the refusal
-    // below says WHY, rather than calling a missing subject a slot that happened to be free.
     Fci1SlotNoSubject { why: _ } => -1
   }
   if expected_generation < 1 { exit_failure(reason: fci1_replacement_prestate_refusal(observed: observed)) }
@@ -796,10 +667,6 @@ fn fci1_assert_replace_held_in(
   } } }
 }
 
-// THE BINDING READ WAS NOT PERFORMED, as distinct from a binding that was read and found wanting. Every
-// other arm of RequiredBuildCellObservation is a claim about the store or the cell -- absent, unreadable,
-// undecodable, mismatched -- and a refusal may not borrow one of them: a caller that has selected no
-// subject must not be handed an observation-shaped answer (fail_closed).
 type Fci1BindingObservation
   = Fci1BindingObserved { observation: RequiredBuildCellObservation }
   | Fci1BindingNoSubject { why: NonEmptyStr }
@@ -817,8 +684,6 @@ fn fci1_live_binding_observation_on(store: FabricAllocationStore, slot: RunnerSl
   let demand = cp_probe_demand()
   observe_required_build_cell_wet(
     store: store,
-    // THE HOST IS THE SUBJECT'S HOST, not a literal: the leg touches the machine that carries the
-    // selected member, which is the same fact the actuator's hostname gate compares against.
     host: slot.host as String,
     slot: slot,
     demand: demand,
@@ -911,9 +776,6 @@ fn fci1_live_reserve_and_observe_available_in(
   checkpoint: NonEmptyStr,
   checkpoint_path: String,
 ) -> ProcessExit {
-  // NO SUBJECT, NO EFFECT: this leg writes a cleanup authority into the host before it consults the
-  // allocation store, so the subject gate has to sit above the write, not below it. Without it a
-  // refusal still touched the filesystem and then reported a prestate refusal.
   match cp_probe_authorized_slot() {
     CpProbeAuthorizedRefused { detail } => exit_failure(reason: join(["Fci1NoFabricExecutionSubject: ", detail as String], ""))
     CpProbeAuthorizedSlot { slot: _ } => {
@@ -942,9 +804,6 @@ fn fci1_live_reserve_and_observe_available_in(
           ExitSuccess => ExitFailure { code: 86, reason: "FCI1InjectedFailureAfterCommitBeforeTransport" }
           ExitFailure { code: _, reason: why } => exit_failure(reason: why)
         }
-      // The binding is observed on the ordinary path, and only for a selected subject: a refusal is
-      // not an unreadable store, an absent reservation or a payload mismatch, so the leg stops with the
-      // located cause instead of reporting a cell state that was never read.
       } else { match fci1_live_binding_observation(store: store) {
         Fci1BindingNoSubject { why: why } => exit_failure(reason: join(["Fci1BindingObservationNoSubject: ", why as String], ""))
         Fci1BindingObserved { observation: observation } =>
@@ -970,9 +829,6 @@ fn fci1_live_reserve_and_observe_available_in(
   }
 
 fn fci1_live_binding_sample_wire_in(store: FabricAllocationStore, path: String) -> ProcessExit {
-  // The binding is observed only for a selected subject. A refusal is not an unreadable store,
-  // an absent reservation or a payload mismatch: the leg stops with the located cause instead of
-  // reporting a cell state that was never read.
   match fci1_live_binding_observation(store: store) {
     Fci1BindingNoSubject { why: why } => exit_failure(reason: join(["Fci1BindingObservationNoSubject: ", why as String], ""))
     Fci1BindingObserved { observation: observation } =>
@@ -987,11 +843,6 @@ fn fci1_live_binding_sample_wire_in(store: FabricAllocationStore, path: String) 
 }
 
 fn fci1_allocation_prestate(store: FabricAllocationStore) -> AllocationSlotPrestate {
-  // READING THE ALLOCATION STORE IS AN EFFECT, and the key it addresses is the subject's. With no fabric
-  // execution slot committed there is no key to read -- and the answer may not be AllocationSlotAbsent,
-  // which is a real observation of an empty directory that fci1_live_reserve_and_observe_available_in
-  // reads as "the slot is free" and reserves over. A refusal is its own arm: fail_closed, "no plausible
-  // output is fabricated". The store is not opened at all on this path.
   match cp_probe_authorized_slot() {
     CpProbeAuthorizedRefused { detail } => AllocationSlotNoSubject { why: detail }
     CpProbeAuthorizedSlot { slot } => fci1_allocation_prestate_on(store: store, slot: slot)
@@ -1011,8 +862,6 @@ fn fci1_allocation_prestate_on(store: FabricAllocationStore, slot: RunnerSlotIde
   }
 }
 
-// Cleanup and retained evidence need the identities that AllocationSlotPrestate intentionally
-// omits. This carrier is read directly from the CAS slot; no cell-substrate join participates.
 type Fci1AllocationSlotObservation
   = Fci1SlotAbsent { path: NonEmptyStr }
   | Fci1SlotFree {
@@ -1031,13 +880,9 @@ type Fci1AllocationSlotObservation
     }
   | Fci1SlotUnreadable { path: NonEmptyStr }
   | Fci1SlotUndecodable { path: NonEmptyStr, generation: Int, payload: NonEmptyStr, content: NonEmptyStr }
-  // The read never happened because no subject was selected. Not a state of the slot -- see
-  // AllocationSlotNoSubject in gunbc.fabric.fabric_required_build_cell for why this is not Absent.
   | Fci1SlotNoSubject { why: NonEmptyStr }
 
 fn fci1_allocation_slot_observation(store: FabricAllocationStore) -> Fci1AllocationSlotObservation {
-  // Same discipline as fci1_allocation_prestate: retained evidence about a cell is only ever read for a
-  // subject that was selected, and a refusal is an arm of its own rather than an empty directory.
   match cp_probe_authorized_slot() {
     CpProbeAuthorizedRefused { detail } => Fci1SlotNoSubject { why: detail }
     CpProbeAuthorizedSlot { slot } => fci1_allocation_slot_observation_on(store: store, slot: slot)
@@ -1126,8 +971,6 @@ fn fci1_assert_allocation_available_in(store: FabricAllocationStore) -> ProcessE
     AllocationSlotRefusedHeld { path: _, generation: _ } => exit_failure(reason: "FCI-1 allocation slot remains held")
     AllocationSlotRefusedUnreadable { path: _ } => exit_failure(reason: "FCI-1 allocation slot unreadable")
     AllocationSlotRefusedUndecodable { path: _, generation: _ } => exit_failure(reason: "FCI-1 allocation slot undecodable")
-    // Nothing was selected, so "is the slot available?" has no answer -- and "yes, it is free" is the
-    // one answer this leg must never give, because its caller reserves on it.
     AllocationSlotRefusedNoSubject { why: why } =>
       exit_failure(reason: join(["FCI-1 allocation admission refused with no subject selected: ", why as String], ""))
   }
@@ -1199,8 +1042,6 @@ fn fci1_slot_prestate_equal(a: AllocationSlotPrestate, b: AllocationSlotPrestate
       AllocationSlotUnreadable { path: bp } => ap == bp
       _ => false
     }
-    // Two refusals are "equal" only in the trivial sense that the same cause came back; they are not an
-    // observation of a state, and nothing downstream may read this as a matched pre/post pair.
     AllocationSlotNoSubject { why: aw } => match b {
       AllocationSlotNoSubject { why: bw } => aw == bw
       _ => false
@@ -1219,7 +1060,6 @@ fn fci1_expected_held_generation(prestate: AllocationSlotPrestate) -> Int {
     AllocationSlotHeld { path: _, generation: g } => g
     AllocationSlotUnreadable { path: _ } => -1
     AllocationSlotUndecodable { path: _, generation: _ } => -1
-    // No subject, no generation to expect: the reservation that would consume it is refused.
     AllocationSlotNoSubject { why: _ } => -1
   }
 }
@@ -1377,8 +1217,6 @@ fn fci1_write_canonical_cleanup_receipt_in(store: FabricAllocationStore, before_
     CanonicalAlreadyExactFree { prestate: _, authority: _, poststate: _, restoration: AllocationSlotAbsentReturnedFree { path: _, held_generation: _, post_generation: _ } } => ExitSuccess
     CanonicalAlreadyExactFree { prestate: _, authority: _, poststate: _, restoration: AllocationSlotFreeReturnedFree { path: _, pre_generation: _, held_generation: _, post_generation: _ } } => ExitSuccess
     CanonicalAlreadyExactFree { prestate: _, authority: _, poststate: _, restoration: AllocationStoreRestorationRefused { path: _ } } => exit_failure(reason: "canonical already-free state did not satisfy exact restoration")
-    // The two reads never happened, because the second had no subject: that is not an already-free slot,
-    // and the receipt must not be written as though it were.
     CanonicalAlreadyExactFree { prestate: _, authority: _, poststate: _, restoration: AllocationStoreRestorationRefusedNoSubject { why: why } } =>
       exit_failure(reason: join(["canonical already-free restoration refused with no subject selected: ", why as String], ""))
     CanonicalCleanupRefused { prestate: _, observed: _ } => exit_failure(reason: "canonical cleanup disposition refused")
@@ -1392,8 +1230,6 @@ fn fci1_write_disposable_cleanup_receipt_in(store: FabricAllocationStore, author
       let write = Filesystem.Write(path: path, content: join(["DisposableNoCommit|observed=", to_string(observed)], ""))
       if write.success { ExitSuccess } else { exit_failure(reason: "disposable no-commit receipt write refused") }
     }
-    // Nothing was selected, so there is no slot whose cleanup receipt could be written; the
-    // roster's cause is returned rather than a receipt about a slot that was never named.
     Fci1SlotNoSubject { why: why } => exit_failure(reason: why)
     Fci1SlotHeld { path: _, generation: generation, reservation_identity: _, payload: _, content: _ } =>
       if generation == 1 || generation == 2 { match fci1_cleanup_authority_for_observation(path: authority_path, observed: observed) {
@@ -1419,7 +1255,6 @@ fn fci1_write_disposable_cleanup_receipt_in(store: FabricAllocationStore, author
               Fci1SlotHeld { path: _, generation: _, reservation_identity: _, payload: _, content: _ } => exit_failure(reason: "disposable release terminal state was not Free")
               Fci1SlotUnreadable { path: _ } => exit_failure(reason: "disposable release terminal state was not Free")
               Fci1SlotUndecodable { path: _, generation: _, payload: _, content: _ } => exit_failure(reason: "disposable release terminal state was not Free")
-              // A terminal observation needs a subject; without one there is nothing that was released.
               Fci1SlotNoSubject { why: _ } => exit_failure(reason: "disposable release terminal state had no selected subject")
             }
             HoldEndBudgetRefused { slot_key: _, refusal: _ } => exit_failure(reason: "disposable release refused")
@@ -1488,22 +1323,16 @@ fn fci1_grade_and_write_allocation_receipt_in(
   }
 }
 
-// Pure controls run before host effects. Their rejecting counterparts are enrolled in the witness
-// corpus; the disposable-store mutation in the live driver exercises the production CAS mechanism.
 fn fci1_assert_slot_absent_admitted() -> ProcessExit {
   match fci1_allocation_slot_admission(prestate: AllocationSlotAbsent { path: "/run/fci1-control" }) {
     AllocationSlotAdmitted { path: _ } => ExitSuccess
     AllocationSlotRefusedHeld { path: _, generation: _ } => exit_failure(reason: "FCI-1 absent slot was not admitted")
     AllocationSlotRefusedUnreadable { path: _ } => exit_failure(reason: "FCI-1 absent slot was not admitted")
     AllocationSlotRefusedUndecodable { path: _, generation: _ } => exit_failure(reason: "FCI-1 absent slot was not admitted")
-    // Total over the arm this control cannot reach -- the prestate is supplied -- but it must be named,
-    // and naming it here says which answer is wrong: a control with no subject is not an admission.
     AllocationSlotRefusedNoSubject { why: _ } => exit_failure(reason: "FCI-1 absent slot was admitted without a subject")
   }
 }
 
-// This now asserts the exact refusal CAUSE rather than mere inadmissibility: an unreadable slot that
-// began refusing for some other reason would previously have passed this control.
 fn fci1_assert_unreadable_slot_refused() -> ProcessExit {
   match fci1_allocation_slot_admission(prestate: AllocationSlotUnreadable { path: "/run/fci1-control" }) {
     AllocationSlotRefusedUnreadable { path: _ } => ExitSuccess
@@ -1560,15 +1389,10 @@ fn fci1_decode_transport_sample(wire: String) -> RequiredBuildCellLifetimeSample
   }
 }
 
-// The before wire must have been emitted by fci1_live_reserve_and_observe_available. This entry
-// validates it, takes the second observation live, and calls the typed verdict fold. Bash sequences
-// the submitter boundary and transports bytes; it cannot manufacture either verdict name.
 fn fci1_live_lifetime_verdict(store: FabricAllocationStore, before_wire: String) -> RequiredBuildCellLifetimeVerdict {
   fci1_lifetime_verdict_over(before_wire: before_wire, observe: fn() { fci1_live_binding_observation(store: store) })
 }
 
-// The verdict over an observation it is HANDED as a thunk, so the decoder control below can prove the live
-// observation is never reached when the before-wire refuses: it hands one that must not be called.
 fn fci1_lifetime_verdict_over(before_wire: String, observe: fn() -> RequiredBuildCellObservation) -> RequiredBuildCellLifetimeVerdict {
   match fci1_decode_transport_sample(wire: before_wire) {
     RequiredBuildCellLifetimeSampleUndecodable => RequiredBuildCellObservationRefused
@@ -1577,9 +1401,6 @@ fn fci1_lifetime_verdict_over(before_wire: String, observe: fn() -> RequiredBuil
   }
 }
 
-// Discriminating decoder control. The malformed wire is truncated before every required field;
-// lazy evaluation means the live observer is unreachable when decode refuses, so this control can
-// run anywhere while still exercising the exact production entry used by the wet transaction.
 fn fci1_invalid_before_wire_refuses() -> ProcessExit {
   let verdict = fci1_lifetime_verdict_over(before_wire: "srv3-06\n1", observe: fn() { ReservationAbsent { slot_key: "fci1-invalid-wire-must-not-be-read" } })
   match verdict {
@@ -1700,8 +1521,6 @@ fn fci1_cell_observation_wire(decision: FabricCellObservationDecision) -> String
   }
 }
 
-// Pure projection of the already acquired carrier.  No renderer is allowed to return to the host:
-// all equality and retained evidence below therefore describe the same owner and boundary reads.
 fn fci1_cell_receipt_wire(
   decision: FabricCellObservationDecision,
   memory_max: NonEmptyStr,
@@ -1826,13 +1645,7 @@ fn fci1_assert_cell_admitted() -> ProcessExit {
   }
 }
 
-// Positive clean pre-state is produced by the production observer before any reservation effect.
-// Admission entails the exact expected cell population: absent members, foreign artifacts,
-// unreadable namespaces, and unexpected members take non-admitted arms and refuse here.
 fn fci1_cell_pre_reservation_standing() -> FabricCellPreReservationStanding {
-  // A CLEAN PRE-STATE AUTHORIZES the reservation that follows, so it cannot be produced for a subject
-  // that was never selected: the refusal arm is returned with the marker cell identity, which names its
-  // own absence, and the cell substrate is never probed on this path.
   match cp_probe_authorized_slot() {
     CpProbeAuthorizedRefused { detail } => FabricCellPreReservationRefusedNoSubject { why: detail }
     CpProbeAuthorizedSlot { slot } => fci1_cell_pre_reservation_standing_on(slot: slot)
@@ -1930,13 +1743,6 @@ fn fci1_host_operation_value(operation: HostOperation) -> String? {
   }
 }
 
-// THE GATE, AND IT RUNS FIRST. The zero-Work receipt is the instrument's proof that a fabric cell is
-// running nothing -- which is only a question you may ask of a slot the fleet has committed to fabric
-// execution. The roster answers; when it commits nothing on the served host this refuses with the
-// located cause (naming gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci) before `systemctl`,
-// the cgroup reads or the attempts enumeration run, and `fci1_write_zero_work_receipt` fails the phase
-// on that cause. Under the 2026-11-09 ruling that is today's answer: srv3 declares no cell, so the
-// instrument declines instead of reading a CI slot's unit.
 fn fci1_zero_work_observation() -> Fci1ZeroWorkObservation {
   let subject = cp_probe_subject()
   match subject {
@@ -1950,11 +1756,6 @@ fn fci1_zero_work_observation() -> Fci1ZeroWorkObservation {
   }
 }
 
-// The leg itself, unchecked: it assumes a subject has been selected. Call it through
-// `fci1_zero_work_observation` below, which refuses before this runs when the roster commits nothing.
-// Even here the unit name is DERIVED (`fabric_cell_slice_name` over the selected slot) rather than the
-// literal "fabric-cell-srv3-06.slice" it used to carry, so a subject change cannot leave the systemctl
-// leg pointing at the old slot.
 fn fci1_zero_work_observation_unchecked() -> Fci1ZeroWorkObservation {
   match cp_probe_authorized_slot() {
     CpProbeAuthorizedRefused { detail } => Fci1ZeroWorkRefused { cause: detail as NonEmptyStr }
@@ -1994,12 +1795,6 @@ fn fci1_zero_work_observation_on(slot: RunnerSlotIdentity) -> Fci1ZeroWorkObserv
                     child_cgroups: filter(split(s: child_text, delimiter: "\n"), x => x != ""),
                     root_cgroup_procs: procs,
                     pids_current: pids,
-                    // THE LISTING IS RAW TEXT, NOT A LIST: `Filesystem.List` hands back the directory listing as one
-                    // string, so the entries are split here -- the same reading the sanitation module applies to this
-                    // very directory (gunbc.workspace_initial_sanitation::workspace_initial_storage_reading). Nothing on
-                    // main elaborated this leg: its only caller chain sat unreachable from every witness, which is why the
-                    // shape error could stay in the instrument until the rows below drove the leg through the authorized
-                    // route. The refusal arm still carries `attempts.error` verbatim.
                     attempts_entries: filter(split(s: attempts.entries, delimiter: "\n"), name => name != ""),
                     supervisor_units: services,
                   }
@@ -2044,15 +1839,6 @@ fn cp_live_nothing_admissible_touches_no_store_in(store: FabricAllocationStore) 
   )
 }
 
-// THE END-TO-END ROW, AND IT IS THE ONE THE HERMETIC ROWS STRUCTURALLY CANNOT REACH. The mint row
-// proves a mismatched pair refuses; the exclusive row proves the store arbitrates. Neither proves
-// the BROKER carries the market's choice into the store -- that join is exactly what stayed green
-// through the defect this arrow repairs. So this row runs the whole path with a real roster and
-// then reads the FILESYSTEM: the slot that appears must be the cell whose offer won, spelled by
-// its canonical name and nothing else.
-// THE WORK THIS PROBE PLACES, stated as requirements so capacity admission can decide fungibility on
-// the one path that decides everything else about this offer. They match the probe's own offer shape
-// because the probe's subject is the control-plane spine, not a shape mismatch.
 fn cp_probe_requirements() -> ExecutionRequirements {
   ExecutionRequirements {
     capacity_class: ControlPlaneCapacity,
@@ -2084,12 +1870,6 @@ fn cp_probe_offer_for(executor: NonEmptyStr) -> SupplierOffer<NonEmptyStr> {
   }
 }
 
-// THIS PROBE BUILDS ITS OWN ADMISSION RATHER THAN IMPORTING THE WITNESSES' FIXTURE. A production
-// instrument importing test.claim fixture code would be the layer inversion gunbc.design_argument::single_authority forbids, and
-// it would make a test-only edit able to change what this probe exercises. The roster below
-// sanctions exactly the route this probe's own offer sits on, so the probe genuinely runs the
-// admission path instead of stepping around it - which is the point, since this row exists to prove
-// the broker carries the market's choice all the way into the store.
 fn cp_probe_located() -> ProviderPathStanding {
   ProviderPathLocated {
     operator: decl_ref(module_path: "gunbc.instruments.fabric_control_plane_live_probe", decl_name: "probe_provider"),
@@ -2098,9 +1878,6 @@ fn cp_probe_located() -> ProviderPathStanding {
   }
 }
 
-// The probe's own paths are all located at probe_region, so that is what its posture permits -- the
-// same reference, not a second spelling of the same place. No drop is enrolled: this instrument has
-// no path it needs excused, and an empty enrollment list refuses more rather than less.
 fn cp_probe_posture() -> CompliancePostureRevision {
   CompliancePostureRevision {
     authority: decl_ref(module_path: "gunbc.instruments.fabric_control_plane_live_probe", decl_name: "probe_posture_authority"),
@@ -2113,11 +1890,6 @@ fn cp_probe_posture() -> CompliancePostureRevision {
   }
 }
 
-// THE THREE INPUTS TO ADMISSION ARE NAMED SEPARATELY BECAUSE THE FIELD AUTHORITY CONSUMES THEM
-// SEPARATELY. They were one inline admit_provider_use call, which is why this probe used to answer
-// "which route facts govern this offer" by simply handing over the facts it had - a question
-// product.fabric.offer_route now owns, and which nothing could previously get wrong because
-// nothing was checking.
 fn cp_probe_sanctions() -> List<RouteScopeSanction> {
   [
       RouteScopeSanction {
@@ -2155,12 +1927,6 @@ fn cp_probe_facts() -> ProviderRouteFacts {
   }
 }
 
-// THE PERMIT IS MINTED FOR THE DEMAND'S OWN WORK, NOT FOR A LITERAL BESIDE IT. A transcribed
-// work key here reads as a fixture detail and is actually the subject of the decision: the
-// deciding path compares the permit's work to the demand's, so a probe that seals "work-floor-1"
-// and then reserves for FCI-1's real build id refuses as PermitNamesAnotherUseForCell every time.
-// That is the wall this branch adds, firing correctly on its own instrument. Taking the work as a
-// parameter makes the two impossible to disagree.
 fn cp_probe_scope(work: FabricIdentity<NonEmptyStr, WorkKey>) -> ProviderUseScope<NonEmptyStr> {
   ProviderUseScope {
       demand: cp_probe_demand_id(key: "demand-floor-1"),
@@ -2180,25 +1946,6 @@ fn cp_probe_scope(work: FabricIdentity<NonEmptyStr, WorkKey>) -> ProviderUseScop
   }
 }
 
-// THE PROBE NO LONGER WRITES ITS OWN ADMISSION FOLD, AND DELETING THAT FOLD IS THE POINT OF THE
-// CUT RATHER THAN A TIDY-UP BESIDE IT.
-//
-// This function used to call bind_candidate itself and match all seven arms, returning the
-// candidate on one and an empty list on the other six. That judgement - which offers may enter the
-// list the ranker is handed - is one fact, and it was written here, in every selection witness, and
-// nowhere as an authority. product.fabric.candidate_field is now that authority, so the copy here
-// is removed rather than left standing beside it: a second implementation of one fact is the fork
-// gunbc.design_argument::single_authority says gets consolidated later at interest.
-//
-// WHAT THE PROBE GAINS BY THE CUT, beyond losing a copy. It used to hand its route facts straight
-// to admit_provider_use, which meant "do these facts actually govern the route this offer runs on"
-// was a question nothing on this path asked. It now goes through the offer-to-route correspondence
-// like any other consumer, so a facts row that drifted onto the wrong route would refuse here
-// instead of admitting quietly.
-// THE PROBE IS AN EXERCISE OF ITS OWN ROUTE (product.fabric.route_readiness), so it is admitted
-// onto that one route for this one work without a prior exercise; a probe that could only run on an
-// already-exercised route could never produce the first exercise. The decision instant is unread
-// on that arm, which is why it is zero rather than a clock reading.
 fn cp_probe_field(executor: NonEmptyStr, work: FabricIdentity<NonEmptyStr, WorkKey>) -> CandidateField<NonEmptyStr> {
   assemble_candidate_field(
     routes: [
@@ -2252,8 +1999,6 @@ fn cp_probe_roster(executor: NonEmptyStr, work: FabricIdentity<NonEmptyStr, Work
 
 fn cp_live_broker_reserves_the_cell_the_market_chose_in(store: FabricAllocationStore) -> Int {
   match cp_probe_authorized_slot() {
-    // Refused before the market is touched: the code is the reservation-arm code for an attempt that was
-    // never made, and no store is written.
     CpProbeAuthorizedRefused { detail: _ } => 4
     CpProbeAuthorizedSlot { slot } => cp_probe_code(
       r: broker_reserve_for_demand(
@@ -2269,15 +2014,6 @@ fn cp_live_broker_reserves_the_cell_the_market_chose_in(store: FabricAllocationS
   }
 }
 
-// THE RELEASE COMMIT IS THE ONE ARM NO HERMETIC ROW CAN REACH. Every refusal in
-// release_reserved_cell is decided from the slot observation, a value, so the witness file covers
-// all of them. The successful free-write is a host effect, refused under the floor's hermetic
-// envelope, so a live run is its only possible evidence -- the same split the reserve path
-// carries, and the reason this file exists.
-//
-// The codes are disjoint from cp_probe_code's so a release outcome cannot be confused with a
-// reservation one, and each refusal keeps its own number because their remedies differ exactly
-// as the reservation's do.
 fn cp_probe_release_code(r: CellHoldEnd) -> Int {
   match r {
     CellHoldEnded { slot_key: _, generation: g, account: _ } => 200 + g
@@ -2296,9 +2032,6 @@ fn cp_probe_reservation_ref() -> ReservationRef {
   ) as ReservationRef
 }
 
-// The account carries a real hold taken through reserve_money, not an authored
-// ledger entry: an authored hold would let this row pass against a release that
-// never agreed with the reserve path about what a hold looks like.
 fn cp_probe_held_account_for(reservation: ReservationRef) -> List<MoneyAccount> {
   match reserve_money(
     a: cp_probe_account(),
@@ -2318,11 +2051,6 @@ fn cp_probe_held_account() -> List<MoneyAccount> {
   cp_probe_held_account_for(reservation: cp_probe_reservation_ref())
 }
 
-// THE INSTRUMENT RE-DERIVES THE ACQUISITION GENERATION IT NEVER HELD. A production caller
-// carries CellReserved.generation from the reservation to the release; each probe phase is a
-// separate process that has lost that handle, so it reads the slot and presents the generation
-// it finds. That is the instrument's honesty, not the protocol's: the ABA fence the acquisition
-// generation exists for is witnessed hermetically, where a stale generation is supplied and refused.
 fn fci1_observed_hold_generation(store: FabricAllocationStore) -> Int {
   match fci1_allocation_slot_observation(store: store) {
     Fci1SlotHeld { path: _, generation: g, reservation_identity: _, payload: _, content: _ } => g
@@ -2330,21 +2058,12 @@ fn fci1_observed_hold_generation(store: FabricAllocationStore) -> Int {
     Fci1SlotUndecodable { path: _, generation: g, payload: _, content: _ } => g
     Fci1SlotAbsent { path: _ } => 1
     Fci1SlotUnreadable { path: _ } => 1
-    // Unreachable through the entry points that use this: both callers sit behind the
-    // authorized-slot gate, which refuses a release before a generation is ever presented.
-    // It reads -1 rather than 1 so that if that gate were ever bypassed the release meets a
-    // precondition failure instead of quietly matching the generation a fresh slot carries.
     Fci1SlotNoSubject { why: _ } => -1
   }
 }
 
-// The observation is read by release_reserved_cell_at from the store itself
-// rather than supplied here. A hand-built observation would prove only that the
-// decision agrees with itself; this row exists to establish that the store's
-// own answer flows through the holder comparison and reaches a commit.
 fn cp_probe_release_for(store: FabricAllocationStore, reservation: ReservationRef) -> Int {
   match cp_probe_authorized_slot() {
-    // The release is a store commit; refused before it, with the code an unattempted release reports.
     CpProbeAuthorizedRefused { detail: _ } => 2
     CpProbeAuthorizedSlot { slot } => cp_probe_release_for_on(store: store, reservation: reservation, slot: slot)
   }
@@ -2481,31 +2200,10 @@ fn fci1_live_release_with_receipt_in(store: FabricAllocationStore, path: String)
   } }
 }
 
-// The route components this probe cites, DECLARED so the citations resolve. They were cited and
-// undeclared, which the corpus citation gate refuses as CITED-DECLARATION-ABSENT - gunbc.design_argument::single_authority's
-// point that a citation naming nothing is an unheckable second naming scheme. This probe declares
-// its own rather than importing the witnesses' fixture, because a production instrument reaching
-// into test.claim would be a layer inversion.
 data probe_provider: NonEmptyStr = "gunbc-owned-fleet"
 data probe_service: NonEmptyStr = "gunbc-fleet-cells"
 data probe_region: NonEmptyStr = "gunbc-fleet-site"
 
-// THE COMPLIANCE SUBJECTS THIS PROBE CITES, DECLARED SO EACH CITATION NAMES ITS OWN FACT. Review
-// 62873 is right that the previous spelling defeated the point of citing symbols: customer profile
-// and all three cleared dispositions pointed at cp_probe_account, a money-account builder; the
-// data-handling profile and the spill and downstream evidence pointed at cp_probe_slot; the
-// required agreement and the decision receipt pointed at cp_probe_roster, a candidate-roster
-// builder. Every one of those resolves, so the citation gate was satisfied by spelling while the
-// permit carried a fully populated ProviderUseEvidence in which no field named the fact it claimed
-// to record -- validation passing over a realization that lies, which is the shape gunbc.design_argument::fail_closed names.
-//
-// A citation is only worth more than a string because the NAME is the fact. Pointing eight
-// different obligations at three unrelated builders makes the evidence unreadable in the one
-// direction it exists for: asking later what this permit was actually granted against.
-//
-// These are the probe's own subjects, declared here rather than imported from
-// test.claim.fabric.provider_use_fixture for the reason stated above -- a production instrument
-// reaching into test.claim is the layer inversion gunbc.design_argument::single_authority forbids.
 data probe_posture_authority: NonEmptyStr = "probe-posture-authority"
 data probe_customer_profile: NonEmptyStr = "probe-customer-profile"
 data probe_data_handling_profile: NonEmptyStr = "probe-data-handling-profile"
@@ -2519,8 +2217,6 @@ data probe_prohibited_use_cleared: NonEmptyStr = "probe-prohibited-use-cleared"
 data probe_sanctions_cleared: NonEmptyStr = "probe-sanctions-cleared"
 data probe_export_cleared: NonEmptyStr = "probe-export-cleared"
 
-// One fixture route for this witness. provider, service and region are CITED rather than spelled,
-// so an offer and a sanction agree by declaration identity and not by matching strings.
 fn probe_route() -> ProviderRoute {
   ProviderRoute {
     provider: decl_ref(module_path: "gunbc.instruments.fabric_control_plane_live_probe", decl_name: "probe_provider"),
@@ -2536,36 +2232,6 @@ data nfr_dissolve_fci1_prestate_equal: DissolutionCondition = unbound_dissolutio
 data non_fold_residue_frontier: List<FrontierRow> = [
   FrontierRow { subject: PathSubject { path: "fci1_slot_prestate_equal" }, reason: nfr_reason_fci1_prestate_equal, dissolution: nfr_dissolve_fci1_prestate_equal },
 ]
-
-// ── THE ENTRIES: WHICH ALLOCATION STORE A RUN DRIVES ─────────────────────────────────────────────────
-//
-// Every function above takes the sealed store (gunbc.fabric.fabric_allocation_store FabricAllocationStore); no
-// entry takes a store root. A launcher reaches a store one of two ways, and they are two entry families rather
-// than one entry with a path argument, so the canonical store's root never appears in an argv:
-//
-//   THE CANONICAL STORE: the entries named fci1_live_* / fci1_assert_* / fci1_write_canonical_* / fci1_grade_*
-//   mint the host's own store through the production tree (gunbc.host_state_root host_state_tree).
-//
-//   A DISPOSABLE STORE: the fci1_disposable_* entries and the cp_live_* exclusion probe take tree=<dir> and mint
-//   through gunbc.host_state_root isolated_host_state_tree. Each disposable tree is per-run scratch: the
-//   generation mutation's mktemp directory, removed by the launcher after its cleanup receipt; the dependent
-//   submitter's systemd RuntimeDirectory (/run/fci1-submitter-owned-reservation, created at the unit's start and
-//   removed at its stop, which the launcher asserts); and the empty directory an operator hands the exclusion
-//   probe. The store's directory inside a fresh tree is created here, as the substrate creates the canonical one.
-//
-// The dependent submitter's after-reading is the one disposable read that must NOT create the directory: its
-// subject is that the reservation vanished with the unit's RuntimeDirectory. That is read from the host -- the
-// tree's own exact path answering NotFound -- and never from the mint's refusal (see fci1_dependent_after_reading).
-//
-// NO REFUSED MINT IS EVER READ AS AN OBSERVATION. Every entry below answers an Unready mint with ExitFailure, or,
-// for the cp_live_* code entries, with CpLiveStoreUnready -- never a false, a zero or an invented reading, any of
-// which is a value a run can expect.
-//
-// THE OPERATOR-HANDED TREE IS A CALLER-CHOSEN ROOT. fci1_disposable_store and fci1_dependent_after_reading mint
-// over whatever directory the launcher or operator passes, through gunbc.host_state_root isolated_host_state_tree.
-// That route is recorded as a specimen of gunbc.recurring_failure_mode
-// a_slot_store_is_built_over_a_literal_path_by_any_module, and its expecting-red probe is
-// test.claim.fabric.fabric_allocation_store_seal_witness an_operator_handed_tree_mints_an_allocation_store_today.
 
 fn fci1_canonical_store() -> FabricAllocationStoreReading {
   fabric_allocation_store(tree: host_state_tree())
@@ -2645,12 +2311,6 @@ fn fci1_disposable_write_cleanup_receipt(tree: NonEmptyStr, authority_path: Stri
   match fci1_disposable_store(tree: tree) { FabricAllocationStoreUnready { detail } => fci1_store_unready(detail: detail)  FabricAllocationStoreReady { store } => fci1_write_disposable_cleanup_receipt_in(store: store, authority_path: authority_path, path: path) }
 }
 
-// THE DEPENDENT SUBMITTER'S AFTER-READING. The host is asked first whether the submitter's tree still exists. Its
-// exact path answering NotFound is the subject itself -- the RuntimeDirectory, and the reservation's store inside
-// it, went with the unit -- and is read as the reservation being unreadable, the reading the library answers over a
-// vanished root. Any other answer means the tree remains, so the store is minted over it WITHOUT creating its
-// directory and the reservation is read through the sealed store: a reservation that survived reads as survived,
-// and a store that will not mint while its tree remains is a typed refusal, never a vanished reservation.
 type Fci1DependentAfterReading
   = Fci1DependentTreeVanished { tree: NonEmptyStr }
   | Fci1DependentStoreRemains { store: FabricAllocationStore }
@@ -2708,9 +2368,6 @@ fn fci1_disposable_write_lifetime_dependent_receipt(tree: NonEmptyStr, before_wi
   }
 }
 
-// THE EXCLUSION PROBE, over an EMPTY directory an operator hands it as a disposable tree. The Bool entries answer
-// with a ProcessExit; the code entries answer CpLiveCodeObserved with the probe's code, or CpLiveStoreUnready with
-// the mint's detail -- a refused mint has no code, so it can never read as one a run expects.
 type CpLiveCodeReading
   = CpLiveCodeObserved { code: Int }
   | CpLiveStoreUnready { detail: NonEmptyStr }

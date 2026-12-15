@@ -1,22 +1,5 @@
 module gunbc.site_segment_anchor
 
-// THE PRODUCTION CONSUMER OF THE PER-HOST INTERFACE INVENTORY: it anchors each host's interfaces, the
-// operating system's and the controller's, to the site network segment their address falls in. This is S2
-// of gunbc.plans.site_segment_anchor_bmc_reach (deleted 2026-11-08) ("bind one host interface to a segment"); S1 declared the
-// inventory, and this is the first fold that asks it for an interface BY FUNCTION.
-//
-// NOTHING NEW IS COINED. The segment is product.network_topology NetworkSegment, the address is the
-// ObservedEthernetLan's own Ipv4Address, and the containment test is extdeps.network.ipv4
-// ipv4_same_network. The only thing parsed here is NetworkSegment.cidr, which is still the CIDR TEXT
-// that product type carries (gunbc.fleet.fleet_intent_network records the dissolution of that field).
-//
-// EVERY REFUSAL IS A TYPED CAUSE, AND NONE IS A DEFAULT. An interface the inventory has no reading of
-// comes back as the inventory's own HostInterfaceGap (mtjade1's host operating system is one today),
-// not as the controller's segment and not as a guess. An interface read without an address (srv1's
-// controller NIC is admin-down) is refused as such: a link address places nothing on a segment. A
-// segment whose CIDR this fold cannot judge is reported, and it is never read as "does not contain".
-// Which segments exist is the caller's argument, not a list owned here.
-
 import std.types { Bool, Int, List, NonEmptyStr }
 import extdeps.network.ipv4 { Ipv4Address, Ipv4Parsed, Ipv4ParseFailed, ipv4_same_network, parse_ipv4_address }
 import product.network_topology { NetworkSegment }
@@ -32,8 +15,6 @@ import gunbc.machine_intake.host_interface_inventory {
 }
 import std.algebra { length }
 
-// WHY A CIDR CANNOT BE JUDGED, as a closed sum. The last arm is a capability limit of
-// ipv4_same_network (it answers only some prefixes), not malformed data, so S3 can tell them apart.
 type CidrUnjudgedCause
   = CidrNotNetworkAndPrefix
   | CidrNetworkNotIpv4
@@ -46,7 +27,6 @@ type SegmentJudgment
   | AddressOutsideSegment
   | SegmentUnjudged { cidr: NonEmptyStr, cause: CidrUnjudgedCause }
 
-// A SEGMENT THAT COULD NOT BE JUDGED, WITH THE CAUSE: the refusal carries both, so no cause is dropped.
 type UnjudgedSegment {
   segment: NetworkSegment
   cause: CidrUnjudgedCause
@@ -63,7 +43,6 @@ type InterfaceSegmentAnchor
   = InterfaceAnchored { host: HostIdentity, function: ObservedEthernetFunction, lan: ObservedEthernetLan, segment: NetworkSegment }
   | InterfaceUnanchored { refusal: SegmentAnchorRefusal }
 
-// BOTH FUNCTIONS OF ONE HOST, side by side, so a caller cannot take the controller's anchor for the host's.
 type HostSegmentAnchors {
   operating_system: InterfaceSegmentAnchor
   controller: InterfaceSegmentAnchor
@@ -108,8 +87,6 @@ fn anchor_lan_to_segment(host: HostIdentity, function: ObservedEthernetFunction,
         AddressInSegment => []
         AddressOutsideSegment => []
       })
-      // FAIL CLOSED: one segment this fold cannot judge may be the one the address is on, so no anchor
-      // is produced while any candidate is unjudged, however many others matched.
       if length(xs: unjudged) > 0 {
         InterfaceUnanchored { refusal: SegmentsUnjudged { host: host, function: function, unjudged: unjudged } }
       } else if length(xs: inside) > 1 {
@@ -131,10 +108,6 @@ fn anchor_function_interface(host: HostIdentity, function: ObservedEthernetFunct
   }
 }
 
-// THE CONSUMER: ask the inventory for the host's operating-system interface and for its DEDICATED
-// controller interface, and place each on a segment. The controller is never answered by the host's
-// interface (host_controller_dedicated_interface has no such fallback), so a shared segment cannot make
-// the two anchors the same row.
 fn host_interface_segment_anchor(host: HostIdentity, segments: List<NetworkSegment>) -> HostSegmentAnchors {
   HostSegmentAnchors {
     operating_system: anchor_function_interface(host: host, function: HostData, interface: host_operating_system_interface(host: host), segments: segments),

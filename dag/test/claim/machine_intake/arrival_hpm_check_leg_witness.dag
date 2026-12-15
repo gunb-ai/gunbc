@@ -12,31 +12,6 @@ import gunbc.machine_intake.arrival_run {
 }
 import gunbc.fleet.fleet_converge_workflow { fleet_converge_arrival_converge_step_timeout_minutes }
 
-// THE ARRIVAL hpm LEG, WITNESSED AT ITS RENDERINGS AND ITS BUDGET ENTRY. The leg runs inside the
-// door's wet skin (arrival_run_wet_gated calls the ONE shared transport,
-// gunbc.machine_intake.bmc_firmware_hpm_read::bmc_hpm_check_transport -- the same function the
-// boot lane calls) and executes only where a controller answers. What is established hermetically
-// here is the lane's contract, exactly as the boot lane's witness establishes its own:
-//  - the two failure arms render two DIFFERENT causes, and the retention arm never claims a
-//    controller exit code, never says "was not read", and never reaches for the credential
-//    (review 96635's rule, held per lane: a local write failure must never send the operator to
-//    inspect the controller);
-//  - the retained path is run-keyed, so a rerun cannot read back a previous attempt's table;
-//  - the leg is PAID FOR: its bound equals the one arm every other ipmitool leg is bounded by
-//    (an independent bound would let the roster and the fold drift), and the arrival step still
-//    carries the signed 21-minute figure -- the leg entered the fold inside the 21-minute band,
-//    so no budget raise was needed (if a future term pushes the sum past the band, the pairing
-//    witness goes red and the raise must come with a ruling row, never silently).
-// No Ok-arm source line exists: the Ok arm retains only the table file and records no provenance
-// text, so a renderer for one would be a dangling leaf (review 96957; gunbc.design_argument::
-// consumption) -- it was deleted with its claim rather than witnessed into existence. The live
-// table's provenance is committed by the follow-up evidence PR, which mints the real text from the
-// real run.
-// The discriminating pairs: exit 124 vs exit 1 render different causes (a timeout is not a
-// session failure is not a refused read); the retention refusal is distinct from BOTH transport
-// renderings; drop the phase or change the bound and the budget claims below go red while the
-// wording claims stay green, and vice versa.
-
 data arrival_controller_host: NonEmptyStr = "192.168.1.247"
 data at_instant: NonEmptyStr = "2026-11-20T08:40:00Z"
 data run_wire_key: NonEmptyStr = "44134741714"

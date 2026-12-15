@@ -3,17 +3,6 @@ module extdeps.procps.pgrep
 import std.types { Int, List, Bool, NonEmptyStr, Unit }
 import std.algebra { trim }
 
-// pgrep(1) from procps-ng, cited to the upstream manual's EXIT STATUS section. Only the codes this
-// repository reads are modelled.
-
-// PGREP EXITS 1 WHEN NOTHING MATCHED, AND THAT IS A SUCCESSFUL ANSWER WEARING A FAILURE STATUS.
-//
-// pgrep(1) EXIT STATUS: 0 one or more processes matched; 1 no processes matched; 2 syntax error in
-// the command line; 3 fatal error. So 1 is the observation "this process is not running" and is
-// exactly the evidence a retirement wants -- while 2 and 3 mean the question was never answered.
-// Reading any nonzero as absence would let a malformed pattern or an internal failure prove that a
-// server had stopped. Only 1 is minted: the other three are documented here because they are the
-// reason this row is narrow, not because anything consumes them.
 data pgrep_exit_no_match: Int = 1
 
 type PgrepPidListing
@@ -25,9 +14,6 @@ type PgrepPidScan {
   bad: String?
 }
 
-// One pid per line; blank lines (the trailing newline) are skipped; anything that is not an integer
-// refuses the whole listing rather than dropping the line, because a listing with a hole in it
-// would silently understate the population the caller is about to disambiguate.
 fn pgrep_pid_listing(stdout: String) -> PgrepPidListing {
   let scan = fold(split(s: stdout, delimiter: "\n"), init: PgrepPidScan { pids: [], bad: none }, f: (acc, raw) => {
     let line = trim(s: raw)
@@ -50,20 +36,10 @@ fn pgrep_pid_listing(stdout: String) -> PgrepPidListing {
   }
 }
 
-// THE SCAN AS TYPED ARGV, and the exit-code contract that makes it safe to read. pgrep's exit code
-// IS its answer: 0 matched (stdout carries the pids), 1 no match, 2 syntax error, 3 fatal. A generic
-// executor that flattens exit to a success bool cannot tell 1 from 2/3, so a caller reading any
-// non-zero as absence commits exactly the fail-open the EXIT STATUS note above forbids -- a malformed
-// pattern or an internal failure proving a server had stopped. So this operation is consumed over a
-// transport that preserves the exit code, and pgrep_scan_outcome classifies it.
 fn pgrep_match_full_command_line_argv(pattern: NonEmptyStr) -> List<String> {
   ["pgrep", "-f", pattern as String]
 }
 
-// THE SCAN KEYED ON THE OWNING ACCOUNT. -u is the only honest way to ask "does this account have
-// processes at all": a `-f` pattern matches whatever the caller can guess about a command line, and an
-// account whose processes the caller cannot name would then look empty. Same exit-code contract as the
-// `-f` scan above -- 0 some, 1 none, 2 syntax error -- and a syntax error is never read as "none".
 fn pgrep_user_argv(user: NonEmptyStr) -> List<String> {
   ["pgrep", "-u", user as String]
 }

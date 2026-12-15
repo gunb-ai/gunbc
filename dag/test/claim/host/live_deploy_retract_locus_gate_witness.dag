@@ -1,9 +1,3 @@
-// WITNESS: the LocalShell retract gate (gunbc.host.host_effect_realize
-// live_deploy_retract_candidate_locus_refusal), consumed by realize_live_deploy_retract_on_host.
-// FleetSsh is NOT exercised: its FleetSshExecutionContext is sole_constructor (sealed behind the
-// effectful known-hosts materialization), so no witness can supply one; its arm is covered only by
-// the closed-coproduct exhaustiveness of the match. The retract route is typed legs run after this gate;
-// the gate only narrows: the local locus proceeds, every remote locus refuses typed.
 module test.claim.host.live_deploy_retract_locus_gate_witness
 
 import std.types { String, Bool }
@@ -19,7 +13,6 @@ test fn the_local_locus_proceeds_to_the_fold() -> Bool {
   }
 }
 
-// THE RED: a remote locus must refuse with the typed refusal naming it.
 test fn an_ssh_locus_refuses_naming_the_host() -> Bool {
   match live_deploy_retract_candidate_locus_refusal(transport: SshShell { ssh_host: "srv-x" }) {
     Present { value: why } => string_contains(s: why, pattern: "live_deploy retract refused over ssh host=srv-x")

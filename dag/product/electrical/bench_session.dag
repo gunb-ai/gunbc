@@ -23,42 +23,11 @@ import product.electrical.continuity {
   terminal_text,
 }
 
-// WHAT A MULTIMETER READ ON A POWERED BOARD, AND WHAT HAPPENED TO THE BOARD BETWEEN READINGS.
-// product.electrical.continuity keeps unpowered buzzer and diode-mode receipts; this module keeps a
-// node's voltage against a reference while the board is energized, a resistance read on a stated
-// range, and the bench incidents that divide one session's readings from another's.
-//
-// A READING KNOWS WHERE IT STANDS AGAINST EACH INCIDENT. An accidental bridge on a live board can
-// change what a later reading means, so every reading here says whether it came before or after the
-// session's incidents, or that its order against them is unrecorded, and a standing derived from it
-// carries that; a reading taken after an incident, or of unrecorded order, is never presented as one
-// taken before.
-//
-// A VOLTAGE KNOWS THE SOURCE IT WAS READ UNDER. Each node reading carries the bench source's setting,
-// so two readings of one node under different settings say whether the node tracks the source.
-//
-// A RESISTANCE DISPLAY IS READ ON ITS RANGE, WITH ITS PROBES' PLACEMENT. A range's full scale fixes the display's unit, so a value
-// is kept in ohms only with its range; a display at the shorted-probe baseline, above it with its value
-// unrecorded, or over range, is its own reading, never a number. In-circuit resistance runs through
-// every parallel path, so a value is what the meter saw between two points, not a component's value.
-//
-// A ZERO IS READ AGAINST THE PROBES' OWN ZERO. The leads have resistance of their own, and a display's
-// last digit is one count of its range, so "0.00" on one range is a bound another range shows as a
-// value. A display joins two points only against the display the same meter gave with its probes
-// shorted, on the reading's own range, recorded with the session's readings; a zero the operator
-// reports with no such baseline recorded is kept as reported and joins nothing.
-//
-// A STATED BOUND IS NOT A VALUE. "Well below 2.5 V" bounds the reading from above and says nothing
-// finer; a derivation may use the bound, never a number inside it. Whether the operator stated a
-// reading plainly or hedged it is kept beside it.
-
 type DamageInspection
   = NoDamageSeen { looked_at: NonEmptyStr }
   | DamageSeen { description: NonEmptyStr }
   | NotInspected
 
-// An accidental bridge or similar event on the bench. bridged are the terminals the operator says the
-// probe joined; record says whether each point was recorded or inferred.
 type BenchIncident {
   key: NonEmptyStr
   asset: PhysicalAssetIdentity
@@ -79,7 +48,6 @@ type VoltageValue
   = ReadAbout { value: Millivolt }
   | ReadBelow { bound: Millivolt }
 
-// at is the probed node, reference where the black probe sat, source the bench source's setting.
 type NodeVoltageObservation {
   asset: PhysicalAssetIdentity
   at: ElectricalTerminalRef
@@ -93,13 +61,6 @@ type NodeVoltageObservation {
   evidence: List<EvidenceRef>
 }
 
-// A READING UNDER FORCED CURRENT IS NOT A NODE VOLTAGE. Localizing a short by millivolt drop drives a
-// stated current into an unpowered board from a bench supply and reads the millivolts at a point against
-// a reference point. The board makes none of it, so it is not a NodeVoltageObservation; and two points at
-// equal millivolts while current is forced through them are not thereby one node (a shorted part and its
-// healthy neighbours in parallel read alike), so nothing that builds nodes or links accepts this type.
-// Where current enters is a terminal of the reading, because the same point reads differently with the
-// injection moved.
 type ForcedCurrentReading {
   asset: PhysicalAssetIdentity
   at: ElectricalTerminalRef
@@ -113,24 +74,17 @@ type ForcedCurrentReading {
   evidence: EvidenceRef
 }
 
-// AutoRanging is a meter choosing its own range per reading (the Fluke's default mode): the display
-// carries the unit it chose, so a figure read on it is a value, but no shorted-probe baseline joins
-// across it, because the baseline's range and the reading's need not be the same one, and it adds no
-// range to the judgment of whether a pair's reading moves with the range.
 type MeterRange
   = RangeFullScale { ohms: Nat }
   | AutoRanging
   | RangeUnrecorded
 
-// full_scale_ohms is the range the baseline was read on; shown is what the display gave with the probes
-// shorted.
 type ShortedProbeBaseline {
   full_scale_ohms: Nat
   shown: NonEmptyStr
   evidence: EvidenceRef
 }
 
-// reported is the operator's words for the display ("0.00", "0 ohm", "ground").
 type ResistanceDisplay
   = DisplayValue { ohms: Nat, approximate: Bool }
   | DisplayAtProbeBaseline { shown: NonEmptyStr, baseline: ShortedProbeBaseline }
@@ -138,16 +92,11 @@ type ResistanceDisplay
   | DisplayAboveBaseline
   | DisplayOverRange
 
-// WHICH PROBE TOUCHED WHICH POINT. A path holding a junction reads differently with the probes swapped,
-// so a reading keeps which of its two points the red probe touched. It does not say which probe is
-// positive: on a meter whose resistance-mode source polarity has not been verified, red-positive is a
-// convention, not an established fact, and a derivation of a junction's direction waits on that check.
 type ProbePolarity
   = RedOnFirst
   | RedOnSecond
   | PolarityUnrecorded
 
-// Stability is whether the display held or kept moving, which a capacitor behind the path makes it do.
 type ReadingStability
   = HeldSteady
   | KeptMoving
@@ -168,7 +117,6 @@ type ResistanceObservation {
   evidence: List<EvidenceRef>
 }
 
-// Whether a resistance reading is a zero the operator reported with no shorted-probe baseline recorded.
 fn is_reported_zero(o: ResistanceObservation) -> Bool {
   match o.display {
     DisplayZeroWithoutBaseline { reported: _ } => true
@@ -179,8 +127,6 @@ fn is_reported_zero(o: ResistanceObservation) -> Bool {
   }
 }
 
-// Whether a resistance reading joins its two points at the shorted-probe baseline: only against a
-// baseline read on the reading's own recorded range.
 fn is_at_baseline(o: ResistanceObservation) -> Bool {
   match o.display {
     DisplayAtProbeBaseline { shown: _, baseline } => match o.range {
@@ -195,13 +141,6 @@ fn is_at_baseline(o: ResistanceObservation) -> Bool {
   }
 }
 
-// A PROBE WIRE FIXED TO A LEAD IS ITS OWN POINT. What the meter touched was the wire; that the wire sat
-// on the terminal the operator named, and on it alone, is the operator's statement, not a reading. So
-// readings taken at the wire are recorded at the wire's point, and intended names the terminal the wire
-// was meant for. Whether it stands for that terminal is derived from readings joining the two, in the
-// layer that reads the board, and never stored here; disputes are the operator's own later statements
-// doubting where it sat. A ruling is the operator's statement settling that the wire sits on the
-// terminal: it closes the question in the record, and it is still not a reading.
 type ProbeAttachment {
   point: ElectricalTerminalRef
   intended: ElectricalTerminalRef
@@ -210,21 +149,11 @@ type ProbeAttachment {
   ruling: List<EvidenceRef>
 }
 
-// A CHANGE THE OPERATOR MADE TO THE ASSET THAT IS NEITHER A PROBE NOR A READING: a part's heatsink
-// lifted to read its marking, its thermal interface removed and another applied. Readings before and
-// after are of different physical states, so the alteration is keyed and dated; what was applied is
-// Absent until the refit is reported, and a report says so rather than assuming it.
 type ThermalInterface
   = ThermalPad
   | ThermalPaste
   | InterfaceUnstated
 
-// What an alteration did: a thermal interface changed under a part, a part lifted off the board, or a
-// part fitted to a footprint. A lifted part's footprint is bare until a refit is reported, and readings at
-// that footprint are of a different physical state from readings at the part's leads, so the alteration
-// carries whether the refit has happened rather than assuming it. A new part fitted where a removed one
-// was is its own event, with the part number fitted, so the board before the removal, the bare footprint
-// and the board with the new part stay three states.
 type AlterationChange
   = ThermalInterfaceChanged { removed: ThermalInterface, applied: ThermalInterface? }
   | PartRemoved { refitted: Bool }
@@ -257,7 +186,6 @@ type BenchRecord {
 
 data no_bench_record: BenchRecord = BenchRecord { incidents: [], attachments: [], alterations: [], voltages: [], resistances: [] }
 
-// Whether a reading may stand for the board's state before every incident it is ordered against.
 fn is_before_incidents(o: ReadingOrder) -> Bool {
   match o {
     BeforeIncidents { keys: _ } => true
@@ -267,43 +195,12 @@ fn is_before_incidents(o: ReadingOrder) -> Bool {
   }
 }
 
-// ── PHYSICAL STATE: WHICH READINGS DESCRIBE ONE STATE OF THE ASSET ─────────────────────────────────
-//
-// A FOLD OVER READINGS IS A FOLD OVER ONE PHYSICAL STATE IN ONE CONFIGURATION, chosen before the fold.
-// A join read before a converter was lifted and a reading of its bare footprint after are of two
-// different boards; a reading with the module seated and one with it removed are of two different
-// circuits. A fold that takes both as one board's readings invents a circuit no one measured. So a
-// derivation names the state and module configuration it reads (SpecimenState), and its readings are
-// selected for them first.
-//
-// WHICH RECORDED EVENTS DIVIDE STATES, decided once here:
-// - every bench incident divides: a bridge or a short on the board may change it whatever an inspection
-//   then sees, and "no damage seen" is kept on the incident as what the inspection found, never read as
-//   "the electrically relevant state was unchanged";
-// - a part removed divides; a removal later refitted is ONE recorded event for two changes (off, then
-//   on), so the states after it are not distinguishable and a selection naming it is refused;
-// - a part fitted divides, as its own event: a removal then a fitting keeps every state apart;
-// - a thermal interface changed does not divide: no electrical terminal was touched. It is still a
-//   recorded event, so a reading may name it.
-//
-// AN EVENT DIVIDES ONLY ITS OWN ASSET'S STATES. The catalogue a selection resolves keys against is the
-// record's events whose own asset is the selected one: an event recorded for another board, under any
-// key, is not an event of this one, so naming it neither mints a state nor places a reading.
-//
-// A READING IS PLACED ONLY WHERE ITS ORDER IS STATED. Each key a reading's order names must resolve to
-// an event recorded for the asset, or the reading is unresolved; and its order against EVERY dividing
-// event must be stated (product.electrical.continuity ReadingOrder), or it is uncovered. Unresolved
-// and uncovered readings stay recorded and are counted by every selection; none is ever taken as the
-// intact board's. A configuration matches only itself: a module unrecorded never matches a module
-// removed or seated, and a selection of unrecorded configuration says so.
 type SpecimenState sole_constructor {
   asset: PhysicalAssetIdentity
   after: List<NonEmptyStr>
   module: ModuleState
 }
 
-// Of the recorded alterations, a removal or a fitting divides states; a thermal-interface change touches
-// no terminal.
 fn alteration_divides_state(a: AssetAlteration) -> Bool {
   removal_of(a: a) || fitting_of(a: a)
 }
@@ -348,23 +245,16 @@ fn module_matches(a: ModuleState, b: ModuleState) -> Bool {
   }
 }
 
-// The intact state in one module configuration: before every dividing event. Always a state of the asset.
 fn intact_state(asset: PhysicalAssetIdentity, module: ModuleState) -> SpecimenState {
   SpecimenState { asset: asset, after: [], module: module }
 }
 
-// The state after exactly the named dividing events and before every other one. Refused (Absent) when a
-// key is not a dividing event of this asset's record -- naming one would select nothing, an empty result
-// indistinguishable from a board with nothing read -- or names a removal later refitted, whose states
-// one event cannot tell apart.
 fn state_after(r: BenchRecord, asset: PhysicalAssetIdentity, keys: List<NonEmptyStr>, module: ModuleState) -> SpecimenState? {
   let boundaries = state_boundaries(r: r, asset: asset)
   let refitted = map(filter(alterations_of(r: r, asset: asset), a => alteration_refitted(a: a)), a => a.key)
   if all(keys, k => key_listed(keys: boundaries, k: k) && !key_listed(keys: refitted, k: k)) { Present { value: SpecimenState { asset: asset, after: keys, module: module } } } else { Absent }
 }
 
-// Where a reading stands among the dividing events: placed after exactly some of them, uncovered (its
-// order against some dividing event is not stated), or unresolved (it names an event not recorded).
 type ReadingPlacement
   = PlacedAfter { after: List<NonEmptyStr> }
   | OrderUncovered
@@ -400,7 +290,6 @@ fn reading_placement(r: BenchRecord, asset: PhysicalAssetIdentity, o: ReadingOrd
   }
 }
 
-// How one reading relates to one selection.
 type ReadingDisposition
   = InSelection
   | OfAnotherState
@@ -426,19 +315,6 @@ fn is_disposition(d: ReadingDisposition, want: ReadingDisposition) -> Bool {
   }
 }
 
-// ── PLACING AN OBSERVATION AGAINST CHOSEN EVENTS ──────────────────────────────────────────────
-//
-// Whether a part was on the board is never authored beside the part, and the ledger's silence is not
-// presence: an observation of the part establishes presence (product.electrical.identification
-// observed_presence), and the ledger's removals (AssetAlteration PartRemoved, naming the component)
-// establish removal. What joins them is the observation's order. place_against answers one question
-// about it: relative to these events, which side did the observation fall on?
-//
-// Its references are resolved first against the asset's WHOLE event catalogue (recorded_events), as a
-// reading's are (reading_placement): an unresolved reference makes the observation unplaced, whatever
-// events are then asked about, and a reference to an event that is not among them is simply not
-// consulted. An order naming one event both before and after it is contradicted and places nothing.
-// Otherwise: before every one of the events, after at least one, or neither stated.
 type EventPlacement
   = BeforeEvery
   | AfterEvent { key: NonEmptyStr }
@@ -446,8 +322,6 @@ type EventPlacement
   | PlacementUnresolved { keys: List<NonEmptyStr> }
   | OrderContradicted { keys: List<NonEmptyStr> }
 
-// Events an order states the observation both followed and preceded: an order that names one is
-// self-contradictory, and places the observation nowhere (shared by reading_placement).
 fn order_contradictions(o: ReadingOrder) -> List<NonEmptyStr> {
   match o {
     BetweenIncidents { after, before } => filter(after, k => key_listed(keys: before, k: k))
@@ -513,8 +387,6 @@ fn place_against(r: BenchRecord, asset: PhysicalAssetIdentity, seen: ReadingOrde
   }
 }
 
-// One selection's readings, and how many of the asset's readings it left out, by reason. Readings of
-// another asset are not this asset's and are not counted.
 type StateReadings {
   state: SpecimenState
   continuity: List<ContinuityObservation>
@@ -543,7 +415,6 @@ fn state_readings(r: BenchRecord, continuity: List<ContinuityObservation>, s: Sp
   }
 }
 
-// The upper bound a reading places on its node, in millivolts.
 fn value_ceiling(v: VoltageValue) -> Nat {
   match v {
     ReadAbout { value } => millivolt_count(v: value)
@@ -648,12 +519,6 @@ fn resistance_text(o: ResistanceObservation) -> String {
   ], "")
 }
 
-// ONE PAIR READ ON MORE THAN ONE RANGE. Each range drives its own test current, so a plain conductor
-// shows the same value on every range within the display's counts, and a path holding a junction does
-// not: its apparent resistance moves with the current. The agreement factor is the display's: a
-// 1999-count reading above ten counts cannot double from rounding alone, so a pair whose valued
-// readings on recorded ranges differ by more than a factor of two reads as moving with the range. A
-// pair valued on one recorded range only, or never valued on a recorded range, is not read either way.
 data range_agreement_factor: Nat = 2
 
 type PairRangeStanding
@@ -680,8 +545,6 @@ fn valued_ohms(o: ResistanceObservation) -> Nat? {
   }
 }
 
-// An auto-ranging reading sits on a range the meter chose and did not record, so it carries a value but
-// contributes no range to the range-dependence judgment.
 fn recorded_full_scale(o: ResistanceObservation) -> Nat? {
   match o.range {
     RangeFullScale { ohms } => Present { value: ohms }
@@ -698,9 +561,6 @@ fn distinct_full_scales(os: List<ResistanceObservation>) -> List<Nat> {
   }
 }
 
-// The judgment is over readings whose range is recorded: an auto-ranging value is a value for the
-// netlist, but it carries no range, so it neither counts as a range nor enters the extrema here; a
-// pair valued only while auto-ranging has no reading on a recorded range.
 fn pair_range_standing(os: List<ResistanceObservation>, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> PairRangeStanding {
   let ranged = filter(os, o => observation_reads_pair(o: o, a: a, b: b)
     && match valued_ohms(o: o) { Present { value: _ } => true, Absent => false }
@@ -727,12 +587,6 @@ fn pair_range_text(s: PairRangeStanding) -> String {
   }
 }
 
-// ONE PAIR READ WITH THE PROBES EACH WAY. The meter's resistance source has a polarity, so a path holding
-// a junction reads differently with the probes swapped and a resistor does not. The tolerance is
-// declared, not measured: the two values agree when they differ by at most a tenth of the larger,
-// pending a modeled accuracy figure for the meter. Which probe touched which point is read from each
-// observation's own polarity against the pair's order, so the standing does not depend on how the
-// pair was written down.
 data polarity_agreement_tenths: Nat = 1
 
 type PairPolarityStanding

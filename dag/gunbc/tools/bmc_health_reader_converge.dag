@@ -63,32 +63,6 @@ import std.types { NonEmptyStr, Secret, String }
 import std.optional { Absent, Present }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 
-// CONVERGE ONE BMC'S READ-ONLY HEALTH ACCOUNT, using the administrator credential from custody once.
-//
-// observe (administrator reads the accounts collection, then the reader account if listed)
-//   -> plan (gunbc.bmc.bmc_health_reader plan_reader_account)
-//   -> converged: prove the custody reader credential authenticates, change nothing
-//   -> create: mint, store and read back bmc-<host>-health-reader, POST the account, then verify
-//      INDEPENDENTLY that the reader logs in and that the administrator reads its role as ReadOnly.
-//
-// The credential is stored before the account exists, so a failed POST leaves an orphan version and
-// no account; the next run observes the account absent and stores a fresh one. The reverse order
-// would leave an account whose password nobody holds.
-//
-// The health check itself never imports this module: it receives only the reader credential.
-//
-// The create body holds the reader's password, so it goes to CreateAccount on stdin and never has a
-// path. It used to be written owner-only to a per-host /tmp file and removed after the POST.
-//
-// The administrator's credential is in one private netrc for the whole administrator session (the
-// accounts read, the POST, the role read-back), removed when the session returns. The reader's
-// login is a separate call with its own netrc, so the two credentials never share a file. Before,
-// both used one fixed /tmp path, the reader login overwrote the administrator's file, and nothing
-// removed it afterwards.
-
-// A LOGIN THAT NEVER REACHED THE BMC IS NOT A REJECTED PASSWORD. A netrc that could not be placed or
-// removed, including one that left credential residue on disk, is a local fault whose remedy is
-// cleanup, so it keeps the bracket's located reason instead of reading as "does not authenticate".
 type BmcLoginAttempt
   = BmcLoginAccepted
   | BmcLoginRejected { body: String }
@@ -111,7 +85,6 @@ fn reader_login_exit(attempt: BmcLoginAttempt, rejected_prefix: String) -> Proce
   }
 }
 
-// Reads run under the administrator netrc the caller's bracket placed.
 fn observe_reader_account(host: NonEmptyStr, netrc: NonEmptyStr) -> ReaderAccountObservation
 {
   accounts = redfish.Http.GetAccounts(bmc_host: host, netrc_file: netrc)
@@ -152,9 +125,6 @@ fn bmc_health_reader_converge(plan: BmcOnboardingPlan) -> ProcessExit
   }
 }
 
-// THE ADMINISTRATOR SESSION RUNS INSIDE ONE BRACKET, and a netrc that could not be removed refuses
-// whatever the session concluded. When that happens the session may already have created the reader
-// account, so the reason says so instead of reading as if nothing had happened.
 fn bmc_health_reader_converge_as_admin(plan: BmcOnboardingPlan, token: Secret, admin_password: Secret) -> ProcessExit
 {
   match with_private_netrc_binding(
@@ -176,8 +146,6 @@ fn bmc_health_reader_converge_as_admin(plan: BmcOnboardingPlan, token: Secret, a
 fn bmc_health_reader_admin_session(plan: BmcOnboardingPlan, token: Secret, netrc: NonEmptyStr) -> ProcessExit
 {
   let host = plan.bmc.host
-  // The reader secret id is derived from the machine's registry name; a machine the registry does not
-  // know refuses here with its own cause rather than storing a reader credential under a substituted id.
   match bmc_health_reader_secret_id(host: plan.host) {
     Absent => return exit_failure(reason: concat("reader: ", plan.host as String, " has no machine in the hostname registry, so its reader secret id cannot be derived"))
     Present { value: reader_secret } => match plan_reader_account(observation: observe_reader_account(host: host, netrc: netrc)) {
@@ -203,8 +171,6 @@ fn bmc_health_reader_admin_session(plan: BmcOnboardingPlan, token: Secret, netrc
   }
 }
 
-// Runs under the administrator netrc the caller's bracket placed, and the role read-back is taken
-// under it too: the reader is not entitled to read accounts. The reader login places its own netrc.
 fn bmc_health_reader_create(plan: BmcOnboardingPlan, credential: Secret, netrc: NonEmptyStr) -> ProcessExit
 {
   let host = plan.bmc.host

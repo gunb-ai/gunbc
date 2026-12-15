@@ -16,26 +16,8 @@ import std.literal_elaboration {
 }
 import gunbc.structural_realization_bindings { kernel_grounding_rows }
 
-// THE SIGNED CARRIER std.integer Int, EXECUTED (operator ruling 2026-10-19). Int is declared
-// NonNegative { n: Nat } | Negative { pred: Nat }, Negative { pred: p } denoting -(p + 1), and realized as
-// the kernel integer by the SIGNED KernelGrounding row in gunbc.structural_realization_bindings, which
-// names which arm is which; v1.compiler.infer ground_kernel_views folds both constructors and their
-// patterns into kernel-integer form before any realizer reads the tree. Every test here runs that fold
-// on the real path: the constructors, matches and mappings below are std.integer's own.
-//
-// The same-shape control -- a foreign type spelled exactly like Int, with no grounding row, staying
-// structural -- lives with the fold's emitted-bytes witness, test.claim.integer_signed_grounding_emit_witness,
-// because only the emitted bytes can tell a folded value from a constructor value: the fold preserves
-// meaning, so an interpreter-level control would be green whether or not it fired. The declared-view
-// agreement check (std.literal_elaboration signed_view_reading) is a pure function and is driven
-// directly below, in both directions.
-
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Constructs are written in a TYPED position (these returns). In an importing module a bare construct
-// in an untyped position -- an `==` operand, a call argument -- still reads its variant's parent by the
-// spelling `Int`, which the kernel name captures, and refuses as a union-named record literal (located,
-// typed). That capture is the bare-Int import migration's, std.integer Int delivery 2; it is not this fold.
 fn nonnegative_of(x: Nat) -> std.integer.Int { NonNegative { n: x } }
 fn negative_of(x: Nat) -> std.integer.Int { Negative { pred: x } }
 
@@ -46,8 +28,6 @@ fn is_negative(i: std.integer.Int) -> Bool {
   }
 }
 
-// The same test with its arms in the other order: the fold reads each arm by the constructor it names,
-// so the order the arms are written in cannot change which values select them.
 fn is_negative_arms_reversed(i: std.integer.Int) -> Bool {
   match i {
     Negative { pred: _ } => true
@@ -69,7 +49,6 @@ fn payload_of_arms_reversed(i: std.integer.Int) -> Nat {
   }
 }
 
-// Payload patterns read as patterns over the natural: an exact numeral, and a successor of a binder.
 fn describe(i: std.integer.Int) -> String {
   match i {
     NonNegative { n: Zero } => "zero"
@@ -82,7 +61,6 @@ fn describe(i: std.integer.Int) -> String {
 data machine_max: std.integer.Int = 9223372036854775807
 data machine_min: std.integer.Int = 0 - 9223372036854775807 - 1
 
-// A numeral construct IS the integer it denotes; a non-numeral payload denotes the same.
 test fn signed_constructors_are_the_integers_they_denote() -> Bool {
   nonnegative_of(x: 0) == 0
     && nonnegative_of(x: 3) == 3
@@ -93,12 +71,10 @@ test fn signed_constructors_are_the_integers_they_denote() -> Bool {
     && negative_of(x: 6) == 0 - 7
 }
 
-// There is one zero: the only construct denoting 0 is nonnegative_of(x: 0), and no Negative value is 0.
 test fn negative_arm_cannot_spell_zero() -> Bool {
   !is_negative(i: 0) && is_negative(i: 0 - 1) && negative_of(x: 0) != nonnegative_of(x: 0)
 }
 
-// Construction followed by matching recovers the arm and the payload.
 test fn match_recovers_sign_and_payload() -> Bool {
   !is_negative(i: nonnegative_of(x: 7)) && payload_of(i: nonnegative_of(x: 7)) == 7
     && is_negative(i: negative_of(x: 7)) && payload_of(i: negative_of(x: 7)) == 7
@@ -116,8 +92,6 @@ test fn payload_patterns_select_by_natural() -> Bool {
     && describe(i: 0 - 1) == "minus one" && describe(i: 0 - 2) == "minus two" && describe(i: 0 - 40) == "below minus two"
 }
 
-// The machine endpoints round-trip with no intermediate overflow: the negative encoding is -1 - p, so
-// Negative { pred: MAX } is MIN, and decoding MIN gives pred MAX without computing -(MIN).
 test fn machine_endpoints_round_trip() -> Bool {
   negative_of(x: 9223372036854775807) == machine_min
     && is_negative(i: machine_min) && payload_of(i: machine_min) == 9223372036854775807
@@ -125,7 +99,6 @@ test fn machine_endpoints_round_trip() -> Bool {
     && !is_negative(i: machine_max) && payload_of(i: machine_max) == 9223372036854775807
 }
 
-// INTEGER ORDER IS BY VALUE: -3 < -2 < 0, whatever order the arms are declared in.
 test fn order_is_by_denoted_value() -> Bool {
   int_compare(a: negative_of(x: 2), b: negative_of(x: 1)) == Less
     && int_compare(a: negative_of(x: 1), b: nonnegative_of(x: 0)) == Less
@@ -133,8 +106,6 @@ test fn order_is_by_denoted_value() -> Bool {
     && int_compare(a: negative_of(x: 4), b: 0 - 5) == Equal
 }
 
-// SUBTRACTION REFUSES ONLY WHERE ITS ANSWER IS NOT REPRESENTABLE. MIN - MIN and -1 - MIN have the
-// representable answers 0 and MAX; computing them as a + (-b) would negate MIN first and refuse.
 test fn subtraction_at_the_machine_endpoints_is_exact() -> Bool {
   int_sub(a: machine_min, b: machine_min) == 0
     && int_sub(a: 0 - 1, b: machine_min) == machine_max
@@ -147,8 +118,6 @@ test fn ring_operations_cross_zero() -> Bool {
     && int_sub(a: nonnegative_of(x: 1), b: nonnegative_of(x: 4)) == negative_of(x: 2)
 }
 
-// THE MAPPINGS ARE NORMALIZATION, NOT RAW INVERSES: f(g(i)) = i, and g(f(pair)) = normalize(pair).
-// (2, 0) and (4, 2) denote one integer and map to one value; g gives the canonical pair back.
 test fn group_completion_normalizes_onto_the_carrier() -> Bool {
   let two = int_of_group_completion(g: GroupCompletion { pos: 2, neg: 0 })
   let also_two = int_of_group_completion(g: GroupCompletion { pos: 4, neg: 2 })
@@ -164,16 +133,10 @@ test fn group_completion_normalizes_onto_the_carrier() -> Bool {
     && int_of_group_completion(g: GroupCompletion { pos: 0, neg: 1 }) == negative_of(x: 0)
 }
 
-// The largest negative pair the machine natural can carry: MIN + 1 has pair (0, MAX).
 test fn group_completion_at_the_largest_representable_negative() -> Bool {
   let g = group_completion_of_int(i: machine_min + 1)
   g.pos == 0 && g.neg == 9223372036854775807 && int_of_group_completion(g: g) == machine_min + 1
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE DECLARED VIEW, CHECKED AGAINST A DECLARATION (std.literal_elaboration signed_view_reading). The
-// fold consumes this verdict and nothing else, so its refusals are this function's.
-// ---------------------------------------------------------------------------------------------
 
 fn nat_ref() -> DeclarationRef { decl_ref(module_path: "std.nat", decl_name: "Nat") }
 fn arm(constructor: String, payload: String) -> KernelGroundingArm { KernelGroundingArm { constructor: constructor as NonEmptyStr, payload: payload as NonEmptyStr } }
@@ -191,9 +154,6 @@ fn int_arms_over(constructors: List<GroundedConstructorShape>) -> SignedViewRead
   signed_view_reading(nonnegative: arm(constructor: "NonNegative", payload: "n"), negative: arm(constructor: "Negative", payload: "pred"), declared: DeclaredCoproduct { constructors: constructors })
 }
 
-// The positive control, over std.integer Int's own shape -- in either declaration order: the check
-// finds each arm by the name the row gives it, so reordering the declaration's constructors cannot
-// swap which arm is negative.
 test fn the_declared_view_agrees_with_int_in_either_order() -> Bool {
   agrees(r: int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [natural_field(name: "pred")])]))
     && agrees(r: int_arms_over(constructors: [ctor(name: "Negative", fields: [natural_field(name: "pred")]), ctor(name: "NonNegative", fields: [natural_field(name: "n")])]))
@@ -242,9 +202,6 @@ test fn payloads_at_different_naturals_refuse() -> Bool {
   }
 }
 
-// A declaration that is not a coproduct cannot implement two named constructors: it refuses, never
-// "nothing to fold". The real adapter's branch is driven through compilation in
-// test.claim.integer_signed_grounding_adapter_witness.
 test fn a_declaration_that_is_not_a_coproduct_refuses() -> Bool {
   match signed_view_reading(nonnegative: arm(constructor: "NonNegative", payload: "n"), negative: arm(constructor: "Negative", payload: "pred"), declared: DeclaredNotACoproduct) {
     SignedViewDisagrees { reason: SignedCarrierNotACoproduct } => true
@@ -259,9 +216,6 @@ test fn a_third_constructor_refuses() -> Bool {
   }
 }
 
-// THE DERIVED CROSSING (std.literal_elaboration kernel_grounding_crossing), over the real rows and over
-// supplied ones. Nat's extent is inside Int's, so Nat onto Int is the total widening; the converse is no
-// inclusion; a declaration no row grounds has no route; and a carrier two rows ground has no unique route.
 fn structural_int_ref() -> DeclarationRef {
   decl_ref(module_path: "std.integer", decl_name: "Int")
 }

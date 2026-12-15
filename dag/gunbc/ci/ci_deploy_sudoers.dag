@@ -44,12 +44,6 @@ import gunbc.fleet.fleet_posix_accounts {
   ci_runner_sudo_binary_path,
 }
 
-// Wave C envelope: /etc/sudoers.d/gunbc-deploy is EMITTED from the roster grants (never
-// hand-managed). visudo -c gates install. Generic movers (rsync/chown) are refused in the roster —
-// #7011 realization routes tree sync through gunbc-tree-sync.service and ownership through install
-// -o/-g. Sudo-grant lint allow-list is DERIVED from fleet_posix_ci_runner_sudo_grants()
-// command_path rows — never a parallel path list.
-
 data refused_generic_mover_paths: List<NonEmptyStr> = [
   "/usr/bin/rsync",
   "/usr/bin/chown",
@@ -102,12 +96,6 @@ fn deploy_sudoers_line_for_grant(access: DeployAccess, g: PosixSudoGrant) -> Str
   )
 }
 
-// THE DROP-IN IS HOST-SHARED, SO ITS BODY IS THE UNION OVER EVERY ACCESS THAT DEPLOYS TO THE HOST
-// (gunbc.ci.ci_deploy_access deploy_accesses_on_host), not the running access's own grants. Rendering
-// from the running access alone made an operator-local apply rewrite the file to the operator's one
-// line and delete the CI runner's grants. One line per (principal, grant), first occurrence kept
-// in roster order, header first. The heredoc row (v2.workflow.bash_emit bash_emit_heredoc)
-// terminates the body itself, so the lines are joined without a trailing newline.
 fn deploy_sudoers_dropin_lines_for(accesses: List<DeployAccess>) -> List<String> {
   distinct_by_key(
     xs: list_flat_map(xs: accesses, f: a => map(a.principal.sudo_grants, g => deploy_sudoers_line_for_grant(access: a, g: g))),
@@ -123,13 +111,6 @@ fn deploy_sudoers_dropin_body(access: DeployAccess) -> String {
   deploy_sudoers_dropin_body_for(accesses: deploy_accesses_on_host(host: access.host))
 }
 
-// THE SAME INSTALL, AS A TYPED ARGV — the sibling of deploy_sudoers_install_stmts for the typed route
-// (gunbc.host.host_effect_realize live_deploy_apply_preamble_on_host). Both read deploy_sudoers_file_mode
-// and coreutils_install_mode_flag, so the `0440` policy is spelled ONCE in this module and neither route
-// can drift or be loosened by a caller. The mode is a local constant, not a parameter: a caller that could
-// pass a mode could pass 0666. Program identity is argv_command's sealed constructor (this module is a
-// named caller), so nothing here can carry a shell metacharacter, and no argv is ever rejoined into a
-// string to be re-parsed.
 data deploy_sudoers_file_mode: NonEmptyStr = "0440"
 
 fn deploy_sudoers_install_argv(stage: String, dropin: String) -> ArgvCommand {

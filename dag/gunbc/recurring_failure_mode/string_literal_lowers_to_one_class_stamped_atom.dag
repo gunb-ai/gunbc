@@ -9,20 +9,6 @@ import gunbc.rung_climb { ClimbableButUnbuilt }
 data string_literal_lowers_to_one_class_stamped_atom: RecurringFailureMode = RecurringFailureMode {
   identity: "string_literal_lowers_to_one_class_stamped_atom" as NonEmptyStr,
 
-  // Read at the literal-elaboration climb (main 8a1eb7fa4e1, then this item's head). Before: a
-  //   TypeNode Atom stamped dag_token_string_literal already carried the decoded literal payload, but eval's
-  //   admission predicate did not recognize it as a literal, so evaluation fell through to the binding lookup
-  //   as if it were a name and refused it eval_rejected_runtime_binding_lookup_miss. What is EXECUTED is only the N7 native
-  //   observation: with eval realizing the literal, the 6 string-literal members of
-  //   //v2/test/claim/parse/expression_bodied_fn_decl_parse:all moved off that lookup miss on the native
-  //   route. That is a positive observation, not a gate -- the discriminating RED (a payload-less atom of
-  //   an admitted class still refuses) and the accepted positive control (a string literal evaluates to its
-  //   text) are the direct-call controls in v2.test.claim.callexec.literal_elaboration_controls, and they
-  //   did NOT execute: they refuse at NativeTestStagePrepare on pre-existing name-homing resolve gaps off
-  //   this item. So per rung honesty (gunbc.design_argument::guarantee_ladder) the rung stays Mitigatable
-  //   -- a mitigation, not a mechanically enforced guarantee. The ceiling is StructurallyGuaranteed: the
-  //   crossing is a literal that lowers to a literal carrying its text and scalars (or a structural
-  //   FreeMonoid<Char> exposing characters), the kernel-String-lane authority, not made here.
   rung: RungRead {
     found_at: FoundBelowTheLadder,
     standing: BelowCeiling {

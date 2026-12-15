@@ -6,17 +6,6 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailur
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// THE CLASS: a HostRealizedSeam is realized because a primitive-projection row names its declaration
-// and gives it the bridge; but a `.dag` that DECLARES the seam as a function and the row that REALIZES
-// it cannot land in the same heal round. The emitting seed reads the projection roster from a BAKED
-// mirror (std.primitive_projection::primitive_projection_roster is a compiled-in literal, not a live
-// read of the authored `.dag`), so on the round that first sees the declaration the row is still absent
-// from the running compiler. resolved_declaration_call_target then takes its Absent arm and emits the
-// declaration's own self-call body as an ordinary call to itself -- and rustc refuses a function that
-// cannot return without recursing, so the stage-seed build dies and the very round that would bake the
-// row is refused (the same 'stage seed build refused; checkpoint restored' a wet regen reports). The
-// declaration and the row are each correct and each inert alone; together, in one round, they deadlock.
-
 data a_host_realized_seam_declaration_and_its_roster_row_cannot_land_in_one_heal_round: RecurringFailureMode = RecurringFailureMode {
   identity: "a_host_realized_seam_declaration_and_its_roster_row_cannot_land_in_one_heal_round" as NonEmptyStr,
 

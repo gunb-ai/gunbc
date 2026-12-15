@@ -12,38 +12,6 @@ import v2.std.qualified_name {
   qualified_name_to_dotted_string
 }
 
-// THE OWNERSHIP OF A MEMBER'S RESOLVED REFERENCES WITHIN THE CLOSURE IT WAS EMITTED IN. The closure
-// is the set of modules the acquirer read (v2.compiler.module_acquisition), and membership is decided
-// there, from what each member's own text requested. This module does not derive a closure; it
-// CHECKS one: every declaring path the resolver minted for the member (v2.compiler.resolve
-// resolved_reference_node mints every corpus declaration reference as its declaring QualifiedName
-// spine, and v2.std.qualified_name declaration_reference_path_optional reads it back), and every
-// import row, must lie under a module the closure holds. A path with no owning member is the located
-// refusal `ReferenceOwnerless`: the acquirer's reading of the member and the resolver's answer
-// disagree about what the member needs, and that disagreement is the defect -- never a module to
-// read late, and never a reason to widen the closure.
-//
-// A reference is OWNED when any dotted prefix of its declaring path names a closure member. Which
-// member is the longest such prefix is what a consumer that needs the owner asks
-// (v2.std.qualified_name qualified_name_owning_module); ownership asks only whether one exists, so it
-// is one set lookup per prefix and not a scan of the closure.
-//
-// A SPINE IS READ WHOLE AND NOT DESCENDED INTO. v2.std.qualified_name qualified_name_spine_node
-// builds a path as a cons list, so every TAIL of a spine is itself spine-shaped: descending would
-// read `v2.std.node.Node` as `std.node.Node` too and attribute an edge to a module the reference
-// never named. A PARAMETER REFERENCE PULLS NO MODULE: it names a binder of the declaration it sits
-// in, so its path's owner is that declaration's own module, never a neighbour; it is answered and
-// its spine is not descended.
-
-// AN ARROW'S PARAMETER-ORDER LIST IS NOT A REFERENCE SITE, because the resolver never resolves it: it
-// is the domain's binder LABELS (v2.std.arrow_signature signature_order_edge), carried unwalked by
-// resolve and skipped by infer, asked through the one predicate both use (v2.std.node
-// arrow_signature_order_edge). Its encoding is a list introduction whose head lowering marks as the
-// declaration reference to std.algebra.FreeMonoid (v2-namespace-cutover N2), so walking it read that
-// head as a path the resolver minted and refused every module that declares a fn or data without
-// acquiring std.algebra (reference_closure_target_ownerless on a module with one `data` row). A list
-// literal in a BODY is different: resolve answers its head, so it is a reference and is checked here.
-
 type ReferenceOwnership
   = ReferencesOwned
   | ReferenceOwnerless { target: QualifiedName, at: Node }
@@ -70,7 +38,6 @@ fn reference_closure_check_target(
   }
 }
 
-// The first path under no member, in tree order; once one is found the walk descends no further.
 fn reference_closure_walk_ownership(
   n: Node,
   roster: Map<String, Bool>,
@@ -98,9 +65,6 @@ fn reference_closure_walk_ownership(
   }
 }
 
-// `roster` is the dotted name of every member (v2.compiler.source_authority text_set_of). IMPORT ROWS
-// ARE READ BESIDE THE RESOLVED TREE because the graft dissolves import decls, so an import no body
-// mentions leaves no reference in the resolved tree.
 fn reference_closure_ownership(
   resolved: Node,
   import_targets: FreeMonoid<QualifiedName>,

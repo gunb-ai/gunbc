@@ -1,26 +1,4 @@
 module gunbc.integration_concern.emitted_variant_ownership_answers_the_leaf_name
-// gunbc.integration_concern.emitted_variant_ownership_answers_the_leaf_name: the same class as
-// gunbc.integration_concern.emitted_shared_type_rendering_readers_answer_the_leaf_name, one level
-// down: WHO OWNS A VARIANT.
-//
-// `derive_variant_to_enum` in v1.compiler.infer_emit_info keys its variant-to-coproduct registry by
-// the variant's LEAF spelling, and `effective_variant_parent` in v1.compiler.emit_rust asks that
-// registry who owns a variant reference or pattern. Two modules that each declare a coproduct and
-// share one variant spelling therefore merge in the registry, and a match over one module's
-// coproduct can be bound to the other module's: the emitted Rust names the foreign enum in the
-// pattern path and rustc refuses "no variant ... on the expected type" (E0599). This is the
-// ownership sibling of gunbc#17945 (operator escalation msg_18da8df0), whose root generalization
-// named it; it is registered here, not fixed there -- #17945's brief carries no rename or ownership
-// repair, and the two classes share the identity key, not a repair site.
-//
-// The pre-fix evidence row: the `Choice`/`Hot`/`Away` homonym fixture recorded at the bottom of
-// dag/test/claim/shared_type_consistency_guard_witness.dag, compiled through the pre-fix binary
-// (sha256 79b384fe5fef4c0eb6d182f7836afba938e3c14f27e513bdcf249c02f340978f): the fixture's
-// cross-module `match spin()` -- an ordinary resolved value position -- fails with E0599 at
-// fx_enumtwin_marked.rs:53:13, because the pattern `Choice::Away` resolved to the FOREIGN
-// coproduct through the leaf-keyed registry. The fixture keeps its in-module match so #17945
-// carries only the sharing class; the cross-module arm lives here until its own node re-keys
-// ownership on the declaration the position resolves to.
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.types { CommitSha }
@@ -28,7 +6,6 @@ import std.content_hash { Sha256Digest, Sha256DigestHex }
 import gunbc.guarantee_stall { climbs_when }
 import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
 
-// The revision the enum-twin ground truth was recorded against (PR #17945 head base).
 data emitted_variant_ownership_answers_the_leaf_name_revision: CommitSha = "6b596ec1f0cb9e2317e0f940477638746a54821b"
 
 data emitted_variant_ownership_answers_the_leaf_name: IntegrationConcern = IntegrationConcern {

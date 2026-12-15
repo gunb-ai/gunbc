@@ -31,17 +31,6 @@ import gunbc.fleet.fleet_asset_identity {
   cooler_01,
   cooler_02,
 }
-// THE CATALOG REFERENCES COME FROM THE CENSUS, THEY ARE NOT MINTED AGAIN HERE. This module used to
-// declare altrad8ud_catalog_ref and cooler_catalog_ref naming the exact declarations
-// that gunbc.fleet.fleet_acquisition_census already names as altrad8ud_catalog_ref and
-// cooler_catalog_ref - two names for one concept, authored in the same change, which is the
-// nicknaming gunbc.design_argument::single_authority calls the recurring violation. The failure is silent and delayed:
-// rename the upstream catalog declaration and whichever copy the author happened to grep for gets
-// fixed while the other keeps citing a declaration that no longer exists. This module already
-// imported from the census, so consuming the rows cost one line each. (review 65094)
-//
-// The inline copies elsewhere in this tree - fleet_physical_inventory and fleet_fan_wiring - are
-// the same debt and not a precedent for adding more; they are a separate cleanup, not cover.
 import gunbc.fleet.fleet_physical_inventory { installed_cooler_containments, installed_gpu_board_containments }
 import gunbc.fleet.fleet_acquisition_census {
   altrad8ud_board_lot_identity,
@@ -53,11 +42,6 @@ import gunbc.fleet.fleet_acquisition_census {
   psu_srv1_lot_identity,
   psu_srv1_catalog_ref,
 }
-
-// SRV1 THROUGH SRV4 ARE ASSEMBLIES, NOT ACQUISITIONS. There is no single lot and no receipt
-// to cite for the host identity. Component-grain identities and an assembly relation bind
-// parts to the host they were built into. Component PURCHASES are not fabricated: an unknown
-// acquisition is an obligation naming the read, not an omitted row.
 
 type ComponentAcquisition
   = ComponentAcquiredFromLot { lot: InventoryLotIdentity }
@@ -85,11 +69,6 @@ data psu_srv2: PhysicalAssetIdentity = "psu-srv2" as PhysicalAssetIdentity
 data psu_srv3: PhysicalAssetIdentity = "psu-srv3" as PhysicalAssetIdentity
 data psu_srv4: PhysicalAssetIdentity = "psu-srv4" as PhysicalAssetIdentity
 
-// srv1's CURRENT supply, the ASRock PG-1600G bought 2026-10-23 (operator, 2026-11-07). It REPLACED the unit
-// psu_srv1 names (operator, 2026-11-07, relayed by cool-badger-99 msg_9a8683ab). The old unit keeps its
-// identity -- a physical unit's identity is never moved onto its successor -- and is recorded below in
-// srv_removed_assembly_components; the operator declared where it went not relevant, so its disposition
-// is untracked by decision rather than an open read.
 data psu_srv1_b: PhysicalAssetIdentity = "psu-srv1-b" as PhysicalAssetIdentity
 
 data drive_srv1: PhysicalAssetIdentity = "drive-srv1" as PhysicalAssetIdentity
@@ -226,9 +205,6 @@ data srv_assembly_components: List<AssembledComponent> = [
   lot_component(host: operator_host_srv4, component: cooler_02, catalog: CatalogRowExact { row: cooler_catalog_ref }, lot: cooler_srv4_lot_identity),
 ]
 
-// Cooler-to-host containments for srv3/srv4 already live in gunbc.fleet.fleet_physical_inventory
-// installed_cooler_containments. CONSUME those same edges here rather than merely noting they
-// exist elsewhere, so the join actually checks the cooler rows against the authority owning them.
 data srv_assembly_containments: List<PhysicalContainment> = concat([
   ChassisContainsHost { chassis: chassis_01, host: operator_host_srv1 },
   ChassisContainsHost { chassis: chassis_02, host: operator_host_srv2 },
@@ -256,15 +232,6 @@ data srv_assembly_containments: List<PhysicalContainment> = concat([
   HostContainsComponent { host: operator_host_srv4, component: drive_srv4 },
 ], installed_cooler_containments)
 
-// ADMISSION IS A QUESTION FOR THE CENSUS, NOT A LIST TYPED HERE. This predicate used to answer it
-// by comparing against three hand-named lot identities, which is a second source for a fact
-// gunbc.fleet.fleet_acquisition_census already owns in fleet_ledger_identities - the nicknaming
-// gunbc.design_argument::single_authority calls the recurring violation, and gunbc.design_argument::fail_closed's tell that a check is re-stating a
-// constraint the model already carries. The failure was silent and delayed in the worst direction:
-// drop or rename a lot in the census and this kept answering TRUE under a name claiming census
-// admission, with its witness green throughout. The same ratchet this file applies one screen
-// earlier to the catalog refs, which were consumed from the census while the lot membership set
-// was not. (review 65187)
 fn recorded_component_lot_is_admitted(lot: InventoryLotIdentity) -> Bool {
   inventory_lot_identities_contain(lots: fleet_ledger_identities(), lot: lot)
 }
@@ -312,9 +279,6 @@ data srv_assembly_component_roster: List<PhysicalAssetIdentity> = [
   cooler_01, cooler_02,
 ]
 
-// A COMPONENT THAT LEFT ITS HOST. The assembly lists what a host carries now; a unit taken out keeps its
-// identity here, with what replaced it and what is not known about it, so "which PSU supplies srv1" has one
-// answer (srv_assembly_components) and the earlier unit is neither erased nor left claiming the host.
 type RemovedAssemblyComponent {
   host: HostIdentity
   component: PhysicalAssetIdentity
@@ -323,8 +287,6 @@ type RemovedAssemblyComponent {
   disposition: RemovedComponentDisposition
 }
 
-// WHERE A REMOVED UNIT WENT. The one arm today is the operator declaring it not worth tracking; a unit
-// that later matters (a spare re-installed, a unit sold) gets its own arm naming the host or lot it went to.
 type RemovedComponentDisposition
   = DispositionUntrackedByOperator { decided_on: NonEmptyStr, said: NonEmptyStr }
 
@@ -341,7 +303,6 @@ data srv_removed_assembly_components: List<RemovedAssemblyComponent> = [
   },
 ]
 
-// A removed unit is no longer assembled in or contained by the host it left, and its successor is.
 fn removals_are_reflected(
   removed: List<RemovedAssemblyComponent>,
   rows: List<AssembledComponent>,
@@ -357,14 +318,6 @@ fn removals_are_reflected(
   )
 }
 
-// THE COMPONENTS A HOST CARRIES RIGHT NOW, as the authorities own them: this module's own
-// HostContainsComponent edges (the board, processor, memory, PSU and drive each host carries, plus the
-// installed coolers joined from the physical inventory above) joined with the installed accelerator boards
-// that same inventory owns -- joined here rather than re-listed. This is the single authority for a host's
-// CURRENT configuration. gunbc.fleet.fleet_work_energy_cost joins a power reading's declared applicability
-// (gunbc.fleet.fleet_host_power) against this to decide whether the reading still applies: a host rebuilt
-// around different units no longer carries the configuration an old reading describes, so the reading must
-// not price that host.
 fn installed_components_on(containments: List<PhysicalContainment>, host: HostIdentity) -> List<PhysicalAssetIdentity> {
   fold(
     containments,
@@ -389,26 +342,6 @@ fn host_installed_components(host: HostIdentity) -> List<PhysicalAssetIdentity> 
   )
 }
 
-// THE CONFIGURATION EACH HOST POWER FIGURE WAS TAKEN AGAINST, on 2026-09-05, declared beside the unit
-// identities it names so enumerating a host's parts stays in this one authority. These are the historical
-// configurations the figures were observed against -- NOT the current assemblies (those come from
-// host_installed_components); gunbc.fleet.fleet_host_power attaches each to its reading as the configuration
-// that reading applies to, and the energy consumer prices a host only while the two agree. srv1's figure
-// predates the two RTX PRO 6000 boards and the replacement PSU: it was taken on the original psu_srv1 --
-// since removed, replaced by psu_srv1_b and listed in srv_removed_assembly_components -- with no accelerator installed, so srv1's current build carries units
-// its figure never covered and srv1 REFUSES that figure until it is remeasured.
-// An INFERRED figure describes its BASIS host's build, not the subject host's, so its declared configuration
-// must be that basis build mapped onto the subject's own units -- never the subject's present parts list, which
-// would assert a measurement that was never taken (#gunbc.design_argument::epistemic_humility: do not assert as deduced
-// what is only inferred; #gunbc.design_argument::fail_closed: no plausible output is fabricated). srv2 was inferred from srv1's accelerator-free build and srv2's own
-// build has no accelerator either, so the two agree and srv2 keeps pricing. srv3 also came from srv1 but adds
-// a liquid cooler; a cooler changes no power-relevant part of the draw, so the figure is still declared to
-// apply to srv3's cooled build and it keeps pricing. srv4 was inferred from the SAME accelerator-free srv1
-// figure yet srv4's current build carries two RTX 2000 Ada boards -- accelerators are exactly what moves idle
-// draw -- so no measurement describes srv4 with them. Its declared configuration is therefore srv1's
-// accelerator-free basis build mapped to srv4's units (no accelerator, no cooler); the current assembly then
-// carries units the figure never covered and srv4 REFUSES until it is remeasured, exactly as srv1 does. A host
-// rebuilt around different units no longer agrees with its figure and refuses it until remeasured.
 data srv1_assembly_as_measured: List<PhysicalAssetIdentity> = [board_srv1, processor_srv1, memory_population_srv1, psu_srv1, drive_srv1]
 data srv2_assembly_as_measured: List<PhysicalAssetIdentity> = [board_srv2, processor_srv2, memory_population_srv2, psu_srv2, drive_srv2]
 data srv3_assembly_as_measured: List<PhysicalAssetIdentity> = [board_srv3, processor_srv3, memory_population_srv3, psu_srv3, drive_srv3, cooler_01]
@@ -440,28 +373,6 @@ fn containment_has_component(containments: List<PhysicalContainment>, host: Host
   )
 }
 
-// A CHASSIS IS A COMPONENT OF THE ACQUISITION AND A CONTAINER OF THE HOST, AND THAT IS NOT A
-// CONTRADICTION ONCE BOTH EDGES ARE ADMITTED. srv_assembly_components lists each chassis as a
-// component - correctly, because it was purchased and belongs in the acquisition roster - while
-// the containment graph records ChassisContainsHost, because a chassis physically contains the
-// host board rather than sitting inside it.
-//
-// The row fold below used to demand a HostContainsComponent edge for every non-cooler component,
-// which a chassis can never have. The failure was not a missing row: AUTHORING ONE WOULD HAVE
-// ASSERTED SOMETHING FALSE, that the host contains its own enclosure. So the fold now accepts
-// EITHER direction, and a chassis discharges through the edge it actually has.
-//
-// THE COOLER EXEMPTION IS GONE BECAUSE ITS STATED REASON HAD BECOME FALSE. It read "a cooler is
-// exempt because no containment edge is modeled for it at all", and gunbc.fleet.fleet_physical_inventory
-// installed_cooler_containments models exactly those edges - HostContainsComponent for the srv3
-// and srv4 coolers - which the comment above srv_assembly_containments already pointed at. A
-// divergence admitted under gunbc.design_argument::conformance stays admitted only while its stated reason holds;
-// this one outlived its condition, and an exemption whose justification has quietly expired reads
-// as considered while checking nothing. The consequence was not theoretical: is_cooler_asset was
-// the FIRST disjunct of the row fold, so it short-circuited, and a cooler recorded against the
-// wrong host discharged without its edge ever being read. The edges are now in the join and
-// coolers pass through it like every other component. (review 65292 raised this as non-blocking;
-// the expired reason is why it is fixed rather than left.)
 fn assembly_containments_join(rows: List<AssembledComponent>, containments: List<PhysicalContainment>) -> Bool {
   containment_has_chassis(containments: containments, chassis: chassis_01, host: operator_host_srv1)
     && containment_has_chassis(containments: containments, chassis: chassis_02, host: operator_host_srv2)

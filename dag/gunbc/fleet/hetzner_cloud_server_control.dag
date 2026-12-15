@@ -28,12 +28,6 @@ import gunbc.auth.secret_ref_credential {
   SecretCredentialWireDecodeRefused, SecretCredentialFetchRefused, SecretCredentialResolvedVersionMismatch,
 }
 
-// THE FLEET'S HANDS ON A HETZNER CLOUD GUEST THROUGH ITS PROVIDER: the out-of-band route
-// gunbc.host.host_control_route ProviderApiControlRoute names, driven from a controller with the
-// project's token read from Secret Manager by reference. Nothing here runs on the guest.
-
-// THE CUSTODY LADDER, as gunbc.cloudflare.r2_bucket_ensure walks it: the run's resolved GCP identity,
-// then the exact pinned version of the account's token. Each absence refuses before any Hetzner call.
 type HetznerCredentials
   = HetznerCredentialsReady { token: Secret }
   | HetznerCredentialsRefused { cause: NonEmptyStr }
@@ -59,8 +53,6 @@ fn hetzner_credentials(token: HetznerProjectToken) -> HetznerCredentials uses ne
   }
 }
 
-// ── reading one acquired server ─────────────────────────────────────────────────────────────────
-
 fn read_acquired_server(token: Secret, acquisition: ProviderResourceAcquisition) -> AcquiredServerRead uses net: Network {
   match acquired_server_id(acquisition: acquisition) {
     Absent => AcquiredServerIdUnparsed { acquisition: acquisition }
@@ -75,8 +67,6 @@ fn read_acquired_server(token: Secret, acquisition: ProviderResourceAcquisition)
   }
 }
 
-// ── the read-only entry ─────────────────────────────────────────────────────────────────────────
-
 data hetzner_cloud_acquired_servers: List<ProviderResourceAcquisition> = [
   hetzner_cax41_nbg1_1_acquisition,
   hetzner_cax41_hel1_1_acquisition,
@@ -84,9 +74,6 @@ data hetzner_cloud_acquired_servers: List<ProviderResourceAcquisition> = [
 
 data hetzner_cloud_server_read_receipt_path: String = "target/hetzner-cloud-server-read-receipt.txt"
 
-// READS EVERY ACQUIRED SERVER AND CHANGES NOTHING: the token's first use, before any rebuild, so a
-// credential or identity fault refuses on a call that cannot cost a guest its disk.
-// `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/fleet/hetzner_cloud_server_control.dag --function read`
 fn read() -> ProcessExit uses net: Network {
   match hetzner_credentials(token: hetzner_cloud_default_read_token) {
     HetznerCredentialsRefused { cause: cause } => exit_failure(reason: cause as String)

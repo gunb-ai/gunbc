@@ -83,55 +83,14 @@ import product.p4261.e1_b {
   e1_unstored_photo,
 }
 
-// TWO LOT E1s READ SIDE BY SIDE AFTER THE 2026-11-13 ENABLE ATTEMPT. The enable attempt on S/N
-// 1583323120148 (p4261_e1_c) lifted Q300's lone lead off its pad, which was resoldered, and its input
-// transistors' pins were probed while the board was powered. The unpowered readings that followed are
-// recorded here as that board's, in its state after both events; the same readings taken on the untouched
-// lot E1 S/N 1583323120218 (p4261_e1_s1583323120218, its own asset) are that board's, and a fold puts the
-// two side by side. Each board's rows carry its own asset, so a reading of one never stands for the other.
-//
-// WHEN AND HOW. Both boards unpowered with J20's leads off. Every resistance on an auto-ranging meter, read
-// by the operator at the bench and reported through the operator's live session; the probes-together
-// display was about 0.7 ohm when it was read on S/N 1583323120148 and was not read on S/N 1583323120218,
-// nor before the underside parts A and B were read on either board.
-// S/N 1583323120148: Q300's checks, the input transistors' twelve rows and the U1_P5 leg check on the
-// evening of 2026-11-13, after the attempt; the fuses, the gate checks A to C and Q300's recheck on the
-// evening of 2026-11-14, and the underside parts A and B late that evening, after which part B was
-// removed (the events below). S/N 1583323120218: everything on the evening of 2026-11-14, A and B last,
-// before S/N 1583323120148's.
-//
-// THE INPUT TRANSISTORS ARE NAMED AS THE OPERATOR NAMED THEM. L is the seven-lead transistor nearer U1_P5,
-// which the operator called Q21 on 2026-11-13; a photograph of 2026-11-14 shows U1_P5 beside the body
-// labelled Q21_P5. R is the one nearer the fuse, which the operator called Q22; its own label was not read
-// in these sittings. The labels Q1_P5 and Q6_P5 are printed below R's legs 5 to 7, beside two round vias
-// (photographs of 2026-11-14, sha256 daebc0a935a8b10f and b2680c90ee172735), and which parts they mark is
-// not established. So every point on R is recorded as inferred, with that basis.
-//
-// A READING AT THE PROBES' OWN LEVEL IS KEPT AS THE OPERATOR'S WORDS. A display of 0 to about 1 ohm on an
-// auto-ranging meter is the probes' level, not a figure: an ohm count cannot hold 0.6, and
-// product.electrical.bench_session admits no auto-ranged reading as a join. So those readings are
-// DisplayZeroWithoutBaseline with the words reported, and every larger display is its value.
-//
-// UNITS. The operator typed 'mohm' for the megohm readings (0.6, 10, 15 and 16); milliohms are below the
-// meter's leads, and the operator confirmed megohms to the reviewer on 2026-11-14.
-
 data lot_unpowered_module_off: BenchConditions = BenchConditions { power: Unpowered, module: ModuleRemoved }
 
-// The comparison sheet asked for the module to be recorded absent on S/N 1583323120218; the operator did
-// not report it.
 data lot_unpowered_module_unrecorded: BenchConditions = BenchConditions { power: Unpowered, module: ModuleUnrecorded }
-
-// ── S/N 1583323120148: THE EVENTS THAT DIVIDE ITS STATES ──────────────────────────────────────────
 
 data lot_e1_c_q300_lift_key: NonEmptyStr = "e1c-2026-11-13-q300-lone-lead-lifted-and-resoldered"
 
 data lot_e1_c_probing_key: NonEmptyStr = "e1c-2026-11-13-input-transistor-pins-probed-powered"
 
-// Q300's lone lead came off its pad under the override clip during the first powered try, and the operator
-// resoldered it the same evening. Recorded as a bench incident, which divides the board's states, and not
-// as a part removed and refitted: product.electrical.bench_session keeps a refitted removal as one event
-// for two changes, whose states it refuses to tell apart, and every reading here is of the board after
-// the resolder.
 data lot_e1_c_q300_lift: BenchIncident = BenchIncident {
   key: lot_e1_c_q300_lift_key,
   asset: p4261_e1_c,
@@ -143,8 +102,6 @@ data lot_e1_c_q300_lift: BenchIncident = BenchIncident {
   evidence: OperatorStatement { stated_on: "2026-11-13", verbatim: "it seems like q300 snapped up - the lone lead came off the board / i got everything fixed up fine" },
 }
 
-// The operator feared a short while probing the input transistors' end legs on the powered board. Which
-// legs, if any, the probe joined is not known, so no terminal is named as bridged.
 data lot_e1_c_probing: BenchIncident = BenchIncident {
   key: lot_e1_c_probing_key,
   asset: p4261_e1_c,
@@ -160,17 +117,6 @@ data lot_e1_c_after_both: List<NonEmptyStr> = [lot_e1_c_q300_lift_key, lot_e1_c_
 
 data lot_e1_c_b_removal_key: NonEmptyStr = "e1c-2026-11-14-underside-part-b-removed"
 
-// The operator removed part B from S/N 1583323120148 late on 2026-11-14, after every reading in this
-// module, and it fractured coming off, so no reading of it off the board exists. Recorded as a part removed
-// and not refitted, which divides the board's states: every reading here of S/N 1583323120148 is of the
-// board before it, and the board after it holds only the readings taken since (below). Afterwards the
-// operator measured 0.40 mm "between the pad centres" with a micrometer; the intact B on S/N 1583323120218
-// measures 1.1 by 0.5 mm, whose terminations' centres cannot be 0.40 mm apart, so the figure is not their
-// centre spacing, and what it spanned stays unresolved. A photograph of the empty footprint, sent to the operator's
-// live session and not saved here, shows both solder-covered pads in place, the upper trace reaching B1's
-// pad and the lower running from B2's pad toward the round via, with no torn pad or bridge seen; a
-// photograph cannot show a pad partly lifted or a crack beneath one. The words are the reviewer's summary,
-// which the operator forwarded to be recorded.
 data lot_e1_c_b_removal: AssetAlteration = AssetAlteration {
   key: lot_e1_c_b_removal_key,
   asset: p4261_e1_c,
@@ -182,9 +128,6 @@ data lot_e1_c_b_removal: AssetAlteration = AssetAlteration {
 
 data lot_e1_c_b_fit_key: NonEmptyStr = "e1c-2026-11-23-underside-part-b-replacement-fitted"
 
-// A new part B fitted by the operator to the pads the removal left, reported on 2026-11-23 (the parts arrived
-// 2026-11-22): the 4.7 ohm 0402 bought for it (DigiKey order 102929595). Readings since are of the board with
-// the new part, a third state after the intact one and the bare footprint.
 data lot_e1_c_b_fit: AssetAlteration = AssetAlteration {
   key: lot_e1_c_b_fit_key,
   asset: p4261_e1_c,
@@ -193,8 +136,6 @@ data lot_e1_c_b_fit: AssetAlteration = AssetAlteration {
   change: PartFitted { part_number: "Yageo RC0402FR-074R7L, 4.7 ohm 1 percent 0402" },
   evidence: c_after_fit_said,
 }
-
-// ── THE POINTS ────────────────────────────────────────────────────────────────────────────────────
 
 data r_basis: NonEmptyStr = "R, the seven-lead input transistor nearer the fuse, which the operator called Q22 on 2026-11-13; its own label was not read in these sittings (the labels Q1_P5 and Q6_P5 printed below its legs mark parts not yet identified)"
 
@@ -212,10 +153,6 @@ fn u1_lead(n: NonEmptyStr) -> ElectricalTerminalRef {
 
 data p6: ElectricalTerminalRef = e1_terminal(c: e1_back_cluster, name: "P6")
 
-// Check B and C: one probe on the gate's metal lead where it bends out near the body, the other on the pad
-// beyond the foot. Whether the second probe met bare pad or the solder over the foot was not recorded; on
-// the foot it shows only that the lead is continuous, not that it is joined to the board (the reviewer,
-// 2026-11-14).
 data l_gate_lead: ElectricalTerminalRef = l_pin(n: "pin 1 lead, at its bend near the body")
 
 data l_gate_pad: ElectricalTerminalRef = l_pin(n: "pin 1 pad, or the solder over its foot (which, unrecorded)")
@@ -224,20 +161,6 @@ data r_gate_lead: ElectricalTerminalRef = r_pin(n: "pin 1 lead, at its bend near
 
 data r_gate_pad: ElectricalTerminalRef = r_pin(n: "pin 1 pad, or the solder over its foot (which, unrecorded)")
 
-// THE TWO UNDERSIDE PARTS ON THE GATE NETWORK. On the operator's underside photograph whose file name ends
-// 220626_002.JPG, two small unmarked two-terminal parts sit at the two ends of a long trace behind the input
-// transistors. The reviewer marked them A and B on a copy (p4261_underside_gate_path_points.png), and the
-// operator confirmed those are the labels the operator had drawn: A the left part and B the right as the
-// photograph is held (not the top side's L and R), end 1 of each the top one, on the long trace, and end 2
-// the bottom one, toward its own round via. They are photo labels, not board designators; the parts'
-// designators and values, and which board the photograph shows, were not recorded. The operator's first
-// find, on 2026-11-14, was a via beside one gate pad reading 0 ohm to a part directly behind it on this
-// side; which board, gate and part end it was are unrecorded, and is not a row here. THE PARTS' SIZE, from
-// the intact part: on 2026-11-15 the operator measured B on S/N 1583323120218 at 1.1 mm long and 0.5 mm wide
-// with its end caps ("the total length of the resistor is 1.1mm, and .5mm wide"), an 0402 body (1.0 by
-// 0.5 mm nominal). That settles the size the live session first guessed and the reviewer withdrew as an
-// estimate, and withdraws the 01005 candidate drawn from the 0.40 mm read on S/N 1583323120148's empty
-// footprint, a figure that stays an unresolved measurement.
 data gate_part_a: ComponentInstanceIdentity = e1_component(local: "underside part A on the gate network (photo label, not a designator)")
 
 data gate_part_b: ComponentInstanceIdentity = e1_component(local: "underside part B on the gate network (photo label, not a designator)")
@@ -252,19 +175,14 @@ data gate_b_2: ElectricalTerminalRef = e1_terminal(c: gate_part_b, name: "end 2 
 
 data gate_b_2_via: ElectricalTerminalRef = e1_terminal(c: gate_part_b, name: "the round via beside end 2")
 
-// B's two bare pads, after B came off S/N 1583323120148: the board's lands, not the part's terminations.
 data gate_b_1_pad: ElectricalTerminalRef = e1_terminal(c: gate_part_b, name: "end 1's bare pad (B removed)")
 
 data gate_b_2_pad: ElectricalTerminalRef = e1_terminal(c: gate_part_b, name: "end 2's bare pad (B removed)")
 
-// "the via next to B2 has continuity": the operator named no second point. B's end 2, which the via sits
-// beside, stands for it; R's gate, which goes to end 2, is the other candidate.
 data via_second_basis: NonEmptyStr = "the operator's 'the via next to B2 has continuity' names no second point; B's end 2, which the via sits beside, stands for it (R's gate, which goes to end 2, is the other candidate)"
 
-// "J20 black": the return lead on J20's latch-side row, read as one with the row's position 1 on the E1-b.
 data return_basis: NonEmptyStr = "the operator's 'J20 black', the return lead on J20's latch-side row"
 
-// "a big transistor's tab": which of the two tabs, unrecorded; the two tabs read as one on both boards.
 data tab_basis: NonEmptyStr = "'a big transistor's tab', which one unrecorded; L's tab stands for it, the two tabs reading as one"
 
 data second_on_return: ProbeRecord = ProbeRecord { first: PointRecorded, second: PointInferred { basis: return_basis } }
@@ -276,8 +194,6 @@ data both_on_r: ProbeRecord = both_points_inferred(first_basis: r_basis, second_
 data second_on_r: ProbeRecord = ProbeRecord { first: PointRecorded, second: PointInferred { basis: r_basis } }
 
 data first_on_r: ProbeRecord = ProbeRecord { first: PointInferred { basis: r_basis }, second: PointRecorded }
-
-// ── HOW A ROW IS WRITTEN ────────────────────────────────────────────────────────────────────────────
 
 fn at_probe_level(shown: NonEmptyStr) -> ResistanceDisplay {
   DisplayZeroWithoutBaseline { reported: shown }
@@ -323,8 +239,6 @@ fn mv(millivolts: Nat) -> DiodeDisplay {
   ForwardMillivolts { millivolts: millivolts }
 }
 
-// ── WHAT THE OPERATOR SAID, AND THE PHOTOGRAPHS ─────────────────────────────────────────────────────
-
 data c_q300_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-13", verbatim: "1. ~1ohm 2.  ~1ohm 3. ~1ohm 4. ~14kohm --- diode mode: 1. 1.8v 2. .4v 3. 1.9v 4. .777v 5. .434v 6. .556v" }
 
 data c_transistors_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-13", verbatim: "1. both .7ohm, 2. both .7ohm, 3. both .7ohm, 4. same 5. L .700Kohm, right open 6. L 31kohm (rising) R open 7. L .139v R open 8. L 1.9 (rising) R (open) 9. both are similar, when red is on the tab is ~15 mohms, the other way its ~15kohms 10. both open when red on tab, otherwise both .45v 11. L 10mohms, R open 12, both 3.7kohms" }
@@ -357,15 +271,11 @@ data s_u1_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-14", verba
 
 data s_transistors_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-14", verbatim: "1. L, 1ohm R, 1ohm 2. both .6ohm (i'll say it L then R for the next items) 3. both .6ohm 4. both .3ohm 5. both open 6. both 16mohm 7. open for both 8. both 1.6v 9. L: 25kohm/25kohm, R: 25k/20kohm 10. both .46v with red on pin 2, otherwise open" }
 
-// The first of these four was cut off in what reached the session; the operator's live session
-// transcribed it as 0 ohm, and that is what is recorded.
 data s_q300_ohms_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-14", verbatim: "lone lead to via 0 ohm, lone lead to Q301 b 1 ohm, a to J20 black 1 ohm, lone lead to J20 black open (as the operator's live session transcribed the four)" }
 
 data s_q300_diode_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-14", verbatim: "1. lone -> a - 1.8v, 2. .451v 3. 1.9v 4. .8v 5. .4v, 6 - .6v" }
 
 data s_fuses_said: EvidenceRef = c_fuses_said
-
-// ── S/N 1583323120148, AFTER THE ATTEMPT ────────────────────────────────────────────────────────────
 
 data lot_e1_c_q300_resistances: List<ResistanceObservation> = [
   on_c(first: e1_q300_lone_lead, second: e1_q301_b_via, record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: "~1ohm"), stability: StabilityUnrecorded, said: [c_q300_said, c_q300_photo]),
@@ -393,17 +303,14 @@ data lot_e1_c_transistor_resistances: List<ResistanceObservation> = [
   on_c(first: r_pin(n: "pin 2"), second: r_pin(n: "pin 5"), record: both_on_r, polarity: PolarityUnrecorded, display: at_probe_level(shown: ".7ohm"), stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: r_pin(n: "pin 2"), second: r_pin(n: "pin 6"), record: both_on_r, polarity: PolarityUnrecorded, display: at_probe_level(shown: ".7ohm"), stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: r_pin(n: "pin 2"), second: r_pin(n: "pin 7"), record: both_on_r, polarity: PolarityUnrecorded, display: at_probe_level(shown: ".7ohm"), stability: StabilityUnrecorded, said: [c_transistors_said]),
-  // Gate to source, each probe direction.
   on_c(first: l_pin(n: "pin 1"), second: l_pin(n: "pin 2"), record: both_points_recorded, polarity: RedOnFirst, display: shown(ohms: 700), stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: l_pin(n: "pin 1"), second: l_pin(n: "pin 2"), record: both_points_recorded, polarity: RedOnSecond, display: about(ohms: 31000), stability: KeptMoving, said: [c_transistors_said]),
   on_c(first: r_pin(n: "pin 1"), second: r_pin(n: "pin 2"), record: both_on_r, polarity: RedOnFirst, display: DisplayOverRange, stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: r_pin(n: "pin 1"), second: r_pin(n: "pin 2"), record: both_on_r, polarity: RedOnSecond, display: DisplayOverRange, stability: StabilityUnrecorded, said: [c_transistors_said]),
-  // Tab (drain) to source, each probe direction.
   on_c(first: l_pin(n: "tab"), second: l_pin(n: "pin 2"), record: both_points_recorded, polarity: RedOnFirst, display: about(ohms: 15000000), stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: l_pin(n: "tab"), second: l_pin(n: "pin 2"), record: both_points_recorded, polarity: RedOnSecond, display: about(ohms: 15000), stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: r_pin(n: "tab"), second: r_pin(n: "pin 2"), record: both_on_r, polarity: RedOnFirst, display: about(ohms: 15000000), stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: r_pin(n: "tab"), second: r_pin(n: "pin 2"), record: both_on_r, polarity: RedOnSecond, display: about(ohms: 15000), stability: StabilityUnrecorded, said: [c_transistors_said]),
-  // Each gate to U1_P5's pin 2 (GATE), each source to U1_P5's pin 1 (OUT), the count confirmed by the leg check.
   on_c(first: l_pin(n: "pin 1"), second: u1_lead(n: "pin 2"), record: both_points_recorded, polarity: PolarityUnrecorded, display: about(ohms: 10000000), stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: r_pin(n: "pin 1"), second: u1_lead(n: "pin 2"), record: first_on_r, polarity: PolarityUnrecorded, display: DisplayOverRange, stability: StabilityUnrecorded, said: [c_transistors_said]),
   on_c(first: l_pin(n: "pin 2"), second: u1_lead(n: "pin 1"), record: both_points_recorded, polarity: PolarityUnrecorded, display: about(ohms: 3700), stability: StabilityUnrecorded, said: [c_transistors_said]),
@@ -412,7 +319,6 @@ data lot_e1_c_transistor_resistances: List<ResistanceObservation> = [
 
 data lot_e1_c_transistor_diodes: List<DiodeModeObservation> = [
   diode_c(red: l_pin(n: "pin 1"), black: l_pin(n: "pin 2"), display: mv(millivolts: 139), said: c_transistors_said),
-  // 1.9 V and still rising as read: the meter charging a path, not a junction's drop.
   diode_c(red: l_pin(n: "pin 2"), black: l_pin(n: "pin 1"), display: mv(millivolts: 1900), said: c_transistors_said),
   diode_c(red: r_pin(n: "pin 1"), black: r_pin(n: "pin 2"), display: OverLimit, said: c_transistors_said),
   diode_c(red: r_pin(n: "pin 2"), black: r_pin(n: "pin 1"), display: OverLimit, said: c_transistors_said),
@@ -422,9 +328,6 @@ data lot_e1_c_transistor_diodes: List<DiodeModeObservation> = [
   diode_c(red: r_pin(n: "pin 2"), black: r_pin(n: "tab"), display: mv(millivolts: 450), said: c_transistors_said),
 ]
 
-// The leg check: U1_P5's leads counted from its pin-1 mark against landmarks, and the two transistors
-// against each other. The first five rows came back as the operator's 'accurate', without figures; they
-// are statements, below, not readings.
 data lot_e1_c_leg_check_resistances: List<ResistanceObservation> = [
   on_c(first: u1_lead(n: "pin 7"), second: p6, record: both_points_recorded, polarity: PolarityUnrecorded, display: shown(ohms: 3), stability: StabilityUnrecorded, said: [c_leg_check_said]),
   on_c(first: l_pin(n: "pin 1"), second: r_pin(n: "pin 1"), record: second_on_r, polarity: PolarityUnrecorded, display: DisplayOverRange, stability: StabilityUnrecorded, said: [c_leg_check_said]),
@@ -432,8 +335,6 @@ data lot_e1_c_leg_check_resistances: List<ResistanceObservation> = [
   on_c(first: l_pin(n: "tab"), second: r_pin(n: "tab"), record: second_on_r, polarity: PolarityUnrecorded, display: at_probe_level(shown: "~1ohm"), stability: StabilityUnrecorded, said: [c_leg_check_said]),
 ]
 
-// Checks A to C of 2026-11-14: the gates to each other in both probe directions, and each gate's lead to
-// its pad.
 data lot_e1_c_gate_check_resistances: List<ResistanceObservation> = [
   on_c(first: l_pin(n: "pin 1"), second: r_pin(n: "pin 1"), record: second_on_r, polarity: RedOnFirst, display: DisplayOverRange, stability: StabilityUnrecorded, said: [c_gate_checks_said]),
   on_c(first: l_pin(n: "pin 1"), second: r_pin(n: "pin 1"), record: second_on_r, polarity: RedOnSecond, display: DisplayOverRange, stability: StabilityUnrecorded, said: [c_gate_checks_said]),
@@ -446,18 +347,10 @@ data lot_e1_c_fuse_resistances: List<ResistanceObservation> = [
   on_c(first: e1_f300_one, second: e1_f300_other, record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: ".7ohm"), stability: StabilityUnrecorded, said: [c_fuses_said]),
 ]
 
-// The underside parts, read after the untouched board's, late on 2026-11-14. Part B reads open end to end
-// on every one of about fifty tries, where the untouched board's reads 5.8 ohm. The operator found the via
-// beside its end 2 continuous and took the part itself to be open ('its that resistor i think'): that is
-// the operator's reading of the readings, not a reading of the part, whose end caps have not been looked
-// at or photographed on this board.
 data lot_e1_c_gate_part_resistances: List<ResistanceObservation> = [
   on_c(first: gate_b_1, second: gate_b_2, record: both_points_recorded, polarity: PolarityUnrecorded, display: DisplayOverRange, stability: StabilityUnrecorded, said: [c_gate_parts_said, gate_parts_labels_said]),
 ]
 
-// A STATEMENT WITHOUT A FIGURE IS NOT A READING. The operator's 'accurate' for the leg check's first five
-// rows says each read as the count predicted (leads 3 to 5 under 100 ohm to a tab, leads 9 and 10 at the
-// probes' level to the return), and gives no display to compare.
 type StatedWithoutFigure {
   asset: PhysicalAssetIdentity
   first: ElectricalTerminalRef
@@ -475,14 +368,6 @@ data lot_e1_c_stated_without_figures: List<StatedWithoutFigure> = [
   StatedWithoutFigure { asset: p4261_e1_c, first: u1_lead(n: "pin 10"), second: e1_ground_ref, record: second_on_return, stated: "at the probes' level, as the count predicts", evidence: c_leg_check_said },
 ]
 
-// AFTER B CAME OFF, 2026-11-15: the board's first readings in its state after the removal. The probes
-// together showed 1 ohm, the baseline the operator compared against; it is not a row, and on an auto-ranging
-// meter a reading at it is still the operator's words and joins nothing (product.electrical.bench_session).
-// A, still fitted, reads 5.1 ohm end to end, about 4 ohm above that baseline: the in-circuit path's reading,
-// not A's nominal value, and not B's. B1's bare pad reads at the
-// baseline to A1, so on this board the two parts' end 1s do share the long trace; and B2's bare pad reads
-// at the baseline to the round via below it. Both of B's connections survived the removal. The operator
-// had cleared the footprint of fragments before these readings.
 data c_after_removal_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-15", verbatim: "1. baseline, 1ohm 2. 5.1ohm 3. b1 pad -> a1, baseline: b2 pad --> via == baseline 4. no more fragments, i cleared them already" }
 
 fn after_removal(first: ElectricalTerminalRef, second: ElectricalTerminalRef, display: ResistanceDisplay) -> ResistanceObservation {
@@ -499,12 +384,6 @@ data lot_e1_c_after_removal_resistances: List<ResistanceObservation> = [
   after_removal(first: gate_b_2_pad, second: gate_b_2_via, display: at_probe_level(shown: "baseline")),
 ]
 
-// AFTER THE NEW B WAS FITTED: one reading, A's end 2 to B's end 2, which runs through A and the new B in
-// series by their shared end 1s, 11 ohm displayed. The untouched S/N 1583323120218 reads 12 ohm on the same
-// pair, and A alone here read 5.1 ohm against a 1 ohm probes-together value, so 11 ohm is A plus a 4.7 ohm
-// part plus the probes, within a few ohm. The path runs through B1's joint by the long trace; B2's joint is
-// in it only if the probe sat on B2's pad or trace rather than the new part's end cap, which was not said.
-// The two gates read to each other, which runs through both joints, is the reading still owed.
 data c_after_fit_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-23", verbatim: "the repair on B1/B2 worked - at least reading A2 -> B2 reads 11ohm" }
 
 data lot_e1_c_after_fit_resistances: List<ResistanceObservation> = [
@@ -515,9 +394,6 @@ data lot_e1_c_after_fit_resistances: List<ResistanceObservation> = [
   },
 ]
 
-// The rest of the underside readings on S/N 1583323120148 the operator gave as 'the same' as the untouched
-// board's, with no figures, and the via beside B's end 2 as continuous: statements, kept beside the
-// readings and out of the netlist.
 data lot_e1_c_gate_parts_stated: List<StatedWithoutFigure> = [
   StatedWithoutFigure { asset: p4261_e1_c, first: gate_a_1, second: gate_a_2, record: both_points_recorded, stated: "the same as the untouched board's (5.8 ohm there)", evidence: c_gate_parts_said },
   StatedWithoutFigure { asset: p4261_e1_c, first: gate_a_1, second: gate_b_1, record: both_points_recorded, stated: "the same as the untouched board's (open there)", evidence: c_gate_parts_said },
@@ -547,23 +423,18 @@ data lot_e1_c_board: MeasuredBoard = MeasuredBoard {
   pole_closures: [],
 }
 
-// ── S/N 1583323120218, UNTOUCHED ────────────────────────────────────────────────────────────────────
-
 data lot_e1_s218_resistances: List<ResistanceObservation> = [
-  // Part 1, the readings that decide.
   on_s(first: u1_lead(n: "pin 2"), second: l_pin(n: "pin 1"), record: both_points_recorded, polarity: PolarityUnrecorded, display: about(ohms: 600000), stability: StabilityUnrecorded, said: [s_part_1_said, s_label_photo]),
   on_s(first: u1_lead(n: "pin 2"), second: r_pin(n: "pin 1"), record: second_on_r, polarity: PolarityUnrecorded, display: about(ohms: 600000), stability: StabilityUnrecorded, said: [s_part_1_said]),
   on_s(first: u1_lead(n: "pin 1"), second: l_pin(n: "pin 2"), record: both_points_recorded, polarity: PolarityUnrecorded, display: DisplayOverRange, stability: StabilityUnrecorded, said: [s_part_1_said]),
   on_s(first: l_pin(n: "pin 1"), second: r_pin(n: "pin 1"), record: second_on_r, polarity: PolarityUnrecorded, display: shown(ohms: 10), stability: StabilityUnrecorded, said: [s_part_1_said]),
   on_s(first: l_pin(n: "pin 2"), second: r_pin(n: "pin 2"), record: second_on_r, polarity: PolarityUnrecorded, display: at_probe_level(shown: "0ohm"), stability: StabilityUnrecorded, said: [s_part_1_said]),
   on_s(first: l_pin(n: "tab"), second: r_pin(n: "tab"), record: second_on_r, polarity: PolarityUnrecorded, display: at_probe_level(shown: "1ohm"), stability: StabilityUnrecorded, said: [s_part_1_said]),
-  // Part 2, U1_P5's leads; lead 7 to P6 was not taken.
   on_s(first: u1_lead(n: "pin 3"), second: l_pin(n: "tab"), record: second_on_tab, polarity: PolarityUnrecorded, display: shown(ohms: 2), stability: StabilityUnrecorded, said: [s_u1_said]),
   on_s(first: u1_lead(n: "pin 4"), second: l_pin(n: "tab"), record: second_on_tab, polarity: PolarityUnrecorded, display: shown(ohms: 2), stability: StabilityUnrecorded, said: [s_u1_said]),
   on_s(first: u1_lead(n: "pin 5"), second: l_pin(n: "tab"), record: second_on_tab, polarity: PolarityUnrecorded, display: shown(ohms: 2), stability: StabilityUnrecorded, said: [s_u1_said]),
   on_s(first: u1_lead(n: "pin 9"), second: e1_ground_ref, record: second_on_return, polarity: PolarityUnrecorded, display: at_probe_level(shown: "~1ohm"), stability: StabilityUnrecorded, said: [s_u1_said]),
   on_s(first: u1_lead(n: "pin 10"), second: e1_ground_ref, record: second_on_return, polarity: PolarityUnrecorded, display: at_probe_level(shown: "~1ohm"), stability: StabilityUnrecorded, said: [s_u1_said]),
-  // Part 3, the two transistors.
   on_s(first: l_pin(n: "pin 2"), second: l_pin(n: "pin 3"), record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: "1ohm"), stability: StabilityUnrecorded, said: [s_transistors_said]),
   on_s(first: l_pin(n: "pin 2"), second: l_pin(n: "pin 5"), record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: ".6ohm"), stability: StabilityUnrecorded, said: [s_transistors_said]),
   on_s(first: l_pin(n: "pin 2"), second: l_pin(n: "pin 6"), record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: ".6ohm"), stability: StabilityUnrecorded, said: [s_transistors_said]),
@@ -580,24 +451,14 @@ data lot_e1_s218_resistances: List<ResistanceObservation> = [
   on_s(first: l_pin(n: "tab"), second: l_pin(n: "pin 2"), record: both_points_recorded, polarity: RedOnSecond, display: about(ohms: 25000), stability: StabilityUnrecorded, said: [s_transistors_said]),
   on_s(first: r_pin(n: "tab"), second: r_pin(n: "pin 2"), record: both_on_r, polarity: RedOnFirst, display: about(ohms: 25000), stability: StabilityUnrecorded, said: [s_transistors_said]),
   on_s(first: r_pin(n: "tab"), second: r_pin(n: "pin 2"), record: both_on_r, polarity: RedOnSecond, display: about(ohms: 20000), stability: StabilityUnrecorded, said: [s_transistors_said]),
-  // Part 4, Q300.
   on_s(first: e1_q300_lone_lead, second: e1_q301_b_via, record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: "0ohm"), stability: StabilityUnrecorded, said: [s_q300_ohms_said]),
   on_s(first: e1_q300_lone_lead, second: e1_q301_lead_b, record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: "1ohm"), stability: StabilityUnrecorded, said: [s_q300_ohms_said]),
   on_s(first: e1_q300_lead_a, second: e1_ground_ref, record: second_on_return, polarity: PolarityUnrecorded, display: at_probe_level(shown: "1ohm"), stability: StabilityUnrecorded, said: [s_q300_ohms_said]),
   on_s(first: e1_q300_lone_lead, second: e1_ground_ref, record: second_on_return, polarity: PolarityUnrecorded, display: DisplayOverRange, stability: StabilityUnrecorded, said: [s_q300_ohms_said]),
-  // Part 5, the fuses.
   on_s(first: e1_f1_near, second: e1_f1_far, record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: ".6ohm"), stability: StabilityUnrecorded, said: [s_fuses_said]),
   on_s(first: e1_f300_one, second: e1_f300_other, record: both_points_recorded, polarity: PolarityUnrecorded, display: at_probe_level(shown: ".6ohm"), stability: StabilityUnrecorded, said: [s_fuses_said]),
 ]
 
-// The underside parts A and B, late on 2026-11-14. The operator numbered the answers 1 to 4 in the order the
-// four readings were asked (A1 to A2, B1 to B2, A1 to B1, A2 to B2) and gave the gate leads as a fifth; the
-// probes-together value asked for first was not given. That order is also the only one the operator's '148
-// is the same but, B1 -> B2 seems open' allows, since it makes this board's B1 to B2 something other than
-// open. 'ohm' was typed on the second and fourth answers, and the first is taken in ohms too. 5.8 ohm is
-// held as about 6, an ohm count; the figures as given are in the statement. 'Goes to' is kept as the
-// operator's words with no figure, so in the netlist it is a link and joins nothing
-// (product.electrical.measured_netlist).
 data lot_e1_s218_gate_part_resistances: List<ResistanceObservation> = [
   on_s(first: gate_a_1, second: gate_a_2, record: both_points_recorded, polarity: PolarityUnrecorded, display: about(ohms: 6), stability: StabilityUnrecorded, said: [s_gate_parts_said, gate_parts_labels_said, gate_parts_photo]),
   on_s(first: gate_b_1, second: gate_b_2, record: both_points_recorded, polarity: PolarityUnrecorded, display: about(ohms: 6), stability: StabilityUnrecorded, said: [s_gate_parts_said, gate_parts_labels_said, gate_parts_photo]),
@@ -608,23 +469,6 @@ data lot_e1_s218_gate_part_resistances: List<ResistanceObservation> = [
   on_s(first: r_pin(n: "pin 1"), second: gate_b_2, record: first_on_r, polarity: PolarityUnrecorded, display: at_probe_level(shown: "goes to"), stability: StabilityUnrecorded, said: [s_gate_parts_said, gate_parts_labels_said]),
   on_s(first: r_pin(n: "pin 1"), second: gate_a_2, record: first_on_r, polarity: PolarityUnrecorded, display: DisplayOverRange, stability: StabilityUnrecorded, said: [s_gate_parts_said, gate_parts_labels_said]),
 ]
-
-// WHAT THESE READINGS CANNOT ALL BE. Every point here is joined by passive copper and parts, where no
-// path reads more than two paths that meet add to, so three groups of readings cannot all hold. They are
-// owed again figure by figure before any is built on, and nothing here says which is wrong. On S/N
-// 1583323120218, L's gate goes to A2 and A2 reads 12 ohm to B2, which puts L's gate within about 12 ohm
-// of B2, yet L's gate reads open to B2 (and R's gate to A2 likewise). On both boards A1 reads open to B1
-// although the photograph shows the long trace running between them, and on S/N 1583323120218 the 12 ohm
-// from A2 to B2 is about A's 5.8 and B's 5.8 in series, which is what a path through both parts and a
-// whole trace reads, near the 10 ohm read between the gates earlier that evening. On S/N 1583323120148,
-// 'the same' would put 12 ohm between A2 and B2 with each gate going to its own end 2, yet its gates read
-// open to each other three times after the attempt (the leg check of 2026-11-13 and check A both ways),
-// and with B open no path through both parts reads 12 ohm. Since then, with B off S/N 1583323120148, B1's
-// bare pad reads at the probes' level to A1: on that board the trace does join the two end 1s, so the open
-// read between A1 and B1 there was not the trace, and on S/N 1583323120218 it is owed again. Part B open on
-// S/N 1583323120148 also does not
-// account for L's gate reading 700 ohm one way and 31 kohm the other to its source there (the reviewer,
-// 2026-11-14), which stays a question of its own.
 
 data lot_e1_s218_diodes: List<DiodeModeObservation> = [
   diode_s(red: l_pin(n: "pin 1"), black: l_pin(n: "pin 2"), display: OverLimit, said: s_transistors_said),
@@ -655,16 +499,6 @@ data lot_e1_s218_board: MeasuredBoard = MeasuredBoard {
   pole_closures: [],
 }
 
-// ── PUTTING TWO BOARDS SIDE BY SIDE ─────────────────────────────────────────────────────────────────
-
-// THE GRAIN TWO BOARDS' DISPLAYS ARE COMPARED AT. These are in-circuit readings on an auto-ranging meter,
-// taken by hand at different times: each includes every parallel path on its board, and a value that
-// keeps rising depends on how long it was held. So two displays agree when both are at the probes' level
-// (a few ohms or less), both are beyond what an in-circuit path reads (10 Mohm or more, or over range), or
-// both are values within a factor of three of each other; anything else differs, and a display with no
-// value recorded compares with nothing. In diode mode a reading under 1000 mV is a junction conducting
-// and agrees with another within 150 mV; a reading of 1000 mV or more, still charging as read, or over
-// the limit, is no junction conducting. A finer rule would claim precision these readings do not have.
 data probe_level_ohms: Nat = 3
 
 data beyond_reach_ohms: Nat = 10000000
@@ -793,9 +627,6 @@ fn diode_displays_agree(a: DiodeDisplay, b: DiodeDisplay) -> ReadingAgreement {
   }
 }
 
-// WHICH READINGS ARE THE SAME READING ON TWO BOARDS: the same two points, and the red probe on the same one
-// of them when both readings recorded it. A reading whose probe placement was not recorded stands beside
-// either direction.
 fn red_point(o: ResistanceObservation) -> ElectricalTerminalRef? {
   match o.polarity {
     RedOnFirst => Present { value: o.first }
@@ -865,7 +696,6 @@ fn is_not_comparable(a: ReadingAgreement) -> Bool {
   }
 }
 
-// A reading compared with every matching reading on the other board: it differs if any of them differs.
 fn combined(agreements: List<ReadingAgreement>) -> ReadingAgreement {
   if any(agreements, a => is_differ(a: a)) { DisplaysDiffer } else {
     match filter(agreements, a => is_not_comparable(a: a)).first() {
@@ -887,8 +717,6 @@ type ComparedDiodeReading {
   agreement: ReadingAgreement
 }
 
-// The altered board's readings beside the reference board's, in one state of each. Readings with no
-// counterpart on the other board are listed apart and compared with nothing.
 type BoardsSideBySide {
   altered: BoardState
   reference: BoardState
@@ -931,8 +759,6 @@ fn side_by_side(altered: BoardState, reference: BoardState, altered_diodes: List
   }
 }
 
-// S/N 1583323120148 after both of its events, beside S/N 1583323120218 untouched. Absent if the altered
-// board's state does not resolve against its own record.
 fn lot_e1_side_by_side() -> BoardsSideBySide? {
   match board_after(b: lot_e1_c_board, keys: lot_e1_c_after_both, module: ModuleRemoved) {
     Absent => Absent
@@ -947,8 +773,6 @@ fn lot_e1_side_by_side() -> BoardsSideBySide? {
     }
   }
 }
-
-// ── WHAT IT PRINTS ──────────────────────────────────────────────────────────────────────────────────
 
 fn agreement_text(a: ReadingAgreement) -> String {
   match a {
@@ -1003,8 +827,6 @@ fn side_by_side_lines(s: BoardsSideBySide) -> List<String> {
     map(s.stated_on_altered, x => stated_line(s: x)))
 }
 
-// One board's measured netlist in its state (product.p4261.readings board_netlist): the joined nodes, then
-// every link, one to a line.
 fn netlist_lines(title: String, net: MeasuredNetlist) -> List<String> {
   concat(concat(
     [title],
@@ -1017,7 +839,6 @@ fn write_report(path: NonEmptyStr, lines: List<String>) -> ProcessExit {
   if written.success { ExitSuccess } else { exit_failure(reason: written.error) }
 }
 
-// S/N 1583323120148 after part B's removal, its own state: its measured netlist.
 fn after_removal_lines() -> List<String> {
   match board_after(b: lot_e1_c_board, keys: concat(lot_e1_c_after_both, [lot_e1_c_b_removal_key]), module: ModuleRemoved) {
     Absent => ["MEASURED NETLIST, S/N 1583323120148 after part B's removal: the state does not resolve against the board's record"]
@@ -1025,7 +846,6 @@ fn after_removal_lines() -> List<String> {
   }
 }
 
-// S/N 1583323120148 with the new part B fitted, its own state: its measured netlist.
 fn after_fit_lines() -> List<String> {
   match board_after(b: lot_e1_c_board, keys: concat(lot_e1_c_after_both, [lot_e1_c_b_removal_key, lot_e1_c_b_fit_key]), module: ModuleRemoved) {
     Absent => ["MEASURED NETLIST, S/N 1583323120148 with the new part B: the state does not resolve against the board's record"]
@@ -1033,7 +853,6 @@ fn after_fit_lines() -> List<String> {
   }
 }
 
-// The two lot E1s side by side, the differences first, then each board's measured netlist, into a file.
 fn write_lot_e1_side_by_side(path: NonEmptyStr) -> ProcessExit {
   match lot_e1_side_by_side() {
     Absent => exit_failure(reason: "the altered board's state does not resolve against its own record")

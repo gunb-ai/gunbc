@@ -34,11 +34,6 @@ fn desired_file() -> MemberIdentity { UnitFileAt { file: UnitFileIdentity { unit
 fn desired_manager() -> MemberIdentity { UnitManagerAt { standing: ManagerLoadedCurrent } }
 fn desired_process() -> MemberIdentity { ProcessAt { process: ProcessRunningRelease { revision: rev_a() } } }
 
-// THE FIXTURE MAPS THE ROSTER, like the production path it stands in for. The previous form named
-// every member on the left of an assignment and, worse, `one_drift` rewrote all five slots per case
-// so that varying ONE member cost five lines of unchanged plumbing -- five more per member added.
-// Here the drifted member is substituted inside the observation function and the roster does the
-// rest, which is the same shape gunbc.live_deploy.member_observe release_member_decisions uses.
 fn desired_for(m: ConvergedMember) -> MemberIdentity {
   match m {
     Executable => desired_bin()
@@ -48,9 +43,6 @@ fn desired_for(m: ConvergedMember) -> MemberIdentity {
     ServiceProcess => desired_process()
     DirectoryRoot { path: _ } => desired_bin()
     OidcConfigFile => desired_bin()
-    // WORKER-ROOT-EQUIVALENT-3: the two git-subtree members ride the DEPLOYMENT roster only, gated on a
-    // dedicated-worker instance; this witness's release roster is the always-present set, so no arm here is
-    // ever reached -- the placeholder is total-and-unreached, mirroring the DirectoryRoot row above it.
     GitWorkerSubtree { path: _, child: _ } => desired_bin()
     RepositorySharedPosture { path: _ } => desired_bin()
     DrainPathUnit { path: _ } => desired_bin()
@@ -87,65 +79,40 @@ fn one_drift(member: ConvergedMember, observed: ObservedMember) -> EffectDerivat
   plan_with(observed: m => if converged_member_eq(a: m, b: member) { observed } else { converged_observation_for(m: m) })
 }
 
-// FIXTURE 1: ALREADY CONVERGED -> ZERO MUTATIONS. The host holds exactly the desired identities, so
-// the plan carries no mutation. This is the property the apply-all path could not have: with
-// observed = [] every member was an add on every apply.
 test fn an_already_converged_host_produces_zero_mutations() -> Bool {
   count(labels(d: converged_observations())) == 0
 }
 
-// FIXTURE 2: EXECUTABLE-ONLY DRIFT -> INSTALL + RESTART, NOTHING ELSE. The key (the binary's path)
-// is fixed and only its content differs -- the control the observed-side record demands of every
-// reconcile binding, and the one the path-keyed roster could never express.
 test fn executable_drift_installs_the_executable_and_restarts_its_consumer_only() -> Bool {
   labels(d: one_drift(member: Executable, observed: MemberObserved { identity: ExecutableIdentity { digest: bin_b() } }))
     == ["install-executable sha256:1111111111111111111111111111111111111111111111111111111111111111", "restart gunbc-roadmap.service"]
 }
 
-// FIXTURE 3: UNIT-FILE DRIFT -> WRITE + DAEMON-RELOAD + RESTART. The reload appears because the file
-// changed, and appears once.
 test fn unit_file_drift_writes_the_unit_reloads_the_manager_and_restarts() -> Bool {
   labels(d: one_drift(member: UnitFile, observed: MemberObserved { identity: UnitFileAt { file: UnitFileIdentity { unit: unit_name(), document: unit_b() } } }))
     == ["write-unit gunbc-roadmap.service", "daemon-reload", "restart gunbc-roadmap.service"]
 }
 
-// THE THREE UNIT MEMBERS ARE THREE REMEDIES, AND THIS IS THE PAIR THAT PROVES IT. A stale MANAGER
-// under a current file reloads and restarts -- and does NOT rewrite the file, which the fused
-// identity did (it derived a write for any unit-side difference). This is the interrupted deploy:
-// file written, never reloaded.
 test fn a_stale_manager_reloads_and_restarts_without_rewriting_the_file() -> Bool {
   labels(d: one_drift(member: UnitManager, observed: MemberObserved { identity: UnitManagerAt { standing: ManagerNeedsReload } }))
     == ["daemon-reload", "restart gunbc-roadmap.service"]
 }
 
-// A DOWN PROCESS UNDER A CURRENT FILE AND A CURRENT MANAGER RESTARTS, AND ONLY RESTARTS. The fused
-// identity wrote the unit and reloaded the manager for this state too; both were work the host did
-// not need.
 test fn a_failed_process_restarts_and_nothing_else() -> Bool {
   labels(d: one_drift(member: ServiceProcess, observed: MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: Failed } } }))
     == ["restart gunbc-roadmap.service"]
 }
 
-// AN ACTIVE PROCESS RUNNING THE PREVIOUS RELEASE IS NOT CONVERGED. This is the state the fused
-// identity could not express at all: unit file current, manager current, ActiveState Active, so
-// every member compared equal and the plan was EMPTY -- while readiness refused with
-// ProcessRevisionMismatch and no later plan ever restarted it. An absorbing refusal, repaired here
-// by making the running release part of the process's identity.
 test fn an_active_process_running_the_previous_release_restarts() -> Bool {
   labels(d: one_drift(member: ServiceProcess, observed: MemberObserved { identity: ProcessAt { process: ProcessRunningRelease { revision: rev_b() } } }))
     == ["restart gunbc-roadmap.service"]
 }
 
-// A DIRTY TRACKED PROJECTION AT THE RIGHT REVISION IS A REPLACE, and a right revision is not enough:
-// this is the stale-projection state the observed-side record found revision-only checks blind to.
 test fn a_dirty_projection_at_the_desired_revision_republishes_the_tree() -> Bool {
   labels(d: one_drift(member: TreePublication, observed: MemberObserved { identity: TreeIdentity { tree: TreePublicationIdentity { revision: rev_a(), tracked_projection_clean: false } } }))
     == ["publish-tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "restart gunbc-roadmap.service"]
 }
 
-// AN ABSENT EXECUTABLE IS A CREATE; AN UNOBSERVABLE MEMBER REFUSES THE WHOLE PLAN. Absence is an
-// established fact and produces the install; a read that could not be made is neither absence nor
-// convergence, and a plan built over it would either reinstall blindly or skip blindly.
 test fn absence_creates_and_unobservability_refuses() -> Bool {
   labels(d: one_drift(member: Executable, observed: MemberAbsentOnHost { member: Executable }))
     == ["install-executable sha256:1111111111111111111111111111111111111111111111111111111111111111", "restart gunbc-roadmap.service"]
@@ -155,18 +122,6 @@ test fn absence_creates_and_unobservability_refuses() -> Bool {
     })
 }
 
-// AN ABSENT REPOSITORY NOW PLANS THE BOOTSTRAP, WHICH IS WHAT #10722 AND #10724 BOUGHT.
-//
-// This witness used to assert the opposite, and the reason it flipped is the whole point: the tree
-// refused absence by name because a Create would have published into a directory that is not a
-// repository, turning a recoverable absence into a permanent one. That is no longer true. The
-// publication oneshot bootstraps an empty root to the candidate and reads HEAD, index and tracked
-// worktree back as that revision, and the publication member invokes that oneshot and nothing else.
-//
-// THE DISCRIMINATOR IS THAT IT IS A CREATE AND NOT A REFUSAL. A plan that still refused would fail
-// the first arm; a plan that silently derived nothing for the tree would fail the second, because a
-// bootstrap that plans no publication is exactly the fresh host that installs nothing and reports
-// success.
 test fn an_absent_repository_plans_the_tree_publication() -> Bool {
   match one_drift(member: TreePublication, observed: MemberAbsentOnHost { member: TreePublication }) {
     EffectsRefused { refusals: _ } => false
@@ -174,8 +129,6 @@ test fn an_absent_repository_plans_the_tree_publication() -> Bool {
   }
 }
 
-// A DECISION ASKED OF THE WRONG MEMBER IS A REFUSAL, NOT A COMPARISON: the tree's decision handed an
-// executable observation cannot be converged or changed, only wrong.
 test fn an_observation_of_another_member_is_refused() -> Bool {
   match decide_member(member: TreePublication, desired: desired_tree(), observed: MemberObserved { identity: desired_bin() }, installed: InstalledReleaseUnobserved { reason: "this witness asks about a wrong-member observation, where the release position cannot matter" }) {
     MemberRefused { member: TreePublication, cause: ObservationIsOfAnotherMember { observed: Executable } } => true
@@ -183,24 +136,6 @@ test fn an_observation_of_another_member_is_refused() -> Bool {
   }
 }
 
-// RETIRED WITH THE SLOTS IT POLICED: a_decision_in_the_wrong_slot_refuses_the_plan.
-//
-// It asserted that derive_effects refuses a decision filed under a member other than its slot's --
-// a real check while ReleaseMemberDecisions had five named slots whose types could not say which
-// member each held. There are no slots now, and no decision list crosses the plan boundary at all:
-// derive_member_plan takes the roster and the two functions, so a decision is about the member it
-// was mapped from and there is nothing for it to be filed under.
-//
-// THE WITNESS IS DELETED RATHER THAN KEPT AS A REGRESSION CONTROL, which is the opposite of what a
-// climb usually calls for (gunbc.design_argument::guarantee_ladder: a climb deletes the production machinery and KEEPS the
-// discriminating red). The rule turns on whether the red stays authorable, and here it does not --
-// not in the corpus and not in a fixture either, because expressing it requires handing the
-// derivation a decision list, which is precisely the call that no longer exists. A witness whose red
-// cannot be produced is permanently green by construction and would be cited as coverage it does not
-// provide. What replaced it is not another check: it is that the state has no spelling.
-
-// A FULL DRIFT DERIVES EVERY MUTATION ONCE, IN THE DEPLOYMENT'S ORDER, and the reload appears once
-// even though both the file and the manager changed.
 test fn a_fully_drifted_host_derives_each_mutation_once_in_order() -> Bool {
   let d = plan_with(observed: m => match m {
     Executable => MemberObserved { identity: ExecutableIdentity { digest: bin_b() } }
@@ -210,7 +145,6 @@ test fn a_fully_drifted_host_derives_each_mutation_once_in_order() -> Bool {
     ServiceProcess => MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: Inactive } } }
     DirectoryRoot { path: _ } => converged_observation_for(m: m)
     OidcConfigFile => converged_observation_for(m: m)
-    // The roster here is the always-present 5; these two never appear -- total-and-unreached arms.
     GitWorkerSubtree { path: _, child: _ } => converged_observation_for(m: m)
     RepositorySharedPosture { path: _ } => converged_observation_for(m: m)
     DrainPathUnit { path: _ } => converged_observation_for(m: m)

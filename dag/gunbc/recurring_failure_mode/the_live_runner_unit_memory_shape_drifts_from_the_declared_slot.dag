@@ -6,25 +6,6 @@ import gunbc.recurring_failure_mode { RecurringFailureMode, RungRead, FoundOnRun
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// WHY THIS IS A LEDGER ROW AND NOT A QUEUE COMPENSATION. The operator rejected (2026-10-21, #14613)
-// the premise that taking the global instrument concurrency group apart loses an isolation guarantee:
-// a concurrency group never isolated jobs, so no upper edge on concurrent occupancy was lost, and
-// gunbc.design_ruling instrument_measurement_queues_run_in_parallel carries that ruling. It would have
-// been the wrong move to re-file some "upper edge" drop or add a queue-side cap to compensate -- that
-// would resurrect the rejected premise. The gap that IS real is on the OTHER axis: the authority the
-// operator named -- the SLOT -- does not fully hold on the live fleet today. That is a fleet-convergence
-// defect with its own cause, its own owner and its own remedy (converge the unit; read it back), and it
-// belongs here as its own class rather than smuggled in beside a queue change it has nothing to do with.
-
-// THE ONE THING THAT IS NOT EXPLAINABLE AWAY IS SWAP. memory.high / memory.max on the live slots read
-// 25 GiB / 26 GiB, which are the values of gunbc.floor.floor_demand gunbc_floor_pinned_memory_high /
-// _memory_max -- so a reader could argue they are a competing declared shape, not drift. MemorySwapMax
-// cannot be argued away: gunbc.runner.runner_slot_desired declares memory_swap_max = byte_size(0), and
-// the live slots read 34359738368 (32 GiB). That is not a different correct number, it is the pre-2026-
-// 10-09 shape still installed -- the exact value the 2026-08-07 srv1 control row recorded as what slots
-// carried BEFORE convergence. So the swap half of the slot's enforcement -- the half that makes an
-// overrun an OOM REFUSAL rather than silent paging -- is simply not present on those hosts.
-
 data the_live_runner_unit_memory_shape_drifts_from_the_declared_slot: RecurringFailureMode = RecurringFailureMode {
   identity: "the_live_runner_unit_memory_shape_drifts_from_the_declared_slot" as NonEmptyStr,
 

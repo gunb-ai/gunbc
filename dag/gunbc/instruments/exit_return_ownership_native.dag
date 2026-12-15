@@ -3,21 +3,6 @@ module gunbc.instruments.exit_return_ownership_native
 import std.types { Int, List, String, Bool }
 import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
 
-// THE EXIT-RETURN FIXTURES, ON THE EMITTED PATH. A value returned at an early `return` and again in
-// tail position is moved once on each of two exclusive paths. v1.compiler.ownership refused every such
-// function as `has 2 consumers` (gunbc.recurring_failure_mode an_exit_only_edge_counted_as_a_double_consume).
-// Each fixture is emitted by the seed, compiled by rustc and run with the guard true and false, so the
-// refusal is a compile diagnostic before any case prints, a wrong move is a rustc refusal, and a case
-// is held when the emitted function returns what an independently written reference computes.
-//
-//   nullary    a variant constructor returned at both exits (the #15310 shape).
-//   param      an Int parameter returned at both exits.
-//   heap_list  a List<Int> parameter returned at both exits.
-//   heap_text  a String parameter returned at both exits.
-//   single     one return, the control that always compiled.
-//
-// NOT ON THE REQUIRED PATH: this label runs when invoked.
-
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 type Status = Unreadable | Ready

@@ -25,9 +25,6 @@ import gunbc.fleet.fleet_converge_plan {
 import gunbc.fleet.fleet_converge_terminal { AwaitingCapability }
 import gunbc.workspace_commissioning_executor_plan { workspace_executor_scope_wire }
 
-// SUPPLIED AT THE BOUNDARY: observations below are adversarial inputs to the production
-// dependency fold, not evidence about this machine. Actual ioctl execution has its own wet
-// witness, and the installed privileged commissioning entry is exercised on srv1.
 fn kernel_fixture_provider() -> UbuntuTunKernelProvider {
   UbuntuTunKernelProvider { package: "linux-generic-hwe-24.04", version: "7.0.0-38.38~24.04.4",
     architecture: "arm64", kernel_release: "7.0.0-38-generic" as LinuxKernelRelease }
@@ -123,8 +120,6 @@ test fn dependency_response_is_bound_to_host_source_and_actual_operation() -> Bo
     && host_kernel_dependency_from_text(text: wire, host: p.host, revision: p.source_revision, requirement: tun_attached_queue_requirement(name: "gunbc-tap12")) == none
 }
 
-// Production fleet artifact and admission, not a second renderer. Pending host work cannot
-// produce a commissioning credential, an admitted apply, or a successful apply terminal.
 test fn commissioning_plan_exposes_the_dependency_without_publishing_readiness() -> Bool {
   let request = WorkspaceCommissioningDependencyConverge { plan: kernel_fixture_plan() }
   match fleet_converge_plan_artifact_of_request(request: request, prior_generation: 20) {

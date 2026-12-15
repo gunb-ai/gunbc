@@ -8,12 +8,6 @@ import gunbc.plan { plan_generation, plan_path, PlanGenerated, PlanGenerationRef
 import gunbc.plan_registry { all_plans }
 import gunbc.roadmap.roadmap_authority { expected_roadmap_md }
 
-// PLAN MARKDOWN IS RENDERED ON DEMAND, NEVER COMMITTED, AND IS NOT A GENERATED ARTIFACT.
-// ROADMAP.md and every gunbc.plans projection are written here and nowhere else
-// (gunbc.design_ruling::project_documentation_projections_are_not_checkout_artifacts). They left the
-// generated-artifact registry so that no generated-artifact consumer -- the drift gate, heal, the
-// heal publisher -- reads plan data (gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08).
-// Run: gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/plan_documentation.dag --function plan_documentation_wet
 fn write_or_fail(path: String, content: String) -> ProcessExit {
   let w = Filesystem.Write(path: path, content: content)
   if w.success { ExitSuccess } else { exit_failure(reason: concat(concat("write failed for ", path), concat(": ", w.error))) }

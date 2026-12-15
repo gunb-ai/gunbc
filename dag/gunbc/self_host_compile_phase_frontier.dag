@@ -36,10 +36,6 @@ import gunbc.instruments.emission_entry_instrument {
   measure_entry_emission
 }
 
-// This is the derived successor to the deleted prose/script board, not a second census. The sole
-// population input is EmissionMeasured.cargo_diagnostics from measure_entry_emission: that entry
-// point emits one closure, assembles it, and invokes Cargo's JSON diagnostic stream once. This
-// module only classifies and folds those exact identities.
 type PhaseCountEvidence
   = ObservedPhaseCount
   | DerivedFromRustcErrorIndex
@@ -68,23 +64,6 @@ type RustcPhaseBoard {
 type ParsePhaseEvidence
   = ParseReached { evidence: RustfmtParseObservation }
 
-// WHETHER THE TARGET WAS PINNED IS PART OF THE INVOCATION, NOT A NOTE ABOUT IT. A `cargo check`
-// with no `--target` selects its target from `CARGO_BUILD_TARGET` or cargo configuration, so a
-// receipt taken that way records the triple the gate READ from rustc's host line -- what the machine
-// is -- while a receipt taken under a pinned invocation records what was COMPILED. The two spell the
-// same string whenever nothing overrode the default, which is why a String field cannot tell them
-// apart and why this is a constructor rather than a naming convention on `target`. Comparing a
-// pinned population against a defaulted one is a comparison across an instrument change, and the
-// gate must refuse it rather than discover later that the agreement was incidental. No receipt can
-// be written without answering, which is the point: the distinction is unwritable-wrong rather than
-// checked. The constructors are compared STRUCTURALLY, not through their label: the label exists to
-// render a refusal a human reads, and joining on it would make a display string load-bearing.
-//
-// ONLY THE CROSSING REFUSES, AND NOTHING IN THE EXISTING SERIES IS STRANDED. Both persisted receipts
-// are `TargetDefaultedToHost` -- which is what they WERE, observable from the fact that nothing
-// pinned them, rather than a guess about what they probably compiled as -- so they remain comparable
-// to EACH OTHER and the series ratchet is untouched. What refuses is a pinned population meeting a
-// defaulted one, which is the only pair where the agreement of the triples is incidental.
 type TargetSelection
   = TargetPinnedOnInvocation
   | TargetDefaultedToHost
@@ -139,17 +118,6 @@ fn diagnostic_is_phase(d: RustcCodedDiagnostic, phase: RustcPhase) -> Bool {
   }
 }
 
-// THE MEMBERSHIP TEST IS AGAINST THE PREVIOUS ELEMENT, NOT THE WHOLE ACCUMULATOR, and the sort is
-// what makes that sound. Scanning the accumulated set per element is a quadratic fold over a
-// population that only grows -- 233 identities on the genesis receipt today -- and gunbc.design_argument::how_to_work
-// fixes a proven cost-shape defect regardless of the realized n, because "n is small here" stops
-// being true the moment a receipt is added. Sorting first puts equal identities adjacent, so one
-// comparison against the last kept element decides membership.
-//
-// BOTH CALLERS ARE ORDER-INDIFFERENT, WHICH IS WHY THE SORT IS FREE RATHER THAN A SEMANTIC CHANGE:
-// `canonical_identity_set` sorts its result anyway, and `census_population_is_duplicate_free` reads
-// only the count. Encounter order was never observable through either, and the row above states why
-// it must not be: a board is a census at identity grain, not a transcript of emission order.
 fn deduplicate_identities(identities: List<String>) -> List<String> {
   fold(
     identities |> sort_by(identity => identity),
@@ -161,31 +129,10 @@ fn deduplicate_identities(identities: List<String>) -> List<String> {
   )
 }
 
-// RustcPhaseBoard is a census at identity grain, not a transcript of cargo's diagnostic stream.
-// Every consumer asks membership, cardinality, or set difference; none gives encounter order a
-// meaning. Give that set one representation here so structural board equality cannot accidentally
-// make cargo/rustfmt emission order semantic. Duplicate refusal remains separate and upstream:
-// canonicalizing a board does not canonicalize either raw population before coherence checks it.
-// THE SORT LIVES IN `deduplicate_identities` AND IS NOT REPEATED HERE. Dedup needs the population
-// ordered to decide membership against one neighbour instead of the whole accumulator, so its
-// result is ALREADY canonical; sorting it again was a second sort of the same list for a property
-// the first one established. On a 233-identity receipt that duplicate sort was the single largest
-// cost in the fold, which is what makes it a gunbc.design_argument::minimize_redundancy defect rather than a tidy-up: the second
-// demand for an ordering was satisfiable from the first.
 fn canonical_identity_set(identities: List<String>) -> List<String> {
   deduplicate_identities(identities: identities)
 }
 
-// A census population carries no repeats, and this predicate is where that is decided. Refusal is
-// the arm rather than collapsing the repeat: deduplicating here would make a duplicated population
-// indistinguishable from a clean one, hiding a producer defect behind a census that still looked
-// well-formed -- widening instead of refusing.
-//
-// It answers for BOTH populations reaching receipt coherence, and the refused-file population is
-// the reason it exists: a path refused twice would be counted twice in the Parse row and kept twice
-// in the digest, so the digest would answer about a multiset while its name claims a set.
-// The falsifier is enrolled: deleting either call in receipt_population_coherent must turn
-// a_receipt_whose_refused_population_repeats_a_path_is_refused_by_coherence red.
 fn census_population_is_duplicate_free(identities: List<String>) -> Bool {
   count(deduplicate_identities(identities: identities)) == count(identities)
 }
@@ -224,31 +171,10 @@ fn first_failing_checked_phase(ds: List<RustcCodedDiagnostic>) -> RustcPhase {
   else { Borrowck }
 }
 
-// The digest names the census as a SET, so it is folded over a canonical ordering of each
-// population rather than the encounter order cargo and rustfmt happened to emit. Without the sort
-// the same census reordered upstream produces a different digest, and receipt_population_coherent
-// refuses a receipt whose census is in fact identical. The two populations stay separate segments:
-// canonicalizing them jointly would let a refused path and an identity trade places.
-//
-// EmissionOrderedV1 is retired and no producer constructs it. It is kept because an algorithm
-// identity with exactly ONE inhabitant distinguishes nothing: the field exists so two incompatible
-// digest meanings cannot hide behind one unlabeled hash, and that requires both meanings to be
-// nameable. Keeping the tag while deleting its only contrast is the worse of the two shapes, so the
-// fork is the arm AND the field together, never the arm alone. A second fold is then a row rather
-// than a migration.
-//
-// The evidence that the arm is not decorative is the witness:
-// the_census_digest_carries_the_algorithm_that_produced_it asserts the two separators differ, so
-// unifying them goes red. Supporting that, census_identity_domain_separator must handle the arm in
-// an exhaustive match -- a compile-time read, not a runtime one, since nothing constructs the arm.
-// That forces an edit on deletion but does not by itself distinguish a live arm from an inert one,
-// which is true of every arm of every coproduct.
 type CensusIdentityAlgorithm
   = EmissionOrderedV1
   | CanonicalIdentitySetV1
 
-// The domain separator is DERIVED from the algorithm rather than authored beside it. A separate
-// version literal would be a second authority for the same fact, and the two would drift.
 fn census_identity_domain_separator(algorithm: CensusIdentityAlgorithm) -> String {
   match algorithm {
     EmissionOrderedV1 => "self-host-compile-phase-census-v1"
@@ -261,15 +187,6 @@ type CensusIdentityDigest {
   digest: Fnv1a64Structural
 }
 
-// NEITHER SORT MAY BE REMOVED ON THE GROUNDS THAT A CALLER ALREADY CANONICALIZES. The PERSISTED
-// path calls this function with receipt.raw_error_diagnostic_identities directly, and that list
-// passes through no caller-side canonicalization at all -- so no property of any caller, present or
-// future, can substitute for these sorts. Delete either one and the live path stays correct while
-// the persisted path silently returns to being order-contaminated, which is the defect this fold
-// exists to close, reintroduced by a plausible cleanup.
-//
-// The falsifier is enrolled rather than described: removing a sort must turn
-// the_census_digest_is_invariant_under_reordering_of_either_population red.
 fn phase_census_digest(parse_refused_files: List<String>, raw_identities: List<String>) -> CensusIdentityDigest {
   CensusIdentityDigest {
     algorithm: CanonicalIdentitySetV1,
@@ -328,9 +245,6 @@ fn cargo_phase_board(parse_observation: RustfmtParseObservation, ds: List<RustcC
   }
 }
 
-// The directly observed rustfmt parse-error count travels from the same emitted workspace and the
-// same instrument invocation. It is never derived from rustc codes: rustc issues uncoded parse
-// diagnostics, while rustfmt's success/refusal is the stable parse oracle.
 fn self_host_compile_phase_frontier(entry: String) -> RustcPhaseBoardRead {
   match measure_entry_emission(entry: entry) {
     EmissionMeasured {
@@ -347,8 +261,6 @@ fn self_host_compile_phase_frontier(entry: String) -> RustcPhaseBoardRead {
   }
 }
 
-// The row layout is owned by `rustc_diagnostic_row`, which produced these identities; this asks
-// that authority for the code rather than re-deriving a field index here.
 fn census_identity_code(identity: String) -> String? {
   rustc_diagnostic_row_code(row: identity)
 }
@@ -364,9 +276,6 @@ fn census_identity_phase(identity: String) -> RustcErrorCodePhase {
   census_phase_of_code(code: census_identity_code(identity: identity))
 }
 
-// The carried classification of one identity. It exists so the five buckets below are DERIVED from
-// one pass rather than re-deciding the same question per bucket; the rationale for that lives on
-// `census_identity_partition`, which is the function it governs.
 type ClassifiedIdentity {
   identity: String
   phase: RustcErrorCodePhase
@@ -402,32 +311,6 @@ fn classified_at_phase(classified: List<ClassifiedIdentity>, phase: RustcPhase) 
     |> map(c => c.identity)
 }
 
-// THE CLASSIFICATION IS CARRIED, NOT RECOMPUTED, AND THE BUCKETS ARE BUILT BY `filter` RATHER THAN
-// BY APPENDING IN A FOLD. Each bucket below used to be its own `filter` over the whole identity
-// list, so a 233-identity receipt was traversed and re-classified six times to answer six questions
-// about the SAME classification -- gunbc.design_argument::minimize_redundancy's authored duplication rather than a caching
-// obligation, since the six demands share a visible ancestor. Classifying once and deriving the
-// buckets removes the recomputation.
-//
-// THE FIRST VERSION OF THIS FUNCTION FOLDED WITH `concat(acc.bucket, [identity])` PER ELEMENT, and
-// that is a copied accumulator across five buckets -- the same gunbc.design_argument::how_to_work defect this change exists
-// to remove, reintroduced one line below the fix. Found in review on gunbc#10038. Building each
-// bucket with `filter` over the carried classification keeps one pass per bucket over an already
-// classified list and no quadratic append.
-//
-// NO MEASUREMENT IS QUOTED IN THIS ANNOTATION, AND THE REASON IS SHARPER THAN gunbc.design_argument::how_to_work's
-// CITE-THE-INSTRUMENT RULE. An earlier draft carried millisecond figures taken from probes that
-// DELETED the work being timed; the witnesses failed on those runs, so the numbers measured the
-// cost of failing early rather than the cost of the fold. A transcribed number cannot carry the
-// pass/fail context that decides whether it means anything, which is why the rule names the
-// producer instead: `claim_batch` over this module's witness entry re-derives the per-witness cost,
-// and its own PASS/FAIL count is what qualifies the reading. The gunbc.design_argument::how_to_work argument above needs no
-// number at all -- a copied accumulator and a repeated pass are fixed regardless of realized n.
-//
-// THE BUCKETS ARE NOT DISJOINT AND THE DERIVATION MUST NOT ASSUME THEY ARE. `codeless` is decided on
-// the code spelling and `unplaced` on whether the code resolves in the error index, so an identity
-// carrying `uncoded` belongs to BOTH. A single match with one arm per identity would have silently
-// dropped one of the two memberships.
 fn census_identity_partition(identities: List<String>) -> CensusIdentityPartition {
   let classified = identities |> map(identity => classify_identity(identity: identity))
   CensusIdentityPartition {
@@ -444,8 +327,6 @@ fn census_identity_partition(identities: List<String>) -> CensusIdentityPartitio
   }
 }
 
-// Persisted receipts are folded from the raw identity rows emitted by the same instrument. This
-// function is the only route from those rows to a board; no receipt authors a phase count.
 fn phase_board_from_census_identities(
   parse_observation: RustfmtParseObservation,
   raw_identities: List<String>
@@ -533,8 +414,6 @@ type NewlyExposedDiagnostic {
   cause: NewlyExposedCause
 }
 
-// An unadmitted row is state, not an admission disposition. It keeps the frontier red until a
-// later receipt removes this exact identity and names the commit that repaired it.
 type OpenUnadmittedRegression {
   identity: String
   introduced_by: CommitSha
@@ -560,8 +439,6 @@ type CompilePhaseFrontierStanding
   | CompilePhaseFrontierValidated { latest: CompilePhaseFrontierReceipt }
   | CompilePhaseFrontierInvalid { reason: NonEmptyStr }
 
-// This is the merge-floor enrolment fact, kept beside the population and ratchet it enrols so a
-// consumer cannot mistake the older observational cadence for this required witness.
 type CompilePhaseRatchetEnrolment {
   witness: NonEmptyStr
   required_prefix: NonEmptyStr
@@ -574,9 +451,6 @@ data self_host_compile_phase_ratchet_enrolment: CompilePhaseRatchetEnrolment = C
   lane: "required-witnesses-floor" as NonEmptyStr
 }
 
-// Append-only persisted observations live here. This genesis was produced by the one-entry
-// instrument in BuildBuddy invocation b779daaf-cefa-4379-ab27-dbea5a8d2919. Every later row must
-// be produced by the same entry point and link this row's prefix digest.
 data genesis_5006ddc6_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
   producer: "rustfmt 1.8.0-stable (254b59607d 2026-01-19): rustfmt --emit stdout --edition 2021 <each emitted src/*.rs in LC_ALL=C order>",
   files_observed: 164,
@@ -757,9 +631,6 @@ fn board_row(board: RustcPhaseBoard, phase: RustcPhase) -> RustcPhaseBoardRow? {
   board.rows |> filter(r => rustc_phase_order(phase: r.phase) == rustc_phase_order(phase: phase)) |> first
 }
 
-// The standing is a SUM (PhaseCount | PhaseNotYetReached); each question below matches it
-// directly instead of collapsing it into an Int with a sentinel (review 57752:
-// state_space_conflation -- "-1" made not-yet-reached and reached-at-zero share a numeric axis).
 fn phase_closed_at_zero(row: RustcPhaseBoardRow) -> Bool {
   match row.standing {
     PhaseCount { count: n, evidence: _ } => n == 0
@@ -774,8 +645,6 @@ fn phase_reached_with_diagnostics(row: RustcPhaseBoardRow) -> Bool {
   }
 }
 
-// True only when BOTH rows reached the phase and the count strictly grew: a phase not yet reached
-// on either side is not a count comparison at all (furthest-phase regression owns that question).
 fn phase_count_increased(old: RustcPhaseBoardRow, now: RustcPhaseBoardRow) -> Bool {
   match old.standing {
     PhaseNotYetReached => false
@@ -844,14 +713,6 @@ type RegressionTransitionVerdict
   = RegressionTransitionHeld { open_unadmitted: List<OpenUnadmittedRegression> }
   | RegressionTransitionMalformed { reason: NonEmptyStr }
 
-// MEMBERSHIP IS ASKED ONCE PER ROW OF THE OTHER POPULATION, SO IT IS INDEXED ONCE RATHER THAN
-// SCANNED PER ROW. Both differences here used to answer each membership question with `any` over
-// the other board's whole identity list, which makes the comparison count the PRODUCT of two
-// populations that only grow with every receipt -- the quadratic fold gunbc.design_argument::how_to_work fixes
-// regardless of the realized n. A board is a census at identity grain (the note on
-// `deduplicate_identities` above states why encounter order is not semantic), so an
-// identity-keyed index is the same fact in the representation the question actually asks for,
-// never a second authority over it.
 fn identity_membership_index(identities: List<String>) -> Map<String, Bool> {
   fold(identities, init: {}, f: (seen, identity) => map_insert(seen, identity, true))
 }
@@ -884,9 +745,6 @@ type RegressionComparisonPredecessor
   = RegressionComparisonAvailable { board: RustcPhaseBoard }
   | RegressionComparisonUnavailable { reason: NonEmptyStr }
 
-// Identity recovery and the phase ratchet share one epoch boundary. A new policy/toolchain may
-// compare only after the producer has reclassified the old raw population into the new epoch;
-// otherwise even an apparently added or removed identity is not evidence of a source transition.
 fn regression_comparison_predecessor(
   previous_epoch: NonEmptyStr,
   current_epoch: NonEmptyStr,
@@ -910,15 +768,6 @@ fn regression_comparison_predecessor(
   }
 }
 
-// THE SEMANTIC KEYS OF ONE TRANSITION'S ADDED AND REMOVED POPULATIONS, DERIVED ONCE.
-//
-// The hop test below is asked once per added identity and each answer needs the key of EVERY row
-// in both populations. Deriving those keys inside the test made the count of `diagnostic_semantic_key`
-// calls the PRODUCT of the two populations rather than their sum -- a quadratic fold over a
-// population that only grows, which gunbc.design_argument::how_to_work fixes on sight rather than on the realized n.
-// The keys depend on the transition and not on the identity being tested, so this is exactly the
-// demand gunbc.design_argument::demand_before_materialization says to satisfy at the least common ancestor: `apply_regression_transition`
-// builds one index and every test reads it.
 type HopRelocationIndex {
   added_keys: List<String>
   removed_keys: List<String>
@@ -1056,10 +905,6 @@ fn board_all_identities(board: RustcPhaseBoard) -> List<String> {
   board.rows |> flat_map(r => r.identities)
 }
 
-// WHETHER ONE DISPOSITION'S CAUSE ADMITS ONE IDENTITY. Split out of
-// `newly_exposed_identity_admitted` below so the SELECTION of the disposition row happens before
-// this derivation is demanded at all; the two halves are stated separately because only the
-// selection half is cheap.
 fn newly_exposed_cause_admits(
   previous: RustcPhaseBoard,
   current: RustcPhaseBoard,
@@ -1080,27 +925,6 @@ fn newly_exposed_cause_admits(
   }
 }
 
-// THE FILTER IS THE WHOLE POINT AND IT IS NOT A STYLE CHOICE. This read as
-// `any(dispositions, row => row.identity == identity && <cause derivation>)`, and `&&` in this
-// substrate EVALUATES BOTH OPERANDS: `v1_interpreter` `eval_expr_inner` evaluates the left and the
-// right of an `ExprBinOp` before it applies the operator, so a cheap guard conjoined ahead of an
-// expensive derivation guards NOTHING at evaluation time -- it only narrows the result. The
-// short-circuit an author carries over from Rust or C is not a property of this language, and the
-// emitted Rust for the same expression DOES short-circuit, so the two differ in what they evaluate
-// while agreeing on what they answer. So the cause derivation ran once per (added identity x disposition row)
-// pair rather than once per row that actually names the identity, and two of its three arms scan
-// the whole previous board, one of them re-splitting every identity on it. Selecting the rows
-// first makes the demand graph match the question being asked (gunbc.design_argument::demand_before_materialization: minimize the
-// demand graph before materializing its answers), and it is EXACTLY equivalent rather than merely
-// close: for boolean p and q, `any(xs, p && q)` and `any(filter(xs, p), q)` agree on every input,
-// including the empty and the multiple-matching-rows cases.
-//
-// MEASURED, because "n is small here" is the claim gunbc.design_argument::how_to_work refuses. This function was the
-// single largest term in `compile_phase_frontier_standing`, which is the whole cost of three
-// required-floor witness modules -- gunbc.self_host_compile_phase_live_gate's witness,
-// this module's own witness, and test.claim.compiler_frontend_program_status_witness through
-// `gunbc.compiler_frontend_program_status` `milestone_status`. The instrument is
-// `claim_batch --entry <the witness> --functions <its rows>`; the figures are not transcribed here.
 fn newly_exposed_identity_admitted(
   previous: RustcPhaseBoard,
   current: RustcPhaseBoard,
@@ -1135,9 +959,6 @@ fn phase_ratchet_with_dispositions(
   }
 }
 
-// A toolchain or classification-policy change starts a new epoch. When the producer also
-// reclassifies the prior raw population under the new policy, the ordinary ratchet remains
-// meaningful and executes against that typed board; otherwise no cross-policy count is made.
 fn receipt_pair_ratchet(
   previous: CompilePhaseFrontierReceipt,
   current: CompilePhaseFrontierReceipt
@@ -1283,77 +1104,10 @@ fn compile_phase_frontier_standing(series: List<CompilePhaseFrontierReceipt>) ->
   }
 }
 
-// THE STANDING OF THE PERSISTED SERIES -- one authority for the question five call sites were
-// each spelling out.
-//
-// WHY IT EXISTS AS A DECLARATION RATHER THAN AS A REPEATED ARGUMENT. `compile_phase_frontier_standing`
-// is general in its series: it judges ANY series of receipts, which is what its own witnesses
-// exercise with perturbed fixtures. But there is only ONE persisted series in this repository, and
-// "the standing of THAT series" is a distinct, singular fact that this module owns. Spelling the
-// pairing at every consumer made the fact positional -- five sites each re-asserting the join --
-// and gunbc.design_argument::single_authority puts one fact in one place. Consumers that judge a HYPOTHETICAL series keep
-// calling the general function directly; that distinction is the whole reason both spellings stay.
-//
-// THE COST CONSEQUENCE IS A CONSEQUENCE AND NOT THE REASON, but it is why the rewire happened now.
-// The required floor builds a fresh evaluation frame per claim, so the eval-frame memo dies at
-// every claim boundary and each claim re-derived this standing from scratch. Measured on main run
-// 33664768371's `required_floor_cross_claim_demand.tsv`: 22 claims, 36 evaluations, 6508ms
-// inclusive-of-callees, with `phase_board_series_ratchet` (23/23) and `apply_regression_transition`
-// (23/23) nested underneath it. Being NULLARY, this declaration is preparation-forceable, so
-// `v2.workflow.floor_pure_producer_share` can serve it as a WARM row with an empty argument row --
-// no per-serve argument reification of the receipt series at all, which is the cost shape that
-// disqualified earlier candidates from that roster. THAT IS A PROPERTY OF THIS DECLARATION AND NOT
-// A CLAIM THAT A ROW EXISTS: no roster row is enrolled here, and the enrolment is held pending a
-// present-vs-absent measurement on a tree that includes gunbc#10133, which made the recompute side
-// of that comparison cheaper and so moved the denominator the earlier receipt was measured against.
-// The census figures above predate it for the same reason. Re-derive with the instruments the
-// roster names, never from these sentences.
 fn current_compile_phase_frontier_standing() -> CompilePhaseFrontierStanding {
   compile_phase_frontier_standing(series: self_host_compile_phase_frontier_receipts)
 }
 
-// THE RATCHET ABOVE JUDGES RECEIPTS AGAINST EACH OTHER, AND NOTHING IN IT LOOKS AT THE TREE BEING
-// MERGED. compile_phase_frontier_standing answers Validated{latest} from the persisted series
-// alone, so its verdict is a claim about the TREE THE LATEST RECEIPT NAMES -- a past tree by
-// construction, since a receipt is authored after the observation it records. A reader who takes
-// that verdict as a statement about the tree under judgment has read a stronger claim than the
-// series can carry, which is gunbc.design_argument::guarantee_ladder (rung honesty) rung inflation on the compiler's own self-description.
-//
-// THIS JUDGMENT IS THE JOIN THAT MAKES THE DIFFERENCE DECIDABLE, and it is the whole of what can
-// be decided cheaply: given the tree under judgment, does the latest validated receipt name that
-// same tree? Identity grain, one comparison, no measurement.
-//
-// IT GATES NOTHING TODAY AND THAT IS DELIBERATE. Actuating it as a merge-blocking arm would refuse
-// every merge, because receipts are authored rarely and the live tree moves on every commit; the
-// non-blocking spelling is the inert-lens tier gunbc.design_argument::how_to_work names.
-//
-// WHAT IT IS FOR, AND THE CONDITIONS ARE TWO RATHER THAN ONE. This annotation named only the
-// budget condition when it landed, and that was a trigger pointing at something that is not what
-// blocks -- which gets SATISFIED WHILE THE CAPABILITY STAYS DEAD, the mirror of the gunbc.design_argument::guarantee_ladder (no silent regression) failure
-// where a trigger names less than it restores. The BINDING condition is a receipt in the required
-// runners' COMPARISON EPOCH: without one, a live population has nothing it may legally be compared
-// against, and the series fold above refuses a cross-epoch comparison unless the predecessor is
-// reclassified. The ENABLING condition is the one first recorded: taking such a receipt means
-// measuring a whole-closure entry, which gunbc.whole_corpus_compile_admission refuses on budget --
-// so an execution surface exposing a real, readable cgroup memory limit makes the measurement
-// TAKEABLE and leaves the epoch condition standing. The figures behind that refusal belong to that
-// authority and to gunbc.host.host_budget_source memory_stall_refusal and are not transcribed here.
-//
-// AND THE CONSUMER IS BUILT, NOT MISSING. gunbc#9857 carries gunbc.self_host_compile_phase_live_gate
-// -- the live measured population joined to the latest receipt through this module's own fold and
-// ratchet -- witnessed and enrolled under the required floor's test.claim.self_host_ prefix, and
-// PARKED BY OPERATOR DIRECTIVE ON FUNDING GROUNDS rather than blocked on a defect. When it is
-// unparked it must CONSUME this judgment rather than grow its own tree-identity comparison: this
-// answers whether the latest receipt speaks for the tree under judgment AT ALL, which is the
-// PRECONDITION of that module's population question, since a regression comparison against a
-// receipt that does not describe this tree is meaningless. One module answering the precondition
-// and another consuming it is composition; two modules deciding tree identity is the gunbc.design_argument::single_authority
-// fork this note exists to prevent.
-//
-// THE UNOBSERVED ARM REFUSES RATHER THAN WIDENS. A caller that cannot supply the tree under
-// judgment gets a typed refusal, never Covered and never a pass-shaped unknown: a coverage
-// judgment that answers "covered" when it could not observe the subject is the absorbing fallback
-// of gunbc.design_argument::fail_closed wearing this function's name.
 type CompilePhaseFrontierCoverage
   = FrontierCoversSubjectTree { latest: CompilePhaseFrontierReceipt }
   | FrontierReceiptTreeStale { receipt_tree: String, subject_tree: String }
@@ -1394,12 +1148,6 @@ fn compile_phase_frontier_coverage_label(c: CompilePhaseFrontierCoverage) -> Str
   }
 }
 
-// PASSES is a claim about the phase, not about this row's arithmetic. A zero count means only that
-// no ATTRIBUTED identity landed in the phase, so while the census still holds identities no phase
-// row accounts for, every one of those unattributed identities is a candidate member of this phase
-// and the zero establishes nothing. Rendering PASSES there is the absorbing arm of DESIGN section
-// 5 pointed at the compiler's own self-description: a reader cannot tell "this phase passed" from
-// "the census could not be partitioned". The honest arm names the shortfall instead of hiding it.
 fn render_phase_standing(row: RustcPhaseBoardRow, partition_complete: Bool) -> String {
   match row.standing {
     PhaseNotYetReached => concat(rustc_phase_name(phase: row.phase), " not yet reached")
@@ -1697,18 +1445,6 @@ fn genesis_5006ddc6_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-// Receipt 1 was produced by the same one-entry instrument (gunbc.instruments.emission_entry_instrument
-// measure_entry_emission) in BuildBuddy invocation 44d90e35-ccba-41d1-9a90-928a914b26a2, over the
-// merged main tree at eced9d24c599 -- the first tree carrying the #9828 + #9813 + #9829
-// composition. That composition was never branch-verified: main's own green required run at this
-// revision was its first joint test. THIS receipt is the attribution boundary for the
-// post-kernel-precedence corpus: no error identity absent from this receipt's census may be
-// attributed to any pre-boundary lane, and every later delta is measured against this census, not
-// against the genesis one. The 78-identity net reduction against genesis is credited to the
-// precedence/emission composition as a whole, not to any single successor lane. The four
-// v2_lens_undecidable_verdict_collapse.rs identities are not regressions: that module entered the
-// emitted closure after the genesis tree (it does not exist in tree 1c7c79fbc0), which is exactly
-// what ExposedByNewEmittedModule admits, checked against the predecessor board.
 data receipt_1_eced9d24_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
   producer: "rustfmt --emit stdout --edition 2021",
   files_observed: 165,
@@ -1936,37 +1672,6 @@ fn receipt_1_eced9d24_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-// Receipt 2 was produced by the same one-entry instrument (gunbc.instruments.emission_entry_instrument
-// measure_entry_emission) in a local invocation over the branch tree at 66765317ec, the tip of the
-// XL-N String-carrier lane. TWO things change at this receipt and they are recorded separately
-// because the design requires it.
-//
-// THE EPOCH CHANGES, AND THE CAUSE IS THE INSTRUMENT, NOT THE TOOLCHAIN. The measured
-// `cargo check` now PINS the host triple on the invocation (gunbc.instruments.emission_entry_instrument
-// measure_cargo_half, found by review on gunbc#9857), where both prior receipts recorded
-// TargetDefaultedToHost. comparison_inputs_same therefore answers false against receipt_1 even
-// though cargo, rustc, the triple, the profile and the classification policy are all unchanged,
-// and the series fold admits the transition only with a reclassified predecessor. The
-// reclassification is the IDENTITY MAP on receipt_1's board: nothing about the pinning changes
-// which diagnostics rustc emits for an identical closure on an identical triple, so receipt_1's
-// raw population classified under this epoch is receipt_1's board unchanged. That claim is
-// checkable: the live gate's comparability probe reads the same five fields.
-//
-// THE POPULATION MOVES 155 -> 15. The 140-identity net reduction is credited to two landed lanes,
-// measured at each step: the emitter's qualified-alias peel in field position (60cbd7b697, 72 ->
-// 28 on this closure) and the twelve-error source cluster on top of it (66765317ec, 28 -> 15):
-// integer.dag's decimal-digits boundary converts at ingress, 01_tokenize.dag converts structural
-// lexemes to the host carrier at Token/UnboundSourceAnnotation construction, target_model.dag's
-// EmitSpellingEscape carrier went structural with host/structural conversion at the
-// EmitSpellingQuote boundary (bash.dag's escape rows follow), and three bare Violates
-// constructions route through v2.std.witness's witness_violates so the emitter reads the carrier
-// from a Witness-headed position. Nine of the thirteen added identities are hop relocations --
-// the same (file, code, message) key at a new line:column after those edits -- admitted by the
-// hop index, not by disposition. The remaining four sit in v2_extdeps_languages_python.rs and
-// v2_extdeps_languages_typescript.rs, files with NO receipt_1 identities: both modules entered the
-// emitted closure only after receipt_1's tree (the v2.compiler.compile import closure walks to
-// 158 resolved modules at eced9d24c599 and 164 at 66765317ec, python and typescript absent at the
-// former and present at the latter), which is exactly what ExposedByNewEmittedModule admits.
 data receipt_2_66765317_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
   producer: "rustfmt --emit stdout --edition 2021",
   files_observed: 171,
@@ -2054,45 +1759,6 @@ fn receipt_2_66765317_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-// Receipt 3 was produced by the same one-entry instrument in a local invocation over the branch
-// tree at 5ee4892b70, three commits past receipt_2's subject, and it records the XL-N lane's
-// arrival: THE EMITTED CLOSURE'S CARGO CENSUS IS EMPTY. cargo check --lib on the 172-file emitted
-// crate reports zero error diagnostics (coded and codeless), so the board attributes every phase
-// a PhaseCount of zero and furthest_phase_reached stands at Borrowck. The fifteen removals against
-// receipt_2 need no disposition -- the ratchet admits a shrinking population -- and nothing was
-// added, so newly_exposed is empty and no epoch machinery is in play.
-//
-// THE EPOCH DOES NOT CHANGE, AND THE INSTRUMENT CHANGE UNDER THIS RECEIPT IS WHY THAT CLAIM IS
-// CHECKABLE. The cargo half now copies the repo's rust-toolchain.toml into the scratch crate
-// before invoking cargo (gunbc.instruments.emission_entry_instrument measure_cargo_half), so the measured
-// channel is pinned by construction rather than by host default. Every recorded comparison field
-// is nevertheless IDENTICAL to receipt_2 -- cargo 1.93.0, rustc 1.93.0, the pinned triple, the
-// check/dev profile, the classification policy digest -- because receipt_2's census was already
-// compiled by that toolchain (the run's target-dir rustc fingerprint records 1.93.0), and the pin
-// removes the host-default resolution path that a later run fell through to. comparison_inputs_same
-// therefore answers true against receipt_2, and the same-epoch arm forbids a reclassified
-// predecessor, so none is carried.
-//
-// THE THREE LANDED REPAIRS, each measured before this receipt was taken. The emitter's
-// substituted-declaration provenance guard (b21d3282cf) routes a Conj/Disj type-argument node --
-// inference substitutes the resolved declaration into a data annotation's type-argument position --
-// to its own-span provenance, so BooleanAlgebra<v2.std.logic.Bool> renders the structural enum
-// instead of the kernel bool that the referencing scope's #9813 shadowing answers for the bare
-// leaf; that cleared the python.rs:328 / typescript.rs:177 pair. The source-side carrier batch
-// (285b02eed2) converts at the construction boundaries the receipt_2 census named: lex-pattern
-// text goes structural at construction in lexing.dag and the three language modules, the bool
-// groundings qualify their annotation, target_model returns the host carrier out of
-// target_lex_rule_literal_step and converts at its two other boundaries, qualified_name.dag and
-// 02_parse.dag move their two-character lookahead and emptiness checks onto host-carrier
-// operations, and row_key's concat pipeline becomes nested calls so the lowering no longer emits a
-// method that does not exist. The channel pin (5ee4892b70) is the instrument repair above.
-//
-// ONE HONESTY NOTE ON THE ARTIFACT IDENTITY. This receipt's emitted_artifact_identity differs from
-// the pre-commit validation run's over the SAME bytes-by-value closure: the known import-set
-// ordering class (src/v1/05_emit_rust.dag's rostered annotation -- pure `pub use` reordering,
-// normalized-identical after rustfmt) makes the raw emitted bytes run-dependent, and this
-// instrument digests the raw bytes. The census the ratchet compares is order-independent and
-// unaffected; the identity is recorded as this run's observation, not a reproducibility claim.
 data receipt_3_5ee4892b_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
   producer: "rustfmt --emit stdout --edition 2021",
   files_observed: 171,
@@ -2148,24 +1814,6 @@ fn receipt_3_5ee4892b_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-// Receipt 4 (2026-09-29, operator ruling 2026-09-27, node adhoc-11684de4-07b: "take a FRESH
-// compile-phase receipt on the current tree so 'corpus emits cleanly' reflects today"). Produced by
-// the same one-entry instrument that receipt 3 names, driven through gunbc.instruments
-// compile_phase_frontier_live_gate `check`, which reported Held against receipt 3 before this row
-// existed: the live 00_compile closure carries zero diagnostic identities and gained none.
-//
-// THE HOST IS PART OF THE EPOCH, AND THIS RECEIPT WAS TAKEN ON x86_64 ON PURPOSE. The live gate pins
-// the host triple as the measured `--target`, so a run on an aarch64 host (srv1, eb5987e38f5)
-// compiles a different target and cannot extend this series without a reclassified predecessor
-// that was never observed. This run is a BuildBuddy x86_64 runner whose cargo, rustc (commit, host,
-// LLVM), pinned triple, check/dev profile and classification policy are all identical to
-// receipt 3's, so comparison_inputs_same holds, the epoch is unchanged, and the same-epoch arm
-// forbids a reclassified predecessor. None is carried.
-//
-// The census stays EMPTY across 22 days of main (5ee4892b -> e0d0e01e), over a closure that grew in
-// the meantime: no diagnostic identity was added, so newly_exposed is empty and no regression is
-// opened or closed. The working tree was clean at measurement (the gate's report records it, after
-// an explicit clean of the runner's checkout).
 data receipt_4_e0d0e01e_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
   producer: "rustfmt --emit stdout --edition 2021",
   files_observed: 215,
