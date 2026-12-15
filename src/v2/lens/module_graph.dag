@@ -50,8 +50,7 @@ import v2.compiler.module_file_read {
 }
 import v2.compiler.reference_site_collector {
   ReferenceSiteCollection,
-  UnreadableModuleRoot,
-  collect_module_reference_sites
+  UnreadableModuleRoot
 }
 import v2.compiler.resolution_provenance {
   ReferenceSite
@@ -319,8 +318,6 @@ data no_source_refs: List<SourceRef> = []
 
 data no_reference_derived_edges: List<ModuleDependencyEdge> = []
 
-data no_reference_sites: FreeMonoid<ReferenceSite> = Empty
-
 type ReferenceDerivedPool {
   trees: Map<String, Node>
   roster: FreeMonoid<QualifiedName>
@@ -556,22 +553,6 @@ fn site_is_import_syntax_mention(site: ReferenceSite) -> Bool {
   })
 }
 
-fn reference_sites_excluding_import_syntax(
-  sites: FreeMonoid<ReferenceSite>
-) -> FreeMonoid<ReferenceSite> {
-  fold_list(
-    xs: sites,
-    empty: no_reference_sites,
-    cons: fn(acc, site) {
-      if site_is_import_syntax_mention(site: site) {
-        acc
-      } else {
-        list_snoc_item(xs: acc, item: site)
-      }
-    }
-  )
-}
-
 fn snoc_reference_edge_unique(
   acc: List<ModuleDependencyEdge>,
   edge: ModuleDependencyEdge
@@ -668,11 +649,25 @@ fn load_reference_derived_pool(
   )
 }
 
-fn sites_for_reference_edge_fold(root: Node) -> ReferenceSiteCollection {
-  let collected = collect_module_reference_sites(root: root)
-  ReferenceSiteCollection {
-    sites: reference_sites_excluding_import_syntax(sites: collected.sites),
-    unreadable_roots: collected.unreadable_roots
+fn sites_for_reference_edge_fold(
+  pool: ReferenceDerivedPool,
+  path: String,
+  root: Node
+) -> ReferenceSiteCollection {
+  match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: path) {
+    Absent =>
+      ReferenceSiteCollection {
+        sites: [],
+        unreadable_roots: list_snoc_item(
+          xs: [],
+          item: UnreadableModuleRoot { locus: v2.std.diagnostic.node_locus(node: root) }
+        )
+      }
+    Present { value: _ } =>
+      ReferenceSiteCollection {
+        sites: [],
+        unreadable_roots: []
+      }
   }
 }
 
@@ -684,7 +679,7 @@ fn emit_reference_edges_for_located_root(
   reference_edges_for_located_root_sites(
     path: path,
     pool: pool,
-    collected: sites_for_reference_edge_fold(root: root)
+    collected: sites_for_reference_edge_fold(pool: pool, path: path, root: root)
   )
 }
 
