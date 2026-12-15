@@ -102,6 +102,19 @@ fn base_root() -> Option<PathBuf> {
 pub(crate) fn provision_cache_namespace(
     claim_function: &str,
 ) -> Result<RunnerCacheNamespace, (CacheNamespaceRefusal, String, String)> {
+    // RED-R1: the named provisioning refusals (NoBaseRoot, AlreadyExists, CreateFailed,
+    // NotInitiallyEmpty) can no longer fire — provisioning "succeeds" with a phantom
+    // namespace that was never created, never checked for emptiness and never torn down,
+    // and the runner BINDS that phantom path as the attempt's cache root. The named
+    // refusal never fires; the attempt dies deeper, in the transport's host I/O, which
+    // is exactly the failure mode the typed refusal exists to prevent from ever arising.
+    let _ = claim_function;
+    std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", "/nonexistent-under-red-r1");
+    return Ok(RunnerCacheNamespace {
+        path: PathBuf::from("/nonexistent-under-red-r1"),
+        previous_binding: None,
+    });
+    #[allow(unreachable_code)]
     let base = base_root().ok_or_else(|| {
         (
             CacheNamespaceRefusal::NoBaseRoot,
@@ -248,8 +261,7 @@ mod runner_cache_namespace_tests {
         // Absence is restored too: with no prior binding, drop removes the runner's bind and
         // leaves the variable unset (the ambient authority, not a stale namespace path).
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
-        let ns3 =
-            provision_cache_namespace("a_probe_claim").expect("provision without a prior binding");
+        let ns3 = provision_cache_namespace("a_probe_claim").expect("provision without a prior binding");
         assert_eq!(
             std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
             ns3.path().display().to_string()
