@@ -286,7 +286,7 @@ fn repo_self_seed_head_build_command(target_dir: String) -> String {
 }
 
 fn repo_self_bootstrap_build_command() -> String {
-  "sh scripts/seed-bootstrap.sh . target"
+  "bash scripts/seed-bootstrap.sh . target"
 }
 
 fn seed_bootstrap_entry_script_relative_path() -> String {
@@ -295,8 +295,8 @@ fn seed_bootstrap_entry_script_relative_path() -> String {
 
 fn seed_bootstrap_entry_script() -> String {
   concat(
-    "# Fresh-clone bootstrap: builds the pinned stage from the tracked pin directory, materializes the head mirrors with it, builds the head stage.\n# stdout: the head binary path, and nothing else. Refusals land on stderr, before any work.\n",
-    "set -euo pipefail\nCHECKOUT=\"${1:?usage: $0 <checkout> <target-dir>}\"\nTARGET=\"${2:?usage: $0 <checkout> <target-dir>}\"\n",
+    "# Fresh-clone bootstrap: builds the pinned stage from the tracked pin directory, materializes the head mirrors with it, builds the head stage.\n# stdout: the head binary path, and nothing else. Refusals land on stderr, before any work.\n# POSIX sh: the CI floor wrapper invokes this file through 'sh -e -c', so nothing here may lean on bash.\n",
+    "set -eu\nCHECKOUT=\"${1:?usage: $0 <checkout> <target-dir>}\"\nTARGET=\"${2:?usage: $0 <checkout> <target-dir>}\"\n",
     "if [ ! -f \"$CHECKOUT/src/v1/seed-pin/Cargo.toml\" ] || [ ! -f \"$CHECKOUT/src/v1/seed-pin/Cargo.lock\" ]; then\n  echo \"seed bootstrap: refused: the pin directory $CHECKOUT/src/v1/seed-pin is missing its manifest or lockfile\" >&2\n  exit 1\nfi\n",
     "cd \"$CHECKOUT\"\n",
     concat(repo_self_seed_pinned_build_command(), "\n"),
