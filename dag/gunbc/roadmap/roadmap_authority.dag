@@ -3402,15 +3402,31 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       owner: "self-host",
       carriers: carrier(path: "dag/gunbc/plans/demand_engine_program.dag"),
       line: ticket(t: updated(t: updated(t: fields(
-        headline: "A native compiler artifact is reused across runs through its request key and the provider, and the seed-side cache path is retired",
-        boundary: "The remainder of the old demand-m1c: cross-run reuse exists today only as the seed's native product cache (six SHA-256 axes, a shared store). This moves it onto the request key and provider_serve, with the absent, stale and corrupt cases each taking its own typed arm (section 2.8).",
+        headline: "A native compiler artifact is reused across runs through its request key and the provider with a verified serve, and the seed-side cache path is retired",
+        boundary: "The remainder of the old demand-m1c after the split: the request's persistent materialization-store address is its own node (compiler-requests-carry-a-persistent-address); what remains here is seed-side integration -- moving native_product_cache's seed-side producer and identity consumers onto the one observed-bytes derivation -- cross-run serving through the request key and provider_serve with a verified read, the absent, stale and corrupt cases each taking its own typed arm (section 2.8), and retirement of the seed cache path.",
         displaced_cost: "Reuse lives in a frozen seed-side path that v2 cannot see or extend.",
-        first_slice: "Serve one NativeCompilerArtifactRequest through the request key from the shared store with a verified read.",
+        first_slice: "Serve one NativeCompilerArtifactRequest through the request key and provider_serve from the shared store with a verified read, the prerequisite node's address already in hand.",
         red_control: "(1) An unchanged request is served, not rebuilt. (2) A stale read set recomputes. (3) A corrupt stored result refuses and recomputes, never serves.",
-        out_of_scope: "Deleting the seed cache before provider_serve is the only producer.",
+        out_of_scope: "Minting the request's persistent materialization-store address and the cryptographic-axis migration: those are compiler-requests-carry-a-persistent-address, this node's prerequisite. Deleting the seed cache before provider_serve is the only producer stays refused inside this node's stages.",
         handback: "The served-hit receipt, the three controls and the retired seed path."
       ), on: "2026-11-23", note: "Declared 2026-11-23 when the demand engine was replanned as an intention (gunbc.plans.demand_engine_program section 5). Not yet centered."), on: "2026-12-01", note: "The first production consumer is the required job (gunbc.plans.demand_engine_program done-when (6)). Its fresh-build requirement is withdrawn (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01), so the change that serves v2-bootstrap's two compiler products from the shared store deletes GUNBC_NATIVE_PRODUCT_REUSE=fresh and the fast-lane unit with its thirty-step ancestor lookback rather than keeping either beside the hit (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01). A served hit is only as sound as its key: result-keys-derive-from-the-recorded-read-set records that native_product_cache derive_key omits generated providers the product reads, so the required job does not trust a hit before that key is complete. Measured 2026-12-01 on srv3 run 46584329717: the two products cost 24 and 38 minutes of an 88-minute required run.")),
       parent: in_project(project: "demand-engine", contribution: "The first cross-run reuse the engine owns."),
+    ),
+    roadmap_node(
+      identity: "rn_SQ4UMUV9OHCF6D92GGYLBW617N",
+      id: "compiler-requests-carry-a-persistent-address",
+      owner: "self-host",
+      carriers: carrier(path: "dag/gunbc/plans/demand_engine_program.dag"),
+      line: ticket(t: fields(
+        headline: "The six generation axes of a native compiler request are sha256 identities minted at their source, so the request carries a persistent store address",
+        boundary: "The part of demand-m1c's keying cut the persistent materialization store can see. Today the guarantee witness dag/test/claim/materialization_store_witness.dag asserts that every NativeCompilerArtifactRequest is refused a persistent address while its generation axes are structural fingerprints (its comment returns the flip with the demand-m1c generation identity migration; S6 L2b's wet reuse controls fail on that refusal). This node re-mints the six PreMaterializationIdentity and GenerationIdentity axes (producer_compiler, source_closure, target_model, toolchain, build_configuration, required_lens_contract) as sha256 identities at their source, one named cryptographic fold for the source-closure roster, and keys the provider subject through the store's own canonical_preimage_sha256 fold -- no second hash authority. The structural refusal stays a typed guard for structural fixtures.",
+        displaced_cost: "Every compiler-artifact request refuses in the persistent store, so cross-request compiler reuse has no address to consult, and S6 L2b's remote compiler route (remote-compile-reuses-the-compiler-build) is gated on the migration.",
+        first_slice: "Serve one NativeCompilerArtifactRequest through the provider into the persistent store as an ordinary HIT/MISS with all six axes cryptographic and no refused component.",
+        red_control: "(1) An unchanged request is consulted as an ordinary HIT/MISS, zero refused components. (2) Dropping any one causal axis from the keying changes the key: one production-only red per axis. (3) A synthetic structural component is still refused the persistent store.",
+        out_of_scope: "Retiring the seed-side native product cache path (src/v1/stage0/src/cli_run/native_product_cache.rs and the per-host and shared-store credential machinery): that stays with native-artifact-reuse-through-request-key, which this node now gates.",
+        handback: "The flipped guarantee witness with its positive control and structural guard, the per-axis invalidation controls with their red receipts, and the heal FixedPoint quote."
+      )),
+      parent: in_project(project: "demand-engine", contribution: "The key the persistent store can address: the first half of cross-run reuse, split out of native-artifact-reuse-through-request-key by the operator default msg_cdc01339."),
     ),
     roadmap_node(
       identity: "rn_01M8RCHMWCDGFNFPC70C78DRVA",
@@ -12039,6 +12055,40 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "pipeline-runs-in-seconds", contribution: "Makes the tail of the full job attributable without speculative fleet changes."),
     ),
     roadmap_node(
+      identity: "rn_XPVS5NA44JCXCWWEWMWIQGPO4R",
+      id: "ci-parse-publication-guard",
+      owner: "ci-performance",
+      carriers: concat(carrier(path: "dag/gunbc/parse_verdict_publish.dag"), carrier(path: "dag/gunbc/witness/compiler_gate_workflow.dag")),
+      line: ticket(t: fields(
+        headline: "P0 · The parse-verdict save states the success of the walk and digest it publishes",
+        boundary: "Authorized by gunbc.design_ruling::parse_verdict_save_states_its_walk_and_digest_trust_2026_12_14, on the proof of ci-parse-publication-proof. The audit save is guarded only by materialization_audit_publish_if. A failed walk or digest skips it through the implicit success(), but a skipped walk does not, and the walk and save guards are supplied separately.",
+        displaced_cost: "A walk guard that diverges from the save guard publishes an unwalked unit that every later pull request restores and trusts.",
+        first_slice: "Give parse_verdict_publish_walk_step_guarded a stable id. AND the walk's and parse_population_digest's outcome == success into the save guard, mirroring fast_lane_publish_gate, and bind the id where the audit job assembles the pair.",
+        red_control: "Evaluate the typed guard expression, never its parsed text: schedule on main with both outcomes success authorizes; a skipped or failed walk, a failed digest, a pull request event or another ref refuses. A guard built without the outcome terms must fail the skipped-walk case.",
+        out_of_scope: "Moving the save onto the push lane, changing the store, the key or the complete audit, or the fast-lane publisher.",
+        handback: "Show the emitted workflow diff limited to the walk id and the save condition, the evaluated controls green and the outcome-free mutant red, and unchanged receipt bytes when both steps succeed.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "pipeline-runs-in-seconds", contribution: "The only parse publisher fails closed on a walk that did not run."),
+    ),
+    roadmap_node(
+      identity: "rn_JRJDMMLDN4NGSEORUMNT2QORAJ",
+      id: "ci-parse-audit-publishes-for-the-live-compiler",
+      owner: "ci-performance",
+      carriers: concat(concat(carrier(path: "dag/gunbc/parse_verdict_publish.dag"), carrier(path: "dag/gunbc/parse_verdict_restore.dag")), carrier(path: "dag/gunbc/witness/compiler_gate_workflow.dag")),
+      line: ticket(t: fields(
+        headline: "P0 · The scheduled audit publishes a parse unit for the compiler main is running",
+        boundary: "The only parse publisher, the scheduled audit, has not published since 2026-12-12: runs 49146386573 (2026-12-13) and 49378878744 (2026-12-14) were cancelled at the 90-minute job limit inside 'Walk parse-population on default-branch push', entered about 72 and 73 minutes in. The newest stored unit predates #18007's content key. So the live compiler identity f1b7f948... has no unit at all, and every pull request's walk restores nothing and parses about 10,900 modules cold (49393384489, 49395961672 and 49415912904 all carry that same identity with RESTORED_PUBLICATION empty). A pull request then fits the job only by margin: #18058 passed at 1h28m; #18047 and #18061 were cut. A timed-out job is broken (gunbc.design_ruling::timed_out_job_is_broken_not_a_budget_to_raise_2026_12_14). The proof of ci-parse-publication-proof names this hazard.",
+        displaced_cost: "No pull request can reuse a parse verdict, so each one pays a cold walk behind the full build prefix, and the publisher that would end that cannot finish.",
+        first_slice: "Derive what the audit's walk consumes: the native CLI binary, the population and the compiler identity. Establish which steps of the audit job's prefix produce nothing the walk, the digest or the save reads, and remove them from that job, or order the walk before them, so the walk and save complete. Each step removed or reordered is justified by its consumer, not by a timing. Keep the parser identity as it is (it already hashes the tokenize, parse and schema closures, their emitted Rust, runtime and rustc) unless a dependency analysis shows an input is redundant. The cold path itself must also fit, since the audit is always cold for a new identity.",
+        red_control: "An audit job assembled without a step the walk consumes must refuse. An audit run on main must save a unit under <live identity>-<digest>, and the next pull request on that identity must restore it and report reused > 0. A unit saved by a different compiler must never be reused.",
+        out_of_scope: "Raising any job limit, splitting the walk, skipping or weakening it, or changing the publisher's schedule or authority. The save condition belongs to ci-parse-publication-guard.",
+        handback: "Establish all three by execution, within the existing limit: a genuinely cold compiler change completes its required job; the scheduled audit completes and saves a unit for the live identity; and a later pull request on that identity restores it, reports reused > 0, and produces verdicts identical to a cold walk over the same tree. Show the consumer derivation behind each change.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "pipeline-runs-in-seconds", contribution: "Pull requests reuse main's parse verdicts again."),
+    ),
+    roadmap_node(
       identity: "rn_F4BOG8BST1T30CEEOUXKPRM58M",
       id: "main-is-clean",
       owner: "debt",
@@ -12724,6 +12774,11 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "claims-run-on-the-remote-compile-route", parent: "remote-test-reports-why-it-ran-nothing"),
     edge(child: "lab-workers-validate-on-the-remote-compile-route", parent: "remote-compile-reuses-the-compiler-build"),
     edge(child: "remote-route-builds-the-seed", parent: "remote-compile-reuses-the-compiler-build"),
+    // Both edges record the wait on the cryptographic-axis migration node (operator default
+    // msg_cdc01339, escalation msg_6383bc74): S6 L2b's compiler-artifact store consult and the
+    // parent's seed-cache retirement both need it first. Edges, not prose.
+    edge(child: "remote-compile-reuses-the-compiler-build", parent: "compiler-requests-carry-a-persistent-address"),
+    edge(child: "native-artifact-reuse-through-request-key", parent: "compiler-requests-carry-a-persistent-address"),
     edge(child: "remote-route-runs-hermetic-gunbc-run-entries", parent: "remote-route-builds-the-seed"),
     edge(child: "remote-route-runs-hermetic-gunbc-run-entries", parent: "claims-run-on-the-remote-compile-route"),
     edge(child: "remote-build-door-admits-an-attachable-request", parent: "demand-serve-program-image"),
@@ -12813,6 +12868,7 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "ci-front-end-inputs", parent: "ci-reference-target-parse"),
     edge(child: "ci-native-entry-reuse", parent: "ci-native-hit-evidence"),
     edge(child: "ci-native-entry-reuse", parent: "native-artifact-reuse-through-request-key"),
+    edge(child: "ci-parse-publication-guard", parent: "ci-parse-publication-proof"),
     // #gunbc.plans.pipeline_runs_in_seconds::pipeline_runs_in_seconds_plan: the general cuts wait on the derivation map, the test-target
     // item waits on a clean main, and the CI redesign consumes every required-job member's answer.
     edge(child: "ci-required-run-cost", parent: "pipeline-derivation-map"),
@@ -15041,6 +15097,25 @@ fn guarantee_ladder_nodes() -> List<RoadmapNode> {
         handback: "Return: the census with hit counts and its named positive control; the executed three-leg set at one head with every leg rc and the heavy-slot acquisition line (HOST, BOOT, pid, owner, binary sha256 read from disk, tree sha, cgroup); the located diagnostic the unit arm now passes, or the argument for why the unit arm must still be refused, naming the typing context it would need and file:line of a working caller; the accepted unit-arm control added beside the fallthrough red in src/v2/test/claim/body_lowering/statement_if_lowering.dag; and the gunbc.design_ruling entry with the operator's own words if the unit arm stays refused, because refusing a statement that produces no value contradicts the ruling the accepted wall implements, and that call is the operator's and not this lane's.",
       ), on: "2026-11-27", note: "Non-dispatchable by lane manager royal-newt-240 per codex review 99494 on gunb-ai/gunbc#17188: the boundary already forbids dispatch until gunb-ai/gunbc#17145 is on main, and the executable dispatch decision must not contradict that prose. The spawner reads the field and not the boundary -- fn gunbc.roadmap.roadmap_spawner::node_is_spawnable (dag/gunbc/roadmap/roadmap_spawner.dag:287) to :290 matches on n.dispatch and returns false for NotDispatchable -- so a row that carries dispatchable() can be spawned while its author calls it premature. Measured again in this tree before removing the field: fn body_lower_else_less_if_statement has 3 hits in src/v2/compiler/body_lowering_fold.dag at origin/main, its call is at :9179 and its admitted statement bind is constructed at :9622, so the precondition is unmet and LEG 1 of the red control has no tree to run on. Planning re-adds dispatchable() in the PR that lands #17145, or earlier if the precondition is met by another change. Criteria fields (brief, red_control, handback) are byte-identical to the reviewed head, so node_criteria_digest is unmoved; the field removed is not among its inputs.")),
       parent: in_project(project: "v2-compiler-live", contribution: "A compiler that refuses what it cannot type, and cannot say which it has, makes authors write around the language; the honest place for that judgement is where types exist."),
+    ),
+    // Filed 2026-12-14 as an ad hoc planning leaf under the operator decision "File leaf, staff when a seat frees"
+    // (manager msg relayed by bold-eagle-238). Planning row only; no compiler change, no corpus change here.
+    roadmap_node(
+      identity: "rn_DOHPB0DFQIOVNJ3KFGHOG5EFLF",
+      id: "compute-digest-batches-non-tail-effectful-self-recursion-is-inexpressible",
+      owner: "language-integrity",
+      carriers: concat(concat(carrier(path: "dag/gunbc/compute/work_provider_local.dag"), carrier(path: "src/v1/05_emit_rust.dag")), carrier(path: "dag/test/claim/effectful_item_kind_collapse_witness.dag")),
+      line: ticket(t: fields(
+        headline: "compute_digest_batches is non-tail effectful self-recursion the Rust realization cannot lower: rewrite it with an accumulator so the self-call is in tail position",
+        boundary: "Member of v2-compiler-live, beside conditional-effect-statement-in-non-tail-position-is-inexpressible — the same family: an effect form whose spelling the Rust realization cannot lower. dag/gunbc/compute/work_provider_local.dag:440 compute_digest_batches reads the effectful compute_digest_batch at :444 and then calls itself inside the SCRUTINEE of the second match, at :447. The refusal is honest: src/v1/05_emit_rust.dag:18478 raises EffectfulSelfRecursionUnrealized, whose text is src/v1/00_core.dag:883 (effectful declaration ... calls itself outside tail position). THE REPAIR: rewrite the batching loop with an accumulator so the recursive call is the tail call of the declaration and the effectful batch read sequences before it; the digests concatenate in path order, provably the same list the nested fold produces. WHEN THE RED IS SHOWABLE (settled by a direct-module compile on main, recorded in red_control): the direct emission of this module already raises the refusal on main today — the mistyped arm literals of the #18021 lineage are type-admitted in a single-module closure, so the recursion refusal is the blocking diagnostic there. The cons-pattern-binders-take-the-scrutinee-element-type revision (rn_J4EFIHM2F4G2BJ4PWRLB2PSRGD) conditions only the whole-program apply_legs reading, where those literals are mistyped and the recursion stays hidden behind them. No prerequisite edge is declared: this leaf's acceptance never waits on that revision, and that revision never waits on this leaf.",
+        displaced_cost: "The module cannot be emitted through the Rust realization while the recursion keeps its spelling: every consumer that needs the whole corpus digested in batches meets the refusal at the declaration. On the whole-program route the mistyped arm literals of the #18021 lineage hide the position that triggers it until the cons-bearing revision lands, which is why this leaf's emission red is judged on the direct module, where it is already visible on main.",
+        first_slice: "Reproduce the located refusal by the bounded direct-module compile (shown on main at 5979885ff31260de1330049ac4f417b5976b42dc: the emit of gunbc.compute.work_provider_local blocking on EffectfulSelfRecursionUnrealized naming compute_digest_batches), then the accumulator rewrite, then the same route green at one head.",
+        red_control: "RED (condition, not a declared edge): on main the DIRECT emit of this module already refuses — a bounded compile on main at 5979885ff31260de1330049ac4f417b5976b42dc (gunbc compile --entry dag/gunbc/compute/work_provider_local.dag --source-root dag --source-root src/v2 --target rust) answers exactly ONE blocking diagnostic, error[dag/gunbc/compute/work_provider_local.dag:440:1] effectful declaration 'compute_digest_batches' calls itself outside tail position, with no cast refusals stopping that closure earlier; the WHOLE-PROGRAM reading (apply_legs reaching this module) additionally requires the head CARRYING cons-pattern-binders-take-the-scrutinee-element-type, whose #18052 evidence already names this refusal as its one remaining blocker (the reading beside it today: dag/test/claim/effectful_item_kind_collapse_witness.dag runs the same diagnostic against a planted non-tail source). GREEN: the same emit route answers with no blocking diagnostic after the accumulator rewrite, the batched and non-batched readings agreeing on one corpus.",
+        out_of_scope: "Widening or softening the emitter check — the refusal is honest, and no fallback or ambient arm may be added (gunbc.design_argument::fail_closed); tail recursion modulo cons (gunbc.recurring_failure_mode::a_cons_around_a_self_call_rebuilds_the_result_per_element owns that repair, and it is a different failure mode); every other declaration in gunbc.compute; the mistyped variant-arm record literals themselves, which belong to the sibling leaf cons-pattern-binders-take-the-scrutinee-element-type — no edge is declared between the two: that leaf's handback already names this recursion refusal as its remaining blocker (its apply_legs whole-program reading), so a declared prerequisite would deadlock acceptance in both directions.",
+        handback: "The direct-module refusal quoted on main (the bounded compile already on record), the same direct-module route green after the rewrite at one head with the binary identity read from the executed binary, the behavioural pair (batched and non-batched readings equal), and any heal converged to FixedPoint; the whole-program apply_legs reading is reported additionally when its cons-bearing condition is on the head, and gates nothing.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "v2-compiler-live", contribution: "The corpus spells its effectful loops in the one shape the realization cannot lower; the language's honest refusal is answered by re-spelling the loop, not by widening the refusal."),
     ),
   ]
 }

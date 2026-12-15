@@ -1,0 +1,21 @@
+module gunbc.run_step_target_capability_step
+
+import std.types { Int }
+import gunbc.ci.ci_run_step_target { gunbc_run_step_target }
+
+// THE HOLDING CONTROL FOR A CAPABILITY ENTRY: the (module, function) pair names a real top-level fn that
+// normalization can drop. The check's entry half reads the raw declaration projection the load kept at the
+// target's FIRST parse (v2.compiler.live_resolution_context::LiveContextRawEntry), which is upstream of every
+// stage that could prune it -- so both sites here resolve and the root holds.
+data run_step_target_capability_target: Int = gunbc_run_step_target(
+  module: "gunbc.run_step_target_capability_home",
+  function: "run_step_target_capability_entry",
+)
+
+// THE CONTROL BESIDE IT: the same module's ordinary entry. It answers from the same retained projection, so a
+// reader can tell "the capability entry was refused" apart from "the whole root was refused" -- only the first
+// is the failure this pair catches.
+data run_step_target_plain_target: Int = gunbc_run_step_target(
+  module: "gunbc.run_step_target_capability_home",
+  function: "run_step_target_plain_entry",
+)

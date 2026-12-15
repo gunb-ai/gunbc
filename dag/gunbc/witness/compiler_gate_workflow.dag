@@ -137,6 +137,7 @@ import gunbc.emitted_subject_build_gate {
   emitted_subject_build_rows,
   emitted_subject_build_command,
   emitted_subject_build_step_name,
+  emitted_subject_self_host_step_id,
   native_fault_experiment_env_name,
   emitted_subject_fault_experiment_expression,
   native_product_reuse_env_name,
@@ -786,6 +787,34 @@ fn compiler_gate_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep>
   })
 }
 
+// THE AUDIT JOB EMITS AND BUILDS ONLY THE v2-native-cli SUBJECT, NOT self-host. The scheduled
+// parse-verdict-audit job's own work is the parse-verdict publisher walk and its receipt save, both
+// of which read the `gunbc` binary the prelude built and the v2-native-cli product; nothing in that
+// job consumes the self-host step's outputs -- no step id is referenced by an `if:`, no cache key, no
+// fast-lane logic, no receipt or identity the walk writes, and no cache save (the walk and its save
+// key off the v2-native-cli step and the parse-population digest). The self-host emit-and-build is
+// the required job's control (it stays there, both subjects); on the scheduled audit it measured
+// 26m of the 90-minute job before the walk was cancelled at the cap (run 49378878744). Dropping it
+// here removes unused reach from the audit only -- the required job and its both-subjects control
+// (compiler_gate_emit_build_bound_steps, fed by compiler_gate_emit_build_subject_bound_steps above)
+// are untouched. The drop is by the row's modeled step id, not by a retyped string
+// (gunbc.design_argument::single_authority).
+fn compiler_gate_audit_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep> {
+  list_map(
+    xs: filter(
+      required_ci_emitted_subject_obligations(),
+      subject => subject.row.step_id != emitted_subject_self_host_step_id,
+    ),
+    f: fn(subject) {
+      CompilerGateBoundStep {
+        step: compiler_gate_emit_build_step(subject: subject),
+        role: consumes_only(capabilities: [CargoCapability]),
+        step_name: emitted_subject_build_step_name(row: subject.row),
+      }
+    },
+  )
+}
+
 // THE PRELUDE IS THE FLEET HEAD PLUS THE SEED BUILD, because the subject steps need exactly that on
 // the fleet: the judged checkout, an isolated toolchain home (and the guard requiring it), a pinned
 // default, and the `gunbc` binary the instruments are invoked through. NO NATIVE PRODUCT STORE STEP:
@@ -1185,7 +1214,7 @@ fn compiler_gate_parse_verdict_audit_bound_steps() -> Outcome<List<CompilerGateB
       ),
     ),
     concat(
-      compiler_gate_emit_build_subject_bound_steps(),
+      compiler_gate_audit_emit_build_subject_bound_steps(),
       [
         CompilerGateBoundStep {
           step: parse_verdict_publish_walk_step_guarded(if_value: materialization_audit_publish_if()),

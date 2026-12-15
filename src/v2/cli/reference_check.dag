@@ -17,9 +17,8 @@ import std.annotation_reference {
 }
 import v2.cli.population_verbs { PopulationReport }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.live_resolution_context { LiveContextLoad, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_empty, live_context_load_modules, live_context_roots_after }
+import v2.compiler.live_resolution_context { LiveContextLoad, LiveContextRawEntry, RawEntryRetention, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_demands, live_context_load_empty, live_context_load_modules, live_context_roots_after, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor }
 import v2.compiler.normalized_tree { normalized_tree_roots_to_nodes }
-import v2.compiler.parse { PreparedGrammar, parse_module_prepared_seeded }
 import v2.compiler.name_resolve { ResolutionContext }
 import v2.compiler.module_acquisition {
   AcquisitionEnv,
@@ -35,10 +34,10 @@ import v2.compiler.module_acquisition {
   enumerate_bound_modules,
   population_member,
 }
-import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome, program_assembly_phase_tokenize }
+import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
 import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest, module_file_key, source_root_set_from_ingest }
-import v2.compiler.tokenize { tokenize_artifact_prepared, PreparedLexRules }
-import v2.extdeps.languages.dag { dag_language_model, dag_string_literal_decoded_text, dag_string_literal_value_optional, qualified_name_from_module_node, dag_node_is_fn_decl, dag_surface_kw_then_ident_from_captured, parse_production_captured_child_optional }
+import v2.compiler.tokenize { tokenize_artifact_prepared }
+import v2.extdeps.languages.dag { dag_language_model, dag_string_literal_decoded_text, dag_string_literal_value_optional, qualified_name_from_module_node }
 import v2.std.compilers.body_lowering { application_head_read, ApplicationHeadFound, ApplicationHeadRefused, NotApplicationHead, ArrowHead, AtomHead }
 import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_last_segment, qualified_name_spine_shape_present, qualified_name_to_dotted_string }
 import v2.std.compilers.lexing { LexArtifact, Token, UnboundSourceAnnotation, lex_artifact_annotations, lex_artifact_semantic_tokens, token_stream_all }
@@ -158,6 +157,14 @@ fn reference_walk_counted(walk: ReferenceWalk) -> ReferenceWalk {
 // an EXACT substring pre-filter -- never a pattern, never a regex, never a heuristic
 // (v2.compiler::the_cost_of_a_grammars_lexical_rulesets_bound_binds_its_lexers_admission): a module
 // none of them hits contains nothing to extract.
+//
+// The two prefilter halves settle DIFFERENT questions and each is used for only its own. has_target is the SOURCE-text
+// spelling of any enrolled constructor; the token scan in reference_walk_target_sites asks the SAME question of the
+// artifact's semantic tokens -- and a token's lexeme is a substring of the source, so text-absence (has_target false)
+// already settles token-absence: reference_walk_target_sites can only append nothing. So a candidate admitted for a
+// MARKER alone (has_marker true, has_target false) returns its annotation walk directly and never pays for that token
+// scan; only a module whose text could spell a constructor goes on to the token and AST checks, which use the existing
+// roster. The split is behaviour-preserving: the skipped call was a proof no-op on that input.
 fn reference_walk_read(env: AcquisitionEnv, caller: String, file: String, content: String, walk: ReferenceWalk) -> ReferenceWalk {
   let has_marker = string_contains(s: content, pattern: annotation_reference_marker) && string_contains(s: content, pattern: "::")
   let has_target = run_step_target_text_contains_constructor(text: content)
@@ -167,7 +174,8 @@ fn reference_walk_read(env: AcquisitionEnv, caller: String, file: String, conten
       match tokenize_artifact_prepared(text: content, file: symbol_intern_lexeme(lexeme: file), prepared: env.lex) {
         Rejected { diagnostics: _ } => reference_walk_unread(walk: walk, line: concat(file, ": not lexed, so its annotations and run-step targets were not observed"))
         Accepted { value: artifact, diagnostics: _ } =>
-          reference_walk_target_sites(walk: reference_walk_annotations(walk: walk, file: file, annotations: if has_marker { lex_artifact_annotations(artifact: artifact) } else { [] }), file: file, caller: caller, artifact: artifact)
+          let annotated = reference_walk_annotations(walk: walk, file: file, annotations: if has_marker { lex_artifact_annotations(artifact: artifact) } else { [] })
+          if has_target { reference_walk_target_sites(walk: annotated, file: file, caller: caller, artifact: artifact) } else { annotated }
       }
   }
 }
@@ -733,39 +741,54 @@ fn run_step_target_callee_cache(sites: List<RunStepTargetSite>, context: Resolut
   }
 }
 
-// WHAT ONE TARGET MODULE'S PARSE SAYS ABOUT ITS TOP-LEVEL ENTRIES, derived once per demanded module and read
-// by every site that names it. The five states are the five fail-closed causes the per-site path already
-// distinguished, kept distinct: never read (absent from the standing population), read-then-refused (with the
-// reader's cause), read but does not tokenize, tokenizes but does not parse, and parses with its set of
-// top-level fn names. What the SITE adds over the module is only the function name it asks about, which is a
-// lookup in that set.
+// WHAT ONE TARGET MODULE'S PARSE SAYS ABOUT ITS TOP-LEVEL ENTRIES, read by every site that names it.
+// The causes stay distinct -- never read (absent from the standing population), read-then-refused
+// (with the reader's cause), read but does not tokenize, tokenizes but does not parse, parses with its
+// set of top-level fn names, and the fail-closed sixth: a read whose first parse kept no projection.
+// WHAT THIS USED TO DO IS GONE: it took the standing read and ran the lexer and the parser over it
+// again, once per demanded module, to answer a question the load's own parse had already settled
+// (gunbc.recurring_failure_mode::a_stage_discards_a_fact_its_consumer_must_recover, receipt
+// "Preserve raw function names and the lex or parse failure at the first parse, before
+// normalization"). The four states that come from the PARSE are now reads of the load's retained
+// LiveContextRawEntry, and the two that come from ACQUISITION still come from the standing map -- the
+// acquisition, normalization and callee verdicts stay separate authorities, each read from its own
+// carrier. What the SITE adds over the module is only the function name it asks about, which is a
+// lookup in the retained set.
 type RunStepTargetEntryScan
   = EntryScanAbsent
   | EntryScanUnread { cause: String }
   | EntryScanUnlexable
   | EntryScanUnparseable
+  | EntryScanUnretained
   | EntryScanScanned { declares: Map<String, Bool> }
 
 fn run_step_target_scan_cache_empty() -> Map<String, RunStepTargetEntryScan> {
   empty_map()
 }
 
-// The scan of one named target module: its standing decides whether there is a read to scan at all, and the
-// two absence causes stay as distinct as the per-site path kept them.
-fn run_step_target_entry_scan_of(standing: Map<String, CitedModule>, module_name: String, lex: PreparedLexRules, grammar: PreparedGrammar) -> RunStepTargetEntryScan {
+// The scan of one named target module: its STANDING decides whether there is a read to scan at all
+// (and carries the reader's cause when there is not), and the load's RETAINED PROJECTION decides what
+// that read's parse said. THE FUNCTION HOLDS NO LEXER AND NO GRAMMAR, which is the structural half of
+// the handback: a second lex or parse of a loaded target is not merely avoided here, it cannot be
+// written here.
+fn run_step_target_entry_scan_of(standing: Map<String, CitedModule>, raw: Map<String, LiveContextRawEntry>, module_name: String) -> RunStepTargetEntryScan {
   match map_lookup(m: standing, key: module_name) {
     Absent => EntryScanAbsent
     Present { value: CitedModuleUnread { cause: cause } } => EntryScanUnread { cause: cause }
-    Present { value: CitedModuleRead { read: read } } =>
-      match program_assembly_phase_tokenize(read: read, lex: lex) {
-        Rejected { diagnostics: _ } => EntryScanUnlexable
-        Accepted { value: token_stream, diagnostics: _ } => match parse_module_prepared_seeded(tokens: token_stream, prepared: grammar, seed: occurrence_id_allocator_initial()) {
-          Rejected { diagnostics: _ } => EntryScanUnparseable
-          Accepted { value: artifact, diagnostics: _ } => EntryScanScanned { declares: run_step_target_declared_names(tree: artifact.tree) }
-        }
+    Present { value: CitedModuleRead { read: _ } } =>
+      match map_lookup(m: raw, key: module_name) {
+        // The load attempts every module its caller names, and every demanded target module was named
+        // to it (run_step_target_cited_module_names joins each site's literal module argument), so this
+        // arm is unreachable by construction -- it refuses, as the never-read arm does, so a bookkeeping
+        // slip can only ever red a site, never certify one (gunbc.design_argument::fail_closed).
+        Absent => EntryScanUnretained
+        Present { value: RawEntryUnlexable } => EntryScanUnlexable
+        Present { value: RawEntryUnparseable } => EntryScanUnparseable
+        Present { value: RawEntryDeclared { names: names } } => EntryScanScanned { declares: names }
       }
   }
 }
+
 
 // WHICH MODULE A SITE DEMANDS a scan for: the module argument must be a literal AND the callee must be
 // confirmed to BE the constructor -- the only shape whose verdict reads the target module. A site that is not
@@ -784,10 +807,10 @@ fn run_step_target_demanded_entry_module(site: RunStepTargetSite, callees: Map<S
 
 // THE DISTINCT ENTRY DEMANDS of the sites: every target module some site's verdict will read, deduped by module
 // name. This is the census the scan cache is built from, and it is what makes the bound checkable: the number of
-// lexes+parses of target modules equals the number of DISTINCT DEMANDED MODULES, not the number of sites, because
-// run_step_target_entry_scans maps this roster to one scan per key and nothing else. Before this cut the per-site
-// path lexed, parsed and subtree-walked the target module once per SITE naming it, and re-resolved the callee
-// verdict once per site too.
+// PARSES of target modules is the number of DISTINCT MODULES THE LOAD WAS ASKED TO READ, and the entry route
+// itself adds none (run_step_target_entry_scans maps this roster to one READ of the load's retained projection,
+// and nothing else). Before the load kept the projection this roster was mapped to one lexer-and-parser run per
+// key, and before the caches above it was one per SITE naming the module.
 fn run_step_target_demand_set_empty() -> Map<String, Bool> {
   empty_map()
 }
@@ -803,28 +826,29 @@ fn run_step_target_demanded_entry_modules(sites: List<RunStepTargetSite>, callee
   }
 }
 
-// THE ENTRY SCANS, ONE PER DEMANDED MODULE: the roster above mapped to a scan each. A module appearing in ten
-// sites appears here once.
-fn run_step_target_entry_scans(demanded: List<String>, standing: Map<String, CitedModule>, lex: PreparedLexRules, grammar: PreparedGrammar, acc: Map<String, RunStepTargetEntryScan>) -> Map<String, RunStepTargetEntryScan> {
+// THE ENTRY SCANS, ONE PER DEMANDED MODULE: the roster above mapped to a read of the load's retained
+// projection each. A module appearing in ten sites appears here once, and reading it ten times would
+// still be ten lookups -- the parse behind the value ran once, in the load that already had the read.
+fn run_step_target_entry_scans(demanded: List<String>, standing: Map<String, CitedModule>, raw: Map<String, LiveContextRawEntry>, acc: Map<String, RunStepTargetEntryScan>) -> Map<String, RunStepTargetEntryScan> {
   match demanded {
     Empty => acc
     Cons { head: module_name, tail: rest } =>
-      run_step_target_entry_scans(demanded: rest, standing: standing, lex: lex, grammar: grammar, acc: map_insert(m: acc, key: module_name, value: run_step_target_entry_scan_of(standing: standing, module_name: module_name, lex: lex, grammar: grammar)))
+      run_step_target_entry_scans(demanded: rest, standing: standing, raw: raw, acc: map_insert(m: acc, key: module_name, value: run_step_target_entry_scan_of(standing: standing, raw: raw, module_name: module_name)))
   }
 }
 
 // With the callee confirmed to be the constructor, the (module, function) pair must name a real declaration.
 // A non-literal argument refuses typed at the site (never skipped -- it is the un-checkable route). Existence is
-// read by RUNNING THE FRONT END'S OWN PARSE STAGE over the target module's standing read and scanning its RAW
-// (pre-normalize) tree -- NOT by normalizing the target in the bounded resolution context. A run-step target is a
-// run-time ENTRY, typically a capability-using `fn e() -> ProcessExit uses ...`. ImportScoped finish PRUNES such
-// entries from the ACTIVE roots (resolver answers ModuleAbsent for real entries), and normalize_scoped DROPS the
-// whole fn whose `uses` capability is out of scope -- both downstream of the parse, so stopping AT the parse is
-// what keeps a real entry from being refused. The parse is the very `program_assembly_phase_tokenize` +
-// `parse_module_prepared_seeded` the canonical front end composes before `normalize_scoped` (realized natively:
-// normalize consumes its output), given a fresh scope so it is an isolated per-file parse of one standing read.
-// The scan keys on the fn-declaration PRODUCTION (dag_node_is_fn_decl), not a spelling, so a same-named data or
-// type does not satisfy it.
+// read from the RAW (pre-normalize) declaration projection the load kept when it first parsed the target module
+// (v2.compiler.live_resolution_context::LiveContextRawEntry) -- NOT by normalizing the target in the bounded
+// resolution context, and NOT by parsing the standing read a second time. A run-step target is a run-time ENTRY,
+// typically a capability-using `fn e() -> ProcessExit uses ...`. ImportScoped finish PRUNES such entries from the
+// ACTIVE roots (resolver answers ModuleAbsent for real entries), and normalize_scoped DROPS the whole fn whose
+// `uses` capability is out of scope -- both downstream of the parse, which is why the retained fact is the parse's
+// and not the root's (gunbc.integration_concern::normalize_drops_fn_with_out_of_scope_capability: 27 real entries
+// answered DeclarationAbsent when read off the normalized roots). The retained set is keyed on the fn-declaration
+// PRODUCTION, not a spelling, so a same-named data or type -- or a string literal spelling the name -- does not
+// satisfy it.
 fn run_step_target_entry_line(site: RunStepTargetSite, scans: Map<String, RunStepTargetEntryScan>) -> Optional<String> {
   match site.module_arg {
     RunStepTargetNotLiteral { text: mt } =>
@@ -841,12 +865,16 @@ fn run_step_target_entry_line(site: RunStepTargetSite, scans: Map<String, RunSte
 // Existence of the (module, function) entry, fail-closed on distinct causes, each located at the site:
 //  - the module was never read (absent from the standing population, or read-then-Unread) ->
 //    RunStepTargetModuleAbsent, carrying the acquisition cause;
-//  - the module was read but its source no longer tokenizes or parses -> RunStepTargetModuleUnreadable (its own
-//    name: a different failure needing a different remedy than a missing module or a missing name, which is why it
-//    is not folded into either -- gunbc.design_argument::single_authority);
+//  - the module was read but its source no longer tokenizes, or tokenizes and does not parse ->
+//    RunStepTargetModuleUnreadable, ONE cause phrase per stage ("did not tokenize" / "did not parse"): a
+//    different failure needing a different remedy than a missing module or a missing name, which is why it is
+//    not folded into either -- gunbc.design_argument::single_authority;
+//  - the module was read and the load kept no projection for it -> RunStepTargetEntryUnretained, a
+//    bookkeeping slip, located and refused, never certified;
 //  - the module parses but declares no top-level fn of that name -> RunStepTargetDeclarationAbsent.
 // The read/unread cause comes from the SAME standing map the marker path builds (cited_targets_read), so both kinds
-// of demand agree on whether a module is even in the population; the existence read is the front end's own parse.
+// of demand agree on whether a module is even in the population; the entry fact comes from the same load that
+// resolved the callee, so both kinds of demand agree on what the module declares.
 fn run_step_target_existence_refusal(site: RunStepTargetSite, module_name: String, function_name: String, scans: Map<String, RunStepTargetEntryScan>) -> Optional<String> {
   match map_lookup(m: scans, key: module_name) {
     // Every demanded module was scanned before this loop ran (run_step_target_entry_scans walks the same
@@ -862,6 +890,8 @@ fn run_step_target_existence_refusal(site: RunStepTargetSite, module_name: Strin
       Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleUnreadable: the target module ", module_name, " was read but its source did not tokenize, so its ", site.constructor.function_label, " could not be verified") }
     Present { value: EntryScanUnparseable } =>
       Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleUnreadable: the target module ", module_name, " was read but its source did not parse, so its ", site.constructor.function_label, " could not be verified") }
+    Present { value: EntryScanUnretained } =>
+      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetEntryUnretained: the target module ", module_name, " was read, but the load that read it kept no declaration projection for it, so its ", site.constructor.function_label, " could not be confirmed -- this is NOT evidence the entry is absent, so it refuses rather than skips") }
     Present { value: EntryScanScanned { declares: declares } } =>
       match map_lookup(m: declares, key: function_name) {
         Present { value: _ } => Absent
@@ -871,44 +901,41 @@ fn run_step_target_existence_refusal(site: RunStepTargetSite, module_name: Strin
   }
 }
 
-// THE TOP-LEVEL fn NAMES one module's RAW PARSE TREE declares, keyed so each site's question is a lookup
-// instead of a subtree walk. node_subtree_nodes filtered by dag_node_is_fn_decl IS the top-level scan: the
-// grammar mints no nested fn DECLARATIONS (a lambda is an fn expression under a different production), so
-// every fn-declaration production node in a module's tree is a top-level entry. Keying on the production, not
-// a spelling, is what keeps a same-named data/type from satisfying it. This runs on the PRE-NORMALIZE tree, so
-// a capability entry that ImportScoped finish would prune still counts. It runs ONCE PER DEMANDED MODULE
-// (run_step_target_entry_scans), where the per-site path ran it once per SITE naming the module.
-fn run_step_target_declared_names(tree: Node) -> Map<String, Bool> {
-  let no_names: Map<String, Bool> = empty_map()
-  fold_list(xs: node_subtree_nodes(root: tree), empty: no_names, cons: fn(acc, node) {
-    if dag_node_is_fn_decl(node: node) {
-      match run_step_target_fn_decl_name(node: node) {
-        Absent => acc
-        Present { value: name } => map_insert(m: acc, key: name, value: true)
-      }
-    } else {
-      acc
-    }
-  })
-}
-
-// The fn-declaration's own name, read off the PARSE production: its captured child (the parse-stage projection)
-// decoded as the `fn <ident>` keyword-then-identifier pair. parse_production_captured_child_optional -- not the
-// body-lowering accessor -- because the tree is the raw parse output, before any shell was lowered. Absent when
-// the production carries no readable name, which declares nothing and so joins no key.
-fn run_step_target_fn_decl_name(node: Node) -> Optional<String> {
-  match parse_production_captured_child_optional(node: node) {
-    Absent => Absent
-    Present { value: captured } => match dag_surface_kw_then_ident_from_captured(captured: captured) {
-      Absent => Absent
-      Present { value: sym } => Present { value: symbol_lexeme(sym: sym) }
-    }
-  }
-}
+// THE TOP-LEVEL fn NAMES one module's raw parse declares now live with the stage that holds the parse:
+// v2.compiler.live_resolution_context live_context_declared_fn_names, called once per read at the parse
+// (LiveContextRawEntry). The entry check reads that retained projection through
+// run_step_target_entry_scan_of; it no longer holds a lexer, a grammar or a subtree walk.
 
 fn supported_sites(sites: List<ReferenceSite>) -> List<ReferenceSite> {
   let kept: List<ReferenceSite> = []
   fold_list(xs: sites, empty: kept, cons: fn(acc, s) { if reference_site_supported(site: s) { list_snoc_item(xs: acc, item: s) } else { acc } })
+}
+
+// THE RETENTION BOUND OF ONE CHECK: a raw declaration projection is kept only where the entry check could
+// actually be the asker, and the arms are exhaustive -- there is no way to ask for the projection of
+// everything. Two sources, both bounded by this check's own demand:
+//  - the modules the sites DEMAND: the literal `module:` each site names, which is the question the entry
+//    check will answer (run_step_target_cited_module_names is the census of those, the same census the scan
+//    cache is built over); and
+//  - the FIRST BATCH the caller is about to read: before it exists no site has been read, so a module that
+//    turns out to be demanded could already have joined that batch -- as a queued caller (a target module
+//    that itself spells the constructor is queued by the walk) or as the home of a cited name. Bounded by
+//    what this check's walk queued and its citations named, never by a transitive closure.
+// Everything else that joins -- a re-export hop home, a relay the resolver needed for some other name -- is
+// asked about by nobody and keeps nothing. With no queued caller there is no site, no demand and no
+// projection at all, so the marker-only run pays what it paid before this existed.
+fn run_step_target_entry_retention(target_callers: List<ReferenceWalkCaller>, first_batch: List<String>) -> RawEntryRetention {
+  if is_empty(xs: target_callers) {
+    DiscardRawEntries
+  } else {
+    RetainRawEntriesFor { demanded: run_step_target_name_set(names: first_batch) }
+  }
+}
+
+// A DEMAND SET from names: a demand is a name, never a count or a shape, so the bound is inspectable by any
+// caller -- including the claim that pins it.
+fn run_step_target_name_set(names: List<String>) -> Map<String, Bool> {
+  fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
 }
 
 // The target universe is built ONCE -- ONE resolution context, finished a single time -- from the union of every
@@ -925,10 +952,10 @@ fn supported_sites(sites: List<ReferenceSite>) -> List<ReferenceSite> {
 // the whole verdict build is one uniform named-function shape rather than a mix of recursion and closures.
 // The two per-demand derivations are built over the site list FIRST, each once per key, and the loop below reads
 // them; the loop itself, its order and its push shape are exactly as they were.
-fn run_step_target_verdicts(context: ResolutionContext, lex: PreparedLexRules, grammar: PreparedGrammar, standing: Map<String, CitedModule>, pending: List<RunStepTargetSite>, acc: ReferenceVerdicts) -> ReferenceVerdicts {
+fn run_step_target_verdicts(context: ResolutionContext, raw: Map<String, LiveContextRawEntry>, standing: Map<String, CitedModule>, pending: List<RunStepTargetSite>, acc: ReferenceVerdicts) -> ReferenceVerdicts {
   let callees = run_step_target_callee_cache(sites: pending, context: context, acc: run_step_target_callee_cache_empty())
   let demanded = run_step_target_demanded_entry_modules(sites: pending, callees: callees, acc: run_step_target_demand_set_empty())
-  let scans = run_step_target_entry_scans(demanded: map_support_keys(m: demanded), standing: standing, lex: lex, grammar: grammar, acc: run_step_target_scan_cache_empty())
+  let scans = run_step_target_entry_scans(demanded: map_support_keys(m: demanded), standing: standing, raw: raw, acc: run_step_target_scan_cache_empty())
   run_step_target_verdicts_go(callees: callees, scans: scans, pending: pending, acc: acc)
 }
 
@@ -962,7 +989,11 @@ fn reference_verdicts(env: AcquisitionEnv, sites: List<ReferenceSite>, target_ca
         fold_list(xs: supported, empty: fold_list(xs: target_callers, empty: unsupported, cons: fn(acc, c) { reference_verdicts_push(acc: acc, line: Present { value: concat(c.file, ": RunStepTargetUnread: the cited modules' ingest scope could not be formed, so its run-step target was not checked") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules' ingest scope could not be formed") }) })
       Accepted { value: scope, diagnostics: _ } => {
         let lm = dag_language_model()
-        let named = live_context_load_modules(load: live_context_load_empty(seed: occurrence_id_allocator_initial()), by_name: targets.by_name, modules: targets.readable, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
+        // THE LOAD KEEPS a raw declaration projection only where the entry check below could be the one
+        // that asks -- see run_step_target_entry_retention for the bound and its reason. No queued run-step
+        // caller means no site means no demand, so a marker-only run pays no projection walk, exactly as it
+        // pays nothing else for targets (the home seeding above is gated on the same test).
+        let named = live_context_load_modules(load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: run_step_target_entry_retention(target_callers: target_callers, first_batch: targets.readable)), by_name: targets.by_name, modules: targets.readable, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
         // How many roots the load held BEFORE the target modules joined. The second load appends each root it
         // normalizes and appends nothing for a module that refused, so the roots the growth owns are exactly the
         // tail past this count -- the second hop pass runs over those, and only those (see below).
@@ -975,9 +1006,17 @@ fn reference_verdicts(env: AcquisitionEnv, sites: List<ReferenceSite>, target_ca
         let names = fold_list(xs: run_step_target_decl_names(target_sites: target_sites), empty: cited_decl_names(sites: supported), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
         // The named target modules (from the extracted literals) and the re-export hop homes join the SAME load,
         // so their entries resolve against the one context this function then finishes.
-        let extra = list_append(left: live_context_hop_homes(load: named, names: names), right: map_support_keys(m: run_step_target_cited_module_names(target_sites: target_sites)))
+        let demanded_targets = run_step_target_cited_module_names(target_sites: target_sites)
+        let extra = list_append(left: live_context_hop_homes(load: named, names: names), right: map_support_keys(m: demanded_targets))
+        // THE DEMAND IS NAMED BEFORE THE ROUND THAT READS IT (RawEntryRetention): every module a site's
+        // literal `module:` names is now a demand, so the round below keeps a projection for exactly those --
+        // and for nothing else. The hop homes riding in on `extra`, and the relay homes of the round after
+        // it, were never asked about by anyone: they join so the resolver can reach a name, and they keep no
+        // projection. A demanded target that had ALREADY joined (it spells the constructor itself, so the
+        // walk queued it as a caller) was in the first batch, which is why that batch was named up front.
+        let named_demanding = live_context_load_demands(load: named, demanded: demanded_targets)
         let with_homes = cited_targets_read(env: env, pending: extra, acc: targets)
-        let loaded = live_context_load_modules(load: named, by_name: with_homes.by_name, modules: extra, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
+        let loaded = live_context_load_modules(load: named_demanding, by_name: with_homes.by_name, modules: extra, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
         // ONE HOP OVER THE LOADED TARGET MODULES. The marker path reaches a cited name's home through the same
         // live_context_hop_homes, but only for modules already in the load when it runs; a run-step target module
         // joins the load after that pass, so any name it imports (a re-export, or the home of an entry the target
@@ -1001,12 +1040,15 @@ fn reference_verdicts(env: AcquisitionEnv, sites: List<ReferenceSite>, target_ca
           Rejected { diagnostics: _ } =>
             fold_list(xs: supported, empty: fold_list(xs: target_sites, empty: target_seed, cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(run_step_target_site_head(site: s), ": the cited modules did not form a resolution context") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules did not form a resolution context") }) })
           Accepted { value: context, diagnostics: _ } =>
-            // The run-step target entries are verified against the target modules' ALREADY-PARSED ROOTS in
-            // loaded_final (present before finish; only ImportScoped finish prunes them from the ACTIVE roots the
-            // resolver sees), read through the same node accessors the call-site walk uses -- no host builtin, no
-            // normalize. The per-site verdict still runs by named recursion (run_step_target_verdicts) so the shape
-            // matches the marker read path; the roots map is built once here, in a named-function position.
-            fold_list(xs: supported, empty: run_step_target_verdicts(context: context, lex: env.lex, grammar: env.grammar, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
+            // The run-step target entries are verified against the declaration projections the LOAD kept at
+            // each module's first parse (loaded_final.raw_entries -- present before finish, and upstream of the
+            // normalize that can drop a capability entry and of the ImportScoped finish that prunes it from the
+            // ACTIVE roots the resolver sees). No host builtin, no second lex, no second parse: the verdict
+            // loop holds a context for the callee question and the retained map for the entry question, and
+            // nothing with which to re-run a front end. The per-site verdict still runs by named recursion
+            // (run_step_target_verdicts) so the shape matches the marker read path; the maps are built once
+            // here, in a named-function position.
+            fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: loaded_final.raw_entries, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
               reference_verdicts_push(acc: acc, line: reference_site_judged(site: s, targets: targets, resolution: resolve_declaration_ref(ref: s.site.reference, context: context)))
             })
         }
