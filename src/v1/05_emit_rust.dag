@@ -9636,7 +9636,31 @@ fn map_key_retention_branch_from_frame(
   )
   match supplied |> first {
     Present { value: binder } => BranchOnGenericKeyRetention { binder: binder }
-    Absent => KeepSelectedBridge
+    // THE RECORD ANSWERS WHAT THE OPERAND CANNOT (DP-M6 #17729 round 8, manager msg_4f41e77a):
+    // the operand reading is silent -- a map the frame built under its own binder (empty_map() in
+    // a generic body) or a local bound to a pass-through call (the per-activation seeds). Demand
+    // and site-selection answer ONE question, so the site reads the demand authority's recorded
+    // answer for this frame (frame_key_retention_binders, the corpus record of
+    // v1_key_retention_demand_for_fn -- the same map_get the def site and call site read; no
+    // second tracer, no spelling filter). Exactly one demanded binder: every keyed write of this
+    // frame rides that binder's disposition, decided where the instantiation is known. Zero:
+    // undemanded, unjudged, the selected bridge stands (never admitted -- unchanged). More than
+    // one: the record does not bind THIS operand to one binder and this site cannot tell -- a
+    // located refusal, never the ordinary insert (round-4 direction: the only unresolved outcome
+    // is a located refusal; a demanded frame silently taking the plain bridge is the fallback
+    // this verdict type exists to prevent, measured: the emitted per-activation recursion and
+    // fresh-map deep claims answered through a re-keying the interpreted route refuses).
+    Absent => match generic_retention |> count {
+      0 => KeepSelectedBridge
+      1 => match generic_retention |> first {
+        Present { value: binder } => BranchOnGenericKeyRetention { binder: binder }
+        Absent => KeepSelectedBridge
+      }
+      _ => RefuseMapWriteAt {
+        carrier: operand.name,
+        reason: "keyed write on an operand the site cannot bind: the frame's recorded demand names more than one binder, and no operand reading resolves this one"
+      }
+    }
   }
 }
 
