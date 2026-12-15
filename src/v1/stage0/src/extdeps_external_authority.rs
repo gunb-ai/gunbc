@@ -55,11 +55,18 @@ pub fn observed_receipt_ref(observed: Rc<ObservedReceipt>) -> Rc<DeclarationRef>
 
 pub fn cited_figure_read_obligation(standing: Rc<CitedFigureStanding>) -> Option<String> {
     match (*standing.clone()).clone() {
-        CitedFigureStanding::CitedToAuthority { authority: _, .. } => std::option::Option::None,
-        CitedFigureStanding::TranscribedUncited {
-            read_obligation: o, ..
+        crate::extdeps_external_authority::CitedFigureStanding::CitedToAuthority {
+            authority: _,
+            ..
+        } => std::option::Option::None,
+        crate::extdeps_external_authority::CitedFigureStanding::TranscribedUncited {
+            read_obligation: o,
+            ..
         } => Some(o.clone()),
-        CitedFigureStanding::ObservedByReceipt { observed: _, .. } => std::option::Option::None,
+        crate::extdeps_external_authority::CitedFigureStanding::ObservedByReceipt {
+            observed: _,
+            ..
+        } => std::option::Option::None,
     }
 }
 

@@ -103,7 +103,10 @@ pub fn instantiate_scrutinee_expansion(
                             let mut __result = Vec::new();
                             for arg in use_site.children.clone().iter().cloned() {
                                 __result.push(match arg.inferred.clone().as_deref().cloned() {
-                                    Some(InferredNode::Resolved { node: target, .. }) => {
+                                    Some(crate::v1_std_core::InferredNode::Resolved {
+                                        node: target,
+                                        ..
+                                    }) => {
                                         if (((arg.children.clone().len() as i64) == 0)
                                             && (arg.connective.clone() == Connective::NoConnective))
                                         {
@@ -175,7 +178,7 @@ pub fn expand_scrut_from_decl(
         } else {
             if has_inferred_alias.clone() {
                 match decl.inferred.clone().as_deref().cloned() {
-                    Some(InferredNode::Resolved { node: target, .. }) => {
+                    Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => {
                         let subst = generic_use_slot_bindings(
                             scrut_node.clone(),
                             decl.clone(),
@@ -253,7 +256,10 @@ pub fn expand_scrut_from_type_name(scrut_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc
                         } else {
                             if has_inferred_body.clone() {
                                 match decl.inferred.clone().as_deref().cloned() {
-                                    Some(InferredNode::Resolved { node: target, .. }) => {
+                                    Some(crate::v1_std_core::InferredNode::Resolved {
+                                        node: target,
+                                        ..
+                                    }) => {
                                         let target_is_disj =
                                             (target.connective.clone() == Connective::Disj);
                                         let target_is_generic_use = ((target.connective.clone()
@@ -322,10 +328,12 @@ pub fn instantiate_qualified_arm_from_use_site(
                                     for arg in scrut_node.children.clone().iter().cloned() {
                                         __result.push(
                                             match arg.inferred.clone().as_deref().cloned() {
-                                                Some(InferredNode::Resolved {
-                                                    node: target,
-                                                    ..
-                                                }) => {
+                                                Some(
+                                                    crate::v1_std_core::InferredNode::Resolved {
+                                                        node: target,
+                                                        ..
+                                                    },
+                                                ) => {
                                                     if (((arg.children.clone().len() as i64) == 0)
                                                         && (arg.connective.clone()
                                                             == Connective::NoConnective))
@@ -392,7 +400,7 @@ pub fn expand_scrut_type_for_variant_lookup(
                 break scrut_node.clone();
             } else {
                 match scrut_node.inferred.clone().as_deref().cloned() {
-                    Some(InferredNode::Resolved { node: target, .. }) => {
+                    Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => {
                         let __tco_0 = target.clone();
                         let __tco_1 = env;
                         __tco_loop_scrut_node = __tco_0;
@@ -443,7 +451,7 @@ pub enum PatternSubject {
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
     match (*inferred.clone()).clone() {
-        InferredNode::TypeVariable { id: _, .. } => true,
+        crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
 }
@@ -657,16 +665,16 @@ pub fn pattern_subject_from_node(n: Rc<Node>) -> Rc<PatternSubject> {
                 && ((n.children.clone().len() as i64) > 0))
             {
                 match n.inferred.clone().as_deref().cloned() {
-                    Some(InferredNode::Resolved { node: target, .. }) => {
-                        match (*pattern_subject_from_node(target.clone())).clone() {
-                            PatternSubject::PatternLookupBlocked => {
-                                Rc::new(PatternSubject::PatternLookupBlocked)
-                            }
-                            _ => Rc::new(PatternSubject::PatternResolved { node: n.clone() }),
-                        }
-                    }
-                    _ => Rc::new(PatternSubject::PatternResolved { node: n.clone() }),
-                }
+    Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => match (*pattern_subject_from_node(target.clone())).clone() {
+    crate::v1_compiler_infer_patterns::PatternSubject::PatternLookupBlocked => Rc::new(PatternSubject::PatternLookupBlocked),
+    _ => Rc::new(PatternSubject::PatternResolved {
+    node: n.clone(),
+}),
+},
+    _ => Rc::new(PatternSubject::PatternResolved {
+    node: n.clone(),
+}),
+}
             } else {
                 Rc::new(PatternSubject::PatternResolved { node: n.clone() })
             }
@@ -676,7 +684,7 @@ pub fn pattern_subject_from_node(n: Rc<Node>) -> Rc<PatternSubject> {
 
 pub fn pattern_subject_from_inferred(n: Option<Rc<InferredNode>>) -> Rc<PatternSubject> {
     match n.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: resolved, .. }) => {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: resolved, .. }) => {
             pattern_subject_from_node(resolved.clone())
         }
         _ => Rc::new(PatternSubject::PatternLookupBlocked),
@@ -699,18 +707,26 @@ pub fn node_lookup_failed(diagnostics: Rc<Vec<Rc<ErrorNode>>>) -> Rc<NodeLookupR
 
 pub fn lookup_result_subject(result: Rc<NodeLookupResult>) -> Rc<PatternSubject> {
     match (*result.status.clone()).clone() {
-        NodeLookupStatus::LookupResolved { node: resolved, .. } => {
-            pattern_subject_from_node(resolved.clone())
+        crate::v1_compiler_infer_patterns::NodeLookupStatus::LookupResolved {
+            node: resolved,
+            ..
+        } => pattern_subject_from_node(resolved.clone()),
+        crate::v1_compiler_infer_patterns::NodeLookupStatus::LookupFailed => {
+            Rc::new(PatternSubject::PatternLookupBlocked)
         }
-        NodeLookupStatus::LookupFailed => Rc::new(PatternSubject::PatternLookupBlocked),
     }
 }
 
 pub fn pattern_binding_type(subject: Rc<PatternSubject>) -> Rc<Node> {
     match (*subject.clone()).clone() {
-        PatternSubject::PatternResolved { node: resolved, .. } => resolved.clone(),
-        PatternSubject::PatternDynamic { span: _, .. } => error_type(),
-        PatternSubject::PatternLookupBlocked => error_type(),
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternResolved {
+            node: resolved,
+            ..
+        } => resolved.clone(),
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternDynamic { span: _, .. } => {
+            error_type()
+        }
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternLookupBlocked => error_type(),
     }
 }
 
@@ -839,9 +855,12 @@ pub fn lookup_variant_in_type(
     field_binding_count: i64,
 ) -> Rc<NodeLookupResult> {
     match (*scrut.clone()).clone() {
-        PatternSubject::PatternLookupBlocked => node_lookup_failed(Rc::new(vec![])),
-        PatternSubject::PatternDynamic {
-            span: dynamic_span, ..
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternLookupBlocked => {
+            node_lookup_failed(Rc::new(vec![]))
+        }
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternDynamic {
+            span: dynamic_span,
+            ..
         } => node_lookup_failed(Rc::new(vec![crate::v1_std_core::make_error_node(
             Rc::new(CompilerDiagnostic::VariantNotFound {
                 variant: variant_name.clone(),
@@ -850,8 +869,9 @@ pub fn lookup_variant_in_type(
             }),
             module_name.clone(),
         )])),
-        PatternSubject::PatternResolved {
-            node: scrut_node, ..
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternResolved {
+            node: scrut_node,
+            ..
         } => {
             let source_indices = env.source_indices.clone();
             if v1_rt::contains(variant_name.clone(), ".".to_string()) {
@@ -1116,9 +1136,12 @@ pub fn lookup_field_in_variant(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<NodeLookupResult> {
     match (*variant.clone()).clone() {
-        PatternSubject::PatternLookupBlocked => node_lookup_failed(Rc::new(vec![])),
-        PatternSubject::PatternDynamic {
-            span: dynamic_span, ..
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternLookupBlocked => {
+            node_lookup_failed(Rc::new(vec![]))
+        }
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternDynamic {
+            span: dynamic_span,
+            ..
         } => node_lookup_failed(Rc::new(vec![crate::v1_std_core::make_error_node(
             Rc::new(CompilerDiagnostic::FieldNotFound {
                 field: field_name.clone(),
@@ -1127,8 +1150,9 @@ pub fn lookup_field_in_variant(
             }),
             module_name.clone(),
         )])),
-        PatternSubject::PatternResolved {
-            node: variant_node, ..
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternResolved {
+            node: variant_node,
+            ..
         } => match crate::v1_std_core::find_child_named(
             variant_node.clone(),
             field_name.clone(),
@@ -1301,7 +1325,7 @@ pub fn peel_never_identity_candidate(n: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> 
     match crate::v1_compiler_infer_env::lookup_type_for(env, n.clone()) {
         Some(def) => def.clone(),
         std::option::Option::None => match n.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::Resolved { node: target, .. }) => target.clone(),
+            Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => target.clone(),
             _ => n.clone(),
         },
     }
@@ -1316,7 +1340,7 @@ pub fn never_identity_node(env: Rc<TypeEnv>) -> Option<Rc<Node>> {
 
 pub fn candidate_joins_never_identity(n: Rc<Node>, identity: Rc<Node>) -> bool {
     match (*identity.occurrence_identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceSynthetic => false,
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => false,
         _ => (n.occurrence_identity.clone() == identity.occurrence_identity.clone()),
     }
 }
@@ -1391,9 +1415,10 @@ pub fn constructor_fields(
             0,
         );
         match (*lookup.status.clone()).clone() {
-            NodeLookupStatus::LookupFailed => Rc::new(vec![]),
-            NodeLookupStatus::LookupResolved {
-                node: variant_node, ..
+            crate::v1_compiler_infer_patterns::NodeLookupStatus::LookupFailed => Rc::new(vec![]),
+            crate::v1_compiler_infer_patterns::NodeLookupStatus::LookupResolved {
+                node: variant_node,
+                ..
             } => Rc::new({
                 let mut __result = Vec::new();
                 for ch in variant_node.children.clone().iter().cloned() {
@@ -1424,22 +1449,23 @@ pub fn pattern_row_is_irrefutable(row: Rc<Vec<Rc<MatchPattern>>>) -> bool {
 
 pub fn pattern_matches_constructor(p: Rc<MatchPattern>, ctor: String) -> bool {
     match (*p.clone()).clone() {
-        MatchPattern::VariantPattern { name: n, .. } => {
+        crate::v1_std_core::MatchPattern::VariantPattern { name: n, .. } => {
             (variant_pattern_coverage_key(n.clone()) == variant_pattern_coverage_key(ctor.clone()))
         }
-        MatchPattern::LitPattern { value: v, .. } => match (*v.clone()).clone() {
-            LiteralValue::LitBool { value: b, .. } => {
+        crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => match (*v.clone()).clone()
+        {
+            crate::std_syntax::LiteralValue::LitBool { value: b, .. } => {
                 if b.clone() {
                     (ctor.clone() == "True".to_string())
                 } else {
                     (ctor.clone() == "False".to_string())
                 }
             }
-            LiteralValue::LitNull => (ctor.clone() == "Absent".to_string()),
+            crate::std_syntax::LiteralValue::LitNull => (ctor.clone() == "Absent".to_string()),
             _ => false,
         },
-        MatchPattern::Wildcard => false,
-        MatchPattern::Bind { declaration: _, .. } => false,
+        crate::v1_std_core::MatchPattern::Wildcard => false,
+        crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => false,
     }
 }
 
@@ -1490,7 +1516,7 @@ pub fn specialize_pattern_row(
         } else {
             if pattern_matches_constructor(head.clone(), ctor) {
                 match (*head.clone()).clone() {
-                    MatchPattern::VariantPattern {
+                    crate::v1_std_core::MatchPattern::VariantPattern {
                         field_bindings: fbs,
                         ..
                     } => Rc::new(vec![v1_rt::concat(
@@ -1638,7 +1664,7 @@ pub fn exhaustiveness_witnesses(
             Some(head_type) => {
                 let rest_columns = Rc::new(v1_rt::list_skip(&columns.clone(), 1));
                 match (*constructor_roster_for(head_type.clone(), env.clone())).clone() {
-                    ConstructorRoster::ConstructorsOpen => {
+                    crate::v1_compiler_infer_patterns::ConstructorRoster::ConstructorsOpen => {
                         let defaulted = default_pattern_rows(rows.clone());
                         if (((defaulted.clone().len() as i64) == 0)
                             && ((rows.clone().len() as i64) > 0))
@@ -1667,7 +1693,10 @@ pub fn exhaustiveness_witnesses(
                             })
                         }
                     }
-                    ConstructorRoster::ConstructorsClosed { names: ctors, .. } => {
+                    crate::v1_compiler_infer_patterns::ConstructorRoster::ConstructorsClosed {
+                        names: ctors,
+                        ..
+                    } => {
                         let absent_ctors = Rc::new({
                             let mut __result = Vec::new();
                             for c in ctors.iter().cloned() {
@@ -1807,8 +1836,11 @@ pub fn check_match_exhaustiveness(
     module_name: String,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match (*constructor_roster_for(scrutinee_type.clone(), env.clone())).clone() {
-        ConstructorRoster::ConstructorsOpen => Rc::new(vec![]),
-        ConstructorRoster::ConstructorsClosed { names: _, .. } => {
+        crate::v1_compiler_infer_patterns::ConstructorRoster::ConstructorsOpen => Rc::new(vec![]),
+        crate::v1_compiler_infer_patterns::ConstructorRoster::ConstructorsClosed {
+            names: _,
+            ..
+        } => {
             let witnesses = exhaustiveness_witnesses(
                 Rc::new({
                     let mut __result = Vec::new();
