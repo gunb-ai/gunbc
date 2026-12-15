@@ -1,4 +1,5 @@
 module test.claim.host.host_phase_status_witness
+import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 import gunbc.host.host_standup { PhaseDisposition, BmcCredentialConverge, OsInstallMechanismResolved, OsInstallActuated, HostConvergePolicyDerived }
@@ -341,14 +342,14 @@ data synthetic_inference_enrollment: HostEnrollmentIntent = HostEnrollmentIntent
   host: operator_host_srv3,
   participation: inference_serving_enrollment_participation,
   backing: OwnedMachine { provisioning: provisioning_self_installed_from_appliance_image(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_ci_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: ci_runner_enrollment_participation,
   backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 fn cell_label_is_runner_only(c: HostPhaseCellStatus) -> Bool {
@@ -411,7 +412,7 @@ test fn witness_ci_program_selects_the_whole_spine() -> Bool {
     host: synthetic_ci_enrollment.host,
     participation: ci_runner_and_session_enrollment_participation,
     backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
   let ci_only = program_step_count(program: assimilation_program_for(intent: synthetic_ci_enrollment))
   program_step_count(program: assimilation_program_for(intent: both)) == owned_bmc_full_program_length()
@@ -427,21 +428,21 @@ data synthetic_reordered_enrollment: HostEnrollmentIntent = HostEnrollmentIntent
   host: operator_host_srv3,
   participation: [InferenceServingParticipation, CiRunnerParticipation],
   backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_forward_order_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: [CiRunnerParticipation, InferenceServingParticipation],
   backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_duplicated_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: [CiRunnerParticipation, CiRunnerParticipation, InferenceServingParticipation],
   backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 // Participation is a set wearing a list's carrier, so the three enrollments below must be one

@@ -378,6 +378,36 @@ fn import_fact_to_dependency_edge(edge: ImportResolutionFact) -> ModuleDependenc
     target_declared: edge.target_declared
   }
 }
+// THE ACCOUNTED SIBLING: the same union as an outcome, never a bare list that conflates "no
+// edges" with "the acquisition refused". Rows are strings because one call answers two shapes:
+//   ["complete", "importer\tmodule", ...]  only when the WHOLE acquisition ran
+//   ["refused", <stage>, <location>, <cause>]  contained before any process boundary
+// The review census takes this route; every other consumer keeps `dependency_resolution_facts`.
+fn dependency_resolution_facts_accounted(
+  pool_roots: List<String>,
+  importer_roots: List<String>,
+  exclude_substrings: List<String>
+) -> List<String> {
+  dependency_resolution_facts_accounted(
+    pool_roots: pool_roots,
+    importer_roots: importer_roots,
+    exclude_substrings: exclude_substrings
+  )
+}
+
+// The seam the census calls: named `_live` beside its sibling, spelling the primitive once.
+fn dependency_resolution_facts_accounted_live(
+  pool_roots: List<String>,
+  importer_roots: List<String>,
+  exclude_substrings: List<String>
+) -> List<String> {
+  dependency_resolution_facts_accounted(
+    pool_roots: pool_roots,
+    importer_roots: importer_roots,
+    exclude_substrings: exclude_substrings
+  )
+}
+
 
 fn dependency_edges_from_import_facts(edges: List<ImportResolutionFact>) -> List<ModuleDependencyEdge> {
   list_reverse(xs: fold_list(

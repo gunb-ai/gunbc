@@ -1,0 +1,148 @@
+module gunbc.integration_concern.emitted_shared_type_rendering_readers_answer_the_leaf_name
+
+// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
+// there is no list to append to.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.types { CommitSha }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
+
+// The main revision the 17-site inventory was taken against (PR #17945, operator escalation
+// msg_18da8df0): `src/v1/05_emit_rust.dag` at this tip reads SharedTypes.leaf_shared -- the carrier's
+// leaf-name-keyed population -- at 17 rendering sites. The fix re-keys the MARKING; the READERS are
+// the remainder this row records.
+data emitted_shared_type_rendering_readers_inventory_revision: CommitSha = "6b596ec1f0cb9e2317e0f940477638746a54821b"
+
+// THE RUST RENDERING READERS STILL ANSWER A TYPE QUESTION FROM THE LEAF-NAME POPULATION.
+// `v1.compiler.emit_rust` `build_shared_types` now answers "is this type Rc-shared?" from the
+// declaration a position resolves to (a `TypeSummary`'s own key, via `type_summary_is_marked_shared`),
+// per gunbc.design_argument::closed_grounded_substrate. But the emitted Rust is still gated at 17 sites
+// on `SharedTypes.leaf_shared`, a `Set String` of leaf SPELLINGS: 1847 `render_rust_shared_type_if_needed`,
+// 4072 `type_summary_declarer_is_marked` (its index-miss arm), 8897 `emit_typed_item`, 12278
+// `analyze_rc_pattern`, 12895 `effective_variant_parent`, 13093 `emit_typed_expr_base`, 13978 and 13983
+// `emit_rust_expr_record_lit`, 14284 `emit_discriminant_call_scrutinee_lowering`, 14888 `emit_typed_call`,
+// 15454 `emit_rust_fold_method_call`, 15838 `emit_rust_with_method_call`, 17322 `emit_field_value_with_context`,
+// 17561 (three sites) `emit_typed_record_lit`, 17600 `emit_typed_record_lit`, 17763 `emit_typed_record_lit`,
+// 17853 `plain_shared_struct_literal_name` (line numbers at the inventory revision). A leaf-keyed reader
+// answers for a leaf that HAS declarers from the population's answer rather than the declaration's, which
+// is the E0308 class (an Rc handed where the emitted declaration takes the value by move, or the reverse).
+// PR #17945 makes that class unreachable the only way available without touching those readers: the
+// spelling enters `leaf_shared` only when EVERY declaration of that leaf marks itself shared
+// (`shared_by_every_declarer`), so a pair that disagrees gets no residual answer at all and cannot be
+// read into unsound Rust -- which is also why `shared_type_consistency_diagnostics`' remaining route arm
+// still has work to do and must not be deleted along with the cross-declaration arm it lost.
+// THE VALUE SITES THAT HOLD A RESOLVED REFERENCE ARE NO LONGER LEAF-KEYED (gunbc#17945 side chat,
+// P1-1; manager msg accounting ask): 13978 and 13983 `emit_rust_expr_record_lit`, 14888 `emit_typed_call`
+// (the direct `with`), 15838 `emit_rust_with_method_call`, 17853 `plain_shared_struct_literal_name`,
+// 8897 `needs_box_wrapping`, 14284 `emit_discriminant_call_scrutinee_lowering`, 15454
+// `emit_rust_fold_method_call` (the accumulator unwrap), 17322 `emit_field_value_with_context`, and the
+// variant sites 12895 `variant_ref_self_wraps` (with 13093 `emit_typed_expr_base`'s `ValueRefVariant`
+// arm, which now calls it) ask the declaration the binding's IDENTIFIED variant parent names
+// (`VariantParentIdentified` -> `identity_shared`). WHY: reference_is_shared_type's
+// unresolved arms answer leaf membership DIRECTLY -- leaf absence is a bare ANSWER, not a refusal -- and
+// a mixed spelling would have rendered the marked declaration's literals, spreads, patterns and variant
+// constructors bare against its own `Rc<..>` renders: the inverse Rc/bare mismatch, unsound Rust (the
+// mixed-`Placement` fixture's emitted crate cargo-builds E0308 x3 under the leaf key, recorded in the
+// PR). Their byte-level pair lives in test.claim.shared_type_consistency_guard_witness's emitted-text
+// rows. THE REMAINDER, one line each -- none of them answers for a leaf that HAS disagreeing declarers:
+//   - 1847 `render_rust_shared_type_if_needed`: the two SYNTHETIC carrier strings (diagnostics/text
+//     carriers); no reference and no declaration exists to ask, so no pair can disagree at it.
+//   - 4072 `type_summary_declarer_is_marked` index-miss arm: the NO-SUMMARY (transparent alias) arm --
+//     an alias owns no representation and renders its right-hand side, whose sharing is baked in (the
+//     alias ruling; the double-wrap gate class).
+//   - 4192 `shared_type_declaration_is_marked_shared` Absent arm: the derive ROSTER arm asks THIS
+//     declaration by its identity key (a spelling question is not a roster question -- the E0204
+//     Word64 case); the leaf answer is reached only for a spelling this module does not declare,
+//     which for a roster subject is off-population (a roster is authored by the declaring module, so
+//     its own identity is always Present), and the agreement gate covers the rest.
+//   - 12278 `analyze_rc_pattern` (matches_rc_variant / needs_rc_pattern / matches_option_rc_variant):
+//     RE-KEYED at fix head -- the Pattern::Variant arm binds the pattern's parent identity and the
+//     recursion CARRIES it (nested field-binding patterns analyze against their own resolved parent),
+//     and match_rc_variant consumes the bound identity: Identified -> marking of the resolved
+//     declaration; KernelType -> false; unrecovered/before-inference parents fall back to the leaf
+//     only when no declarer is decided. The pattern-leaf guard this row previously relied on
+//     (shared_type_variant_pattern_disagreements) is DELETED as redundant: no variant answer is
+//     leaf-keyed anymore, so nothing remains for it to police.
+//   - the unrecovered arms of 12895 `variant_ref_self_wraps`: the identified parent asks its own
+//     marking; the leaf arms are reached only for kernel or never-recovered variant parents, whose
+//     population is the kernel mint, not a pair of corpus declarations.
+//   - 17561 (three sites), 17600, 17763 `emit_typed_record_lit`: the ANONYMOUS/ALIAS-CTOR classes --
+//     RE-KEYED at fix head: candidate selection consumes `cand.key` (declaration identity) against
+//     the marking set, never the projected leaf; shape ambiguity across declarers is still REFUSED
+//     ("ambiguous anonymous record literal shape; add a nominal type"), and a unique candidate now
+//     wraps by ITS OWN declaration's marking even beside a disagreeing bare homonym.
+//   - MATCH-SCRUTINEE EXPRESSION TYPING (found writing the round-2 nested-optional control): a match
+//     over a BARE homonym's value taken from its own declaration (fn `ping_idle`-style bridge: the
+//     marked module calling `ping()` of the bare twin's module) wraps the scrutinee as
+//     `(*ping()).clone()` -- the emitter types the scrutinee expression by the ENCLOSING module's
+//     spelling (local marked Choice => Rc) and dereferences a bare value (E0614 class). Sighting at
+//     pre-fix binary 9014a4bca849, emitted fx_enumopt_marked.rs `idle_remote`, 06:0xZ 2026-12-14; the
+//     witness fixture bridges through the declaring module instead (`ping_idle`), so the control does
+//     not depend on this site. It is a name-keyed TYPE-OF-EXPRESSION reader of the same class: its
+//     answer must come from the callee declaration's module, not the caller's spelling.
+// The census re-keying even these is what makes `shared_type_consistency_diagnostics`' remaining route
+// arm unreachable and deletable; until then the agreement gate above is what makes the registered arms
+// safe, and the route arm must not be deleted along with the cross-declaration arm it lost.
+data emitted_shared_type_rendering_readers_answer_the_leaf_name: IntegrationConcern = IntegrationConcern {
+  identity: "emitted_shared_type_rendering_readers_answer_the_leaf_name",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "build_shared_types"),
+    requirement: "every answer a Rust rendering site takes about whether a type is Rc-shared is the answer the declaration it resolved to gives; no rendering site takes a type answer from the leaf-name population",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.shared_type_marking_key_witness", decl_name: "w_two_declarations_of_one_leaf_are_marked_by_declaration_not_by_name") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "SharedTypes"),
+    tail: [
+      decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "render_rust_shared_type_if_needed"),
+      decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "type_summary_declarer_is_marked"),
+      decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "analyze_rc_pattern"),
+      decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "variant_ref_self_wraps"),
+      decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_record_lit"),
+    ],
+  },
+  question: "Can each remaining leaf_shared read -- the render-time synthetic-carrier branch, the no-summary alias arm, the unrecovered-parent arms, and the anonymous-shape constructor arms -- be re-keyed on the resolved declaration's own answer, or does each gate an emitted form whose leaf-name key is load-bearing for something other than sharing? The census is per-site: a site re-keyed is a site whose agreement-gating crutch it no longer needs, and when none is left SharedTypes.leaf_shared and shared_type_consistency_diagnostics' route arm go together.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: emitted_shared_type_rendering_readers_inventory_revision,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "build_shared_types") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "shared_type_consistency_diagnostics") },
+          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.shared_type_consistency_guard_witness", decl_name: "w_two_declarations_of_one_leaf_closure_compiles_clean") },
+        ],
+      },
+      account: "Raised while implementing gunbc#17945 (operator escalation msg_18da8df0: the v1 Rust emitter refused whole closures because two modules declared a type with one spelling -- ServingTopology, Placement, TeardownRefusalCause -- and one marked itself Rc-shared while the other did not). The fix re-keys the marking on the declaration's own answer and deletes the guard's cross-declaration arm, which is only sound while a disagreeing homonym pair gets no leaf-keyed answer: `build_shared_types` puts a spelling in `leaf_shared` only under `shared_by_every_declarer`, so the remaining 17 readers cannot be handed a shared answer for a declaration that declined sharing. gunbc#17932 (the guard's relocation into `emit_rust_selected`, reading the same `SharedTypes` the render uses) is what makes the agreement gate the whole story at emission time: the guard and the render now consume one carrier, so the guard's remaining route arm and these readers are the last leaf-keyed answers in the route. Royal-ibex-569's executed rows in gunbc#17944 (closed as superseded) are the independent measurement: with the cross-declaration arm deleted the fleet-converge and drift-watch subjects resolve, and the same-identity single-declaration refusal (`guard_red_constant_set.Set`) still refuses through the route arm -- the residual readers must not answer for a leaf that HAS declarers, and that is where their E0308 class lives.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "build_shared_types") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "shared_type_consistency_diagnostics"),
+        control: decl_ref(module_path: "test.claim.shared_type_marking_key_witness", decl_name: "w_shared_type_guard_still_refuses_one_declaration_two_answers"),
+        statement: "the guard's remaining route arm stays fail-closed while any SharedTypes.leaf_shared reader can answer for a leaf that has declarers: it is what keeps the Rc-instead-of-by-value class from being emitted as unsound Rust, so it is deleted only after the readers are re-keyed on declaration identity, never before",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "SharedTypes"),
+        control: decl_ref(module_path: "test.claim.shared_type_marking_key_witness", decl_name: "w_two_declarations_of_one_leaf_are_marked_by_declaration_not_by_name"),
+        statement: "SharedTypes.leaf_shared grows only by agreement -- a spelling enters it when every declaration of that leaf marks itself shared (shared_by_every_declarer) -- and never because some other declaration sharing the spelling is shared; no site may re-key the marking back onto the leaf name",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "type_summary_declarer_is_marked"),
+        control: decl_ref(module_path: "test.claim.shared_type_marking_key_witness", decl_name: "w_two_declarations_of_one_leaf_are_marked_by_declaration_not_by_name"),
+        statement: "re-keying a reader must not narrow the arm that answers for a leaf with NO declarer in the closure (the index-miss arm here is the pattern): that is the true reader-gap population, and a re-keyed site that refuses there, or that stays silent where the leaf answer served it, turns this capability gap into a resolution regression",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "build_shared_types"),
+        control: decl_ref(module_path: "test.claim.shared_type_consistency_guard_witness", decl_name: "w_two_declarations_of_one_leaf_closure_compiles_clean"),
+        statement: "no homonym is renamed to escape a refusal: Placement (std.realization, gunbc.roadmap.roadmap_placement), ServingTopology (gunbc.spark.serving_arm and the gunbc.serving.* pair), TeardownRefusalCause (gunbc.live_deploy.spec, gunbc.membership_reconcile), DeclarationRef (std.decl_ref, gunbc.roadmap.roadmap_authority) and Cause (std.store, gunbc.mission_plan) are each a legitimate single-authority name in its own module and stay as they are",
+      },
+    ],
+    next: climbs_when(capability: "every remaining SharedTypes.leaf_shared read in v1.compiler.emit_rust answers from the resolved declaration's own sharing answer (the per-site census this row's question names), each keeping its answer for a leaf that has no declarer at all, after which SharedTypes.leaf_shared and shared_type_consistency_diagnostics' route arm are both dead and the whole guard can be deleted rather than narrowed"),
+  },
+}

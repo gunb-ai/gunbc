@@ -69,6 +69,7 @@ import gunbc.fleet.fleet_tailnet { tailnet_host_from }
 import gunbc.fleet.fleet_enrollment {
   ci_runner_enrollment_participation,
   both_participation_enrollment_participation,
+  inference_serving_enrollment_participation,
 }
 import gunbc.output_policy { ExpectSuccess }
 import extdeps.exec.command { argv_words }
@@ -423,6 +424,15 @@ test fn w_a_node_carrying_only_serving_is_not_yet_a_fleet_member() -> Bool {
 // per-host table (#16685 deleted such a table twice).
 test fn w_a_both_participation_host_is_desired_to_carry_ci_and_serving() -> Bool {
   tailscale_desired_tags_for_participation(participation: both_participation_enrollment_participation)
+    == [tailscale_fleet_node_tag, tag_serving]
+}
+
+// A SERVING-ONLY HOST IS DESIRED TO CARRY THE SAME TWO TAGS. ken and dan are serving-only since operator decision D3
+// (2026-12-11), and leaving the CI-runner role must not drop tag:ci: that tag is the fleet key's, the one the
+// converge reaches every enrolled node by, not a CI-runner role tag. Were it derived from CiRunner participation,
+// this list would shrink to [serving] and the two hosts would fall out of the fleet's reach on their next converge.
+test fn w_a_serving_only_host_is_desired_to_carry_ci_and_serving() -> Bool {
+  tailscale_desired_tags_for_participation(participation: inference_serving_enrollment_participation)
     == [tailscale_fleet_node_tag, tag_serving]
 }
 

@@ -57,7 +57,20 @@ type AssemblyPart {
   print_plane: PrintPlane, notes: String,
 }
 type InterfaceStatus = Proposed | OriginalPlateFitOnly | Unresolved
-type FastenerKind = M3PanelClamp | M4FanThroughBolt | M4SocketThroughBolt | PrintedRetainingPin | BoardSupportPending | GravitySeatOnLocatingNubs | ProtectedDcBranch | BondingHardwarePending | FanSelfTappingScrew | FrictionFitPlug | FrictionFitSleeve | LocatingSleeveNoRetention | ScrewIntoCardInsert | M5FanScrewIntoBlowerLug
+type FastenerKind = PrintedPuzzleTab | M4FanThroughBolt | M4SocketThroughBolt | PrintedRetainingPin | BoardSupportPending | GravitySeatOnLocatingNubs | ProtectedDcBranch | BondingHardwarePending | FanSelfTappingScrew | FrictionFitPlug | FrictionFitSleeve | LocatingSleeveNoRetention | ScrewIntoCardInsert | M5FanScrewIntoBlowerLug
+
+// WHETHER A CONNECTION ADDS FASTENING HARDWARE the design must buy: the count the zero-hardware goal is judged by
+// (gunbc-private docs/plans/2026-11-21-join-standard-brief.md). Printed tabs, pins and plugs, a gravity seat and
+// a locating sleeve add none; a screw, bolt, insert, rated DC branch or bonding hardware does, and so does a
+// standoff whose hardware is still pending.
+fn fastener_adds_hardware(f: FastenerKind) -> Bool {
+  match f {
+    PrintedPuzzleTab => false PrintedRetainingPin => false GravitySeatOnLocatingNubs => false FrictionFitPlug => false
+    FrictionFitSleeve => false LocatingSleeveNoRetention => false
+    M4FanThroughBolt => true M4SocketThroughBolt => true BoardSupportPending => true ProtectedDcBranch => true
+    BondingHardwarePending => true FanSelfTappingScrew => true ScrewIntoCardInsert => true M5FanScrewIntoBlowerLug => true
+  }
+}
 
 type MechanicalInterface {
   id: String, members: List<String>, fastener: FastenerKind, quantity: Int,

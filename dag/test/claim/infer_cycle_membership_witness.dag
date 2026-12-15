@@ -1,0 +1,113 @@
+module test.claim.infer_cycle_membership_witness
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
+
+// THE CLASS THIS FILE HOLDS: gunbc.recurring_failure_mode a_type_outside_every_cycle_is_classified_recursive.
+// v1.compiler.infer_cycle kahn_cycle_drain rebuilt each wave by walking every dependent of every drained node,
+// so a type with two local dependencies drained in the same wave was queued twice; its dependents were
+// decremented twice, went below zero, were never drained, and every type above them was reported a cycle
+// member. Resolution keeps a cycle member as an unexpanded reference, so `List<Intent>`'s element slot
+// carried a bare `Intent` leaf and `head.host` under a Cons pattern refused "no field 'host' on type 'T'".
+//
+// THE THREE CLIMBS are three shapes of one defect, chosen so the repair cannot be shaped to the repro: the
+// fleet repro (a coproduct whose arms carry two declared types, under one more coproduct, under a record),
+// the same with one MORE coproduct level, and a shape with NO coproduct at all -- a record with two record
+// fields, two records above it. Each refused on main and compiles with the repair. The controls compile on
+// both: the same element read through Optional, through a user generic coproduct, and on a plain parameter.
+// The negative arm keeps the field read honest: an undeclared field on the same Cons binding still refuses,
+// paired with the repro itself as its harness control (the same module minus the undeclared read).
+//
+// WHAT THIS FILE DOES NOT HOLD, so the scope is stated rather than implied. A truly recursive element
+// (`type Tree { label: String  kids: List<Tree> }`) still refuses the same read, and so does a record that
+// is not itself in a cycle but sits downstream of one; both are rostered as their own rows with their own
+// triggers (gunbc.recurring_failure_mode a_recursive_list_element_is_unreadable_through_a_cons_binding).
+
+fn cm_policy_prelude() -> String {
+  "type Receipt {\n  run: Int\n}\n\ntype Row = R1 | R2\n\ntype Evidence\n  = ByRead { receipt: Receipt }\n  | Before { row: Row }\n\ntype Policy\n  = Admitted { evidence: Evidence }\n  | Refused { reason: NonEmptyStr }\n\n"
+}
+
+fn cm_source(module_leaf: String, types: String, body: String) -> String {
+  concat(concat(concat(concat("module cyclemember.", module_leaf), "\n\nimport std.types { Int, List, NonEmptyStr, String }\n\n"), types), body)
+}
+
+fn cm_intent_types() -> String {
+  concat(cm_policy_prelude(), "type Intent {\n  host: String\n  policy: Policy\n}\n\n")
+}
+
+fn cm_cons_read(field: String) -> String {
+  concat(concat("fn first_host(intents: List<Intent>) -> String {\n  match intents {\n    Empty => \"\"\n    Cons { head: head, tail: _ } => head.", field), "\n  }\n}\n")
+}
+
+// THE REPRO (fleet shape, #17933): Evidence's two arms carry two declared types, Policy carries Evidence.
+fn cm_repro_source() -> String {
+  cm_source(module_leaf: "repro", types: cm_intent_types(), body: cm_cons_read(field: "host"))
+}
+
+// ONE MORE COPRODUCT LEVEL between the element record and the two-dependency type.
+fn cm_deeper_source() -> String {
+  cm_source(
+    module_leaf: "deeper",
+    types: concat(cm_policy_prelude(), "type Gate\n  = Opened { policy: Policy }\n  | Shut { reason: NonEmptyStr }\n\ntype Intent {\n  host: String\n  gate: Gate\n}\n\n"),
+    body: cm_cons_read(field: "host")
+  )
+}
+
+// NO COPRODUCT AT ALL: Join has two record dependencies, Mid carries Join, Intent carries Mid.
+fn cm_records_only_source() -> String {
+  cm_source(
+    module_leaf: "recordsonly",
+    types: "type Left {\n  n: Int\n}\n\ntype Right {\n  m: Int\n}\n\ntype Join {\n  left: Left\n  right: Right\n}\n\ntype Mid {\n  join: Join\n}\n\ntype Intent {\n  host: String\n  mid: Mid\n}\n\n",
+    body: cm_cons_read(field: "host")
+  )
+}
+
+fn cm_optional_source() -> String {
+  cm_source(module_leaf: "optional", types: cm_intent_types(), body: "fn host_of(i: Intent?) -> String {\n  match i {\n    Present { value: v } => v.host\n    Absent => \"\"\n  }\n}\n")
+}
+
+fn cm_user_generic_source() -> String {
+  cm_source(module_leaf: "usergeneric", types: concat(cm_intent_types(), "type Holder<T> = Held { item: T } | Vacant\n\n"), body: "fn host_of(h: Holder<Intent>) -> String {\n  match h {\n    Held { item: item } => item.host\n    Vacant => \"\"\n  }\n}\n")
+}
+
+fn cm_plain_param_source() -> String {
+  cm_source(module_leaf: "plainparam", types: cm_intent_types(), body: "fn host_of(i: Intent) -> String {\n  i.host\n}\n")
+}
+
+fn cm_undeclared_field_source() -> String {
+  cm_source(module_leaf: "repro", types: cm_intent_types(), body: cm_cons_read(field: "nope"))
+}
+
+// THE CLIMB: the fleet repro. Refused on main: "no field 'host' on type 'T'".
+test data a_list_element_record_over_a_two_dependency_coproduct_is_read_through_cons_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_repro_source())), "src/cyclemember_repro.rs", ["first_host"], ["compile_error"])
+
+// THE CLIMB, one level deeper: refused on main with the same message.
+test data a_deeper_list_element_record_is_read_through_cons_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_deeper_source())), "src/cyclemember_deeper.rs", ["first_host"], ["compile_error"])
+
+// THE CLIMB with no coproduct anywhere: the defect is the double-queued two-dependency type, not sums.
+test data a_records_only_list_element_is_read_through_cons_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_records_only_source())), "src/cyclemember_recordsonly.rs", ["first_host"], ["compile_error"])
+
+// CONTROL: the same element type read through Optional compiles on main and with the repair.
+test data the_same_element_read_through_optional_compiles_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_optional_source())), "src/cyclemember_optional.rs", ["host_of"], ["compile_error"])
+
+// CONTROL: through a user generic coproduct.
+test data the_same_element_read_through_a_user_generic_compiles_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_user_generic_source())), "src/cyclemember_usergeneric.rs", ["host_of"], ["compile_error"])
+
+// CONTROL: on a plain parameter.
+test data the_same_record_read_on_a_plain_parameter_compiles_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_plain_param_source())), "src/cyclemember_plainparam.rs", ["host_of"], ["compile_error"])
+
+// NEGATIVE: the element is read as its record, not as anything -- an undeclared field still refuses. Its
+// harness control is the repro climb above: the same module minus the undeclared read.
+test data an_undeclared_field_on_the_cons_binding_still_refuses_test: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(cm_undeclared_field_source())), "src/cyclemember_repro.rs")

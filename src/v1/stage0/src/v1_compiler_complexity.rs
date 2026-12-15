@@ -58,7 +58,7 @@ pub use crate::std_termination::{
 };
 pub use crate::std_types::SourceSpan;
 pub use crate::v1_compiler_emit_core_support::to_string;
-pub use crate::v1_compiler_infer_sigs::CallEdge;
+pub use crate::v1_compiler_infer_sigs::{build_name_set, local_callees_in_expr};
 pub use crate::v1_compiler_infer_types::{node_is_collection, resolved_type};
 use crate::v1_compiler_parse::ParserCallIdentity::{ParserCallFunction, ParserCallHelper};
 use crate::v1_compiler_parse::ParserResultWitness::{
@@ -186,13 +186,22 @@ pub fn cache_summary(
     func_name: String,
     summary: Rc<ComplexitySummary>,
 ) -> Rc<CostInternTable> {
-    Rc::new(CostInternTable {
-        summaries: v1_rt::rc_map_insert(
-            table.summaries.clone(),
-            func_name.clone(),
-            summary.clone(),
-        ),
-    })
+    {
+        let __rb_0_0 =
+            v1_rt::rc_map_insert(table.summaries.clone(), func_name.clone(), summary.clone());
+        let mut __rb_h = table;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.summaries = __rb_0_0;
+            }
+            None => {
+                __rb_h = Rc::new(CostInternTable {
+                    summaries: __rb_0_0,
+                });
+            }
+        }
+        __rb_h
+    }
 }
 
 pub fn lookup_summary(
@@ -6108,100 +6117,54 @@ pub fn extract_unknown_reason(mut __tco_loop_expr: Rc<CostExpr>) -> String {
     }
 }
 
-pub fn collect_local_call_edges_in_expr(
-    caller: String,
-    body: Rc<Node>,
-    local_func_set: Rc<HashMap<String, bool>>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<CallEdge>>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let this_edges = match (*body.expr_data.clone()).clone() {
-            ExprData::ExprCall { .. } => {
-                let callee = crate::v1_std_core::expr_call_func_at(body.clone(), si.clone());
-                if set_has(local_func_set.clone(), callee.clone()) {
-                    Rc::new(vec![Rc::new(CallEdge {
-                        caller: caller.clone(),
-                        callee: callee.clone(),
-                    })])
-                } else {
-                    Rc::new(vec![])
-                }
-            }
-            _ => Rc::new(vec![]),
-        };
-        let child_edges = Rc::new({
-            let mut __result = Vec::new();
-            for child in body.children.clone().iter().cloned() {
-                __result.extend(
-                    (*collect_local_call_edges_in_expr(
-                        caller.clone(),
-                        child.clone(),
-                        local_func_set.clone(),
-                        si.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        v1_rt::concat(this_edges.clone(), child_edges.clone())
-    })
-}
-
 pub fn build_call_graph(
     func_entries: Rc<Vec<Rc<FuncEntry>>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<CallGraph> {
     {
-        let names = Rc::new({
+        let local_func_set = crate::v1_compiler_infer_sigs::build_name_set(Rc::new({
             let mut __result = Vec::new();
             for entry in func_entries.iter().cloned() {
                 __result.push(entry.name.clone());
             }
             __result
-        });
-        let local_func_set = names.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |acc: Rc<HashMap<String, bool>>, name: String| {
-                v1_rt::rc_map_insert(acc, name.clone(), true)
-            },
-        );
-        let edges = Rc::new({
-            let mut __result = Vec::new();
-            for entry in func_entries.iter().cloned() {
-                __result.extend(
-                    (*collect_local_call_edges_in_expr(
-                        entry.name.clone(),
-                        entry.body.clone(),
-                        local_func_set.clone(),
-                        si.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
+        }));
         Rc::new(CallGraph {
             edges: Rc::new({
                 let mut __result = Vec::new();
-                for edge in Rc::new({
-                    let mut __result = Vec::new();
-                    for edge in edges.iter().cloned() {
-                        if (edge.caller.clone() != edge.callee.clone()) {
-                            __result.push(edge);
-                        }
-                    }
-                    __result
-                })
-                .iter()
-                .cloned()
-                {
-                    __result.push(Rc::new(GraphEdge {
-                        caller: edge.caller.clone(),
-                        callee: edge.callee.clone(),
-                    }));
+                for entry in func_entries.iter().cloned() {
+                    __result.extend(
+                        (*Rc::new({
+                            let mut __result = Vec::new();
+                            for callee in Rc::new({
+                                let mut __result = Vec::new();
+                                for callee in crate::v1_compiler_infer_sigs::local_callees_in_expr(
+                                    entry.body.clone(),
+                                    local_func_set.clone(),
+                                    si.clone(),
+                                )
+                                .iter()
+                                .cloned()
+                                {
+                                    if (callee.clone() != entry.name.clone()) {
+                                        __result.push(callee);
+                                    }
+                                }
+                                __result
+                            })
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(Rc::new(GraphEdge {
+                                    caller: entry.name.clone(),
+                                    callee: callee.clone(),
+                                }));
+                            }
+                            __result
+                        }))
+                        .iter()
+                        .cloned(),
+                    );
                 }
                 __result
             }),
@@ -8303,16 +8266,51 @@ pub fn resolve_callback_cost(
                 si.clone(),
             ),
         },
-        std::option::Option::None => Rc::new(SummaryResult {
-            summary: Rc::new(ComplexitySummary {
-                peak_space: std::option::Option::None,
-                work: Rc::new(CostExpr::CostConst { value: 1 }),
-                span: Rc::new(CostExpr::CostConst { value: 1 }),
-                output_size: v1_rt::rc_empty_map::<String, Rc<CostExpr>>(),
-                certainty: Certainty::Conservative,
-            }),
-            table: recv_r.table.clone(),
-        }),
+        std::option::Option::None => {
+            let __rb_0_0 = std::option::Option::None;
+            let __rb_0_1 = Rc::new(CostExpr::CostConst { value: 1 });
+            let __rb_0_2 = Rc::new(CostExpr::CostConst { value: 1 });
+            let __rb_0_3 = v1_rt::rc_empty_map::<String, Rc<CostExpr>>();
+            let __rb_0_4 = Certainty::Conservative;
+            let __rb_1_0 = recv_r.table.clone();
+            let mut __rb_h = recv_r;
+            match Rc::get_mut(&mut __rb_h) {
+                Some(__rb_r) => {
+                    match Rc::get_mut(&mut __rb_r.summary) {
+                        Some(__rb_c) => {
+                            __rb_c.peak_space = __rb_0_0;
+                            __rb_c.work = __rb_0_1;
+                            __rb_c.span = __rb_0_2;
+                            __rb_c.output_size = __rb_0_3;
+                            __rb_c.certainty = __rb_0_4;
+                        }
+                        None => {
+                            __rb_r.summary = Rc::new(ComplexitySummary {
+                                peak_space: __rb_0_0,
+                                work: __rb_0_1,
+                                span: __rb_0_2,
+                                output_size: __rb_0_3,
+                                certainty: __rb_0_4,
+                            });
+                        }
+                    }
+                    __rb_r.table = __rb_1_0;
+                }
+                None => {
+                    __rb_h = Rc::new(SummaryResult {
+                        summary: Rc::new(ComplexitySummary {
+                            peak_space: __rb_0_0,
+                            work: __rb_0_1,
+                            span: __rb_0_2,
+                            output_size: __rb_0_3,
+                            certainty: __rb_0_4,
+                        }),
+                        table: __rb_1_0,
+                    });
+                }
+            }
+            __rb_h
+        }
     }
 }
 
@@ -10069,7 +10067,7 @@ pub fn collect_call_evidence(
                     };
                 let from_children = body.children.clone().iter().cloned().fold(
                     Rc::new(vec![]),
-                    |acc: Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>>, child: Rc<Node>| {
+                    |acc: _, child: Rc<Node>| {
                         v1_rt::concat(
                             acc,
                             collect_call_evidence(child.clone(), target_set.clone(), si.clone()),
@@ -10389,112 +10387,101 @@ pub fn analyze_structural_bounds(
                     )
                     .iter()
                     .cloned()
-                    .fold(
-                        Rc::new(vec![]),
-                        |pacc: Rc<Vec<Rc<StructuralBoundResult>>>, pair: (i64, Rc<Node>)| {
-                            let param_index = pair.0.clone();
-                            let param_node = pair.1.clone();
-                            let evidence =
-                                merge_param_evidence(all_calls.clone(), param_index.clone());
-                            match evidence.clone() {
-                                DescentEvidence::Strict => {
-                                    let param_name = crate::v1_std_core::param_node_name_at(
-                                        param_node.clone(),
-                                        si.clone(),
-                                    );
-                                    let factor_opt = extract_shrink_factor(
-                                        all_calls.clone(),
-                                        param_index.clone(),
-                                    );
-                                    match factor_opt.clone() {
-                                        Some(factor) => {
-                                            let branches = max_path_descending(
-                                                entry.body.clone(),
-                                                entry.name.clone(),
-                                                param_index.clone(),
-                                                si.clone(),
-                                            );
-                                            let recurrence = match (*factor.clone()).clone() {
-                                                ShrinkFactor::UnitShrink => {
-                                                    let distinct_fields = distinct_descended_fields(
-                                                        all_calls.clone(),
-                                                        param_index.clone(),
-                                                    );
-                                                    if (branches.clone() <= distinct_fields.clone())
-                                                    {
-                                                        crate::std_induction::catamorphism_bound(
-                                                            param_name.clone(),
-                                                            1,
-                                                        )
-                                                    } else {
-                                                        crate::std_induction::derive_bound(
-                                                            param_name.clone(),
-                                                            branches.clone(),
-                                                            factor.clone(),
-                                                            0,
-                                                        )
-                                                    }
+                    .fold(Rc::new(vec![]), |pacc: _, pair: (i64, Rc<Node>)| {
+                        let param_index = pair.0.clone();
+                        let param_node = pair.1.clone();
+                        let evidence = merge_param_evidence(all_calls.clone(), param_index.clone());
+                        match evidence.clone() {
+                            DescentEvidence::Strict => {
+                                let param_name = crate::v1_std_core::param_node_name_at(
+                                    param_node.clone(),
+                                    si.clone(),
+                                );
+                                let factor_opt =
+                                    extract_shrink_factor(all_calls.clone(), param_index.clone());
+                                match factor_opt.clone() {
+                                    Some(factor) => {
+                                        let branches = max_path_descending(
+                                            entry.body.clone(),
+                                            entry.name.clone(),
+                                            param_index.clone(),
+                                            si.clone(),
+                                        );
+                                        let recurrence = match (*factor.clone()).clone() {
+                                            ShrinkFactor::UnitShrink => {
+                                                let distinct_fields = distinct_descended_fields(
+                                                    all_calls.clone(),
+                                                    param_index.clone(),
+                                                );
+                                                if (branches.clone() <= distinct_fields.clone()) {
+                                                    crate::std_induction::catamorphism_bound(
+                                                        param_name.clone(),
+                                                        1,
+                                                    )
+                                                } else {
+                                                    crate::std_induction::derive_bound(
+                                                        param_name.clone(),
+                                                        branches.clone(),
+                                                        factor.clone(),
+                                                        0,
+                                                    )
                                                 }
-                                                ShrinkFactor::ConstantShrink {
-                                                    steps: _, ..
-                                                } => {
-                                                    let distinct_fields = distinct_descended_fields(
-                                                        all_calls.clone(),
-                                                        param_index.clone(),
-                                                    );
-                                                    if (branches.clone() <= distinct_fields.clone())
-                                                    {
-                                                        crate::std_induction::catamorphism_bound(
-                                                            param_name.clone(),
-                                                            1,
-                                                        )
-                                                    } else {
-                                                        crate::std_induction::derive_bound(
-                                                            param_name.clone(),
-                                                            branches.clone(),
-                                                            factor.clone(),
-                                                            0,
-                                                        )
-                                                    }
+                                            }
+                                            ShrinkFactor::ConstantShrink { steps: _, .. } => {
+                                                let distinct_fields = distinct_descended_fields(
+                                                    all_calls.clone(),
+                                                    param_index.clone(),
+                                                );
+                                                if (branches.clone() <= distinct_fields.clone()) {
+                                                    crate::std_induction::catamorphism_bound(
+                                                        param_name.clone(),
+                                                        1,
+                                                    )
+                                                } else {
+                                                    crate::std_induction::derive_bound(
+                                                        param_name.clone(),
+                                                        branches.clone(),
+                                                        factor.clone(),
+                                                        0,
+                                                    )
                                                 }
-                                                ShrinkFactor::ProportionalShrink {
-                                                    divisor: _,
-                                                    ..
-                                                } => crate::std_induction::derive_bound(
-                                                    param_name.clone(),
-                                                    branches.clone(),
-                                                    factor.clone(),
-                                                    0,
-                                                ),
-                                            };
-                                            let stack_bound = if entry.is_tail_recursive.clone() {
-                                                Rc::new(CostBound::ConstantBound)
-                                            } else {
-                                                crate::std_induction::derive_bound(
-                                                    param_name.clone(),
-                                                    1,
-                                                    factor.clone(),
-                                                    0,
-                                                )
-                                            };
-                                            v1_rt::concat(
-                                                pacc.clone(),
-                                                Rc::new(vec![Rc::new(StructuralBoundResult {
-                                                    func_name: entry.name.clone(),
-                                                    param: param_name.clone(),
-                                                    recurrence_bound: recurrence.clone(),
-                                                    stack_bound: stack_bound.clone(),
-                                                    span: entry.span.clone(),
-                                                })]),
+                                            }
+                                            ShrinkFactor::ProportionalShrink {
+                                                divisor: _, ..
+                                            } => crate::std_induction::derive_bound(
+                                                param_name.clone(),
+                                                branches.clone(),
+                                                factor.clone(),
+                                                0,
+                                            ),
+                                        };
+                                        let stack_bound = if entry.is_tail_recursive.clone() {
+                                            Rc::new(CostBound::ConstantBound)
+                                        } else {
+                                            crate::std_induction::derive_bound(
+                                                param_name.clone(),
+                                                1,
+                                                factor.clone(),
+                                                0,
                                             )
-                                        }
-                                        std::option::Option::None => pacc.clone(),
+                                        };
+                                        v1_rt::concat(
+                                            pacc.clone(),
+                                            Rc::new(vec![Rc::new(StructuralBoundResult {
+                                                func_name: entry.name.clone(),
+                                                param: param_name.clone(),
+                                                recurrence_bound: recurrence.clone(),
+                                                stack_bound: stack_bound.clone(),
+                                                span: entry.span.clone(),
+                                            })]),
+                                        )
                                     }
+                                    std::option::Option::None => pacc.clone(),
                                 }
-                                _ => pacc.clone(),
                             }
-                        },
-                    );
+                            _ => pacc.clone(),
+                        }
+                    });
                     v1_rt::concat(acc.clone(), param_results.clone())
                 }
             }
