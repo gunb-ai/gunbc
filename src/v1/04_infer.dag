@@ -14504,13 +14504,32 @@ fn anonymous_record_literal_expectation(type_name: String?, expected: Node?, sco
   }
 }
 
-// THE FIELDS A RECORD LITERAL'S FIELD INFERENCE READS FROM ITS LITERAL, bundled so one field is inferred by
-// one function whichever order the literal's fields are scheduled in (infer_record_fields_lambdas_last).
-type RecordFieldInferContext { caller_instantiation: RecordLitExpectedInstantiation?, construction_field_names: List<String>?, expected: Node?, instantiated_struct_fields: List<Node>?, presence_variant_owner: Node?, roster_label: String, scope: InferScope, struct_fields: List<Node>, tn_str: String, type_name: String?, unbound_owner_param_variables: Map<String, Node>, uninstantiated_owner_param_names: List<String> }
+// Construction can use a different roster from type checking. An absent
+// roster leaves presence undecided. An empty roster permits no fields.
+type RecordFieldInferContext {
+  caller_instantiation: RecordLitExpectedInstantiation?,
+  construction_fields: Map<String, Node>?,
+  expected: Node?,
+  owner_for_params: Node?,
+  roster_label: String,
+  scope: InferScope,
+  declared_fields: Map<String, Node>,
+  tn_str: String,
+  unbound_owner_param_variables: Map<String, Node>,
+  uninstantiated_owner_param_names: List<String>
+}
 
-// ONE FIELD OF A RECORD LITERAL. sibling_bound_expected, when Present, is the field's declared type under
-// the record type's parameters as its already-inferred sibling fields bound them, and is the field's
-// expected type; Absent keeps the expectation the literal's own expected type gives.
+// Both declaration fields and initializers carry their authored name on
+// the node. Preserve the first match during recovery. Keep the original
+// lists for source order, duplicate diagnostics and inference scheduling.
+fn first_record_fields(fields: List<Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
+  let initial: Map<String, Node> = empty_map()
+  fold(fields, init: initial, f: (acc, field) =>
+    let name = authored_name_at(source_indices: source_indices, node: field)
+    if map_get(acc, name) == none { map_insert(acc, name, field) } else { acc }
+  )
+}
+
 // THE RECORD-LITERAL FIELD ARM CANONICALIZES THE DECLARED CARRIER HEAD BEFORE THE ELEMENT JUDGMENT,
 // BUT ONLY BY ESTABLISHED DECLARATION IDENTITY. A field whose declared type resolves to the std.algebra
 // FreeMonoid carrier fails node_is_collection -- which keys on is_declared_container_alias_spelling over the
@@ -14559,30 +14578,184 @@ fn canonicalize_field_container_head(n: Node) -> Node {
   }
 }
 
-fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordFieldInferContext) -> FieldInferResult {
-  let construction_field_names = ctx.construction_field_names
-  let expected = ctx.expected
-  let instantiated_struct_fields = ctx.instantiated_struct_fields
-  let presence_variant_owner = ctx.presence_variant_owner
-  let roster_label = ctx.roster_label
-  let scope = ctx.scope
-  let struct_fields = ctx.struct_fields
-  let tn_str = ctx.tn_str
-  let type_name = ctx.type_name
-  let unbound_owner_param_variables = ctx.unbound_owner_param_variables
-  let uninstantiated_owner_param_names = ctx.uninstantiated_owner_param_names
-  let fi_name = field_init_node_name_at(n: fi, source_indices: scope.type_env.source_indices)
-
-  let unknown_field_diags = match construction_field_names {
-    Present { value: names } =>
-      if names |> any(n => n == fi_name) {
-        []
-      } else {
-        [make_error_node(diagnostic: FieldNotFound { field: fi_name, type_name: roster_label, span: fi.span }, module_name: scope.module_name)]
+fn record_field_expectation(ctx: RecordFieldInferContext, fi_name: String, value: Node, field_declared_type: Node?) -> Node? {
+  match present_value_expected_from_optional(type_name: ctx.tn_str, field_name: fi_name, value: value, expected: ctx.expected, scope: ctx.scope) {
+    Present { value: element } => Present { value: element }
+    Absent =>
+      match field_declared_type {
+        Present { value: declared_ft } =>
+          let ft = if ctx.caller_instantiation == none && type_node_mentions_any_name(n: declared_ft, names: ctx.uninstantiated_owner_param_names, source_indices: ctx.scope.type_env.source_indices, fuel: 16) {
+            substitute_generics(n: declared_ft, subst: ctx.unbound_owner_param_variables, source_indices: ctx.scope.type_env.source_indices)
+          } else { declared_ft }
+          if ft.ident_span != none || type_node_is_callable(n: ft) || ft.return_cardinality == CardOptional || field_type_is_optional_coproduct(ft: ft, env: ctx.scope.type_env) {
+            Present { value: ft }
+          } else { none }
+        Absent => none
       }
+  }
+}
+
+fn record_field_type_diags(expected_node: Node, owner_for_params: Node?, fi_name: String, value: Node, ar_typed: Node, scope: InferScope) -> List<ErrorNode> {
+  let field_conformance_type = match owner_for_params {
+    Present { value: owner } => stamp_field_type_from_decl_params(field_type: expected_node, serving_decl: owner, source_indices: scope.type_env.source_indices)
+    Absent => expected_node
+  }
+  if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) { return [] }
+  let got_node = resolved_type(n: ar_typed)
+  let got_value = expression_value_type(e: ar_typed)
+  let expected_field_container = canonicalize_field_container_head(n: expected_node)
+  let produced_field_container = canonicalize_field_container_head(n: got_node)
+  let field_cardinality_diags = optional_at_required_obligation_diags(
+      obligation: DeclaredTypeObligation {
+        position: PositionRecordLiteralField,
+        subject: fi_name,
+        declared: expected_node,
+        produced: got_node,
+        span: ar_typed.span
+      },
+      scope: scope)
+  if (field_cardinality_diags |> count) > 0 {
+    field_cardinality_diags
+  } else if either_side_is_arrow(declared: expected_node, produced: got_value)
+      && callable_inhabitance_mismatch(declared: expected_node, declared_basis: expected_node, produced: got_value, type_env: scope.type_env, source_indices: scope.type_env.source_indices) {
+    [type_mismatch_error(
+      expected: node_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
+      got: node_type_shape(n: got_value, source_indices: scope.type_env.source_indices),
+      span: ar_typed.span,
+      module_name: scope.module_name
+    )]
+  } else if application_pair(declared: expected_field_container, produced: produced_field_container, source_indices: scope.type_env.source_indices) {
+    declared_type_obligation_diags(
+      obligation: DeclaredTypeObligation {
+        position: PositionRecordLiteralField, subject: fi_name, declared: expected_field_container, produced: produced_field_container, span: ar_typed.span
+      },
+      scope: scope)
+  } else if ground_scalar_at_declared_container(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
+    declared_type_obligation_diags(
+      obligation: DeclaredTypeObligation {
+        position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
+      },
+      scope: scope)
+  } else if structured_value_at_kernel_scalar_declared_type(
+      declared: expected_node, produced: got_value, position: PositionRecordLiteralField, scope: scope) {
+    // THE RECORD-LITERAL FIELD CONSUMER. This chain is separate from
+    // declared_type_conformance_diags_core and never consulted the inhabitance relation for a
+    // non-application, non-container pair: it reached node_type_compatible, which compares names
+    // across representations it does not peel, and fell to the permissive tail -- so a record's
+    // String field assigned an Outcome<String> was ACCEPTED while the fn body and the call argument
+    // of the same value refused -- the third shape in the dated receipt on
+    // #gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel::declared_type_wall_keyed_on_the_value_being_a_kernel.
+    // Placed before
+    // node_type_compatible, which is the arm that admitted it, and it delegates to the ONE relation
+    // rather than judging here: the verdict, the position label and the refusal reason all come from
+    // declared_type_inhabitance, exactly as the two arms above it do.
+    declared_type_obligation_diags(
+      obligation: DeclaredTypeObligation {
+        position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
+      },
+      scope: scope)
+  } else if coproduct_declared_head_rejects_foreign_coproduct(
+      position: PositionRecordLiteralField,
+      declared_coproduct: nominal_coproduct_head_name(n: expected_node, scope: scope),
+      produced_coproduct: nominal_coproduct_head_name(n: got_value, scope: scope),
+      scope: scope) {
+    // THE RECORD-LITERAL FIELD CONSUMER FOR THE COPRODUCT-DECLARED HEAD, the sibling of the
+    // kernel-scalar arm above and authored the same way. This chain is separate from
+    // declared_type_conformance_diags_core and never consulted the inhabitance relation for a
+    // non-application, non-container pair: a record's `C` field assigned an `Outcome<C>` fell
+    // through to the permissive tail (the trailing coproduct_payload_where_parent_required keys
+    // on the produced SPELLING, so an applied head is Absent there and the pair was ACCEPTED)
+    // while the fn body and the direct-call argument of the same value refused. It delegates to
+    // the ONE relation, so the verdict, the position label and the refusal reason
+    // (RefusedDistinctCoproductHead) all come from declared_type_inhabitance rather than a
+    // second copy of the rule here.
+    declared_type_obligation_diags(
+      obligation: DeclaredTypeObligation {
+        position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
+      },
+      scope: scope)
+  } else if node_type_compatible(
+    left: expected_node, right: got_node, source_indices: scope.type_env.source_indices, text: TextJudgedIn { env: scope.type_env }) {
+    []
+  } else if rejects_string_for_optional_coproduct_field(
+    expected: expected_node,
+    got: got_node,
+    source_indices: scope.type_env.source_indices,
+    env: scope.type_env
+  ) {
+    let expected_for_shape = match lookup_type_for(env: scope.type_env, node: with_required_cardinality(n: expected_node)) {
+      Present { value: resolved } => resolved
+      Absent => expected_node
+    }
+    [type_mismatch_error(
+      expected: node_type_shape(n: expected_for_shape, source_indices: scope.type_env.source_indices),
+      got: node_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
+      span: ar_typed.span,
+      module_name: scope.module_name
+    )]
+  } else {
+    let expected_required = match lookup_type_for(env: scope.type_env, node: with_required_cardinality(n: expected_node)) {
+      Present { value: resolved } => resolved
+      Absent => with_required_cardinality(n: expected_node)
+    }
+    let formal_peeled = expand_nominal_alias_rhs(n: expected_required, env: scope.type_env, module_name: scope.module_name)
+    let actual_peeled = expand_nominal_alias_rhs(n: got_node, env: scope.type_env, module_name: scope.module_name)
+    if kernel_value_declared_type_mismatch(formal: formal_peeled, actual: actual_peeled, type_env: scope.type_env, source_indices: scope.type_env.source_indices) {
+      [type_mismatch_error(
+        expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
+        got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
+        span: ar_typed.span,
+        module_name: scope.module_name
+      )]
+    } else if structured_application_site_type_mismatch(
+      formal: expected_node, actual_expr: value, scope: scope) {
+      [type_mismatch_error(
+        expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
+        got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
+        span: ar_typed.span,
+        module_name: scope.module_name
+      )]
+    } else if nominal_product_inhabitance_refusal(
+        declared: with_required_cardinality(n: expected_node), produced: got_node, scope: scope) != none {
+      [make_error_node(
+        diagnostic: DeclaredTypeNotInhabited {
+          position: declared_type_position_label(position: PositionRecordLiteralField, subject: fi_name),
+          expected: obligation_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
+          got: obligation_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
+          span: ar_typed.span
+        },
+        module_name: scope.module_name
+      )]
+    } else if expected_node.return_cardinality != CardOptional
+      && coproduct_payload_where_parent_required(
+        formal: formal_peeled, actual: actual_peeled, scope: scope) {
+      [type_mismatch_error(
+        expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
+        got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
+        span: ar_typed.span,
+        module_name: scope.module_name
+      )]
+    } else {
+      []
+    }
+  }
+}
+
+// A sibling can supply a lambda's expected type. The declared field still
+// determines the separate conformance check after expression inference.
+fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordFieldInferContext) -> FieldInferResult {
+  let scope = ctx.scope
+  let tn_str = ctx.tn_str
+  let expected = ctx.expected
+  let fi_name = field_init_node_name_at(n: fi, source_indices: scope.type_env.source_indices)
+  let unknown_field_diags = match ctx.construction_fields {
+    Present { value: fields } =>
+      if map_get(fields, fi_name) != none { [] }
+      else { [make_error_node(diagnostic: FieldNotFound { field: fi_name, type_name: ctx.roster_label, span: fi.span }, module_name: scope.module_name)] }
     Absent => []
   }
-  let field_declared_type = match struct_fields |> filter(sf => authored_name_at(source_indices: scope.type_env.source_indices, node: sf) == fi_name) |> first {
+  let declaration = map_get(ctx.declared_fields, fi_name)
+  let field_declared_type = match declaration {
     Present { value: sf } =>
       let ft = match sf.inferred {
         Present { value: Resolved { node: rt } } => preserve_outer_optional_cardinality(outer: sf, inner: rt)
@@ -14592,17 +14765,9 @@ fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordF
       Present { value: ft }
     Absent => none
   }
-  // Fail-closed at the record-literal inference boundary. A resolved record field that
-  // reaches this reader WITHOUT a Resolved form carries CompilerError in its inferred slot
-  // (record_lit_instantiated_fields set it when the applied type was never recovered).
-  // field_node_type_expr on that field would read the emptied children[0] and fabricate
-  // error_type, and node_type_compatible then treats a CompilerError side as compatible, so
-  // the record literal would compile SILENTLY. Emit a located blocking diagnostic naming the
-  // field instead. The `_` arm above stays field_node_type_expr: measured over the corpus it
-  // is the legitimate source-shape read for Divergent-inferred fields (5186/417/205 reads on
-  // observe_route/the bare-vs-concat discriminator/record_lit_variant); Absent and
-  // CompilerError reach it 0 times, so only the CompilerError form is refused here.
-  let unresolved_field_decl_diags = match struct_fields |> filter(sf => authored_name_at(source_indices: scope.type_env.source_indices, node: sf) == fi_name) |> first {
+  // An unresolved template field has no type expression left to read.
+  // Report its original span even when recovery accepts the error type.
+  let unresolved_field_decl_diags = match declaration {
     Present { value: sf } => match sf.inferred {
       Present { value: CompilerError { message: _, span: cs } } => [make_error_node(
         diagnostic: UnresolvedType {
@@ -14615,183 +14780,18 @@ fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordF
     }
     Absent => []
   }
-  let field_conformance_type = match field_declared_type {
-    Present { value: ft } => if instantiated_struct_fields != none { ft } else { match presence_variant_owner {
-      Present { value: owner } => stamp_field_type_from_decl_params(field_type: ft, serving_decl: owner, source_indices: scope.type_env.source_indices)
-      Absent => match lookup_type_by_name(env: scope.type_env, name: tn_str) {
-        Present { value: owner } => stamp_field_type_from_decl_params(field_type: ft, serving_decl: owner, source_indices: scope.type_env.source_indices)
-        Absent => ft
-      }
-    } }
-    Absent => error_type
-  }
-  let field_expected_declared = match present_value_expected_from_optional(type_name: tn_str, field_name: fi_name, value: field_init_node_value(n: fi), expected: expected, scope: scope) {
-    Present { value: element } => Present { value: element }
-    Absent =>
-      match field_declared_type {
-        Present { value: declared_ft } =>
-          let ft = if instantiated_struct_fields == none && type_node_mentions_any_name(n: declared_ft, names: uninstantiated_owner_param_names, source_indices: scope.type_env.source_indices, fuel: 16) {
-            substitute_generics(n: declared_ft, subst: unbound_owner_param_variables, source_indices: scope.type_env.source_indices)
-          } else { declared_ft }
-          if ft.ident_span != none || type_node_is_callable(n: ft) || ft.return_cardinality == CardOptional || field_type_is_optional_coproduct(ft: ft, env: scope.type_env) {
-            Present { value: ft }
-          } else { none }
-        Absent => none
-      }
-  }
+  let value = field_init_node_value(n: fi)
   let field_expected = match sibling_bound_expected {
-    Present { value: sibling_bound } => Present { value: sibling_bound }
-    Absent => field_expected_declared
+    Present { value: sibling } => Present { value: sibling }
+    Absent => record_field_expectation(ctx: ctx, fi_name: fi_name, value: value, field_declared_type: field_declared_type)
   }
-  let ar = infer_expr(texpr: field_init_node_value(n: fi), scope: scope, expected: field_expected)
+  let ar = infer_expr(texpr: value, scope: scope, expected: field_expected)
   let ar_typed = ar.typed
   let ar_emissions = ar.emissions
   let field_type_diags = match field_declared_type {
-    Present { value: expected_node } =>
-      let got_node = resolved_type(n: ar_typed)
-      let got_value = expression_value_type(e: ar_typed)
-      let expected_field_container = canonicalize_field_container_head(n: expected_node)
-      let produced_field_container = canonicalize_field_container_head(n: got_node)
-      let field_cardinality_diags = if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
-        []
-      } else {
-        optional_at_required_obligation_diags(
-          obligation: DeclaredTypeObligation {
-            position: PositionRecordLiteralField,
-            subject: fi_name,
-            declared: expected_node,
-            produced: got_node,
-            span: ar_typed.span
-          },
-          scope: scope)
-      }
-      if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
-        []
-      } else if (field_cardinality_diags |> count) > 0 {
-        field_cardinality_diags
-      } else if either_side_is_arrow(declared: expected_node, produced: got_value)
-          && callable_inhabitance_mismatch(declared: expected_node, declared_basis: expected_node, produced: got_value, type_env: scope.type_env, source_indices: scope.type_env.source_indices) {
-        [type_mismatch_error(
-          expected: node_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
-          got: node_type_shape(n: got_value, source_indices: scope.type_env.source_indices),
-          span: ar_typed.span,
-          module_name: scope.module_name
-        )]
-      } else if application_pair(declared: expected_field_container, produced: produced_field_container, source_indices: scope.type_env.source_indices) {
-        declared_type_obligation_diags(
-          obligation: DeclaredTypeObligation {
-            position: PositionRecordLiteralField, subject: fi_name, declared: expected_field_container, produced: produced_field_container, span: ar_typed.span
-          },
-          scope: scope)
-      } else if ground_scalar_at_declared_container(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
-        declared_type_obligation_diags(
-          obligation: DeclaredTypeObligation {
-            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
-          },
-          scope: scope)
-      } else if structured_value_at_kernel_scalar_declared_type(
-          declared: expected_node, produced: got_value, position: PositionRecordLiteralField, scope: scope) {
-        // THE RECORD-LITERAL FIELD CONSUMER. This chain is separate from
-        // declared_type_conformance_diags_core and never consulted the inhabitance relation for a
-        // non-application, non-container pair: it reached node_type_compatible, which compares names
-        // across representations it does not peel, and fell to the permissive tail -- so a record's
-        // String field assigned an Outcome<String> was ACCEPTED while the fn body and the call argument
-        // of the same value refused -- the third shape in the dated receipt on
-        // #gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel::declared_type_wall_keyed_on_the_value_being_a_kernel.
-        // Placed before
-        // node_type_compatible, which is the arm that admitted it, and it delegates to the ONE relation
-        // rather than judging here: the verdict, the position label and the refusal reason all come from
-        // declared_type_inhabitance, exactly as the two arms above it do.
-        declared_type_obligation_diags(
-          obligation: DeclaredTypeObligation {
-            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
-          },
-          scope: scope)
-      } else if coproduct_declared_head_rejects_foreign_coproduct(
-          position: PositionRecordLiteralField,
-          declared_coproduct: nominal_coproduct_head_name(n: expected_node, scope: scope),
-          produced_coproduct: nominal_coproduct_head_name(n: got_value, scope: scope),
-          scope: scope) {
-        // THE RECORD-LITERAL FIELD CONSUMER FOR THE COPRODUCT-DECLARED HEAD, the sibling of the
-        // kernel-scalar arm above and authored the same way. This chain is separate from
-        // declared_type_conformance_diags_core and never consulted the inhabitance relation for a
-        // non-application, non-container pair: a record's `C` field assigned an `Outcome<C>` fell
-        // through to the permissive tail (the trailing coproduct_payload_where_parent_required keys
-        // on the produced SPELLING, so an applied head is Absent there and the pair was ACCEPTED)
-        // while the fn body and the direct-call argument of the same value refused. It delegates to
-        // the ONE relation, so the verdict, the position label and the refusal reason
-        // (RefusedDistinctCoproductHead) all come from declared_type_inhabitance rather than a
-        // second copy of the rule here.
-        declared_type_obligation_diags(
-          obligation: DeclaredTypeObligation {
-            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
-          },
-          scope: scope)
-      } else if node_type_compatible(
-        left: expected_node, right: got_node, source_indices: scope.type_env.source_indices, text: TextJudgedIn { env: scope.type_env }) {
-        []
-      } else if rejects_string_for_optional_coproduct_field(
-        expected: expected_node,
-        got: got_node,
-        source_indices: scope.type_env.source_indices,
-        env: scope.type_env
-      ) {
-        let expected_for_shape = match lookup_type_for(env: scope.type_env, node: with_required_cardinality(n: expected_node)) {
-          Present { value: resolved } => resolved
-          Absent => expected_node
-        }
-        [type_mismatch_error(
-          expected: node_type_shape(n: expected_for_shape, source_indices: scope.type_env.source_indices),
-          got: node_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
-          span: ar_typed.span,
-          module_name: scope.module_name
-        )]
-      } else {
-        let expected_required = match lookup_type_for(env: scope.type_env, node: with_required_cardinality(n: expected_node)) {
-          Present { value: resolved } => resolved
-          Absent => with_required_cardinality(n: expected_node)
-        }
-        let formal_peeled = expand_nominal_alias_rhs(n: expected_required, env: scope.type_env, module_name: scope.module_name)
-        let actual_peeled = expand_nominal_alias_rhs(n: got_node, env: scope.type_env, module_name: scope.module_name)
-        if kernel_value_declared_type_mismatch(formal: formal_peeled, actual: actual_peeled, type_env: scope.type_env, source_indices: scope.type_env.source_indices) {
-          [type_mismatch_error(
-            expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
-            got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
-            span: ar_typed.span,
-            module_name: scope.module_name
-          )]
-        } else if structured_application_site_type_mismatch(
-          formal: expected_node, actual_expr: field_init_node_value(n: fi), scope: scope) {
-          [type_mismatch_error(
-            expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
-            got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
-            span: ar_typed.span,
-            module_name: scope.module_name
-          )]
-        } else if nominal_product_inhabitance_refusal(
-            declared: with_required_cardinality(n: expected_node), produced: got_node, scope: scope) != none {
-          [make_error_node(
-            diagnostic: DeclaredTypeNotInhabited {
-              position: declared_type_position_label(position: PositionRecordLiteralField, subject: fi_name),
-              expected: obligation_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
-              got: obligation_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
-              span: ar_typed.span
-            },
-            module_name: scope.module_name
-          )]
-        } else if expected_node.return_cardinality != CardOptional
-          && coproduct_payload_where_parent_required(
-            formal: formal_peeled, actual: actual_peeled, scope: scope) {
-          [type_mismatch_error(
-            expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
-            got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
-            span: ar_typed.span,
-            module_name: scope.module_name
-          )]
-        } else {
-          []
-        }
-      }
+    Present { value: declared } => record_field_type_diags(
+      expected_node: declared, owner_for_params: ctx.owner_for_params, fi_name: fi_name,
+      value: value, ar_typed: ar_typed, scope: scope)
     Absent => []
   }
   let present_payload_diags = match present_payload_declared_from_optional(type_name: tn_str, field_name: fi_name, expected: expected, scope: scope) {
@@ -14841,11 +14841,17 @@ fn caller_binding_is_an_answer(n: Node, source_indices: Map<String, NewlineIndex
 
 fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInferContext) -> List<FieldInferResult> {
   let si = ctx.scope.type_env.source_indices
-  let owner_fields = match lookup_type_by_name(env: ctx.scope.type_env, name: ctx.tn_str) {
-    Present { value: owner } => if owner.connective == Conj && (owner.params |> count) > 0 { record_lit_expected_fields(type_name: Present { value: ctx.tn_str }, scope: ctx.scope) } else { [] }
-    Absent => []
+  // Sibling inference needs the original generic formals, even when
+  // the caller supplied an instantiated field type.
+  let declaration = lookup_type_by_name(env: ctx.scope.type_env, name: ctx.tn_str)
+  let owner_fields = match declaration {
+    Present { value: owner } =>
+      if owner.connective == Conj && (owner.params |> count) > 0 {
+        first_record_fields(fields: owner.children, source_indices: si)
+      } else { empty_map() }
+    Absent => empty_map()
   }
-  let owner_param_names = match lookup_type_by_name(env: ctx.scope.type_env, name: ctx.tn_str) {
+  let owner_param_names = match declaration {
     Present { value: owner } => owner.params |> map(p => authored_name_at(source_indices: si, node: p))
     Absent => []
   }
@@ -14869,22 +14875,23 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
   }
   let settled = fold(field_inits, init: ScheduledRecordFieldFold { slots: [], owner_subst: caller_owner_subst }, f: (st, fi) =>
     if is_lambda_expr(e: field_init_node_value(n: fi)) {
-      ScheduledRecordFieldFold { slots: concat(st.slots, [ScheduledRecordField { fi: fi, settled: none }]), owner_subst: st.owner_subst }
+      ScheduledRecordFieldFold { slots: list_push(st.slots, ScheduledRecordField { fi: fi, settled: none }), owner_subst: st.owner_subst }
     } else {
       let r = infer_record_field_init(fi: fi, sibling_bound_expected: none, ctx: ctx)
-      let next_subst = match record_owner_field_declared_type(owner_fields: owner_fields, field_name: field_init_node_name_at(n: fi, source_indices: si), source_indices: si) {
-        Present { value: owner_ft } => unify_generics(formal: owner_ft, actual: resolved_type(n: r.infer_result.typed), generic_names: owner_param_names, source_indices: si, acc: st.owner_subst)
+      let next_subst = match map_get(owner_fields, field_init_node_name_at(n: fi, source_indices: si)) {
+        Present { value: field } => unify_generics(formal: record_field_formal(field: field), actual: resolved_type(n: r.infer_result.typed), generic_names: owner_param_names, source_indices: si, acc: st.owner_subst)
         Absent => st.owner_subst
       }
-      ScheduledRecordFieldFold { slots: concat(st.slots, [ScheduledRecordField { fi: fi, settled: Present { value: r } }]), owner_subst: next_subst }
+      ScheduledRecordFieldFold { slots: list_push(st.slots, ScheduledRecordField { fi: fi, settled: Present { value: r } }), owner_subst: next_subst }
     }
   )
   settled.slots |> map(slot =>
     match slot.settled {
       Present { value: r } => r
       Absent =>
-        let sibling_bound_expected = match record_owner_field_declared_type(owner_fields: owner_fields, field_name: field_init_node_name_at(n: slot.fi, source_indices: si), source_indices: si) {
-          Present { value: owner_ft } =>
+        let sibling_bound_expected = match map_get(owner_fields, field_init_node_name_at(n: slot.fi, source_indices: si)) {
+          Present { value: field } =>
+            let owner_ft = record_field_formal(field: field)
             if type_node_mentions_any_name(n: owner_ft, names: map_keys(settled.owner_subst), source_indices: si, fuel: 16) {
               Present { value: substitute_generics(n: owner_ft, subst: settled.owner_subst, source_indices: si) }
             } else { none }
@@ -14895,15 +14902,11 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
   )
 }
 
-// A field's formal is its resolved declared type where the record's declaration carries one, as
-// unify_record_lit_field_walk reads it, and its authored type expression otherwise.
-fn record_owner_field_declared_type(owner_fields: List<Node>, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  match owner_fields |> filter(sf => authored_name_at(source_indices: source_indices, node: sf) == field_name) |> first {
-    Present { value: sf } => Present { value: match sf.inferred {
-      Present { value: Resolved { node: rt } } => rt
-      _ => field_node_type_expr(n: sf)
-    } }
-    Absent => none
+// Generic unification reads the original formal in both walks.
+fn record_field_formal(field: Node) -> Node {
+  match field.inferred {
+    Present { value: Resolved { node: rt } } => rt
+    _ => field_node_type_expr(n: field)
   }
 }
 
@@ -15024,15 +15027,11 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
       [make_error_node(diagnostic: AmbiguousReference { name: tn_str, candidates: strict_cands, span: name_span }, module_name: scope.module_name)]
     } else { [] }
   } else { [] }
-  let construction_field_names = if roster_label == "" || presence_name_is_ambiguous {
-      none
-    } else if (presence_fields |> count) > 0 {
-      Present { value: presence_fields |> map(sf => authored_name_at(source_indices: si_presence, node: sf)) }
-    } else if presence_variant_owner != none {
-      Present { value: [] }
-    } else {
-      none
-    }
+  let construction_fields = if roster_label == "" || presence_name_is_ambiguous {
+    none
+  } else if (presence_fields |> count) > 0 || presence_variant_owner != none {
+    Present { value: first_record_fields(fields: presence_fields, source_indices: si_presence) }
+  } else { none }
   // gunbc.design_argument::guarantee_ladder (the floor first): a value inhabits its DECLARED type, and the values a type name
   // admits are fixed by the shape it declares. A name that declares a coproduct carries NO record
   // constructor at all, so `Union { ... }` -- in any position, with any fields -- builds a value no
@@ -15081,10 +15080,11 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
   let missing_field_diags = if roster_label == "" || (presence_fields |> count) == 0 || presence_name_is_ambiguous {
       []
     } else {
+      let supplied = first_record_fields(fields: field_inits, source_indices: si_presence)
       presence_fields
         |> filter(sf =>
           declared_field_is_required(sf: sf)
-            && (field_inits |> any(fi => field_init_node_name_at(n: fi, source_indices: si_presence) == authored_name_at(source_indices: si_presence, node: sf))) == false)
+            && map_get(supplied, authored_name_at(source_indices: si_presence, node: sf)) == none)
         |> map(sf => make_error_node(
           diagnostic: MissingField {
             field: authored_name_at(source_indices: si_presence, node: sf),
@@ -15094,20 +15094,31 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
           module_name: scope.module_name
         ))
     }
-  let uninstantiated_owner_param_names = if instantiated_struct_fields != none { [] } else {
-    let owner_for_params = match presence_variant_owner {
+  let owner_for_params = if instantiated_struct_fields != none { none } else {
+    match presence_variant_owner {
       Present { value: owner } => Present { value: owner }
       Absent => lookup_type_by_name(env: scope.type_env, name: tn_str)
     }
-    match owner_for_params {
-      Present { value: owner } => owner.params |> map(p => authored_name_at(source_indices: scope.type_env.source_indices, node: p))
-      Absent => []
-    }
+  }
+  let uninstantiated_owner_param_names = match owner_for_params {
+    Present { value: owner } => owner.params |> map(p => authored_name_at(source_indices: si_presence, node: p))
+    Absent => []
   }
   let unbound_owner_param_variables = fold(uninstantiated_owner_param_names, init: empty_map(), f: (acc, g) =>
     map_insert(acc, g, type_variable_node(id: g))
   )
-  let record_field_ctx = RecordFieldInferContext { caller_instantiation: caller_instantiation, construction_field_names: construction_field_names, expected: expected, instantiated_struct_fields: instantiated_struct_fields, presence_variant_owner: presence_variant_owner, roster_label: roster_label, scope: scope, struct_fields: struct_fields, tn_str: tn_str, type_name: type_name, unbound_owner_param_variables: unbound_owner_param_variables, uninstantiated_owner_param_names: uninstantiated_owner_param_names }
+  let record_field_ctx = RecordFieldInferContext {
+    caller_instantiation: caller_instantiation,
+    construction_fields: construction_fields,
+    expected: expected,
+    owner_for_params: owner_for_params,
+    roster_label: roster_label,
+    scope: scope,
+    declared_fields: first_record_fields(fields: struct_fields, source_indices: si_presence),
+    tn_str: tn_str,
+    unbound_owner_param_variables: unbound_owner_param_variables,
+    uninstantiated_owner_param_names: uninstantiated_owner_param_names
+  }
   let fi_infer_results = if field_inits |> any(fi => is_lambda_expr(e: field_init_node_value(n: fi))) {
     infer_record_fields_lambdas_last(field_inits: field_inits, ctx: record_field_ctx)
   } else {
@@ -19241,15 +19252,13 @@ fn should_unify_record_lit_generics(formal: Node, arg_expr: Node, generic_names:
 }
 
 fn unify_record_lit_field_walk(struct_fields: List<Node>, record: Node, generic_names: List<String>, scope: InferScope, acc: Map<String, Node>) -> Map<String, Node> {
+  let supplied = first_record_fields(fields: record.children, source_indices: scope.type_env.source_indices)
   fold(struct_fields, init: acc, f: (st, sf) =>
     let field_name = authored_name_at(source_indices: scope.type_env.source_indices, node: sf)
-    match record.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: scope.type_env.source_indices) == field_name) |> first {
+    match map_get(supplied, field_name) {
       Present { value: fi } =>
         let actual_value = field_init_node_value(n: fi)
-        let field_formal = match sf.inferred {
-          Present { value: Resolved { node: rt } } => rt
-          _ => field_node_type_expr(n: sf)
-        }
+        let field_formal = record_field_formal(field: sf)
         match record_lit_expr_optional(expr: actual_value) {
           Present { value: nested_record } =>
             unify_record_lit_generics(formal: field_formal, record: nested_record, generic_names: generic_names, scope: scope, acc: st)
