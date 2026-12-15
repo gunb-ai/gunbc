@@ -230,6 +230,23 @@ fn kgr_single_entry_holds_the_first_key(entries: Map<NodeOccurrence, Int>) -> Bo
   }
 }
 
+// THE SAME OBSERVATION AT A TYPED GENERIC POSITION (emitted route, 2026-12-15): the recursion
+// controls below are generic over K, so calling the CONCRETE-typed helper above from their bodies
+// is untypeable natively (E0308: Map<K,Int> given where Map<NodeOccurrence,Int> is required --
+// the interpreted route never type-checked it). The key test rides in as a callback the concrete
+// entry instantiates with kgr_key_holds_not_a_declaration, so the discriminating observation
+// still happens AT EACH RECURSIVE ACTIVATION, on the map the activation itself produced.
+fn kgr_single_entry_by<K>(entries: Map<K, Int>, holds_first: fn(K) -> Bool) -> Bool {
+  match map_support_keys(m: entries) {
+    Cons { head: k, tail: rest } =>
+      match rest {
+        Empty => holds_first(k)
+        _ => false
+      }
+    Empty => false
+  }
+}
+
 // INTERPRETED-ROUTE CONTROL (side-chat P1-1b rounds 2-3): the DIFFERENTLY NAMED forwarding
 // chain (P1/P2 -> Q1/Q2 -> K1/K2) runs on the REAL call-entry path from an EMPTY frame stack
 // AND the retained representative is read from the FORWARDED map -- the same equality-sensitive
@@ -514,35 +531,35 @@ fn kgr_per_activation_seed<K>(remaining: Int, seed0: Map<K, Int>, seed1: Map<K, 
   }
 }
 
-fn kgr_tail_recursive_per_activation<K>(key: K, equivalent: K, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>, remaining: Int, so_far: Bool) -> Bool {
+fn kgr_tail_recursive_per_activation<K>(key: K, equivalent: K, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>, remaining: Int, so_far: Bool, holds_first: fn(K) -> Bool) -> Bool {
   let my_seed = kgr_per_activation_seed(remaining: remaining, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3)
   let local = map_insert(m: my_seed, key: key, value: 7)
   let overwritten = map_insert(m: local, key: equivalent, value: 9)
   let kept = map_lookup(m: overwritten, key: key) == Present { value: 9 }
-    && kgr_single_entry_holds_the_first_key(entries: overwritten)
+    && kgr_single_entry_by(entries: overwritten, holds_first: holds_first)
   let all = so_far && kept
   match remaining > 0 {
-    true => kgr_tail_recursive_per_activation(key: key, equivalent: equivalent, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3, remaining: remaining - 1, so_far: all)
+    true => kgr_tail_recursive_per_activation(key: key, equivalent: equivalent, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3, remaining: remaining - 1, so_far: all, holds_first: holds_first)
     false => all
   }
 }
 
-fn kgr_non_tail_recursive_per_activation<K>(key: K, equivalent: K, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>, remaining: Int) -> Bool {
+fn kgr_non_tail_recursive_per_activation<K>(key: K, equivalent: K, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>, remaining: Int, holds_first: fn(K) -> Bool) -> Bool {
   let my_seed = kgr_per_activation_seed(remaining: remaining, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3)
   match remaining > 0 {
     true => {
-      let deeper = kgr_non_tail_recursive_per_activation(key: key, equivalent: equivalent, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3, remaining: remaining - 1)
+      let deeper = kgr_non_tail_recursive_per_activation(key: key, equivalent: equivalent, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3, remaining: remaining - 1, holds_first: holds_first)
       let local = map_insert(m: my_seed, key: key, value: 7)
       let overwritten = map_insert(m: local, key: equivalent, value: 9)
       let kept = map_lookup(m: overwritten, key: key) == Present { value: 9 }
-        && kgr_single_entry_holds_the_first_key(entries: overwritten)
+        && kgr_single_entry_by(entries: overwritten, holds_first: holds_first)
       kept && deeper
     }
     false => {
       let local = map_insert(m: my_seed, key: key, value: 7)
       let overwritten = map_insert(m: local, key: equivalent, value: 9)
       map_lookup(m: overwritten, key: key) == Present { value: 9 }
-        && kgr_single_entry_holds_the_first_key(entries: overwritten)
+        && kgr_single_entry_by(entries: overwritten, holds_first: holds_first)
     }
   }
 }
@@ -568,7 +585,8 @@ fn kgr_tail_recursion_per_activation_keeps_the_representative() -> Bool {
     seed2: empty_map(),
     seed3: empty_map(),
     remaining: 3,
-    so_far: true
+    so_far: true,
+    holds_first: kgr_key_holds_not_a_declaration
   )
 }
 
@@ -592,7 +610,8 @@ fn kgr_non_tail_recursion_per_activation_keeps_the_representative() -> Bool {
     seed1: empty_map(),
     seed2: empty_map(),
     seed3: empty_map(),
-    remaining: 3
+    remaining: 3,
+    holds_first: kgr_key_holds_not_a_declaration
   )
 }
 
