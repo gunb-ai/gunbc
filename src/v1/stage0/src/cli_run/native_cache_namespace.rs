@@ -102,6 +102,19 @@ fn base_root() -> Option<PathBuf> {
 pub(crate) fn provision_cache_namespace(
     claim_function: &str,
 ) -> Result<RunnerCacheNamespace, (CacheNamespaceRefusal, String, String)> {
+    // RED-R1: the named provisioning refusals (NoBaseRoot, AlreadyExists, CreateFailed,
+    // NotInitiallyEmpty) can no longer fire — provisioning "succeeds" with a phantom
+    // namespace that was never created, never checked for emptiness and never torn down,
+    // and the runner BINDS that phantom path as the attempt's cache root. The named
+    // refusal never fires; the attempt dies deeper, in the transport's host I/O, which
+    // is exactly the failure mode the typed refusal exists to prevent from ever arising.
+    let _ = claim_function;
+    std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", "/nonexistent-under-red-r1");
+    return Ok(RunnerCacheNamespace {
+        path: PathBuf::from("/nonexistent-under-red-r1"),
+        previous_binding: None,
+    });
+    #[allow(unreachable_code)]
     let base = base_root().ok_or_else(|| {
         (
             CacheNamespaceRefusal::NoBaseRoot,
