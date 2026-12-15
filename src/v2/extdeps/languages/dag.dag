@@ -231,7 +231,7 @@ import extdeps.languages.dag.syntax { dag_keyword_literals }
 import extdeps.numeric.base16 { base16_digit_rows }
 import std.unicode.scalar { from_code_point }
 import std.error_primitives { Ok, Err }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_snoc }
+import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_snoc, qualified_name_to_dotted_string, qualified_name_init, qualified_name_last_segment }
 import v2.std.namespace_alias { AliasBindingRow }
 import v2.extdeps.languages.fidelity {
   DeclaredNormalized,
@@ -4553,13 +4553,35 @@ fn dag_kernel_value_type_declares(row: KernelValueType, path: QualifiedName) -> 
   }
 }
 
+fn dag_kernel_path_under_module(path: QualifiedName, module_path: String) -> Bool {
+  if qualified_name_to_dotted_string(qn: path) == module_path {
+    true
+  } else if is_empty(xs: path) {
+    false
+  } else {
+    dag_kernel_path_under_module(path: qualified_name_init(qn: path), module_path: module_path)
+  }
+}
+
+fn dag_kernel_declaration_matches_path(declared: DeclarationRef, path: QualifiedName) -> Bool {
+  match qualified_name_last_segment(qn: path) {
+    Absent => false
+    Present { value: leaf } =>
+      symbol_lexeme(sym: leaf) == declared.decl_name as String
+        && dag_kernel_path_under_module(
+          path: qualified_name_init(qn: path),
+          module_path: declared.module_path as String
+        )
+  }
+}
+
 fn dag_kernel_kernel_row_declares(row: KernelSpelling, path: QualifiedName) -> Bool {
-  row.declarations |> any(fn(declared) { dag_kernel_declaration_path(declared: declared) == path })
+  row.declarations |> any(fn(declared) { dag_kernel_declaration_matches_path(declared: declared, path: path) })
 }
 
 fn dag_kernel_name_declaration_exemption_holds_path(path: QualifiedName) -> Bool {
   kernel_name_declaration_exemptions
-    |> any(fn(declared) { dag_kernel_declaration_path(declared: declared) == path })
+    |> any(fn(declared) { dag_kernel_declaration_matches_path(declared: declared, path: path) })
 }
 
 fn dag_kernel_value_type_first(select: fn(KernelValueType, Symbol) -> Bool) -> Optional<KernelValueType> {
