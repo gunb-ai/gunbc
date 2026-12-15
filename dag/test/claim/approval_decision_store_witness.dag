@@ -24,13 +24,6 @@ import extdeps.ietf.http_semantics { POST, GET }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FIXTURE KEY AND ITS TAGS. The two tags below were computed OUTSIDE the substrate with
-// HMAC-SHA-256 over exactly approval_capability_signing_input(claims_for(fixture_request, d))
-// under this key -- the same arrangement mac_verification_witness_test uses with the RFC 4231
-// vectors: the implementation is checked against bytes it did not produce. Issuance now exists
-// (extdeps.crypto.mac mac_sign), so these
-// literals are the regression control that the signing input did not move, beside the round-trip
-// in approval_request_submission_witness_test.
 data fixture_key_hex: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 data fixture_approve_tag: NonEmptyStr = "d1f1f1034370302f1405bd0bcd71e907c079ead5bf912da095cbe110d7876663"
 data fixture_deny_tag: NonEmptyStr = "0df108f82248bc3803c611a779d10108a581aecc68a46904a54a95b25e9e9c68"
@@ -53,8 +46,6 @@ fn fixture_request() -> StoredApprovalRequest {
   }
 }
 
-// ── keyring ────────────────────────────────────────────────────────────────────────────────────
-
 test fn keyring_loads_sixty_four_lower_hex_and_refuses_the_rest() -> Bool {
   mac_key_material_hex_length(s: approval_mac_key_suite) == 2 * byte_size_count(b: mac_suite_key_size(s: approval_mac_key_suite))
     && mac_key_material_hex_length(s: approval_mac_key_suite) == fixture_key_hex.length()
@@ -64,15 +55,11 @@ test fn keyring_loads_sixty_four_lower_hex_and_refuses_the_rest() -> Bool {
     && match approval_keyring_from_content(path: approval_mac_key_path, key_id: approval_mac_key_id, content: "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef") { ApprovalKeyringRefused { cause: ApprovalKeyMalformed { path: _, length: _ } } => true  _ => false }
 }
 
-// ABSENT IS THE FILESYSTEM'S ANSWER AND UNREADABLE IS A DIFFERENT ONE: a missing file and a
-// permission failure both arrive with empty content, and only the exact read tells them apart.
 test fn keyring_absent_and_unreadable_are_two_refusals() -> Bool {
   match approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: approval_mac_key_id, exact: filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: "", success: false, error: "No such file or directory (os error 2)", error_kind: "not_found")) { ApprovalKeyringRefused { cause: ApprovalKeyFileAbsent { path: _ } } => true  _ => false }
     && match approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: approval_mac_key_id, exact: filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: "", success: false, error: "Permission denied (os error 13)", error_kind: "permission_denied")) { ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path: _, error: _ } } => true  _ => false }
     && match approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: approval_mac_key_id, exact: filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: fixture_key_hex, success: true, error: "", error_kind: "")) { ApprovalKeyLoaded { key: _ } => true  _ => false }
 }
-
-// ── the record round-trips through its own wire ────────────────────────────────────────────────
 
 test fn stored_request_round_trips_through_json() -> Bool {
   match parse_stored_record(text: stored_request_json(r: fixture_request())) {
@@ -108,8 +95,6 @@ test fn a_newline_in_expires_at_is_unreadable_not_a_filed_request() -> Bool {
   }
 }
 
-// ── the tag authenticates the STORED claims, and the decision is part of them ──────────────────
-
 test fn fixture_tags_verify_over_the_stored_claims_and_not_across_decisions() -> Bool {
   let approve_msg = approval_capability_signing_input(c: claims_for(request: fixture_request(), decision: ProposeApprove))
   let deny_msg = approval_capability_signing_input(c: claims_for(request: fixture_request(), decision: ProposeDeny))
@@ -119,14 +104,6 @@ test fn fixture_tags_verify_over_the_stored_claims_and_not_across_decisions() ->
     && match mac_verify(key: fixture_key(), message: approve_msg, tag_hex: fixture_deny_tag) { MacTagMismatch { key_id: _ } => true  _ => false }
 }
 
-// ── the deployment property gates everything ───────────────────────────────────────────────────
-
-// THE TRUST STANDING FOLLOWS THE INSTANCE ROW AND NOTHING ELSE: loopback opens the gate ONLY as
-// Unattributed (never as Established -- a loopback bind does not attribute the on-host peer, so
-// the operator routes refuse), any other bind or an unparseable host keeps it closed, and the production row is
-// exactly the derivation over the broker's bind row, the same value the emitted broker unit's --host
-// carries -- so the gate cannot be
-// opened by editing a row beside the one the unit is emitted from.
 test fn identity_trust_is_derived_from_the_instance_bind() -> Bool {
   match approval_identity_trust_for(listen_host: "127.0.0.1") { IdentityHeaderUnattributed { residual: _ } => true  _ => false }
     && match approval_identity_trust_for(listen_host: "127.0.0.1") { IdentityHeaderTrustEstablished { evidence: _ } => false  _ => true }
@@ -135,11 +112,6 @@ test fn identity_trust_is_derived_from_the_instance_bind() -> Bool {
     && approval_identity_trust == approval_identity_trust_for(listen_host: approval_broker_listen_host)
     && approval_identity_trust == approval_identity_trust_for(listen_host: deployment_spec_srv1().approval_broker.listen.host as NonEmptyStr)
 }
-
-// ── what the phone lists: only the requests that still need the operator ───────────────────────
-// The slots are SUPPLIED to the listing's own step (pending_fold_step, the step pending_escalations
-// folds over the store's listing); the store route that produces them is executed by
-// test.claim.approval_decision_store_wet_witness against a real store.
 
 type ObservedEscalation {
   escalation_id: NonEmptyStr
@@ -179,22 +151,16 @@ fn fx_mixed_store() -> List<ObservedEscalation> {
   ]
 }
 
-// THE DISCRIMINATING RED for list membership: a decided request is not listed, an expired one is not
-// listed, and the open one is (the positive control) -- so the empty list at expiry is the rule, not a
-// listing that lists nothing.
 test fn only_an_open_unexpired_request_is_listed() -> Bool {
   fx_listed_ids(observed: fx_mixed_store(), at: "2026-09-17T12:00:00Z") == "esc-open|"
     && fx_listed_ids(observed: fx_mixed_store(), at: "2026-09-17T20:00:01Z") == "|"
 }
 
-// The boundary instant belongs to the refusal, exactly as redemption treats it (capability_live_at):
-// the last listed second is the one before expires_at.
 test fn a_request_leaves_the_list_at_its_expiry_instant() -> Bool {
   request_needs_attention_at(request: fixture_request(), observed_at: "2026-09-17T19:59:59Z")
     && !request_needs_attention_at(request: fixture_request(), observed_at: "2026-09-17T20:00:00Z")
 }
 
-// An unreadable slot stays a refusal beside the rows, never silently dropped with the expired ones.
 test fn an_unreadable_slot_is_still_reported_beside_the_open_rows() -> Bool {
   fx_listed_ids(observed: concat(fx_mixed_store(), [ObservedEscalation { escalation_id: "esc-torn", slot: EscalationUnreadable { detail: "torn" } }]), at: "2026-09-17T20:00:01Z") == "|esc-torn"
 }

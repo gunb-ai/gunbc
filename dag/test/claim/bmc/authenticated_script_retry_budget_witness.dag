@@ -13,8 +13,6 @@ import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 import test.claim.fleet.mtcollins_firmware_converge_witness { dry, shape }
 import gunbc.fleet.mtcollins_firmware_converge { ipmitool_prefix }
 
-// Distinct, non-default words distinguish a checked caller-supplied budget from
-// a copied production literal, and distinguish a swapped count and timeout.
 data alternate: IpmiRetryBound = ipmi_retry_bound_or_seam(retries: 3, response_timeout: second(count: 5))
 
 test fn serial_console_renders_the_selected_retry_budget() -> Bool {
@@ -34,8 +32,6 @@ test fn firmware_argv_carries_the_selected_retry_budget() -> Bool {
     == ["ipmitool", "-I", "lanplus", "-R", "3", "-N", "5", "-H", "192.0.2.1", "-U", "test", "-f", "fixture"]
 }
 
-// Read the policy independently of the argv renderer. Changing the row must
-// reach all three production routes, including their choice of bound.
 fn policy_words() -> String {
   let bound = bmc_ipmi_retry_bound()
   join(["-R", ipmi_retry_bound_retries_word(bound: bound) as String, "-N", ipmi_retry_bound_timeout_word(bound: bound) as String], " ")

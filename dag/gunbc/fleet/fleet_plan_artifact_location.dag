@@ -1,13 +1,5 @@
 module gunbc.fleet.fleet_plan_artifact_location
 
-// THE FLEET-CONVERGE PLAN ARTIFACT LOCATION IS A PER-RUN INPUT, not a constant under /tmp.
-// The fixed location was shared by every run on the machine: two
-// concurrent runs overwrote each other's verdict, and a person-owned run could not complete at
-// all (Permission denied, pull/16891#issuecomment-7103879443). The location is now carried
-// through the environment, set per-run by the generated fleet-converge workflow, and read with
-// shell.Env.Get at each site that needs it. The env variable is NEVER allowed to fall back to
-// /tmp -- an absent or empty value is a typed refusal (fail_closed).
-
 import std.types { String, NonEmptyStr, List }
 import std.optional { Optional, Present, Absent }
 import std.algebra { trim }
@@ -20,9 +12,6 @@ type FleetConvergePlanArtifactDirResolution
   | EnvAbsent { env_name: String }
   | EnvEmpty { env_name: String }
 
-// THE PURE DECISION: what the location is, given one reading of the one env row. The absent and
-// empty readings MUST refuse -- a /tmp fallback would red in the witness over this function, which
-// is where the fail-closed property lives.
 fn fleet_converge_plan_artifact_dir_decision(
   env_value: Optional<String>,
 ) -> FleetConvergePlanArtifactDirResolution {
@@ -37,16 +26,11 @@ fn fleet_converge_plan_artifact_dir_decision(
   }
 }
 
-// THE READER: one shell.Env.Get of the one env row, handed to the decision. This is the only site
-// that touches the environment for this location.
 fn resolve_fleet_converge_plan_artifact_dir() -> FleetConvergePlanArtifactDirResolution {
   fleet_converge_plan_artifact_dir_decision(
     env_value: shell.Env.Get(name: fleet_converge_plan_artifact_dir_env).value,
   )
 }
-
-// FILE-NAME ROWS: one authority for each derived file, joined to the resolved dir at each
-// consumer. No path re-spells the prefix.
 
 data fleet_converge_plan_verdict_file_name: String = "serve_entry_verdict.json"
 data fleet_converge_plan_body_file_name: String = "plan.txt"

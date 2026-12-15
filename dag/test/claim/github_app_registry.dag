@@ -113,20 +113,6 @@ data control_plane_probe_ref: DeclarationRef = DeclarationRef {
   field: WholeDeclaration
 }
 
-// ── THE ACTIONS JOB CREDENTIAL, SUPPLIED AT THE BOUNDARY IT IS READ AT ───────────────────────
-//
-// Three arms below ask what credential_authorizes / unsatisfied_capabilities answer for an Actions
-// job token, and credential_capability routes that authority to actions_job_capability, which
-// reads nothing but the grant it carries. Until this cut the grant was resolved out of a live
-// production workflow's checkout step, so this file's subject silently included that resolver and
-// that workflow's `permissions:` key -- an edit to either could move what these arms establish
-// about the CREDENTIAL fold. gunbc.design_argument::witness_one_interface: a witness discriminates at one interface, and its inputs
-// belong there as supplied values.
-//
-// The control-plane fixture below is deliberately NOT supplied that way: it runs the real
-// app_control_plane_state fold over the real gunbai_bot_signer_custody row, which is the paired
-// execution of the production path this file also claims things about.
-
 data a_pull_request_workflow_ref: DeclarationRef = DeclarationRef {
   module_path: "test.claim.github_app_registry",
   decl_name: "a_pull_request_job_grant",
@@ -139,9 +125,6 @@ data a_pull_request_job_ref: DeclarationRef = DeclarationRef {
   field: WholeDeclaration
 }
 
-// `contents: write` and `actions: write` are both declarable keys of the Actions permissions
-// vocabulary; `workflows` IS NOT ONE, which is the asymmetry every refusal arm below rests on and
-// witness_actions_token_scope_vocabulary_has_no_workflows establishes independently.
 data a_pull_request_job_permissions: WorkflowPermissions = WorkflowPermissions {
   contents: Present { value: PermWrite },
   pull_requests: none,
@@ -164,10 +147,6 @@ data a_pull_request_job_credential: GitHubCredentialAuthority = ActionsJobCreden
   grant: a_pull_request_job_grant
 }
 
-// THE BOT APP'S CONTROL PLANE AT THE STANDING IT REALLY HAS. The custody argument is the LIVE
-// gunbc.auth.github_apps row: witness_live_control_plane_starts_at_material_discovery is a claim
-// about what that row says today, so supplying a custody value here would delete the
-// discrimination rather than move it to a boundary.
 data bot_app_control_plane: GitHubAppControlPlaneState = app_control_plane_state(
   app: gunbai_bot_declared,
   custody: gunbai_bot_signer_custody,
@@ -996,11 +975,6 @@ test fn witness_unresolved_migration_target_yields_no_credential() -> Bool {
   }
 }
 
-// DISCRIMINATING RED for the per-App producer grain. Before AppObservationProducers, the
-// three bindings were module-level data read directly by control_plane_next_action, so a
-// single bound producer answered for EVERY App. This arm passes a fully bound set for one
-// App and the all-absent set for another AT THE SAME STATE: if the binding ever collapses
-// back to a module global, both calls agree and this test reds.
 data fully_bound_observations: AppObservationProducers = AppObservationProducers {
   app_registration: ObservationProducerBound {
     bound: BoundObservationProducer { producer: control_plane_probe_ref }
@@ -1031,12 +1005,6 @@ test fn witness_producer_binding_is_per_app_not_module_wide() -> Bool {
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// JIT MINT PLANNING. These witnesses live here rather than beside extdeps.github.actions_jit_runner
-// because the discrimination they exist for is a CREDENTIAL one, and every fixture that can state a
-// credential's observed grant already lives in this module. Rebuilding a control plane next door
-// would be a second authority for what an installation holds (gunbc.design_argument::single_authority), and it would drift.
-
 data org_runners_write_perm: GitHubAppPermission = perm(
   axis: OrganizationSelfHostedRunnersAxis, access: AppAccessWrite
 )
@@ -1050,10 +1018,6 @@ data jit_test_slot: RunnerSlotIdentity = RunnerSlotIdentity {
   slot_index: 2,
 }
 
-// THE REFUSED ARM IS NOT AN UNREACHABLE ARM DRESSED AS ONE. A refused attempt genuinely has no
-// attempt to bind, so it answers with the binding's own refusal, carrying a cause that does NOT say
-// "not owned". If this fixture's id ever stopped being an acceptable segment, the positive control
-// goes RED rather than the fixture quietly becoming a refusal the negative arms would still accept.
 fn jit_binding(owned: Bool) -> JitRegistrationSubjectStanding {
   microvm_registration_subject(
     binding: match microvm_attempt(slot: jit_test_slot, attempt_id: "w-11") {
@@ -1066,8 +1030,6 @@ fn jit_binding(owned: Bool) -> JitRegistrationSubjectStanding {
   )
 }
 
-// THE SUBJECT IS THE FIXTURE ATTEMPT'S OWN: its name is the attempt's unit name, and the launch's
-// binding comparison accepts it. A refused fixture attempt answers false, never a vacuous pass.
 fn is_fixture_attempt_subject(subject: JitRegistrationSubject) -> Bool {
   match microvm_attempt(slot: jit_test_slot, attempt_id: "w-11") {
     MicroVmAttemptAccepted { attempt: a } =>
@@ -1077,9 +1039,6 @@ fn is_fixture_attempt_subject(subject: JitRegistrationSubject) -> Bool {
   }
 }
 
-// THE AUTHORIZED GROUP STANDING IS OBSERVED, NOT WRITTEN. Its arm carries a sole_constructor record
-// only gunbc.runner.runner_group_restriction_observation can mint, so these fixtures hand that observer the
-// body GitHub returns for a group restricted to exactly the shakedown workflow and take its answer.
 fn restricted_group_1() -> MicrovmRunnerGroupStanding {
   observe_shakedown_runner_group_restriction(
     name: microvm_shakedown_runner_group_name,
@@ -1109,10 +1068,6 @@ fn planned(owned: Bool, perms: List<GitHubAppPermission>) -> JitMintPlan {
   )
 }
 
-// OWNERSHIP IS CHECKED BEFORE THE CREDENTIAL, and this is the arm that proves the order rather than
-// asserting it in prose. The credential here is FULLY sufficient, so a planner that checked the
-// credential first -- or that checked only the credential -- would answer Authorized and mint a live
-// runner identity for a cell this host does not own. The refusal must come from the cell.
 test fn witness_jit_mint_refuses_an_unowned_cell_even_with_a_sufficient_credential() -> Bool {
   match planned(owned: false, perms: runner_grant) {
     JitMintRefusedSubject { refusal: SubjectCellNotOwned { cause: c } } => string_contains(s: c, pattern: "not owned")
@@ -1120,8 +1075,6 @@ test fn witness_jit_mint_refuses_an_unowned_cell_even_with_a_sufficient_credenti
   }
 }
 
-// A CREDENTIAL WITHOUT organization self-hosted-runners write MUST REFUSE, and the cell here is
-// owned, so the only thing that can produce the refusal is the permission join.
 test fn witness_jit_mint_refuses_a_credential_missing_the_runner_permission() -> Bool {
   match planned(owned: true, perms: full_workflow_grant) {
     JitMintRefusedCredential { organization: org, unsatisfied: u } =>
@@ -1130,9 +1083,6 @@ test fn witness_jit_mint_refuses_a_credential_missing_the_runner_permission() ->
   }
 }
 
-// POSITIVE CONTROL. Without it both refusals above are satisfied by a planner that refuses
-// unconditionally. It also pins the fact the mint's caller consumes: the runner name is the unit
-// name rather than a second identifier.
 test fn witness_jit_mint_authorizes_an_owned_cell_with_the_runner_permission() -> Bool {
   match planned(owned: true, perms: runner_grant) {
     JitMintAuthorized {
@@ -1149,11 +1099,6 @@ test fn witness_jit_mint_authorizes_an_owned_cell_with_the_runner_permission() -
   }
 }
 
-// THE GUEST NEVER ANSWERS TO THE HOST'S PRODUCTION LABELS. This control used to pin
-// [self-hosted, linux, arm64, gunbc-heavy, srv2] -- the set fleet-desired.yml and the host-pinned
-// fleet-converge jobs target -- so a production converge job could have run inside a shakedown
-// VM. The red is that set: none of its host, class, OS or architecture labels may appear, and the
-// only non-provenance label is the attempt's own name.
 test fn witness_jit_mint_carries_no_host_production_label() -> Bool {
   match planned(owned: true, perms: runner_grant) {
     JitMintAuthorized { subject: _, request: req } =>
@@ -1164,12 +1109,6 @@ test fn witness_jit_mint_carries_no_host_production_label() -> Bool {
   }
 }
 
-// THE MINT REFUSES A GROUP WHOSE RESTRICTION NOBODY OBSERVED, everything else being in order. This
-// is the block gunbc.runner.runner_jit_mint microvm_jit_runner_group_restriction_frontier states: the cell
-// is owned, the credential holds the runner permission and the attempt binding is required, so the
-// ONLY thing that can refuse is the group standing -- and the controller passes the unobserved arm
-// today, which is why no real attempt mints yet. The positive control above is the same call with
-// the restricted arm.
 test fn witness_jit_mint_refuses_a_runner_group_not_observed_restricted() -> Bool {
   match plan_jit_mint(
     subject: jit_binding(owned: true),
@@ -1200,16 +1139,6 @@ test fn witness_jit_mint_refuses_when_attempt_binding_is_deferred() -> Bool {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// JIT MINT DISPATCH AND DELIVERY. gunbc.runner.runner_jit_perform is the consumer that closed
-// plan_jit_mint's frontier, and these witnesses are FIXTURE-ONLY BY CONSTRUCTION: their outcomes
-// are supplied, not produced by GitHub. What they establish is that the fold discriminates -- and,
-// in the delivery arms, that a credential cannot be obtained apart from the attempt the ownership
-// proof named. The performer is gunbc.github_effect_perform, and its consumer frontier records that
-// no production route runs it yet.
-
-// EGRESS-SEALED: this helper returns the sealed authorized dispatch, so it is admitted only to the
-// claims that consume it -- an exported wrapper would otherwise be the open door the seal closes.
 fn dispatched(owned: Bool, perms: List<GitHubAppPermission>) -> JitMintDispatch admit_callers: [
   decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_refuses_an_unowned_cell_before_naming_a_token_url"),
   decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_refuses_a_credential_missing_the_runner_permission"),
@@ -1233,9 +1162,6 @@ fn dispatched(owned: Bool, perms: List<GitHubAppPermission>) -> JitMintDispatch 
   )
 }
 
-// A MINTED 201 IS THE ONLY OUTCOME THAT MAY DELIVER, and it is built through upstream's own
-// outcome fold rather than by constructing JitConfigMinted here -- a fixture that assembled the
-// success arm directly would keep passing if that fold stopped recognising a 201.
 data minted_outcome: JitConfigMintOutcome = jit_config_mint_outcome(
   status: 201,
   encoded: "ZmFrZS1qaXQtY29uZmln",
@@ -1250,10 +1176,6 @@ data conflicting_outcome: JitConfigMintOutcome = jit_config_mint_outcome(
   error_body: "a runner with this name already exists",
 )
 
-// RED 1 -- AN UNOWNED CELL REFUSES BEFORE ANY CREDENTIAL IS NAMED. The credential here is fully
-// sufficient, so a dispatcher that consulted it first would name an installation token URL for a
-// cell this host does not own, which is a live runner identity minted against someone else's
-// resources. The refusal must come from the cell, and it must carry the cell's own cause.
 test fn witness_jit_dispatch_refuses_an_unowned_cell_before_naming_a_token_url() -> Bool {
   match dispatched(owned: false, perms: runner_grant) {
     JitMintDispatchRefused { refusal: DispatchRefusedSubject { refusal: SubjectCellNotOwned { cause: c } } } =>
@@ -1262,10 +1184,6 @@ test fn witness_jit_dispatch_refuses_an_unowned_cell_before_naming_a_token_url()
   }
 }
 
-// RED 2 -- A CREDENTIAL WITHOUT organization self-hosted-runners write REFUSES, cell owned, so the
-// permission join is the only thing that can produce it. The unsatisfied list must survive the
-// projection: collapsing it to a bare cause would erase which capability was missing, and that is
-// the whole content of the refusal.
 test fn witness_jit_dispatch_refuses_a_credential_missing_the_runner_permission() -> Bool {
   match dispatched(owned: true, perms: full_workflow_grant) {
     JitMintDispatchRefused {
@@ -1275,9 +1193,6 @@ test fn witness_jit_dispatch_refuses_a_credential_missing_the_runner_permission(
   }
 }
 
-// RED 3 -- AN UNBOUND ATTEMPT REFUSES. A deferred attempt-binding standing means the mint name
-// would not be the attempt's identity, so the credential could not be reconciled to a host. Cell
-// and credential are both good here, so nothing else can produce this arm.
 test fn witness_jit_dispatch_refuses_when_the_attempt_binding_is_deferred() -> Bool {
   match dispatch_jit_mint(
     subject: jit_binding(owned: true),
@@ -1294,10 +1209,6 @@ test fn witness_jit_dispatch_refuses_when_the_attempt_binding_is_deferred() -> B
   }
 }
 
-// POSITIVE CONTROL. Without it the three reds above are satisfied by a dispatcher that refuses
-// unconditionally. It also pins the two-step shape: the App and installation the token is minted
-// for are the credential's own (not spelled at a call site), and the organization is the one the
-// plan authorized, so a dispatch cannot address another organization's runners.
 test fn witness_jit_dispatch_authorizes_and_names_both_steps_of_the_app_path() -> Bool {
   match dispatched(owned: true, perms: runner_grant) {
     JitMintDispatchAuthorized { dispatch: d } =>
@@ -1310,12 +1221,6 @@ test fn witness_jit_dispatch_authorizes_and_names_both_steps_of_the_app_path() -
   }
 }
 
-// RED 4 -- A REFUSED DISPATCH CANNOT DELIVER A CREDENTIAL EVEN WHEN GITHUB MINTED ONE.
-//
-// This is the arm the inversion exists for. The mint outcome here is a real 201 carrying a
-// credential, and the cell is not owned: a delivery that consulted the outcome alone would write a
-// live credential to a destination no ownership proof produced, which is the segment race moved
-// inside the process. The refusal must survive, and it must still say WHICH refusal it was.
 test fn witness_a_refused_dispatch_delivers_nothing_even_from_a_minted_credential() -> Bool {
   let delivery = receive_jit_mint(
     dispatch: dispatched(owned: false, perms: runner_grant),
@@ -1328,9 +1233,6 @@ test fn witness_a_refused_dispatch_delivers_nothing_even_from_a_minted_credentia
     }
 }
 
-// RED 5 -- A NON-201 IS A REFUSAL AND NOT AN EMPTY CREDENTIAL. An authorized dispatch whose mint
-// conflicted must not deliver: a guest handed an empty drive boots healthy and sits waiting for
-// work it can never be assigned, burning its whole deadline.
 test fn witness_an_authorized_dispatch_delivers_nothing_when_the_mint_was_not_created() -> Bool {
   let delivery = receive_jit_mint(
     dispatch: dispatched(owned: true, perms: runner_grant),
@@ -1343,10 +1245,6 @@ test fn witness_an_authorized_dispatch_delivers_nothing_when_the_mint_was_not_cr
     }
 }
 
-// DELIVERY POSITIVE CONTROL, and it pins the property the push direction rests on: the credential
-// is reachable ONLY bound to the attempt the dispatch proved. There is no value in this module's
-// vocabulary that hands a caller a credential it may address anywhere else, which is the structural
-// form of "there is no endpoint a host may ask".
 test fn witness_a_minted_credential_is_bound_to_the_dispatched_attempt() -> Bool {
   let delivery = receive_jit_mint(
     dispatch: dispatched(owned: true, perms: runner_grant),
@@ -1365,14 +1263,8 @@ test fn witness_a_minted_credential_is_bound_to_the_dispatched_attempt() -> Bool
     }
 }
 
-// ── THE HOST-UNIT ARM OF THE SAME MINT ────────────────────────────────────────────────────────
-//
-// One plan over the registration subject (gunbc.runner.jit_registration_subject), so these claims reuse the
-// microVM claims' credential and control-plane fixtures unchanged: a fork of the mint per binding
-// would need fixtures of its own, and that is what these claims would stop compiling on.
 data qualification_workflow: NonEmptyStr = "gunb-ai/gunbc/.github/workflows/runner-qualification.yml@refs/heads/main"
 
-// The group the slot's workflow is observed restricted to, through the same sealed observer.
 fn group_restricted_to(workflow: NonEmptyStr) -> MicrovmRunnerGroupStanding {
   observe_runner_group_restriction(
     name: "runner-qualification",
@@ -1407,10 +1299,6 @@ fn host_unit_planned(standing: HostUnitSlotStanding, perms: List<GitHubAppPermis
   )
 }
 
-// INHABITANCE, AND IT ASSERTS THE ROUTE: the real managed-host roster (gunbc.host.managed_host
-// managed_hosts, the mtcollins1 row) binds, the slot is derived from that binding, and the mint
-// registers under the route's own unit name and labels, launched by the route's own systemd-run
-// argv over the arm64 runner artifact, into the group restricted to the slot's own workflow.
 test fn witness_jit_mint_authorizes_a_managed_host_unit_slot_under_the_routes_own_spelling() -> Bool {
   let hosts = managed_hosts()
   count(hosts) > 0 && hosts |> all(h =>
@@ -1432,10 +1320,6 @@ test fn witness_jit_mint_authorizes_a_managed_host_unit_slot_under_the_routes_ow
     })
 }
 
-// RED: A GROUP RESTRICTED TO ANOTHER WORKFLOW. The shakedown's group is a perfectly authorized
-// restriction -- for the shakedown. A host-unit slot that exists to run the qualification workflow
-// must not register into it, and a microVM slot (whose workflow IS the shakedown's) still does: the
-// comparison is the slot's workflow against the group's, not a property of either alone.
 test fn witness_jit_mint_refuses_a_group_restricted_to_another_workflow() -> Bool {
   let host_refused = managed_hosts() |> all(h =>
     match host_unit_planned(standing: host_unit_slot(h: h), perms: runner_grant, group: restricted_group_1()) {
@@ -1457,8 +1341,6 @@ test fn witness_jit_mint_refuses_a_group_restricted_to_another_workflow() -> Boo
   count(managed_hosts()) > 0 && host_refused && microvm_into_qualification_refused
 }
 
-// RED: A HOST THE MANAGED-HOST SEAM DOES NOT BIND HAS NO SLOT, and the refusal carries the seam's own
-// standing rather than a re-coined cause -- even with a fully sufficient credential.
 test fn witness_jit_mint_refuses_a_host_the_managed_host_seam_does_not_bind() -> Bool {
   let unbound = BmcControlAccessUnobserved { endpoint: BmcControllerEndpoint { host: "fixture-bmc" } }
   match host_unit_planned(
@@ -1472,8 +1354,6 @@ test fn witness_jit_mint_refuses_a_host_the_managed_host_seam_does_not_bind() ->
   }
 }
 
-// THE GATES ARE THE MINT'S, NOT THE BINDING'S: a bound host-unit slot under a credential without
-// organization self-hosted-runners write refuses exactly as an owned microVM cell does.
 test fn witness_a_host_unit_slot_passes_through_the_same_credential_gate() -> Bool {
   managed_hosts() |> all(h =>
     match host_unit_planned(standing: host_unit_slot(h: h), perms: full_workflow_grant, group: group_restricted_to(workflow: qualification_workflow)) {
@@ -1482,8 +1362,6 @@ test fn witness_a_host_unit_slot_passes_through_the_same_credential_gate() -> Bo
     })
 }
 
-// THE DEREGISTRATION SUBJECT IS MINTED FROM THE AUTHORIZED DISPATCH ONLY: a refused dispatch yields
-// no subject, and an authorized one yields exactly the name, App and installation it dispatched.
 test fn witness_a_deregistration_subject_exists_only_for_an_authorized_dispatch() -> Bool {
   let refused_none = match jit_registration_of(dispatch: dispatched(owned: false, perms: runner_grant)) {
     Absent => true
@@ -1500,9 +1378,6 @@ test fn witness_a_deregistration_subject_exists_only_for_an_authorized_dispatch(
   }
 }
 
-// RED: A READBACK FOR ANOTHER SUBJECT IS NOT EVIDENCE ABOUT THIS ONE. A real, empty listing for
-// `other-name` -- or one taken in another organization or with another installation's token -- must
-// refuse before its answer is read, and the registration's own subject must pass.
 fn readback_for_another_subject_refuses(reg: JitRegistration, org: NonEmptyStr, name: NonEmptyStr, app: DeclaredGitHubApp, i: GitHubAppInstallationId) -> Bool {
   match readback_subject_refusal(subject: AuthorizedDispatchRegistration { registration: reg }, organization: org, name: name, app: app, installation: i) {
     Present { value: DeregistrationReadbackForAnotherSubject { organization: _, name: _, app: _, installation: _ } } => true

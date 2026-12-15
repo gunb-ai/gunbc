@@ -41,11 +41,6 @@ import std.content_hash { content_hash_of_value }
 
 
 
-// These controls execute the production request acceptance, delegation, codec,
-// prepare and file CAS paths. The pause is an explicit prepared proposal, not
-// a sleep or a simulated scheduler. No process launch is performed here.
-// The service's declared directories are prerequisites, not effects of submit.
-// Derive both populations from their existing owners; every mkdir must succeed.
 fn fixture_prepare_root(root: String) -> Bool {
   let store = controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr)
   let directories = host_request_directories(root: join([root, "/accepted"], "") as NonEmptyStr) +
@@ -110,8 +105,6 @@ fn reserved_by(d: ControllerDelegation, owner: String) -> Bool {
   }
 }
 
-// R1: A prepares at r; voluntary release + B acquisition legally transfer at
-// the SAME slot. A's sealed proposal retains r and must lose the store CAS.
 test fn paused_old_owner_loses_cas_after_transfer() -> Bool {
   match fixture() {
     Absent => false
@@ -147,8 +140,6 @@ test fn prepared_current_owner_commits_without_transfer() -> Bool {
   }
 }
 
-// R2: prepare performs a fresh read internally. An old lease cannot borrow B's
-// current revision. Paired B control uses identical transition and current owner.
 test fn stale_owner_rereading_current_revision_refuses_but_current_owner_commits() -> Bool {
   match fixture() {
     Absent => false
@@ -168,8 +159,6 @@ test fn stale_owner_rereading_current_revision_refuses_but_current_owner_commits
   }
 }
 
-// ABA: same owner spelling, a different acquisition. Current epoch positive
-// prevents a blanket ban on reacquisition from passing this test.
 test fn old_epoch_refuses_after_same_owner_reacquires() -> Bool {
   match fixture() {
     Absent => false
@@ -189,9 +178,6 @@ test fn old_epoch_refuses_after_same_owner_reacquires() -> Bool {
   }
 }
 
-// Opposite order: the launch commits BEFORE transfer. It remains Launching,
-// and B cannot turn it into a second launch. Executor admission reconciles this committed
-// intent with its exact executor grant; a transfer cannot revoke history.
 test fn launch_committed_before_transfer_is_preserved_not_relaunched() -> Bool {
   match fixture() {
     Absent => false
@@ -199,7 +185,6 @@ test fn launch_committed_before_transfer_is_preserved_not_relaunched() -> Bool {
       let a = acquire_hold(d: d, owner: "A")
       match lease(d: d) { Absent => false Present { value: old } => {
         let launched = committed(prepared: controller_attempt_prepare(delegation: d, action: AttemptOwnerAdvance { lease: old, next: AttemptLaunching }))
-        // Release with the acquisition epoch still works after revision changed.
         let freed = release_hold(d: d, held: old)
         let b = acquire_hold(d: d, owner: "B")
         match lease(d: d) { Absent => false Present { value: current } => {
@@ -300,8 +285,6 @@ test fn receipt_from_other_attempt_and_stale_lease_are_distinct_refusals() -> Bo
 
 
 
-// Actual crash boundary: request CAS has committed, but no attempt exists yet.
-// Two restarters finish the SAME sealed intent. Open never grants ownership.
 test fn crash_after_delegation_before_open_retains_one_unclaimed_intent() -> Bool {
   match delegated_fixture() { Absent => false Present { value: d } => {
     let absent = match controller_attempt_read(delegation: d) { AttemptPayloadAbsent => true _ => false }
@@ -316,9 +299,6 @@ test fn crash_after_delegation_before_open_retains_one_unclaimed_intent() -> Boo
   } }
 }
 
-// Fixture corruption goes through the real store, deliberately bypassing the
-// lifecycle policy using test-owned filesystem authority. Production cannot
-// infer absence or a replacement identity from this unreadable live slot.
 test fn malformed_attempt_refuses_claim_and_reopen_without_remint() -> Bool {
   match fixture() { Absent => false Present { value: d } => {
     match controller_attempt_read(delegation: d) {
@@ -406,8 +386,6 @@ test fn lease_from_another_slot_refuses_even_when_owner_and_epoch_match() -> Boo
   } }
 }
 
-// Controller death is not executor death. Recovery of a dead owner retains an
-// already committed Launching attempt and cannot make its replacement relaunch.
 test fn owner_recovery_refuses_live_and_unknown_and_preserves_committed_launch() -> Bool {
   match fixture() { Absent => false Present { value: d } => {
     let a = acquire_hold(d: d, owner: "A")
@@ -426,10 +404,6 @@ test fn owner_recovery_refuses_live_and_unknown_and_preserves_committed_launch()
   } }
 }
 
-// TERMINAL IS FINAL ON THE FENCED ROUTE. The current owner settles the attempt once; the SAME owner,
-// holding the SAME still-valid lease (an advance does not move the claim), then prepares a second
-// Terminal with a different verdict. Owner, subject and epoch all pass, so the only thing that can
-// refuse it is the lifecycle law. The positive control is the first settle on the identical path.
 fn settled_as_recovered(d: ControllerDelegation) -> Bool {
   match controller_attempt_read(delegation: d) {
     AttemptPayloadHeld { record, generation: _ } => match record.record.state { AttemptTerminal { verdict: v, detail: _ } => attempt_verdict_wire(v: v) == "recovered" _ => false }

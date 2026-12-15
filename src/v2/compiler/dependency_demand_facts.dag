@@ -14,25 +14,6 @@ import std.decl_ref { DeclarationRef, decl_ref }
 import v2.std.operation_declaration { operation_declaration_projected_host_seam_at, operation_declaration_for, declaration_ref_of_qualified_name }
 import v2.std.text { String }
 
-// THE DEMAND FACTS (D13) that remain: two readings other code uses.
-//
-// THE SEAM ARM. A HostRealizedSeam declaration is an opaque operation read from its
-// v2.std.operation_declaration row, never from its self-call body; a missing row is RequiresUndeclared,
-// which blocks. The declaration key is std.decl_ref, shared with std.primitive_projection and the
-// operation_declaration roster. This module sits above v2.compiler.dependency_demand because
-// operation_declaration imports it for RequirementClass and cannot import this back.
-//
-// THE UNBOUND LOCUS. What the resolver refused, projected from the fatal diagnostic it already located
-// onto a carrier the CLI and the native driver render. The per-declaration fact walk and the `uses`
-// strip that once produced facts for a census report were retired with that report.
-
-// THE SEAM TEST AND ITS KEY (D13 seam opacity, Condition A). The declaration is host-seamed when
-// std.primitive_projection -- the one authority for "this declaration is host-realized" -- carries a
-// row for it at HostRealizedSeam. The join is DECLARATION-IDENTICAL: the walked path's owning module
-// segments become the DeclarationRef's module_path and its last segment the decl_name, so a seam
-// resolves at its real module-qualified path (v2.std.decl_index.decl_facts) rather than by the bare
-// slug string that never matched a walked operation. Both halves are the SAME std.decl_ref key the
-// projection roster and v2.std.operation_declaration are keyed by.
 fn demand_facts_declaration_is_host_seam(path: QualifiedName) -> Bool {
   match declaration_ref_of_qualified_name(path: path) {
     Absent => false
@@ -44,11 +25,6 @@ fn demand_facts_declaration_is_host_seam(path: QualifiedName) -> Bool {
   }
 }
 
-// THE SEAM ARM, as a decision over its own key: the declaration row's requirement IS the
-// operation's requirement; with no row there is nothing to trust and the operation BLOCKS as
-// RequiresUndeclared (the same arm an undeclared opaque operation takes), never a default and never
-// a walk of the self-call body. the claims drive it directly, so deleting a declaration
-// row reddens through THIS arm.
 fn demand_facts_seam_operation_fact(path: QualifiedName) -> OperationFact {
   OperationFact {
     path: path,
@@ -59,11 +35,6 @@ fn demand_facts_seam_operation_fact(path: QualifiedName) -> OperationFact {
   }
 }
 
-// THE BLOCKING ARM, one step further in: the requirement a seam carries as a function of its
-// declaration key alone. A row is trusted; NO ROW IS THE TYPED UNDECLARED ARM, which blocks the
-// caller exactly as an undeclared opaque operation does -- never a default, never a silent
-// RequiresNone. Driving this from a key lets the controls exercise the blocking branch directly
-// (a key no row answers) as well as through deletion of a real row.
 fn demand_facts_seam_requirement(declaration: DeclarationRef) -> RequirementClass {
   match operation_declaration_for(declaration: declaration) {
     Present { value: row } => row.requirement
@@ -71,14 +42,10 @@ fn demand_facts_seam_requirement(declaration: DeclarationRef) -> RequirementClas
   }
 }
 
-// What the resolver refused, as a locus.
 type DemandFactsUnboundLocus
   = UnboundNamed { name: Symbol }
   | UnboundShaped { kind: NodeKind, reference: Optional<QualifiedName> }
 
-// THE CANONICAL SHAPED REFERENCE OF A COMPOSITE MENTION, derived once: the mention's own reference
-// path, else its first positional child's (an instantiation's head, a list introduction's head).
-// The CLI renders this; a second walk of the node would be a second authority.
 fn demand_facts_shaped_reference_optional(node: Node) -> Optional<QualifiedName> {
   match demand_facts_reference_path_optional(node: node) {
     Present { value: p } => optional_present(value: p)
@@ -90,11 +57,6 @@ fn demand_facts_shaped_reference_optional(node: Node) -> Optional<QualifiedName>
   }
 }
 
-// A REFERENCE IN EITHER FORM A REFUSED MENTION CAN CARRY: the marked declaration reference (a
-// compiler-generated head, or one resolve minted), or the qualified-name spine an AUTHORED qualified
-// name is before resolve binds it (`std.algebra.FreeMonoid<T>` written in a type ascription). The
-// the unbound-locus reader renders what the resolver refused, so it reads the pre-resolve spine as the path it spells;
-// this reads a name, it binds nothing.
 fn demand_facts_reference_path_optional(node: Node) -> Optional<QualifiedName> {
   match declaration_reference_path_optional(node: node) {
     Present { value: p } => optional_present(value: p)
@@ -110,10 +72,6 @@ fn demand_facts_reference_path_optional(node: Node) -> Optional<QualifiedName> {
   }
 }
 
-// WHAT IS UNBOUND, READ FROM THE FATAL THE RESOLVER ALREADY LOCATED. The diagnostic's NodeLocus
-// carries the mention; this projects it onto the locus carrier (atom identity, or the node's kind
-// plus shaped reference when the mention is a composite). A second consumer that re-walked the
-// node would be a second authority for the same fact (gunbc.design_argument::single_authority).
 fn demand_facts_unbound_locus_from_diagnostics(d: NonEmptyDiagnostics) -> Optional<DemandFactsUnboundLocus> {
   let fatal = diagnostics_fatal(d: d)
   if fatal.reason == ^resolve_reason_unbound_symbol {

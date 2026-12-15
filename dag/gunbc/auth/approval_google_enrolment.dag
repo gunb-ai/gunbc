@@ -20,43 +20,6 @@ import extdeps.crypto.signature { EcdsaP256Sha256, Sec1Uncompressed }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, serialize_json, json_object, json_kv, json_string }
 import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document }
 
-// ── GOOGLE SIGN-IN IS ENROLMENT (ruling gunbc.design_ruling approval_enrolment_is_google_sign_in) ──
-// The phone signs in with Google once. In the same step it creates its Secure-Enclave decision key
-// and its App Attest key, and one POST registers both under the verified Google identity. There is
-// no code, no second step, and no state the phone must recover: the POST is idempotent, so an
-// unanswered POST is resent, and a failed sign-in is "sign in again". This module is the authority
-// for what admits an enrolment.
-//
-// THREE SEALED STAGES, each consuming the carrier only the stage before it mints, so no caller can
-// reach an enrolment write with facts it assembled itself:
-//   1. admit_google_approver: takes the UNVERIFIED claims, the signature realization's verdict and
-//      the submitted keys, runs the verdict fold itself under this module's policy, and mints
-//      VerifiedGoogleApprover. Caller-sealed (admit_callers), because the signature input is the
-//      realization seam: whoever may call this may assert a verified signature.
-//   2. join_subject_pin: the route's create-or-read of the email's subject pin, joined to the
-//      presented subject, mints SubjectPinnedToPresentedSubject.
-//   3. google_enrolment_admission: from that carrier and the attestation, decides write, replay
-//      (joined to the stored record field by field) or refusal.
-//
-// Every check is a fact an earlier authority already owns, and this module joins them:
-//   - the ID token's verdict is extdeps.auth.oidc verify_oidc_id_token, its signature the
-//     production JWKS realization gunbc.auth.oidc_id_token_verification;
-//   - issuer and hosted domain are gunbc.auth.google_workspace_login's (hd == gunb.ai);
-//   - the audience is the approve-ios OAuth client, one row here (an iOS-type client: a web client
-//     cannot serve a native redirect, and admitting the dashboard client's audience would let a
-//     dashboard login token enrol a device);
-//   - who may enrol is the approver roster, matched on the verified Workspace email, and the
-//     Google subject is pinned per email before anything is written;
-//   - the App Attest verdict is extdeps.apple.app_attest's, kept as VerifiedPlatformEvidence.
-
-// ── THE TRANSCRIPT, AND WHY THE NONCE IS ITS HASH ──────────────────────────────────────────────
-// The app builds the transcript BEFORE sign-in from the keys it just created, and passes
-// nonce = base64url(sha256(transcript)) to Google. The server rebuilds the transcript from the
-// submitted keys, so the token's nonce commits Google's assertion to exactly these keys. A token
-// replayed beside a different decision key or attest key yields a different transcript and refuses
-// at the verdict's nonce arm; no server-side nonce store exists, because the nonce is DERIVED, never
-// issued. The App Attest attestation is made over the same transcript, so the two proofs name one
-// set of keys.
 data approval_google_enrolment_protocol: NonEmptyStr = "gunbc.approval-google-enrolment.v1" as NonEmptyStr
 
 fn google_enrolment_transcript(platform: MobilePlatform, decision_key: VerifyingKey, attest_key_id: AttestKeyId) -> NonEmptyStr {
@@ -68,8 +31,6 @@ fn google_enrolment_transcript(platform: MobilePlatform, decision_key: Verifying
   ])
 }
 
-// sha256's output is 32 in-range octets, so the qualifying refusal arm is unreachable, and it
-// diverges rather than fabricating a digest.
 fn sha256_b64url(text: NonEmptyStr) -> NonEmptyStr {
   match base64_octets(values: sha256(message: bytes_octets(b: utf8_encode_bytes(s: text as String)))) {
     QualifiedOctetsReady { value: qualified } => base64_encode(octets: qualified, variant: UrlSafe) as NonEmptyStr
@@ -81,13 +42,6 @@ fn google_enrolment_nonce(transcript: NonEmptyStr) -> NonEmptyStr {
   sha256_b64url(text: transcript)
 }
 
-// ── THE AUDIENCE, EXACTLY ──────────────────────────────────────────────────────────────────────
-// The audience is gunbc.auth.tracker_web_oauth_client approve_ios_oauth_client, the iOS client the
-// operator registered, read from the registration and never passed in. The generic verdict admits a
-// token whose aud INTERSECTS the admitted list and does not read azp; enrolment needs more, so this
-// module adds an exact check after the verdict: aud names the approve-ios client and nothing else,
-// and azp, when present, is that client too. A token whose aud also names the dashboard client (or
-// whose authorized party is the dashboard) was minted for a flow that is not this one, and refuses.
 fn approve_ios_audience() -> JwtStringOrUri {
   JwtBareString { value: approve_ios_oauth_client.client_id }
 }
@@ -116,9 +70,6 @@ fn authorized_party_admitted(azp: JwtStringOrUri?) -> Bool {
   }
 }
 
-// ── THE SUBMITTED KEYS ─────────────────────────────────────────────────────────────────────────
-// What the phone submits beside its token. The approver carrier binds them, so the keys a later
-// stage admits are exactly the keys the token's nonce was checked against.
 type GoogleEnrolmentKeys {
   platform: MobilePlatform
   decision_key: VerifyingKey
@@ -129,7 +80,6 @@ fn google_enrolment_keys_transcript(k: GoogleEnrolmentKeys) -> NonEmptyStr {
   google_enrolment_transcript(platform: k.platform, decision_key: k.decision_key, attest_key_id: k.attest_key_id)
 }
 
-// ── STAGE 1: THE APPROVER ──────────────────────────────────────────────────────────────────────
 type VerifiedGoogleApprover sole_constructor {
   email: NonEmptyStr
   subject: NonEmptyStr
@@ -159,8 +109,6 @@ fn email_on_roster(email: NonEmptyStr, roster: List<NonEmptyStr>) -> Bool {
   any(roster, e => (e as String) == (email as String))
 }
 
-// The fold over a supplied roster. Sealed to the production wrapper below and to the witness
-// fixture that supplies its own roster; child A's enrol route joins the production wrapper's roster.
 fn admit_google_approver_on_roster(
   roster: List<NonEmptyStr>,
   claims: OidcIdTokenClaims,
@@ -195,8 +143,6 @@ fn admit_google_approver_on_roster(
   }
 }
 
-// THE PRODUCTION ADMISSION, on the one roster row. Its admit_callers roster is the enrol route's
-// device_enrol_admit and the witness wrapper.
 fn admit_google_approver(claims: OidcIdTokenClaims, signature: OidcIdTokenSignature, keys: GoogleEnrolmentKeys, observed_at: NumericDate) -> GoogleApproverAdmission
   admit_callers: [
     decl_ref(module_path: "gunbc.auth.approval_device_routes", decl_name: "device_enrol_admit"),
@@ -206,13 +152,6 @@ fn admit_google_approver(claims: OidcIdTokenClaims, signature: OidcIdTokenSignat
   admit_google_approver_on_roster(roster: approval_google_approver_emails, claims: claims, signature: signature, keys: keys, observed_at: observed_at)
 }
 
-// ── STAGE 2: THE SUBJECT PIN, BEFORE ANY WRITE ─────────────────────────────────────────────────
-// One create-once slot per approver email holds the Google subject of the first account that
-// enrolled under it. The route attempts the create with the presented subject; if the CAS is lost
-// (the slot exists, or a concurrent enrolment won it) it REREADS the slot. That observation is the
-// only input here, and a write or a replay requires the carrier this stage mints, so two accounts
-// racing under one address cannot both reach an enrolment: the loser rereads the winner's subject
-// and refuses.
 type SubjectPinCreateOrRead
   = SubjectPinCreatedForPresented
   | SubjectPinReread { subject: NonEmptyStr }
@@ -239,19 +178,11 @@ fn join_subject_pin(approver: VerifiedGoogleApprover, observed: SubjectPinCreate
   }
 }
 
-// ── STAGE 3: THE ENROLMENT ─────────────────────────────────────────────────────────────────────
-// enrollment_id = hash(subject, decision key): the same Google subject with the same key is the
-// same enrolment, so a resent POST lands on the same slot and is answered from it. A new key under
-// the same subject is a new device, which is exactly what notifies the operator.
 fn google_enrollment_id(subject: NonEmptyStr, decision_key: VerifyingKey) -> NonEmptyStr {
   let digest = sha256_b64url(text: framed(fields: [approval_google_enrolment_protocol as String, subject as String, decision_key.point_b64url as String]))
   join(["genr-", digest as String], "") as NonEmptyStr
 }
 
-// What the server KEEPS once the platform evidence is verified: the facts later checks need, never
-// the raw object. iOS keeps the App Attest key's id and public key (every later assertion verifies
-// under it) and the receipt (Apple's fraud-metric handle). Android's attestation certifies the
-// decision key itself.
 type VerifiedPlatformEvidence
   = IosAttestedAppInstance { attest_key_id: AttestKeyId, attest_public_key_b64url: NonEmptyStr, receipt_b64: NonEmptyStr }
   | AndroidAttestedDecisionKey
@@ -266,16 +197,12 @@ type GoogleDeviceEnrollment sole_constructor {
   enrolled_at: Timestamp
 }
 
-// The enrolment slot the route read at google_enrollment_id(subject, key): absent, enrolled
-// (generation 1), or revoked (generation 2).
 type GoogleEnrolmentSlot
   = GoogleEnrolmentAbsent
   | GoogleEnrolmentActive { enrollment: GoogleDeviceEnrollment }
   | GoogleEnrolmentRevoked { enrollment: GoogleDeviceEnrollment, revoked_at: Timestamp }
   | GoogleEnrolmentUnreadable { detail: NonEmptyStr }
 
-// Write: a new enrolment, after which the route publishes the new-device notice. Replay: the stored
-// enrolment IS this request's (every field joined below), answered with no write and no notice.
 type GoogleEnrolmentAdmission
   = GoogleEnrolmentWrites { enrollment: GoogleDeviceEnrollment }
   | GoogleEnrolmentReplays { enrollment: GoogleDeviceEnrollment }
@@ -288,8 +215,6 @@ fn stored_attest_key_id(e: GoogleDeviceEnrollment) -> String {
   }
 }
 
-// The fields a request determines in its stored record, one arm each, so a mismatch names its field
-// as a constructor the wire and the app match exhaustively, never a spelling.
 type StoredEnrolmentField
   = StoredFieldEnrollmentId
   | StoredFieldGoogleSubject
@@ -298,9 +223,6 @@ type StoredEnrolmentField
   | StoredFieldPlatform
   | StoredFieldAttestKeyId
 
-// THE REPLAY JOIN: a stored record answers this request only if it is this request's enrolment in
-// every field the request determines. The first field that disagrees is named, so a slot read at
-// the wrong key or a record that drifted refuses rather than being echoed back.
 fn stored_enrolment_disagreement(e: GoogleDeviceEnrollment, a: VerifiedGoogleApprover) -> StoredEnrolmentField? {
   if (e.enrollment_id as String) != (google_enrollment_id(subject: a.subject, decision_key: a.keys.decision_key) as String) { Present { value: StoredFieldEnrollmentId } }
   else if (e.google_subject as String) != (a.subject as String) { Present { value: StoredFieldGoogleSubject } }
@@ -359,11 +281,6 @@ fn google_enrolment_admission(
   }
 }
 
-// ── WHO MAY DECIDE, AND REVOCATION ─────────────────────────────────────────────────────────────
-// Only an ACTIVE slot answers an enrolment to the redemption path. Revocation is one CAS from
-// generation 1 to 2, issued by an authenticated dashboard session of a rostered approver; a revoked
-// key cannot re-enrol (GoogleEnrolmentRevokedKey), so the phone must create a new key, sign in
-// again, and the operator is notified of that device.
 fn deciding_google_enrollment(slot: GoogleEnrolmentSlot) -> GoogleDeviceEnrollment? {
   match slot {
     GoogleEnrolmentActive { enrollment: e } => Present { value: e }
@@ -373,8 +290,6 @@ fn deciding_google_enrollment(slot: GoogleEnrolmentSlot) -> GoogleDeviceEnrollme
   }
 }
 
-// THE NEW-DEVICE NOTICE: emitted only on GoogleEnrolmentWrites, never on a replay, so one device
-// notifies once however often its POST is resent.
 type NewDeviceNotice {
   enrollment_id: NonEmptyStr
   google_email: NonEmptyStr
@@ -395,12 +310,6 @@ fn new_device_notice(a: GoogleEnrolmentAdmission) -> NewDeviceNotice? {
   }
 }
 
-// ── THE STORED RECORDS ─────────────────────────────────────────────────────────────────────────
-// READING A PERSISTED ENROLMENT RE-MINTS GoogleDeviceEnrollment, which is why the parse lives in this
-// module: the only bytes it trusts are this store's own, written only from a GoogleEnrolmentWrites
-// value under a root no other principal can write. One CAS slot per enrollment_id: generation 1 is
-// the enrolment, generation 2 its revocation. Each kind is paired with its generation here, so the
-// writers and the reader cannot disagree about either.
 type GoogleEnrolmentRecordKind
   = GoogleEnrolledRecord
   | GoogleRevokedRecord
@@ -449,8 +358,6 @@ fn google_revocation_json(e: GoogleDeviceEnrollment, revoked_at: Timestamp) -> S
   ])))
 }
 
-// A required string field, or "" when absent -- the caller checks every required key first, so a
-// missing field is an unreadable record, never a defaulted one.
 fn field_or_empty(v: JsonValue, key: String) -> String {
   match json_field_string(v: v, key: key) { Present { value: s } => s  Absent => "" }
 }
@@ -490,8 +397,6 @@ fn google_enrolment_kind_of_wire(s: String) -> GoogleEnrolmentRecordKind? {
   else { none }
 }
 
-// The record kind must agree with the generation it sits at; a disagreement is unreadable, never
-// reinterpreted.
 fn parse_google_enrolment_record(text: String, generation: CasGeneration) -> GoogleEnrolmentSlot {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => GoogleEnrolmentUnreadable { detail: "enrolment record is not a JSON document" }
@@ -517,9 +422,6 @@ fn parse_google_enrolment_record(text: String, generation: CasGeneration) -> Goo
   }
 }
 
-// ── THE SUBJECT PIN'S RECORD ───────────────────────────────────────────────────────────────────
-// One create-once slot per approver email, keyed by the digest of the email (an address is not
-// slot-addressable), holding the subject that first enrolled under it.
 fn subject_pin_key(email: NonEmptyStr) -> NonEmptyStr {
   join(["gpin-", sha256_b64url(text: email) as String], "") as NonEmptyStr
 }
@@ -532,7 +434,6 @@ fn subject_pin_json(email: NonEmptyStr, subject: NonEmptyStr) -> String {
   ]))
 }
 
-// A stored pin is read back only for the email it was written under; anything else is unreadable.
 fn parse_subject_pin(text: String, email: NonEmptyStr) -> SubjectPinCreateOrRead {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => SubjectPinUnreadable { detail: "subject pin record is not a JSON document" }

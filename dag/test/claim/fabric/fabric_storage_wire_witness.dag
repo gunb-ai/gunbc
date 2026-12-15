@@ -19,10 +19,6 @@ import gunbc.fabric.fabric_storage_wire {
 import extdeps.tailscale.identity { TailnetUser, TailnetIdentityAbsent }
 import gunbc.fabric.fabric_storage_client { served_reply_from, ServedAnswered, ServedFault }
 
-// Evidence that the typed arms survive the hop: each outcome the store side writes is read back as
-// the same arm by the caller side, and the transport outcome is classified before any reply. Values
-// are supplied; the served route's execution is the live endpoint's receipt.
-
 fn a() -> FabricObject { FabricObject { links: [], body: "a" } }
 fn b() -> FabricObject { FabricObject { links: [fabric_object_ref_of(object: a())], body: "b\nwith a newline" } }
 
@@ -81,9 +77,6 @@ test fn a_reply_in_another_protocol_is_undecodable_not_a_store_answer() -> Bool 
   }
 }
 
-// THE TRANSPORT ARMS: curl never connecting is unreachable; an answered non-200 is undecodable; an
-// answered 200 is decoded. The git realization answered a lost race and an unreachable store both
-// with exit 128.
 test fn a_connect_failure_is_unreachable_before_any_reply_is_read() -> Bool {
   match served_reply_from(exit_code: 7, stdout: "", stderr: "Failed to connect") {
     ServedFault { fault: f } => match f { FabricStoreUnreachable { detail: _ } => true  _ => false }
@@ -112,15 +105,6 @@ test fn an_answered_200_hands_back_the_body_without_the_status_line() -> Bool {
   }
 }
 
-// THE GRAMMAR IS EXACT: a trailing word on `absent`, and a second word after a login, are
-// undecodable -- a malformed reply can never read as the store saying the proxy supplied no login.
-// THE REPLY IS ONE LINE: a continuation after either arm, or a trailing newline, is undecodable.
-// The presented identity crosses the wire as the same arm: a login as that login, absent as absent.
-// A reply of another shape under the identity word is undecodable, not an absent identity -- the
-// absent arm is written by the store side only, never inferred by the caller from a reply it could
-// not read. THE GRAMMAR IS EXACT: a trailing word on `absent`, and a second word after a login, are
-// undecodable -- a malformed reply can never read as the store saying the proxy supplied no login.
-// THE REPLY IS ONE LINE: a continuation after either arm, or a trailing newline, is undecodable.
 test fn a_presented_login_crosses_the_wire_as_that_login_and_absent_as_absent() -> Bool {
   let present = match fabric_storage_unwire_identity(text: fabric_storage_wire_identity(principal: DoorProxied { identity: TailnetUser { login: "writer@example.ts.net" as NonEmptyStr } })) {
     FabricIdentityPresented { identity: i } => match i { TailnetUser { login: l } => (l as String) == "writer@example.ts.net"  TailnetIdentityAbsent => false }
@@ -155,10 +139,6 @@ test fn a_presented_login_crosses_the_wire_as_that_login_and_absent_as_absent() 
   present && absent && local && unattested && local_bare && skew && other && absent_extra && present_extra && absent_continued && present_continued && trailing_newline
 }
 
-// A WRITER REFUSAL CROSSES THE WIRE AS ITS ARM: no login presented stays absent, an unrostered login
-// stays that login, an unrostered local account stays that account, and an unattested peer stays
-// unattested -- the caller tells the cases apart by the arm, never by parsing prose. A trailing word
-// is undecodable.
 test fn a_writer_refusal_crosses_the_wire_as_its_arm() -> Bool {
   let absent = match fabric_storage_unwire_advance(text: fabric_storage_wire_advance(advance: FabricHeadAdvanceRefused { fault: FabricWriterRefused { refusal: WriterLoginAbsent } })) {
     FabricHeadAdvanceRefused { fault: f } => match f { FabricWriterRefused { refusal: r } => match r { WriterLoginAbsent => true  _ => false }  _ => false }

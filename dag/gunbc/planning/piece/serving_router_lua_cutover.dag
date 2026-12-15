@@ -1,0 +1,15 @@
+module gunbc.planning.piece.serving_router_lua_cutover
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.serving_relocation_realization { serving_relocation_realization }
+import gunbc.planning.piece.fabric_admission_and_delegation { fabric_admission_and_delegation }
+
+data serving_router_lua_cutover: Piece = Piece {
+  id: pid(s: "serving-router-lua-cutover"),
+  name: "The hand-written Lua router is deleted; nothing falls back to it",
+  produces: [creates(module_path: "test.claim.serving.router_lua_cutover_witness")],
+  needs: [serving_relocation_realization.id, fabric_admission_and_delegation.id],
+  checks: [
+    owed_tests(module_path: "test.claim.serving.router_lua_cutover_witness"),
+  ],
+}

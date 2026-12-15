@@ -29,59 +29,21 @@ import gunbc.instruments.compute_run_unit_cold {
   compute_run_unit_cold_unit_grant,
 }
 
-// C1: THE CROSS-IDENTITY WRONG CAPTURE, REPRODUCED OR REFUTED ON THE REAL COLD PATH.
-//
-// compute_layout gives each work identity its own checkout, staging path and lease
-// (lease_path = <root>/leases/<identity_hex>, the key compute_reserve_and_run takes under), but ONE
-// target_dir per host. compute_command_argv_words passes it to cargo as --target-dir and compute_return_outputs
-// reads the declared TargetRoot outputs back out of it. This instrument drives exactly those two
-// steps for two identities from two distinguishable trees, in the order
-//     A builds -> B builds (writes the shared target) -> A captures -> B captures
-// which is the interleaving compute_spawn_and_collect leaves open between its compute_run_unit and
-// compute_return_outputs calls (it fuses them for one identity, so the interleave needs the two
-// steps called apart). It runs BELOW compute_reserve: reserve is keyed by identity, so the two
-// identities hold disjoint leases and race anyway; omitting it does not weaken the repro.
-//
-// EXPECTED RED ON main. Exit 0 only when A captured A's bytes. Exit 1 prints the two blobs and the
-// markers each captured copy contains.
-//
-// TWO ARMS, ONE BODY OF LOGIC (C5). The two entry points below differ ONLY in which file of the
-// throwaway checkout carries the marker: `compute_wrong_capture_exit` marks the top crate's bin
-// sources, `compute_dependency_wrong_capture_exit` marks nothing in the top crate and marks the
-// built binaries' one in-repo DEPENDENCY crate instead. Both arms share this file's build, capture,
-// report and exit decision, so the dependency arm cannot drift from C1's semantics.
-
 data wrong_capture_marker_a: String = "C1-WRONG-CAPTURE-MARKER-A"
 data wrong_capture_marker_b: String = "C1-WRONG-CAPTURE-MARKER-B"
 data wrong_capture_dependency_marker_a: String = "C5-DEP-WRONG-CAPTURE-MARKER-A"
 data wrong_capture_dependency_marker_b: String = "C5-DEP-WRONG-CAPTURE-MARKER-B"
 
-// No typed file-write effect exists for compute_exec (missing capability); sed -i takes the path as one argv element, no shell interprets it.
-// A marked source gets a #[used] static, so each tree's binary carries its own marker bytes.
 data wrong_capture_marked_sources: List<String> = ["src/v1/stage0/src/main.rs", "src/v1/stage0/src/cli_run/stage0_command.rs"]
 
-// THE C5 DEPENDENCY-ONLY ARM: the top crate is byte-identical across the two identities here; only this
-// in-repo dependency of both built binaries differs (package v1-stage0-v1-infer, the path dependency
-// src/v1/stage0/Cargo.toml declares), so a wrong capture cannot be masked by the top crate rebuilding.
-// The file is a generated carrier (`claim_executor --emit-partition-crates --write`) and every other file
-// in that crate is a path-included generated module -- there is no hand-written file to mark. The append
-// happens only in this run's throwaway checkout; nothing lands in a tracked tree, exactly as C1's mark.
 data wrong_capture_dependency_marked_sources: List<String> = ["src/v1/stage0_v1_infer/src/lib.rs"]
 
-// What distinguishes an arm: its printed name, its two marker strings, and the paths that carry them.
 type WrongCaptureArm {
   name: String
   marker_a: String
   marker_b: String
   marked_sources: List<String>
-  // Extra report lines, arm-only. EMPTY for C1's arm, so the bytes C1 prints are exactly the bytes
-  // C1 printed before this file carried a second arm; only the dependency arm names its markers and
-  // its marked file, which is what the RED/GREEN readout has to show by hand.
   preamble: List<String>
-  // C1's per-output row prints A's contains_A/contains_B but only B's contains_B. The dependency
-  // arm needs contains_* printed for EACH binary -- A carrying B's dependency marker is the exact
-  // wrong-capture signature when nothing in the top crate can explain it -- so its row gains B's
-  // contains_A_marker. false keeps C1's row byte-for-byte as it was.
   per_output_verbose: Bool
 }
 
@@ -99,9 +61,6 @@ data wrong_capture_dependency_arm: WrongCaptureArm = WrongCaptureArm {
   marker_a: wrong_capture_dependency_marker_a,
   marker_b: wrong_capture_dependency_marker_b,
   marked_sources: wrong_capture_dependency_marked_sources,
-  // Printed so a reader can check the dependency marker reached BOTH built binaries and is not
-  // being carried by the top crate: the per-output rows print contains_* for EACH binary, and
-  // marked_sources names the only file that differs between the two identities.
   preamble: ["marker_a=", wrong_capture_dependency_marker_a, " marker_b=", wrong_capture_dependency_marker_b, "\n",
     "marked_sources=", join(wrong_capture_dependency_marked_sources, " "), " (the ONLY difference between the two identities; neither top-crate bin source is marked)\n",
   ],
@@ -129,7 +88,6 @@ fn wrong_capture_unit_env(runtime_dir: FilePath, homes: IsolatedJobToolchainHome
   )
 }
 
-// grep -c prints the count and exits 1 on zero matches; any other failure (exit 2, unreadable file) is "unreadable".
 fn wrong_capture_marker_count(path: String, marker: String) -> String {
   match compute_exec(program: grep_program().invocation as String, workdir: ".", args: ["-a", "-c", marker, path]) {
     ComputeExecOk { stdout, stderr: _ } => trim(s: stdout)
@@ -170,13 +128,6 @@ fn wrong_capture_build(
     launcher_env: user_session_launcher_env(runtime_dir: runtime_dir),
     granted: compute_run_unit_cold_unit_grant(),
     user_runtime_dir: runtime_dir,
-    // NoStopObservation: this instrument's evidence is the staged output blobs it reads out of the
-    // target directory itself. From the unit's reading it takes only whether the build succeeded, so
-    // the unit must carry exactly the properties a plain build unit carries. The arm that appends one,
-    // SccacheStatsAtStop, exists to print cache counters at ExecStop for another subject
-    // (gunbc.instruments.compute_run_unit_cold) and nothing here would read them. The parameter is
-    // required; omitting it fails at dispatch resolve rather than at compile, which is why the corpus
-    // that imports this module (test/claim/target_invocation_witness) is the check that catches it.
     stop_observations: [] as List<ComputeUnitStopObservation>,
     path_virtualization: NoPathVirtualization,
   ) {
@@ -200,11 +151,6 @@ fn wrong_capture_blobs(r: OutputsReturn) -> List<WorkOutput> {
   }
 }
 
-// The wrong-capture DIRECTION, as a pure function so the naming stern-bat-401 required is witnessed
-// without a fleet run. a_wrong = some staged A output holds B's marker and not A's (A<-B, what C1
-// observed first); b_wrong = some staged B output holds A's marker and not B's (B<-A, what the
-// dependency arm observed in run 38880268300). SYMMETRIC: either one, on either arm, is the wrong
-// capture and exits 1. "" means no wrong capture was observed.
 fn wrong_capture_direction(a_wrong: Bool, b_wrong: Bool) -> String {
   if a_wrong && b_wrong { "A<-B,B<-A" }
   else if a_wrong { "A<-B" }
@@ -232,8 +178,6 @@ fn wrong_capture_report(instance: HostDashboardInstance, layout_a: ComputeLayout
       "output=", rel, "\n",
       "  A blob=", blob_a, " contains_A_marker=", if a_has_a { "true" } else { "false" }, " contains_B_marker=", if a_has_b { "true" } else { "false" }, "\n",
       "  B blob=", blob_b, " contains_B_marker=", if b_has_b { "true" } else { "false" }, "\n",
-      // Printed whenever it could matter: the dependency arm always shows it, and either arm shows
-      // it once B actually carries A's marker, so a B<-A verdict is never read without its evidence.
       if arm.per_output_verbose || wrong_b { join(["  B contains_A_marker=", if b_has_a { "true" } else { "false" }, "\n"], "") } else { "" },
       "  A_blob_equals_B_blob=", if (blob_a == blob_b) && (blob_a != "") { "true" } else { "false" }, "\n",
       "  staged_a=", staged_a, "\n  staged_b=", staged_b, "\n",
@@ -251,15 +195,8 @@ fn wrong_capture_report(instance: HostDashboardInstance, layout_a: ComputeLayout
     wrong_capture_has(path: staged_b, marker: arm.marker_a) && !wrong_capture_has(path: staged_b, marker: arm.marker_b)
   })
   let direction = wrong_capture_direction(a_wrong: any_wrong_a, b_wrong: any_wrong_b)
-  // SYMMETRIC WRONG CAPTURE, both arms, one shared table (stern-bat-401): exit 1 whenever SOME
-  // REQUEST's capture holds the OTHER request's marker and not its own, whichever side it hits.
-  // C1's observed red is A<-B and stays exit 1 with the same condition; the dependency arm's red is
-  // B<-A (run 38880268300: A blob == B blob, B carried A's marker), which under the old
-  // A-only condition fell through to exit 2 and read as "no observation". Exit 0 and the other
-  // exit-2 outcomes are unchanged.
   let own_bytes = !any(declared, d => !wrong_capture_has(path: compute_staged_path(layout: layout_a, declared: d.path), marker: arm.marker_a))
   let b_own = !any(declared, d => !wrong_capture_has(path: compute_staged_path(layout: layout_b, declared: d.path), marker: arm.marker_b))
-  // Premise controls: disjoint leases and disjoint staged paths. shared target_dir is a printed reading only, never a gate.
   let premise = (layout_a.identity_hex != layout_b.identity_hex) && !any(declared, d => compute_staged_path(layout: layout_a, declared: d.path) == compute_staged_path(layout: layout_b, declared: d.path))
   let bytes = join([
     arm.name, " compute_root=", root, "\n",
@@ -380,14 +317,10 @@ fn wrong_capture_run(arm: WrongCaptureArm) -> CliWireResponse {
   }
 }
 
-// C1's entry, unchanged in meaning: the two top-level bin sources carry the markers.
 fn compute_wrong_capture_exit() -> CliWireResponse {
   wrong_capture_run(arm: wrong_capture_top_crate_arm)
 }
 
-// C5's entry: neither top-crate source carries anything; the built binaries' in-repo dependency
-// crate is the only difference between the two identities, so the capture cannot be explained by
-// the top crate rebuilding. Same build, capture, report and exit decision as C1.
 fn compute_dependency_wrong_capture_exit() -> CliWireResponse {
   wrong_capture_run(arm: wrong_capture_dependency_arm)
 }

@@ -1,36 +1,3 @@
-// DP-M3 (DP-M3b) -- EXTERNAL-DEPENDENCY SUBJECT REFERENCES RESOLVE AGAINST THE REAL TREE, THROUGH
-// THE ONE HOST-POWERED RESOLVER, AND EVERY SCOPE SUBJECT IS ACCOUNTED.
-//
-// The gap DP-M3b closes (roadmap dp-m3-subject-ref-resolved): an external-dependency model-scope
-// declaration names its subject -- the upstream declaration it models -- as a DeclarationRef, but
-// nothing in the tree mechanically proves that named subject EXISTS. A model-scope row naming a
-// subject that no longer exists is a lie that nothing refuses. This witness proves the subject of
-// every ExternalModelScope data declaration resolves, live, against the real tree.
-//
-// The resolver is v2.std.decl_ref_resolution_host, which reads the tree through the same live
-// module/decl-fact hosts the whole verification stack already trusts (module_declaration_facts_live,
-// decl_facts_at). It is NOT a second checker: this witness feeds it the subject references and
-// requires the resolver census to refuse NOTHING over them -- every arm (ModuleAbsent,
-// DeclarationAbsent, FieldAbsent, Ambiguous) stays at zero. The claim's authority is the live
-// host-boundary read; the interpreter records it as such so the wet verifier can confirm this
-// witness really consulted the tree rather than a caller-authored fixture.
-//
-// WHAT THE CENSUS IS, AND WHY THE POSITIONAL READER IS GONE. The subject facts come from the typed
-// census extdeps_subject_ref_facts (v2.std.decl_index, census node extdeps-subject-ref-facts-host-census),
-// which reads each ExternalModelScope subject BY NAME and types it fail-closed: a subject that is a
-// literal DeclarationRef{module_path:"...",decl_name:"..."} comes back as SubjectLiteral, and
-// anything else (a named reference, a call, a missing field) comes back as SubjectNotLiteral carrying
-// a typed `why`. The resolver is fed ONLY the SubjectLiteral rows. The earlier positional reader
-// (the first two authored string literals) is DELETED: it silently dropped a scope whose subject was
-// not a two-literal pair (a one-literal or absent subject fell through to the accumulator unchanged),
-// so a malformed subject could vanish from a green claim -- a silent widen forbidden by
-// gunbc.design_argument::fail_closed. The census cannot: it is a total sum over the same
-// data_decl_type_facts population, and the accounting test below proves nothing is dropped.
-//
-// THE WITNESS. Four GREENS establish the positive fact. REDs refuse to admit a VACUOUS pass: each
-// feeds a subject reference that MUST be refused, and asserts the resolver census reports the exact
-// refusal arm, so a resolver wired to always answer Resolved would turn a GREEN red.
-
 module test.claim.long.dp_m3_subject_ref_resolution_witness
 
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
@@ -57,25 +24,10 @@ import v2.std.decl_ref_resolution_host {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE MODULE ROWS FOR THE CITED MODULE, SUPPLIED AS DATA (gunbc.design_argument::witness_one_interface,
-// accepted by keen-otter-775 msg_198ff389: no second witness claims a live-tree read of the same
-// join). The
-// whole witness-layer host census this used to read (module_declaration_facts_live over
-// witness_layer_roots) is deleted with gunbc.plans.interpreter_back_doors /
-// running-program-closure-is-compiler-generated, and even the keyed one-file read moved out: this
-// claim's subject is the resolver's DISPOSITION over a given shape -- two facts, one qualified name,
-// over a module the roster says exists -- so both facts arrive as inputs. The one remaining read of
-// this real file through the keyed door lives in the pool_residency instrument's pinned roster leg
-// (gunbc.instruments.reference_derived_pool_residency manifest_fixture_modules), which reads each
-// named module at exactly the one file its name derives. A wrong hand-in is a wrong fact here, not a
-// wrong read.
 data cron_subject_rows: List<ModuleDeclarationFact> = [
   ModuleDeclarationFact { module: "extdeps.cron", path: "dag/extdeps/cron.dag" }
 ]
 
-// RED 4 -- a name declared twice in the target module: Ambiguous. No natural duplicate exists in the pool,
-// so the arm is authored through the same resolver fold the live census drives, over a synthetic fact
-// list -- the established route for this arm (dag/test/claim/long/decl_ref_resolution_witness.dag).
 test fn duplicate_subject_name_refuses_ambiguous() -> Bool {
   let facts = [
     DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: FnItem, node: enforcement_red_probe_body_leaf, rel_path: "synthetic/a.dag" },

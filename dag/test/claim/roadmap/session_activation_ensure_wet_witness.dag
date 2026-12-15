@@ -20,14 +20,6 @@ import test.claim.roadmap.session_placement_wet_witness {
 }
 import std.measure { kibibyte }
 
-// KILL-AT-EACH-TRANSITION CONTROLS for gunbc.roadmap.roadmap_session_activation_ensure, run for real over a
-// slot store, records directory and ledger the witness creates under /tmp. The unit manager is the one injected
-// seam (a marker file stands for "the unit is loaded"), because a witness may not start a real unit.
-// EVERY ARM REMOVES ITS DIRECTORY: the verdict is computed first, the directory removed, and the removal's
-// success joins the verdict, so a leaked directory is a red, not a silent litter.
-// On the local-repo wet lane (v2.workflow.local_repo_wet_terminal local_repo_wet_schedule), with the exclusion
-// row in gunbc.ci.ci_layer_roots naming the temp-directory write.
-
 fn cleaned(dir: String, verdict: Bool) -> Bool {
   let r = shell.Remove.RecursiveForce(path: dir)
   verdict && r.success
@@ -37,8 +29,6 @@ fn marker(dir: String, unit: String) -> String { join([dir, "/reset.", unit], ""
 
 fn reset_marked(dir: String, unit: String) -> Bool { Filesystem.Read(path: marker(dir: dir, unit: unit)).success }
 
-// the manager's view: the unit is `ended_unit` (Finished) until reset-failed has marked it, else absent;
-// every other unit is whatever `others` says.
 fn manager(dir: String, ended_unit: String, others: AttemptUnitObservation, u: NonEmptyStr) -> AttemptUnitObservation {
   if (u as String) == ended_unit {
     if reset_marked(dir: dir, unit: u as String) { AttemptUnitAbsent } else { AttemptUnitFinished { exit_status: "failed" } }
@@ -60,7 +50,6 @@ fn is_refused(o: ActivationOutcome) -> Bool {
   match o { ActivationNoop { unit: _, why: _ } => false  ActivationRolledBack { unit: _, detail: _ } => false  ActivationCollected { unit: _, detail: _ } => false  ActivationRefused { unit: _, reason: _ } => true  ActivationRed { unit: _, reason: _ } => false }
 }
 
-// THE PASS KEEPS ITS REFUSAL: only a pass that RAN is judged, so a refused pass is never read as an empty one.
 fn only(p: ActivationPass, check: fn(ActivationOutcome) -> Bool) -> Bool {
   match p {
     ActivationPassRan { outcomes } => outcomes.length() == 1 && all(outcomes, o => check(o))
@@ -68,7 +57,6 @@ fn only(p: ActivationPass, check: fn(ActivationOutcome) -> Bool) -> Bool {
   }
 }
 
-// A store the mint refuses is a refused pass, which only answers false, so no control reads it as green.
 fn pass_on(dir: String, run: fn(SessionPlacementStores) -> ActivationPass) -> ActivationPass {
   match stores_at(dir: dir) {
     Absent => ActivationPassRefused { detail: "the witness's session slot store could not be minted" }
@@ -85,9 +73,6 @@ fn pass_with(dir: String, ended_unit: String, others: AttemptUnitObservation, li
     now: now))
 }
 
-// KILL 1: between the placement-record write and the unit start. Inside the launch deadline the start may be
-// in flight: Noop, seat kept. Past it, the attempt is rolled back through the record (slot closed, seat
-// returned, release recorded); a rerun is a Noop, and nothing was reset (no unit ever existed).
 test fn a_kill_between_record_write_and_unit_start_rolls_back_past_the_deadline_and_not_before() -> Bool {
   let dir = fresh_dir(tag: "k1")
   let rec = slot_a(opened: 1000)
@@ -106,8 +91,6 @@ test fn a_kill_between_record_write_and_unit_start_rolls_back_past_the_deadline_
   cleaned(dir: dir, verdict: verdict)
 }
 
-// KILL 2: after the unit started. The unit is live: every pass, however late, is a Noop -- nothing is
-// released, nothing stopped, no second unit is started (the module has no start site) -- and the seat stays.
 test fn a_kill_after_unit_start_leaves_the_live_attempt_alone() -> Bool {
   let dir = fresh_dir(tag: "k2")
   let rec = slot_a(opened: 1000)
@@ -119,9 +102,6 @@ test fn a_kill_after_unit_start_leaves_the_live_attempt_alone() -> Bool {
   cleaned(dir: dir, verdict: verdict)
 }
 
-// KILL 3: after the unit exited, before collection. The unit is FAILED and still loaded (the 409
-// stale_session shape). The pass releases through the record, THEN resets exactly that unit; the readback
-// finds the unit gone and the release recorded; a rerun is a Noop.
 test fn a_failed_unit_of_an_ended_attempt_is_released_and_collected_through_its_record() -> Bool {
   let dir = fresh_dir(tag: "k3")
   let rec = slot_a(opened: 1000)
@@ -134,8 +114,6 @@ test fn a_failed_unit_of_an_ended_attempt_is_released_and_collected_through_its_
   cleaned(dir: dir, verdict: verdict)
 }
 
-// ANOTHER ATTEMPT'S UNIT IS NEVER TOUCHED: attempt A has ended; B's unit is failed and loaded but B has no
-// slot here. Only A's unit is reset; B's marker never appears, and B's unit is not even a subject.
 test fn another_attempts_failed_unit_is_never_collected() -> Bool {
   let dir = fresh_dir(tag: "k4")
   let rec = slot_a(opened: 1000)
@@ -151,7 +129,6 @@ test fn another_attempts_failed_unit_is_never_collected() -> Bool {
   cleaned(dir: dir, verdict: verdict)
 }
 
-// A reset that fails keeps the unit and says so (never reads as collected); the release is already recorded.
 test fn a_failed_reset_is_kept_and_never_reported_collected() -> Bool {
   let dir = fresh_dir(tag: "k5")
   let rec = slot_a(opened: 1000)
@@ -167,8 +144,6 @@ test fn a_failed_reset_is_kept_and_never_reported_collected() -> Bool {
   cleaned(dir: dir, verdict: verdict)
 }
 
-// Pure cells: no record + a live unit is REFUSED and kept (legacy/debris, the slice-4 sweep); an unreadable or
-// foreign placement changes nothing.
 fn classify_absent(loaded: AttemptUnitObservation) -> Bool {
   match session_activation_classify(node_id: node_a, attempt_key: key_a, observation: SessionPlacementAbsent { unit: unit_a() }, loaded: loaded, lifecycle: lifecycle_running(u: unit_a() as NonEmptyStr), now: 5000).decision {
     Refuse { reason: _ } => true

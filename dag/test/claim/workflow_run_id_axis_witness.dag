@@ -18,20 +18,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE WORKFLOW RUN ID IS ONE CARRIER, AND IT IS A DISTINCT AXIS (extdeps.github.workflow_runs
-// GitHubWorkflowRunId). Each claim reads its own compiled probe, keyed (class + subject + blocking)
-// the way test.claim.deployment_gate_evidence_forged_probe_witness keys its cross-axis claims, against
-// a control that imports the same names, builds the same rows correctly and reads zero at the key.
-// The probes are READ from dag/test/probe/ by the runner (tree_file_fixture_module), never inlined,
-// so there is one copy of each probe source. An unrunnable fixture reports UNOBSERVED, which is not
-// an admitted read: every arm below must observe its rows.
-//
-// The subjects are MEASURED on the real compile path (claim_batch over each probe prints the located
-// diagnostic whose class and subject are keyed below).
-
-// THE CONTROL: imports every carrier and record the probes attack, builds each row with the CORRECT
-// axis, calls the path builder with a run carrier. If this reads a refusal at a probe key, the key
-// is about importing, not forging.
 data control_source: String = "module probe_workflow_run_id_axis_control\nimport std.types { Int }\nimport extdeps.github.app { GitHubAppId, GitHubAppInstallationId }\nimport extdeps.github.workflow_runs { GitHubWorkflowRunId }\nimport extdeps.github.actions_runs { WorkflowRunRecord }\nimport extdeps.github.deployment_protection_rule { GitHubDeploymentProtectionRuleId, EnabledDeploymentProtectionRule, RuleOwningApp, review_endpoint_path_built_for, BuiltRoutePath }\ndata c_run: GitHubWorkflowRunId = GitHubWorkflowRunId { value: 35447067113 }\ndata c_rule: GitHubDeploymentProtectionRuleId = GitHubDeploymentProtectionRuleId { value: 1 }\ndata c_inst: GitHubAppInstallationId = GitHubAppInstallationId { value: 2 }\ndata c_row: EnabledDeploymentProtectionRule = EnabledDeploymentProtectionRule { id: c_rule, node_id: \"DPPR_c\", enabled: true, app: RuleOwningApp { id: GitHubAppId { value: 3 }, slug: \"s\" } }\ndata c_rec: WorkflowRunRecord = WorkflowRunRecord { run_id: c_run, event: \"e\", head_branch: \"b\", status: \"completed\", conclusion: \"success\", created_at_epoch_s: 1, run_started_at_epoch_s: 1, updated_at_epoch_s: 1 }\ndata c_path: BuiltRoutePath = review_endpoint_path_built_for(owner: \"o\", repo: \"r\", run_id: c_run)\n"
 
 fn control_row(diagnostic_class: String, subject_name: String) -> CompileFixtureRow {
@@ -52,7 +38,6 @@ fn probe_row(name: String, diagnostic_class: String, subject_name: String) -> Co
   measure: measure_occurrences())
 }
 
-// (1) A RUN ID WHERE A RULE ID BELONGS, by reference at the field.
 test fn a_run_id_carrier_where_a_rule_id_belongs_is_refused_at_the_field() -> CompileFixtureRow {
   rows_all([
     probe_row(name: "workflow_run_id_axis_rule_field", diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'id'"),
@@ -60,7 +45,6 @@ test fn a_run_id_carrier_where_a_rule_id_belongs_is_refused_at_the_field() -> Co
   ])
 }
 
-// (2) A RUN ID WHERE AN INSTALLATION ID BELONGS, at an annotation.
 test fn a_run_id_carrier_where_an_installation_id_belongs_is_refused_at_the_annotation() -> CompileFixtureRow {
   rows_all([
     probe_row(name: "workflow_run_id_axis_installation_direct", diagnostic_class: "TypeMismatch", subject_name: "Product(GitHubWorkflowRunId)"),
@@ -68,8 +52,6 @@ test fn a_run_id_carrier_where_an_installation_id_belongs_is_refused_at_the_anno
   ])
 }
 
-// (3) A RULE ID WHERE A RUN ID BELONGS, by reference at the field (the case a field declared Int
-// accepts today).
 test fn a_rule_id_carrier_where_a_run_id_belongs_is_refused_at_the_field() -> CompileFixtureRow {
   rows_all([
     probe_row(name: "workflow_run_id_axis_run_field", diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'run_id'"),
@@ -77,13 +59,9 @@ test fn a_rule_id_carrier_where_a_run_id_belongs_is_refused_at_the_field() -> Co
   ])
 }
 
-// (4) A RULE ID WHERE A RUN ID BELONGS, at a call argument.
 test fn a_rule_id_carrier_where_a_run_id_belongs_is_refused_at_the_call() -> CompileFixtureRow {
   rows_all([
     probe_row(name: "workflow_run_id_axis_call_arg", diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'run_id'"),
     control_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'run_id'"),
   ])
 }
-
-// The wire Int fields are unguarded because a carrier by reference at an Int formal is accepted:
-// gunbc.recurring_failure_mode.product_value_at_a_scalar_formal_is_accepted owns that defect.

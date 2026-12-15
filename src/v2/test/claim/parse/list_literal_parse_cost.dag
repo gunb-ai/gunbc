@@ -11,32 +11,10 @@ import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_match
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: the prepared-grammar parse of a list literal, on the real route the native pipeline
-// runs (v2.compiler.program_assembly dag_prepared_grammar, then v2.compiler.parse
-// parse_module_prepared). The specimen is `fn f(x: Int) -> Int { g(xs: [x, x, ..., x]) }`,
-// generated for any N, so one generator serves the fidelity specimen and the route specimen.
-//
-// THIS IS AN INHABITANCE CLAIM, NOT A COST CONTROL, and it says so because the cost defect it sits
-// beside cannot be gated here. The 02_parse list-literal quadratic that blocked #12377 lived in the
-// seed memo's host-side verification (v1_interpreter value_fast_eq), which the floor's eval-step
-// budget does not count: eval steps are identical with and without that repair, and only CPU
-// separates them, first past the per-claim CPU budget at a length whose steps exceed the new-witness
-// gate. So no N here both fits and discriminates. The discriminator is the Rust unit test
-// push_hash_extension_tests memo_verification_equality_agrees_with_value_eq_and_descends_to_sharing,
-// local-only under gunbc.rung_drop rust_unit_tests_off_the_merge_path; the instrument gap is
-// rostered as gunbc.recurring_failure_mode.floor_eval_step_budget_cannot_see_host_side_work. What
-// this claim does establish, by execution on every floor, is that the real route accepts a
-// multi-element list literal.
-//
-// THE PAIRING OBLIGATION (gunbc.design_argument::witness_one_interface): the generator is a hypothesis about what tokenize
-// emits; lpc_fidelity_small runs the real tokenizer over the same generator's text and compares
-// canonically. The generator's shape does not depend on N beyond the element offset 41 + 3i.
-
 fn lpc_tok(class: Symbol, lexeme: String, start: Int, end: Int) -> Token {
   Token { class: class, lexeme: lexeme, file: ^list_literal_parse_cost_probe, start: start, end: end }
 }
 
-// Tokens from the element at index i to the end of the specimen, for a list of n elements.
 fn lpc_tail_from(i: Int, n: Int) -> List<Token> {
   if i >= n - 1 {
     Cons {

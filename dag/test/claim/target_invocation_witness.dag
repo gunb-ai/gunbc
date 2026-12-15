@@ -9,18 +9,10 @@ import extdeps.bazel.label {
   LabelCanonicalityCause, RenderedLabelRefused, RenderedLabelStructureMismatch,
 }
 import gunbc.instruments.compute_wrong_capture {
-  // IMPORTING THE INSTRUMENT MODULE IS THE POINT OF THESE ROWS. No witness imported this module
-  // before C5, so an unparseable instrument file routed fine here, resolve-failed only at dispatch
-  // time on the fleet, and the run still printed a plausible verdict line. These rows make a parse
-  // refusal in that file refuse THIS corpus instead.
   WrongCaptureArm,
   wrong_capture_top_crate_arm,
   wrong_capture_dependency_arm,
   wrong_capture_direction,
-  // The entry points, not just the arm data: what failed on the fleet was an ENTRY function's
-  // reference closure (cause=parse-failed), so resolving only the arms would leave the guard partial.
-  // One import for both purposes -- this line replaces the separate `compute_wrong_capture_exit`
-  // import #14165 added, so the module is imported exactly once.
   compute_wrong_capture_exit,
   compute_dependency_wrong_capture_exit,
 }
@@ -65,13 +57,6 @@ import gunbc.target_invocation {
   ClaimSourceUnreadable, ClaimSourceRootUnreadable, ClaimSourceDirectoryNamedDag, ClaimSourceModuleCollision,
   claim_source_refusal_rendered,
 }
-// `TargetPattern` IS DELIBERATELY NOT IMPORTED HERE, and the omission is the point. This module
-// already imports `extdeps.bazel.label`'s `TargetPattern`, which is a `LabelRefusal` CONSTRUCTOR
-// (a single target was expected and a pattern was given) and is matched as one below. The pattern
-// TYPE of the same spelling is a materially different meaning, so importing both would put one
-// name on two meanings in one scope and let import ORDER decide which wins -- the meaning fork
-// gunbc.design_argument::single_authority names, arriving through a binding table rather than through a type. The type is
-// spelled QUALIFIED at its one use site instead.
 import extdeps.bazel.target_pattern {
   PatternNotAbsolute, PatternAllTargetsUnsupported, PatternLabelRefused,
   SingleTarget, PackageTargets, SubtreeTargets,
@@ -114,9 +99,6 @@ import std.optional { Present, Absent }
 import std.integer { Int }
 import std.measure { millisecond }
 
-// EVERY FIXTURE IN THIS MODULE IS AUTHORED IN THE SOURCE, so the whole file is hermetic and says
-// so. Without the declaration the floor's fail-closed default reads the module as live-tree
-// reading and DECLINES it: discovered, counted, never run.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn differential_operand() -> String {
@@ -127,13 +109,6 @@ fn label_in(labels: List<Label>, wanted: Label) -> Bool {
   fold(labels, init: false, f: fn(acc, l) { acc || label_eq(a: l, b: wanted) })
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE ACCEPTANCE CASE: AN EXACT LABEL REACHES ITS REAL PRODUCER
-// ---------------------------------------------------------------------------------------------
-
-// THE COMMAND THE SEAM EXISTS FOR, AS THE OPERAND TEXT A SHELL WOULD HAND IT. The route is asked
-// exactly what argv carries -- a string -- and the assertion is that it ends at the producer the
-// live registry binds, not merely that it parses.
 test fn the_acceptance_operand_routes_to_the_real_differential_producer() -> Bool {
   match invoke_target(operand: differential_operand()) {
     TargetInvocationRouted { binding: b } =>
@@ -143,9 +118,6 @@ test fn the_acceptance_operand_routes_to_the_real_differential_producer() -> Boo
   }
 }
 
-// THE DISCRIMINATING RED FOR THE ROUTE ITSELF. A label of the same SHAPE that names no registered
-// target must refuse rather than reach a producer -- without this, the assertion above is
-// satisfied by any function that returns the one binding it knows.
 test fn a_well_formed_label_naming_no_registered_target_refuses() -> Bool {
   match invoke_target(operand: "//gunbc/instruments:no-such-instrument") {
     TargetInvocationRouted { binding: _ } => false
@@ -161,9 +133,6 @@ test fn a_well_formed_label_naming_no_registered_target_refuses() -> Bool {
   }
 }
 
-// THE MATCH IS EXACT AND THERE IS NO NEAR MISS. A prefix of a registered label is a different
-// target, and a seam that ran the registered one because the operand looked close would run
-// something the caller did not name.
 test fn a_prefix_of_a_registered_label_is_not_the_registered_target() -> Bool {
   match invoke_target(operand: "//gunbc/instruments:heads-reading") {
     TargetInvocationRouted { binding: _ } => false
@@ -171,14 +140,6 @@ test fn a_prefix_of_a_registered_label_is_not_the_registered_target() -> Bool {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// PATTERNS REFUSE, AND THE CITED GRAMMAR IS WHAT REFUSES THEM
-// ---------------------------------------------------------------------------------------------
-
-// THE THREE PATTERN FORMS THE LABEL AUTHORITY NAMES, EACH ARRIVING AS ITS OWN CAUSE. The
-// assertion is not merely that they refuse: it is that the refusal carries `TargetPattern`, which
-// is what distinguishes "name one target" from every other malformed-operand remedy. A second
-// pattern test written at the CLI layer would satisfy the first half and lose the second.
 fn operand_refuses_as_pattern(operand: String) -> Bool {
   match invoke_target(operand: operand) {
     TargetInvocationRouted { binding: _ } => false
@@ -200,8 +161,6 @@ test fn target_patterns_refuse_with_the_cited_grammars_own_cause() -> Bool {
     && operand_refuses_as_pattern(operand: "//gunbc/...")
 }
 
-// A RELATIVE OPERAND IS A DIFFERENT REFUSAL WITH A DIFFERENT REMEDY, and asserting that keeps the
-// pattern witness above from being satisfied by a route that refuses everything malformed alike.
 test fn a_relative_operand_refuses_as_not_absolute_and_not_as_a_pattern() -> Bool {
   match invoke_target(operand: ":heads-reading-differential") {
     TargetInvocationRouted { binding: _ } => false
@@ -216,10 +175,6 @@ test fn a_relative_operand_refuses_as_not_absolute_and_not_as_a_pattern() -> Boo
       }
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE PRODUCER'S NATIVE STANDING, NOT THE AGGREGATE'S VERDICT
-// ---------------------------------------------------------------------------------------------
 
 fn held_observation() -> HeadsReadingDifferentialObservation {
   HeadsReadingDifferentialObservation {
@@ -241,10 +196,6 @@ fn divergent_observation() -> HeadsReadingDifferentialObservation {
   }
 }
 
-// A NARROWING IS NOT A DEFECT AND A DIVERGENCE IS, which is the producer's own criterion and the
-// reason this classification lives beside the producer rather than in a consumer. Both arms are
-// asserted together: an implementation that answered `Held` unconditionally passes the first, and
-// one that counted `narrowed` as a defect passes the second.
 test fn narrowing_holds_while_divergence_does_not() -> Bool {
   (heads_reading_differential_termination(
      s: HeadsReadingDifferentialCompleted { observation: held_observation() }
@@ -254,9 +205,6 @@ test fn narrowing_holds_while_divergence_does_not() -> Bool {
       ) == InvocationObservationDidNotHold {})
 }
 
-// AN UNREACHED SUBJECT IS NOT A FAILED READING, AND THE STATUSES SEPARATE THEM. Collapsing the two
-// would announce a defect where no reading was taken -- and a caller reading only the status could
-// not tell an instrument that found divergence from one that never ran.
 test fn an_unreached_subject_is_not_reported_as_a_failed_reading() -> Bool {
   let unreached = heads_reading_differential_termination(
     s: HeadsReadingDifferentialSubjectUnreached {
@@ -273,14 +221,6 @@ test fn an_unreached_subject_is_not_reported_as_a_failed_reading() -> Bool {
     && (invocation_exit_status(t: InvocationObservationHeld {}) == 0)
 }
 
-// THE OUTPUT-POLICY TRAP, ASSERTED FROM BOTH SIDES.
-//
-// This is the whole reason a direct invocation has its own rendering. The SAME completed, HELD
-// observation that this seam reports as an ordinary reading is what `//:required` aggregate policy
-// refuses as out-of-aggregate, and what the Blaze export refuses as unexportable. Both of those
-// are correct at their own seams; either one consulted here would report a healthy instrument as
-// a problem. The witness pins all three answers together, so a later change that routed the direct
-// result through either policy reds here rather than in production.
 test fn the_direct_standing_is_not_the_aggregate_verdict_nor_the_blaze_export() -> Bool {
   let standing = HeadsReadingDifferentialCompleted { observation: held_observation() }
   let direct_holds = heads_reading_differential_termination(s: standing) == InvocationObservationHeld {}
@@ -304,16 +244,11 @@ test fn the_direct_standing_is_not_the_aggregate_verdict_nor_the_blaze_export() 
   direct_holds && aggregate_refuses && export_refuses
 }
 
-// THE RENDERING SPEAKS THE PRODUCER'S VOCABULARY AND BORROWS NONE OF THE AGGREGATE'S.
 test fn the_rendering_reports_the_populations_the_differential_measured() -> Bool {
   heads_reading_differential_standing_rendered(
     s: HeadsReadingDifferentialCompleted { observation: divergent_observation() }
   ) == "heads-reading-differential: compared=3 divergent=1 narrowed=0 regressed=0 both_refused=0"
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE ROWS ARE REAL, AND THE LABEL IS ABSENT FROM //:required
-// ---------------------------------------------------------------------------------------------
 
 test fn the_instrument_target_and_its_binding_are_the_same_identity() -> Bool {
   let t = heads_reading_differential_target()
@@ -327,36 +262,12 @@ test fn the_instrument_target_and_its_binding_are_the_same_identity() -> Bool {
     && registry_and_bindings_are_one_population()
 }
 
-// THE REGISTRY AND ITS BINDINGS ARE ONE POPULATION, JOINED AT IDENTITY GRAIN. Completeness is an
-// identity join and never a count (gunbc.design_argument::fail_closed): a literal count of the live registry is a
-// measurement copied from the tree it measures, and it went false the first time a row was added.
-// Both directions are asserted, so a target with no binding AND a binding for no registered
-// target each fail -- a count equality passes a registry that swapped one row for another.
 fn registry_and_bindings_are_one_population() -> Bool {
   let bound = instrument_bindings() |> map(b => b.target)
   fold(instrument_targets(), init: true, f: fn(acc, t) { acc && label_in(labels: bound, wanted: t) })
     && fold(bound, init: true, f: fn(acc, l) { acc && label_in(labels: instrument_targets(), wanted: l) })
 }
 
-// THE ABSENCE PROOF, MEASURED OVER THE DERIVED POPULATION RATHER THAN ASSERTED IN PROSE.
-//
-// `//:required`'s dependencies are DERIVED by `gunbc.discovery_census` from the floor's discovered
-// witness sites. The fixture authors two sites -- one the floor plans, one it declines -- and the
-// assertion is a membership test at identity grain against the aggregate that derivation produces.
-//
-// THE DISCRIMINATING CONTROL IS THE SECOND CONJUNCT AND IT IS WHAT MAKES THIS A CHECK. The planned
-// site's OWN label must be present in the same population; without it, an aggregate that lost
-// every row -- or a membership predicate stuck at false -- would satisfy the absence claim
-// perfectly. Absence is only evidence when presence is demonstrated by the same instrument.
-//
-// THE PLANNED SITE'S MODULE PATH MUST SIT INSIDE THE STATIC GATE. Since the 2026-08-29 bankruptcy
-// ruling, `v2.workflow.required_floor` `required_gate_prefixes` is a static roster and a site
-// outside it dispositions `DeclinedOutsideRequiredGate`, so the presence conjunct below goes
-// silently red while the fixture itself sits off-gate. This fixture has been bitten twice: the
-// original `test.claim.some_witness` path, and then `v2.test.some_witness`, whose `v2.test.` prefix
-// the revert of gunbc#12582 (gunbc#12852) removed from the roster. The path now rides the
-// `test.claim.infer_` family row, which has been in the roster throughout; a future roster change
-// that drops it reds the planned-site conjunct, which is the control working.
 fn census_fixture_sites() -> List<DiscoveredSite> {
   [
     DiscoveredSite {
@@ -388,14 +299,6 @@ test fn the_instrument_label_is_absent_from_the_derived_required_aggregate() -> 
   }
 }
 
-// THE TWO NAMING AXES CANNOT COLLIDE, AND THE FIXTURE ABOVE IS BUILT TO TRY.
-//
-// Its second site is the closest a discovered site can come to the instrument: the same package
-// path, and the function name that would be the instrument's if a `.dag` function could carry
-// hyphens. It cannot, so the derived label is `:heads_reading_differential` with underscores and
-// the instrument's is `:heads-reading-differential` with hyphens. This asserts the near miss
-// stays a miss -- which is why the absence above is a property of the naming axes rather than of
-// which sites this fixture happened to author.
 test fn the_nearest_discoverable_site_label_is_still_not_the_instrument_label() -> Bool {
   match discovery_census(sites: census_fixture_sites()) {
     CensusRefused { cause: _ } => false
@@ -404,14 +307,6 @@ test fn the_nearest_discoverable_site_label_is_still_not_the_instrument_label() 
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE ROUTE IS GENERIC: THE SAME FOLD ANSWERS FOR A POPULATION IT HAS NEVER SEEN
-// ---------------------------------------------------------------------------------------------
-
-// A TARGET REGISTERED WITH NO BINDING IS A REGISTRY GAP, NOT AN UNKNOWN TARGET, and the two are
-// separated because their remedies are: one is a label to fix, the other is a producer to bind.
-// This state is reachable only through the parameterized route -- the live population binds every
-// target it registers -- which is exactly why the route takes its population as an argument.
 fn unbound_label() -> Label {
   Label {
     package: PackagePath { segments: ["gunbc", "instruments"] }
@@ -434,9 +329,6 @@ test fn a_registered_target_with_no_producer_refuses_as_a_registry_gap() -> Bool
   }
 }
 
-// THE FOLD KNOWS NO INSTRUMENT'S NAME. A population this module invents, bound to a producer the
-// differential does not use, routes through the same function with no edit anywhere -- which is
-// the property that makes the remaining three instruments rows rather than dispatch work.
 test fn an_invented_population_routes_through_the_same_fold() -> Bool {
   match route_target_invocation(
     operand: "//gunbc/instruments:unbound-instrument",
@@ -452,19 +344,6 @@ test fn an_invented_population_routes_through_the_same_fold() -> Bool {
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// THE CANONICALITY CAUSE SURVIVES THIS LAYER
-// ---------------------------------------------------------------------------------------------
-
-// A NON-CANONICAL LABEL BUILT THE ONE WAY A HAND-AUTHORED VALUE ACTUALLY GOES WRONG: a package
-// authored as ONE segment containing a `/`, where `parse_label` builds TWO. It renders to the same
-// text as the canonical form, so `render_label` round-trips through the rendering while the
-// STRUCTURE differs -- which is exactly what `label_structural_eq` catches and `package_eq` does
-// not.
-// THE INDEX IS BUILT THROUGH ITS SOLE CONSTRUCTOR, which is the only way it CAN be built: gunbc#9323
-// sealed `TargetBindingIndex`, so a witness cannot forge one with hand-written maps to reach the
-// lookup directly. The refused arm answers `false` rather than being ignored -- a witness whose
-// setup silently failed would assert nothing while passing.
 fn differential_index_build() -> TargetBindingIndexBuild {
   build_target_binding_index(targets: instrument_targets(), bindings: instrument_bindings())
 }
@@ -476,13 +355,6 @@ fn structurally_non_canonical_label() -> Label {
   }
 }
 
-// THE CAUSE REACHES THE ROUTE'S REFUSAL RATHER THAN DYING AT THE REGISTRY BOUNDARY.
-//
-// gunbc#9323 made `TargetLookupLabelNotCanonical` carry a `LabelCanonicalityCause`. This asserts
-// the seam one layer up does not re-collapse it: the route's own refusal must name the STRUCTURE
-// MISMATCH arm specifically, not merely report that something was non-canonical. Written because
-// the collapse was live in this module until that fix arrived, and nothing downstream would have
-// noticed -- the value was typed, and simply never carried.
 test fn the_canonicality_cause_survives_into_the_routes_refusal() -> Bool {
   match differential_index_build() {
     TargetBindingIndexRefused { cause: _ } => false
@@ -506,9 +378,6 @@ test fn the_canonicality_cause_survives_into_the_routes_refusal() -> Bool {
   }
 }
 
-// AND IT REACHES THE TEXT A HUMAN READS. A typed cause nothing renders is a cause that exists for
-// programs and not for the person running the verb, which is the half of this repair that would
-// have been easiest to leave undone.
 test fn the_canonicality_cause_reaches_the_rendered_refusal() -> Bool {
   match differential_index_build() {
     TargetBindingIndexRefused { cause: _ } => false
@@ -525,27 +394,10 @@ test fn the_canonicality_cause_reaches_the_rendered_refusal() -> Bool {
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// THE VERB'S OPERAND ADMISSION: ONE EXACT LABEL, TWO SET FORMS, AND THE REFUSED SHAPES
-// ---------------------------------------------------------------------------------------------
-
-// THE NATIVE ROUTE'S UNIVERSE, SUPPLIED AT THIS BOUNDARY RATHER THAN DERIVED. `admit_test_operand`
-// takes it as a parameter precisely so a claim can author one, and the production caller supplies
-// the pattern the seed parses from the constant `gunbc.native_route_seed_boundary_emit` renders from
-// `gunbc.native_route_universe` `native_route_default_pattern`. Spelling it here means the arms
-// below discriminate the CONTAINMENT decision rather than one compiled-in constant.
 fn native_universe() -> extdeps.bazel.target_pattern.TargetPattern {
   SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr] } }
 }
 
-// ADMISSION IS THE PATTERN AUTHORITY'S ANSWER, NOT A STRING TEST AT THE VERB. Each row below
-// plants an operand text and asserts the ADMISSION COPRODUCT's arm, so a route that string-matched
-// suffixes of its own — or admitted everything and let the failure surface later — reds here.
-
-// AN EXACT LABEL IS STILL THE EXACT ROUTE. The admission hands the single-target form to the label
-// the grammar spelled, and the composed assertion — admit, then route through the live registry —
-// proves the set-form admission changed nothing for the operand the verb was born serving. Without
-// the second half, an admission that answered ExactTarget for every text would pass.
 test fn an_exact_label_is_admitted_as_the_single_target_and_still_routes() -> Bool {
   match admit_test_operand(operand: differential_operand(), native_universe: native_universe(), claim_universe: claim_universe()) {
     TestOperandExactTarget { label: l } =>
@@ -562,9 +414,6 @@ test fn an_exact_label_is_admitted_as_the_single_target_and_still_routes() -> Bo
   }
 }
 
-// A SUBTREE PATTERN IS ADMITTED AS A SET FORM, RENDERED BACK AS ITSELF. Asserting the render —
-// not merely the arm — is what discriminates against an admission that parsed `//pkg/...` as a
-// package-wide pattern: the two arms render differently.
 test fn a_subtree_pattern_is_admitted_as_a_set_form() -> Bool {
   match admit_test_operand(operand: "//dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
     TestOperandSetForm { pattern: p } =>
@@ -576,9 +425,6 @@ test fn a_subtree_pattern_is_admitted_as_a_set_form() -> Bool {
   }
 }
 
-// A PACKAGE-WIDE PATTERN IS THE SAME ROUTE, AND `:*` RENDERS CANONICALLY AS `:all` — the cited
-// authority treats them alike, so the admission must not invent a third arm for the second
-// spelling.
 test fn package_patterns_are_admitted_as_set_forms() -> Bool {
   match admit_test_operand(operand: "//dag/test/claim/compute:all", native_universe: native_universe(), claim_universe: claim_universe()) {
     TestOperandSetForm { pattern: p } =>
@@ -597,10 +443,6 @@ test fn package_patterns_are_admitted_as_set_forms() -> Bool {
   }
 }
 
-// THE REFUSED SHAPES ARRIVE AS THE AUTHORITY'S OWN TYPED CAUSES. A relative text and the
-// `:all-targets` form have different remedies, so they are different arms; and a single target
-// the label grammar refuses carries that refusal INSIDE `PatternLabelRefused`, which is what
-// keeps "the pattern layer refuses" and "the label layer refuses" from collapsing into one bit.
 test fn refused_operand_forms_carry_the_pattern_authoritys_typed_causes() -> Bool {
   (match admit_test_operand(operand: "dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
     TestOperandRefused { operand: _, cause: c } =>
@@ -617,8 +459,6 @@ test fn refused_operand_forms_carry_the_pattern_authoritys_typed_causes() -> Boo
   })
 }
 
-// AND THE REFUSAL RENDERS FOR A HUMAN. A typed cause nothing renders is a cause that exists for
-// programs only; the text names the operand and the authority's own refusal text.
 test fn a_refused_operand_renders_the_operand_and_the_authoritys_cause() -> Bool {
   match admit_test_operand(operand: "dag/test/claim/compute/...", native_universe: native_universe(), claim_universe: claim_universe()) {
     TestOperandRefused { operand: o, cause: c } =>
@@ -628,10 +468,6 @@ test fn a_refused_operand_renders_the_operand_and_the_authoritys_cause() -> Bool
   }
 }
 
-// A SET FORM OUTSIDE EVERY UNIVERSE IS ADMITTED AND THEN REFUSED BY THE ROUTE, NEVER WIDENED. The
-// rendering names the operand, says the form is a SET, names BOTH routes whose universes it lies
-// outside, and says it is not widened into another route -- a text that dropped the claim route
-// would send a reader looking for an executor that does exist, under the spelling it answers to.
 test fn a_set_form_refusal_names_both_routes_and_refuses_widening() -> Bool {
   let text = test_operand_set_form_refusal_rendered(operand: "//dag/test/claim/compute/...")
   string_contains(s: text, pattern: "//dag/test/claim/compute/...")
@@ -641,11 +477,6 @@ test fn a_set_form_refusal_names_both_routes_and_refuses_widening() -> Bool {
     && string_contains(s: text, pattern: "never widened into another route")
 }
 
-// THE CLAIM ROUTE'S UNIVERSE, SUPPLIED HERE for the same reason `native_universe` is: the arms
-// below discriminate the containment decision, not one compiled-in constant. The production value
-// is `gunbc.discovery_census` `claim_route_universe`, and
-// `the_production_claim_universe_is_the_site_label_subtree` pins that it is the subtree the
-// census's own labels occupy.
 fn claim_universe() -> extdeps.bazel.target_pattern.TargetPattern {
   SubtreeTargets { package: PackagePath { segments: ["test" as NonEmptyStr, "claim" as NonEmptyStr] } }
 }
@@ -660,9 +491,6 @@ fn admits_to_claim_route_as(operand: String, rendered: String) -> Bool {
   }
 }
 
-// AN EXACT CLAIM LABEL IS THE CLAIM ROUTE'S OPERAND, NOT A REGISTRY LOOKUP. Before the claim route
-// existed this operand reached the instrument registry and came back `no such target`. The render
-// assertion discriminates against an admission that admitted the arm but rewrote the pattern.
 test fn an_exact_claim_label_admits_to_the_claim_route() -> Bool {
   admits_to_claim_route_as(
     operand: "//test/claim/target_invocation_witness:the_universe_contains_itself_and_not_its_siblings",
@@ -670,8 +498,6 @@ test fn an_exact_claim_label_admits_to_the_claim_route() -> Bool {
   )
 }
 
-// A MODULE'S `:all` AND `:*` AND A `/...` SUBTREE ARE CLAIM-ROUTE SET FORMS -- the population the
-// set-form refusal used to say no executor enumerates. `:*` renders canonically as `:all`.
 test fn claim_set_forms_admit_to_the_claim_route() -> Bool {
   admits_to_claim_route_as(
     operand: "//test/claim/target_invocation_witness:all",
@@ -685,10 +511,6 @@ test fn claim_set_forms_admit_to_the_claim_route() -> Bool {
     && admits_to_claim_route_as(operand: "//test/claim/long/...", rendered: "//test/claim/long/...")
 }
 
-// OUTSIDE EVERY UNIVERSE STILL REFUSES, AND THE NATIVE UNIVERSE STILL WINS. `//test/...` CONTAINS
-// the claim universe rather than lying inside it, so it is a set form with no executor; an
-// instrument label is still the exact route; and a native operand never reaches the claim route.
-// Without these an admission that routed EVERYTHING to the claim executor would pass the arms above.
 test fn operands_outside_the_claim_universe_do_not_admit_to_it() -> Bool {
   (match admit_test_operand(operand: "//test/...", native_universe: native_universe(), claim_universe: claim_universe()) {
     TestOperandSetForm { pattern: _ } => true
@@ -705,14 +527,6 @@ test fn operands_outside_the_claim_universe_do_not_admit_to_it() -> Bool {
   })
 }
 
-// A REHOMED CLAIM CHANGES EXECUTOR BY CHANGING ITS MODULE NAME, AND NOTHING ELSE. H6's first member,
-// `wc_byte_count_verification_witness`, moved from `test.claim.*` to `v2.test.claim.*`: its exact label
-// now lies inside the native universe (supplied values at this boundary), while a claim still
-// authored under `test.claim.*` keeps the claim route. The inhabitance half -- that the real native
-// route emits a NativeTestVerdict row for the moved identity -- is the srv1 `gunbc test` receipt in
-// the PR, not this fold (gunbc.design_argument::witness_one_interface, the pairing obligation). The OLD label of the moved claim
-// still lies inside the claim universe, so admission answers ClaimRoute for it; that it then selects
-// no discovered claim is the executor's answer, observed on the real route, not decidable here.
 test fn a_rehomed_claim_admits_native_and_an_unmigrated_one_keeps_the_claim_route() -> Bool {
   (match admit_test_operand(
     operand: "//v2/test/claim/wc_byte_count_verification_witness:witness_byte_count_verification_preserves_nonmatching_arms",
@@ -727,9 +541,6 @@ test fn a_rehomed_claim_admits_native_and_an_unmigrated_one_keeps_the_claim_rout
   )
 }
 
-// THE PRODUCTION UNIVERSE IS THE SUBTREE THE CENSUS'S OWN LABELS OCCUPY. A claim site labelled by
-// `site_label_text` must lie inside `claim_route_universe`, or the route would refuse the very
-// labels the census mints; and the universe must not reach the native one.
 test fn the_production_claim_universe_is_the_site_label_subtree() -> Bool {
   let site = DiscoveredSite {
     module_path: "test.claim.target_invocation_witness",
@@ -741,9 +552,6 @@ test fn the_production_claim_universe_is_the_site_label_subtree() -> Bool {
     && !target_pattern_within(inner: claim_route_universe(), outer: native_universe())
 }
 
-// THE CLAIM ROUTE'S TERMINATION AND ITS EXIT STATUS. Each arm is pinned through
-// `invocation_exit_status`, so a fold that answered held for an empty selection, or let an
-// unobserved member mask a definite failure, or reported an unobserved one as a failure, reds here.
 test fn the_claim_route_termination_maps_to_the_three_exit_statuses() -> Bool {
   invocation_exit_status(t: claim_route_termination(verdicts: [ClaimHeld {}, ClaimHeld {}])) == 0
     && invocation_exit_status(t: claim_route_termination(verdicts: [ClaimHeld {}, ClaimDidNotHold {}])) == 1
@@ -752,11 +560,6 @@ test fn the_claim_route_termination_maps_to_the_three_exit_statuses() -> Bool {
     && invocation_exit_status(t: claim_route_termination(verdicts: [])) == 2
 }
 
-// [HELD, MISSING] IS NOT A ONE-MEMBER SUCCESS. Two exact labels in one module; only the first names a claim the
-// corpus has, so the route discovers one member. The operand-side join must name the second, and the batch
-// must terminate unreached -- while the same member under the operand that selects it alone still holds, a
-// definite failure still dominates, and a set form over the member's package contains it rather than
-// counting as unmatched.
 fn zz_label(target: String) -> Label {
   Label {
     package: PackagePath { segments: ["test", "claim", "zz"] }
@@ -777,7 +580,6 @@ test fn an_operand_that_selected_no_member_is_located_and_blocks_success() -> Bo
     && invocation_exit_status(t: claim_route_batch_termination(members: [ClaimHeld {}], unmatched_operands: [])) == 0
 }
 
-// A BROKEN CLAIM SOURCE IS LOCATED AND NAMES ITS CAUSE; THE TWO CAUSES RENDER DIFFERENTLY.
 test fn a_claim_source_refusal_names_the_file_and_its_cause() -> Bool {
   claim_source_refusal_rendered(path: "dag/test/claim/x.dag", cause: ClaimSourceUnparseable { diagnostic: "d" })
     == "claim source refused: dag/test/claim/x.dag: the file does not parse: d"
@@ -789,12 +591,6 @@ test fn a_claim_source_refusal_names_the_file_and_its_cause() -> Bool {
     && claim_source_refusal_rendered(path: "p", cause: ClaimSourceModuleCollision { other: "q" }) == "claim source refused: p: declares a module also declared by q; one module, one authority (gunbc.design_argument::single_authority), so de-fork or rename one side"
 }
 
-// THE CONTAINMENT DECIDES THE EXECUTOR, AND BOTH DIRECTIONS ARE PINNED.
-//
-// A set form INSIDE the native universe is no longer a refusal: it is the native route's operand,
-// carried through unchanged so the run adjudicates exactly what was asked for. A set form OUTSIDE
-// it still has no executor. One claim asserting only the first would pass for an admission that
-// routed EVERYTHING native; one asserting only the second would pass for the pre-change behaviour.
 test fn a_pattern_inside_the_native_universe_routes_to_the_native_route() -> Bool {
   (match admit_test_operand(operand: "//v2/test/claim/parse:all", native_universe: native_universe(), claim_universe: claim_universe()) {
     TestOperandNativeRoute { pattern: p } =>
@@ -812,10 +608,6 @@ test fn a_pattern_inside_the_native_universe_routes_to_the_native_route() -> Boo
   })
 }
 
-// A SINGLE TARGET INSIDE THE UNIVERSE GOES NATIVE TOO, AND THAT IS THE ARM THE REGISTRY USED TO
-// SWALLOW. `//v2/test/claim/parse:expression_bodied_fn_decl_parse` is a declaration identity the native
-// route can select; before the containment decided the executor it reached the instrument registry
-// and came back `no such target`, which sent a reader to fix a label that was already correct.
 test fn a_single_target_inside_the_native_universe_routes_to_the_native_route() -> Bool {
   match admit_test_operand(
     operand: "//v2/test/claim/parse:expression_bodied_fn_decl_parse",
@@ -831,9 +623,6 @@ test fn a_single_target_inside_the_native_universe_routes_to_the_native_route() 
   }
 }
 
-// THE WHOLE UNIVERSE IS INSIDE ITSELF, AND A SIBLING SUBTREE IS NOT. Containment is a relation, so
-// the reflexive case and a near-miss that shares no segment prefix both have to answer, or a
-// `package_within` that compared lengths only would pass the arms above.
 test fn the_universe_contains_itself_and_not_its_siblings() -> Bool {
   target_pattern_within(inner: native_universe(), outer: native_universe())
     && target_pattern_within(
@@ -850,10 +639,6 @@ test fn the_universe_contains_itself_and_not_its_siblings() -> Bool {
        )
 }
 
-// A SUBTREE IS NOT CONTAINED IN A PACKAGE, AND THE REFUSAL IS THE HONEST DIRECTION. `//a:all` names
-// one package; `//a/...` reaches sub-packages it does not, and whether any exists is a fact about a
-// corpus this authority does not read. Answering `false` costs a caller a refusal; answering `true`
-// would widen a route past what was asked for.
 test fn a_subtree_is_not_contained_in_a_package_pattern() -> Bool {
   let package_a = PackageTargets { package: PackagePath { segments: ["a" as NonEmptyStr] } }
   !target_pattern_within(
@@ -867,8 +652,6 @@ test fn a_subtree_is_not_contained_in_a_package_pattern() -> Bool {
        )
 }
 
-// The self-host behavioral-equivalence receipt taker is a label bound to its own producer: a
-// receipt is taken by name, never by a flag on another instrument.
 test fn the_self_host_behavioral_equivalence_operand_routes_to_its_own_producer() -> Bool {
   match invoke_target(operand: "//gunbc/instruments:self-host-behavioral-equivalence") {
     TargetInvocationRouted { binding: b } =>
@@ -878,7 +661,6 @@ test fn the_self_host_behavioral_equivalence_operand_routes_to_its_own_producer(
   }
 }
 
-// The derived self-host frontier is a label bound to its own producer, never a mode of the self-host label.
 test fn the_self_host_frontier_operand_routes_to_its_own_producer() -> Bool {
   match invoke_target(operand: "//gunbc/instruments:self-host-frontier") {
     TargetInvocationRouted { binding: b } =>
@@ -898,9 +680,6 @@ test fn the_cardinality_realization_operand_routes_to_its_own_producer() -> Bool
   }
 }
 
-// These route witnesses read the whole declaration carried by the selected producer. The expected
-// reference is independent of the production target constructor; these are comparisons, not new
-// invocation sites. A different producer arm or a field coordinate cannot satisfy the equality.
 test fn the_compute_wrong_capture_operand_routes_to_its_own_producer() -> Bool {
   match invoke_target(operand: "//gunbc/instruments:compute-wrong-capture") {
     TargetInvocationRouted { binding: b } =>
@@ -914,12 +693,6 @@ test fn the_compute_wrong_capture_operand_routes_to_its_own_producer() -> Bool {
   }
 }
 
-// C5: the dependency arm routes to the SAME entry file as C1 with its own entry function; a
-// binding that silently reused C1's function would let the dependency arm pass on top-crate marks.
-// The two arms must differ in EXACTLY the thing C5 is about: which file carries the marker. If the
-// dependency arm ever marked a top-crate source, the top crate would rebuild and a wrong capture
-// could look correct -- the masking C5 exists to remove. C1's arm must also stay as C1 left it (no
-// preamble, no extra per-output row), which is what keeps the bytes C1 prints unchanged.
 test fn the_dependency_arm_marks_only_the_in_repo_dependency_of_the_built_binaries() -> Bool {
   let dep = wrong_capture_dependency_arm
   let top = wrong_capture_top_crate_arm
@@ -936,18 +709,6 @@ test fn the_dependency_arm_marks_only_the_in_repo_dependency_of_the_built_binari
     && (!top.per_output_verbose) && dep.per_output_verbose
 }
 
-// A marker must be able to reach a binary at all: a blank marker makes every contains_* false, and
-// both arms would then read a wrong capture as a clean exit 0.
-// C1's arm prints its label and its two marker strings; pin them literally so a rename in the
-// shared refactor cannot quietly change the bytes C1 reports (its verdict table is merged semantics,
-// stern-bat-401, and exit 1 means ONLY "some A output has B's marker and not A's").
-// stern-bat-401's ruling: the wrong capture is SYMMETRIC -- some request's capture holds the
-// OTHER request's marker and not its own, whichever side it hits -- and the verdict must name the
-// DIRECTION. This is the pure half of that contract, so the naming is witnessed without a fleet run
-// (the wet pair shows the same strings come out of the real captures).
-//   A<-B : A's capture holds B's marker and not A's  -- what C1 observed on main (exit 1, unchanged)
-//   B<-A : B's capture holds A's marker and not B's  -- run 38880268300 on the dependency arm,
-//          which the old A-only condition let fall through to exit 2 as "no observation"
 test fn the_wrong_capture_direction_names_which_side_was_captured() -> Bool {
   (wrong_capture_direction(a_wrong: false, b_wrong: false) == "")
     && (wrong_capture_direction(a_wrong: true, b_wrong: false) == "A<-B")
@@ -955,11 +716,6 @@ test fn the_wrong_capture_direction_names_which_side_was_captured() -> Bool {
     && (wrong_capture_direction(a_wrong: true, b_wrong: true) == "A<-B,B<-A")
 }
 
-// Symmetry is the point: the two directions must be distinct, non-empty names, so an exit 1 can
-// always be read as which identity lost its bytes. Both arms share this, so C1's exit codes are
-// unchanged (its observed case is still A<-B, still exit 1) while the dependency arm's red -- which
-// can only ever be B<-A, since A builds first and nothing forces a rebuild for B -- stops reading
-// as exit 2.
 test fn both_directions_are_named_and_distinguishable() -> Bool {
   let a = wrong_capture_direction(a_wrong: true, b_wrong: false)
   let b = wrong_capture_direction(a_wrong: false, b_wrong: true)
@@ -1010,9 +766,6 @@ test fn the_compute_run_unit_cold_operand_routes_to_its_own_producer() -> Bool {
   }
 }
 
-// THE LABEL GRAMMAR'S LOCATED CAUSE REACHES THE PERSON (review 69617). A single target the label
-// grammar refuses renders the pattern layer's sentence AND the label layer's located cause, so a
-// renderer that dropped the inner cause reds here even though the typed arm above still holds.
 test fn a_refused_single_target_renders_the_label_grammars_located_cause() -> Bool {
   match admit_test_operand(operand: "//dag/test/claim:bad/name", native_universe: native_universe(), claim_universe: claim_universe()) {
     TestOperandRefused { operand: o, cause: c } =>
@@ -1023,10 +776,6 @@ test fn a_refused_single_target_renders_the_label_grammars_located_cause() -> Bo
   }
 }
 
-// STALE-BINARY CONTROLS. Before `assess_binary_freshness` existed every arm below ran its
-// instrument; the stale and undecided arms are the reds that old behaviour lacked. The fresh arm
-// is the positive control: a binary carrying this checkout's build-slice identity is admitted
-// wherever it sits, which the dep-info reading it replaced could not say for a copied binary.
 fn observed(carried: String, checkout: String) -> BinaryProvenanceObservation {
   ProvenanceObserved { binary: "bin", carried: carried, checkout: checkout }
 }
@@ -1056,10 +805,6 @@ test fn an_underivable_checkout_slice_is_undecided_not_fresh() -> Bool {
   }
 }
 
-// ── THE LOCATED LINE, READ BY ITS STRUCTURED FIELDS (gunbc.target_invocation claim_route_located_line) ──
-// The lines below are spelled as the route prints them (target_invocation_host.rs claim_route_fold). The reader
-// takes the label, the verdict and the outcome kind from the first three tokens; a `detail` that spells another
-// verdict or kind is never read as one.
 fn w_located(line: String) -> String {
   match claim_route_located_line(line: line) {
     Absent => "absent"
@@ -1074,9 +819,6 @@ test fn a_located_line_reads_its_label_verdict_and_outcome() -> Bool {
     && w_located(line: "//test/claim/a_witness:zz UNOBSERVED outcome=OperandSelectedNothing detail=\"the operand selected no discovered claim\" eval_steps=0 cpu_ms=0") == "//test/claim/a_witness:zz unobserved OperandSelectedNothing"
 }
 
-// RED: an outcome outside the closed kinds, a verdict word that is not one of the three, a missing outcome field,
-// and a progress line are not located lines. CONTROL: a detail that spells HELD and Pass does not make a failed
-// claim read as held.
 test fn a_line_outside_the_contract_is_not_a_located_line() -> Bool {
   w_located(line: "//test/claim/a_witness:f HELD outcome=Passed eval_steps=3 cpu_ms=1") == "absent"
     && w_located(line: "//test/claim/a_witness:f PASSED outcome=Pass eval_steps=3 cpu_ms=1") == "absent"
@@ -1085,8 +827,6 @@ test fn a_line_outside_the_contract_is_not_a_located_line() -> Bool {
     && w_located(line: "//test/claim/a_witness:f DID-NOT-HOLD outcome=Fail detail=\"HELD outcome=Pass\" eval_steps=3 cpu_ms=1") == "//test/claim/a_witness:f did-not-hold Fail"
 }
 
-// ── THE EVAL-STEP STANDING, READ FROM THE LINE'S END (gunbc.target_invocation claim_route_eval_step_standing_of_line) ──
-// The lines are spelled as the route prints a judged claim (target_invocation_host.rs claim_eval_step_standing_fields).
 fn w_standing(line: String) -> String {
   match claim_route_eval_step_standing_of_line(line: line) {
     Absent => "absent"
@@ -1098,7 +838,6 @@ fn w_standing(line: String) -> String {
   }
 }
 
-// GREEN: each of the three words in its one shape, with the counts it was judged by, and a detail before them.
 test fn a_judged_line_reads_its_standing_and_counts_from_its_end() -> Bool {
   w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") == "admits 3 100"
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks") == "blocks 300 100"
@@ -1106,8 +845,6 @@ test fn a_judged_line_reads_its_standing_and_counts_from_its_end() -> Bool {
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass detail=\"a b\" eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") == "admits 3 100"
 }
 
-// RED: a line with no standing, a standing spelled inside the quoted detail, the fields out of their order, a count that
-// is not a number, and a word outside the three are each Absent -- never a standing.
 test fn a_standing_in_any_other_shape_is_not_read() -> Bool {
   w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1") == "absent"
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass detail=\"eval_step_budget=100 eval_step_standing=admits\" eval_steps=3 cpu_ms=1") == "absent"
@@ -1117,8 +854,6 @@ test fn a_standing_in_any_other_shape_is_not_read() -> Bool {
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 eval_step_standing=unjudged") == "absent"
 }
 
-// A HELD CLAIM STANDS ONLY WHEN ITS STANDING ADMITS IT: blocked or unjudged reads as not observed, a claim with no
-// standing keeps its verdict, and a claim that did not hold is unchanged by any standing.
 test fn a_held_claim_stands_only_when_its_standing_admits_it() -> Bool {
   let blocked: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsBlocked { eval_steps: 300, budget_steps: 100 } }
   let admitted: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsAdmitted { eval_steps: 3, budget_steps: 100 } }
@@ -1130,8 +865,6 @@ test fn a_held_claim_stands_only_when_its_standing_admits_it() -> Bool {
     && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimDidNotHold, standing: blocked)) == "DID-NOT-HOLD"
 }
 
-// THE VERDICT WORDS READ BACK: each verdict's word reads as that verdict, so the serving side that writes a word
-// and the reader that reads one cannot disagree.
 test fn each_verdict_word_reads_back_as_its_verdict() -> Bool {
   all([ClaimHeld, ClaimDidNotHold, ClaimUnobserved], v => match claim_route_verdict_of_word(word: claim_route_verdict_word(verdict: v)) {
     Present { value: back } => claim_route_verdict_word(verdict: back) == claim_route_verdict_word(verdict: v)

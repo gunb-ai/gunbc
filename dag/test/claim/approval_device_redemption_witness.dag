@@ -48,9 +48,6 @@ data key_a: VerifyingKey = VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1
 data key_b: VerifyingKey = VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: "BKEYB" }
 data sig: SignatureBytes = SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: "SIG" }
 
-// ── Push outcomes ────────────────────────────────────────────────────────────────────────────
-
-// 410 IS THE ONE STATUS THAT IS NOT A RETRY: the registration is dead. It is an ANSWERED reply, not a non-send.
 test fn witness_apns_410_becomes_registration_invalid() -> Bool {
   match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: RestStatusRefused { status: 410, body: "{\"reason\":\"Unregistered\"}" } })) {
     Answered { answer: PushRegistrationInvalid { provider: _, detail }, running: _ } => detail != ""
@@ -72,7 +69,6 @@ test fn witness_apns_ok_carries_apns_id() -> Bool {
   }
 }
 
-// A 200 WITHOUT apns-id IS NOT AN ACCEPTANCE: the reply is unread, so the delivery standing is Uncertain.
 test fn witness_apns_ok_without_apns_id_is_uncertain() -> Bool {
   match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestAnswered { answer: "" })) {
     Uncertain { cause: _ } => true
@@ -80,7 +76,6 @@ test fn witness_apns_ok_without_apns_id_is_uncertain() -> Bool {
   }
 }
 
-// A TRANSPORT DROP IS NOT "NOT SENT": the POST may have committed before the connection went, so Uncertain.
 test fn witness_apns_transport_refusal_is_uncertain() -> Bool {
   match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: RestTransportRefused { cause: "connect refused" } })) {
     Uncertain { cause: _ } => true
@@ -88,12 +83,8 @@ test fn witness_apns_transport_refusal_is_uncertain() -> Bool {
   }
 }
 
-// A SERVER-ERROR STATUS IS COMMIT-AMBIGUOUS (the shared extdeps.transports.rest law), NOT an answered refusal.
 test fn witness_apns_server_error_preserves_status_and_retryable() -> Bool {
   match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: RestStatusRefused { status: 500, body: "{\"reason\":\"ServerError\"}" } })) {
-    // Still Uncertain (not settled), but the provider's numeric status and its own retryable reading survive as
-    // TYPED FIELDS on the carrier's uncertainty (family-2 FleetKeypairMintUncertain precedent), read through the
-    // production classifier -- not substrings of the cause. They are provider facts, not a settlement or a resend.
     Uncertain { cause: c } =>
       (match c.provider_status { Present { value: s } => s == 500, Absent => false })
         && (match c.provider_retryable { Present { value: r } => r, Absent => false })
@@ -107,7 +98,6 @@ test fn witness_apns_server_error_is_uncertain() -> Bool {
   }
 }
 
-// A REFUSED PROVIDER CREDENTIAL NEVER DISPATCHED: ProvenNotSent, the one standing that establishes no send.
 test fn witness_apns_credential_refused_is_proven_not_sent() -> Bool {
   match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: rest_credential_absent(evidence: "apns-provider-token" as NonEmptyStr, profile: "apns", action: "send") })) {
     ProvenNotSent { cause: _ } => true
@@ -116,16 +106,12 @@ test fn witness_apns_credential_refused_is_proven_not_sent() -> Bool {
 }
 
 
-// ── The enrolment the redemption fixtures decide under ───────────────────────────────────────
 data fx_observed_at: Timestamp = "2026-09-17T10:00:00Z"
 
 fn fx_enrollment_id() -> NonEmptyStr {
   google_enrollment_id(subject: fx_subject, decision_key: key_a)
 }
 
-// EVIDENCE-RETURNING FIXTURES ARE CALLER-SEALED DOWN TO THE TERMINAL CLAIMS: the enrolment is
-// minted by the real production fold in approval_google_enrolment_witness (fx_brian_enrolment), and
-// this wrapper admits only the declarations of this module that use it.
 fn fx_admitted_enrollment() -> GoogleDeviceEnrollment?
   admit_callers: [
     decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "admit"),
@@ -139,10 +125,6 @@ fn fx_admitted_enrollment() -> GoogleDeviceEnrollment?
   fx_brian_enrolment()
 }
 
-// ── Redemption admission: every gate, real MACs, no store ────────────────────────────────────
-// The key and request are the store witness's fixtures (approval_decision_store_witness_test); the
-// challenge nonce and capability tag are minted here by mac_sign under that key, so each refusal
-// differs from the admitted control in exactly one input.
 data fx_key_hex: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 fn fx_key() -> MacKey {
@@ -190,8 +172,6 @@ fn fx_nonce() -> NonEmptyStr {
   mac_hex(message: redemption_challenge_message(escalation_id: fx_request().escalation_id, request_revision: fx_request().request_revision, enrollment_id: fx_enrollment_id(), expires_at: fx_challenge_expiry))
 }
 
-// THE TAG COMES FROM REAL ISSUANCE, in its canonical base64url wire spelling -- the same route the
-// server's links take -- so admission's capability_tag_hex conversion is exercised, not bypassed.
 fn issued_tag(decision: ProposedDecision) -> NonEmptyStr {
   match issue_capability(claims: claims_for(request: fx_request(), decision: decision), key: fx_key()) {
     CapabilityIssued { capability: c } => c.tag_b64url
@@ -294,7 +274,6 @@ fn good_assertion() -> AssertionVerification
   assertion_over(key_id: "ATTESTKEY", client_data: device_redemption_signing_input(i: fx_good_input()))
 }
 
-// THE POSITIVE CONTROL: every gate passes; the admitted value names the ENROLMENT'S login.
 test fn witness_device_admission_admits_the_exact_signed_request() -> Bool {
   match admit(input: fx_good_input(), signature: good_signature(), assertion: good_assertion()) {
     DeviceAdmitted { admitted: a } => (a.decided_by as String) == "brian@gunb.ai" && a.claims.escalation_id == fx_request().escalation_id
@@ -372,7 +351,6 @@ test fn witness_device_admission_refuses_an_assertion_over_other_bytes() -> Bool
   }
 }
 
-// These refuse on the enrolment slot, before any store read, so the nonexistent root is untouched.
 test fn witness_device_redemption_refuses_a_revoked_enrollment_before_the_store() -> Bool {
   match fx_admitted_enrollment() {
     Absent => false
@@ -407,9 +385,6 @@ test fn witness_device_redemption_refuses_an_unknown_enrollment_before_the_store
   }
 }
 
-// An enrolment whose email is off the approver roster is refused even with every proof valid. The
-// enrolment is minted by the real fold under the witness roster (operator@gunb.ai), which the
-// production roster does not name.
 test fn witness_device_admission_refuses_an_enrollment_for_an_email_off_the_roster() -> Bool {
   match first_write() {
     GoogleEnrolmentWrites { enrollment: e } =>
@@ -421,9 +396,6 @@ test fn witness_device_admission_refuses_an_enrollment_for_an_email_off_the_rost
   }
 }
 
-// ── The enrolment store's records ────────────────────────────────────────────────────────────
-// A persisted enrolment reads back as the SAME verified enrolment, and a record at the wrong
-// generation for its kind is unreadable -- never reinterpreted as a live enrolment.
 test fn witness_enrolment_record_round_trips_at_generation_one() -> Bool {
   match fx_admitted_enrollment() {
     Absent => false
@@ -458,8 +430,6 @@ test fn witness_enrolment_record_at_the_wrong_generation_is_unreadable() -> Bool
   }
 }
 
-// THE ENCODING THE REVIEW CAUGHT: the raw lowercase-hex tag placed where the canonical base64url
-// spelling belongs is refused, never verified as if it were the tag.
 test fn witness_device_admission_refuses_a_hex_tag_in_the_base64url_field() -> Bool {
   let hex = mac_hex(message: approval_capability_signing_input(c: claims_for(request: fx_request(), decision: ProposeApprove)))
   let i = fx_signing_input(request_text: stored_request_json(r: fx_request()) as NonEmptyStr, expiry: fx_challenge_expiry, nonce: fx_nonce(), tag: hex)
@@ -470,7 +440,6 @@ test fn witness_device_admission_refuses_a_hex_tag_in_the_base64url_field() -> B
   }
 }
 
-// An assertion under the enrolled key id but a DIFFERENT public key is not the enrolled app instance.
 test fn witness_device_admission_refuses_an_assertion_under_another_public_key() -> Bool {
   let other = assertion_verification_from_implementation(key_id: "ATTESTKEY", public_key_point_b64url: "BOTHER", counter: 1, client_data: device_redemption_signing_input(i: fx_good_input()), refusal: none)
   match admit(input: fx_good_input(), signature: good_signature(), assertion: other) {
@@ -479,10 +448,6 @@ test fn witness_device_admission_refuses_an_assertion_under_another_public_key()
   }
 }
 
-// THE SIDECAR'S ASSERTION ANSWER IS JOINED TO ITS REQUEST BY THE CLIENT BEFORE ANY MINT (gunbc.auth.approval_device_crypto_client
-// assertion_from_answer): key id, public key and client data must be the request's own, so an answer for another key id is a
-// sidecar failure there, never a verification this module's join has to catch. The admitted case is the control: the same payload
-// for the enrolled key id mints, and platform_proof_disagreement then reads it as it reads one the in-process fold minted.
 fn fx_assertion_request() -> AssertionExpectation {
   AssertionExpectation { key_id: "ATTESTKEY" as AttestKeyId, public_key_point_b64url: "BATTEST", client_data: device_redemption_signing_input(i: fx_good_input()), app_id: "TEAM.app", admitted_validation_categories: [1], expected_bundle_version: "1" }
 }
@@ -516,8 +481,6 @@ test fn witness_the_client_refuses_a_sidecar_assertion_for_another_key_id() -> B
   }
 }
 
-// THE READ PATH (admit_device_read_realized) AND THE ENROLMENT PATH (enrolment_admission) CONSUME WHAT THE CLIENT RETURNS, SO A VERIFIED
-// ANSWER FOR ANOTHER REQUEST NEVER REACHES THEM: the client turns it into SidecarFailed (the routes' typed 503) before any mint.
 test fn witness_a_read_assertion_under_another_public_key_or_client_data_is_a_sidecar_failure() -> Bool {
   let x = fx_assertion_request()
   let other_pk = DeviceCryptoAnswer { verdict: CryptoVerified, arm: device_crypto_arm_assertion_verified, payload: AssertedPayload { key_id: "ATTESTKEY" as AttestKeyId, public_key_point_b64url: "BOTHER", counter: 1, client_data: x.client_data } }
@@ -561,8 +524,6 @@ test fn witness_device_admission_admits_a_sidecar_assertion_for_the_enrolled_key
   }
 }
 
-// THE READBACK PROJECTS THE STORED STANDING: live -> active, revoked -> revoked, and no enrolment
-// (absent, unreadable) -> no readback at all.
 test fn witness_enrolment_readback_projects_the_stored_standing() -> Bool {
   match fx_admitted_enrollment() {
     Absent => false

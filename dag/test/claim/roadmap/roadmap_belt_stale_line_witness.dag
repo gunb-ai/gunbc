@@ -1,13 +1,5 @@
 module test.claim.roadmap.roadmap_belt_stale_line_witness
 
-// A HEAD LINE'S STANDING IS A PURE READ OF TYPED MEMBERS (the BaseAdvance follow-up to gunbc#13111).
-// A candidate minted as the child of the intake commit for its base is on base by construction, so a
-// line integrating it is clean with no attempt observed; the publish base is the deepest intake
-// commit the head's tree contains. The pre-intake population -- srv2's shell-typed-invocation -- is
-// converted in place and corrected by supersession, witnessed by
-// test.claim.roadmap.roadmap_belt_supersession_witness. The publication plan claims below are the
-// realizer's pure half, unchanged.
-
 import std.types { Bool, String, List, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
@@ -35,9 +27,6 @@ type PlantedLine {
   head: RepositoryCommitRef
 }
 
-// THE TYPED SHAPE NEEDS NO OBSERVATION: a candidate minted as the child of the intake commit for its
-// base is on base whatever the (here deliberately unobservable) attempt record says, and the line
-// integrating it is clean.
 fn rev(hex: String) -> IntakeRevision? {
   match git_object_id_from_untagged_hex(hex: hex) {
     Absent => none
@@ -93,9 +82,6 @@ test fn a_typed_line_is_on_base_without_observing_any_attempt() -> Bool {
   }
 }
 
-// THE PUBLISH BASE IS THE DEEPEST INTAKE COMMIT THE HEAD'S TREE CONTAINS. The head is the base line
-// (r0) after integrating a candidate captured on r1, so it holds r1's upstream change: publishing
-// against r0 would ship that change as the work.
 test fn the_publish_base_is_the_deepest_intake_the_heads_tree_contains() -> Bool {
   match rev(hex: stale_line_repository_base) {
     Absent => false
@@ -143,8 +129,6 @@ test fn the_publish_base_is_the_deepest_intake_the_heads_tree_contains() -> Bool
   }
 }
 
-// THE ATTEMPT IS READ BACK FROM ITS ONE PRODUCER'S MESSAGE, and only that producer's: a message it
-// could not have written names no attempt.
 test fn the_candidate_message_reads_back_its_attempt_and_nothing_else() -> Bool {
   let round_trip = match belt_candidate_commit_subject(message: belt_candidate_commit_message(node_id: "shell-dag-ci-fmt-gate-line", attempt_key: "2e3b67b4c3e38701") as String) {
     Present { value: subject } => subject.node_id == "shell-dag-ci-fmt-gate-line" && subject.attempt_key == "2e3b67b4c3e38701"
@@ -157,10 +141,6 @@ test fn the_candidate_message_reads_back_its_attempt_and_nothing_else() -> Bool 
   round_trip && foreign
 }
 
-// PUBLICATION REALIZES THE HEAD'S TREE EXACTLY (ruling on #13111): the base tree with the publish plan
-// applied equals the head's tree for an add, a modify, a delete, a rename (delete + bind) and a
-// delete below a nested directory. The discriminating control applies the binds alone -- the earlier
-// revision's behaviour -- and does NOT reach the head: the deleted and renamed-away paths resurrect.
 fn publish_entry(path: String, text: String) -> CorpusManifestEntry {
   CorpusManifestEntry {
     path: path as NonEmptyStr,

@@ -6,20 +6,6 @@ import extdeps.uri { Uri, Https }
 import std.resources { Network }
 import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 
-// THE ACTIONS *RUNS* SURFACE, WHICH IS NOT THE WORKFLOW-SYNTAX SURFACE.
-//
-// extdeps.github.actions is anchored on workflow-syntax-for-github-actions -- the shape an author
-// WRITES. This module is anchored on the workflow-runs API -- the shape GitHub REPORTS once a run
-// has executed. They are two independently documented surfaces of one product, and merging them
-// would put an authoring vocabulary and a reporting vocabulary under one anchor whose citation can
-// only be correct for one of them.
-//
-// WHAT THIS MODULE OWNS AND WHAT IT DOES NOT. It owns the SHAPE GitHub returns: the fields of a run
-// record and the closed conclusion/status vocabularies. It owns no policy. In particular it does
-// NOT decide what a `cancelled` run MEANS -- whether a cancellation was a lawful supersession or an
-// eviction is a judgement about THIS repository's concurrency configuration and its runner fleet,
-// which is a workflow-layer fact (gunbc.run_disposition). Modelling that here would be the layer
-// inversion gunbc.design_argument::single_authority names: a policy literal wearing an upstream module's authority.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -27,14 +13,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// THE CONCLUSION VOCABULARY IS CLOSED AND IS CITED, NOT GUESSED.
-//
-// GitHub documents `conclusion` as null while a run is not completed, and otherwise one of the
-// values below. The variants are modelled rather than left as a String because the whole point of
-// the consumer is that two of these words are read as one state today; a String cannot refuse a
-// spelling that upstream never emits, and an unknown spelling must be a LOUD typed state rather
-// than silently classified. RunConclusionUnknown carries the spelling so a new upstream value
-// surfaces as itself instead of being folded into a neighbour.
 type RunConclusion
   = RunSuccess
   | RunFailure
@@ -112,11 +90,6 @@ fn run_conclusion_wire(conclusion: RunConclusion) -> String {
   }
 }
 
-// A RUN THAT HAS NOT COMPLETED HAS NO CONCLUSION, AND THAT IS A DIFFERENT STATE FROM EVERY
-// CONCLUSION IT MIGHT LATER CARRY. GitHub reports this as status != completed with conclusion null.
-// Carrying it as `RunSettlementInFlight` rather than as an Optional conclusion keeps the consumer
-// from writing `conclusion == none` and reading it as a verdict; an in-flight run is not a run that
-// concluded nothing.
 type RunSettlement
   = RunSettlementInFlight
   | RunSettled { conclusion: RunConclusion }
@@ -138,16 +111,6 @@ fn run_settled(settlement: RunSettlement) -> Bool {
   }
 }
 
-// THE RUN RECORD. Timestamps are carried as epoch SECONDS rather than as the wire's ISO-8601 text,
-// because every consumer question about them is arithmetic (did this run overlap that one) and a
-// consumer that had to parse text would be re-deriving a decode this boundary can do once.
-//
-// THE THREE TIMESTAMPS ARE NOT INTERCHANGEABLE and are named as upstream names them: `created_at`
-// is when the run was CREATED (queued), `run_started_at` is when it STARTED executing, `updated_at`
-// is the last update, which for a settled run is its conclusion time. A consumer that subtracts
-// across two of these without naming which side each came from produces a quantity with no
-// meaning -- a defect this repository has recorded on three separate surfaces -- so the field names
-// are kept verbatim from upstream rather than shortened to `start` and `end`.
 type WorkflowRunRecord {
   run_id: GitHubWorkflowRunId
   event: String
@@ -163,10 +126,6 @@ fn workflow_run_settlement(record: WorkflowRunRecord) -> RunSettlement {
   run_settlement_from_wire(status: record.status, conclusion: record.conclusion)
 }
 
-// THE CLI TRANSPORT, one of N realizations of the shape above and not a fact about it.
-// `gh run list --json` is the read this repository already uses for pull requests
-// (extdeps.github.pulls github.CliPulls), so the transport choice is consistent rather than new.
-// The operation is `readonly`: it observes and never mutates a run.
 service github.CliActionsRuns {
   operation ListRunsJson {
     requires Network

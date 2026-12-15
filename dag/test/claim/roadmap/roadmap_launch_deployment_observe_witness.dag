@@ -55,7 +55,6 @@ fn fixture_v4_tick() -> BeltTickReceipt {
 
 data fixture_v3_tick_wire: String = "{\"schema\":\"roadmap-belt-tick-receipt/v3\",\"observed_at\":\"2026-08-30T12:01:00Z\",\"launches\":[],\"spawn_pass\":{\"outcome\":\"recorded\"},\"teardown_pass\":{\"outcome\":\"recorded\"},\"verify_pass\":{\"outcome\":\"recorded\"},\"publish_pass\":{\"outcome\":\"recorded\"}}"
 
-// (1) ISO-8601 UTC instants decode to epoch seconds on known values (Python datetime as the oracle).
 test fn witness_iso8601_utc_epoch_seconds_matches_known_instants() -> Bool {
   (match iso8601_utc_epoch_seconds(text: "2026-08-30T12:00:00Z") { Present { value: s } => second_count(s) == 1788091200  Absent => false })
     && (match iso8601_utc_epoch_seconds(text: "2000-03-01T00:00:00Z") { Present { value: s } => second_count(s) == 951868800  Absent => false })
@@ -68,10 +67,6 @@ test fn witness_iso8601_utc_epoch_seconds_matches_known_instants() -> Bool {
     && (match iso8601_utc_epoch_seconds(text: iso8601_utc_text(unix: 4102444799)) { Present { value: s } => second_count(s) == 4102444799  Absent => false })
 }
 
-// (2) Event backlog, the liveness row that replaced tick freshness when the belt timer was removed:
-// entries within their stage's bound are clear and counted; an inbox entry past the drain bound and a
-// queued entry past the obligation bound each refuse with StaleBacklog naming the OLDEST stale entry;
-// a fresh queued entry older than the drain bound is not stale (the bounds are per stage).
 fn queued_bound_count() -> Nat {
   match event_backlog_queued_bound() { Present { value: b } => second_count(s: b)  Absent => 0 }
 }
@@ -98,7 +93,6 @@ test fn witness_event_backlog_arms() -> Bool {
   clear && stale_inbox && oldest_named && empty && stalled
 }
 
-// (3) /instance.json decodes the members the serve route writes, and refuses another schema.
 test fn witness_instance_document_decodes_the_served_members() -> Bool {
   let body = dashboard_instance_json(instance: srv1_live_dashboard_instance())
   match dashboard_instance_document_decode(raw: body) {
@@ -114,8 +108,6 @@ test fn witness_instance_document_refuses_another_schema() -> Bool {
   }
 }
 
-// (4) /workflow.json: the embedded v4 tick decodes; an embedded v3 tick is UNREADABLE, not Idle;
-// an absent tick is Absent; observe_refused is carried, not swallowed.
 fn workflow_wire(observe_refused: String, belt_tick: String) -> String {
   join(["{\"schema\":\"roadmap-workflow/v1\",\"observe_refused\":", observe_refused, ",\"attempts\":[],\"belt_tick\":", belt_tick, "}"], "")
 }
@@ -160,7 +152,6 @@ test fn witness_workflow_document_of_another_schema_refuses() -> Bool {
   }
 }
 
-// (5) The on-disk v3 receipt refuses the v4 decoder outright (ruling section 6: an old v3 refuses).
 test fn witness_v3_tick_receipt_refuses_the_v4_decoder() -> Bool {
   match belt_tick_receipt_decode(raw: fixture_v3_tick_wire) {
     BeltTickReceiptPresent { receipt: _ } => false
@@ -189,8 +180,6 @@ test fn witness_v4_tick_receipt_with_tampered_mode_refuses() -> Bool {
     })
 }
 
-// (6) The deployed root-tree argv is admitted by the fleet portability wall (the `HEAD:` spelling),
-// and the join refuses a deployed tree that is not the candidate's.
 test fn witness_root_tree_argv_is_admitted_by_the_portability_wall() -> Bool {
   match portable_remote_words(raws: argv_words(command: git_in_trusted_repository_head_root_tree_command(repo: "/opt/gunbc/gunbc" as NonEmptyStr))) {
     Present { value: _ } => true
@@ -215,8 +204,6 @@ test fn witness_root_tree_standing_refuses_a_mismatched_tree() -> Bool {
   }
 }
 
-// THE QUEUED BOUND IS DERIVED, NOT COPIED: it is the obligation unit's RuntimeMaxSec plus the drain bound,
-// so changing belt_tick_run_bound moves it (plus the drain bound).
 test fn witness_queued_bound_is_the_run_bound_plus_the_drain_bound() -> Bool {
   queued_bound_count() == second_count(s: belt_tick_run_bound) + second_count(s: event_backlog_drain_bound)
 }

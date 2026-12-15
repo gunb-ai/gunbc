@@ -2,28 +2,25 @@ module gunbc.roadmap.roadmap_review_function
 
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text }
+import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, MissingEnforcement, BoundUnmodeled, identity_permits_share }
+import std.algebra { trim, string_contains, FreeMonoid, fold_list, list_snoc_item, map_lookup, skip }
+import std.optional { Absent, Optional, Present }
+import v2.std.text { string_eq }
+import gunbc.source_layout { layout_module_name_for_storage_path, layout_module_storage_path }
+import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text, ChangeDependencyClosure, change_dependency_closure_text, review_criteria_for_closure, review_criterion_keys_for_closure, all_homes_dependency_closure, undecided_dependency_closure,
+  ImportReadOutcome, ImportsOf, ImportsUnread, imported_module_names_from_source }
 import gunbc.roadmap.roadmap_review_role {
-  CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, criterion_standing,
+  CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, CriterionApproved, CriterionChangesRequested, criterion_standing, criterion_standing_text,
+  CriterionCannotJudge, CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning, CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict,
+  ReviewReceiptPresent, ReviewReceiptAbsent, ReviewReceiptUnreadable,
+  ReviewVerdictDecoded, ReviewVerdictUndecodable, review_verdict_decode,
+  HeadVerdict, ReviewApproved, ReviewChangesRequested, ReviewCannotJudge,
   ReviewReceiptSource, ReviewReconciliation, WorkerFeedback,
-  review_brief, review_reconcile_standings, review_feedback_standings, review_feedback_text,
+  review_brief, review_reconcile_standings, review_feedback_standings, review_feedback_text, review_reason_text,
 }
 import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentRefused, WorkflowSegmentComplete, WorkflowSegmentPending, WorkflowSegmentFailed, WorkflowSegmentActive, WorkflowSegmentStopped }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, json_array }
-import gunbc.worker_lifecycle { WorkerProcessEvidence }
-
-// REVIEW IS A FUNCTION, AND PRODUCTION CONSUMES IT: review(subject) = aggregate(plan, observations)
-// where plan = review_plan(subject) and observations are what the belt read back for plan.calls.
-//
-// The decomposition (operator, 2026-09-06): one pure function per criterion, each grounded on one
-// design proposition and mutually independent, whose only shared input is the subject. This module
-// is the parent. It PLANS the calls (one per criterion, under a revision that is the content of the
-// roster, so the plan a belt realizes and the plan a fold judges are the same object), it JOINS the
-// observations to the plan exactly (unknown, duplicate, other-subject and other-revision observations
-// refuse; missing ones stay in the denominator as awaiting), and it FOLDS to one verdict for the belt
-// and one piece of feedback for the worker. The belt realizes plan.calls and hands back observations;
-// it never reconstructs the roster and never calls a lower fold (review 5125854144 on the first cut,
-// which modeled this beside production instead of as it).
+import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessAbsent }
 
 type ReviewSubject {
   node_id: String
@@ -33,17 +30,15 @@ type ReviewSubject {
   base_sha: String
   head_sha: String
   verification_detail: String
+  closure: ChangeDependencyClosure
+  base_reach: RevisionReach
+  head_reach: RevisionReach
 }
 
-// The subject's identity for binding: which node's which head. Everything else in the subject is
-// context the calls read; two plans over the same node and head review the same thing.
 fn review_subject_id(s: ReviewSubject) -> String {
   join([s.node_id, "@", s.head_sha], "")
 }
 
-// One planned call: its identity is the criterion key (unique by review_criterion_identities_are_unique),
-// its brief is its whole semantic input. Where the verdict is written is not here; the realization
-// appends review_verdict_instruction with the path it mints.
 type ReviewCall {
   id: String
   criterion: ReviewCriterion
@@ -56,18 +51,121 @@ type ReviewPlan {
   calls: List<ReviewCall>
 }
 
-// THE REVISION IS THE ROSTER'S CONTENT, not a counter: any change to a criterion's key, question or
-// tells changes it, so an observation produced under an older roster cannot be joined to a newer plan
-// by accident, and an attempt whose review began under another revision is explicitly superseded.
-fn review_plan_revision_of(criteria: List<ReviewCriterion>) -> String {
+fn review_plan_revision_of(subject: ReviewSubject, criteria: List<ReviewCriterion>) -> String {
   content_hash_tagged_structural(
     tag: "roadmap-review-plan-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: join(map(criteria, c => review_criterion_identity_text(c: c)), "\n") as NonEmptyStr),
+    payload: content_hash_atom(
+      value: join(concat(review_roster_fields(criteria: criteria), review_declared_input_fields(s: subject)), "\n") as NonEmptyStr,
+    ),
   ).digest as String
 }
 
 fn review_plan_revision() -> String {
-  review_plan_revision_of(criteria: review_criteria)
+  content_hash_tagged_structural(
+    tag: "roadmap-review-plan-v1" as NonEmptyStr,
+    payload: content_hash_atom(value: review_roster_text(criteria: review_criteria)),
+  ).digest as String
+}
+
+fn review_roster_fields(criteria: List<ReviewCriterion>) -> List<String> {
+  map(criteria, c => identity_field(label: "criterion", value: review_criterion_identity_text(c: c)))
+}
+
+fn review_roster_text(criteria: List<ReviewCriterion>) -> String {
+  join(review_roster_fields(criteria: criteria), "\n")
+}
+
+fn identity_field(label: String, value: String) -> String {
+  join([label, "=", to_string(string_length(value)), ":", value], "")
+}
+
+fn review_declared_input_fields(s: ReviewSubject) -> List<String> {
+  [
+    identity_field(label: "node", value: s.node_id),
+    identity_field(label: "boundary", value: s.boundary),
+    identity_field(label: "red_control", value: s.red_control),
+    identity_field(label: "acceptance_command", value: s.acceptance_command),
+    identity_field(label: "base", value: s.base_sha),
+    identity_field(label: "head", value: s.head_sha),
+    identity_field(label: "verification", value: s.verification_detail),
+    identity_field(label: "closure", value: change_dependency_closure_text(closure: s.closure)),
+    identity_field(label: "base_reach", value: revision_reach_text(reach: s.base_reach)),
+    identity_field(label: "head_reach", value: revision_reach_text(reach: s.head_reach)),
+  ]
+}
+
+fn review_declared_inputs_text(s: ReviewSubject) -> String {
+  join(review_declared_input_fields(s: s), "\n")
+}
+
+fn revision_reach_text(reach: RevisionReach) -> String {
+  match reach {
+    ReachEstablished { revision: revision, modules: modules, reads: reads } =>
+      join(["established@", revision, "(", to_string(reads), " reads):", join(modules, ",")], "")
+    ReachUnestablished { revision: revision, cause: cause, reads: reads } =>
+      join(["unestablished@", revision, "(", to_string(reads), " reads)(", cause, ")"], "")
+  }
+}
+
+fn established_reach_of_names(revision: String, modules: List<String>, reads: Int) -> RevisionReach {
+  ReachEstablished { revision: revision, modules: distinct_strings(xs: modules), reads: reads }
+}
+
+fn unestablished_reach(revision: String, cause: String, reads: Int) -> RevisionReach {
+  ReachUnestablished { revision: revision, cause: cause, reads: reads }
+}
+
+type RevisionReachPair {
+  base: RevisionReach
+  head: RevisionReach
+}
+
+fn reaches_over_window(base_sha: String, head_sha: String, modules: List<String>, reads: Int) -> RevisionReachPair {
+  RevisionReachPair {
+    base: established_reach_of_names(revision: base_sha, modules: modules, reads: reads),
+    head: established_reach_of_names(revision: head_sha, modules: modules, reads: reads),
+  }
+}
+
+fn reaches_agree_with_closure(s: ReviewSubject) -> Bool {
+  match s.closure {
+    Undecided { cause: _ } => true
+    ReachedModules { modules: modules } =>
+      match s.base_reach {
+        ReachUnestablished { revision: _, cause: _, reads: _ } => false
+        ReachEstablished { revision: _, modules: base_modules, reads: _ } =>
+          match s.head_reach {
+            ReachUnestablished { revision: _, cause: _, reads: _ } => false
+            ReachEstablished { revision: _, modules: head_modules, reads: _ } =>
+              let union = distinct_strings(xs: concat(base_modules, head_modules))
+              count(union) == count(modules) && !any(union, m => !any(modules, n => n == m))
+          }
+      }
+  }
+}
+
+fn review_reuse_identity(candidate: ReviewSubject, current: ReviewSubject) -> ComputationIdentity {
+  if !review_subject_window_is_established(s: current) {
+    IdentityUnknown { cause: MissingEnforcement { detail: "this review's change window is not established (node, base and head must all be named), so no recorded review can be shown to be the same computation" } }
+  } else if !review_subject_window_is_established(s: candidate) {
+    IdentityUnknown { cause: MissingEnforcement { detail: "the recorded review's change window is not established, so it cannot be shown to be the same computation as this one" } }
+  } else if subject_computation_of(s: candidate) == subject_computation_of(s: current) {
+    StructurallyIdentical
+  } else {
+    IdentityUnknown { cause: BoundUnmodeled { detail: "the recorded review and this one differ in a declared input (their plan revisions differ), so they are not the same computation and the recorded review is invalidated for this one" } }
+  }
+}
+
+fn subject_computation_of(s: ReviewSubject) -> String {
+  review_plan_revision_of(subject: s, criteria: review_criteria_for_closure(closure: s.closure))
+}
+
+fn review_subject_window_is_established(s: ReviewSubject) -> Bool {
+  trim(s: s.node_id) != "" && trim(s: s.base_sha) != "" && trim(s: s.head_sha) != ""
+}
+
+fn review_reuse_is_permitted(plan: ReviewPlan) -> Bool {
+  identity_permits_share(review_reuse_identity(candidate: plan.subject, current: plan.subject))
 }
 
 fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> ReviewCall {
@@ -87,12 +185,22 @@ fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> Revie
   }
 }
 
-// THE MAP.
+fn criteria_to_review(subject: ReviewSubject) -> List<ReviewCriterion> {
+  if !reaches_agree_with_closure(s: subject) {
+    review_criteria_for_closure(
+      closure: undecided_dependency_closure(cause: "the subject's closure claims a reach its change window did not establish"),
+    )
+  } else {
+    review_criteria_for_closure(closure: subject.closure)
+  }
+}
+
 fn review_plan(subject: ReviewSubject) -> ReviewPlan {
+  let criteria = criteria_to_review(subject: subject)
   ReviewPlan {
-    revision: review_plan_revision(),
+    revision: review_plan_revision_of(subject: subject, criteria: criteria),
     subject: subject,
-    calls: map(review_criteria, c => criterion_review(criterion: c, subject: subject)),
+    calls: map(criteria, c => criterion_review(criterion: c, subject: subject)),
   }
 }
 
@@ -100,9 +208,6 @@ fn review_call_by_id(plan: ReviewPlan, id: String) -> ReviewCall? {
   (filter(plan.calls, c => c.id == id)).first()
 }
 
-// One observation the realization hands back, bound to the call, the subject and the plan revision it
-// was produced under. The belt derives all three from where it read the verdict (a path minted from
-// the same identities), never from the reviewer's text.
 type ReviewObservation {
   call_id: String
   subject_id: String
@@ -134,9 +239,6 @@ fn observations_for(observations: List<ReviewObservation>, call_id: String) -> L
   filter(observations, o => o.call_id == call_id)
 }
 
-// THE EXACT JOIN. Every observation must name a planned call, this subject and this revision, at most
-// once; every planned call yields exactly one standing, an unobserved call as awaiting. Refusals are
-// typed and name the call, so a belt that hands back the wrong thing is told which thing.
 fn review_join(plan: ReviewPlan, observations: List<ReviewObservation>) -> ReviewJoin {
   let subject_id = review_subject_id(s: plan.subject)
   let unknown = filter(observations, o => !any(plan.calls, c => c.id == o.call_id))
@@ -166,9 +268,6 @@ fn review_join(plan: ReviewPlan, observations: List<ReviewObservation>) -> Revie
   }
 }
 
-// THE FOLD, over the joined standings: the belt's verdict and the worker's feedback from one roster
-// whose denominator is the plan. A refused join is a refused review naming its cause, with every call
-// reported incomplete, never a verdict over the observations that happened to fit.
 type ReviewReport {
   plan_revision: String
   reconciliation: ReviewReconciliation
@@ -192,8 +291,6 @@ fn review_aggregate(plan: ReviewPlan, observations: List<ReviewObservation>) -> 
   }
 }
 
-// NO OBSERVATION AT ALL (the head is unobserved, or the plan could not be built): a pending report
-// naming why, with every call incomplete -- never an empty roster that a fold could read as done.
 fn review_report_absent(reason: String) -> ReviewReport {
   ReviewReport {
     plan_revision: review_plan_revision(),
@@ -248,4 +345,838 @@ fn review_report_json(report: ReviewReport) -> JsonValue {
 
 fn review_report_worker_text(report: ReviewReport) -> String {
   review_feedback_text(f: report.feedback)
+}
+
+fn full_reach_subject(s: ReviewSubject) -> ReviewSubject {
+  ReviewSubject {
+    node_id: s.node_id,
+    boundary: s.boundary,
+    red_control: s.red_control,
+    acceptance_command: s.acceptance_command,
+    base_sha: s.base_sha,
+    head_sha: s.head_sha,
+    verification_detail: s.verification_detail,
+    closure: all_homes_dependency_closure(),
+    base_reach: s.base_reach,
+    head_reach: s.head_reach,
+  }
+}
+
+type CandidateFinding {
+  criterion_key: String
+  source: ReviewReceiptSource
+  process: WorkerProcessEvidence
+}
+
+type RosterFindingsComparison {
+  subject: ReviewSubject
+  full_roster: List<String>
+  kept: List<String>
+  dropped: List<String>
+  kept_findings: List<CriterionStanding>
+  omitted_findings: List<CriterionStanding>
+  omitted_defects: List<CriterionStanding>
+  unreviewed: List<String>
+}
+
+fn candidate_finding(key: String, verdict_text: String) -> CandidateFinding {
+  CandidateFinding { criterion_key: key, source: ReviewReceiptPresent { text: verdict_text }, process: WorkerProcessAbsent }
+}
+
+fn candidate_finding_absent(key: String) -> CandidateFinding {
+  CandidateFinding { criterion_key: key, source: ReviewReceiptAbsent, process: WorkerProcessAbsent }
+}
+
+fn compare_one_review_against_the_full_roster(closure: ChangeDependencyClosure, subject: ReviewSubject, findings: List<CandidateFinding>) -> RosterFindingsComparison {
+  let full_roster = map(review_criteria, c => c.key)
+  let kept = review_criterion_keys_for_closure(closure: closure)
+  let dropped = filter(full_roster, k => !any(kept, x => x == k))
+  let standing_of = map(findings, f => criterion_standing(e: CriterionReviewEvidence { criterion_key: f.criterion_key, source: f.source, process: f.process }))
+  let kept_findings = filter(standing_of, st => any(kept, k => standing_key(st) == k))
+  let omitted_findings = filter(standing_of, st => any(dropped, k => standing_key(st) == k))
+  let omitted_defects = filter(omitted_findings, st => standing_is_defect(standing: st))
+  RosterFindingsComparison {
+    subject: subject,
+    full_roster: full_roster,
+    kept: kept,
+    dropped: dropped,
+    kept_findings: kept_findings,
+    omitted_findings: omitted_findings,
+    omitted_defects: omitted_defects,
+    unreviewed: filter(full_roster, k => !any(standing_of, st => standing_key(st) == k)),
+  }
+}
+
+fn standing_key(standing: CriterionStanding) -> String {
+  match standing {
+    CriterionApproved { key, summary: _ } => key
+    CriterionChangesRequested { key, reasons: _ } => key
+    CriterionCannotJudge { key, reason: _ } => key
+    CriterionUndecodable { key, reason: _ } => key
+    CriterionUnreadable { key, detail: _ } => key
+    CriterionReviewerRunning { key } => key
+    CriterionReviewerExitedWithoutVerdict { key, exit_code: _ } => key
+    CriterionReviewerSignaledWithoutVerdict { key, signal: _ } => key
+    CriterionReviewerUnobserved { key, reason: _ } => key
+    CriterionAwaitingReviewer { key } => key
+  }
+}
+
+fn criterion_standing_text_of(standing: CriterionStanding) -> String {
+  match standing {
+    CriterionChangesRequested { key, reasons } =>
+      join([key, ": changes requested (", to_string(value: count(reasons)), " finding(s): ", join(map(reasons, r => review_reason_text(r: r)), "; "), ")"], "")
+    other => join([standing_key(standing: other), ": ", criterion_standing_text(s: other)], "")
+  }
+}
+
+fn standing_is_defect(standing: CriterionStanding) -> Bool {
+  match standing {
+    CriterionChangesRequested { key: _, reasons: _ } => true
+    _ => false
+  }
+}
+
+fn roster_findings_comparison_loses_nothing(comparison: RosterFindingsComparison) -> Bool {
+  let keys_real = all(comparison.kept_findings, st => any(comparison.full_roster, k => standing_key(st) == k))
+    && all(comparison.omitted_findings, st => any(comparison.full_roster, k => standing_key(st) == k))
+  let arms_disjoint = !any(comparison.kept_findings, a => any(comparison.omitted_findings, b => standing_key(a) == standing_key(b)))
+  let defects_reported = all(comparison.omitted_findings, st => !standing_is_defect(standing: st) || any(comparison.omitted_defects, d => standing_key(d) == standing_key(st)))
+    && all(comparison.omitted_defects, d => standing_is_defect(standing: d) && any(comparison.dropped, k => standing_key(d) == k))
+  let report_names_defects = all(comparison.omitted_defects, d => string_contains(s: roster_findings_report_text(comparison: comparison), pattern: standing_key(d)))
+  let partition = all(comparison.full_roster, k => any(comparison.kept, x => x == k) || any(comparison.dropped, x => x == k))
+    && !any(comparison.kept, k => any(comparison.dropped, d => d == k))
+  keys_real && arms_disjoint && defects_reported && report_names_defects && partition
+}
+
+fn roster_findings_report_text(comparison: RosterFindingsComparison) -> String {
+  let defect_lines = map(comparison.omitted_defects, d => join(["  OMITTED REVIEWER REPORTED A DEFECT: ", criterion_standing_text(s: d)], ""))
+  join(
+    [
+      join(["Candidate ", comparison.subject.node_id, " @ ", comparison.subject.head_sha, " (base ", comparison.subject.base_sha, ")"], ""),
+      join([" kept (", to_string(count(comparison.kept)), "): ", join(comparison.kept, ", ")], ""),
+      join([" omitted (", to_string(count(comparison.dropped)), "): ", join(comparison.dropped, ", ")], ""),
+      join([" findings kept: ", join(map(comparison.kept_findings, st => criterion_standing_text(s: st)), "; ")], ""),
+      join([" findings omitted: ", join(map(comparison.omitted_findings, st => criterion_standing_text(s: st)), "; ")], ""),
+      join([" defects reported by omitted reviewers: ", to_string(count(comparison.omitted_defects))], ""),
+      join(defect_lines, "\n"),
+      join([" not reviewed on this candidate: ", join(comparison.unreviewed, ", ")], ""),
+    ],
+    "\n",
+  )
+}
+
+data review_graph_tree_prefix: String = "target/review-graphs"
+
+data review_pool_root_directories: List<String> = ["dag", "src/v2"]
+
+fn review_graph_tree_relative(revision: String) -> String {
+  join([review_graph_tree_prefix, "/", revision], "")
+}
+
+type RevisionGraph {
+  revision: String
+  tree_relative_root: String
+  edges: List<v2.lens.module_graph.ModuleDependencyEdge>
+  targets_by_path: Map<String, List<String>>
+}
+
+fn index_edges_by_path(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> Map<String, List<String>> {
+  fold(
+    edges,
+    init: empty_map(),
+    f: fn(acc, edge) {
+      if edge.target_declared {
+        let already = match map_lookup(m: acc, key: edge.path) {
+          Present { value: targets } => targets
+          Absent => no_module_names
+        }
+        map_insert(m: acc, key: edge.path, value: list_snoc_item(xs: already, item: edge.target_module))
+      } else {
+        acc
+      }
+    },
+  )
+}
+
+fn revision_graph(revision: String, tree_relative_root: String, edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> RevisionGraph {
+  RevisionGraph {
+    revision: revision,
+    tree_relative_root: tree_relative_root,
+    edges: edges,
+    targets_by_path: index_edges_by_path(edges: edges),
+  }
+}
+
+data dependency_relation_tag: String = "roadmap-dependency-relation-v1"
+data dependency_relation_header_tag: String = "roadmap-dependency-relation-header-v1"
+data dependency_relation_field_separator: String = "\t"
+data dependency_relation_line_separator: String = "\n"
+data dependency_relation_declared_source: String = "producer"
+data dependency_relation_materialized_source: String = "materialization"
+
+fn dependency_relation_declared_inputs(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>, producer_identity: String) -> String {
+  let roots = pool
+  join(
+    concat(
+      [identity_field(label: "header", value: dependency_relation_header_tag)],
+      concat(
+        [identity_field(label: "revision", value: revision)],
+        concat(
+          [identity_field(label: "tree", value: tree_relative_root)],
+          concat(
+            [identity_field(label: "bytes", value: tree_oid)],
+            concat(
+              [identity_field(label: "producer", value: producer_identity)],
+              concat(
+                map(roots, r => identity_field(label: "pool", value: r)),
+                map(roots, r => identity_field(label: "importer", value: r)),
+                map(v2.lens.module_graph.module_graph_exclude_substrings, x => identity_field(label: "exclude", value: x)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+    dependency_relation_line_separator,
+  )
+}
+
+fn dependency_relation_digest(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>, producer_identity: String) -> String {
+  (content_hash_tagged_structural(
+    tag: dependency_relation_tag as NonEmptyStr,
+    payload: content_hash_atom(
+      value: dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool, producer_identity: producer_identity) as NonEmptyStr,
+    ),
+  ).digest as String)
+}
+
+fn dependency_relation_body_row_count(body: String) -> Int {
+  if body == "" { 0 } else { count(split(s: body, delimiter: dependency_relation_line_separator)) }
+}
+
+fn dependency_relation_body_integrity(body: String) -> String {
+  join([to_string(dependency_relation_body_row_count(body: body)), "#", sha256_hex_of_text(text: body)], "")
+}
+
+fn dependency_relation_integrity_line(body: String) -> String {
+  identity_field(label: "integrity", value: dependency_relation_body_integrity(body: body))
+}
+
+fn dependency_relation_file_content(header: String, edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+  let body = dependency_relation_encode(edges: edges)
+  join(
+    [header, dependency_relation_line_separator, dependency_relation_integrity_line(body: body), dependency_relation_line_separator, body],
+    "",
+  )
+}
+
+fn dependency_relation_encode(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+  join(
+    map(
+      edges,
+      e => join(
+        [
+          e.path,
+          dependency_relation_field_separator,
+          e.target_module,
+          dependency_relation_field_separator,
+          if e.target_declared { "1" } else { "0" },
+        ],
+        "",
+      ),
+    ),
+    dependency_relation_line_separator,
+  )
+}
+
+type RelationDecode
+  = RelationDecoded { edges: List<v2.lens.module_graph.ModuleDependencyEdge> }
+  | RelationMalformed { cause: String }
+
+fn relation_nth_field(parts: List<String>, n: Int) -> String {
+  match skip(xs: parts, n: n) |> first {
+    Present { value: x } => x
+    Absent => ""
+  }
+}
+
+fn relation_line_is_well_formed(line: String) -> Bool {
+  let parts = split(s: line, delimiter: dependency_relation_field_separator)
+  count(parts) == 3
+    && relation_nth_field(parts: parts, n: 0) != ""
+    && relation_nth_field(parts: parts, n: 1) != ""
+    && (relation_nth_field(parts: parts, n: 2) == "1" || relation_nth_field(parts: parts, n: 2) == "0")
+}
+
+fn dependency_relation_decode(body: String) -> RelationDecode {
+  let lines = filter(split(s: body, delimiter: dependency_relation_line_separator), l => l != "")
+  if any(lines, l => !relation_line_is_well_formed(line: l)) {
+    RelationMalformed { cause: "a line of the materialized relation is not a well-formed edge record" }
+  } else {
+    RelationDecoded {
+      edges: map(lines, l => {
+        let parts = split(s: l, delimiter: dependency_relation_field_separator)
+        v2.lens.module_graph.ModuleDependencyEdge {
+          path: relation_nth_field(parts: parts, n: 0),
+          target_module: relation_nth_field(parts: parts, n: 1),
+          target_declared: relation_nth_field(parts: parts, n: 2) == "1",
+        }
+      }),
+    }
+  }
+}
+
+fn review_tree_pool_roots(tree_relative_root: String) -> List<String> {
+  map(review_pool_root_directories, d =>
+    if tree_relative_root == "." { d } else { join([tree_relative_root, "/", d], "") })
+}
+
+fn graph_pool_roots(g: RevisionGraph) -> List<String> {
+  review_tree_pool_roots(tree_relative_root: g.tree_relative_root)
+}
+
+fn graph_entry_path(g: RevisionGraph, path: String) -> String {
+  if g.tree_relative_root == "." { path } else { join([g.tree_relative_root, "/", path], "") }
+}
+
+
+fn changed_modules(changed_paths: List<String>) -> List<String> {
+  distinct_strings(
+    xs: flat_map(changed_paths, p => match layout_module_name_for_storage_path(path: p) {
+      Present { value: m } => [m]
+      Absent => []
+    }),
+  )
+}
+
+fn changed_paths_outside_the_layout(changed_paths: List<String>) -> List<String> {
+  filter(changed_paths, p => match layout_module_name_for_storage_path(path: p) {
+    Present { value: _ } => false
+    Absent => true
+  })
+}
+
+fn storage_path_of_module(module_name: String) -> String? {
+  match layout_module_storage_path(module: module_name) {
+    Present { value: p } => Present { value: p }
+    Absent => none
+  }
+}
+
+data no_module_names: FreeMonoid<String> = []
+data no_reached_modules: FreeMonoid<ReachedModule> = []
+
+fn distinct_strings(xs: List<String>) -> List<String> {
+  fold(xs, init: [], f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
+}
+
+data closure_walk_read_budget: Int = 600
+
+fn edge_target_modules(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> List<String> {
+  fold_list(
+    xs: edges,
+    empty: no_module_names,
+    cons: fn(acc, edge) {
+      if edge.target_declared {
+        list_snoc_item(xs: acc, item: edge.target_module)
+      } else {
+        acc
+      }
+    },
+  )
+}
+
+fn edge_targets_at(g: RevisionGraph, module_name: String) -> List<String> {
+  match storage_path_of_module(module_name: module_name) {
+    Present { value: path } =>
+      match map_lookup(m: g.targets_by_path, key: graph_entry_path(g: g, path: path)) {
+        Present { value: targets } => targets
+        Absent => no_module_names
+      }
+    Absent => []
+  }
+}
+
+type ModuleTextRead
+  = ModuleTextAvailable { module_name: String, source: String }
+  | ModuleTextAbsent { module_name: String }
+  | ModuleTextUnreadable { module_name: String, cause: String }
+
+type ImportNames
+  = ImportNamesRead { names: List<String> }
+  | ImportNamesRefused { cause: String }
+
+fn imported_module_names(module_name: String, text: ModuleTextRead, file: String) -> ImportNames {
+  match text {
+    ModuleTextUnreadable { module_name: m, cause: cause } =>
+      ImportNamesRefused { cause: join(["the source of ", m, " could not be read: ", cause], "") }
+    ModuleTextAbsent { module_name: m } =>
+      ImportNamesRefused { cause: join([m, " was asked for as text without being present at this revision"], "") }
+    ModuleTextAvailable { module_name: m, source: source } =>
+      match imported_module_names_from_source(file: file, source: source) {
+        ImportsOf { modules: modules } => ImportNamesRead { names: modules }
+        ImportsUnread { cause: cause } =>
+          ImportNamesRefused { cause: join([m, ": the one import authority refused this source (", cause, ")"], "") }
+      }
+  }
+}
+
+fn first_unaccounted_import(names: List<String>, dependencies: List<String>) -> String? {
+  match names |> filter(n => !any(dependencies, d => d == n)) |> first {
+    Present { value: n } => Present { value: n }
+    Absent => none
+  }
+}
+
+type ReachedModule {
+  module_name: String
+  dependencies_read: Bool
+}
+
+type ReachWalk
+  = WalkOpen { reached: List<ReachedModule>, frontier: List<FrontierModule>, reads: Int }
+  | WalkBudgetExhausted { reached: List<ReachedModule>, unread: List<String>, reads: Int }
+  | WalkEvidenceUnreadable { module_name: String, cause: String, reads: Int }
+
+fn reached_names(reached: List<ReachedModule>) -> List<String> {
+  map(reached, r => r.module_name)
+}
+
+type FrontierModule {
+  module_name: String
+  text: ModuleTextRead?
+}
+
+fn frontier_names(frontier: List<FrontierModule>) -> List<String> {
+  map(frontier, m => m.module_name)
+}
+
+fn text_is_carried(text: ModuleTextRead?) -> Bool {
+  match text {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn reach_walk(g: RevisionGraph, state: ReachWalk, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+  match state {
+    WalkBudgetExhausted { reached: _, unread: _, reads: _ } => state
+    WalkEvidenceUnreadable { module_name: _, cause: _, reads: _ } => state
+    WalkOpen { reached: reached, frontier: frontier, reads: reads } =>
+      if count(frontier) == 0 {
+        state
+      } else {
+        match open_modules(g: g, modules: frontier, budget: budget, reads: reads, read_text: read_text) {
+          BatchOverBudget { unread: unread, reads: spent } =>
+            WalkBudgetExhausted { reached: reached, unread: unread, reads: spent }
+          BatchRefused { module_name: module_name, cause: cause, reads: spent } =>
+            WalkEvidenceUnreadable { module_name: module_name, cause: cause, reads: spent }
+          BatchTrusted { dependencies: dependencies, reads: spent } =>
+            let opened = concat(
+              reached,
+              map(frontier, m => ReachedModule { module_name: m.module_name, dependencies_read: true }),
+            )
+            let already = reached_names(reached: opened)
+            let next = filter(distinct_strings(xs: dependencies), t => !any(already, a => a == t))
+            if reads_of_batch(count(next)) > budget - spent {
+              WalkBudgetExhausted { reached: opened, unread: next, reads: spent }
+            } else {
+              reach_walk(
+                g: g,
+                state: WalkOpen {
+                  reached: opened,
+                  frontier: map(next, t => FrontierModule { module_name: t, text: none }),
+                  reads: spent,
+                },
+                budget: budget,
+                read_text: read_text,
+              )
+            }
+        }
+      }
+  }
+}
+
+data reads_per_module: Int = 2
+
+data text_read_charge: Int = 1
+data import_authority_charge: Int = 1
+
+fn reads_to_open(text: ModuleTextRead?) -> Int {
+  if text_is_carried(text: text) {
+    import_authority_charge
+  } else {
+    reads_per_module
+  }
+}
+
+fn frontier_reads(frontier: List<FrontierModule>) -> Int {
+  fold(
+    frontier,
+    init: 0,
+    f: fn(acc, m) { acc + reads_to_open(text: m.text) },
+  )
+}
+
+data graph_reads_per_side: Int = 1
+
+fn reads_of_batch(modules: Int) -> Int {
+  modules * reads_per_module
+}
+
+type BatchEvidence
+  = BatchTrusted { dependencies: List<String>, reads: Int }
+  | BatchRefused { module_name: String, cause: String, reads: Int }
+  | BatchOverBudget { unread: List<String>, reads: Int }
+
+fn open_modules(g: RevisionGraph, modules: List<FrontierModule>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> BatchEvidence {
+  if frontier_reads(frontier: modules) > budget - reads {
+    BatchOverBudget { unread: frontier_names(frontier: modules), reads: reads }
+  } else {
+    fold(
+      modules,
+      init: BatchTrusted { dependencies: [], reads: reads },
+      f: fn(acc, standing) {
+        match acc {
+          BatchRefused { module_name: refused, cause: cause, reads: spent } =>
+            BatchRefused { module_name: refused, cause: cause, reads: spent }
+          BatchOverBudget { unread: unread, reads: spent } => BatchOverBudget { unread: unread, reads: spent }
+          BatchTrusted { dependencies: dependencies, reads: spent } =>
+            if reads_to_open(text: standing.text) > budget - spent {
+              BatchOverBudget { unread: [standing.module_name], reads: spent }
+            } else {
+              match module_evidence(g: g, standing: standing, read_text: read_text) {
+                EvidenceRefused { module_name: m, cause: cause } =>
+                  BatchRefused { module_name: m, cause: cause, reads: spent + reads_to_open(text: standing.text) }
+                EvidenceTrusted { module_name: _, dependencies: named } =>
+                  BatchTrusted { dependencies: concat(dependencies, named), reads: spent + reads_to_open(text: standing.text) }
+              }
+            }
+        }
+      },
+    )
+  }
+}
+
+type ModuleEvidence
+  = EvidenceTrusted { module_name: String, dependencies: List<String> }
+  | EvidenceRefused { module_name: String, cause: String }
+
+fn module_evidence(g: RevisionGraph, standing: FrontierModule, read_text: fn(String) -> ModuleTextRead) -> ModuleEvidence {
+  let module_name = standing.module_name
+  let text = match standing.text {
+    Present { value: read } => read
+    Absent => read_text(module_name)
+  }
+  match imported_module_names(module_name: module_name, text: text, file: module_file_of(g: g, module_name: module_name)) {
+    ImportNamesRefused { cause: cause } => EvidenceRefused { module_name: module_name, cause: cause }
+    ImportNamesRead { names: names } =>
+      let dependencies = edge_targets_at(g: g, module_name: module_name)
+      match first_unaccounted_import(names: names, dependencies: dependencies) {
+        Present { value: n } =>
+          EvidenceRefused {
+            module_name: module_name,
+            cause: join([module_name, " imports ", n, ", which the dependency producer did not name: its capture and the import authority disagree, so what this module reaches is not established"], ""),
+          }
+        Absent => EvidenceTrusted { module_name: module_name, dependencies: dependencies }
+      }
+  }
+}
+
+fn module_file_of(g: RevisionGraph, module_name: String) -> String {
+  match storage_path_of_module(module_name: module_name) {
+    Present { value: path } => graph_entry_path(g: g, path: path)
+    Absent => ""
+  }
+}
+
+type RevisionReach
+  = ReachEstablished { revision: String, modules: List<String>, reads: Int }
+  | ReachUnestablished { revision: String, cause: String, reads: Int }
+
+type EntryBatch
+  = EntriesSeen { entries: List<FrontierModule>, absent: List<String>, reads: Int }
+  | EntriesRefused { module_name: String, cause: String, reads: Int }
+  | EntriesOverBudget { unread: List<String>, reads: Int }
+
+fn observe_entries(entries: List<String>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> EntryBatch {
+  fold(
+    distinct_strings(xs: entries),
+    init: EntriesSeen { entries: [], absent: [], reads: reads },
+    f: fn(acc, module_name) {
+      match acc {
+        EntriesRefused { module_name: refused, cause: cause, reads: spent } =>
+          EntriesRefused { module_name: refused, cause: cause, reads: spent }
+        EntriesOverBudget { unread: unread, reads: spent } => EntriesOverBudget { unread: unread, reads: spent }
+        EntriesSeen { entries: seen, absent: gone, reads: spent } =>
+          if text_read_charge > budget - spent {
+            EntriesOverBudget { unread: [module_name], reads: spent }
+          } else {
+            let read = read_text(module_name)
+            match read {
+              ModuleTextAvailable { module_name: m, source: _ } =>
+                EntriesSeen { entries: concat(seen, [FrontierModule { module_name: m, text: Present { value: read } }]), absent: gone, reads: spent + text_read_charge }
+              ModuleTextAbsent { module_name: m } =>
+                EntriesSeen { entries: seen, absent: concat(gone, [m]), reads: spent + text_read_charge }
+              ModuleTextUnreadable { module_name: m, cause: cause } =>
+                EntriesRefused { module_name: m, cause: cause, reads: spent + text_read_charge }
+            }
+          }
+      }
+    },
+  )
+}
+
+type WindowEntries
+  = WindowEntriesReady { base: List<FrontierModule>, head: List<FrontierModule>, base_reads: Int, head_reads: Int }
+  | WindowEntriesOfNeitherSide { module_name: String }
+  | WindowEntriesRefused { side: String, module_name: String, cause: String }
+  | WindowEntriesOverBudget { side: String, unread: List<String> }
+
+fn window_entry_observations(
+  changed_paths: List<String>,
+  budget: Int,
+  read_base: fn(String) -> ModuleTextRead,
+  read_head: fn(String) -> ModuleTextRead,
+) -> WindowEntries {
+  let entries = changed_modules(changed_paths: changed_paths)
+  match observe_entries(entries: entries, budget: budget, reads: graph_reads_per_side, read_text: read_base) {
+    EntriesOverBudget { unread: unread, reads: _ } => WindowEntriesOverBudget { side: "the base", unread: unread }
+    EntriesRefused { module_name: m, cause: cause, reads: _ } =>
+      WindowEntriesRefused { side: "the base", module_name: m, cause: cause }
+    EntriesSeen { entries: base_entries, absent: base_absent, reads: base_reads } =>
+      match observe_entries(entries: entries, budget: budget, reads: graph_reads_per_side, read_text: read_head) {
+        EntriesOverBudget { unread: unread, reads: _ } => WindowEntriesOverBudget { side: "the head", unread: unread }
+        EntriesRefused { module_name: m, cause: cause, reads: _ } =>
+          WindowEntriesRefused { side: "the head", module_name: m, cause: cause }
+        EntriesSeen { entries: head_entries, absent: head_absent, reads: head_reads } =>
+          match filter(base_absent, m => any(head_absent, a => a == m)) |> first {
+            Present { value: m } => WindowEntriesOfNeitherSide { module_name: m }
+            Absent =>
+              WindowEntriesReady {
+                base: base_entries,
+                head: head_entries,
+                base_reads: base_reads,
+                head_reads: head_reads,
+              }
+          }
+      }
+  }
+}
+
+fn graph_reads_for_sides(sides: Int) -> Int {
+  sides * graph_reads_per_side
+}
+
+fn window_read_demand(changed_paths: List<String>) -> Int {
+  reads_of_batch(count(changed_modules(changed_paths: changed_paths))) + graph_reads_for_sides(sides: 2)
+}
+
+fn side_read_demand(entries: Int) -> Int {
+  entries * (text_read_charge + import_authority_charge)
+}
+
+fn window_affords_its_reads(changed_paths: List<String>) -> Bool {
+  window_read_demand(changed_paths: changed_paths) <= closure_walk_read_budget
+}
+
+fn window_read_demand_text(changed_paths: List<String>) -> String {
+  join(
+    [
+      "the window demands ",
+      to_string(value: window_read_demand(changed_paths: changed_paths)),
+      " reads (",
+      to_string(value: count(changed_modules(changed_paths: changed_paths))),
+      " changed modules at ",
+      to_string(value: reads_per_module),
+      " reads each, plus ",
+      to_string(value: graph_reads_for_sides(sides: 2)),
+      " for the graphs) against a bound of ",
+      to_string(value: closure_walk_read_budget),
+    ],
+    "",
+  )
+}
+
+fn revision_reach_from_entries(g: RevisionGraph, entries: List<FrontierModule>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+  reach_walk(
+    g: g,
+    state: WalkOpen { reached: [], frontier: entries, reads: reads },
+    budget: budget,
+    read_text: read_text,
+  )
+}
+
+fn revision_reach(g: RevisionGraph, changed_paths: List<String>, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+  match observe_entries(
+    entries: changed_modules(changed_paths: changed_paths),
+    budget: budget,
+    reads: graph_reads_per_side,
+    read_text: read_text,
+  ) {
+    EntriesOverBudget { unread: unread, reads: spent } =>
+      WalkBudgetExhausted { reached: [], unread: unread, reads: spent }
+    EntriesRefused { module_name: module_name, cause: cause, reads: spent } =>
+      WalkEvidenceUnreadable { module_name: module_name, cause: cause, reads: spent }
+    EntriesSeen { entries: entries, absent: _, reads: spent } =>
+      revision_reach_from_entries(g: g, entries: entries, budget: budget, reads: spent, read_text: read_text)
+  }
+}
+
+fn revision_reach_of(g: RevisionGraph, walk: ReachWalk) -> RevisionReach {
+  let revision = g.revision
+  match walk {
+    WalkOpen { reached: reached, frontier: frontier, reads: reads } =>
+      if count(frontier) == 0 {
+        ReachEstablished { revision: revision, modules: reached_names(reached: reached), reads: reads }
+      } else {
+        ReachUnestablished {
+          revision: revision,
+          cause: join([revision, ": ", to_string(count(frontier)), " modules were still owed a read"], ""),
+          reads: reads,
+        }
+      }
+    WalkBudgetExhausted { reached: _, unread: unread, reads: reads } =>
+      ReachUnestablished {
+        revision: revision,
+        cause: join(
+          [
+            revision,
+            ": the read budget of ",
+            to_string(reads),
+            " reads was spent with ",
+            to_string(count(unread)),
+            " modules unread (starting with ",
+            match unread |> first {
+              Present { value: m } => m
+              Absent => "none"
+            },
+            "), so what they reach is not established",
+          ],
+          "",
+        ),
+        reads: reads,
+      }
+    WalkEvidenceUnreadable { module_name: module_name, cause: cause, reads: reads } =>
+      ReachUnestablished {
+        revision: revision,
+        cause: join([revision, ": ", cause], ""),
+        reads: reads,
+      }
+  }
+}
+
+fn closure_of_revisions(base: RevisionReach, head: RevisionReach) -> ChangeDependencyClosure {
+  match base {
+    ReachUnestablished { revision: _, cause: cause, reads: _ } => Undecided { cause: cause }
+    ReachEstablished { revision: _, modules: base_modules, reads: _ } =>
+      match head {
+        ReachUnestablished { revision: _, cause: cause, reads: _ } => Undecided { cause: cause }
+        ReachEstablished { revision: _, modules: head_modules, reads: _ } =>
+          ReachedModules { modules: distinct_strings(xs: concat(base_modules, head_modules)) }
+      }
+  }
+}
+
+type BeltWindowEvidence {
+  closure: ChangeDependencyClosure
+  base: RevisionReach
+  head: RevisionReach
+}
+
+fn window_evidence_of(changed_paths: List<String>, base: RevisionReach, head: RevisionReach) -> BeltWindowEvidence {
+  let all_changed = distinct_strings(xs: changed_paths)
+  let outside = changed_paths_outside_the_layout(changed_paths: all_changed)
+  if count(all_changed) == 0 {
+    BeltWindowEvidence {
+      closure: Undecided { cause: "the change window listed no changed file, so nothing was established about what the change reaches" },
+      base: base,
+      head: head,
+    }
+  } else {
+    match outside |> first {
+      Present { value: p } =>
+        BeltWindowEvidence {
+          closure: Undecided { cause: join(["the changed file ", p, " is no module the storage policy names, so what it reaches is not established"], "") },
+          base: base,
+          head: head,
+        }
+      Absent => BeltWindowEvidence { closure: closure_of_revisions(base: base, head: head), base: base, head: head }
+    }
+  }
+}
+
+fn unestablished_window_evidence(base_revision: String, head_revision: String, cause: String) -> BeltWindowEvidence {
+  BeltWindowEvidence {
+    closure: Undecided { cause: cause },
+    base: ReachUnestablished { revision: base_revision, cause: cause, reads: 0 },
+    head: ReachUnestablished { revision: head_revision, cause: cause, reads: 0 },
+  }
+}
+
+fn reach_is_within_budget(walk: ReachWalk, budget: Int) -> Bool {
+  match walk {
+    WalkOpen { reached: _, frontier: _, reads: reads } => reads <= budget
+    WalkBudgetExhausted { reached: _, unread: _, reads: reads } => reads <= budget
+    WalkEvidenceUnreadable { module_name: _, cause: _, reads: reads } => reads <= budget
+  }
+}
+
+fn comparison_arm_observation(plan: ReviewPlan, observations: List<ReviewObservation>, criterion_key: String) -> Optional<ReviewObservation> {
+  (filter(
+    observations,
+    o => o.call_id == criterion_key
+      && o.plan_revision == plan.revision
+      && o.subject_id == review_subject_id(s: plan.subject),
+  )).first()
+}
+
+fn comparison_arm_verdict_gaps(arm: String, plan: ReviewPlan, observations: List<ReviewObservation>) -> List<String> {
+  let gaps = map(
+    plan.calls,
+    call => match comparison_arm_observation(plan: plan, observations: observations, criterion_key: call.id) {
+      Absent => join([arm, "/", call.id, ": no observation carries this arm's plan revision and subject"], "")
+      Present { value: o } => match o.source {
+        ReviewReceiptAbsent => join([arm, "/", call.id, ": no admitted verdict file"], "")
+        ReviewReceiptUnreadable { detail } => join([arm, "/", call.id, ": the verdict file could not be read: ", detail], "")
+        ReviewReceiptPresent { text } => match review_verdict_decode(text: text) {
+          ReviewVerdictDecoded { verdict: v } =>
+            match v {
+              ReviewApproved { summary: _ } => ""
+              ReviewChangesRequested { reasons: _ } => ""
+              ReviewCannotJudge { reason: reason } =>
+                join([arm, "/", call.id, ": the reviewer answered cannot_judge, which is not a resolved verdict -- ", reason], "")
+            }
+          ReviewVerdictUndecodable { reason } => join([arm, "/", call.id, ": the verdict does not decode: ", reason], "")
+        }
+      }
+    },
+  )
+  filter(gaps, g => g != "")
+}
+
+fn comparison_candidate_input_labels() -> List<String> {
+  ["node", "boundary", "red_control", "acceptance_command", "base", "head", "verification", "base_reach", "head_reach"]
+}
+
+fn comparison_declared_input_field(fields: List<String>, label: String) -> String {
+  match (filter(fields, f => starts_with(s: f, prefix: join([label, "="], "")))).first() {
+    Present { value: f } => f
+    Absent => join(["<no field ", label, ">"], "")
+  }
+}
+
+fn comparison_candidate_input_differences(full: ReviewSubject, derived: ReviewSubject) -> List<String> {
+  let full_fields = review_declared_input_fields(s: full)
+  let derived_fields = review_declared_input_fields(s: derived)
+  filter(
+    map(comparison_candidate_input_labels(), label =>
+      if comparison_declared_input_field(fields: full_fields, label: label) == comparison_declared_input_field(fields: derived_fields, label: label) {
+        ""
+      } else {
+        join([label, ": full=[", comparison_declared_input_field(fields: full_fields, label: label), "] derived=[", comparison_declared_input_field(fields: derived_fields, label: label), "]"], "")
+      }),
+    d => d != "",
+  )
 }

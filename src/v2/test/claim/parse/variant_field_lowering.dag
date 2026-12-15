@@ -39,28 +39,6 @@ import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_match
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: normalize (v2.compiler.body_lowering_fold, with v2.std.compilers.sugar's coproduct fold
-// and the namespace graft), the ONE stage that lowers variant and record fields into declared
-// field identities (v2.std.node_query DeclaredField): `A(Int)` declares the one Required field
-// "0", `A { v: Int }` declares v, `B` is the empty payload; a construction is the construct shape
-// (tag edge + field edges) and a match pattern over a fielded variant is that same shape over its
-// binders. BOUNDARY: source text in, normalized tree out, on the prepared-grammar parse the native
-// route runs (v2.compiler.program_assembly program_assembly_read_to_normalized_root_prepared
-// composes exactly these calls). The inputs are SUPPLIED at that boundary (gunbc.design_argument::single_authority); the
-// inhabitance claim for the real corpus is the native workload run recorded on the PR
-// (std.content_hash normalizes natively, where before it refused
-// body_lowering_reason_positional_pattern_binder_unlowered), and vf_content_hash_declarations_
-// below runs the declarations and the positional match of that module verbatim through the same
-// two stages.
-
-// THE INPUT IS SUPPLIED AT THE BOUNDARY; PARSE AND NORMALIZE STILL EXECUTE. Each claim below
-// discriminates at normalize -- how a variant or record field reaches a declared field identity
-// -- so the token stream is its INPUT and not its claim, and supplying it is what
-// gunbc.design_argument::single_authority asks for. Parse still runs on the supplied tokens, so a claim whose subject includes
-// parsing keeps that subject and needs no carve-out. The real tokenizer is not deleted from the
-// evidence: every specimen owes a vfs_fidelity_* claim asserting this stream IS what tokenize
-// emits for the same text (v2.test.claim.parse.supplied_token_stream_support), so deleting the
-// integration reddens a control.
 fn vf_parse(tokens: TokenStream) -> Outcome<Node> {
   match dag_prepared_grammar() {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -93,8 +71,6 @@ fn vf_refuses_with(o: Outcome<NormalizedTree>, reason: Symbol) -> Bool {
   }
 }
 
-// The Named member the graft placed for a declaration: the first Named edge anywhere in the
-// tree whose label spells `lexeme`. Parse projections never spell a user name.
 fn vf_named_member_optional(root: Node, lexeme: String) -> Optional<Node> {
   fold(node_subtree_nodes(root: root), init: Absent, f: fn(found, n) {
     match found {
@@ -132,7 +108,6 @@ fn vf_first_disj_optional(root: Node) -> Optional<Node> {
   })
 }
 
-// The payload a coproduct declares for the arm labelled `lexeme`.
 fn vf_arm_payload_optional(root: Node, type_lexeme: String, arm_lexeme: String) -> Optional<Node> {
   match vf_named_member_optional(root: root, lexeme: type_lexeme) {
     Absent => Absent
@@ -144,9 +119,6 @@ fn vf_arm_payload_optional(root: Node, type_lexeme: String, arm_lexeme: String) 
   }
 }
 
-// ONE NORMALIZE PER CLAIM. The *_from_tree readers take the normalized tree a claim already has,
-// so a claim asserting three facts about one specimen pays the route once instead of three times
-// -- the copied-accumulator shape gunbc.design_argument::how_to_work says is always fixed regardless of realized n.
 fn vf_arm_payload_from_tree(nt: NormalizedTree, type_lexeme: String, arm_lexeme: String) -> Optional<Node> {
   vf_arm_payload_optional(root: nt.root, type_lexeme: type_lexeme, arm_lexeme: arm_lexeme)
 }
@@ -166,11 +138,6 @@ fn vf_type_atom_is(n: Node, lexeme: String) -> Bool {
   }
 }
 
-// A TYPE ATOM LEAVES NORMALIZE SPELLED AS WRITTEN. Since gunbc#12540 a kernel spelling (`Int`) is
-// bound to the kernel type by RESOLVE, after the scope walk, so a module's own `type Int` can shadow
-// it; normalize no longer rewrites it to dag_binding_type_int. These claims are about normalize, so
-// they read the source spelling; the kernel binding is asserted at resolve by
-// v2.test.claim.body_let_annotation.
 fn vf_field_is(f: DeclaredField, name: String, type_lexeme: String, required: Cardinality) -> Bool {
   (symbol_lexeme(sym: f.name) == name)
     && vf_type_atom_is(n: f.type_node, lexeme: type_lexeme)
@@ -183,7 +150,6 @@ fn vf_field_count(payload: Node) -> Int {
 
 data vf_positional_sum: String = "module m.t\n\ntype C = A(Int) | B\n"
 
-// `type C = A(Int) | B`: A declares exactly one Required field "0" of type Int; B is nullary.
 test fn vf_positional_variant_declares_one_required_field_zero() -> Bool {
   match vf_arm_payload_of(o: vfs_normalized_13(), type_lexeme: "C", arm_lexeme: "A") {
     Absent => false
@@ -206,7 +172,6 @@ test fn vf_bare_variant_is_nullary() -> Bool {
   }
 }
 
-// The braced spelling declares the SAME kind of field, through the same stage.
 test fn vf_braced_variant_declares_named_field() -> Bool {
   match vf_arm_payload_of(o: vfs_normalized_0(), type_lexeme: "C", arm_lexeme: "A") {
     Absent => false
@@ -219,8 +184,6 @@ test fn vf_braced_variant_declares_named_field() -> Bool {
   }
 }
 
-// A record declaration is a Named member whose payload declares its fields: Required `v`,
-// Optional `w` (an Occupancy node over Int), and `xs` typed by an Instantiation of List over Int.
 test fn vf_record_declaration_is_named_with_declared_fields() -> Bool {
   match vfs_normalized_1() {
     Rejected { diagnostics: _ } => false
@@ -259,8 +222,6 @@ test fn vf_record_declaration_is_named_with_declared_fields() -> Bool {
   }
 }
 
-// The seed's sum rule: one alternative with a payload is a coproduct; one bare alternative is an
-// alias and keeps its reference to the type it names.
 test fn vf_single_fielded_variant_is_a_sum() -> Bool {
   match vf_arm_payload_of(o: vfs_normalized_2(), type_lexeme: "F", arm_lexeme: "Bar") {
     Absent => false
@@ -301,10 +262,6 @@ fn vf_fn_body_of(o: Outcome<NormalizedTree>, fn_lexeme: String) -> Optional<Node
   }
 }
 
-// CONSTRUCTION SUPPLIES FIELD "0": `A(x)` is a Transform whose callee is A and whose single
-// positional operand is x -- the one operand the declared field list [0] receives, the way the
-// seed's infer_variant_constructor_call joins them. That the argument is CARRIED is this control's
-// point: on the route before this change `A(x)` lowered to Transform(A) with x dropped.
 test fn vf_positional_construction_carries_its_operand() -> Bool {
   match vf_fn_body_of(o: vfs_normalized_4(), fn_lexeme: "wrap") {
     Absent => false
@@ -320,7 +277,6 @@ test fn vf_positional_construction_carries_its_operand() -> Bool {
   }
 }
 
-// A record construction is the construct shape: the marked tag edge -> the authored path R, then field v -> x.
 test fn vf_record_construction_is_the_construct_shape() -> Bool {
   match vf_fn_body_of(o: vfs_normalized_5(), fn_lexeme: "mk") {
     Absent => false
@@ -375,9 +331,6 @@ fn vf_pattern_binds(pat: Node, tag: String, field: String, binder: String) -> Bo
 
 data vf_positional_unwrap: String = "module m.t\n\ntype C = A(Int) | B\n\nfn unwrap(c: C) -> Int {\n  match c {\n    A(x) => x\n    B => 0\n  }\n}\n"
 
-// THE MATCH BINDS FROM FIELD "0": the arm pattern is the construct A with field 0 -> x, so the
-// binder the body names reaches the resolver instead of vanishing (and instead of the typed
-// refusal gunbc#11998 stood in its place, now retired).
 test fn vf_positional_pattern_binds_field_zero() -> Bool {
   match vf_first_arm_pattern_of(o: vfs_normalized_14(), fn_lexeme: "unwrap") {
     Absent => false
@@ -399,9 +352,6 @@ test fn vf_shorthand_pattern_binds_field_to_its_own_name() -> Bool {
   }
 }
 
-// A wildcard payload is the same construct with the wildcard form in field 0 -- nothing is
-// dropped. Since gunbc#12597 an authored `_` lowers to its own unauthorable form, so the field is
-// read through the one recogniser, v2.std.node_query is_wildcard_pattern, not an atom spelled `_`.
 test fn vf_wildcard_pattern_keeps_its_field() -> Bool {
   match vf_first_arm_pattern_of(o: vfs_normalized_8(), fn_lexeme: "tag") {
     Absent => false
@@ -417,13 +367,6 @@ test fn vf_wildcard_pattern_keeps_its_field() -> Bool {
   }
 }
 
-// THE STRUCTURAL HALF OF THE SHADOWING CONTROL. A binder that spells an outer parameter's name is
-// carried on the arm's own pattern (field 0 -> Atom(x)) while the parameter stays the domain's
-// Named edge, so a match-arm scope frame has exactly what it needs to bind the body's x to the
-// arm. That the body's x then RESOLVES to the arm's binder and not the parameter is the
-// resolver's fact, asserted by v2.test.claim.match_arm_binder_frame over resolve_match_node_walk.
-// Since #12923 a binder's target is a binder node (type + optional default), so the parameter's
-// type is read through find_binder_type, which refuses a member that is not a binder node.
 test fn vf_shadowing_binder_is_carried_on_the_arm() -> Bool {
   (match vf_first_arm_pattern_of(o: vfs_normalized_16(), fn_lexeme: "pick") {
     Absent => false
@@ -447,8 +390,6 @@ test fn vf_shadowing_binder_is_carried_on_the_arm() -> Bool {
     })
 }
 
-// DISTINCT PAYLOADS STAY DISTINCT: constructions differing only in the payload normalize to
-// different provenance-free trees, so the payload is carried, not summarized by the constructor.
 test fn vf_distinct_payloads_normalize_distinct() -> Bool {
   match vfs_normalized_9() {
     Rejected { diagnostics: _ } => false
@@ -461,8 +402,6 @@ test fn vf_distinct_payloads_normalize_distinct() -> Bool {
   }
 }
 
-// REFUSALS, LOCATED. Positional arity is one, as in the seed's parse_variant_pattern; a where
-// clause beside a payload is a spelling the seed never reaches.
 test fn vf_two_positional_binders_refuse() -> Bool {
   vf_refuses_with(
     o: vfs_normalized_11(),
@@ -476,9 +415,6 @@ test fn vf_where_beside_payload_refuses() -> Bool {
     reason: ^body_lowering_reason_field_decl_unlowered
   )
 }
-
-// std.content_hash's own declarations and its positional match, verbatim: the module the native
-// workload stopped on. This is the seed-run half of that receipt; the native run is on the PR.
 
 test fn vf_content_hash_declarations_and_positional_match_normalize() -> Bool {
   match vfs_normalized_15() {

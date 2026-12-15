@@ -3,10 +3,6 @@ module gunbc.roadmap.roadmap_priority
 import std.types { String, List, Int }
 import gunbc.roadmap.roadmap_project { RoadmapMembershipIndex, node_project_membership_in, MembershipStandalone, MembershipMember, MembershipAmbiguous }
 
-// Provisional display priority, not a scheduler input or an authored Fermi estimate.
-// Owner 2026-10-04: v2 self-hosting is P1; other work is P2 or lower.
-// Shell-to-DAG is non-blocking migration debt, hence P3.
-// The nearest classified project wins. No issue becomes urgent merely because it is blocked.
 type RoadmapPriority = PriorityP0 | PriorityP1 | PriorityP2 | PriorityP3
 type ProjectPriority { project: String, priority: RoadmapPriority, reason: String }
 type DerivedPriority { priority: RoadmapPriority, source: String, reason: String }
@@ -48,8 +44,6 @@ fn issue_priority_explanation(value: DerivedPriority) -> String {
   join([roadmap_priority_label(priority: value.priority), " · ", value.reason, if value.source == "" { "" } else { join([" · inherited from ", value.source], "") }], "")
 }
 
-// Default terms: status descending, then priority ascending (P0 is highest urgency).
-// The interactive view can replace these defaults with its ordered preference terms.
 fn workspace_priority_order_key(priority: RoadmapPriority, status_rank: Int) -> Int {
   (10 - status_rank) * 10 + roadmap_priority_rank(priority: priority)
 }

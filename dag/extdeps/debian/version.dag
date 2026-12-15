@@ -7,16 +7,6 @@ import std.decimal { decimal_digit_char }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
-// DEBIAN PACKAGE VERSIONS AND THE RELATIONS BETWEEN PACKAGES, as Debian Policy defines them.
-//
-// A version is [epoch:]upstream_version[-debian_revision] (Policy 5.6.12). Two versions compare
-// epoch first (numerically, absent = 0), then upstream, then revision (absent = "0"), each of the
-// last two by dpkg's verrevcmp: alternate maximal runs of non-digits and digits; non-digit runs
-// compare character by character where letters sort before non-letters and '~' sorts before
-// everything, even the end of the string; digit runs compare numerically.
-//
-// A relationship field (Policy 7.1) is comma-separated relations, each an OR of alternatives
-// `name[:arch] [(op version)]` with op one of <<, <=, =, >=, >>.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -64,9 +54,6 @@ fn parse_debian_version(text: String) -> DebianVersion? {
   }
 }
 
-// dpkg's character order over the characters Policy admits in a version: '~' below everything,
-// letters in ASCII order, then the remaining punctuation in ASCII order. A character outside that set
-// has no rank, and a version containing one does not parse.
 data version_letter_order: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 data version_punctuation_order: String = "+-.:"
 
@@ -91,7 +78,6 @@ fn rest(s: String) -> String {
   if string_length(s: s) == 0 { "" } else { substring(s: s, start: 1, end: string_length(s: s)) }
 }
 
-// The non-digit prefix comparison: '~' below the end of string, the end of string below anything else.
 fn cmp_non_digit(a: String, b: String) -> Int {
   let ca = first_char(s: a)
   let cb = first_char(s: b)
@@ -119,9 +105,6 @@ fn strip_leading_zeros(s: String) -> String {
   if first_char(s: s) == "0" { strip_leading_zeros(s: rest(s: s)) } else { s }
 }
 
-// Two digit runs compared as the unbounded integers dpkg reads them as, with no machine-width parse:
-// leading zeros dropped (an empty run is zero), then the longer run is the larger, and runs of equal
-// length compare digit by digit. Every run compares, so no width limit can turn one into zero.
 fn cmp_digit_runs(a: String, b: String) -> Int {
   let x = strip_leading_zeros(s: a)
   let y = strip_leading_zeros(s: b)
@@ -159,8 +142,6 @@ fn compare_debian_versions(a: DebianVersion, b: DebianVersion) -> Int {
   }
 }
 
-// ── relations ───────────────────────────────────────────────────────────────────────────────────
-
 type DebianRelationOp = RelEarlier | RelEarlierEqual | RelExact | RelLaterEqual | RelLater
 
 type DebianAlternative {
@@ -179,7 +160,6 @@ fn parse_relation_op(text: String) -> DebianRelationOp? {
   else { none }
 }
 
-// One alternative: `name[:arch] [(op version)]`. A malformed one is absent, and the caller refuses.
 fn parse_debian_alternative(text: String) -> DebianAlternative? {
   let t = trim(s: text)
   let open: List<String> = t.split(delimiter: "(")
@@ -203,8 +183,6 @@ fn parse_debian_alternative(text: String) -> DebianAlternative? {
   }
 }
 
-// A relationship field: the list of relations, each a list of alternatives. Absent when any part is
-// malformed: a relation that cannot be read is never treated as satisfied.
 fn parse_debian_relationships(field: String) -> List<List<DebianAlternative>>? {
   let relations = filter(field.split(delimiter: ","), r => trim(s: r) != "")
   fold(relations, init: Present { value: [] }, f: (acc, relation) => match acc {

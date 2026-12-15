@@ -33,7 +33,6 @@ test fn witness_release_negative_generation_refuses() -> Bool {
   }
 }
 
-// Discriminating red: a key the routes could not bind back as one segment is never admitted.
 test fn unaddressable_allocation_keys_are_refused() -> Bool {
   all(["a/b", "a?b", "a b", "a%2Fb", "café", "", "a.b"], key =>
     match workspace_create_submission(body: concat("{\"csrf_token\":\"t\",\"idempotency_key\":\"", concat(key, "\",\"profile\":\"2cpu-4gib\"}"))) {
@@ -42,8 +41,6 @@ test fn unaddressable_allocation_keys_are_refused() -> Bool {
     })
 }
 
-// Positive control through the real route matcher: an admitted id rendered into the release
-// route binds back to exactly the same value.
 test fn admitted_allocation_id_round_trips_through_the_release_route() -> Bool {
   match workspace_create_submission(body: "{\"csrf_token\":\"t\",\"idempotency_key\":\"Ab_9-x\",\"profile\":\"2cpu-4gib\"}") {
     Absent => false

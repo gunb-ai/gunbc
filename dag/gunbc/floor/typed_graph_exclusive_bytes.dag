@@ -6,23 +6,6 @@ import std.checked_arithmetic { nat_magnitude }
 import std.dissolution { DissolutionCondition }
 import gunbc.floor.floor_demand { floor_beat_reading_primitive_boundary }
 
-// WHAT A REMOVAL SAVES, DECIDED HERE; THE HOST ONLY READS THE ALLOCATOR. The leave-one-out reading
-// (//gunbc/instruments:typed-graph-exclusive-bytes and its -floor-subject row) resolves a fresh
-// typed graph per class, drops that ONE class while every other class is still held, then drops
-// the rest, reading the allocator's live bytes at each step. Those three readings and the graph's
-// TypeEnv entry counts are all the host transcribes; what they MEAN -- the class's exclusive bytes,
-// the graph's total, how much the classes share -- is this fold's, the way
-// gunbc.floor.floor_demand floor_phase_attribution decides what the heartbeat's counters mean.
-//
-// Why EXCLUSIVE and not the sequential split: a class freed after others is credited every node it
-// shared with them, so gunbc#12774's sequential `typed_graph_byte_attribution` over-credits late
-// classes. //gunbc/instruments:typed-graph-exclusive-bytes re-derives each class's exclusive bytes;
-// gunbc#12832's floor-memory-qualification A/B is the case where the sequential figure misled.
-//
-// THE THREE ALLOCATOR READINGS ARE BYTE COUNTS ON BARE Int FOR THE SAME REASON AS THE HEARTBEAT'S:
-// the host cannot construct a std.measure value as an argument. The debt and its trigger are ONE
-// fact, so this module consumes gunbc.floor.floor_demand's row rather than restating it; the lift to
-// ByteSize happens once, in class_exclusive_of, after negative readings refuse.
 data typed_graph_class_reading_primitive_boundary: DissolutionCondition = floor_beat_reading_primitive_boundary
 
 type TypedGraphClassReading {
@@ -46,12 +29,6 @@ type ClassExclusiveBytes {
   own_entries: Int
 }
 
-// THE SUM IS OVER A PARTITION. A joint set (members > 1) is reported beside the singles and never
-// added into sum_of_exclusives: its bytes include its members' exclusives, so adding both counts them
-// twice and drives shared_or_unlisted below zero (gunbc#12850, PREDICTION 2's scoring).
-// THE SHARED RESIDUAL IS A TYPED SUBTRACTION, NOT A CLAMP: each class comes from its own fresh
-// resolve, so the exclusives can sum past the first run's total by run-to-run variation, and a
-// zero there would read as "the classes share nothing". MeasureSubtrahendExceedsMinuend says so.
 type TypedGraphExclusiveReport
   = ExclusiveBytesReported {
       classes: List<ClassExclusiveBytes>,

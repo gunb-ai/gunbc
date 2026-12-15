@@ -5,37 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, LostAsPassenger }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// ============================================================================================
-// THE DECLARED RUNG DROP for the interpreter's purity gate, lowered by D13 cut (c)
-// (gunbc.plans.demand_engine_program D13; gunbc.design_argument::guarantee_ladder (no silent regression) no silent regression).
-// ============================================================================================
-//
-// WHAT THE GATE IS. The seed interpreter routes a named call through its pure path -- the eval
-// memo and the cross-claim memo -- when `fn_node.uses.is_empty()`, and through the effectful path
-// otherwise. It reads the AUTHORED requirement and nothing else: it is the one consumer of `uses`
-// that does not also read derived service demand. Every emitter consumer reads the union, which is
-// D13's terminal split -- derived for transparent bodies, authored for binders, opaque declarations
-// and policy.
-//
-// WHAT CUT (c) DOES TO IT. Cut (c) deletes the `uses` rows that restate derived demand. Before it,
-// the gate's decision agreed with the carrier across the corpus, because every effectful function
-// carried an authored row. After it, a function whose effects are DERIVED -- it calls a service, and
-// its authored row is gone -- reads as pure at the gate and is routed to the pure path. The outcome
-// stays correct, and only because the memo is guarded independently: both memo stores run only when
-// `effect_dispatch_count` is unchanged across the call, so an effectful call is never memoized. That
-// is correctness supplied by a neighbour, not by the gate's decision, which is why it is declared
-// here rather than left to that guard in silence.
-//
-// WHY THE GATE IS NOT SIMPLY SWITCHED TO THE UNION IN THE SAME CUT. The interpreter holds a
-// LEAF-keyed projection of the registry (bare name to ItemInfo, last write wins), and its own
-// service-detection note forbids gating on a name-keyed lookup because homonyms collapse -- the
-// `std.resources` resource `Filesystem` and the `extdeps.filesystem` service `Filesystem` are its
-// named case, and the same homonym D13's carrier repair turned on. Reading derived demand by callee
-// IDENTITY needs the callee's owning module and the identity-keyed registry, and the call gate holds
-// neither. Supplying them is new hand-Rust plumbing in a component D10 retires from the production
-// route, so building it here would be investment in the frozen side (v1_seed_standing), and a
-// spelling-keyed read would be a worse defect than the one this row declares.
-
 data interpreter_purity_gate_reads_authored_uses_only: RungDrop = RungDrop {
   identity: "interpreter_purity_gate_reads_authored_uses_only" as NonEmptyStr,
 

@@ -25,17 +25,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE SHAPE OF ONE LINE OF /proc/stat, AND ONLY THE LINE THIS REPOSITORY CONSUMES. proc_stat(5)
-// documents the file as one record per line, each beginning with a keyword; `btime` is "the time at
-// which the system booted, in seconds since the Epoch". extdeps.linux.procfs owns the interface --
-// which paths exist and on which kernels -- and this module owns the field, exactly as
-// extdeps.linux.proc_meminfo owns /proc/meminfo's fields.
-//
-// WHY BOOT TIME IS WORTH ITS OWN ROW. Every per-process start time the kernel exports is measured in
-// clock ticks SINCE BOOT (proc_pid_stat(5), starttime), and the only thing that turns it into an
-// instant on the shared epoch clock is this one number. prometheus_client's process collector does
-// exactly that arithmetic when it exports process_start_time_seconds, so a reader that wants to
-// meet that exporter on equal terms reads the same two kernel facts it read.
 type ProcStatBootTime
   = BootTimeObserved { epoch_seconds: EpochSecs }
   | BootTimeLineAbsent
@@ -52,9 +41,6 @@ type BtimeScan {
   field: String?
 }
 
-// A fold rather than an index: the line is `btime <n>`, so the answer is the second non-empty word
-// exactly when the first is the keyword. Empty words from repeated spaces are skipped, which is
-// what proc_stat(5)'s "cpu  ..." double space would otherwise trip.
 fn proc_stat_btime_field(line: String) -> String? {
   fold(split(s: trim(s: line), delimiter: " "), init: BtimeScan { seen: 0, keyword_first: false, field: none }, f: (acc, w) =>
     if w == "" {
@@ -68,8 +54,6 @@ fn proc_stat_btime_field(line: String) -> String? {
     }).field
 }
 
-// One pass over the lines; the first `btime` record answers. The file is small and the keyword is
-// unique in it, so a second occurrence is not a case proc_stat(5) admits and is not searched for.
 fn proc_stat_boot_time(content: String) -> ProcStatBootTime {
   fold(split(s: content, delimiter: "\n"), init: BootTimeLineAbsent, f: (acc, line) =>
     match acc {

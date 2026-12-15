@@ -10,10 +10,6 @@ import gunbc.ci.ci_deploy_access {
 }
 import gunbc.ci.ci_deploy_sudoers { deploy_sudoers_dropin_body, deploy_sudoers_dropin_body_for }
 
-// /etc/sudoers.d/gunbc-deploy IS HOST-SHARED (gunbc.ci.ci_deploy_sudoers deploy_sudoers_dropin_body).
-// The drop-in body is a function of the access alone -- no deployment row reaches it -- so the
-// lab row and the production row render it identically by construction; what these claims pin is
-// that every srv1 access renders the SAME bytes and that those bytes keep the CI runner's grants.
 data ghrunner_systemctl_line: String = "ghrunner ALL=(ALL) NOPASSWD: /usr/bin/systemctl"
 
 test fn every_srv1_access_renders_the_same_dropin_and_it_keeps_the_ci_runner_grants() -> Bool {
@@ -28,8 +24,6 @@ fn is_ci_runner_access(a: DeployAccess) -> Bool {
   (a.principal.posix.name as String) == (ci_deploy_srv1_access.principal.posix.name as String)
 }
 
-// THE DISCRIMINATOR: the same body over the host roster with the CI principal removed loses the
-// runner's lines. This is the drop-in the operator-local apply used to install.
 test fn removing_the_ci_principal_from_the_union_drops_its_grants() -> Bool {
   let without_ci = filter(
     xs: deploy_accesses_on_host(host: ci_deploy_srv1_access.host),

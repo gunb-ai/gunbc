@@ -48,9 +48,6 @@ import gunbc.shell_command_text {
   shell_command_text_of_stmts,
 }
 
-// On the other runner hosts the same derived_runner_slot_cap_members list is written by
-// gunbc.runner.runner_host_file_converge (administrator over the fleet key; host-wide drain-first,
-// live-cgroup readback); the row below predates that route and is left as it was.
 data host_axis_caps_note: String = "PerSlotMemoryCap axis, closed vertically on the membership_reconcile spine — the first non-degenerate reconcile in the repo (desired vs a real OBSERVED set, not observed=[]). MemoryMax SINGLE AUTHORITY: drop-in content authored here (derived_runner_slot_cap_settings) and written by gunbc.runner.runner_host_file_converge, the one writer of runner-unit drop-ins, under its drain bracket; the live_deploy instance apply carried a second copy until 2026-10-30. system.control set-property RESIDUE (50-<Property>.conf under /etc and /run systemd/system.control/<unit>.d) shadows those drop-ins and is removed by the same converge one file at a time (control_shadow_residue_paths), never by systemctl revert, which deletes every drop-in of the unit. A CapMember is a per-slot systemd drop-in keyed by its file path (stable IDENTITY, so a content drift is Modified->MemberChanged, never Remove+Add). The interference domain is the drop-in directory itself: ownership is DERIVED from the path (managed set -> Owned; anything else -> a foreign occupant, Ensured), never stored, so a Removed foreign file yields MemberRemovalRefused (R5, no effect arm, never deleted). Idempotence = zero hunks (Unchanged); perturb = Modified->MemberChanged of exactly the drifted row; foreign occupant = ApplyRefused wholesale. Live apply/observe are host_effect_apply typed transports (operator one-liners for the go-live receipts); this module is the pure, hermetically-witnessed fold."
 
 type CapMemberAt = NonEmptyStr
@@ -102,9 +99,6 @@ fn desired_cap_member(dropin_path: NonEmptyStr, property: NonEmptyStr, bytes_val
   }
 }
 
-// ONE DESIRED CAP IS A TYPED SETTING: the drop-in it lives in, the property it sets and its value. The
-// member's file content is rendered from it (desired_cap_member); a consumer that needs the property
-// reads the field and never parses the rendering back.
 type CapSetting {
   dropin_path: NonEmptyStr
   property: NonEmptyStr
@@ -115,16 +109,6 @@ fn cap_setting_member(s: CapSetting) -> CapMember {
   desired_cap_member(dropin_path: s.dropin_path, property: s.property, bytes_value: s.value)
 }
 
-// Runtime shell is a MODELED BASH PROGRAM here, not a String built by join. Every
-// executed statement in this module is a bash grammar tree (v2.extdeps.languages.bash_build)
-// serialized once at the foreign-executor edge through gunbc.shell_command_text (which owns the
-// single argv -> text step over v2.workflow.bash_command_fold_serialize)
-// — so word quoting is the serializer's structural job (POSIX single-quote, cited at
-// extdeps.posix.shell_command_language) instead of an apostrophe an author remembered to type,
-// and a shape the grammar cannot express REFUSES with a poison marker rather than emitting a
-// hand-spelled fallback (gunbc.design_argument::fail_closed). The statement JOIN is the grammar's too
-// (shell_command_text_of_stmts over bash_fold_serialize_stmts_semi), so sequencing is not
-// workflow-code concatenation either.
 fn cap_write_content_intent(content: String, path: Node) -> Node {
   bash_build_with_redir_to_file(
     inner: shell_command_intent(words: ["printf", "%s", content]),
@@ -142,14 +126,6 @@ fn cap_upsert_stmts(m: CapMember) -> List<Node> {
   ]
 }
 
-// WHAT THIS RENDERS IS READ BY A HUMAN, NOT RUN BY CONVERGE — and that changed on 2026-08-21
-// rather than always having been true. Its execution consumer was
-// gunbc.host_converge_realize's PerSlotMemoryCap arm, which is deleted; its remaining production
-// consumer is gunbc.fleet.fleet_converge_plan cap_apply_line, which renders these lines into plan.txt
-// for review and deliberately does NOT emit them into apply.sh
-// (fleet_converge_cap_apply_shell_note). The drop-in writes themselves are deploy-principal
-// authority. The rendering is still built as a modeled bash program rather than joined text,
-// because a line an operator may copy is a line that must be correct to copy.
 fn cap_upsert_script(m: CapMember) -> String {
   shell_command_text_of_stmts(stmts: cap_upsert_stmts(m: m))
 }
@@ -167,14 +143,6 @@ fn caps_reconcile(desired: List<CapMember>, observed: List<CapMember>) -> Member
   )
 }
 
-// WHAT `systemctl set-property` LEAVES BEHIND, AND NOTHING ELSE. set-property writes one drop-in per
-// property, named 50-<Property>.conf, under the unit's .d directory in /etc/systemd/system.control
-// (persistent) or /run/systemd/system.control (--runtime) (systemctl(1), systemd 255). Those paths
-// are the whole residue a set-property shadow can be, so clearing it removes exactly them. `systemctl
-// revert` was the earlier tool and it is not this operation: it removes EVERY drop-in of the unit,
-// including ones another converge owns (the srv1-02 role drop-in, lost 2026-10-30 to a revert of
-// actions-runner@srv1-02.service; gunbc.recurring_failure_mode
-// a_residue_teardown_removes_every_dropin_of_the_unit_it_names).
 data control_shadow_dir_prefixes: List<String> = [
   gunbc_runner_control_dropin_dir_prefix,
   gunbc_runtime_system_control_dropin_dir_prefix,
@@ -188,19 +156,14 @@ fn control_shadow_dropin_path(prefix: String, unit: NonEmptyStr, property: NonEm
   join([prefix, unit as String, ".d/", control_shadow_filename(property: property) as String], "") as NonEmptyStr
 }
 
-// Every set-property residue path of the named properties on one unit, in both control directories.
 fn control_shadow_residue_paths(unit: NonEmptyStr, properties: List<NonEmptyStr>) -> List<NonEmptyStr> {
   flat_map(control_shadow_dir_prefixes, prefix => map(properties, p => control_shadow_dropin_path(prefix: prefix, unit: unit, property: p)))
 }
 
-// One unlink-if-present per residue path. rm -f, never -r: a residue path is a file, and one that
-// turns out to be a directory refuses rather than taking its contents (extdeps.tools.gnu_coreutils
-// rm_force_command).
 fn control_shadow_removal_argvs(unit: NonEmptyStr, properties: List<NonEmptyStr>) -> List<List<String>> {
   map(control_shadow_residue_paths(unit: unit, properties: properties), p => argv_words(command: rm_force_command(path: p as String)))
 }
 
-// The properties the runner-slot caps set, read from the settings the members are rendered from.
 fn runner_slot_cap_properties() -> List<NonEmptyStr> {
   map(derived_runner_slot_cap_settings(), c => c.property)
 }
@@ -221,10 +184,6 @@ fn derived_runner_memory_high_cap_setting() -> CapSetting {
   }
 }
 
-// SWAP IS AUTHORED LIKE THE OTHER TWO CEILINGS. 30-fleet-swap.conf was enrolled in
-// caps_managed_dropin_paths but absent from the desired set, so gunbc_runner_slot_desired's
-// memory_swap_max (0) was written by nothing and a hand-set swap ceiling was neither authored
-// against nor reconciled.
 fn derived_runner_memory_swap_cap_setting() -> CapSetting {
   CapSetting {
     dropin_path: gunbc_runner_per_slot_swap_dropin_path as NonEmptyStr,
@@ -233,10 +192,6 @@ fn derived_runner_memory_swap_cap_setting() -> CapSetting {
   }
 }
 
-// TasksMax IS THE FOURTH ROW OF THE ONE SLOT-CAP LIST, NOT A SECOND RENDERING. 50-fleet-tasks.conf was
-// authored a second time in gunbc.fleet.fleet_converge_plan beside this list, so the plan and the
-// deploy disagreed on how many drop-ins a slot carries. The fleet plan and the runner-host converge
-// both read this one list.
 fn derived_runner_tasks_cap_setting() -> CapSetting {
   CapSetting {
     dropin_path: gunbc_runner_per_slot_tasks_dropin_path as NonEmptyStr,
@@ -253,34 +208,10 @@ fn derived_runner_slot_cap_members() -> List<CapMember> {
   map(derived_runner_slot_cap_settings(), c => cap_setting_member(s: c))
 }
 
-// ── RAISING A CAP IS ORDERED AFTER RETIREMENT, AND THE ORDER IS A TYPE ────────────────────────
-//
-// WHAT ADMISSION ALREADY DOES: the runner-host converge bounds the units these drop-ins target by
-// `gunbc_runner_committed_width`, so a host whose width is REFUSED gets no units and therefore no
-// caps. That answers WHETHER a host may be written to.
-//
-// WHAT IT DOES NOT ANSWER IS WHEN. Narrowing a width from 21 to 12 narrows the target list -- it
-// does not stop slots 13..21 EXISTING or SERVING. Applying the raise then commits the host to
-// twelve slots at the new ceiling PLUS nine still holding the old one.
-//
-// THE OBSERVATION IS AN INPUT RATHER THAN A LOOKUP, so a fixture can drive every arm this claims to
-// refuse; a zero-argument derivation over today's fleet would leave the refusing arms unreachable
-// and the check on them a decoration.
 type SurplusSlotObservation
   = SurplusSlotsObserved { retired: List<NonEmptyStr>, still_present: List<NonEmptyStr> }
   | SurplusSlotsUnobserved { cause: String }
 
-// THE REQUIRED RETIRING SET IS CARRIED, AND WITHOUT IT THE GATE COULD NOT SEE AN OMISSION.
-//
-// An earlier revision partitioned only the SUPPLIED standings and admitted whenever `still_present`
-// was empty. That detects an incomplete STANDING and is blind to an incomplete COLLECTION of them:
-// `standings = []` projects to `retired: [], still_present: []` and admitted, as did one truthful
-// completion supplied while another required retiree was simply omitted. Evidence about the slots
-// someone chose to mention is not evidence about the slots that must go.
-//
-// AN EMPTY REQUIRED SET IS LEGITIMATE and is not rejected: a host with no surplus -- including the
-// already-converged second pass -- has nothing to retire, and refusing that would make convergence
-// non-idempotent.
 type CapRaiseStanding
   = CapRaiseAdmitted
   | CapRaiseBlockedPendingRetirement { still_present: List<NonEmptyStr> }
@@ -328,8 +259,6 @@ fn slice_control_set_property_argv(unit: NonEmptyStr, property: NonEmptyStr, byt
   )
 }
 
-// The properties a slice's control sequence sets: memory on every slice, and the sessions slice's CPU
-// cap beside it.
 fn slice_control_properties(u: SliceControlUnit) -> List<NonEmptyStr> {
   match u {
     UncappedSliceControl { caps: _ } => [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr]
@@ -362,11 +291,6 @@ fn slice_control_set_property_argvs(u: SliceControlUnit) -> List<List<String>> {
   }
 }
 
-// THE RESIDUE OF THE PROPERTIES THIS SEQUENCE SETS IS CLEARED, THEN THE MANAGER RELOADS, THEN EACH
-// PROPERTY IS SET PERSISTENTLY so the model owns system.control. Only the set-property files of those
-// properties are removed (control_shadow_removal_argvs): a runtime shadow of a managed property would
-// otherwise outlive the persistent write, and any other drop-in of the slice is not this sequence's.
-// THE ARGV LIST IS THE AUTHORITY; the shell statements and the typed realization both project it.
 fn slice_control_converge_argvs_for_unit(u: SliceControlUnit) -> List<List<String>> {
   concat(
     concat(
@@ -377,9 +301,6 @@ fn slice_control_converge_argvs_for_unit(u: SliceControlUnit) -> List<List<Strin
   )
 }
 
-// ONE UNIT'S CONVERGE INTENTS, SHARED BY THE ROSTER FOLD BELOW AND BY THE PER-UNIT CLAIM
-// (test.claim.host.sessions_slice_cpu_witness imports it to read the CPUQuota/MemoryHigh lines
-// without going through the plan). Untouched from main; it is the leaf the roster enumerates over.
 fn slice_control_converge_stmts_for_unit(u: SliceControlUnit) -> List<Node> {
   map(slice_control_converge_argvs_for_unit(u: u), argv => shell_privileged_command_intent(argv: argv))
 }

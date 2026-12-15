@@ -6,19 +6,9 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, Recurri
 import gunbc.guarantee_rung { MechanicallyPreventable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A RESOURCE COUNTER WHOSE INCREMENT IS GUARDED BY ONE PREDICATE AND WHOSE DECREMENT IS GUARDED BY ANOTHER
-// DRIFTS, SILENTLY, IN THE DIRECTION THAT MAKES THE NEXT ADMISSION MORE PERMISSIVE. Filed 2026-10-31 by
-// proud-bear-756 at the manager's direction (calm-crab-645, msg_b18efa42). The defect was found by
-// calm-moth-166 reading the srv1 dev policy and fixed by them in PR #15113 (merged as 6975bc9e610e);
-// this row files the CLASS and its executed RED and claims no credit for the fix.
-
 data a_counter_acquired_under_one_predicate_and_released_under_another_goes_negative: RecurringFailureMode = RecurringFailureMode {
   identity: "a_counter_acquired_under_one_predicate_and_released_under_another_goes_negative" as NonEmptyStr,
 
-  // FOUND SILENTLY WRONG. The figure lives in a shared dictionary read only by a stats endpoint; no request
-  // failed because of it, so no case could have seen it through a status code. Silent wrongness is below the
-  // ladder, not a rung on it. The ceiling is MechanicallyPreventable: one case refuses the state and it has
-  // been executed once by hand.
   rung: RungRead {
     found_at: FoundBelowTheLadder,
     standing: BelowCeiling {

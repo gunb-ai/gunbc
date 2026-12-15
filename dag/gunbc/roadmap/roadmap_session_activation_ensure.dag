@@ -6,9 +6,6 @@ import extdeps.systemd.systemctl
 import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-// The settle decision now takes the charge's fate as a reading (gunbc.compute.host_capacity). An activation
-// door settles exactly one unit, so it asks the single-reference question, which is one read of one partition
-// for one key -- the shape the pass pays once for ALL its keys.
 import gunbc.compute.host_capacity { compute_seat_charge_returned }
 import gunbc.compute.attempt_lifecycle {
   AttemptSlotKeysAbsent, attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysRefused,
@@ -29,33 +26,6 @@ import gunbc.roadmap.roadmap_session_placement {
   session_settlement_wire,
 }
 
-// ONE ACTIVATION IDENTITY FOR A SESSION CONTAINER: THE ATTEMPT'S OWN RECORD
-// (gunbc.recurring_failure_mode an_attempt_crashed_between_state_init_and_container_start_is_unrecoverable).
-//
-// The pair "placement record" + "transient unit" has no honest write order, so this module does not choose
-// one. It observes both sides under the identity the record already names (node, attempt key, hence unit),
-// decides over the PAIR, applies, and reads both sides back. It is an ensure over std.upsert_decision shaped
-// like gunbc.compute.compute_seat_ensure was (deleted 2026-11-29 when build seats became termed leases), and it adds no record, codec, path or start site: the record is
-// gunbc.roadmap.roadmap_session_placement's, the release is its settlement door (session_settle_one), and the
-// unit is the one the record names (session_unit), never one found by scanning.
-//
-// ROLLBACK-ONLY (operator ruling on the slice-2 derivation). There is no roll-forward: starting a unit from
-// a recovered record would be a second start site, and could start a second worker for an attempt whose first
-// start was merely slow. A recovery therefore only ever ends in a rolled-back absence; redispatch mints a
-// fresh attempt through normal admission.
-//
-//   unit live (any record state)                          -> Noop; never stopped, never collected
-//   record, no unit, inside the launch deadline           -> Noop (the start may be in flight)
-//   record, no unit, past the deadline / ended by record  -> Apply: release through the settlement door
-//   record, unit loaded and ENDED (failed/exited)         -> Apply: release, then reset-failed that unit
-//   release recorded, ended unit still loaded            -> Apply: reset-failed that unit
-//   no record, unit live or lingering                     -> Refuse, KEPT (legacy/debris: the slice-4 sweep)
-//   record foreign / unreadable, manager unreadable      -> Refuse, KEPT
-//
-// A unit is collected only when (1) the manager proves it ended, (2) its name is session_unit of THIS
-// record's node and attempt. Release precedes collection, so the evidence the settlement reads is gone only
-// after the record says so. Readback is independent of the door's own report: the placement is re-observed
-// and the unit re-read, and success is only "release recorded and unit not loaded".
 type ActivationPlan
   = ActivationRelease { node_id: String, attempt_key: String, reason: String }
   | ActivationReleaseThenCollect { node_id: String, attempt_key: String, reason: String }
@@ -84,8 +54,6 @@ fn activation_apply(plan: ActivationPlan) -> UpsertClassification<ActivationPlan
   UpsertClassification { verdict: Drifted, decision: Apply { plan: plan } }
 }
 
-// THE PURE DECISION over one attempt: the placement observation, the unit as the manager reads it, the
-// lifecycle (the unit, else its exit record), and the clock.
 fn session_activation_classify(
   node_id: String,
   attempt_key: String,
@@ -169,14 +137,10 @@ fn activation_released_wire(s: SessionSettlement) -> Bool {
     SessionSettlementDone { unit: _, why: _ } => true
     SessionSettlementKept { unit: _, why: _ } => false
     SessionSettlementRefused { unit: _, detail: _ } => false
-    // The retirement fires only when the partition's own history positively shows the charge acquired and
-    // then returned, so by the time this arm can be reached the seat is not held: the answer matches Done's,
-    // and it is not a claim that this settlement returned anything.
     SessionSettlementRetiredUncharged { unit: _, attempt: _, detail: _ } => true
   }
 }
 
-// THE READBACK: the placement is re-observed and the unit re-read. Both must agree the attempt is gone.
 fn session_activation_settled(
   stores: SessionPlacementStores,
   host: String,
@@ -270,7 +234,6 @@ fn session_activation_apply(
   }
 }
 
-// ONE ATTEMPT: observe, decide, apply, read back.
 fn session_activation_ensure_one(
   stores: SessionPlacementStores,
   host: String,
@@ -298,8 +261,6 @@ fn session_activation_ensure_one(
   }
 }
 
-// THE PASS enumerates the slot store -- the attempt's own records -- never the unit population, so a unit
-// no record names (another attempt's, or debris) is not even a subject. It runs after the settlement pass.
 fn session_activation_ensure_pass_at(
   stores: SessionPlacementStores,
   host: String,
@@ -317,9 +278,6 @@ fn session_activation_ensure_pass_at(
               match session_attempt_name_of(identity: rec.identity) {
                 Present { value: n } =>
                   match session_reference_ordinal(reference: rec.reference, node_id: n.node_id, attempt_key: n.attempt_key) {
-                    // Converge each held placement under ITS OWN ordinal -- a resumed worker's placement is
-                    // activated/collected on its resumed unit name, not the base one. A slot whose reference
-                    // is not this identity's own naming is foreign; keep it, touch nothing.
                     Absent => ActivationRefused { unit: k as String, reason: "the slot's reference is not a unit this attempt's naming can produce; it is kept" }
                     Present { value: ordinal } => session_activation_ensure_one(stores: stores, host: host, node_id: n.node_id, attempt_key: n.attempt_key, ordinal: ordinal, loaded_of: loaded_of, lifecycle_of: lifecycle_of, reset_failed: reset_failed, now: now)
                   }
@@ -361,9 +319,6 @@ fn session_activation_as_settlement(o: ActivationOutcome) -> SessionSettlement {
   }
 }
 
-// THE BELT'S ONE CALL: the ensure runs AFTER the settlement pass whose result it takes, so the order is a
-// data dependency and not a convention, and its outcomes ride the same result the spawn pass already
-// matches on. An unreadable slot store or clock refuses the whole pass, as the settlement does.
 fn session_activation_ensure_after_settlement(instance: HostDashboardInstance, stores: SessionPlacementStores, settled: SessionSettlePass) -> SessionSettlePass {
   match settled {
     SessionSettlePassRefused { detail: _ } => settled

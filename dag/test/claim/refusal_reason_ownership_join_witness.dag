@@ -31,27 +31,15 @@ import gunbc.refusal_reason_ownership_join {
   resolve_vocabulary_observation
 }
 
-// The reflection reads the live declaration index (v2.std.node_reflection).
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-// ---- THE REAL PATH: the stage vocabularies reflected, joined against the real rosters ----
 
 test fn every_producible_fatal_reason_is_owned_or_in_debt() -> Bool {
   is_empty(xs: refusal_reason_ownership_live_findings())
 }
 
-// THE ROUTE, NOT ONLY THE ANSWER (gunbc.design_argument::witness_one_interface, the pairing obligation): the resolve vocabulary
-// is read by reflection over its declared type and carried through the stage's own symbol function,
-// so an empty or unreflected vocabulary cannot make the join above green by having nothing to join.
 test fn resolve_vocabulary_is_reflected_from_its_type() -> Bool {
   match resolve_vocabulary_observation() {
     StageVocabularyReflected(v) =>
-      // MEASURED ELEVEN at this head, read off the reflection itself (`resolve_vocabulary_observation`
-      // over the eleven arms src/v2/compiler/resolve.dag declares). The pin said 10 because the count was
-      // minted before ResolveGeneratedReferenceDeclarationAbsent landed (#14209) and, while the nullary
-      // route was a host seam, this row never reached a verdict to notice: on main it is UNOBSERVED, not
-      // green. The row the node deleted is what made the count observable, and an expected value nobody
-      // executed is the hollow-green trap -- so the pin now names the measured number.
       length(xs: v.reasons) == 11
         && any(xs: v.reasons, predicate: fn(r) { r == ^resolve_reason_unbound_symbol })
     StageVocabularyUnreflectable { stage: _, type_name: _ } => false
@@ -108,8 +96,6 @@ fn is_two_stages(f: ReasonOwnershipFinding, reason: Symbol) -> Bool {
   }
 }
 
-// ---- SUPPLIED-VALUE CONTROLS ----
-
 fn planted_vocabulary(reasons: List<Symbol>) -> List<StageRefusalVocabulary> {
   [StageRefusalVocabulary { stage: "v2.compiler.planted", reasons: reasons }]
 }
@@ -122,7 +108,6 @@ fn fatal_row(cause: Symbol) -> CauseOwnership {
   }
 }
 
-// RED: a stage declares a new fatal reason and nothing owns it.
 test fn new_reason_without_a_row_refuses() -> Bool {
   let findings = refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_new_fatal_reason]),
@@ -134,7 +119,6 @@ test fn new_reason_without_a_row_refuses() -> Bool {
     && any(xs: findings, predicate: fn(f) { is_unowned(f: f, reason: ^planted_new_fatal_reason) })
 }
 
-// GREEN: the same reason with an ownership row.
 test fn new_reason_with_a_fatal_row_passes() -> Bool {
   is_empty(xs: refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_new_fatal_reason]),
@@ -144,7 +128,6 @@ test fn new_reason_with_a_fatal_row_passes() -> Bool {
   ))
 }
 
-// GREEN: an existing reason carried as open debt.
 test fn open_debt_admits_a_rostered_reason() -> Bool {
   is_empty(xs: refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason]),
@@ -154,8 +137,6 @@ test fn open_debt_admits_a_rostered_reason() -> Bool {
   ))
 }
 
-// RED: a debt row removed with no disposition -- the reason is still producible and now unowned,
-// and the pinned universe no longer matches.
 test fn debt_row_removed_without_disposition_refuses() -> Bool {
   let findings = refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason]),
@@ -166,7 +147,6 @@ test fn debt_row_removed_without_disposition_refuses() -> Bool {
   any(xs: findings, predicate: fn(f) { is_resized(f: f, pinned: 1, observed: 0) })
 }
 
-// RED: a debt row removed after its producer was deleted, still with no disposition.
 test fn debt_row_removed_after_producer_deletion_still_refuses() -> Bool {
   let findings = refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: []),
@@ -178,7 +158,6 @@ test fn debt_row_removed_after_producer_deletion_still_refuses() -> Bool {
     && any(xs: findings, predicate: fn(f) { is_resized(f: f, pinned: 1, observed: 0) })
 }
 
-// RED: a new producer admitted by adding a debt row instead of an ownership row.
 test fn debt_row_added_for_a_new_reason_refuses() -> Bool {
   let findings = refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason, ^planted_new_fatal_reason]),
@@ -193,7 +172,6 @@ test fn debt_row_added_for_a_new_reason_refuses() -> Bool {
     && any(xs: findings, predicate: fn(f) { is_resized(f: f, pinned: 1, observed: 2) })
 }
 
-// GREEN: each typed disposition ends a debt when its cause holds.
 test fn dispositions_discharge_debt_when_their_cause_holds() -> Bool {
   is_empty(xs: refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason]),
@@ -206,7 +184,6 @@ test fn dispositions_discharge_debt_when_their_cause_holds() -> Bool {
   ))
 }
 
-// RED: each disposition whose cause does not hold.
 test fn dispositions_refuse_when_their_cause_does_not_hold() -> Bool {
   let findings = refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason, ^planted_owned_reason]),
@@ -225,7 +202,6 @@ test fn dispositions_refuse_when_their_cause_does_not_hold() -> Bool {
     && any(xs: findings, predicate: fn(f) { is_open_but_not_producible(f: f, reason: ^planted_deleted_reason) })
 }
 
-// RED: one reason declared by two stages is two authorities for one identity.
 test fn reason_declared_by_two_stages_refuses() -> Bool {
   any(
     xs: refusal_reason_ownership_findings(

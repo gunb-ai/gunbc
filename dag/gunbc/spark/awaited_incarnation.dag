@@ -6,28 +6,6 @@ import std.optional { Present, Absent }
 import product.host_identity { HostIdentity }
 import std.measure { Second }
 
-// ── ONE INCARNATION AND ONE DEADLINE, END TO END (side-chat ruling on #13319 at 43cc61a0) ─────────
-//
-// THE SEAM THE RULING FOUND. The transport wait captured the head's container id and derived an absolute
-// deadline from its StartedAt; the rank readback was bound to that id; and then the front-door wait was
-// handed only the container NAME, re-resolved it, captured whichever incarnation answered by then, and
-// derived a NEW deadline from that one's start. A head replaced between the readback and the front door
-// would have been given a fresh window, answered, and committed -- on transport and realization evidence
-// that belonged to the incarnation before it. And a probe that SUCCEEDED was accepted without the deadline
-// being consulted, so a success that crossed the deadline while it ran was accepted too.
-//
-// SO THE AWAITED INCARNATION IS ONE TYPED VALUE -- the exact container id and its absolute deadline, both
-// on the clock of the host that runs it -- minted once by the transport wait and CARRIED: the readback
-// binds to it, the front-door plan is rendered from it (it never resolves or derives either again), and
-// the front-door wait refuses unless the name still resolves to exactly that id. #13365's converge
-// readback carries the same value.
-//
-// AND THE ACCEPTANCE IS DECIDED HERE, NOT IN SHELL. The wait loop on the host only OBSERVES: it prints the
-// awaited value, then one line per poll -- the incarnation read by name before the probe, the probe's
-// result, the incarnation read after it, and the host clock after that -- and stops at the first success,
-// the first change, or the deadline. Whether that trace is an observation of the awaited incarnation
-// within its deadline is spark_native_wait_verdict below, a pure function, so the reds that pin it run
-// the decision the transaction actually consumes rather than matching the script's text.
 type AwaitedIncarnation {
   host: HostIdentity
   id: NonEmptyStr
@@ -48,15 +26,11 @@ type AwaitedTrace {
   served: String?
 }
 
-// A WAIT LEG THAT OUTLIVED ITS BOUND IS ITS OWN ARM (valiant-crab-775, after run 37304585650): the leg runs
-// under a client bound derived from the awaited deadline, and one the bound killed is a typed refusal
-// naming the bound, never an open session the step timeout ends 87 minutes later.
 type AwaitedVerdict
   = AwaitedObserved { awaited: AwaitedIncarnation }
   | AwaitedRefused { host: HostIdentity, cause: String }
   | AwaitedLegOutlivedBound { host: HostIdentity, bound: Second }
 
-// THE WORDS THE LOOP PRINTS, one datum each, read by the parser below and by the script renderer.
 data awaited_header_word: String = "awaited"
 data awaited_poll_word: String = "poll"
 data awaited_served_word: String = "served"
@@ -71,10 +45,6 @@ fn awaited_fields(line: String) -> List<String> {
   split(s: trim(s: line), delimiter: awaited_field_separator)
 }
 
-// HOST-CLOCK INSTANTS ARE EpochSecs (std.types; review 76436), never a bare Int. A parsed Int cannot be
-// cast to the refinement, so after the negative check the expected type of Present mints it (the shape
-// retired gunbc.instruments.fabric_capacity_standing (deleted #13779) epoch_secs_from_non_negative uses): a negative instant is a
-// broken clock and is refused as unread, never carried.
 fn awaited_int(text: String) -> EpochSecs? {
   match parse_int(s: trim(s: text)) {
     Absent => none
@@ -115,13 +85,6 @@ fn awaited_trace_of(stdout: String) -> AwaitedTrace {
   }
 }
 
-// THE DECISION. The loop stops at its first success, first change, or the deadline, so the LAST poll is the
-// one that decides; every earlier poll was a failed probe on the awaited incarnation within the deadline.
-// Accepted only if, on that poll: the name resolved to exactly the awaited id, running and never restarted,
-// BEFORE the probe; the probe succeeded; the same reading held AFTER it; and the host clock read after the
-// probe was still before the deadline -- a success that crossed the deadline while it ran is refused.
-// EXPECTED, when supplied, is the value the wait was handed (the front door): the trace's own header must
-// carry exactly it, so a wait that recaptured or re-derived anything is refused.
 fn awaited_verdict(host: HostIdentity, trace: AwaitedTrace, expected: AwaitedIncarnation?) -> AwaitedVerdict {
   match trace.awaited_id {
     Absent => AwaitedRefused { host: host, cause: "the wait printed no awaited incarnation" }
@@ -168,7 +131,6 @@ fn awaited_for_host(awaited: List<AwaitedIncarnation>, host: HostIdentity) -> Aw
   first(filter(awaited, a => (a.host as String) == (host as String)))
 }
 
-// THE READBACK BINDING: a verified rank whose container is not the awaited one refuses.
 fn awaited_binding_refusal(host: HostIdentity, verified_id: String, awaited: List<AwaitedIncarnation>) -> String? {
   match awaited_for_host(awaited: awaited, host: host) {
     Absent => Present { value: "no awaited incarnation was observed for this host, so the verified container cannot be bound to the one whose announcement was observed" }

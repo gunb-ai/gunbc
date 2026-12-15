@@ -297,12 +297,6 @@ test fn w_the_altra_pcb_world_constructs_as_a_partial_preview() -> Bool {
   }
 }
 
-// THE SOCKET LEFT THE MISSING-DOCUMENT POPULATION AND HAS ITS OWN. It used to be counted as a
-// missing document naming "ILM4926", which told a reader to go and find a document by that name.
-// ILM4926 is not a document; it is a designation whose vendor and orderable part are unresolved,
-// so it is its own cause and its own count. Component missing-document is zero. The board land
-// pattern is a commercial-access ATTACHMENT obligation (Customer Connect); attachment causes are
-// not folded into pcb_cause_counts or the legend population string.
 test fn w_the_world_carries_five_established_twelve_unselected_and_one_attachment_part_unresolved() -> Bool {
   match world_or_empty() {
     Absent => false
@@ -444,11 +438,6 @@ test fn w_the_processor_package_renders_at_cited_body_dimensions() -> Bool {
   }
 }
 
-// THE SOCKET IS NEITHER A MISSING DOCUMENT NOR A PLAIN UNSELECTED PART, and this witness used to
-// assert the first of those. The scene said "missing document: ILM4926", which sends a reader to
-// look for a document with that name; no such document is missing. What is unresolved is which
-// vendor part the designation buys. The marker now carries the designation AND the real reason,
-// and both are asserted here so neither can be dropped back into the other.
 test fn w_the_socket_names_its_designation_and_its_real_unresolved_reason() -> Bool {
   match scene_or_empty() {
     Absent => false
@@ -473,11 +462,6 @@ test fn w_unselected_roles_render_as_unselected_part() -> Bool {
   }
 }
 
-// COUNTED ON THE CLASS ATTRIBUTE, NOT THE BARE NAME. These counts previously matched the class
-// name anywhere in the document, which was an accurate element count only because nothing else
-// mentioned those names. The emitted stylesheet mentions every one of them, so the old needle
-// started counting its own selectors -- a proxy that silently stopped measuring elements. The
-// attribute form counts elements, which is what the claim was always about.
 test fn w_subset_bodies_are_not_drawn_as_checked() -> Bool {
   match scene_or_empty() {
     Absent => false
@@ -516,12 +500,6 @@ test fn w_every_world_component_identity_appears_in_the_scene() -> Bool {
   }
 }
 
-// THE BOARD LAND PATTERN DROPPED OUT OF THIS LIST ON 2026-08-23 AND THAT IS THE CORRECT OUTCOME.
-// The label is emitted per OPEN obligation, so a resolved layer has no label to find; asserting
-// its presence would now be asserting that a solved problem is still unsolved. The two layers that
-// remain open keep their assertions, and the count conjunct is what stops this from silently
-// becoming weaker: it ties the number of emitted labels to the obligation population rather than
-// to a list someone remembered to update, so a layer resolving or regressing moves both together.
 test fn w_mounting_and_socket_attachment_obligations_appear() -> Bool {
   match world_or_empty() {
     Absent => false
@@ -534,18 +512,6 @@ test fn w_mounting_and_socket_attachment_obligations_appear() -> Bool {
   }
 }
 
-// THE BOARD LAND PATTERN IS NO LONGER AN OPEN OBLIGATION, AND THE WITNESS INVERTED RATHER THAN
-// WEAKENED. It asserted the layer sat behind a commercial gate, because its only route ran through
-// Ampere Customer Connect. The socket vendor supplied the geometry on 2026-08-23, so the layer is
-// established, its carriage is decided, subject_blocker returns Absent for it, and it drops out of
-// the obligation list entirely.
-//
-// ASSERTING ITS ABSENCE ALONE WOULD BE A WEAKER TEST THAN THE ONE IT REPLACES, so the second half
-// is what keeps it honest: obligations still EXIST for other layers, and the fold that produced
-// this one still discriminates causes. Without that conjunct this witness would also pass if
-// attachment_obligations were empty for a reason having nothing to do with the land pattern --
-// an empty-observation narrow, which is the failure mode DESIGN names as strictly worse than the
-// widen it forbids, because a widen is merely expensive and a narrow is silently uncovered.
 test fn w_the_board_land_pattern_is_no_longer_an_open_obligation() -> Bool {
   match world_or_empty() {
     Absent => false
@@ -753,13 +719,6 @@ test fn w_attachment_label_offsets_are_micrometre_measures() -> Bool {
     && micrometer_count(m: attachment_label_step) > 0
 }
 
-// THE DISCRIMINATING CONTROL FOR THE CAPABILITY GATE. The world below is the real one with every
-// capability standing replaced by CapabilityRefused, which is the mutation that used to admit it:
-// the old projection answered Absent for a refused capability, so an all-refused world read as a
-// world with nothing outstanding and fell through to the placement check. That it did not in fact
-// reach AdmittedPcbWorld was an accident of placement failing for an unrelated reason, and an
-// accident is not a wall. This asserts the refusal is produced BY the capability gate -- naming
-// the first refused capability -- rather than by whatever else happens to be broken.
 fn all_capabilities_refused(w: PcbWorld) -> PcbWorld {
   let p = pcb_world_physical(w: w)
   pcb_world(
@@ -811,8 +770,6 @@ test fn w_a_world_whose_capabilities_are_all_refused_is_not_admitted() -> Bool {
   }
 }
 
-// AND THE PROJECTION ITSELF, asserted directly rather than only through admission, so that a
-// future admission path cannot quietly stop consulting it without a witness going red.
 test fn w_a_refused_capability_is_reported_as_outstanding() -> Bool {
   match world_or_empty() {
     Absent => false
@@ -833,13 +790,6 @@ test fn w_a_refused_capability_is_reported_as_outstanding() -> Bool {
   }
 }
 
-// THE DISCRIMINATING CONTROL FOR THE REFUSED SUBSET. This is the exact world the old projection
-// hid: an established subset whose geometry REFUSED, with parts still owed. The subset arm carried
-// the nested PhysicalAdmission and the projection bound it to `_`, so the count of what was not
-// examined survived and the verdict on what WAS examined was discarded -- two colliding bodies
-// rendered as "checked over established subset only", which reads as incomplete but clean. It was
-// not clean; the only geometry this board had actually performed had failed. Both halves are
-// asserted: the refusal reaches the world, and the word that used to hide it is absent.
 fn refused_subset_standing() -> BoardBodyLayoutStanding {
   BodyLayoutCheckedOverEstablishedSubsetOnly {
     parts_still_owed: 13,
@@ -872,10 +822,6 @@ test fn w_a_refused_subset_does_not_project_as_a_checked_subset() -> Bool {
   }
 }
 
-// MOVING CLOCKS OFF THE PHYSICAL ROSTER AND ADMITTING CANDIDATE BODY ENVELOPES DID NOT STOP
-// REPORTING UNESTABLISHED FUNCTIONS. Clocks have no providers; host PHY, power stage, and power
-// good have cited bodies but candidate-only justifications — all must reach the scene as functional
-// obligations rather than reading as geometrically established connectivity or control.
 test fn w_unestablished_functions_reach_the_scene_including_candidate_body_providers() -> Bool {
   match world_or_empty() {
     Absent => false
@@ -895,9 +841,6 @@ test fn w_unestablished_functions_reach_the_scene_including_candidate_body_provi
   }
 }
 
-// AND CLOCKS ARE NOT COMPONENTS
-// "fixed" the missing clock parts by re-adding the roles. No planned component fills a clock
-// function, so nothing in the geometric population claims a clock device exists.
 test fn w_no_clock_device_appears_in_the_physical_population() -> Bool {
   match scene_or_empty() {
     Absent => false
@@ -908,12 +851,6 @@ test fn w_no_clock_device_appears_in_the_physical_population() -> Bool {
   }
 }
 
-// THE DOCUMENT CARRIES ITS OWN PRESENTATION. Without this the emitted SVG was semantically
-// complete and visually unreadable: class names with no sizes, rendered at a user agent default
-// inside a coordinate space measured in micrometres. A viewer had to supply a stylesheet from
-// outside, which means the artifact was not self-contained and two people looking at the same
-// emission could see different things. The sizes are asserted against the typed rows rather than
-// spelled again here, so editing a size cannot leave this witness agreeing with a stale number.
 test fn w_the_emitted_document_carries_its_own_type_sizing() -> Bool {
   match scene_or_empty() {
     Absent => false
@@ -925,10 +862,6 @@ test fn w_the_emitted_document_carries_its_own_type_sizing() -> Bool {
   }
 }
 
-// AND NO SELECTOR SURVIVED THE TEXT ESCAPE MANGLED. The style content is emitted through the
-// medium's ordinary escape, so a child combinator or an ampersand would arrive as an entity and
-// the rule would be silently dropped -- present in the document, matching nothing. This asserts
-// the escape did not fire, which is the failure that looks like success.
 test fn w_no_style_selector_was_escaped() -> Bool {
   match scene_or_empty() {
     Absent => false
@@ -939,13 +872,6 @@ test fn w_no_style_selector_was_escaped() -> Bool {
   }
 }
 
-// THE SECOND UNREALIZED FUNCTION SITS BELOW THE FIRST ONE'S REASON LINE, asserted on the emitted
-// coordinate rather than on the constants. An earlier version of this witness compared the label
-// step against the cause drop, which is a fact about two data rows and stays true no matter what
-// the fold does with them -- it passed with the defect reinstated, which makes it evidence that
-// cannot fail. This derives the expected y for the second functional label from the same rows the
-// emitter uses and looks for it attached to that label in the document, so reverting the fold to
-// advance by one moves the label to a different coordinate and turns this red.
 fn expected_second_function_label() -> String {
   match world_or_empty() {
     Absent => ""
@@ -965,17 +891,6 @@ test fn w_the_second_function_label_clears_the_first_ones_cause_line() -> Bool {
   }
 }
 
-// CONTROL 3 -- TWO BOARDS THAT SHIP THE SAME MEMORY ARE STILL DIFFERENT BOARDS IF THE COPPER
-// DIFFERS. The twin below is `altra_1p_minimum` in every axis the previous comparison could see:
-// identical production population, identical PCIe breakout, identical governing intent. It differs
-// only in routing eight channels instead of four -- a different stackup, a different layer count,
-// a different fabrication order. Complete-design comparison must therefore separate them, and the
-// world must refuse to hand this board the plan that was drawn for the four-channel one.
-//
-// THIS IS THE ARM THAT WAS SILENTLY WRONG BEFORE THE CUT. The old comparison read intent, populated
-// topology and lane count and had no routed axis at all, so it answered EQUAL here and the twin
-// would have been handed a plan drawn for different copper. The witness is written against the
-// refusal rather than against the comparison so that it is a claim about what a consumer does.
 fn same_population_different_copper() -> AltraMinimalMotherboard {
   AltraMinimalMotherboard {
     design: RevARoutedMemoryDesign {
@@ -1012,9 +927,6 @@ test fn w_a_board_differing_only_in_routed_copper_is_refused_the_canonical_plan(
   }
 }
 
-// THE PAIRED POSITIVE CONTROL. The canonical board itself still reaches a world, so the witness
-// above is discriminating on the routed axis rather than reporting that this entry point refuses
-// everything handed to it.
 test fn w_the_canonical_board_still_reaches_its_world() -> Bool {
   match altra_pcb_world_for(d: altra_1p_minimum) {
     PartialPcbWorldReady { value: _ } => true
@@ -1023,17 +935,6 @@ test fn w_the_canonical_board_still_reaches_its_world() -> Bool {
   }
 }
 
-// A BOARD THE JUDGE REFUSES CANNOT REACH A WORLD, and this witness deliberately claims only that.
-// An earlier revision of this block asserted it as evidence that the JUDGE prevents an unadmitted
-// board from being planned. Review 5095322755 showed it cannot: `altra_pcb_world_for` compares the
-// board against the canonical one first, so this non-canonical board refuses as
-// PcbDesignPlanUnavailable before admission is consulted, and deleting the judge would leave this
-// green. The gate evidence now lives where it discriminates, on the plan constructor itself
-// (`w_RED_the_plan_constructor_refuses_a_board_the_judge_rejects` in the placement suite).
-//
-// IT IS KEPT RATHER THAN DELETED because the claim it DOES support is still worth holding: no
-// board unequal to the canonical one reaches a world through this entry point. The name says that
-// and nothing more.
 fn a_board_unequal_to_the_canonical_one() -> AltraMinimalMotherboard {
   AltraMinimalMotherboard {
     design: RevARoutedMemoryDesign {

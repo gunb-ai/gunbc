@@ -14,42 +14,15 @@ import v2.workflow.compile_door_cause_ownership {
 }
 import v2.compiler.resolve { ResolveRefusalReason, resolve_refusal_reason_symbol }
 
-// EVERY PRODUCIBLE FATAL REASON HAS AN OWNER, JOINED ON THE MERGE PATH.
-//
-// gunbc.recurring_failure_mode refusal_producer_lands_without_its_ownership_row: a stage gained a
-// fatal refusal reason while v2.workflow.compile_door_cause_ownership known_frontier_causes carried
-// no ownership row for it, and the only join between the two facts was the native route's
-// admission, which no merge waits on. This module is that join moved onto the landing path.
-//
-// THE PRODUCIBLE SET IS DERIVED FROM THE STAGES' OWN CLOSED VOCABULARIES, never a hand list and
-// never a text walk (operator ruling on this lane, 2026-09-30: a closed coproduct per stage, in the
-// stage's own module, and 'producible' is the union over those types). Each stage contributes one
-// reflection below: the variants of its declared type, carried through its own symbol function, so
-// the reason a variant names is the reason the stage's diagnostics refuse under. A stage whose
-// vocabulary has not been modelled contributes nothing -- that population is declared as the rung
-// drop gunbc.rung_drop fatal_reasons_outside_a_closed_stage_vocabulary, not assumed empty.
-//
-// THE JOIN IS PURE AND TAKES ITS INPUTS AS VALUES (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface): refusal_reason_ownership_findings reads a vocabulary list, an ownership roster and a
-// debt roster, so the controls supply planted vocabularies and rosters while exactly one claim runs
-// the real reflections against the real rosters.
-
 type StageRefusalVocabulary {
   stage: String
   reasons: List<Symbol>
 }
 
-// A stage's reflected vocabulary, or the refusal to reflect it -- never an empty list standing for
-// a type the reflection could not read (gunbc.design_argument::fail_closed, a failure arm refuses, never widens).
 type StageVocabularyObservation
   = StageVocabularyReflected(StageRefusalVocabulary)
   | StageVocabularyUnreflectable { stage: String, type_name: Symbol }
 
-// THE DEBT CONTRACT (gunbc.design_argument::fail_closed: a monotone debt contract over a closed subject universe). The
-// reasons already producible without a ownership row when this join landed are named here one by
-// one; the join is set membership at identity grain, never a count. A row is never deleted: when its
-// debt ends it takes the disposition that ended it, so a removal always carries its cause, and the
-// row count is pinned to the universe size below so that a deleted or an added row both refuse.
 type ReasonDebtStanding
   = DebtOpen
   | DischargedByOwnershipRow
@@ -99,7 +72,6 @@ fn reason_is_producible(reason: Symbol, vocabularies: List<StageRefusalVocabular
   stages_declaring(reason: reason, vocabularies: vocabularies) > 0
 }
 
-// PRODUCER SIDE: every declared reason is owned by an ownership row or carries open debt.
 fn producible_reason_findings(
   vocabularies: List<StageRefusalVocabulary>,
   owners: List<CauseOwnership>,
@@ -170,7 +142,6 @@ fn refusal_reason_ownership_findings(
   }
 }
 
-// An unreflectable vocabulary is a finding of its own; the vocabularies that did reflect are joined.
 fn observations_findings(
   observations: List<StageVocabularyObservation>,
   owners: List<CauseOwnership>,
@@ -195,8 +166,6 @@ fn observations_findings(
     refusal_reason_ownership_findings(vocabularies: reflected, owners: owners, debt: debt, universe_size: universe_size)
   )
 }
-
-// ---- THE STAGE VOCABULARIES, ONE REFLECTION PER STAGE ----
 
 fn resolve_refusal_reason_discriminant(value: ResolveRefusalReason) -> Symbol {
   discriminant(v: value)
@@ -223,19 +192,6 @@ fn stage_vocabulary_observations() -> List<StageVocabularyObservation> {
   [resolve_vocabulary_observation()]
 }
 
-// ---- THE DEBT ROSTER ----
-
-// The size of the closed universe the debt roster was minted over. It changes only with the roster's
-// own rows, and only when a stage vocabulary is first modelled and brings its existing unowned
-// reasons in with it -- never to admit a new producer, which must carry a ownership row instead.
-// MEASURED, AND IT MOVED ON THIS NODE: `resolve_vocabulary_observation` below reflects its vocabulary
-// through the compiler-realized nullary row, and with that route live the reflection carries ELEVEN
-// reasons where the pin was minted over eight. The eleventh arm without a row,
-// `resolve_reason_generated_reference_declaration_absent`, is the reason this join exists to catch:
-// it landed in the resolve coproduct (#14209) while no ownership row landed with it, and the only join
-// that could see the gap sat off the merge path. It is not a NEW producer -- the producer predates this
-// node and its owner has always owed a row -- so it enters the way an existing unowned reason enters a
-// first-modelled vocabulary: as open debt, with the universe size moved to the measured count.
 data refusal_reason_ownership_debt_universe_size: Int = 9
 
 data refusal_reason_ownership_debt: List<ReasonOwnershipDebt> = [

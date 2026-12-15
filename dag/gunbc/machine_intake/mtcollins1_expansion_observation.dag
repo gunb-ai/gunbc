@@ -12,37 +12,6 @@ import extdeps.ampere.mt_collins_1u_product_brief.specifications {
   OcpSlotStanding, OcpMezzanineSlotPresent, NoOcpSlot, mt_collins_1u_ocp_slot,
 }
 
-// A report relayed by eager-owl-205, not an inspection performed by this session, on the shape of
-// gunbc.machine_intake.mtcollins1_dimm_connector_observation. The unit is named through its
-// existing intake receipt rather than a newly invented fleet identity.
-//
-// WHY THIS MODULE IS PUBLIC, stated because the nearer authority points the other way.
-// extdeps.ampere.mt_collins_1u_product_brief.specifications says slot OCCUPANCY belongs in the
-// private held-unit receipts. The nearer precedent disagrees in practice: the DIMM connector
-// observation is a per-unit operator report and it is public. This module follows the precedent it
-// is copied from and states the divergence so a reviewer can move it rather than discover it. What
-// is here is chassis STRUCTURE an operator reported, not an inventory of what is installed in it.
-// The 2026-09-14 report is an INTERIOR one and the arms below moved accordingly; the module stayed
-// public because the precedent above is about the kind of fact, not about which panel it was seen
-// through.
-// THE UNIT IS NOT RE-DECLARED. gunbc.machine_intake.mtcollins1_dimm_connector_observation already
-// names this machine through its intake receipt; a second DeclarationRef literal pointing at the
-// same access observation would be one fact with two authors (gunbc.design_argument::single_authority). Imported instead,
-// so a change of unit identity moves in one place.
-
-// THE DISTINCTION THIS MODULE EXISTS TO HOLD. An APERTURE is a hole in the rear panel. A RISER
-// ASSEMBLY is the bracket, connector and retention hardware behind it. A chassis ships with
-// apertures whether or not risers are fitted -- that is what a blanking plate is for. Collapsing the
-// two would convert a platform capacity into a unit fact, which is the same error as reading "this
-// DIMM type is supported" into "this population will train".
-//
-// THE DISTINCTION EARNED ITS KEEP ON 2026-09-14 AND THIS IS THE RECEIPT. The operator answered "the
-// bays are not occupied", which is an answer to OCP BAY OCCUPANCY and is not an answer about riser
-// cages at all: a position can be unoccupied AND unfitted (blanking plate, nothing to plug into) or
-// unoccupied BUT fitted (empty cage, ready for a card), and those give OPPOSITE verdicts for the
-// candidate card. Applying that one sentence to both arms would have been exactly the collapse above.
-// The narrower question was asked separately and answered separately, and the two arms below carry
-// the two answers rather than one answer twice.
 type RearApertureReport {
   aperture_count: Nat
   aperture_note: NonEmptyStr
@@ -52,20 +21,6 @@ type RiserOccupancy
   = RiserPositionsFitted { positions: Nat, evidence: NonEmptyStr }
   | RiserPositionsUnobserved { settled_by: NonEmptyStr }
 
-// DECLARED FRONTIER (gunbc.design_argument::consumption), stated because nothing in THIS closure branches on
-// ocp_physical_variant. CONSUMER: the part-admission fold in gunbc#11353
-// (session/quiet-swift-866), which matches OcpPhysicalVariantUnresolved and carries its settled_by
-// into Admitted.physical_fit = PhysicalFitUnresolved with scope InterfaceGenerationOnly, so an
-// admitted OCP 3.0 card reads as admitted-on-generation and unresolved-on-fit rather than settled.
-// TRIGGER: that PR landing on main. It is written and validated today, not an intention -- it is
-// held draft only until this module lands, because its diff would otherwise re-propose these files.
-// If #11353 is abandoned, this type and field come out rather than waiting for another consumer.
-//
-// GENERATION AND PHYSICAL VARIANT ARE TWO FACTS. The 1U brief states "OCP 3.0 mezzanine card with
-// multi-host support" and does not state SFF or thumbscrew retention, and OCP NIC 3.0 defines SFF
-// alongside other physical variants -- so the generation does not imply the variant. Carried here
-// rather than in a consumer so a part-admission fold can cite this evidence without minting a
-// second per-unit observation. Found by quiet-swift-866 reading the brief rather than the summary.
 type OcpPhysicalVariantStanding
   = OcpPhysicalVariantCited { variant: NonEmptyStr, authority: NonEmptyStr }
   | OcpPhysicalVariantUnresolved { settled_by: NonEmptyStr }
@@ -111,11 +66,6 @@ data mtcollins1_expansion_observation: MtCollinsExpansionOperatorObservation = M
   },
 }
 
-// WHAT THE UNIT OFFERS, which is a different question from what the platform permits. The platform
-// half is already modelled and is imported rather than restated: mt_collins_1u_expansion carries
-// the "up to 2x FHHL PCIe Gen4 x16" upper bound and mt_collins_1u_ocp_slot carries the OCP 3.0
-// mezzanine standing. This fold joins those with the observation above and refuses to answer
-// further than the evidence reaches.
 type AttachmentPointStanding
   = AttachmentPointOffered { positions: Nat, basis: NonEmptyStr }
   | AttachmentPointOccupied { basis: NonEmptyStr }

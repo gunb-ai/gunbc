@@ -7,9 +7,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A where clause's predicates are separated by a REQUIRED comma (v2.extdeps.languages.dag
-// dag_grammar_where_refinement_clause_expr), as v1 02_parse parse_predicates_acc reads them, so a
-// clause stops where its predicates stop instead of running on into the identifiers after it.
 data alias_then_service_source: String = "module probe.where_comma\n\ntype Element = String where brand(\"Element\")\n\nservice browser.Context {\n  operation Launch {\n    input { profile_path: String }\n  }\n}\n"
 data two_predicates_source: String = "module probe.where_comma\n\ntype Port = Int where range(min: 1, max: 9), brand(\"Port\")\n"
 data adjacent_predicates_source: String = "module probe.where_comma\n\ntype Port = Int where range(min: 1, max: 9) brand(\"Port\")\n"
@@ -21,8 +18,6 @@ fn parses(tag: String, text: String) -> Bool {
   }
 }
 
-// Each parse is computed ONCE as a nullary value, enrolled WARM in
-// v2.workflow.floor_pure_producer_share, and each claim reads it.
 fn alias_then_service_parsed() -> Bool { parses(tag: "alias_then_service", text: alias_then_service_source) }
 fn two_predicates_parsed() -> Bool { parses(tag: "two_predicates", text: two_predicates_source) }
 fn adjacent_predicates_parsed() -> Bool { parses(tag: "adjacent_predicates", text: adjacent_predicates_source) }

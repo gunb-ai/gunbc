@@ -18,16 +18,10 @@ import gunbc.oracle_oci.api {
   oci_signed_exchange, oci_tenancy_ocid, oci_api_key_id, oci_identity_host,
 }
 
-// ── THE COMPARTMENT ───────────────────────────────────────────────────────────────────────────
-//
-// One compartment, directly under the root (the tenancy), holding everything this repository
-// creates on the free tier. Its name is unique among its siblings, so the name is its identity for
-// this converge. The description is required by CreateCompartment.
 data oci_free_compartment_name: NonEmptyStr = "gunbc-always-free"
 
 data oci_free_compartment_description: NonEmptyStr = "gunbc: Always Free compute, created and converged by gunbc.oracle_oci.compartment_ensure"
 
-// Oracle's lifecycle states for a compartment, from its SDK's Compartment model.
 type OciCompartmentState
   = CompartmentCreating
   | CompartmentActive
@@ -45,8 +39,6 @@ fn oci_compartment_state(raw: String) -> OciCompartmentState {
   else { CompartmentStateUnknown { raw: raw } }
 }
 
-// An ADMITTED compartment row: its id, name and lifecycle state were each present as a non-empty
-// string, so none of them is a stand-in.
 type OciCompartment {
   id: NonEmptyStr
   name: NonEmptyStr
@@ -68,8 +60,6 @@ type OciCompartmentRead
   | CompartmentReadInaccessible { status: Int, body: String }
   | CompartmentReadRefused { cause: NonEmptyStr }
 
-// A complete list whose every row is admitted, or a refusal. A malformed row refuses the read rather
-// than being filtered out, because filtering it would turn "could not read" into "absent".
 fn classify_oci_compartment_list(exchange: OciExchange) -> OciCompartmentRead {
   match classify_oci_list(operation: "ListCompartments", exchange: exchange) {
     OciListRefused { cause } => CompartmentReadRefused { cause: cause }
@@ -120,10 +110,6 @@ fn oci_live_namesakes(compartments: List<OciCompartment>) -> List<OciCompartment
   filter(compartments, c => (c.name as String) == (oci_free_compartment_name as String) && oci_compartment_is_live(c: c))
 }
 
-// PURE, SO EVERY ARM IS WITNESSABLE OVER A SUPPLIED READ. A deleted compartment of the same name is
-// history, not a holder of the name for this decision. One live compartment that is ACTIVE is the
-// goal. One that is still CREATING refuses with "re-run", because readback has not reached the goal
-// yet. Two live compartments of one name is a conflict this converge does not resolve.
 fn classify_oci_compartment_ensure(read: OciCompartmentRead) -> UpsertClassification<OciCompartmentCreatePlan> {
   match read {
     CompartmentReadRefused { cause } => oci_compartment_refuse(verdict: UnknownRefused, reason: concat("THE COMPARTMENT READ WAS REFUSED, NOTHING CREATED: ", cause as String))
@@ -151,9 +137,6 @@ fn classify_oci_compartment_ensure(read: OciCompartmentRead) -> UpsertClassifica
   }
 }
 
-// THE COMPARTMENT AS THE NEXT CONVERGE'S INPUT. Network and instances are created inside it, so they
-// need its id, and they get it as a typed value from the read that classified converged, never by
-// re-reading or by parsing a receipt line.
 type OciCompartmentStanding
   = CompartmentReady { id: NonEmptyStr }
   | CompartmentNotReady { cause: NonEmptyStr }
@@ -174,8 +157,6 @@ fn oci_compartment_standing_of(read: OciCompartmentRead) -> OciCompartmentStandi
     }
   }
 }
-
-// ── THE EFFECTFUL HALF ────────────────────────────────────────────────────────────────────────
 
 fn oci_compartment_line(classified: UpsertClassification<OciCompartmentCreatePlan>, detail: String) -> String {
   join(["oci compartment ", oci_free_compartment_name as String, " verdict=", observation_verdict_label(verdict: classified.verdict), " decision=", upsert_decision_label(decision: classified.decision), " ", detail], "")
@@ -203,9 +184,6 @@ fn oci_compartment_stopped(line: String) -> OciCompartmentEnsureOutcome {
   OciCompartmentEnsureOutcome { line: line, standing: CompartmentNotReady { cause: line as NonEmptyStr } }
 }
 
-// Create is not trusted as the answer. After a 200, the compartment is read back through the same
-// complete list, and only that read decides the outcome, reason included. A just-created compartment
-// is normally CREATING, so the first run ends "re-run" and the second ends converged.
 fn apply_oci_compartment_create(plan: OciCompartmentCreatePlan) -> OciCompartmentEnsureOutcome uses net: Network {
   match oci_signed_exchange(shape: OciPostJson { text: plan.body }, host: oci_identity_host, path_and_query: "/20160918/compartments") {
     OciExchangeRefused { cause } => oci_compartment_stopped(line: concat("oci compartment create refused before an answer: ", cause as String))
@@ -236,8 +214,6 @@ fn oci_compartment_held(outcome: OciCompartmentEnsureOutcome) -> Bool {
 
 data oci_compartment_ensure_receipt_path: String = "target/oci-compartment-ensure-receipt.txt"
 
-// THE ENTRY. It runs on the host that holds the custodied key (srv1). The receipt is written whatever
-// the outcome, and the run fails unless the compartment ended converged.
 fn ensure() -> ProcessExit uses net: Network {
   let outcome = ensure_oci_free_compartment()
   let written = Filesystem.Write(path: oci_compartment_ensure_receipt_path, content: outcome.line)

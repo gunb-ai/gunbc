@@ -39,16 +39,6 @@ import gunbc.machine_intake.mtcollins1_socket1_investigation_observation {
   SocketEvidenceRequiresInspectionUndated, socket_evidence_gate,
 }
 
-// MT. COLLINS UNIT 1'S DIMM-ROW READINGS AND ITS SOCKET-1 DIAGNOSIS. A receipt in the observing
-// layer (gunbc.design_argument::single_authority). The orientation logic is host-generic and lives in
-// gunbc.machine_intake.dimm_physical_orientation (the bound host) and
-// gunbc.machine_intake.dimm_row_orientation (the row logic), over the figure of the baseboard the bound host's
-// controller reported; this module holds only what this unit observed -- its boot receipts read as
-// anchors, its damaged-connector report -- and the diagnosis of its socket 1, which reads the
-// generic orientation of the bound host it is handed and never a board figure of its own.
-
-// An anchor is a boot receipt read as a placement test; it is derived from the receipt, never
-// restated beside it.
 fn boot_anchor(boot: MtCollins1Socket1InvestigationBoot) -> DimmPlacementAnchor {
   DimmPlacementAnchor {
     evidence: FirmwareTrainedFact { run_id: boot.run_id, artifact: mtcollins1_boot_receipts_artifact, roster_lines: boot.roster_lines },
@@ -59,15 +49,10 @@ fn boot_anchor(boot: MtCollins1Socket1InvestigationBoot) -> DimmPlacementAnchor 
   }
 }
 
-// Run 35805796492: drawing 'J1','J17','J25'. It cannot tell FullMirror from SocketHalvesSwapped.
 data mtcollins1_three_stick_anchor: DimmPlacementAnchor = boot_anchor(boot: mtcollins1_socket1_boot_three_sticks)
 
-// Run 35808203121: only the rightmost stick (drawing 'J25') removed. FullMirror puts the
-// remaining sticks at J25 and J9 (SK0 MC4); SocketHalvesSwapped at J17 and J1 (SK0 MC0). The
-// roster read SK0 MC4 alone, with the same RCD[32:86] module run 35805796492 trained on MC4.
 data mtcollins1_two_stick_anchor: DimmPlacementAnchor = boot_anchor(boot: mtcollins1_socket1_boot_two_sticks)
 
-// Every boot whose placement was recorded in drawing labels is an anchor.
 data mtcollins1_placement_anchors: List<DimmPlacementAnchor> = map(filter(mtcollins1_socket1_investigation_boots, b => length(xs: drawing_labels(intended: b.intended)) > 0), b => boot_anchor(boot: b))
 
 data mtcollins1_damage_observed_on: SpecificationDocumentDate = SpecificationDocumentDate { year: 2026, month: 9, day: 23 }
@@ -92,15 +77,10 @@ data mtcollins1_damaged_connector_report: DimmDamagedConnectorReport = DimmDamag
   },
 }
 
-// DERIVED FROM THE BOOT RECEIPTS. The physical connectors a boot populated, under the bound host's
-// orientation and figure; Absent for a boot whose placement was only described, or when the
-// orientation is unresolved.
 fn boot_physical_population(boot: MtCollins1Socket1InvestigationBoot, oriented: DimmOrientedHost) -> List<Nat>? {
   placement_physical_population(intended: boot.intended, frame: boot.operator_frame, orientation: oriented.outcome, banks: figure_banks(figure: oriented.figure))
 }
 
-// Socket 1 has trained no DIMM in any boot of this investigation, including the one whose
-// physical population put a module on J25 (SK1 MC4) beside J9 (SK0 MC4).
 type MtCollins1Socket1Standing
   = Socket1TrainedNothing { runs: List<Nat>, since: DeclarationRef, symmetric_mc4_runs: List<Nat> }
   | Socket1TrainedIn { runs: List<Nat> }
@@ -122,15 +102,11 @@ fn controller_bit(controller: Nat) -> Nat {
   fold([1, 2, 3, 4, 5, 6, 7], init: 1, f: (acc, i) => if i <= controller { acc * 2 } else { acc })
 }
 
-// The bitmap of socket 0's controllers holding a trained DIMM, each counted once.
 fn trained_controller_bitmap(trained: List<DimmTrainedSlot>) -> Nat {
   let controllers = fold(filter(trained, t => t.socket == 0), init: [], f: (acc, t) => if nat_member(xs: acc, x: t.controller) { acc } else { concat(acc, [t.controller]) })
   fold(controllers, init: 0, f: (acc, c) => acc + controller_bit(controller: c))
 }
 
-// AN OBSERVED CORRELATION, NOT A VENDOR DEFINITION (gunbc.design_argument::epistemic_humility): on every boot that printed it,
-// mcu_enable_mask equalled the bitmap of socket 0 controllers with a trained DIMM. No Ampere
-// document read by this repository defines the mask; one divergent boot ends the claim.
 type MtCollins1MaskCorrelation
   = MaskMatchedTrainedControllers { runs: List<Nat>, not_printed: List<Nat> }
   | MaskDiverged { run_id: Nat, mask: Nat, bitmap: Nat }
@@ -160,7 +136,6 @@ fn boot_history_line(boot: MtCollins1Socket1InvestigationBoot, oriented: DimmOri
     join(map(boot.trained, t => trained_slot_text(slot: t)), ", ")), "; DRAM "), to_string(gibibyte_count(g: boot.dram_total))), " GiB; "), mask)
 }
 
-// Each boot placed by physical J number, read back against the bound host's own figure.
 fn placement_readbacks(boots: List<MtCollins1Socket1InvestigationBoot>, oriented: DimmOrientedHost) -> List<DimmPlacementReadback> {
   fold(boots, init: [], f: (acc, b) => match placement_readback(run_id: b.run_id, intended: b.intended, trained: b.trained, banks: figure_banks(figure: oriented.figure), pairs: figure_channel_pairs(figure: oriented.figure)) {
     Present { value: r } => concat(acc, [r])
@@ -176,8 +151,6 @@ fn socket1_standing_text(standing: MtCollins1Socket1Standing) -> String {
   }
 }
 
-// THE UNIT'S HISTORY BLOCK FOR THE SLOT MAP: the firmware rosters, socket 1's standing, the CPU facts,
-// the join outcomes, the socket damage and the open bets, all read under the bound host's orientation.
 fn history_block(history: List<MtCollins1Socket1InvestigationBoot>, oriented: DimmOrientedHost) -> List<String> {
   if length(xs: history) == 0 { [] } else {
     concat(concat(concat(["History (firmware rosters):"], map(history, b => boot_history_line(boot: b, oriented: oriented))),
@@ -190,15 +163,12 @@ fn cpu_release_text(issue: MtCollins1CpuRelease) -> String {
   match issue { EngineeringSample => "engineering sample"  ProductionPart => "production part" }
 }
 
-// Firmware's socket count against the board's: fewer active than the board has is what
-// "not exposed" means here, and it is derived, never authored.
 fn socket_summary_text(summary: MtCollins1FirmwareSocketSummary, banks: List<MtCollinsDimmFigureBank>) -> String {
   let board = length(xs: board_sockets(banks: banks))
   let head = concat(concat(concat(concat("Established (run ", to_string(summary.run_id)), "): SCP reports '"), summary.line), "'")
   if summary.active_sockets < board { concat(head, " of the board's sockets - firmware does not expose them all. Which layer stops socket 1 is open.") } else { concat(head, " - every board socket is active.") }
 }
 
-// What firmware established, the operator's CPU facts, and the operator's boot report.
 fn cpu_block(cpus: List<MtCollins1SocketCpu>, history: MtCollins1PairingBootHistory, banks: List<MtCollinsDimmFigureBank>) -> List<String> {
   let lines = map(cpus, c => concat(concat(concat(concat(concat("CPU", to_string(c.socket)), " (socket "), to_string(c.socket)), "): "), concat(concat(cpu_release_text(issue: c.issue), " - "), c.provenance)))
   let booted = match history {
@@ -208,9 +178,6 @@ fn cpu_block(cpus: List<MtCollins1SocketCpu>, history: MtCollins1PairingBootHist
   concat(concat([socket_summary_text(summary: mtcollins1_firmware_socket_summary, banks: banks)], lines), [booted, concat(concat(concat("Spares on hand: about ", to_string(mtcollins1_spare_processors.approximate_count)), " "), concat(mtcollins1_spare_processors.family, " processors (operator report)."))])
 }
 
-// THE STICK REFUTATION IS DERIVED. A stick is cleared when the swap report places it at a
-// connector that trained nothing in one receipt, and at a connector that trained its expected
-// slot in another. A placement naming a run with no receipt, or no such pair, clears nothing.
 type MtCollins1StickVerdict
   = StickCleared { stick: NonEmptyStr, silent_run: Nat, silent_connector: Nat, trained_run: Nat, trained_connector: Nat }
   | StickNotCleared
@@ -304,7 +271,6 @@ fn join_outcome_text(outcome: MtCollins1SecondaryJoinOutcome) -> String {
   }
 }
 
-// What is installed now is the latest receipt's physical population, never a separate row.
 fn installed_connectors(history: List<MtCollins1Socket1InvestigationBoot>, oriented: DimmOrientedHost) -> List<Nat> {
   match reverse(history).first() {
     Present { value: b } => match boot_physical_population(boot: b, oriented: oriented) {

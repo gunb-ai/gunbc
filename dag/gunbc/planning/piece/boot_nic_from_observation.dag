@@ -1,0 +1,11 @@
+module gunbc.planning.piece.boot_nic_from_observation
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+
+data boot_nic_from_observation: Piece = Piece {
+  id: pid(s: "boot-nic-from-observation"),
+  name: "The install client's boot NIC is derived from the controller's or edge's reading",
+  produces: [changes(module_path: "gunbc.host.network_install", decl_name: "network_install_client_bindings")],
+  needs: [],
+  checks: [seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_bobo_s_derived_request_binds_his_nic_exactly_once"), seed_tests(module_path: "test.claim.bmc.redfish_network_boot_witness", anchor: "ethernet_interface_without_a_published_mac_leaves_it_absent")],
+}

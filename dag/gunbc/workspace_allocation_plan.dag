@@ -30,10 +30,6 @@ import gunbc.workspace_allocation_reservation { WorkspaceDedicatedSupply }
 import gunbc.workspace_allocation { WorkspaceRequest, WorkspaceReservation, workspace_work, workspace_execution_requirements, workspace_memory_grant, workspace_reservation_json, workspace_reservation_from_json, workspace_json_string }
 import gunbc.fabric.fabric_memory_grant_policy { MemoryGrantIssued, GrantRefusedUnrepresentable, GrantRefusedUnstatedAxisWithoutPermit, GrantRefusedByLaw }
 
-// A prepared target is immutable across retries. Its predicted incarnation is derived from a
-// live absent/free hold observation; persistence of this plan precedes every acquisition effect.
-// Resource-budget policy permits only a zero user tariff. The zero money encumbrance keeps
-// the existing identity/settlement protocol; it does not represent physical operating costs.
 type WorkspaceReservationPreparation
   = WorkspaceReservationPrepared { plan: WorkspaceReservationPlan }
   | WorkspaceReservationPreparationRefused { reason: NonEmptyStr }
@@ -41,11 +37,6 @@ type WorkspaceReservationApply
   = WorkspaceReservationObserved { reservation: WorkspaceReservation }
   | WorkspaceReservationApplyRefused { reason: NonEmptyStr }
 
-// The ONE canonical rendering of a selection policy, used to content-address the
-// provenance label `selection_policy`. content_hash_of_value is a std text-hash
-// primitive (value: NonEmptyStr); a policy is hashed only as an opaque label, so it is
-// rendered to JSON here exactly as the codebase's other policy hashes do
-// (tailscale_acl_policy_json, support_policy_json). No consumer decodes the digest.
 fn resource_budget_policy_json(policy: ResourceBudgetPolicy<NonEmptyStr>) -> JsonValue {
   json_object(members: [
     json_kv(key: "authority", value: json_string(s: policy.authority as String)),
@@ -125,8 +116,6 @@ fn workspace_reservation_prepare(
   }
 }
 
-// Only this exact slot/incarnation may be acquired or recovered. An already held match is an
-// observation of the original reservation, never a grant to relaunch an existing process.
 fn workspace_reservation_apply(cells: FabricAllocationStore, plan: WorkspaceReservationPlan) -> WorkspaceReservationApply
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_apply_recorded_plan")]
 {
@@ -167,8 +156,6 @@ fn workspace_reservation_apply_under_exclusion(cells: FabricAllocationStore, pla
 }
 }
 
-// A slot that is not already held by this incarnation is acquired only at the exact prepared
-// generation; the plan is retained on every refusal so the same target is reread.
 fn workspace_reservation_acquire(cells: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, reservation: WorkspaceReservation) -> WorkspaceReservationApply {
   match fabric_allocation_prepare_acquire(store: cells, key: key, owner: owner) {
     FileHoldAcquirePlanned { plan: hold } => {
@@ -192,11 +179,6 @@ fn workspace_reservation_acquire(cells: FabricAllocationStore, key: NonEmptyStr,
   }
 }
 
-// AN ELECTED ACTOR THAT DIED BEFORE ITS HOLD CAS. The actor record is immutable per plan, so a
-// replacement controller cannot impersonate it; without this decision the owner stays Acquiring
-// with quota held forever. Takeover needs BOTH facts, read in this order: the recorded actor's
-// systemd invocation is terminal (the slot unit now runs another invocation, or none), and a fresh
-// hold observation of the exact slot. Only then can no effect of the old actor still be queued.
 type WorkspaceActorIntent
   = ActorIntentAcquire
   | ActorIntentRetire
@@ -232,12 +214,10 @@ fn workspace_actor_takeover_unheld(prior: WorkspacePriorActorStanding, intent: W
   }
 }
 
-// The fresh hold observation of this plan's exact slot, taken after the prior actor's standing.
 fn workspace_reservation_hold_observation(cells: FabricAllocationStore, plan: WorkspaceReservationPlan) -> DurableHoldObservation {
   fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: plan.reservation.slot))
 }
 
-// Retired intent observes a possible prior acquisition and never creates a new hold.
 fn workspace_reservation_recover(cells: FabricAllocationStore, plan: WorkspaceReservationPlan) -> WorkspaceReservationApply {
   let reservation = plan.reservation
   if cells.root != plan.root { WorkspaceReservationApplyRefused { reason: "prepared plan names another allocation store" } }

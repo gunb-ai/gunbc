@@ -26,30 +26,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// GIT'S OFFLINE TRANSPORT. This module covers git-bundle(1) (create, verify, list-heads, unbundle), the
-// connectivity walk and ref write that land an unbundled snapshot, and the for-each-ref listing a sender
-// reads to choose a bundle's prerequisites. It is INTERFACE SHAPE ONLY: each function returns the argument vector after the `git`
-// program, and the consumer binds the program and the working directory. On the serving host that binding
-// is the instance's git capability; on a session it is the session's PATH git. Which refs a consumer
-// names, and what it does with an answer, are its own policy.
-//
-// IT IS A LEAF, AND THAT IS WHY IT IS NOT MORE ROWS IN extdeps.git. The remote-build front door answers
-// the probe from a closure that must not reach extdeps.git or extdeps.git.object_store (gunbc.compute.
-// remote_build_serve_front_door), and the probe now reports the snapshots a host retains. So the listing
-// it runs lives here, beside the bundle operations whose prerequisites that listing chooses, and nothing
-// here imports beyond std and the citation vocabulary. Object ids cross as the hex text git prints, and
-// the consumer types them.
-
-// git bundle create <file> <rev-list-args>. A bundle records REFS, and refuses a bare object id
-// ("Refusing to create empty bundle"), so the tips are ref names. The prerequisites are the `--not`
-// commits: the receiver must already have them, and `git bundle verify` there names any it lacks.
-//
-// WHAT A PREREQUISITE SAVES IS DECIDED BY ANCESTRY, NOT BY OBJECT REACHABILITY. Measured 2026-11-29 on
-// this corpus (git 2.43.0): a parentless commit C2 whose tree differs from a parentless C1 by one line in
-// one file bundles at 53,329,892 bytes with `C2 --not C1`, the same as with no prerequisite. A commit
-// parented on C1 with the same tree as C2 bundles at 635 bytes with `--not C1`. git packs a bundle by
-// walking from the included tips to their boundary, and only a boundary commit's tree is excluded, so a
-// prerequisite saves nothing unless an included commit has it as a parent.
 fn git_bundle_create_args(file: FilePath, tips: List<NonEmptyStr>, prerequisites: List<NonEmptyStr>) -> List<String> {
   concat(
     concat(["bundle", "create", "--quiet", file as String], map(tips, t => t as String)),
@@ -57,33 +33,18 @@ fn git_bundle_create_args(file: FilePath, tips: List<NonEmptyStr>, prerequisites
   )
 }
 
-// git bundle verify <file>: the file is a bundle and its prerequisites are present in this repository.
-// A missing prerequisite or a malformed header exits non-zero, and stderr names the cause. The pack body's
-// object checksums are checked when the bundle is unbundled, not here.
 fn git_bundle_verify_args(file: FilePath) -> List<String> {
   ["bundle", "verify", "--quiet", file as String]
 }
 
-// git bundle list-heads <file>: one "<object id> <ref name>" line per ref the bundle records.
 fn git_bundle_list_heads_args(file: FilePath) -> List<String> {
   ["bundle", "list-heads", file as String]
 }
 
-// git bundle unbundle <file>: index the bundle's pack into this repository and print one
-// "<object id> <ref name>" line per ref the bundle records -- the list-heads form. It is plumbing: no
-// transport is involved (so it runs under protocol.allow=never, where fetching a bundle file refuses),
-// it writes NO ref, and it does NOT check that the snapshot is complete. Indexing checks every packed
-// object's checksum, so a damaged pack body refuses here; an object the pack omits is the connectivity
-// walk's to refuse.
 fn git_bundle_unbundle_args(file: FilePath) -> List<String> {
   ["bundle", "unbundle", file as String]
 }
 
-// git rev-list --objects --quiet <tip> --not --all: walk every object reachable from `tip` that no ref
-// already reaches, and exit non-zero ("missing blob object ...") when one is absent. This is the check
-// `git fetch` runs after receiving a pack, and the one unbundle does not run: measured on git 2.43.0, a
-// bundle whose pack omits its blobs passes verify and unbundle with exit 0, and refuses here, as fetch
-// refused it ("did not send all necessary objects").
 fn git_rev_list_objects_connected_args(tip: NonEmptyStr) -> List<String> {
   ["rev-list", "--objects", "--quiet", tip as String, "--not", "--all"]
 }
@@ -93,8 +54,6 @@ type GitBundleHead {
   ref_name: NonEmptyStr
 }
 
-// ONE LIST-HEADS LINE, or Absent when the line is not the documented two words. Absent is the consumer's
-// to refuse; it is never read as "no head".
 fn git_bundle_head_of_line(line: String) -> GitBundleHead? {
   let words = split(s: trim(s: line), delimiter: " ")
   if count(words) != 2 {
@@ -112,8 +71,6 @@ fn git_bundle_head_of_line(line: String) -> GitBundleHead? {
   }
 }
 
-// git update-ref <ref> <object>: point one ref at one object, whatever it named before. git refuses an
-// object this repository does not have.
 fn git_set_ref_args(ref_name: NonEmptyStr, object: NonEmptyStr) -> List<String> {
   ["update-ref", ref_name as String, object as String]
 }

@@ -53,7 +53,7 @@ fn body() {
     for s in &sources {
         let idx = build_newline_index(s.path.clone(), s.content.clone());
         si = crate::v1_rt::rc_map_insert(si, s.path.clone(), idx.clone());
-        let toks = crate::v1_compiler_tokenize::tokenize(
+        let toks = crate::v1_compiler_tokenize::tokenize_module(
             s.content.clone(),
             s.path.clone(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -221,7 +221,7 @@ pub(super) fn graph_from_scoped(
     for s in &sources {
         let idx = build_newline_index(s.path.clone(), s.content.clone());
         si = crate::v1_rt::rc_map_insert(si, s.path.clone(), idx.clone());
-        let toks = crate::v1_compiler_tokenize::tokenize(
+        let toks = crate::v1_compiler_tokenize::tokenize_module(
             s.content.clone(),
             s.path.clone(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),

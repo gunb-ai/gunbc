@@ -35,10 +35,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// run_host_process carries its target only into the receipt; run_emit_host and
-// runtime_value_parse additionally read runtime_row. Constructing a whole target
-// is still paid: the seed's eval_call and eval_record_lit evaluate arguments and
-// field initializers eagerly. Preserve the runtime row when execution needs it.
 fn rust_execution_runtime_target(runtime_row: TargetEmitHostRuntimeRow) -> TargetModel {
   TargetModel {
     primitive_realizations: PrimitiveRealizationsUnwired,
@@ -64,12 +60,6 @@ fn rust_execution_match_runtime_target() -> TargetModel {
   rust_execution_runtime_target(runtime_row: rust_match_runtime_row())
 }
 
-// Both original and swapped subjects are Arrows with Match bodies. Translation
-// decodes the type projection and preserves the producer IR after its grounding
-// gate. Serialization counts the rules subtree, then selects its sole scaffold;
-// it does not use a formal grammar, fixture emitted node or fixed body tokens.
-// The smaller rules value is therefore cheaper both to construct and to count.
-// Value projection, lex and bindings still render the actual subject body.
 fn rust_execution_bodied_target(
   scaffold: TargetBodiedArrowStatementScaffold,
   lex: LexRules,
@@ -113,9 +103,6 @@ fn rust_execution_bodied_target(
   }
 }
 
-// The numeric match has no declared parameters, so atom scope lookup fails
-// before the add-signature inhabitants lookup. Its runtime remains configured
-// for native agreement and the swapped-body mismatch control.
 fn rust_execution_match_target() -> TargetModel {
   rust_execution_bodied_target(
     scaffold: rust_match_bodied_arrow_statement_scaffold(),

@@ -7,16 +7,6 @@ import std.host_text { chars }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// FIRST-CHARACTER DISPATCH MUST CHOOSE WHAT TRYING EVERY RULE CHOSE. At the head of each specimen
-// the longest-match fold over the dispatched candidates is compared with the same fold over every
-// compiled rule in declared order -- the pre-dispatch behaviour, which lex_try_rules still computes
-// when handed the full list. One short specimen per kind of FIRST set, rather than every suffix of a
-// long one (which cost ~831k eval steps and was refused at enrolment): a keyword against an
-// identifier that begins with it; operators that share a first character with a shorter one,
-// including the one-character forms (`= `, `| `); the empty scrutinee literal, which is nullable
-// and so reachable from every character; the character classes (identifier, digits, whitespace);
-// a string literal carrying non-ASCII text; a line comment; an atom; a character no rule
-// starts on (`{`, and a bare non-ASCII `λ`); and the empty source, where every rule is tried.
 data lex_rule_dispatch_specimens: List<String> = [
   "iffy", "if x", "->", "-1", "=>", "==", "= ", "|>", "||", "| ", "!=",
   "\"λ\"", "// c", "^a", "42", " \n", "{", "λ", ""
@@ -65,8 +55,6 @@ fn lex_dispatch_census_disagreements(census: LexDispatchCensus) -> Int {
   census.disagreements
 }
 
-// Non-vacuous: every specimen was checked, and dispatch actually removed candidates at some of them --
-// a dispatch that returned every rule everywhere would agree trivially.
 test fn lex_rule_dispatch_agrees_with_trying_every_rule() -> Bool {
   let census = lex_dispatch_census_dag_specimens()
   (lex_dispatch_census_positions(census: census) == length(xs: lex_rule_dispatch_specimens))

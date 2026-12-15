@@ -13,22 +13,6 @@ import std.content_hash { Sha256Digest }
 import std.nat { Nat }
 import std.types { NonEmptyStr, List, Bool }
 
-// READBACK IS AN INDEPENDENT OBSERVATION, NOT THE RUNNER'S OWN RECEIPT.
-//
-// A trainer that writes "success" has said one thing: that it believed it finished. It has not
-// established that the artifact still exists and hashes correctly, that no process is still
-// running, that the receipt belongs to THIS run rather than another using the same recipe, or that
-// a partial checkpoint is complete. Convergence that trusted the receipt would be reading the
-// claim of the thing it is supposed to be checking, so the axes below are observed separately and
-// the reconciliation fold is what may draw a conclusion from them.
-
-// THE SUBJECT IS SEALED AND DERIVED FROM THE DESIRED RUN, never authored beside it. If each
-// observer could write its own Demand/Work pair, an observation of one run could be filed against
-// another and every axis below would be describing something the reconciler thinks it is not.
-//
-// The pair is not redundant. The demand identity names the requested OCCURRENCE; the work identity
-// names the SEMANTIC COMPUTATION. A demand identity does not encode its work, so a subject carrying
-// only one of them cannot answer both "which request is this" and "what was it asking for".
 type TrainingRunSubject<P> sole_constructor {
   demand: FabricIdentity<P, DemandKey>
   work: FabricIdentity<P, WorkKey>
@@ -55,24 +39,6 @@ fn training_run_subject_eq<P>(
     && fabric_identity_eq(left: left.work, right: right.work)
 }
 
-// EVERY RAW AXIS IS A POPULATION, AND NONE OF THEM IS A SINGLETON. One demand may reach several
-// execution attempts -- infrastructure retry, capability escalation, requested re-execution are all
-// new attempts rather than mutations of an earlier one -- so every axis can honestly hold zero, one
-// or many members. A singular output field would make two produced artifacts unrepresentable; a
-// singular terminal field would discard a local failure the moment an escalated attempt succeeded;
-// a singular effective manifest would hide the exact disagreement that axis exists to detect. A
-// carrier that admits only one member has selected a winner before the reconciler ever runs.
-//
-// THERE IS DELIBERATELY NO ABSENT ARM. A complete read that found nothing is an observed population
-// with zero members, and that is a different fact from "nobody ran the observation" and from "the
-// observation ran and could not produce a reading". An unread population must never become an empty
-// one, because empty licenses a conclusion -- and an actuation -- that ignorance does not.
-//
-// The two negative arms are kept apart because they have different OWNERS and opposite remedies:
-// not-attempted is owed to the scheduling driver and is repaired by dispatching an observer;
-// refused is owed to the transport, store or parser and is repaired by fixing that path. The
-// refused arm carries the attempt receipt so a refusal cannot be recorded anonymously -- without
-// it the two negative arms would be two differently-named strings.
 type TrainingPopulationObservation<T>
   = TrainingPopulationObserved {
       members: List<T>,
@@ -94,12 +60,6 @@ type TrainingProcessLiveness
   = TrainingProcessRunning
   | TrainingProcessExited { detail: NonEmptyStr }
 
-// AN OBSERVATION, NOT A RESUME AUTHORITY, and the name carries that. This records that a
-// checkpoint-like artifact was seen; it does not bind optimizer state, scheduler state, RNG state,
-// data-order position, trainer state, atomic publication standing, effective-manifest equality, or
-// a materialization readback -- so nothing here establishes that training could resume from it.
-// A separate admission produces the authority a resume actuation may consume; until that lands,
-// no arm anywhere may derive "resume required" from this carrier.
 type TrainingCheckpointObservation<P> {
   attempt: FabricIdentity<P, ExecutionAttemptKey>
   global_step: Nat
@@ -117,10 +77,6 @@ type TrainingTerminalStanding
   = TrainingAttemptSucceeded
   | TrainingAttemptFailed { detail: NonEmptyStr }
 
-// THE OUTPUT MEMBER IS NOT A BARE HASH. A structural hash cannot serve as the model-artifact
-// authority: the downstream path needs an exact produced artifact, which means a cryptographic
-// digest, the attempt that produced it, and evidence of where it was materialized. A hash alone
-// would name bytes with no established producer and no established location.
 type TrainingOutputArtifactReceipt<P> {
   attempt: FabricIdentity<P, ExecutionAttemptKey>
   artifact: Sha256Digest
@@ -128,21 +84,12 @@ type TrainingOutputArtifactReceipt<P> {
   receipt: ObservationReceiptRef
 }
 
-// THE EFFECTIVE MANIFEST IS THE TYPED MANIFEST, NOT ITS HASH, and the reason is the question this
-// axis exists to answer: WHICH coordinate did the trainer actually run under. A hash answers only
-// "the same or not the same" -- it cannot name the axis that disagreed, and it does not establish
-// that the bytes were read under this manifest authority at all.
 type TrainingEffectiveManifestReceipt<P> {
   attempt: FabricIdentity<P, ExecutionAttemptKey>
   manifest: TrainingResolvedManifest
   receipt: ObservationReceiptRef
 }
 
-// A RAW READ NAMES ITS OWN SUBJECT. Putting the right subject at the top of an assembled readback
-// does not bind anonymous evidence underneath it: without this wrapper the shape permits a readback
-// whose subject is run A while its checkpoints were copied from run B and its terminal from run C,
-// and every field would typecheck. The binder below compares each supplied subject against the one
-// derived from the desired run and refuses before any axis fact enters the readback.
 type TrainingSubjectBoundPopulation<P, T> {
   subject: TrainingRunSubject<P>
   observation: TrainingPopulationObservation<T>
@@ -155,11 +102,6 @@ type TrainingReadbackAxis
   | OutputReadbackAxis
   | EffectiveManifestReadbackAxis
 
-// THE AXES ARE INDEPENDENT FIELDS RATHER THAN ONE COPRODUCT, and that is the whole shape. A single
-// sum such as Absent | Running | Checkpointed | Completed cannot express a process that is running
-// AND has checkpoints, or one that failed terminally AND left a resumable checkpoint -- both of
-// which occur, and the second is exactly the state whose remedy differs most from its neighbours.
-// Collapsing them would decide the reconciliation before the reconciler runs.
 type TrainingRunReadback<P> sole_constructor {
   subject: TrainingRunSubject<P>
   execution: TrainingPopulationObservation<TrainingProcessObservation<P>>
@@ -175,16 +117,6 @@ type TrainingRunReadbackSubjectMismatch<P> {
   observed: TrainingRunSubject<P>
 }
 
-// THE REFUSAL CARRIES EVERY FOREIGN AXIS, NOT THE FIRST ONE FOUND. An earlier revision compared
-// the five subjects in a nested if-chain and returned on the first mismatch, so a readback whose
-// execution AND output both came from another run reported only execution -- and the second defect
-// would have surfaced as a fresh regression the moment the first was repaired. The witness suite
-// could not see it either: one control per axis proves each comparison EXISTS, and proves nothing
-// about whether simultaneous mismatches are conserved. That is the same first-wins failure this
-// module's own reconciliation notes reject, committed one layer down.
-//
-// first + more makes the population non-empty structurally, so a refusal carrying no mismatch is
-// unrepresentable.
 type TrainingRunReadbackAdmission<P>
   = TrainingRunReadbackAdmitted { readback: TrainingRunReadback<P> }
   | TrainingRunReadbackRefused {

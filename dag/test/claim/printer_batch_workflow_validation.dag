@@ -6,9 +6,6 @@ import gunbc.fleet.fleet_asset_identity {printer_01,printer_02}
 import test.claim.print_preparation_kernel_validation {exercise_kernel}
 import product.printed_chassis.print_workflow {run}
 
-// Boundary tests are entered individually by the witness runner, never called here.
-// End-to-end local validation entry. The production root is fixed to preparation;
-// this function cannot file an approval or start a printer.
 fn validate_preparation(plan_file:String,recipe:String,source_revision:String,control_script:String,root:String) -> ProcessExit {
  if !approval_changes_with_device_bytes_version_or_attempt() {return exit_failure(reason:"Approval identity did not bind the print inputs")}
  match exercise_kernel(script:control_script) {
@@ -17,8 +14,6 @@ fn validate_preparation(plan_file:String,recipe:String,source_revision:String,co
  }
 }
 
-// Integration coverage retains real SHA-256 construction outside the fast floor.
-// validate_preparation is its executing consumer, before CAD or slicing.
 fn approval_changes_with_device_bytes_version_or_attempt() -> Bool {
   let base = print_request(printer: printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 4)
   let variants = [
