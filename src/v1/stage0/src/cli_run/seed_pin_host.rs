@@ -38,15 +38,15 @@ pub enum SeedOutcome {
 }
 
 impl SeedOutcome {
-    pub fn report(self) -> std::process::ExitCode {
+    pub fn report(self) -> Result<std::process::ExitCode, std::process::ExitCode> {
         match self {
             SeedOutcome::Done(message) => {
                 println!("{message}");
-                std::process::ExitCode::SUCCESS
+                Ok(std::process::ExitCode::SUCCESS)
             }
             SeedOutcome::Refused(reason) => {
                 eprintln!("seed: refused: {reason}");
-                std::process::ExitCode::FAILURE
+                Err(std::process::ExitCode::FAILURE)
             }
         }
     }
@@ -276,6 +276,11 @@ fn head_binary_path(target_dir: &Path) -> PathBuf {
     target_dir.join("release/gunbc")
 }
 
+/// FLAG FORMS ARE BARE WORDS (`checkout <dir> target-dir <dir> revision <rev>`),
+/// not dashed: the stage0 verb's operand position in the generated CLI dispatch does not
+/// admit hyphen-leading tokens, and these are internal entry-command operands, not a
+/// user-facing option surface. One form, no dashed alternative.
+
 /// `seed build`: preflight, pinned stage, emit head, materialize, head build. Prints the head
 /// binary path as the last line.
 pub fn seed_build(checkout: &Path, target_dir: &Path) -> SeedOutcome {
@@ -422,7 +427,7 @@ pub fn seed_verify(checkout: &Path, target_dir: &Path) -> SeedOutcome {
     ))
 }
 
-/// `seed advance --revision <gitrev>`: the ONLY change that writes the pin directory. Refuses
+/// `seed advance` with the operand `revision <gitrev>`: the ONLY change that writes the pin directory. Refuses
 /// unless the revision is HEAD (an advance pins the revision it was run from, mechanically);
 /// emits with the CURRENT pinned stage, then writes pin = (just-emitted normalized mirrors) ∪
 /// (tracked files of the revision under the pinned population = host Rust and scaffolding),
@@ -455,6 +460,11 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
     }
     let normalized = match emit_head_with_pinned(&pinned_bin, checkout, &scratch, "advance") {
         Ok(dir) => dir,
+        Err(reason) => return refused(reason),
+    };
+    // The git index decides mirrors versus divergences for the whole advance.
+    let tracked = match git_tracked_set(checkout, "src/v1/stage0/src") {
+        Ok(set) => set,
         Err(reason) => return refused(reason),
     };
     // Write the new pin: tracked population of the revision first (host + scaffolding), then
@@ -655,22 +665,22 @@ pub fn parse_seed_flags(argv: &[String], default_checkout: &Path) -> Result<Seed
     let mut index = 0usize;
     while index < argv.len() {
         let flag = argv[index].as_str();
-        let mut take_value = |name: &str| -> Result<String, String> {
+        fn value_at(argv: &[String], index: usize, name: &str) -> Result<String, String> {
             argv.get(index + 1)
                 .cloned()
                 .ok_or_else(|| format!("{name} requires a value"))
-        };
+        }
         match flag {
-            "--checkout" => {
-                checkout = Some(PathBuf::from(take_value("--checkout")?));
+            "checkout" => {
+                checkout = Some(PathBuf::from(value_at(argv, index, "checkout")?));
                 index += 2;
             }
-            "--target-dir" => {
-                target_dir = Some(PathBuf::from(take_value("--target-dir")?));
+            "target-dir" => {
+                target_dir = Some(PathBuf::from(value_at(argv, index, "target-dir")?));
                 index += 2;
             }
-            "--revision" => {
-                revision = Some(take_value("--revision")?);
+            "revision" => {
+                revision = Some(value_at(argv, index, "revision")?);
                 index += 2;
             }
             other => return Err(format!("unknown seed flag {other}")),

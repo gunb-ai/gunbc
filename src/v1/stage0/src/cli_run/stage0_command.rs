@@ -153,6 +153,9 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
                 | "write-checker-inputs"
                 | "measurement-unreached-receipt"
                 | "adjudicate-measurement-receipt"
+                | "seed-build"
+                | "seed-verify"
+                | "seed-advance"
         )
     {
         return usage("unexpected path operands for stage0 operation");
@@ -268,10 +271,9 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
                         revision,
                         &checkout.target_dir,
                     ),
-                    None => {
-                        eprintln!("seed: refused: seed-advance requires --revision <gitrev>");
-                        ExitCode::FAILURE
-                    }
+                    None => crate::cli_run::seed_pin_host::SeedOutcome::Refused(
+                        "seed-advance requires the operand: revision <gitrev>".to_string(),
+                    ),
                 },
             }
             .report();
