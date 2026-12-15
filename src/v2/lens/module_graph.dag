@@ -453,8 +453,9 @@ data no_reference_sites: FreeMonoid<ReferenceSite> = Empty
 // two edge-projector sites, and each already held the same node from its caller, so retaining the whole
 // corpus's syntax trees on the pool bought nothing the edge projection uses). A file's ROOT is reached
 // through the caller (LocatedModuleRoot.root) or through the keyed read the importer route performs for the
-// ONE importer it folds (emit_reference_edges_for_importer: source_refs_from_declared -> ingest -> located,
-// under the pool_roots recorded here). pool_roots is root ARGUMENT METADATA (the roots the load ran under),
+// ONE importer it folds (emit_reference_edges_for_importer: pool-root discovery -> OBSERVED mint ->
+// ingest -> located, under the pool_roots recorded here). pool_roots is root ARGUMENT METADATA (the
+// roots the load ran under),
 // never corpus content: an empty list means a synthetic pool built directly over handed-in items, on which
 // keyed importer reads are unavailable and refuse fail-closed rather than answer from absence.
 type ReferenceDerivedPool {
@@ -993,21 +994,54 @@ fn importer_absent_from_reference_pool() -> Outcome<ReferenceDerivedEdgeFold> {
 
 // H-d (node namespace-reference-derived-producer-bounded, manager msg_04e4256d + 2026-12-15 approval):
 // the importer's root is reached by a KEYED READ of exactly that one file through the same route the
-// pool was loaded with (source_refs_from_declared -> source_root_ingest -> located roots, production
-// OBSERVED mint), under the pool's own `pool_roots`. Before this hunk the root came from the pool's
-// retained `trees` map -- whole corpus syntax trees held resident to answer a per-importer question.
-// Any read/parse failure maps to the SAME typed refusal as an absent map entry: the invariant below
-// says a missing importer is a broken invariant, never an importer with no references, and the typed
-// cause carries that. One tree is live per importer, then dropped; the pool itself retains none.
+// pool was loaded with (pool-root discovery -> repository tree -> production OBSERVED mint ->
+// source_root_ingest -> located roots), under the pool's own `pool_roots`. Before this hunk the root
+// came from the pool's retained `trees` map -- whole corpus syntax trees held resident to answer a
+// per-importer question. An importer the population does not locate keeps the SAME typed refusal as
+// the old absent map entry: the invariant below says a missing importer is a broken invariant, never
+// an importer with no references. A failure of the READ itself is reported under its own cause, never
+// collapsed into absence (gunbc.design_argument::fail_closed, manager msg_8695d519). One tree is live
+// per importer, then dropped; the pool itself retains none.
+/// The single SourceRef for one path, minted through the SAME production primitives
+/// `source_refs_from_declared` walks per fact (pool-root discovery -> repository tree ->
+/// OBSERVED mint), so the keyed importer read asks the ingest route exactly the question
+/// the loader asked for the whole population -- no ModuleDeclarationFact is minted here
+/// (manager msg_8695d519: no fabricated fields anywhere in this route).
+fn importer_source_ref_via_pool_root(path: String, pool_roots: List<String>) -> Outcome<SourceRef> {
+  match discovering_pool_root(path: path, pool_roots: pool_roots) {
+    Absent =>
+      outcome_rejected(
+        d: Diagnostic {
+          reason: ^declared_module_pool_root_unknown,
+          at: Textual { file: ^declared_module_pool_root_unknown, extent: WholeFile },
+          correction: Unavailable { reason: ExternalContractUnknown }
+        }
+      )
+    Present { value: origin } =>
+      match repository_tree_of_root_argument(argument: origin) {
+        Absent =>
+          outcome_rejected(
+            d: Diagnostic {
+              reason: ^declared_module_source_root_undetermined,
+              at: Textual { file: ^declared_module_source_root_undetermined, extent: WholeFile },
+              correction: Unavailable { reason: ExternalContractUnknown }
+            }
+          )
+        Present { value: tree } =>
+          outcome_accepted(value: observed_source_mint(path: path, source_root: tree))
+      }
+  }
+}
+
 fn reference_derived_importer_root_via_keyed_read(
   path: String,
   pool_roots: List<String>
 ) -> Outcome<Optional<Node>> {
   bind_outcome(
-    o: source_refs_from_declared(declared: [ModuleDeclarationFact { module: "", path: path }], pool_roots: pool_roots),
-    f: fn(refs) {
+    o: importer_source_ref_via_pool_root(path: path, pool_roots: pool_roots),
+    f: fn(ref) {
       bind_outcome(
-        o: source_root_ingest_from_source_refs(refs: refs),
+        o: source_root_ingest_from_source_refs(refs: [ref]),
         f: fn(ingest) {
           bind_outcome(
             o: located_roots_from_source_root_ingest(ingest: ingest),
@@ -1037,17 +1071,21 @@ fn reference_derived_importer_root_via_keyed_read(
   )
 }
 
+/// Fold every reference edge of one importer through the pool: keyed importer-root read
+/// first (single located file reached by PATH, never a whole-corpus tree), then the
+/// body-anchored descent. Edges are attributed by path; the pool retains no trees, so no
+/// ModuleDeclarationFact is required or minted for this route (manager msg_8695d519).
 fn emit_reference_edges_for_importer(
-  fact: ModuleDeclarationFact,
+  path: String,
   pool: ReferenceDerivedPool
 ) -> Outcome<ReferenceDerivedEdgeFold> {
-  match reference_derived_importer_root_via_keyed_read(path: fact.path, pool_roots: pool.pool_roots) {
-    Rejected { diagnostics: _ } => importer_absent_from_reference_pool()
+  match reference_derived_importer_root_via_keyed_read(path: path, pool_roots: pool.pool_roots) {
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
     Accepted { value: Absent, diagnostics: _ } => importer_absent_from_reference_pool()
     Accepted { value: Present { value: root }, diagnostics: _ } =>
       outcome_accepted(
         value: emit_reference_edges_for_located_root(
-          path: fact.path,
+          path: path,
           root: root,
           pool: pool
         )
@@ -1055,20 +1093,58 @@ fn emit_reference_edges_for_importer(
   }
 }
 
+/// Is the importer a LOCATED member of the population it is folded from? An importer with
+/// no member has no located file to fold: Refused fail-closed (manager msg_8695d519), never
+/// a fabricated ModuleDeclarationFact standing in for a missing member.
+data reference_derived_importer_membership: Bool = false
+
+fn reference_derived_importer_in_population(
+  population: List<LocatedModuleRoot>,
+  importer_path: String
+) -> Bool {
+  fold_list(
+    xs: population,
+    empty: reference_derived_importer_membership,
+    cons: fn(acc, item) {
+      if item.path == importer_path {
+        true
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn reference_derived_importer_not_in_population() -> Outcome<ReferenceDerivedEdgeFold> {
+  outcome_rejected(
+    d: Diagnostic {
+      reason: ^reference_derived_importer_not_in_population,
+      at: Textual { file: ^reference_derived_importer_not_in_population, extent: WholeFile },
+      correction: Unavailable { reason: ExternalContractUnknown }
+    }
+  )
+}
+
 // The consumer seam for the whole-support-population / single-importer split (manager msg_a4950ed1,
 // item 3): build the ONE pool over the complete support population (which must INCLUDE std.types so the
 // folded importer's std.types references resolve under NamespaceOnlyY), then fold ONLY the named importer
 // through emit_reference_edges_for_importer. The support population is never folded as importers -- folding
 // std.types itself would refuse on its own std.optional/std.algebra references and poison the fold.
+// The importer must be a located member of the population; the fold attributes edges by its PATH and the
+// keyed read reaches its root by path -- no ModuleDeclarationFact is minted for it (manager msg_8695d519).
 fn reference_derived_edges_for_importer_over_population(
   population: List<LocatedModuleRoot>,
   importer_path: String,
   pool_roots: List<String>
 ) -> Outcome<ReferenceDerivedEdgeFold> {
-  emit_reference_edges_for_importer(
-    fact: ModuleDeclarationFact { module: "", path: importer_path },
-    pool: reference_derived_pool_from_located_roots(items: population, pool_roots: pool_roots)
-  )
+  if !reference_derived_importer_in_population(population: population, importer_path: importer_path) {
+    reference_derived_importer_not_in_population()
+  } else {
+    emit_reference_edges_for_importer(
+      path: importer_path,
+      pool: reference_derived_pool_from_located_roots(items: population, pool_roots: pool_roots)
+    )
+  }
 }
 
 fn append_outcome_edge_folds(
@@ -1594,7 +1670,7 @@ fn reference_derived_resolution_facts(
               cons: fn(acc, fact) {
                 append_outcome_edge_folds(
                   acc: acc,
-                  more: emit_reference_edges_for_importer(fact: fact, pool: pool)
+                  more: emit_reference_edges_for_importer(path: fact.path, pool: pool)
                 )
               }
             ),
