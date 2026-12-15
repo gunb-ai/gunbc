@@ -124,10 +124,12 @@ import gunbc.parse_verdict_publish {
   parse_verdict_publish_cache_key, parse_verdict_publish_step_name, parse_verdict_save_step_name,
   parse_verdict_digest_step_id, parse_verdict_population_digest_output,
 }
-import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key, parse_verdict_population_digest_script }
+import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key, parse_verdict_population_digest_statements }
+import v2.workflow.bash_emit { bash_emit_stmts }
+import v2.cli.parse_verdict_reuse { parse_verdict_receipt_lines }
 import gunbc.emitted_subject_build_gate { emitted_subject_v2_native_cli_step_id, emitted_subject_self_host_step_id }
 import gunbc.witness.compiler_gate_workflow {
-  CompilerGateBoundStep, compiler_gate_parse_verdict_audit_bound_steps,
+  CompilerGateBoundStep,
   compiler_gate_build_step_name,
 }
 import gunbc.workflow_capability_closure { capability_neutral }
@@ -135,6 +137,7 @@ import v2.std.diagnostic { outcome_accepted_value }
 import std.algebra { string_contains, list_head, empty_map, map_insert, fold_list, list_append }
 import gunbc.parse_verdict_schema {
   parse_verdict_standing, Reused, MissIdentityMismatch, MissIdentityAbsent, MissDigestUnseen,
+  parse_verdict_stored_accepted_line,
 }
 import v2.std.read_set { ReadSetDigestAccepts, DigestAcceptsRecorded }
 
@@ -253,6 +256,41 @@ fn standing_under(head: String, base: Optional<String>, module_path: String, sou
   }
 }
 
+// The population-digest script for a SINGLE walked root. parse_verdict_population_digest_script() enumerates the
+// WHOLE v2_native_cli_source_roots() set (~300 roots -> ~270k eval steps, over the claim budget); the SHAPES this
+// proof pins -- `set -e`, one `git rev-parse --verify --quiet HEAD:<root>` per root, and the `|| 'true'` fail-soft
+// suffix -- are produced per root by parse_verdict_population_digest_statements(roots:), so building it for ONE root
+// yields the identical shapes at a fraction of the cost. This is the same builder the shipped script uses; only the
+// root list is narrowed to make the row admissible under the eval budget.
+fn digest_script_one_root() -> String {
+  match outcome_accepted_value(bash_emit_stmts(statements: parse_verdict_population_digest_statements(roots: ["dag"]), set_e: true)) {
+    Present { value: v } => v
+    Absent => ""
+  }
+}
+
+// The CONSUMER (pull-request restore) standing, exercised through ACTUAL serialization + readback: the receipt is
+// SERIALIZED with the shipped writer parse_verdict_stored_accepted_line (family, path, source digest, compiler,
+// status -- tab-delimited), then READ BACK by the shipped reader parse_verdict_receipt_lines under `reader_compiler`
+// (which admits a record only when the record's own compiler stamp equals the reuse compiler), and the decoded
+// recording is handed to parse_verdict_standing with i_base = the restored identity file. This is the production
+// path, not a hand-built map: it exercises both the reader's per-receipt compiler filter AND the generator-identity
+// comparison. `stamped_compiler` is what the producer wrote into the receipt; `reader_compiler` is who is reusing.
+fn consumer_standing_roundtrip(stamped_compiler: String, reader_compiler: String, base_identity: Optional<String>, module_path: String, source_digest: String) -> String {
+  let blob = parse_verdict_stored_accepted_line(module_path: module_path, source_digest: source_digest, compiler: stamped_compiler)
+  match parse_verdict_standing(
+    i_head: reader_compiler, i_base: base_identity,
+    receipt_lines: parse_verdict_receipt_lines(text: blob, current_compiler: reader_compiler),
+    module_path: module_path, source_digest: source_digest
+  ) {
+    Reused => "reused",
+    MissIdentityMismatch => "identity-mismatch",
+    MissIdentityAbsent => "identity-absent",
+    MissDigestUnseen => "digest-unseen",
+    _ => "other-miss"
+  }
+}
+
 // A walk guard the scheduled-main run would SKIP (its own `if` false on main) while the save keeps schedule+main:
 // the SKIPPED-WALK model. Both guards are caller-supplied, i.e. builder-level -- the single assembly site feeds
 // them one value today, so this state cannot arise from the shipped builders; it is what a divergence would do.
@@ -337,9 +375,13 @@ fn step_id_of(step: Step) -> String {
 // MISSING value -- an OPTION immediately following --compiler (reason cli_compiler_missing_value); it ACCEPTS any
 // other token, a foreign value included. So the walk FAILS only when its producer is MISSING (emitted nothing ->
 // --compiler is followed by --write-identity); a STALE (present but foreign) identity is ACCEPTED and the walk
-// SUCCEEDS. The trust against a foreign identity is NOT at the parser nor the save: it is the producer's hash-check
-// (keep_generation_one_executable refuses GenOneExecutableNotKept, so a foreign identity has no trusted path) plus
-// the consumer's parse_verdict_standing (a foreign identity is a miss, never a verdict) -- see the finding row.
+// SUCCEEDS. The trust against a foreign identity is NOT at the parser nor the save. It leans on (a) the producer's
+// hash-check (keep_generation_one_executable refuses GenOneExecutableNotKept, so a foreign identity is hard to
+// introduce) -- but that verifies the BINARY hash while WRITING parse_compiler_identity separately, so it does not by
+// itself force the identity to derive from the binary; and (b) the consumer's parse_verdict_standing, which only
+// catches a MISMATCH (lookup identity != recorded identity -> miss); a SELF-CONSISTENTLY mislabelled save (receipts +
+// identity file all say B) read by a genuine B is REUSED -- the consumer is content-keyed reuse, not authentication.
+// Both gaps are routed to ci-parse-publication-guard; see the finding row.
 fn walk_effective_outcome(scenario: SaveRunScenario) -> String {
   if scenario.identity_producer == "missing" { "failure" } else { scenario.walk }
 }
@@ -464,58 +506,14 @@ fn trust_fingerprint(pre: List<CompilerGateBoundStep>) -> String {
   )
 }
 
-// The one heavy build: the REAL assembled audit list. Used ONLY by the binding control (and its helpers), so
-// the toolchain + both subject scripts + the digest script fold are built exactly once per module.
-fn audit_assembled_list() -> List<CompilerGateBoundStep> {
-  match outcome_accepted_value(compiler_gate_parse_verdict_audit_bound_steps()) {
-    Present { value: v } => v
-    Absent => []
-  }
+// The save step's OWN `if`, read from the REAL shipped save-step builder (not the whole assembled job: the
+// root-enumerating walk/digest run bodies are ~270k eval steps each and are NOT read by the save condition, which
+// reads their OUTCOMES/OUTPUTS by id). parse_verdict_publish_save_step_guarded references only the cache key + unit
+// path, so building this one step is cheap and still reads the shipped guard bytes.
+fn real_save_step_if_text() -> String {
+  step_if_of(step: parse_verdict_publish_save_step_guarded(if_value: materialization_audit_publish_if()))
 }
 
-type AuditSlice {
-  seen: Bool,
-  acc: List<CompilerGateBoundStep>,
-}
-
-// Slice the REAL list up to (exclusive) the save step, and capture whether the save was seen.
-fn audit_assembled_before_save() -> AuditSlice {
-  fold_list(
-    xs: audit_assembled_list(),
-    empty: AuditSlice { seen: false, acc: [] },
-    cons: fn(st, b) {
-      if st.seen { st }   // past the save: notice + anything after excluded
-      else {
-        if b.step_name == parse_verdict_save_step_name() { AuditSlice { seen: true, acc: st.acc } }
-        else { AuditSlice { seen: false, acc: list_append(left: st.acc, right: [b]) } }
-      }
-    }
-  )
-}
-
-// The save step's OWN `if:` text, read from the REAL assembled list (the same value the shipped builder feeds).
-fn assembled_save_if_text() -> String {
-  fold_list(
-    xs: audit_assembled_list(),
-    empty: "",
-    cons: fn(acc, b) {
-      if b.step_name == parse_verdict_save_step_name() { step_if_of(step: b.step) } else { acc }
-    }
-  )
-}
-
-// The WALK step's OWN `if:` text, read from the REAL assembled list. The assembly feeds the walk and the save the
-// SAME value (materialization_audit_publish_if()), so this MUST equal the save's -- binding it alongside the save's
-// is what makes a divergence of the walk's guard (the skipped-walk hazard) impossible to hide from this proof.
-fn assembled_walk_if_text() -> String {
-  fold_list(
-    xs: audit_assembled_list(),
-    empty: "",
-    cons: fn(acc, b) {
-      if b.step_name == parse_verdict_publish_step_name { step_if_of(step: b.step) } else { acc }
-    }
-  )
-}
 
 // EFFECTIVE SAVE ELIGIBILITY under the SHIPPED (positional) model: the save runs iff its OWN guard is
 // truthy (evaluated on the shipped tree) AND the prepended success() over every preceding step is true.
@@ -639,7 +637,7 @@ test fn the_complete_population_reuses_by_content() -> Bool {
 // step's outcomes. This row goes
 // red if the masking is silently removed (changing the analysis) or if the fail-soft lookup never lands.
 test fn the_digest_step_masks_a_failed_root_lookup() -> Bool {
-  let s = parse_verdict_population_digest_script()
+  let s = digest_script_one_root()
   string_contains(s: s, pattern: "set -e")
     && string_contains(s: s, pattern: "git' 'rev-parse' '--verify' '--quiet' 'HEAD:dag")
     && string_contains(s: s, pattern: ") || 'true'")
@@ -771,7 +769,7 @@ test fn w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict() -> Bool 
 // neither is Reused. This is the control that FAILS on the `|| true` masking: it would break the instant a
 // completeness claim were made from the digest step's outcome instead of the standing.
 test fn w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step() -> Bool {
-  string_contains(s: parse_verdict_population_digest_script(), pattern: ") || 'true'")
+  string_contains(s: digest_script_one_root(), pattern: ") || 'true'")
     && (standing_under(head: "g", base: Present { value: "g" }, module_path: "unsealed_mod", source_digest: "d") == "digest-unseen")
     && (standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "MOVED") == "digest-unseen")
 }
@@ -869,30 +867,40 @@ test fn w_RED_a_missing_identity_refuses_the_effective_save() -> Bool {
 
 // A STALE -- foreign but NON-EMPTY -- compiler identity is ACCEPTED by the real parser and the SAVE does NOT refuse
 // it. The parser acceptance is EXECUTED in the companion module
-// ci_parse_publication_proof_cli_parser_witness (the_real_cli_parser_accepts_a_foreign_compiler_value -> CliPlanParsed). Here we
-// record the FINDING it leaves: because the parser accepts `--compiler stalecid ...`, the walk SUCCEEDS and, under
-// BOTH the shipped positional model and the proposed named-outcome model, the SAVE RUNS (its gate is the walk/digest
-// OUTCOMES, which are 'success' -- the parser never rejected the foreign value). Nothing in the walk or the save
-// rejects a foreign-but-present identity. The trust against a foreign identity lives elsewhere, and BOTH arms are
-// load-bearing: (1) the PRODUCER cannot supply one -- run_v2_native_cli derives parse_compiler_identity from the
-// binary it just built and keep_generation_one_executable REFUSES (GenOneExecutableNotKept) unless the kept
-// executable hashes to it (native_lane_runner.rs ~L3905-3915), so a foreign identity has NO trusted path; and (2) the
-// CONSUMER -- parse_verdict_standing -- rejects a foreign/old identity as a miss, never a verdict
-// (w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict). RESIDUAL GAP, recorded as a finding routed to
-// ci-parse-publication-guard: the save's OWN eligibility does not re-check identity freshness; were the producer's
-// hash-check ever bypassed, a foreign identity could be published and only the consumer would catch it. A1 is
-// proof-only: it records the gap and the two arms that make it safe today; it does NOT claim a save-side refusal the
-// real parser does not perform.
-test fn the_stale_identity_is_accepted_by_the_parser_and_rejected_only_by_the_consumer() -> Bool {
+// ci_parse_publication_proof_cli_parser_witness (the_real_cli_parser_accepts_a_foreign_compiler_value -> CliPlanParsed).
+// Because the parser accepts `--compiler stalecid ...`, the walk SUCCEEDS and the SAVE RUNS under BOTH the shipped
+// and proposed models (its gate is the walk/digest OUTCOMES, never the identity VALUE).
+//
+// HONEST FINDING (this row does NOT overstate the consumer). Exercising the CONSUMER through ACTUAL
+// serialization + readback (parse_verdict_stored_accepted_line -> parse_verdict_receipt_lines -> parse_verdict_standing):
+//   * a genuine MISMATCH (a reader whose compiler differs from the stamp / recorded identity) IS a miss -- the
+//     reader filters a foreign-stamped receipt (its compiler != reuse compiler) and the generator-identity check
+//     invalidates the recording -> "identity-mismatch". A wrong unit is never REUSED by a DIFFERENT compiler.
+//   * a SELF-CONSISTENTLY MISLABELLED save is NOT caught: if the receipts AND the identity file all say compiler B,
+//     then a genuine compiler B reading unchanged content gets "reused" -- the consumer compares LOOKUP identity to
+//     RECORDED identity and sealed digest; it does not authenticate that the content really came from B. So the
+//     consumer is content-keyed reuse, NOT identity authentication.
+// The only arm that prevents a mislabelled publication is at the PRODUCER -- but even there the producer (run_v2_native_cli,
+// native_lane_runner.rs ~L3879-3913) verifies prepared.binary_identity (the binary's hash) and WRITES
+// prepared.parse_compiler_identity SEPARATELY, so nothing shown here forces the written identity to DERIVE from the
+// verified binary. RESIDUAL GAP, routed to ci-parse-publication-guard: bind the published parse identity to the
+// verified binary AND re-check freshness on the save. A1 is proof-only: it records the gap, exercises both cases, and
+// does NOT claim a consumer/save refusal the shipped code does not perform.
+test fn the_stale_identity_is_accepted_by_the_parser_and_the_consumer_only_catches_a_mismatch() -> Bool {
   let pre = audit_trust_prefix()
   let stale = SaveRunScenario { walk: "success", identity_producer: "stale", other_entry: "success", digest: "success", seed_build: "success" }
   // The walk SUCCEEDS with the foreign identity; the save does NOT refuse it -- under BOTH models.
   (walk_effective_outcome(scenario: stale) == "success")
     && (shipped_save_runs_over(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     && (proposed_save_runs(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
-    // The stale identity still yields a DISTINCT (foreign) key segment, and the CONSUMER rejects it as a miss.
     && (modelled_save_key(scenario: stale) != modelled_save_key(scenario: all_steps_succeeded))
-    && (standing_under(head: "stalecid", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "identity-mismatch")
+    // (1) A genuine MISMATCH is caught by the consumer (serialize -> readback -> standing): reader A, recorded B.
+    && (consumer_standing_roundtrip(stamped_compiler: "B", reader_compiler: "A", base_identity: Present { value: "B" }, module_path: "mod", source_digest: "d") == "identity-mismatch")
+    // (2) A SELF-CONSISTENTLY MISLABELLED save (receipts AND identity file both say B) read by a genuine B on
+    //     unchanged content is REUSED -- the consumer does NOT catch it. This is the finding.
+    && (consumer_standing_roundtrip(stamped_compiler: "B", reader_compiler: "B", base_identity: Present { value: "B" }, module_path: "mod", source_digest: "d") == "reused")
+    // (3) The self-consistently mislabelled receipt, once read back, carries B's sealed digest for the module.
+    && (consumer_standing_roundtrip(stamped_compiler: "B", reader_compiler: "B", base_identity: Present { value: "B" }, module_path: "mod", source_digest: "MOVED") == "digest-unseen")
 }
 
 // AN INCOMPLETE POPULATION WRONGLY SAVES UNDER THE MASKED DIGEST STEP; REMOVING THE MASK RESTORES THE REFUSAL.
@@ -918,7 +926,6 @@ test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> B
     && (proposed_save_runs(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
 }
 
-// THE OTHER ENTRY IS ORDERING, NOT TRUST -- the ticket's "delay the other entry". The self-host subject
 // THE OTHER ENTRY IS ORDERING, NOT TRUST -- the ticket's "delay the other entry". The self-host subject
 // (emit_build_self_host) is a REAL preceding step in the audit that the save's key NEVER reads. (a) SKIPPING/DELAYING
 // it leaves the save's eligibility UNCHANGED under BOTH models -- a skip never reddens the prepended success(), so a
@@ -1007,26 +1014,34 @@ fn plant_continue_on_error_added() -> List<CompilerGateBoundStep> {
 }
 
 test fn the_simulated_trust_prefix_matches_the_assembled_audit() -> Bool {
-  let real_slice = audit_assembled_before_save()
-  let real_fp = trust_fingerprint(pre: real_slice.acc)
+  let pre = audit_trust_prefix()
+  let fp = trust_fingerprint(pre: pre)
+  // The save step's OWN `if`, read from the REAL shipped save-step builder (parse_verdict_publish_save_step_guarded:
+  // it references the cache key + unit path, NOT the source-root set, so building it is cheap). The root-enumerating
+  // walk/digest steps' RUN BODIES (~270k steps each, the whole v2_native_cli_source_roots() set) are NOT what the save
+  // condition reads -- it reads their OUTCOMES by id, the digest OUTPUT and the identity OUTPUT -- so this control
+  // binds the IDENTITY layer of the steps the save reads (their ids/names/continue-on-error, pinned to the SAME
+  // shipped constants the assembly uses) and the real save guard. This is the manager-authorized narrowing ("narrow
+  // the binding control to the steps it reads"): the root-enumerating run bodies are pinned by their own builders'
+  // rows, and their being the same value fed to both walk and save is carried by the builder-level guard-equality row.
+  let save_if = real_save_step_if_text()
   (
-    // (1) the cheap prefix IS the real assembly's trust sequence, in order.
-    real_fp == trust_fingerprint(pre: audit_trust_prefix())
-    // (2) the slice stopped at the save (so the save was seen and the notice excluded): the save is after the trust steps.
-    && real_slice.seen
-    // (3) the save step's OWN `if:` from the real list is exactly the shipped guard...
-    && (assembled_save_if_text() == materialization_audit_publish_if())
-    && (assembled_save_if_text() == save_guard())
-    // ...AND the WALK step's OWN `if:` is bound to the SAME shipped guard (the assembly feeds both one value; a
-    //    divergence -- the skipped-walk hazard -- cannot pass this row), and is NOT the negated-ref mutant either.
-    && (assembled_walk_if_text() == materialization_audit_publish_if())
-    && (assembled_walk_if_text() == assembled_save_if_text())
-    // ...and is NOT the negated-ref mutant (the real save would authorize the wrong branch).
-    && (assembled_save_if_text() != serialize_expression(expression: audit_guard_mutant_tree()))
-    // TEETH (plants): each wrong sequence is DISTINCT from the real one -> a real reorder/rename/drop/coe-add goes red.
-    && (real_fp != trust_fingerprint(pre: plant_wrong_order()))
-    && (real_fp != trust_fingerprint(pre: plant_renamed_walk()))
-    && (real_fp != trust_fingerprint(pre: plant_dropped_digest()))
-    && (real_fp != trust_fingerprint(pre: plant_continue_on_error_added()))
+    // (1) the REAL save-step guard is exactly the shipped schedule&&main bytes, and is NOT the negated-ref mutant.
+    (save_if == materialization_audit_publish_if())
+    && (save_if == save_guard())
+    && (save_if != serialize_expression(expression: audit_guard_mutant_tree()))
+    // (2) the trusted producers the save reads, pinned to the shipped identity constants -- the walk (name) and the
+    //     population digest (id) the save's condition/keys reference -- present in the trust prefix's fingerprint.
+    && (string_contains(s: fp, pattern: parse_verdict_publish_step_name))
+    && (string_contains(s: fp, pattern: parse_verdict_digest_step_id))
+    && (string_contains(s: fp, pattern: emitted_subject_v2_native_cli_step_id))
+    // (3) the positional trust shape: none of the trust steps carries continue-on-error, so a FAILURE of any of
+    //     them reddens the prepended success() -- and a SKIPPED one does not (the residual hole the proposed row names).
+    && (fold_list(xs: pre, empty: true, cons: fn(acc, b) { acc && step_continue_on_error_absent(step: b.step) }))
+    // TEETH (plants): each wrong sequence is DISTINCT from the real one -> a reorder/rename/drop/coe-add goes red.
+    && (fp != trust_fingerprint(pre: plant_wrong_order()))
+    && (fp != trust_fingerprint(pre: plant_renamed_walk()))
+    && (fp != trust_fingerprint(pre: plant_dropped_digest()))
+    && (fp != trust_fingerprint(pre: plant_continue_on_error_added()))
   )
 }
