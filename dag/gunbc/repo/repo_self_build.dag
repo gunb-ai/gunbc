@@ -602,3 +602,23 @@ fn repo_self_build_command(bins: List<String>) -> String {
     join([repo_self_build_package_command(), repo_self_build_bin_selector(bins: bins)], " ")
   }
 }
+
+// SEED BOOTSTRAP PIN (gunbc.plans.seed_bootstrap_pin). THE one way to build the compiler, in
+// two steps, from a checkout with no gunbc present: (1) plain cargo builds the pinned stage from
+// the tracked generation directory -- its own workspace, its own lock, its own target dir, never
+// target/release; (2) the pinned binary runs the seed entry command, which emits the head
+// sources with the pinned compiler, materializes the untracked mirrors into the live crate
+// directory and builds the head at the ordinary target/release/gunbc that every consumer reads.
+// The pinned binary refuses every non-seed subcommand (feature pinned_stage), so nothing here
+// can be judged by a compiler that was not itself produced by the pinned stage.
+fn repo_self_seed_pinned_build_command() -> String {
+  "cargo build --release --offline --locked --manifest-path src/v1/seed-pin/Cargo.toml --target-dir src/v1/seed-pin/target -p v1-compiler --features v1-compiler/pinned_stage --bin gunbc-pinned"
+}
+
+fn repo_self_seed_head_build_command() -> String {
+  "src/v1/seed-pin/target/release/gunbc-pinned stage0 seed-build --checkout . --target-dir target"
+}
+
+fn repo_self_bootstrap_build_command() -> String {
+  join([repo_self_seed_pinned_build_command(), repo_self_seed_head_build_command()], " && ")
+}
