@@ -65,6 +65,23 @@ type RouterOsDeviceModeWire {
   container: String
 }
 
+// THE UPDATE CHANNEL (`/system/package/update`). RouterOS installs the newest release of its configured
+// channel; MikroTik publishes each channel's newest release as one line, "<version> <unix build time>",
+// at upgrade.mikrotik.com/routeros/NEWESTa7.<channel> -- the file the router itself reads when it checks.
+// A factory RB5009 answered channel "stable" (read 2026-12-15 over REST).
+data routeros_long_term_channel: NonEmptyStr = "long-term"
+
+type RouterOsPackageUpdateWire {
+  channel: String
+  installed_version: String
+}
+
+// One section of a `check-for-updates` or `install` answer: RouterOS reports progress as a list of
+// sections, each with its status line ("finding out latest version...", "New version is available").
+type RouterOsUpdateProgressWire {
+  status: String
+}
+
 // One installed package (`/system/package print`).
 type RouterOsPackageWire {
   name: String
@@ -163,6 +180,97 @@ service routeros.Rest {
     }
     response {
       200 => RouterOsDeviceModeWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetPackageUpdate {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output {
+      channel: String from "channel",
+      installed_version: String from "installed-version",
+      latest_version: String? from "latest-version",
+      status: String? from "status",
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/package/update",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsPackageUpdateWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  // `/system/package/update set channel=...`. Setting the channel it already has changes nothing.
+  operation SetPackageUpdateChannel {
+    requires Network
+    input { base: String, username: String, password: Secret, channel: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/system/package/update/set",
+      body: { channel: channel },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  // `/system/package/update check-for-updates`: asks MikroTik for the channel's newest release and
+  // records it as latest-version. It installs nothing.
+  operation CheckForUpdates {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { progress: List<RouterOsUpdateProgressWire> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/system/package/update/check-for-updates",
+      body: { },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsUpdateProgressWire>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  // `/system/package/update install`: downloads the channel's newest release and REBOOTS into it. The
+  // answer can be lost to the reboot, so its absence establishes nothing; the caller reads back.
+  operation InstallPackageUpdate {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { progress: List<RouterOsUpdateProgressWire> }
+    transport rest {
+      method: POST,
+      path: "/rest/system/package/update/install",
+      body: { },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsUpdateProgressWire>
+      400 => String
       401 => String
       403 => String
       404 => String

@@ -2,6 +2,10 @@ module gunbc.fleet.site_router
 
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.nat { Nat }
+import std.integer { Int }
+import std.optional { Present, Absent }
+import std.measure { Second, second }
+import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
 import std.resources { Network }
 import std.error_primitives { Never }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
@@ -19,7 +23,7 @@ import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
 import extdeps.mikrotik.routeros
 import extdeps.mikrotik.routeros {
   RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
-  routeros_factory_admin_username,
+  routeros_factory_admin_username, routeros_long_term_channel,
 }
 import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_setup_address }
 import gunbc.fleet.fleet_asset_identity { router_01 }
@@ -32,25 +36,35 @@ import gunbc.ensure {
 
 // A SITE ROUTER AS A CONVERGENCE SUBJECT (gunbc.design_argument::selection_precedes_convergence):
 // observe and assess bound to std.goal_assessment, the decision to gunbc.ensure's ensure_decide, then
-// the actuation and an independent readback. The only change modelled is the router's name; any other
-// deviation refuses the apply.
+// the actuation and an independent readback. The changes modelled are the router's name and its
+// RouterOS release (to the fleet's pin); any other deviation refuses the apply.
 
 // ================= THE GOAL =================
 //
-// Derived, not authored: the identity is the router's asset name, and the RouterOS major version and
-// the ethernet population are the board's published facts. RouterOS lists an SFP cage under
+// The identity is the router's asset name, and the RouterOS major version and the ethernet population
+// are the board's published facts. The release is the fleet's policy pin (below). RouterOS lists an SFP cage under
 // /interface/ethernet as it does a copper port (the CRS812's sfp56 cages, read back over REST,
 // extdeps.mikrotik.crs812), so the population is the sum of the three port counts.
 type SiteRouterIntent sole_constructor {
   identity: NonEmptyStr
   routeros_major_version: Nat
+  routeros_release: NonEmptyStr
+  update_channel: NonEmptyStr
   ethernet_interfaces: Nat
 }
+
+// THE PINNED RELEASE: the operator chose the current long-term release before the container steps
+// (2026-12-14, "yes please" to upgrading first). MikroTik's channel file
+// upgrade.mikrotik.com/routeros/NEWESTa7.long-term read "7.24.8 1796642033" on 2026-12-15. A pin, not a
+// follower: when the channel moves on, the upgrade refuses until this row is moved.
+data site_router_routeros_release: NonEmptyStr = "7.24.8"
 
 fn site_router_intent(router: PhysicalAssetIdentity) -> SiteRouterIntent {
   SiteRouterIntent {
     identity: router as NonEmptyStr,
     routeros_major_version: rb5009_facts.routeros_major_version,
+    routeros_release: site_router_routeros_release,
+    update_channel: routeros_long_term_channel,
     ethernet_interfaces: rb5009_facts.gigabit_ethernet_ports
       + rb5009_facts.multigigabit_ethernet_ports
       + rb5009_facts.sfp_plus_ports,
@@ -249,6 +263,7 @@ fn observe_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> O
 type SiteRouterDeviation
   = IdentityDiffers { desired: NonEmptyStr, reported: String }
   | RouterOsMajorDiffers { desired: Nat, reported_version: String }
+  | RouterOsReleaseDiffers { desired: NonEmptyStr, reported_version: String }
   | EthernetCountDiffers { desired: Nat, reported: Nat }
 
 // The board name is carried, not judged: what RouterOS reports for this board is read on first
@@ -262,8 +277,12 @@ type SiteRouterReceipt sole_constructor {
 fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> List<SiteRouterDeviation> {
   let identity = if observed.identity == (goal.identity as String) { [] }
     else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
-  let major = if starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), ".")) { [] }
-    else { [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }] }
+  // RouterOS reports "<release> (<channel>)". Another major is a board this fleet cannot run, so it is
+  // the only version deviation reported; within the major, any other release is the pin's to remedy.
+  let major = if !starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), ".")) {
+      [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }]
+    } else if observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " ")) { [] }
+    else { [RouterOsReleaseDiffers { desired: goal.routeros_release, reported_version: observed.version }] }
   let count = if length(xs: observed.ethernet) == goal.ethernet_interfaces { [] }
     else { [EthernetCountDiffers { desired: goal.ethernet_interfaces, reported: length(xs: observed.ethernet) }] }
   identity + major + count
@@ -292,7 +311,10 @@ fn inspect_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> S
 //
 // Each deviation either has a modelled change or refuses the whole plan: a router is never changed
 // part of the way towards a goal the plan cannot reach.
-type SiteRouterChange = SetRouterIdentity { name: NonEmptyStr }
+// The upgrade comes after every other change in a plan, because it reboots the router.
+type SiteRouterChange
+  = SetRouterIdentity { name: NonEmptyStr }
+  | UpgradeRouterOs { channel: NonEmptyStr, target_release: NonEmptyStr }
 
 type SiteRouterRemedy
   = SiteRouterRemedied { change: SiteRouterChange }
@@ -302,6 +324,7 @@ fn site_router_remedy(d: SiteRouterDeviation) -> SiteRouterRemedy {
   match d {
     IdentityDiffers { desired: n, reported: _ } => SiteRouterRemedied { change: SetRouterIdentity { name: n } }
     RouterOsMajorDiffers { desired: _, reported_version: _ } => SiteRouterUnremedied { deviation: d }
+    RouterOsReleaseDiffers { desired: r, reported_version: _ } => SiteRouterRemedied { change: UpgradeRouterOs { channel: routeros_long_term_channel, target_release: r } }
     EthernetCountDiffers { desired: _, reported: _ } => SiteRouterUnremedied { deviation: d }
   }
 }
@@ -367,6 +390,8 @@ fn decide_site_router(i: SiteRouterInspection) -> UpsertDecision<List<SiteRouter
 type SiteRouterApplyOutcome
   = SiteRouterApplied
   | SiteRouterApplyRefused { change: SiteRouterChange, refusal: RestRefusal }
+  // The channel offered another release than the pin: nothing is installed, and the pin is the operator's to move.
+  | SiteRouterUpgradeNotOffered { change: SiteRouterChange, offered: String }
 
 fn apply_site_router_change(base: String, username: String, password: Secret, change: SiteRouterChange) -> SiteRouterApplyOutcome uses net: Network {
   match change {
@@ -375,6 +400,52 @@ fn apply_site_router_change(base: String, username: String, password: Secret, ch
         RestAnswered { answer: _ } => SiteRouterApplied
         RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
       }
+    UpgradeRouterOs { channel: c, target_release: v } => apply_routeros_upgrade(base: base, username: username, password: password, change: change, channel: c, target_release: v)
+  }
+}
+
+// Set the channel, ask MikroTik for its newest release, and install only when that release is the pin.
+fn apply_routeros_upgrade(base: String, username: String, password: Secret, change: SiteRouterChange, channel: NonEmptyStr, target_release: NonEmptyStr) -> SiteRouterApplyOutcome uses net: Network {
+  match routeros.Rest.SetPackageUpdateChannel(base: base, username: username, password: password, channel: channel as String) {
+    RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+    RestAnswered { answer: _ } =>
+      match routeros.Rest.CheckForUpdates(base: base, username: username, password: password) {
+        RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+        RestAnswered { answer: _ } =>
+          match routeros.Rest.GetPackageUpdate(base: base, username: username, password: password) {
+            RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+            RestAnswered { answer: u } =>
+              match u.latest_version {
+                Absent => SiteRouterUpgradeNotOffered { change: change, offered: "(no latest-version after check-for-updates)" }
+                Present { value: offered } =>
+                  if offered != (target_release as String) {
+                    SiteRouterUpgradeNotOffered { change: change, offered: offered }
+                  } else {
+                    match routeros.Rest.InstallPackageUpdate(base: base, username: username, password: password) {
+                      RestAnswered { answer: _ } => SiteRouterApplied
+                      RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+                    }
+                  }
+              }
+          }
+      }
+  }
+}
+
+// THE READBACK WAITS OUT A REBOOT, BOUNDED: read, and while the router is not converged, pace and read
+// again, at most site_router_readback_reads times. The last reading is the answer either way; a router
+// still rebooting at the bound is reported as unobserved, never as converged.
+data site_router_readback_pace: Second = second(count: 20)
+data site_router_readback_reads: Int = 30
+
+fn read_back_site_router(router: PhysicalAssetIdentity, base: String, username: String, password: Secret, remaining: Int) -> SiteRouterInspection uses net: Network {
+  let reading = inspect_site_router(router: router, read: read_site_router(base: base, username: username, password: password))
+  match reading {
+    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => reading
+    _ =>
+      if remaining <= 1 { reading }
+      else if !sleep_delay_seconds_second_carrier_projection(duration: site_router_readback_pace) { reading }
+      else { read_back_site_router(router: router, base: base, username: username, password: password, remaining: remaining - 1) }
   }
 }
 
@@ -382,6 +453,7 @@ fn apply_site_router_plan(base: String, username: String, password: Secret, chan
   fold(changes, init: SiteRouterApplied, f: fn(acc, c) {
     match acc {
       SiteRouterApplyRefused { change: _, refusal: _ } => acc
+      SiteRouterUpgradeNotOffered { change: _, offered: _ } => acc
       SiteRouterApplied => apply_site_router_change(base: base, username: username, password: password, change: c)
     }
   })
@@ -463,7 +535,7 @@ fn converge_router_01() -> ProcessExit uses net: Network {
         Refuse { reason: r } => site_router_exit(line: join([site_router_inspection_line(i: before), "; REFUSED: ", r as String], ""), ok: false)
         Apply { plan: changes } => {
           let applied = apply_site_router_plan(base: base, username: username, password: p, changes: changes)
-          let after = inspect_site_router(router: router_01, read: read_site_router(base: base, username: username, password: p))
+          let after = read_back_site_router(router: router_01, base: base, username: username, password: p, remaining: site_router_readback_reads)
           match after {
             GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
               site_router_exit(line: join(["applied ", to_string(changes), "; readback: ", site_router_inspection_line(i: after)], ""), ok: true)
