@@ -39,9 +39,13 @@ module test.claim.ci_parse_publication_proof_witness
 // save's own `if` is true and success() stays true -- the save would publish an UNWALKED unit.
 // Today both steps are bound to the SAME materialization_audit_publish_if() at the only call
 // sites (compiler_gate_parse_verdict_audit_bound_steps), so a divergent walk guard cannot arise;
-// w_RED_walk_and_save_publish_guards_are_built_from_one_value pins that, and it is the strongest
-// argument for the proposed fix: bind an EXPLICIT steps.<walk-id>.outcome == 'success' term so
-// the save no longer leans on a positionally-prepended success() that a skipped walk leaves true.
+// w_RED_walk_and_save_publish_guards_are_built_from_one_value pins that (and the binding control also pins that the
+// WALK's own `if:` equals the save's). It is the strongest argument for the proposed fix: bind an EXPLICIT
+// steps.<walk-id>.outcome == 'success' term so the save no longer leans ONLY on a positionally-prepended success()
+// that a skipped walk leaves true. NOTE (GitHub semantics, P1): an outcome COMPARISON is NOT a status-check FUNCTION,
+// so the implicit success() is STILL prepended -- the proposal ADDS the named terms; it does NOT remove the positional
+// success(). Consequently a failed UNtrusted step (self-host) still strands the save under BOTH models; only the
+// SKIPPED-WALK asymmetry is what the named walk term closes.
 //
 // THE BOUNDARY IS OBSERVED, NOT HYPOTHETICAL. The scheduled audit was CANCELLED at the 90-minute job limit before
 // saving on 2026-12-13 and 2026-12-14 (GitHub Actions runs 49146386573 and 49378878744) -- the limit hit INSIDE THE
@@ -62,8 +66,10 @@ module test.claim.ci_parse_publication_proof_witness
 // SAVE-ELIGIBILITY controls at the foot of this file: they fold over the ASSEMBLED audit bound-steps
 // (compiler_gate_parse_verdict_audit_bound_steps) with bound prior-step outcomes and model the prepended success()
 // the evaluator cannot (it refuses the Steps context and the success() function). Those rows show what WRONGLY SAVES
-// TODAY (a skipped walk; a skipped identity producer; an incomplete population under the masked digest step) and the
-// PROPOSED named-outcome refusals. Routed repair (it belongs to ci-parse-publication-guard): FIRST remove the
+// TODAY (a SKIPPED WALK leaves success() true; an incomplete population under the masked digest step) and the
+// PROPOSED named-outcome refusals. They also show what the SHIPPED positional model ALREADY refuses via success():
+// a FAILED walk, a failed self-host calibration, and a MISSING or STALE compiler identity (the walk consumes the
+// producer's executable + identity, so either leaves the walk unable to complete -- see walk_effective_outcome). Routed repair (it belongs to ci-parse-publication-guard): FIRST remove the
 // `|| 'true'` mask so a failed root lookup FAILS the digest step -- which makes the digest step's outcome meaningful --
 // THEN gate the save on BOTH the walk's outcome AND the digest step's outcome, as the operator ruling has the save
 // state both. CAVEAT on the mask: the digest SCRIPT builder parse_verdict_population_digest_statements is SHARED by
@@ -297,11 +303,12 @@ type SaveRunScenario {
 data all_steps_succeeded: SaveRunScenario =
   SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
 
-// The identity the save key reads from the produce step. A step that did not RUN emits no output,
-// so the key's identity segment is EMPTY -- the faithful model of `steps.<id>.outputs.compiler_identity`
-// reading nothing from a skipped/failed producer.
+// The identity the save key reads from the produce step. A step that did not RUN (skipped/missing) emits no
+// output -> EMPTY identity segment ('<prefix>-<digest>'). A STALE producer RAN and emitted a FOREIGN/old identity
+// -> a non-empty but wrong segment, distinct from both the fresh key and the missing key (the consumer's
+// parse_verdict_standing then rejects the stale one as MissIdentityMismatch and the missing one as MissIdentityAbsent).
 fn identity_segment(outcome: String) -> String {
-  if outcome == "success" { "cid" } else { "" }
+  if outcome == "success" { "cid" } else { if outcome == "stale" { "stalecid" } else { "" } }
 }
 
 fn digest_segment(outcome: String) -> String {
@@ -324,16 +331,34 @@ fn step_id_of(step: Step) -> String {
   }
 }
 
+// The walk step's EFFECTIVE outcome. The walk CONSUMES the compiler producer's EXECUTABLE and IDENTITY (the
+// real invocation is the v2_native_cli product run with `--compiler <identity>` ... `--write-identity`):
+// witnesses.yml L1036-1056 reads `steps.emit_build_v2_native_cli.outputs.compiler_identity` and compile_cli.dag
+// L485-490 REFUSES an empty/stale `--compiler` (it errors the moment `--compiler` is followed by `--write-identity`
+// with nothing between). So the walk cannot complete when its producer is MISSING (skipped: no executable/identity)
+// or STALE (ran but emitted a foreign/old identity): in both cases the walk's effective outcome is 'failure', even
+// if the scenario's nominal walk wire says 'success'. A nominal 'skipped'/'failure' walk passes through unchanged.
+fn walk_effective_outcome(scenario: SaveRunScenario) -> String {
+  if scenario.identity_producer == "success" { scenario.walk } else { "failure" }
+}
+
+// The producer step's OWN reported outcome. A STALE producer still RAN and reported success (the defect is the
+// IDENTITY VALUE it emitted, which the WALK refuses -- see walk_effective_outcome), so it must not redden the
+// producer's own success() position; only a skipped/failed producer reports non-success for itself.
+fn producer_self_outcome(scenario: SaveRunScenario) -> String {
+  if scenario.identity_producer == "stale" { "success" } else { scenario.identity_producer }
+}
+
 // The bound prior-step outcome for a real step, matched by its id (present ids) then by step_name (none ids).
 fn bound_outcome(b: CompilerGateBoundStep, scenario: SaveRunScenario) -> String {
   let id = step_id_of(step: b.step)
-  if id == emitted_subject_v2_native_cli_step_id { scenario.identity_producer }
+  if id == emitted_subject_v2_native_cli_step_id { producer_self_outcome(scenario: scenario) }
   else {
     if id == emitted_subject_self_host_step_id { scenario.other_entry }
     else {
       if id == parse_verdict_digest_step_id { scenario.digest }
       else {
-        if b.step_name == parse_verdict_publish_step_name { scenario.walk }
+        if b.step_name == parse_verdict_publish_step_name { walk_effective_outcome(scenario: scenario) }
         else { if b.step_name == compiler_gate_build_step_name { scenario.seed_build } else { "success" } }
       }
     }
@@ -485,6 +510,19 @@ fn assembled_save_if_text() -> String {
   )
 }
 
+// The WALK step's OWN `if:` text, read from the REAL assembled list. The assembly feeds the walk and the save the
+// SAME value (materialization_audit_publish_if()), so this MUST equal the save's -- binding it alongside the save's
+// is what makes a divergence of the walk's guard (the skipped-walk hazard) impossible to hide from this proof.
+fn assembled_walk_if_text() -> String {
+  fold_list(
+    xs: audit_assembled_list(),
+    empty: "",
+    cons: fn(acc, b) {
+      if b.step_name == parse_verdict_publish_step_name { step_if_of(step: b.step) } else { acc }
+    }
+  )
+}
+
 // EFFECTIVE SAVE ELIGIBILITY under the SHIPPED (positional) model: the save runs iff its OWN guard is
 // truthy (evaluated on the shipped tree) AND the prepended success() over every preceding step is true.
 fn shipped_save_runs_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String, walk_runs: Bool) -> Bool {
@@ -492,15 +530,21 @@ fn shipped_save_runs_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunSce
     && (guard_value_under(tree: audit_guard_tree(), event: event, branch_ref: branch_ref) == "true")
 }
 
-// EFFECTIVE SAVE ELIGIBILITY under the PROPOSED model (the ruling): the save's `if` carries a status
-// function (it names the walk's and digest's outcomes), so GitHub does NOT prepend success(); the save
-// runs iff its OWN guard is truthy AND it NAMES the trusted producers' outcomes as success. The untrusted
-// OTHER entry (self_host) and the required seed build are NOT named -- so their outcome cannot strand the
-// save (displaced cost removed) NOR let it run unwalked (trust stated). The digest arm is only MEANINGFUL
-// once the `|| 'true'` mask is removed (modelled by digest_outcome_of).
-fn proposed_save_runs(scenario: SaveRunScenario, event: String, branch_ref: String) -> Bool {
+// EFFECTIVE SAVE ELIGIBILITY under the PROPOSED model (the ruling). GITHUB SEMANTICS: the implicit `success()` is
+// prepended to a step's `if:` UNLESS the `if:` itself calls a STATUS-CHECK FUNCTION (success()/failure()/always()/
+// cancelled()). The proposal ANDs `steps.<walk-id>.outcome == 'success'` and `steps.<digest-id>.outcome == 'success'`
+// -- those are ORDINARY comparisons, NOT status functions -- so the implicit success() STILL APPLIES. The proposed
+// model therefore = the shipped positional success() fold over every preceding step, AND its own guard truthy, AND
+// the STATED walk/digest outcome terms. Its ONLY behavioural change over shipped is the walk term: a SKIPPED walk
+// (which the positional success() lets through) is now refused, because the save NAMES the walk's outcome. The
+// untrusted OTHER entry (self_host) is NOT named, but is still a POSITIONAL prerequisite via success() -- a failed
+// self-host strands the save under BOTH models.
+fn proposed_save_runs(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String, walk_runs: Bool) -> Bool {
   (guard_value_under(tree: audit_guard_tree(), event: event, branch_ref: branch_ref) == "true")
-    && (scenario.walk == "success")
+    // implicit success() STILL applies (the if carries no status-check function):
+    && (success_so_far_over(pre: pre, scenario: scenario, walk_runs: walk_runs))
+    // the proposal's STATED trusted-producer terms:
+    && (walk_effective_outcome(scenario: scenario) == "success")
     && (scenario.digest == "success")
 }
 
@@ -738,35 +782,22 @@ test fn w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step()
     && (standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "MOVED") == "digest-unseen")
 }
 
-// A FAILED REQUIRED CALIBRATION NEVER AUTHORIZES THE SAVE. The real save guard names no calibration term, so its
-// authorization for schedule+main is INDEPENDENT of a calibration outcome (a failed calibration neither gates nor
-// strands the save). The contrast proves the refusal: a guard that a FAILED calibration would AUTHORIZE would fire
-// the save on a pull_request -- a context the real guard refuses -- i.e. a failed calibration authorizing a save.
-// Executed with the evaluator on both trees under the failed-calibration context.
-// A FAILED REQUIRED PREREQUISITE NEVER AUTHORIZES THE SAVE (the ticket's "failed required calibration").
-// This drives a REAL preceding step's outcome, not a synthetic context flag: the seed build ("Build the
-// compiler") is the required prerequisite that produces the `gunbc` binary the walk invokes through. With
-// that step bound FAILURE (continue-on-error ABSENT, as shipped), GitHub's prepended success() reddens and
-// the save is SKIPPED -- the effective save eligibility is FALSE, computed over the assembled audit job.
-// The mutant contrast (a required prerequisite that carries continue-on-error, swallowing its failure) is
-// the case that WRONGLY SAVES today; the proposed named-outcome gate refuses it for the walk/digest, which
-// are the trusted producers -- and is immune to the untrusted prerequisite's position. Executed on the simulator.
+// A FAILED REQUIRED CALIBRATION NEVER AUTHORIZES THE SAVE (the ticket's "failed required calibration").
+// The real calibration runs INSIDE the self-host build (native_lane_runner.rs L1993-2014), a REAL preceding step
+// of the audit whose product the save's key NEVER reads. Driving THAT step FAILURE (continue-on-error ABSENT, as
+// shipped) reddens GitHub's prepended success(), so the save is SKIPPED -- effective save eligibility FALSE,
+// computed over the assembled audit job. The proposed model KEEPS that implicit success() (an outcome comparison
+// is NOT a status-check function -- see proposed_save_runs), so the save is refused under BOTH models: self-host is
+// independent of parse content yet a prerequisite under the existing ORDER. The walk is NOT hand-failed here -- the
+// refusal is purely the positional prerequisite, which is why this row is about self-host, not the walk.
 test fn w_RED_a_failed_required_calibration_never_authorizes_the_save() -> Bool {
   let pre = audit_trust_prefix()
-  // A required calibration/build prerequisite feeds the walk (the walk runs the product that prerequisite
-  // built). When it fails there is no clean product to walk, so the walk itself does not run clean: the
-  // faithful binding is the WALK failing (and with it the prerequisite), not a synthetic "calibration failed"
-  // flag that never touches any step outcome. Under the SHIPPED positional model the failed walk (no continue-
-  // on-error) reddens success(), so the save -- whatever its static if -- is skipped. Under the PROPOSED model
-  // the save names the walk as a trusted producer, so a walk that is not 'success' refuses the save outright.
-  // Both models must therefore refuse, and the SAME context with every prerequisite SUCCEEDED must save.
-  let prerequisite_failed = SaveRunScenario { walk: "failure", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "failure" }
-  // (1) The shipped positional model SKIPS the save when the required prerequisite (hence the walk) fails.
-  (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    // (2) The proposed model REFUSES it: the trusted walk outcome is not 'success'.
-    && (proposed_save_runs(scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
-    // (3) Baseline sanity: with every prerequisite SUCCEEDED the same context DOES save (so (1)-(2) are about
-    //      the FAILURE, not about the schedule/main context, which the guard-rows already pin independently).
+  let calibration_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "failure", digest: "success", seed_build: "success" }
+  // (1) shipped: the failed prerequisite reddens the prepended success() -> the save is SKIPPED.
+  (shipped_save_runs_over(pre: pre, scenario: calibration_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    // (2) proposed: the implicit success() STILL applies (no status-check function in the if) -> save ALSO refused.
+    && (proposed_save_runs(pre: pre, scenario: calibration_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    // (3) Baseline: with the prerequisite SUCCEEDED the same context DOES save (so (1)-(2) are about the FAILURE).
     && (shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
 }
 
@@ -811,7 +842,7 @@ test fn w_RED_a_skipped_walk_saves_an_unwalked_unit_through_the_assembled_job() 
   let pre = audit_trust_prefix()
   let walk_skipped = SaveRunScenario { walk: "skipped", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
   (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
-    && (proposed_save_runs(scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
 }
 
 // A FAILED (NOT SKIPPED) WALK SKIPS THE SAVE TODAY. The complement above: a FAILED walk with continue-on-error
@@ -822,25 +853,40 @@ test fn the_failed_walk_skips_the_save_under_both_models() -> Bool {
   let pre = audit_trust_prefix()
   let walk_failed = SaveRunScenario { walk: "failure", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
   (shipped_save_runs_over(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    && (proposed_save_runs(scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
 }
 
-// THE TRUSTED IDENTITY PRODUCER BEING SKIPPED WRONGLY SAVES AN IDENTITY-LESS KEY. The key reads the produce
-// step's compiler-identity OUTPUT; a SKIPPED producer emits nothing, so the identity segment is EMPTY -- yet the
-// save still RUNS (a skip does not redden success()). The save's trust is POSITIONAL, not content-checked: it does
-// NOT refuse a missing identity. The REFUSAL is CONSUMER-side (the consumer's standing treats a foreign/empty
-// identity as a miss). This row proves where the trust lives -- the save itself never checked the identity.
-test fn w_RED_a_skipped_identity_producer_saves_an_identity_less_key() -> Bool {
+// A MISSING OR STALE COMPILER IDENTITY REFUSES THE EFFECTIVE SAVE (both models). The walk CONSUMES the compiler
+// producer's executable + identity (witnesses.yml L1036-1056; compile_cli.dag L485-490 refuses an empty/stale
+// `--compiler`). So the producer is a true dependency of the walk: a MISSING identity (producer skipped/failed ->
+// no executable, empty `--compiler`) and a STALE identity (producer ran but emitted a foreign/old identity) BOTH
+// make the walk refuse -- its EFFECTIVE outcome is 'failure' (walk_effective_outcome), which reddens the prepended
+// success() and SKIPS the save under the SHIPPED model, and the PROPOSED model refuses too (it NAMES the walk's
+// outcome, and the implicit success() also applies). This is distinct from a SKIPPED WALK (the producer succeeded,
+// the walk itself skipped -- see the skipped-walk row): here the producer is the cause. MISSING and STALE are also
+// distinguished in the published KEY: MISSING -> empty identity segment; STALE -> a non-empty foreign segment; both
+// distinct from the complete key. (The consumer-side standing miss is carried by
+// w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict.)
+test fn w_RED_missing_or_stale_identity_refuses_the_effective_save() -> Bool {
   let pre = audit_trust_prefix()
-  let identity_skipped = SaveRunScenario { walk: "success", identity_producer: "skipped", other_entry: "success", digest: "success", seed_build: "success" }
-  // The save RUNS (the hole: the save never checked that the produce step actually emitted an identity).
-  (shipped_save_runs_over(pre: pre, scenario: identity_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
-    // A skipped and a failed producer both yield an EMPTY identity segment (a step that did not run emits no output).
-    && (modelled_save_key(scenario: identity_skipped)
-        == modelled_save_key(scenario: SaveRunScenario { walk: "success", identity_producer: "failure", other_entry: "success", digest: "success", seed_build: "success" }))
-    // ...and that empty-identity key differs from the complete key (the consumer then refuses the empty one as a miss).
-    && (modelled_save_key(scenario: identity_skipped)
-        != modelled_save_key(scenario: all_steps_succeeded))
+  let missing = SaveRunScenario { walk: "success", identity_producer: "skipped", other_entry: "success", digest: "success", seed_build: "success" }
+  let stale = SaveRunScenario { walk: "success", identity_producer: "stale", other_entry: "success", digest: "success", seed_build: "success" }
+  // The walk cannot complete without a fresh compiler identity: effective outcome 'failure' in BOTH cases.
+  (walk_effective_outcome(scenario: missing) == "failure")
+    && (walk_effective_outcome(scenario: stale) == "failure")
+    && (walk_effective_outcome(scenario: all_steps_succeeded) == "success")
+    // MISSING identity: the effective SAVE refuses under BOTH models.
+    && (shipped_save_runs_over(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    && (proposed_save_runs(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    // STALE identity: the effective SAVE refuses under BOTH models.
+    && (shipped_save_runs_over(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    && (proposed_save_runs(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    // MISSING vs STALE are distinguished in the key: MISSING -> empty identity segment; STALE -> a foreign segment;
+    // the three keys (complete / missing / stale) are pairwise distinct.
+    && (modelled_save_key(scenario: missing) != modelled_save_key(scenario: all_steps_succeeded))
+    && (modelled_save_key(scenario: stale) != modelled_save_key(scenario: all_steps_succeeded))
+    && (modelled_save_key(scenario: missing) != modelled_save_key(scenario: stale))
+    // Consumer side: a stale/foreign identity standing is a miss, never a verdict.
     && (standing_under(head: "", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "identity-mismatch")
 }
 
@@ -860,31 +906,36 @@ test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> B
   // Mask present: the digest step lies success -> the save WRONGLY runs.
   (masked == "success")
     && (shipped_save_runs_over(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
-    && (proposed_save_runs(scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))   // outcome-gating alone is defeated by the mask
+    && (proposed_save_runs(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))   // outcome-gating alone is defeated by the mask
     // Mask removed: the digest step fails -> the save is skipped under BOTH models -> removing the mask is the prerequisite for trusting its outcome.
     && (unmasked == "failure")
     && (shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    && (proposed_save_runs(scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
 }
 
 // THE OTHER ENTRY IS ORDERING, NOT TRUST -- the ticket's "delay the other entry". The self-host subject
+// THE OTHER ENTRY IS ORDERING, NOT TRUST -- the ticket's "delay the other entry". The self-host subject
 // (emit_build_self_host) is a REAL preceding step in the audit that the save's key NEVER reads. (a) SKIPPING/DELAYING
-// it leaves the save's eligibility UNCHANGED -- it is not a trust dependency, only a position. (b) Yet a FAILED
-// self-host entry reddens the prepended success() and STRANDS the save -- the ticket's displaced cost, pure ORDERING.
-// (c) The proposed named-outcome gate is IMMUNE: it names only the trusted producers (walk + digest), so an untrusted
-// entry's failure cannot strand the save NOR its absence let it run unwalked. Executed through the assembled job.
+// it leaves the save's eligibility UNCHANGED under BOTH models -- a skip never reddens the prepended success(), so a
+// delayed other entry is NOT a trust/content dependency. (b) A FAILED self-host entry reddens the prepended success()
+// and STRANDS the save -- and because the proposed if carries NO status-check function, the implicit success() STILL
+// applies, so it strands the save under BOTH models (the proposed model is NOT immune; it removes the silent trust
+// in a SKIPPED WALK, not the positional hold other steps already have). (c) The other entry NEVER enters the key.
+// Executed through the assembled job.
 test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
   let pre = audit_trust_prefix()
   let self_host_skipped = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "skipped", digest: "success", seed_build: "success" }
   let self_host_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "failure", digest: "success", seed_build: "success" }
-  // (a) Delaying/skipping the other entry does NOT change save eligibility (the baseline still saves).
+  // (a) Delaying/skipping the other entry does NOT change save eligibility, under BOTH models (not a trust dependency).
   (shipped_save_runs_over(pre: pre, scenario: self_host_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true)
    == shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
-    // (b) A FAILED other entry STRANDS the save under the positional model (displaced cost -- it is never read by the key).
+    && (proposed_save_runs(pre: pre, scenario: self_host_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true)
+        == proposed_save_runs(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
+    // (b) A FAILED other entry STRANDS the save under BOTH models -- the implicit success() applies even under the
+    //     proposal (no status-check function in the if), so the proposal is NOT immune to a non-trust step's failure.
     && (shipped_save_runs_over(pre: pre, scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    // (c) The proposed named-outcome gate is IMMUNE to the untrusted entry's failure (ordering dependency removed).
-    && (proposed_save_runs(scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
-    // ...and the other entry NEVER enters the key: its outcome cannot change the published key.
+    && (proposed_save_runs(pre: pre, scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    // (c) The other entry NEVER enters the key: its outcome cannot change the published key (content, not ordering).
     && (modelled_save_key(scenario: self_host_failed) == modelled_save_key(scenario: all_steps_succeeded))
 }
 
@@ -899,40 +950,48 @@ test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
 //   (3) the save step's OWN `if:` text, read from the real assembled list, equals the shipped guard -- and is NOT a
 //       wrong guard (a plant asserts the negated-ref mutant differs).
 // A reorder / renamed step / dropped prerequisite in the real workflow turns THIS control red.
+// EACH PLANT IS DERIVED FROM audit_trust_prefix() (the PASSING prefix, with the seed's real id build_witness_fold)
+// and changes EXACTLY ONE property -- so real_fp != plant_fp is attributable to the intended mutation, never to an
+// accidental seed-id drop shared by all plants. Order is (seed, self_host, v2_native_cli, walk, digest); identity is
+// (id if present else step_name) + continue-on-error state.
 fn plant_wrong_order() -> List<CompilerGateBoundStep> {
+  // ONE property: ORDER -- the walk placed before the seed/subjects, digest still last.
   [
-    light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),                  // walk BEFORE the identity producer: wrong
-    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),
-    light_bound_step(step_name: "row", id: emitted_subject_self_host_step_id),
-    light_bound_step(step_name: "row", id: emitted_subject_v2_native_cli_step_id),
+    light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),                  // walk moved FIRST
+    light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),
   ]
 }
 
 fn plant_renamed_walk() -> List<CompilerGateBoundStep> {
+  // ONE property: the WALK's NAME (id-less -> identity is its name) -> it leaves the trusted set. Everything else == prefix.
   [
-    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),
-    light_bound_step(step_name: "row", id: emitted_subject_self_host_step_id),
-    light_bound_step(step_name: "row", id: emitted_subject_v2_native_cli_step_id),
+    light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: "Walk parse-population RENAMED", id: ""),                  // the id-less walk renamed -> identity drifts
     light_bound_step(step_name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id),
   ]
 }
 
 fn plant_dropped_digest() -> List<CompilerGateBoundStep> {
+  // ONE property: the DIGEST's PRESENCE. Everything else == prefix.
   [
-    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),
-    light_bound_step(step_name: "row", id: emitted_subject_self_host_step_id),
-    light_bound_step(step_name: "row", id: emitted_subject_v2_native_cli_step_id),
+    light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: parse_verdict_publish_step_name, id: ""),                  // the digest step DROPPED
   ]
 }
 
 fn plant_continue_on_error_added() -> List<CompilerGateBoundStep> {
+  // ONE property: the WALK's continue-on-error flips to Present. Everything else == prefix.
   [
-    light_bound_step(step_name: compiler_gate_build_step_name, id: ""),
-    light_bound_step(step_name: "row", id: emitted_subject_self_host_step_id),
-    light_bound_step(step_name: "row", id: emitted_subject_v2_native_cli_step_id),
+    light_bound_step(step_name: compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_self_host_row", id: emitted_subject_self_host_step_id),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: emitted_subject_v2_native_cli_step_id),
     CompilerGateBoundStep {
       step: RunStep { name: Present { value: parse_verdict_publish_step_name }, id: Absent, run: "", shell: none, env: none, working_directory: none, if_condition: none, continue_on_error: Present { value: true }, timeout_minutes: none },
       role: capability_neutral,
@@ -953,6 +1012,10 @@ test fn the_simulated_trust_prefix_matches_the_assembled_audit() -> Bool {
     // (3) the save step's OWN `if:` from the real list is exactly the shipped guard...
     && (assembled_save_if_text() == materialization_audit_publish_if())
     && (assembled_save_if_text() == save_guard())
+    // ...AND the WALK step's OWN `if:` is bound to the SAME shipped guard (the assembly feeds both one value; a
+    //    divergence -- the skipped-walk hazard -- cannot pass this row), and is NOT the negated-ref mutant either.
+    && (assembled_walk_if_text() == materialization_audit_publish_if())
+    && (assembled_walk_if_text() == assembled_save_if_text())
     // ...and is NOT the negated-ref mutant (the real save would authorize the wrong branch).
     && (assembled_save_if_text() != serialize_expression(expression: audit_guard_mutant_tree()))
     // TEETH (plants): each wrong sequence is DISTINCT from the real one -> a real reorder/rename/drop/coe-add goes red.
