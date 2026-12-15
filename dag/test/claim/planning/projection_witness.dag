@@ -5,7 +5,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.planning.plan { plan }
 import gunbc.planning.piece { Piece, pid, owed_tests, native_tests, approval, creates }
 import gunbc.planning.plan_identity { closed_piece_ids, piece_identities }
-import gunbc.planning.plan_as_roadmap { plan_roadmap_nodes, plan_roadmap_edges, dispatch_of, execution_of, validations_of, node_of, identity_index, parent_index }
+import gunbc.planning.plan_as_roadmap { piece_source_path, plan_roadmap_nodes, plan_roadmap_edges, dispatch_of, execution_of, validations_of, node_of, identity_index, parent_index }
 import gunbc.roadmap.roadmap_status { piece_ticket }
 import gunbc.roadmap.roadmap_model { Dispatchable, NotDispatchable, node_criteria_digest, roadmap_criteria_digest }
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, NotAgentWork, OperatorExclusiveMode }
@@ -84,4 +84,13 @@ test fn a_module_check_does_not_widen_a_single_claim_or_allow_a_subtree() -> Boo
     ClaimOperandUnnameable { entry: _, function: _, reason: _ } => true
     _ => false
   }
+}
+
+test fn worker_paths_follow_the_compiler_and_corpus_layouts() -> Bool {
+  piece_source_path(module_path: "v1.compiler.emit_rust") == "src/v1/05_emit_rust.dag"
+    && piece_source_path(module_path: "v1.compiler.infer_method") == "src/v1/04_method.dag"
+    && piece_source_path(module_path: "v1.compiler.coercion") == "src/v1/coercion.dag"
+    && piece_source_path(module_path: "v2.test.claim.derived_roster") == "src/v2/test/claim/derived_roster.dag"
+    && piece_source_path(module_path: "test.claim.planning.piece_witness") == "dag/test/claim/planning/piece_witness.dag"
+    && all(plan_roadmap_nodes(), n => all(n.carriers, c => c.path != ""))
 }

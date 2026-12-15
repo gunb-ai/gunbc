@@ -5,7 +5,7 @@ import std.integer { nat_to_int }
 import std.algebra { contains }
 import gunbc.roadmap.roadmap_authority { nid }
 import gunbc.roadmap.roadmap_decomposition {
-  expand_node, expand_decomposition, occurrence_is_offered_claimable,
+  findings_family, WorkDecomposition, expand_node, expand_decomposition, occurrence_is_offered_claimable,
   Declared, Assumed,
   decomposition_has_leaf_path, decomposition_dependencies_well_formed,
   decomposition, waits, leaf, reading_family, piece, decision, join,
@@ -22,8 +22,15 @@ fn nested_days_eq(nested: LeafPricing, want: Int) -> Bool {
   }
 }
 
+fn findings_fixture() -> WorkDecomposition {
+  decomposition(node: "literal-elaboration", waits_on: [], stages: [
+    [leaf(label: "probe", days: 1)],
+    [findings_family(label: "findings", days: 1, probe: "probe", owner: "literal-elaboration")],
+  ])
+}
+
 test fn a_findings_decomposition_expands_into_declared_and_assumed_occurrences_with_their_edges() -> Bool {
-  match expand_node(item: nid(s: "literal-elaboration"), findings_count: 3) {
+  match expand_decomposition(d: findings_fixture(), findings_count: 3) {
     Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
       count(occurrences) == 4
         && count(filter(occurrences, o => o.count_source == Declared)) == 1
@@ -36,7 +43,7 @@ test fn a_findings_decomposition_expands_into_declared_and_assumed_occurrences_w
 }
 
 test fn no_assumed_findings_member_is_ever_offered_claimable() -> Bool {
-  match expand_node(item: nid(s: "literal-elaboration"), findings_count: 5) {
+  match expand_decomposition(d: findings_fixture(), findings_count: 5) {
     Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
       count(filter(occurrences, o => o.count_source == Assumed)) == 5
         && count(filter(filter(occurrences, o => o.count_source == Assumed), o => occurrence_is_offered_claimable(o))) == 0
@@ -108,7 +115,7 @@ test fn a_nonpositive_declared_population_refuses_while_a_positive_one_expands()
         && count(filter(occurrences, o => o.count_source == Assumed)) == 0
     ExpansionRejected { cause } => false
   }
-  let zero_findings_ok = match expand_node(item: nid(s: "literal-elaboration"), findings_count: 0) {
+  let zero_findings_ok = match expand_decomposition(d: findings_fixture(), findings_count: 0) {
     Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
       count(filter(occurrences, o => o.count_source == Assumed)) == 0
         && count(filter(occurrences, o => o.count_source == Declared)) == 1
@@ -143,8 +150,13 @@ test fn a_decision_between_two_work_stages_preserves_every_barrier_edge() -> Boo
   }
 }
 
-test fn the_real_fixture_carries_the_stage_barrier_across_its_empty_decision_stage() -> Bool {
-  match expand_node(item: nid(s: "instances-deploy-only-through-the-release-pair-route"), findings_count: 2) {
+test fn the_fixture_carries_the_stage_barrier_across_its_empty_decision_stage() -> Bool {
+  let d = decomposition(node: "barrier", waits_on: [], stages: [
+    [leaf(label: "audit", days: 1)],
+    [decision(label: "pick", alternatives: ["one", "two"])],
+    [leaf(label: "cut", days: 1)],
+  ])
+  match expand_decomposition(d: d, findings_count: 2) {
     Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => {
       let audits = filter(occurrences, o => nat_to_int(n: o.path.stage) == 0)
       let cuts = filter(occurrences, o => nat_to_int(n: o.path.stage) == 2)

@@ -2,7 +2,7 @@ module gunbc.planning.plan_as_roadmap
 
 import gunbc.planning.ledger { operator_piece }
 import std.types { String, Bool, List, Map, NonEmptyStr, FilePath }
-import std.decl_ref { DeclarationRef }
+import gunbc.source_layout { layout_module_storage_path }
 import gunbc.planning.piece { Creates, Changes, SeedClaims, NativeTyped, Plan, Piece, PieceId, Check, Tests, Approval, TestsThatExist, TestsOwed }
 import gunbc.planning.plan { plan }
 import gunbc.planning.plan_identity { PieceIdentity, piece_identities, closed_piece_ids }
@@ -10,8 +10,22 @@ import gunbc.roadmap.roadmap_model { Pointer, RoadmapNode, RoadmapEdge, RoadmapN
 import gunbc.roadmap.roadmap_status { piece_ticket, PlainLine, TicketLine }
 import gunbc.roadmap.roadmap_execution_contract { not_agent_work_execution, OperatorExclusiveMode, WorkItemExecutionContract, ExecutionContractUnspecified, ValidationOperation, GunbcClaimValidation, agent_execution_contract }
 
-fn test_entry_of(module_path: String) -> String {
-  join([if starts_with(module_path, "v2.") { "src/" } else { "dag/" }, join(split(module_path, "."), "/"), ".dag"], "")
+fn piece_source_path(module_path: String) -> String {
+  match module_path {
+    "v1.compiler.emit" => "src/v1/05_emit.dag"
+    "v1.compiler.emit_rust" => "src/v1/05_emit_rust.dag"
+    "v1.compiler.infer" => "src/v1/04_infer.dag"
+    "v1.compiler.infer_method" => "src/v1/04_method.dag"
+    "v1.compiler.infer_service" => "src/v1/04_service.dag"
+    _ => if starts_with(module_path, "v1.compiler.") {
+      concat(replace(s: module_path, from: "v1.compiler.", to: "src/v1/"), ".dag")
+    } else {
+      match layout_module_storage_path(module: module_path) {
+        Present { value: path } => path
+        Absent => ""
+      }
+    }
+  }
 }
 
 fn validations_of(p: Piece) -> List<ValidationOperation> {
@@ -49,16 +63,16 @@ fn dispatch_of(p: Piece) -> WorkItemDispatch {
 
 fn carriers_of(p: Piece) -> List<Pointer> {
   let paths = fold(p.produces, init: [], f: (acc, product) => match product {
-    Creates { module_path } => concat(acc, [Pointer { label: "creates", path: test_entry_of(module_path: module_path as String) }])
-    Changes { declaration } => concat(acc, [Pointer { label: declaration.decl_name as String, path: test_entry_of(module_path: declaration.module_path as String) }])
+    Creates { module_path } => concat(acc, [Pointer { label: "creates", path: piece_source_path(module_path: module_path as String) }])
+    Changes { declaration } => concat(acc, [Pointer { label: declaration.decl_name as String, path: piece_source_path(module_path: declaration.module_path as String) }])
   })
   concat(paths, fold(p.checks, init: [], f: (acc, c) => match c {
     Tests { route: _, subject: TestsThatExist { anchor } } =>
-      concat(acc, [Pointer { label: anchor.decl_name as String, path: test_entry_of(module_path: anchor.module_path as String) }])
+      concat(acc, [Pointer { label: anchor.decl_name as String, path: piece_source_path(module_path: anchor.module_path as String) }])
     Tests { route: _, subject: TestsOwed { module_path } } =>
-      concat(acc, [Pointer { label: "owed", path: test_entry_of(module_path: module_path as String) }])
+      concat(acc, [Pointer { label: "owed", path: piece_source_path(module_path: module_path as String) }])
     Approval { principal } =>
-      concat(acc, [Pointer { label: principal.decl_name as String, path: test_entry_of(module_path: principal.module_path as String) }])
+      concat(acc, [Pointer { label: principal.decl_name as String, path: piece_source_path(module_path: principal.module_path as String) }])
   }))
 }
 

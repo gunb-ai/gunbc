@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_sizing_witness
 
+import gunbc.planning.piece { creates, owed_tests }
 import std.types { String, Bool }
 import gunbc.roadmap.roadmap_status { TicketLine, TicketFields, PlainLine }
 import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
@@ -25,7 +26,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn fixture_ticket() -> TicketFields {
-  TicketFields { headline: "Teach the belt to size its own work", produces: [], needs: [], checks: [] }
+  TicketFields { headline: "Teach the belt to size its own work", produces: [creates(module_path: "test.claim.sizing_fixture")], needs: [], checks: [owed_tests(module_path: "test.claim.sizing_fixture")] }
 }
 
 fn fixture_node() -> RoadmapNode {
@@ -45,9 +46,9 @@ test fn witness_sizing_subject_is_the_task_and_not_the_lane() -> Bool {
   let s = node_sizing_subject(rn: fixture_node())
   s.subject == ("rnfx_SIZING000000000000000001" as SizingSubjectId)
     && s.title == "Teach the belt to size its own work"
-    && s.description == "Read the task and answer how hard it is and how much of it there is."
+    && s.description == "create test.claim.sizing_fixture"
     && match s.exit_criterion {
-      Present { value: e } => e == "The derived cell and the control that separates two subjects."
+      Present { value: e } => e == "seed owed test.claim.sizing_fixture"
       Absent => false
     }
 }

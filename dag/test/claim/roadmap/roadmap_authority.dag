@@ -1,5 +1,7 @@
 module test.claim.roadmap.roadmap_authority
 
+import extdeps.filesystem.filesystem_io { Filesystem }
+import test.claim.roadmap.roadmap_readiness_witness { rw_nodes }
 import std.content_hash { Fnv1a64Structural, content_hash_atom }
 import std.types { NonEmptyStr, String }
 import gunbc.roadmap.roadmap_authority {
@@ -20,7 +22,7 @@ import gunbc.roadmap.roadmap_authority {
   ActiveRoadmapEdgesProjected,
   ActiveRoadmapEdgesProjectionRefused,
   authored_merged_prs,
-  startable_nodes_missing_closing_contract_for_accepted,
+  closing_contract_candidates, startable_nodes_missing_closing_contract_for_accepted,
   frontier_sets_projection,
   FrontierSetsProjected,
   FrontierSetsProjectionRefused,
@@ -393,11 +395,16 @@ fn edge_exists(child: String, parent: String) -> Bool {
 }
 
 fn node_has_carrier_path(path: String) -> Bool {
-  nodes() |> any(n => n.carriers |> any(p => p.path == path))
+  declared_node(id: "fleet-state-frontier") |> any(n => n.carriers |> any(p => p.path == path))
 }
 
-fn node_count_with_carrier_path(path: String) -> Int {
-  nodes() |> filter(n => n.carriers |> any(p => p.path == path)) |> count
+fn closed_history(id: String) -> Bool {
+  let matches = declared_node(id: id)
+  count(matches) == 1 && all(matches, n =>
+    match n.dispatch { NotDispatchable => true  _ => false }
+      && match n.execution { ExecutionContractUnspecified => true  _ => false }
+      && match node_criteria_digest(rn: n) { Present { value: _ } => true  Absent => false }
+      && !any(edges(), e => e.child == n.node || e.parent == n.node))
 }
 
 fn mechanical_graph() -> CallGraph {
@@ -602,8 +609,8 @@ test fn witness_reopen_revocation_returns_node_to_active_frontier() -> Bool {
 }
 
 test fn witness_remains_superseded_revocation_on_ticket_line_refuses() -> Bool {
-  let victims = declared_node(id: "namespace-occurrence-transport")
-  let ticket_row = tnid(s: "namespace-occurrence-transport")
+  let victims = declared_node(id: "namespace-reference-derived-closure")
+  let ticket_row = tnid(s: "namespace-reference-derived-closure")
   match scenario_envelopes(label: "remains-superseded-on-ticket-line", events: [
     scenario_event(node: ticket_row, parent: Absent, kind: scenario_acceptance_kind(id: ticket_row)),
   ]) {
@@ -846,33 +853,22 @@ test fn witness_explicit_revocation_authorizes_vanished_receipt() -> Bool {
 }
 
 test fn witness_accepted_parent_discharges_active_dependency() -> Bool {
-  let landed = [
-    "namespace-occurrence-transport",
-    "pderive-typesafe-nullary-reflection",
-    "2-scm-compatibility-shape",
-    "2-claim-indexed-evidence",
-    "namespace-binding-kernel",
-  ]
-  match scenario_envelopes(
-    label: "accepted-parent-discharges-active-dependency",
-    events: map(landed, id => scenario_event(node: id, parent: Absent, kind: scenario_acceptance_kind(id: id)))) {
+  let parent = tnid(s: "declaration-identity-switchover")
+  let child = tnid(s: "pderive-source-slot-binding")
+  let downstream = tnid(s: "pderive-v2-emitter-consumer")
+  match scenario_envelopes(label: "accepted-parent-discharges-active-dependency", events: [
+    scenario_event(node: parent, parent: Absent, kind: scenario_acceptance_kind(id: parent)),
+  ]) {
     Absent => false
-    Present { value: scenario_envs } =>
-  let act = scenario_active_edges(envs: scenario_envs)
-  !(act |> any(e => e.child == "namespace-binding-kernel" && e.parent == "namespace-occurrence-transport"))
-    && !(act |> any(e => e.child == "pderive-static-supplemental-contract" && e.parent == "pderive-typesafe-nullary-reflection"))
-    && !(act |> any(e => e.child == "2-scm-p0-landing-spine"))
-    && is_top_level(edges: act, node: "declaration-identity-switchover")
-    && !is_top_level(edges: act, node: "pderive-source-slot-binding")
-    && edge_exists(child: "namespace-binding-kernel", parent: "namespace-occurrence-transport")
-    && edge_exists(child: "pderive-static-supplemental-contract", parent: "pderive-typesafe-nullary-reflection")
-    && edge_exists(child: "2-scm-compatibility-shape", parent: "2-scm-git-upstream-model")
-    && edge_exists(child: "2-scm-compatibility-shape", parent: "2-scm-mercurial-upstream-model")
-    && edge_exists(child: "2-scm-compatibility-shape", parent: "2-scm-pijul-upstream-model")
-    && !edge_exists(child: "2-scm-compatibility-shape", parent: "2-claim-indexed-evidence")
-    && edge_exists(child: "2-scm-p0-landing-spine", parent: "2-scm-compatibility-shape")
-    && edge_exists(child: "2-scm-p0-landing-spine", parent: "2-claim-indexed-evidence")
+    Present { value: envs } => {
+      let active = scenario_active_edges(envs: envs)
+      edge_exists(child: child as String, parent: parent as String)
+        && !is_top_level(edges: edges(), node: child)
+        && any(scenario_accepted(envs: envs), id => id == parent)
+        && is_top_level(edges: active, node: child)
+        && any(active, e => e.child == downstream && e.parent == child)
     }
+  }
 }
 
 fn exit_line_bound_to(l: V1FinishLine, node: String) -> Bool {
@@ -920,9 +916,9 @@ test fn witness_authority_contains_no_mutable_execution_ledger() -> Bool {
 }
 
 test fn witness_namespace_chain_is_explicit() -> Bool {
-  edge_exists(child: "namespace-binding-kernel", parent: "namespace-occurrence-transport")
-    && edge_exists(child: "namespace-reference-derived-closure", parent: "namespace-binding-kernel")
-    && edge_exists(child: "declaration-identity-switchover", parent: "namespace-binding-kernel")
+  closed_history(id: "namespace-occurrence-transport")
+    && closed_history(id: "namespace-binding-kernel")
+    && edge_exists(child: "namespace-legacy-choice-retirement", parent: "names-bind-to-the-unique-declaration")
     && edge_exists(child: "namespace-legacy-choice-retirement", parent: "declaration-identity-switchover")
     && edge_exists(child: "namespace-legacy-choice-retirement", parent: "v1-interpreter-delete")
     && !id_exists(id: "namespace-canonical-binding")
@@ -932,11 +928,11 @@ test fn witness_namespace_chain_is_explicit() -> Bool {
 }
 
 test fn witness_pderive_chain_and_namespace_prerequisite_are_explicit() -> Bool {
-    edge_exists(child: "pderive-static-supplemental-contract", parent: "pderive-typesafe-nullary-reflection")
-    && edge_exists(child: "pderive-source-slot-binding", parent: "pderive-static-supplemental-contract")
+    closed_history(id: "pderive-typesafe-nullary-reflection")
+    && closed_history(id: "pderive-static-supplemental-contract")
     && edge_exists(child: "pderive-source-slot-binding", parent: "declaration-identity-switchover")
     && edge_exists(child: "pderive-v2-emitter-consumer", parent: "pderive-source-slot-binding")
-    && edge_exists(child: "pderive-v2-emitter-consumer", parent: "v2-emitter-direct-rust-door")
+    && closed_history(id: "v2-emitter-direct-rust-door")
     && !id_exists(id: "pderive-error-movement-receipt")
 }
 
@@ -947,32 +943,32 @@ test fn witness_second_generation_gates_the_native_bootstrap() -> Bool {
 }
 
 test fn witness_new_generator_precedes_fixed_point_and_old_generator_deletion() -> Bool {
-    edge_exists(child: "v2-emitter-direct-rust-door", parent: "v2-emitter-producer-provenance")
-    && edge_exists(child: "v2-emitter-production-compatible-corpus-module", parent: "v2-emitter-direct-rust-door")
+    closed_history(id: "v2-emitter-producer-provenance")
+    && edge_exists(child: "v2-emitter-production-compatible-corpus-module", parent: "v2-core-emitter-lowers-conjunction-in-value-position")
+    && edge_exists(child: "v2-emitter-production-compatible-corpus-module", parent: "v2-core-emitter-emits-prefix-not-in-value-position")
     && edge_exists(child: "v2-emitter-first-behavioral-module", parent: "v2-emitter-production-compatible-corpus-module")
     && edge_exists(child: "v2-emitter-native-crate-partition", parent: "v2-emitter-first-behavioral-module")
     && edge_exists(child: "v1-emitter-fixed-point", parent: "v2-emitter-native-bootstrap")
     && edge_exists(child: "v1-emitter-fixed-point", parent: "emitter-produces-main-rs")
-    && edge_exists(child: "v1-emitter-quarantine", parent: "native-production-admission")
-    && edge_exists(child: "v1-emitter-delete", parent: "v1-emitter-quarantine")
+    && !id_exists(id: "v1-emitter-quarantine")
+    && edge_exists(child: "v1-emitter-delete", parent: "native-production-admission")
     && edge_exists(child: "v1-emitter-delete", parent: "v1-emitter-fixed-point")
     && edge_exists(child: "v1-emitter-delete", parent: "native-frontier-required-lane")
     && edge_exists(child: "v1-interpreter-delete", parent: "v1-emitter-delete")
 }
 
 test fn witness_v1_exit_fan_in_matches_finish_line_split() -> Bool {
-  edge_exists(child: "v1-interpreter-quarantine", parent: "native-production-admission")
-    && !edge_exists(child: "v1-interpreter-quarantine", parent: "v1-hand-queue-drain")
-    && edge_exists(child: "v1-interpreter-delete", parent: "v1-interpreter-quarantine")
-    && !edge_exists(child: "v1-interpreter-delete", parent: "v1-test-migration")
-    && !edge_exists(child: "v1-interpreter-delete", parent: "v1-seed-honesty-decision")
+  !id_exists(id: "v1-interpreter-quarantine")
+    && edge_exists(child: "v1-interpreter-delete", parent: "native-production-admission")
+    && edge_exists(child: "v1-interpreter-delete", parent: "v1-interpreter-primitive-dispatch-authority")
+    && edge_exists(child: "v1-interpreter-delete", parent: "v1-emitter-delete")
     && !edge_exists(child: "v1-interpreter-delete", parent: "namespace-legacy-choice-retirement")
     && edge_exists(child: "v1-products-v1-free", parent: "v1-interpreter-delete")
     && edge_exists(child: "v1-products-v1-free", parent: "v1-hand-queue-drain")
     && edge_exists(child: "v1-zero-hand-maintained-rust", parent: "v1-products-v1-free")
     && !edge_exists(child: "v1-zero-hand-maintained-rust", parent: "v1-interpreter-delete")
-    && edge_exists(child: "v1-zero-hand-maintained-rust", parent: "v1-test-migration")
-    && edge_exists(child: "v1-zero-hand-maintained-rust", parent: "v1-seed-honesty-decision")
+    && closed_history(id: "v1-test-migration")
+    && closed_history(id: "v1-seed-honesty-decision")
     && !edge_exists(child: "v1-zero-hand-maintained-rust", parent: "namespace-legacy-choice-retirement")
     && !id_exists(id: "v1-ci-floor-cutover")
     && !id_exists(id: "v1-verification-ledger")
@@ -984,9 +980,10 @@ test fn witness_import_deletion_is_withdrawn() -> Bool {
     && !edge_exists(child: "v1-zero-hand-maintained-rust", parent: "namespace-import-deletion")
 }
 
-test fn witness_shell_batch_chain_is_explicit() -> Bool {
-  edge_exists(child: "shell-typed-invocation", parent: "shell-dag-cron-entry-line-builder")
-    && edge_exists(child: "shell-typed-invocation", parent: "shell-dag-live-deploy-restart-tailscale")
+test fn witness_the_closed_shell_batch_is_history() -> Bool {
+  !id_exists(id: "shell-typed-invocation")
+    && closed_history(id: "shell-dag-cron-entry-line-builder")
+    && closed_history(id: "shell-dag-live-deploy-restart-tailscale")
     && !id_exists(id: "shell-effectplan-to-bash")
     && !id_exists(id: "shell-gate-migration")
     && !id_exists(id: "roadmap-runtime-identity-join")
@@ -1007,7 +1004,7 @@ test fn witness_accepted_scm_sequence_remains_declared_history() -> Bool {
     Absent => false
     Present { value: envs } => {
       let accepted = scenario_accepted(envs: envs)
-      node_count_with_carrier_path(path: "docs/plans/dag-scm-design.md") == 6
+      all(sequence, id => closed_history(id: id))
         && all(sequence, id =>
           id_exists(id: id) && !scenario_active_id_exists(envs: envs, id: id) && (accepted |> any(a => a == id)))
         && !id_exists(id: "2-scm-p1-proof-kernel")
@@ -1026,7 +1023,7 @@ test fn witness_namespace_reference_derived_closure_has_discriminating_contract(
         && validations |> any(validation => match validation {
           GunbcClaimValidation { entry, function } =>
             (entry as String) == "dag/test/claim/namespace_reference_derived_closure_acceptance.dag"
-              && function == "witness_namespace_reference_derived_closure_closing_contract_holds"
+              && function == "production_establishes_e_and_f_and_pool_perturbation_is_caught"
           CargoTestValidation { filter: _ } => false
           CargoFmtValidation => false
           ClosingContractAuthoringValidation { target: _ } => false
@@ -1035,16 +1032,17 @@ test fn witness_namespace_reference_derived_closure_has_discriminating_contract(
   }
 }
 
-test fn witness_v2_emitter_direct_rust_door_has_discriminating_contract() -> Bool {
-  match bound_execution_contract_for(id: "v2-emitter-direct-rust-door") {
+test fn witness_the_open_emitter_piece_runs_the_native_contract() -> Bool {
+  closed_history(id: "v2-emitter-direct-rust-door")
+    && match bound_execution_contract_for(id: "v2-emitter-production-compatible-corpus-module") {
     ExecutionContractUnspecified => false
     ExecutionContract { validations, extra_capabilities, path_scope: _, source_roots: _ } =>
       count(validations) == 1
         && count(extra_capabilities) == 0
         && validations |> any(validation => match validation {
           GunbcClaimValidation { entry, function } =>
-            (entry as String) == "dag/test/claim/long/direct_rust_door_production_group.dag"
-              && function == "direct_rust_door_production_group_closing_expectation_holds"
+            (entry as String) == "src/v2/test/claim/self_host/stage0_production_target.dag"
+              && function == "stage0_production_target_emits_boundary_compatible_source_holds"
           CargoTestValidation { filter: _ } => false
           CargoFmtValidation => false
           ClosingContractAuthoringValidation { target: _ } => false
@@ -1085,17 +1083,15 @@ fn bound_execution_contract_for(id: String) -> WorkItemExecutionContract {
   }
 }
 
-test fn witness_shell_typed_invocation_carries_a_real_contract() -> Bool {
-  match bound_execution_contract_for(id: "shell-typed-invocation-usb-gadget-configfs") {
-    ExecutionContractUnspecified => false
-    ExecutionContract { validations, extra_capabilities: _, path_scope: _, source_roots: _ } => count(validations) == 1
-    NotAgentWork { mode: _ } => false
-  }
+test fn witness_the_closed_shell_contract_retains_its_receipt() -> Bool {
+  let id = "shell-typed-invocation-usb-gadget-configfs"
+  closed_history(id: id) && all(declared_node(id: id), n =>
+    (digest_or_zero(rn: n).digest as String) == "e86eb598e77d67ba")
 }
 
 test fn witness_bound_contract_joins_platform_and_task_capabilities() -> Bool {
   let caps = dispatch_required_capabilities(
-    contract: bound_execution_contract_for(id: "shell-typed-invocation-usb-gadget-configfs"),
+    contract: bound_execution_contract_for(id: "namespace-reference-derived-closure"),
   )
   count(caps) == 9
     && any(caps, c => execution_capability_label(capability: c) == "gunbc-claim-runner")
@@ -1117,10 +1113,15 @@ test fn witness_every_binding_carries_a_validation() -> Bool {
 }
 
 test fn witness_bound_pair_covers_both_verify_directions() -> Bool {
-  match bound_execution_contract_for(id: "shell-typed-invocation-usb-gadget-configfs") {
-    ExecutionContractUnspecified => false
-    ExecutionContract { validations, extra_capabilities: _, path_scope: _, source_roots: _ } => count(validations) == 1
-    NotAgentWork { mode: _ } => false
+  match bound_execution_contract_for(id: "roadmap-prerequisite-index-has-one-producer") {
+    ExecutionContract { validations, extra_capabilities: _, path_scope: _, source_roots: _ } =>
+      count(validations) == 2
+        && all(["witness_unmet_parents_block_startability", "witness_multi_parent_dependencies_are_not_flattened"], name =>
+          any(validations, op => match op {
+            GunbcClaimValidation { entry: _, function } => (function as String) == name
+            _ => false
+          }))
+    _ => false
   }
 }
 
@@ -1169,7 +1170,7 @@ test fn witness_projected_dependency_edges_include_closing_contract_projection()
 test fn witness_fleet_state_frontier_authority_is_host_converge_carrier() -> Bool {
   node_has_carrier_path(path: "dag/gunbc/host/host_converge.dag")
     && !node_has_carrier_path(path: "docs/plans/host-converge-inventory.md")
-    && string_length(s: filesystem_read(path: "dag/gunbc/host/host_converge.dag").content) > 0
+    && string_length(s: Filesystem.Read(path: "dag/gunbc/host/host_converge.dag").content) > 0
 }
 
 test fn witness_projected_dependency_edges_include_active_edges() -> Bool {
@@ -1210,22 +1211,11 @@ fn withheld_sized_subject_verdict() -> Bool {
 }
 
 fn withheld_sized_subject_verdict_over(accepted: List<RoadmapNodeId>) -> Bool {
-      let unfiltered = startable_nodes_missing_closing_contract_for_accepted(
-        accepted: accepted,
-        withheld: [],
-      )
-      if count(unfiltered) == 0 {
-        false
-      } else {
-        match first(unfiltered) {
-          Absent => false
-          Present { value: victim } =>
-            !(startable_nodes_missing_closing_contract_for_accepted(
-              accepted: accepted,
-              withheld: [victim.node],
-            ) |> any(x => x.node == victim.node))
-        }
-      }
+  let pending = closing_contract_candidates(nodes: rw_nodes(), edges: [], accepted: [], withheld: [])
+  let held = tnid(s: "rw-only-contract")
+  count(pending) == 1 && all(pending, n => n.node == held)
+    && count(closing_contract_candidates(nodes: rw_nodes(), edges: [], accepted: [], withheld: [held])) == 0
+    && count(startable_nodes_missing_closing_contract_for_accepted(accepted: accepted, withheld: [])) == 0
 }
 
 fn declared_dependency_blockers(id: String) -> List<String> {

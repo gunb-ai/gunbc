@@ -17,7 +17,7 @@ import gunbc.roadmap.roadmap_effort_estimate {
   EstimateSize, EstimateForm, RoadmapEstimateRow, EstimateEntry, EstimateRevocation, estimate_table,
   estimate_form_days, days_to_size, estimate_ceiling, estimate_band, sized_estimate, days_estimate,
   roadmap_estimate_entries, dated_rows_are_closed_to_the_ruling, date_precedes,
-  EffortEstimate, roadmap_effort_estimates, estimate_row, estimate_recorded,
+  EffortEstimate, estimate_row, estimate_recorded,
   SizedEstimate, DaysEstimate, EstimateRecorded, EstimateRevoked,
 }
 
@@ -689,8 +689,8 @@ fn dated_row_days(e: EffortEstimate) -> Int {
   working_days_between(start: e.start, finish: e.done)
 }
 
-fn dated_entries(nodes: List<RoadmapNode>) -> List<EstimateEntry> {
-  flat_map(roadmap_effort_estimates, e => match node_by_node(nodes: nodes, target: e.subject) {
+fn dated_entries(dates: List<EffortEstimate>, nodes: List<RoadmapNode>) -> List<EstimateEntry> {
+  flat_map(dates, e => match node_by_node(nodes: nodes, target: e.subject) {
     Absent => [] as List<EstimateEntry>
     Present { value: n } => [estimate_recorded(row: estimate_row(
       subject: n.identity,
@@ -701,8 +701,8 @@ fn dated_entries(nodes: List<RoadmapNode>) -> List<EstimateEntry> {
   })
 }
 
-fn dated_contradictions(nodes: List<RoadmapNode>) -> List<EstimateContradiction> {
-  estimate_contradictions_in(nodes: nodes, entries: dated_entries(nodes: nodes), pieces: roadmap_decompositions)
+fn dated_contradictions(dates: List<EffortEstimate>, nodes: List<RoadmapNode>) -> List<EstimateContradiction> {
+  estimate_contradictions_in(nodes: nodes, entries: dated_entries(dates: dates, nodes: nodes), pieces: roadmap_decompositions)
 }
 
 type ClearedPrerequisitePair {
@@ -712,10 +712,10 @@ type ClearedPrerequisitePair {
   junior_days: Int
 }
 
-fn cleared_prerequisite_pairs(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> List<ClearedPrerequisitePair> {
-  let priced = flat_map(nodes, n => match current_estimate(entries: dated_entries(nodes: nodes), subject: n.identity) {
+fn cleared_prerequisite_pairs(dates: List<EffortEstimate>, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> List<ClearedPrerequisitePair> {
+  let priced = flat_map(nodes, n => match current_estimate(entries: dated_entries(dates: dates, nodes: nodes), subject: n.identity) {
     Absent => [] as List<PricedSubject>
-    Present { value: row } => [PricedSubject { node: n.node, days: dated_row_days_of(nodes: nodes, n: n) }]
+    Present { value: row } => [PricedSubject { node: n.node, days: dated_row_days_of(dates: dates, nodes: nodes, n: n) }]
   })
   flat_map(priced, a => flat_map(priced, b =>
     if a.node == b.node {
@@ -733,8 +733,8 @@ type PricedSubject {
   days: Int
 }
 
-fn dated_row_days_of(nodes: List<RoadmapNode>, n: RoadmapNode) -> Int {
-  match last_recorded_row(entries: dated_entries(nodes: nodes), subject: n.identity) {
+fn dated_row_days_of(dates: List<EffortEstimate>, nodes: List<RoadmapNode>, n: RoadmapNode) -> Int {
+  match last_recorded_row(entries: dated_entries(dates: dates, nodes: nodes), subject: n.identity) {
     Absent => 0
     Present { value: row } => match row.value {
       DaysEstimate { working_days: w } => w

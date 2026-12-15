@@ -1,11 +1,13 @@
 module test.claim.roadmap.roadmap_silent_claim_pinned_log_wet_witness
 
+import gunbc.roadmap.roadmap_decomposition { WorkDecomposition, decomposition, leaf, findings_family }
 import std.types { Bool, String, Int, List }
 import std.optional { Present, Absent }
 import std.list { distinct_by_key }
 import std.content_hash { sha256_hex_of_text }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_authority { nid }
+import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_edges, FrontierSetsProjectionRefused, FrontierSetsProjected }
+import test.claim.roadmap.roadmap_authority { scenario_frontier, closed_history }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEventEnvelope, RoadmapEventId,
   ClaimStanding, ClaimSilentPastDeadline, ClaimOpenWithinDeadline, ClaimNotOpen, ClaimDeadlineUndeclared,
@@ -16,7 +18,7 @@ import gunbc.roadmap.roadmap_event_log {
   ClaimHistoryUnorderable, ClaimDeadlineUndeclaredCause,
   claim_standing_key, claim_standing_id, claim_deadline_undeclared_cause_word,
 }
-import gunbc.roadmap.roadmap_silent_claim { silent_claim_standings_of_item }
+import gunbc.roadmap.roadmap_silent_claim { silent_claim_standings_of_item_in }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import test.claim.roadmap.roadmap_claim_balance_wet_witness {
   pinned_lines, pinned_envelopes, pinned_log_commit,
@@ -89,19 +91,40 @@ fn standing_detail(standing: ClaimStanding) -> String {
   }
 }
 
-fn all_standings() -> List<ClaimStanding> {
-  let envs = pinned_envelopes()
-  flat_map(node_names(), n => silent_claim_standings_of_item(
-    envs: envs, item: nid(s: n), read_on: read_on()))
+fn pinned_unpriced(node: String) -> WorkDecomposition {
+  decomposition(node: node, waits_on: [], stages: [
+    [leaf(label: "probe", days: 2)],
+    [findings_family(label: "findings", days: 3, probe: "probe", owner: node)],
+  ])
 }
 
-fn count_standing(key: String, detail: String) -> Int {
-  count(filter(all_standings(), s =>
+fn pinned_pricing() -> List<WorkDecomposition> {
+  [
+    pinned_unpriced(node: "v1-interpreter-primitive-dispatch-authority"),
+    pinned_unpriced(node: "v1-rust-source-observation"),
+    decomposition(node: overdue_node, waits_on: [], stages: [
+      [leaf(label: "write", days: 2)],
+      [leaf(label: "compile", days: 2), leaf(label: "provenance", days: 1)],
+      [leaf(label: "refusal", days: 2)],
+      [leaf(label: "contract", days: 2)],
+      [leaf(label: "receipt", days: 1)],
+    ]),
+  ]
+}
+
+fn all_standings() -> List<ClaimStanding> {
+  let envs = pinned_envelopes()
+  flat_map(node_names(), n => silent_claim_standings_of_item_in(
+    pieces: pinned_pricing(), envs: envs, item: nid(s: n), read_on: read_on()))
+}
+
+fn count_standing(rows: List<ClaimStanding>, key: String, detail: String) -> Int {
+  count(filter(rows, s =>
     claim_standing_key(standing: s) == key && standing_detail(standing: s) == detail))
 }
 
-fn ids_standing(key: String, detail: String) -> List<String> {
-  map(filter(all_standings(), s =>
+fn ids_standing(rows: List<ClaimStanding>, key: String, detail: String) -> List<String> {
+  map(filter(rows, s =>
     claim_standing_key(standing: s) == key && standing_detail(standing: s) == detail),
     s => claim_standing_id(standing: s) as String)
 }
@@ -117,46 +140,58 @@ test fn the_fixture_reaches_the_law_unchanged() -> Bool {
 }
 
 test fn the_pinned_log_reports_its_silence_as_escalations() -> Bool {
+  let rows = all_standings()
   wet_claim("three claims read silent past the declared deadline",
-    count_standing(key: "silent_past_declared_deadline", detail: "") == expected_silent_past_deadline)
+    count_standing(rows: rows, key: "silent_past_declared_deadline", detail: "") == expected_silent_past_deadline)
     && wet_claim("they are the three named claims on " + overdue_node,
-      has_id(ids: ids_standing(key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_a)
-      && has_id(ids: ids_standing(key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_b)
-      && has_id(ids: ids_standing(key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_c))
+      has_id(ids: ids_standing(rows: rows, key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_a)
+      && has_id(ids: ids_standing(rows: rows, key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_b)
+      && has_id(ids: ids_standing(rows: rows, key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_c))
     && wet_claim("no claim reads open within its deadline",
-      count_standing(key: "open_within_declared_deadline", detail: "") == expected_within)
+      count_standing(rows: rows, key: "open_within_declared_deadline", detail: "") == expected_within)
     && wet_claim("two claims read not-open, settled by result",
-      count_standing(key: "not_open", detail: "settled_by_result") == expected_not_open_settled)
+      count_standing(rows: rows, key: "not_open", detail: "settled_by_result") == expected_not_open_settled)
     && wet_claim("six claims read not-open, closed by retirement",
-      count_standing(key: "not_open", detail: "closed_by_retirement") == expected_not_open_retirement)
+      count_standing(rows: rows, key: "not_open", detail: "closed_by_retirement") == expected_not_open_retirement)
     && wet_claim("six claims read not-open, closed by acceptance",
-      count_standing(key: "not_open", detail: "closed_by_acceptance") == expected_not_open_acceptance)
+      count_standing(rows: rows, key: "not_open", detail: "closed_by_acceptance") == expected_not_open_acceptance)
     && wet_claim("no claim reads unestablished",
-      count_standing(key: "history_unestablished", detail: "forked") == 0
-      && count_standing(key: "history_unestablished", detail: "missing_ancestors") == 0
-      && count_standing(key: "history_unestablished", detail: "no_such_entry") == 0
-      && count_standing(key: "history_unestablished", detail: "entry_not_claimed") == 0
-      && count_standing(key: "history_unestablished", detail: "unorderable") == 0)
+      count_standing(rows: rows, key: "history_unestablished", detail: "forked") == 0
+      && count_standing(rows: rows, key: "history_unestablished", detail: "missing_ancestors") == 0
+      && count_standing(rows: rows, key: "history_unestablished", detail: "no_such_entry") == 0
+      && count_standing(rows: rows, key: "history_unestablished", detail: "entry_not_claimed") == 0
+      && count_standing(rows: rows, key: "history_unestablished", detail: "unorderable") == 0)
     && wet_claim("41 claims report no declared deadline: no item plan declared",
-      count_standing(key: "declared_deadline_undeclared", detail: "no_item_plan_declared") == expected_undeclared_no_plan)
+      count_standing(rows: rows, key: "declared_deadline_undeclared", detail: "no_item_plan_declared") == expected_undeclared_no_plan)
     && wet_claim("2 claims report no declared deadline: the item plan prices no days",
-      count_standing(key: "declared_deadline_undeclared", detail: "item_prices_no_days") == expected_undeclared_no_days)
+      count_standing(rows: rows, key: "declared_deadline_undeclared", detail: "item_prices_no_days") == expected_undeclared_no_days)
     && wet_claim("the arms sum to the whole claim set",
-      count_standing(key: "silent_past_declared_deadline", detail: "")
-        + count_standing(key: "open_within_declared_deadline", detail: "")
-        + count_standing(key: "not_open", detail: "settled_by_result")
-        + count_standing(key: "not_open", detail: "closed_by_retirement")
-        + count_standing(key: "not_open", detail: "closed_by_acceptance")
-        + count_standing(key: "not_open", detail: "closed_by_release")
-        + count_standing(key: "declared_deadline_undeclared", detail: "no_item_plan_declared")
-        + count_standing(key: "declared_deadline_undeclared", detail: "item_prices_no_days")
-        + count_standing(key: "declared_deadline_undeclared", detail: "claimed_leaf_prices_no_days")
-        + count_standing(key: "history_unestablished", detail: "forked")
-        + count_standing(key: "history_unestablished", detail: "missing_ancestors")
-        + count_standing(key: "history_unestablished", detail: "no_such_entry")
-        + count_standing(key: "history_unestablished", detail: "entry_not_claimed")
-        + count_standing(key: "history_unestablished", detail: "unorderable")
-        + count_standing(key: "claim_clock_unreadable", detail: "clock_unreadable")
-        + count_standing(key: "claim_day_after_read", detail: "day_after_read")
+      count_standing(rows: rows, key: "silent_past_declared_deadline", detail: "")
+        + count_standing(rows: rows, key: "open_within_declared_deadline", detail: "")
+        + count_standing(rows: rows, key: "not_open", detail: "settled_by_result")
+        + count_standing(rows: rows, key: "not_open", detail: "closed_by_retirement")
+        + count_standing(rows: rows, key: "not_open", detail: "closed_by_acceptance")
+        + count_standing(rows: rows, key: "not_open", detail: "closed_by_release")
+        + count_standing(rows: rows, key: "declared_deadline_undeclared", detail: "no_item_plan_declared")
+        + count_standing(rows: rows, key: "declared_deadline_undeclared", detail: "item_prices_no_days")
+        + count_standing(rows: rows, key: "declared_deadline_undeclared", detail: "claimed_leaf_prices_no_days")
+        + count_standing(rows: rows, key: "history_unestablished", detail: "forked")
+        + count_standing(rows: rows, key: "history_unestablished", detail: "missing_ancestors")
+        + count_standing(rows: rows, key: "history_unestablished", detail: "no_such_entry")
+        + count_standing(rows: rows, key: "history_unestablished", detail: "entry_not_claimed")
+        + count_standing(rows: rows, key: "history_unestablished", detail: "unorderable")
+        + count_standing(rows: rows, key: "claim_clock_unreadable", detail: "clock_unreadable")
+        + count_standing(rows: rows, key: "claim_day_after_read", detail: "day_after_read")
         == pinned_claim_count)
+}
+
+test fn the_pinned_acceptances_still_match_their_declared_criteria() -> Bool {
+  let envs = pinned_envelopes()
+  count(envs) == pinned_event_count && match scenario_frontier(envs: envs) {
+    FrontierSetsProjectionRefused { detail: _ } => false
+    FrontierSetsProjected { accepted, withheld, receipt_mismatched } =>
+      count(accepted) == 67 && count(withheld) >= 16 && count(receipt_mismatched) == 0
+        && all(accepted, id => closed_history(id: id as String))
+        && all(declared_roadmap_edges(), e => !any(accepted, id => id == e.child || id == e.parent))
+  }
 }
