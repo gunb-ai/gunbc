@@ -74,26 +74,6 @@ fn docs_projection_name(projection: DocsProjection) -> String {
   }
 }
 
-// THE ROADMAP-AUTHORITY EVENT LOG (five committed JSON files). Each row is ONE file that the hermetic
-// witnesses walk with the real Filesystem.List through the floor's checkout carve-out; the bytes are the log's
-// own emitter applied to the scenario table in gunbc.roadmap.roadmap_authority_fixture, and the producer row
-// names the declaration that produces them. CrossLanguageClientTest is the honest consumer: the stage0
-// interpreter -- a different implementation, in Rust, from the .dag model that defines these bytes -- reads
-// the file as its oracle for those bytes, and the byte witness reddens drift. That is what this disposition
-// is for; a stale commit fails the drift gate here rather than silently passing in the run that reads it.
-
-// CompilerRunInput: the compiler reads the file as a declared input at arm time, before any source
-// resolves (gunbc.whole_corpus_compile_demand_projection).
-// CargoToolchain: cargo itself reads the file, discovered from the invocation's directory, before
-// any target is built (gunbc.repo.cargo_config_emit).
-// CrossLanguageClientTest: a client written in another language reads the file as its test oracle
-// for bytes this tree defines (gunbc.auth.approval_device_redemption_fixtures, read by the iOS
-// app's XCTest), so a stale commit fails the drift gate here rather than silently passing there.
-// XcodeProjectGenerator: XcodeGen reads the file on the operator's Mac and writes the Xcode project
-// and the target's Info.plist from it (gunbc.approve_ios_project); neither output is committed.
-// SwiftCompiler: swiftc, driven by xcodebuild on the operator's Mac, compiles the file into the app
-// or its test bundle (gunbc.approve_ios_swift_protocol and its siblings, printed by
-// the Swift grammar rows v2.extdeps.languages.swift.rows).
 type RepoConsumer
   = GitProtocol
   | CargoToolchain
@@ -109,37 +89,6 @@ type CommitPolicy
   = CommitRequired { consumer: RepoConsumer }
   | NotCommitted
 
-// THE PATH IS A PROJECTION OF ITS PARTS, NOT THE OTHER WAY ROUND. Every row below CONSTRUCTS its
-// path from a directory and an entry name -- some literal, some computed from a spec host or a plan
-// slug -- and the joined string was the only thing this module published. A consumer that must LIST
-// the directory and look for the entry inside that listing therefore had to split the string on its
-// last separator, re-deriving by parsing exactly what the construction already knew. That is
-// decompose-after-compose: redundant by gunbc.design_argument::minimize_redundancy, and asymmetric in failure, because a
-// parse has error cases a construction does not. So artifact_location is the single match and
-// artifact_path is derived from it. THE PATH BYTES ARE UNCHANGED and that is load-bearing rather
-// than incidental: artifact_path feeds the drift gate's committed-file read, so a change here would
-// silently repoint every adjudicated artifact.
-//
-// WHY THE ROOT DIRECTORY IS `.` AND NOT THE EMPTY STRING. A root-level artifact's directory is the
-// repository root, which is a real directory that can be listed; the empty string is not a
-// directory at all and would have to be special-cased at every consumer that wants to observe one.
-// Carrying `.` means a listing consumer needs no arm for `this artifact has no directory`, and the
-// join is the only place that knows the root renders without a prefix.
-
-// THE ROW IS KEYED BY HOST IDENTITY, NOT BY THE DEPLOY ROW, AND THAT IS AN ACYCLICITY FACT RATHER
-// THAN A PREFERENCE. gunbc.runner.runner_host_deploy reaches this module transitively
-// (runner_host_deploy -> runner_slot_allocation -> ci_failure_class -> merge_admission ->
-// commit_workflow -> generated_artifact), so importing the deploy roster here closes the one
-// structural law the import graph has (gunbc.design_argument::single_authority) and the compiler refuses it. The identity
-// is the same key the deploy dispatch already resolves on, so nothing is lost: the registry names
-// the population from the enrollment authority (gunbc.fleet.fleet_intent, which is also what decides
-// whether a host takes fleet work at all), and gunbc.generated_artifact_emit -- which sits above
-// both -- resolves the identity to its deploy row and REFUSES by name for a host that has none.
-//
-// THE ENTRY NAME IS THE DROP-IN THE OPERATOR INSTALLS, carried with a .sudoers suffix so a rendered
-// file sitting in a provisioning directory is not mistaken for a live system file. It is a literal
-// here because every location row in this module is a literal here; the drop-in installs as
-// /etc/sudoers.d/gunbc-ghrunner on the executor fleet.
 data runner_host_sudoers_artifact_name: String = "gunbc-ghrunner.sudoers"
 
 type ArtifactLocation {
@@ -170,11 +119,6 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     RunnerDeployArtifact => ArtifactLocation { directory: ".github", name: "fleet-runner-deploy.manifest" }
     CouponCadQueryProgramArtifact =>
       ArtifactLocation { directory: "manufacturing", name: "hole_diameter_ladder_r1.py" }
-    // WHERE THIS REPOSITORY COMMITS ITS MEASURED-ROOT DEMANDS PROJECTION: a literal row, like every
-    // other row of this match. It is read by the generated-artifact registry that writes the file and
-    // by the instrument argv that hands it to a compile (through artifact_path below), so the two
-    // cannot name different files. The bytes are rendered by
-    // gunbc.whole_corpus_compile_demand_projection, which holds no path of its own.
     WholeCorpusCompileMeasuredRootDemandsArtifact => ArtifactLocation { directory: "tools", name: "whole_corpus_compile_measured_root_demands.json" }
     ApprovalDeviceVectorsArtifact => ArtifactLocation { directory: "dag/test/fixture/approval_device_redemption", name: "vectors.json" }
     ApproveIosProjectYmlArtifact => ArtifactLocation { directory: "apps/approve-ios", name: "project.yml" }
@@ -224,20 +168,6 @@ fn artifact_path(a: GeneratedArtifact) -> String {
   if l.directory == "." { l.name } else { concat(concat(l.directory, "/"), l.name) }
 }
 
-// PLAN MARKDOWN COMMIT DISPOSITION IS `Plan.projection` AND NOTHING ELSE (`gunbc.plan`
-// `PlanProjection`). This function reads that field; it does not override it.
-// THE COUPON PROGRAM IS GENERATED BUT NOT COMMITTED, because RepoConsumer answers a narrower
-// question than "what eventually consumes these bytes": it answers WHY THEY MUST PERSIST IN A GIT
-// CHECKOUT. A CAD kernel executing an emitted program establishes no such requirement -- the kernel
-// reads a materialized workspace, not a checkout -- so widening this roster for it would conflate
-// the program consumer, the solid consumer, the mesh consumer, the slicer and the printer under one
-// name. The arm becomes justified only when a concrete workflow says an operator or workstation
-// must obtain THIS FILE from a repository checkout; at that point it is narrow
-// (FabricationWorkstationCheckout), with a receipt.
-//
-// NotCommitted does not mean ungeneratable: it excludes the artifact from the committed drift
-// population, which is exactly right for a projection whose terminal consumer is a fabrication
-// workspace with a pinned kernel rather than this tree.
 fn artifact_commit_policy(a: GeneratedArtifact) -> CommitPolicy {
   match a {
     GitignoreArtifact => CommitRequired { consumer: GitProtocol }
@@ -297,11 +227,6 @@ fn artifact_is_committed(a: GeneratedArtifact) -> Bool {
   }
 }
 
-// THE DOCUMENTATION FAMILY IS THE VARIANT SET, NOT THE COMMIT POLICY. CommitRequired vs
-// NotCommitted answers whether a checkout must carry the bytes; this predicate answers whether
-// the artifact's only declared consumer is ProjectDocumentation. The two must stay independent
-// so a new PlanProjectsCommittedMarkdown row cannot hide from the "only Design stays committed"
-// join by also being absent from a hand-written family list.
 fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
   match a {
     DesignArtifact => true
@@ -376,37 +301,13 @@ fn artifact_eq(a: GeneratedArtifact, b: GeneratedArtifact) -> Bool {
   artifact_path(a: a) == artifact_path(a: b)
 }
 
-// THE JOIN KEY: artifact path x producer. The path is what a consumer census finds a v1 reference
-// under; the producer is the declaration that census keys the .dag population by. A row is the
-// claim "everything in this path was authored at this declaration".
 
 
-
-// THE ONE COMMAND AN AUTHOR RUNS TO REGENERATE EVERY COMMITTED PROJECTION. It is named here, beside
-// the artifacts it regenerates (moved out of gunbc.ci.ci_spec, gunbc.plans.closure_consolidation P1),
-// rather than in each consumer because three places tell an author to run it -- the merge driver's
-// refusal recipe, its two witnesses -- and a second spelling would drift from the entry the workflow
-// uses.
-// It was `ci_heal_author_commit_regen_command` while heal's author-commit arm was its only caller;
-// that arm is gone with the push, and the command is not heal's (gunbc#10958).
-
-// WHAT THIS MODULE MUST NOT IMPORT, stated where its lightness is owned. Every importer of this
-// registry -- 69 modules today -- pays for this module's whole import closure, so an import that
-// serves nothing here is a tax on all of them: the registry once reached the whole-corpus admission
-// chain through the measured-root demands RENDERER for two path constants, 695 modules and 2.45 GiB
-// of peak RSS for a directory and a file name that artifact_location above now holds as a literal row.
-// These two paths are the named heavy side, at identity grain -- a byte or file-count limit would
-// drift with unrelated growth and pass a closure that swapped one heavy import for another. Same
-// shape as gunbc.roadmap.privileged_helper_closure's declared exclusion, not a second mechanism for
-// it. The consumer is test.claim.generated_artifact_closure_witness, whose live claim goes red the
-// moment either path is imported here again.
 data generated_artifact_forbidden_closure_paths: List<String> = [
   "dag/gunbc/whole_corpus_compile_demand_projection.dag",
   "dag/gunbc/whole_corpus_compile_admission.dag"
 ]
 
-// Judged on a CLOSURE rather than on this module's own import lines: the closure is what every
-// importer pays for, and a transitive edge reaches the heavy side as cheaply as a direct one.
 fn generated_artifact_closure_excludes_forbidden(closure: FreeMonoid<String>) -> Bool {
   for_all(xs: closure, predicate: fn(path) { !contains(xs: generated_artifact_forbidden_closure_paths, item: path, eq: string_eq) })
 }

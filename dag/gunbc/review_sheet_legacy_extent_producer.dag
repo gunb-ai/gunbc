@@ -57,35 +57,6 @@ import gunbc.review_sheet_identity {
   SearchVisibilityUnresolved,
 }
 
-// THE PRODUCERS FOR THE IDENTITY KERNEL, AND THEY DECIDE NOTHING. Each function below turns one
-// reading -- a Drive query against the superseded marker field, or an operator's declaration file
-// -- into a LegacyExtentEvidence value and stops. What that evidence ESTABLISHES is
-// gunbc.review_sheet_identity's answer and only its answer.
-//
-// THAT SEPARATION IS THE WHOLE LESSON OF THE CLOSED gunbc#11596, which bolted a second search and
-// an operator declaration onto the effectful converge and took ten review rounds, nearly all of
-// them one error: a conclusion assigned to a reading that had not established it. The error was
-// possible because the reading and the conclusion were computed in the same place, where no type
-// recorded the difference. Here the type is the boundary: a producer can emit a wrong OBSERVATION
-// and be caught by a readback, and it cannot emit a wrong CONCLUSION at all, because it has no arm
-// that names one.
-
-// ── THE DRIVE SUPERSEDED-MARKER PRODUCER ──────────────────────────────────────────────────────
-
-// THE VISIBILITY BASIS IS DERIVED FROM THE OBSERVATION AND FROM NOTHING ELSE, and there are only
-// two answers because the corpus can make only two. Seeing a file proves this client could see
-// THAT marker on THAT file at THAT moment -- self-proving, scoped to this observation. Every other
-// answer, including a clean 200 with an empty list, leaves visibility unresolved, because
-// appProperties are private to the requesting APPLICATION -- the OAuth client id the access token
-// was obtained with -- and nothing in this corpus observes the application identity of its own
-// token.
-//
-// A SERVICE-ACCOUNT EMAIL IS NOT THAT SUBJECT, so no comparison of principals may appear here in
-// any spelling. An earlier revision of the kernel carried exactly that comparison and it was the
-// wrong identity grain; the kernel's compatible-empty arm was deleted rather than weakened, and a
-// producer that reintroduced the conclusion by choosing a basis it had not observed would put it
-// back with the type system none the wiser. The only honest cause this producer can give is the
-// one below: it names the missing observation rather than standing in for it.
 fn legacy_search_visibility_basis(o: ReviewSpreadsheetObservation) -> LegacySearchVisibilityBasis {
   match o {
     SheetObservedOne { file_id: _ } => PositiveFindEstablishesVisibility
@@ -120,12 +91,6 @@ fn legacy_search_evidence(
   }
 }
 
-// THE SAME QUERY SHAPE AS THE CURRENT-MARKER READ, ASKED OF THE OTHER FIELD, and the shape comes
-// from the one constructor rather than being spelled here. The response fold is also the same
-// fold: spreadsheet_from_file_list already separates a page from a list, an incomplete search from
-// a complete one and an absent files member from an empty one, and re-deriving any of that for the
-// superseded field would be the divergence where one generation quietly acquires a rule the other
-// lacks.
 fn read_superseded_marker_extent(
   subject: ReviewSheetIdentitySubject,
 ) -> LegacyExtentEvidence uses net: Network {
@@ -171,21 +136,6 @@ fn read_superseded_marker_extent(
   }
 }
 
-// ── THE SUBJECT-BOUND OPERATOR-DECLARATION READER ─────────────────────────────────────────────
-
-// THE DECLARATION CARRIES ITS OWN SUBJECT AND THIS READER DOES NOT CHECK IT. That is deliberate and
-// it is single authority, not an omission: gunbc.review_sheet_identity's join compares the intended
-// subject against the evidence's subject before it reads anything else, and it is the ONLY mint of
-// a standing. A second comparison here would be the same fact decided twice, and the day a sixth
-// field joins the subject the copy that was not edited keeps answering true for two subjects that
-// differ in it -- which is precisely the equality fork the kernel deleted a hand-rolled predicate
-// to avoid.
-//
-// SO THE READER'S JOB IS TRANSCRIPTION, and its refusals are all about the FILE: absent, unreadable,
-// not JSON, missing a member, or declaring something this reader does not admit. A declaration it
-// cannot transcribe yields LegacyExtentUnresolved bound to the INTENDED subject, because there is no
-// declared subject to carry and inventing one would be the fabricated plausible output
-// gunbc.design_argument::fail_closed forbids.
 data review_sheet_legacy_declaration_drive_id_member: String = "drive_id"
 data review_sheet_legacy_declaration_marker_key_member: String = "marker_key"
 data review_sheet_legacy_declaration_marker_value_member: String = "marker_value"
@@ -194,20 +144,8 @@ data review_sheet_legacy_declaration_superseded_field_member: String = "supersed
 data review_sheet_legacy_declaration_extent_member: String = "legacy_extent"
 data review_sheet_legacy_declaration_basis_member: String = "basis"
 
-// THE ONE ADMITTED VALUE OF THE EXTENT MEMBER. A declaration file is a human assertion about the
-// world, and the only assertion this reader admits is the one the kernel has an arm for: that no
-// file carrying the superseded marker exists for this subject. Anything else -- a spelling, a
-// hedge, a future keyword -- refuses rather than being read as the nearest admitted value.
 data review_sheet_legacy_declaration_absent_value: String = "absent"
 
-// THE SECOND ADMITTED VALUE, AND IT IS A DIFFERENT KIND OF STATEMENT FROM THE FIRST. "absent" is a
-// claim about the WORLD -- no superseded-marked file exists here -- and the kernel has an arm for
-// it. "selected" is a claim about the OPERATOR: this is the file I choose. Selecting file A
-// establishes which file the operator selected; it does not establish that an invisible file B does
-// not exist, so it is carried as a LegacyFileSelection and never folded into the extent evidence.
-// An earlier revision of the kernel put the selection inside LegacyExtentEvidence and derived
-// lineage conclusions from it, which is the same defect this lane exists to close arriving through
-// a declaration instead of through an empty search.
 data review_sheet_legacy_declaration_selected_value: String = "selected"
 
 data review_sheet_legacy_declaration_file_id_member: String = "file_id"
@@ -230,9 +168,6 @@ fn legacy_declaration_missing(member: String, detail: String) -> OperatorLegacyD
   }
 }
 
-// EVERY MEMBER IS REQUIRED AND EACH IS READ SEPARATELY, so a refusal names the member that failed
-// rather than saying the file was bad. An operator repairing a declaration by hand is the whole
-// audience for this text.
 fn legacy_declaration_from_document(doc: JsonValue) -> OperatorLegacyDeclaration {
   match legacy_declaration_member_text(doc: doc, member: review_sheet_legacy_declaration_extent_member) {
     FieldAbsent => legacy_declaration_missing(member: review_sheet_legacy_declaration_extent_member, detail: "is absent")
@@ -284,10 +219,6 @@ fn legacy_declaration_with_basis(doc: JsonValue, basis: NonEmptyStr) -> Operator
   }
 }
 
-// A SELECTION CARRIES THE SAME FIVE SUBJECT MEMBERS AND ONE MORE: the file the operator chose. The
-// subject is transcribed rather than defaulted for the same reason the absence declaration's is --
-// a selection written about another drive or another marker generation must be refusable, and it is
-// the admission that refuses it, not this reader.
 fn legacy_declaration_selected_from_document(doc: JsonValue) -> OperatorLegacyDeclaration {
   match legacy_declaration_required_nonempty(doc: doc, member: review_sheet_legacy_declaration_file_id_member) {
     LegacyDeclaredMemberUnreadable { cause: c } => OperatorLegacyDeclarationUnavailable { cause: c }
@@ -310,9 +241,6 @@ type LegacyDeclarationSubjectReading
   = LegacyDeclaredSubject { subject: ReviewSheetIdentitySubject }
   | LegacyDeclaredSubjectUnreadable { cause: NonEmptyStr }
 
-// THE FIVE SUBJECT MEMBERS ARE TRANSCRIBED, NEVER DEFAULTED FROM THE INTENDED SUBJECT. Filling a
-// missing member from the subject we are asking about would make every declaration match by
-// construction, which turns the kernel's subject wall into a decoration.
 fn legacy_declaration_subject(doc: JsonValue) -> LegacyDeclarationSubjectReading {
   match legacy_declaration_required_nonempty(doc: doc, member: review_sheet_legacy_declaration_drive_id_member) {
     LegacyDeclaredMemberUnreadable { cause: c } => LegacyDeclaredSubjectUnreadable { cause: c }
@@ -380,11 +308,6 @@ fn legacy_declaration_from_text(text: String) -> OperatorLegacyDeclaration {
   }
 }
 
-// THE READ ITSELF, AND AN ABSENT FILE IS THE ORDINARY CASE RATHER THAN AN ERROR. Most drives have
-// no declaration, and the honest answer for them is that the extent is unresolved -- which is what
-// the composed producer below turns this into. What must never happen is the opposite reading: a
-// missing declaration folded into "the operator says there is nothing", which would settle the
-// extent by the absence of a human statement.
 fn read_operator_legacy_declaration(
   path: String,
 ) -> OperatorLegacyDeclaration uses fs: std.resources.Filesystem {
@@ -398,13 +321,6 @@ fn read_operator_legacy_declaration(
   }
 }
 
-// A SELECTION IS NOT EVIDENCE ABOUT THE EXTENT, AND THIS ARM IS WHERE THAT IS ENFORCED RATHER THAN
-// STATED. An operator who selects file A has said which file they chose. They have not said that an
-// invisible file B does not exist, and folding the selection into LegacyExtentAbsentByOperator here
-// would launder the one into the other at the exact seam the kernel deleted its compatible-empty
-// arm to close. So a selection leaves the extent UNRESOLVED, and the admission -- which reconciles
-// it against the standing, a contradicting observation and an exact file-by-id preflight -- is a
-// separate consumer that this function does not stand in for.
 fn operator_declaration_evidence(
   declaration: OperatorLegacyDeclaration,
   subject: ReviewSheetIdentitySubject,
@@ -434,23 +350,6 @@ fn operator_declaration_evidence(
   }
 }
 
-// ── THE COMPOSED PRODUCER THE CONVERGE CALLS ──────────────────────────────────────────────────
-
-// THE DECLARATION IS PASSED IN RATHER THAN READ HERE, AND THAT IS A CONSUMPTION FACT, NOT A STYLE
-// ONE. One converge pass reads the declaration file exactly once and hands the same value to this
-// producer and to the declared-id admission. Reading it twice would be two demands for one semantic
-// fact whose least common ancestor is the converge that owns both -- gunbc.design_argument::minimize_redundancy's authored
-// duplication -- and, worse, the two reads could disagree if the operator edits the file between
-// them, which would let the extent and the admission answer about different declarations.
-//
-// AN OBSERVATION BEATS A DECLARATION, AND ONLY IN THE DIRECTION AN OBSERVATION CAN WIN. A positive
-// find is self-proving: the file is there, this client saw it, and no human statement that the old
-// generation is empty survives it. The declaration is consulted only where the search established
-// nothing -- which, for this field, is every arm except a find.
-//
-// THE ORDER IS NOT A PREFERENCE, IT IS THE ONLY ORDER THAT CANNOT LAUNDER. Preferring the
-// declaration and skipping the search would let a stale "there is nothing here" hide a file the
-// search would have returned, and that file is the one whose loss started this lane.
 fn review_sheet_legacy_extent(
   subject: ReviewSheetIdentitySubject,
   declaration: OperatorLegacyDeclaration,

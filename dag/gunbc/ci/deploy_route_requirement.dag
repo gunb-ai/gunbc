@@ -3,14 +3,6 @@ module gunbc.ci.deploy_route_requirement
 import std.types { Bool }
 import gunbc.auth.authorization_pattern_selection { MintedCredentialReach, MintsHostRootReach }
 
-// ── WHAT THE DEPLOY ROUTE MUST HOLD BEFORE ITS ROOT MAY SWITCH ─────────────────────────────────
-// Removing the whole-binary sudo grants from the job user does not remove root reach while a pull
-// request job and a dispatched deploy run share one uid on one host: slot units run as root with
-// PrivateTmp=no, ProtectSystem=no and no namespace directives, jobs run as ghrunner, and the in-run
-// ssh-agent socket (gunbc.fleet.fleet_key_agent) is reachable by any same-uid job (host-observed 2026-10-19;
-// socket use in a live run is implied, not exercised). Pattern selection is per effect and cannot
-// see a co-tenant, so the fact is a requirement on the ROUTE, stated here, not a pattern.
-// gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08) section 5, D3.
 type DeployRouteJobTenancy
   = SharesJobUidWithPullRequestJobs
   | SoleTenantOfJobUid
@@ -20,8 +12,6 @@ type DeployRouteRequirement {
   required_tenancy: DeployRouteJobTenancy
 }
 
-// An effect of host-root reach is performed only by a main-pinned dispatch that runs on a runner
-// label and uid taking no pull request jobs.
 data srv1_deploy_route_requirement: DeployRouteRequirement = DeployRouteRequirement {
   effect_reach: MintsHostRootReach,
   required_tenancy: SoleTenantOfJobUid,
@@ -38,11 +28,6 @@ fn deploy_route_tenancy_meets(required: DeployRouteJobTenancy, observed: DeployR
   }
 }
 
-// THE GATE THE STAGE-2 TRANSITION OWES: the root of the deploy route is switched only when the
-// requirement holds of the observed tenancy. The tenancy is a live read
-// (gunbc.ci.deploy_slot_tenancy deploy_slot_observed_tenancy), taken in the job that opens the
-// administrator edge, never a committed row: srv1 read shared on 2026-10-19 and its deploy slot's
-// host walls read as holding in L2 run 41175719485, and only a read made now says which it is now.
 fn deploy_route_switch_admitted(r: DeployRouteRequirement, observed: DeployRouteJobTenancy) -> Bool {
   deploy_route_tenancy_meets(required: r.required_tenancy, observed: observed)
 }

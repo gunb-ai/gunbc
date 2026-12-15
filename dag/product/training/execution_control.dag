@@ -10,18 +10,6 @@ import product.fabric.identity {
 }
 import std.types { NonEmptyStr, List, Bool, Int }
 
-// AN ATTEMPT MUST BE DURABLY CLAIMED BEFORE A TRAINER PROCESS EXISTS, and the claim is committed by
-// a control-plane transaction rather than by the actuator. The actuator only REALIZES an
-// already-committed claim, so a controller that dies between commitment and launch leaves a claim
-// that can be resumed, and one that dies between launch and recording the receipt redelivers
-// against the same occurrence instead of creating a second.
-//
-// THE EXCLUSION KEY IS THE TRANSITION, NOT THE ATTEMPT IDENTITY, and that correction is the whole
-// point of this module. A uniqueness constraint on the attempt identity does not exclude anything:
-// two convergence passes that both read "execution required" choose attempt-A and attempt-B, the
-// identities differ, and both commit. What must be unique is the SEMANTIC TRANSITION being claimed
-// -- this demand, this work, this cause -- so the second pass compare-and-sets an occupied slot and
-// receives the first pass's claim rather than minting a rival one.
 type TrainingStartCause<P>
   = ClaimInitialAttempt
   | ClaimInfrastructureRetry {
@@ -65,11 +53,6 @@ fn transition_key_eq<P>(a: TrainingStartTransitionKey<P>, b: TrainingStartTransi
     && transition_slot(k: a) == transition_slot(k: b)
 }
 
-// THE CLAIM IS THE DURABLE PRE-EFFECT FACT. It names the transition it occupies, the attempt it
-// commits, the grant that authorizes it, and the control-ledger generation it was written at. A
-// dispatch receipt is SEPARATE and optional, because "committed but never dispatched" and
-// "dispatched, process not yet observed" are different states with different remedies: the first
-// re-dispatches the same claim, the second waits for the observer.
 type TrainingExecutionClaim<P> sole_constructor {
   transition: TrainingStartTransitionKey<P>
   attempt: FabricIdentity<P, ExecutionAttemptKey>
@@ -97,9 +80,6 @@ fn training_execution_claim_seal<P>(
       dispatch: dispatch,
     }
 
-// DISPATCH IS RECORDED AFTER THE CLAIM COMMITS, NEVER BESIDE IT. There is no route that mints a
-// claim already carrying a dispatch receipt, so "dispatched" cannot be asserted about an occurrence
-// that was never durably claimed -- which is the ordering the whole module exists to hold.
 fn record_claim_dispatch<P>(
   claim: TrainingExecutionClaim<P>,
   dispatch: ObservationReceiptRef,
@@ -113,14 +93,6 @@ fn record_claim_dispatch<P>(
   )
 }
 
-// ALREADY-COMMITTED IS A SUCCESS, NOT A REFUSAL. The losing pass of a race has not done anything
-// wrong: it observed a real state and lost a compare-and-set, and the correct answer is the winner's
-// claim so it can proceed to dispatch the SAME occurrence. Returning a refusal here would make a
-// benign race look like a defect and invite a caller to retry into a second mint.
-//
-// SNAPSHOT-STALE IS DIFFERENT AND MUST NOT BE FOLDED INTO IT: the control ledger moved under the
-// caller, so what the caller believes about the world is unreliable and the remedy is to re-observe
-// rather than to proceed with either claim.
 type TrainingStartClaimAdmission<P>
   = TrainingStartClaimCommitted { claim: TrainingExecutionClaim<P> }
   | TrainingStartClaimAlreadyCommitted { claim: TrainingExecutionClaim<P> }
@@ -134,10 +106,6 @@ fn claim_for_transition<P>(
   claims.filter(c => transition_key_eq(a: c.transition, b: k)).first()
 }
 
-// THE COMPARE-AND-SET IS MODELLED AS A PURE DECISION OVER AN OBSERVED LEDGER GENERATION. The store
-// performs the actual atomic swap; what is decided here is what the transaction MEANS, so the
-// realization cannot invent a fourth answer. A caller whose observed generation differs from the
-// ledger's is stale by construction and never reaches the occupancy test.
 fn admit_start_claim<P>(
   observed_generation: Int,
   ledger_generation: Int,
@@ -180,10 +148,6 @@ fn admit_start_claim<P>(
   }
 }
 
-// CONTROL STATE IS COMPOSED, NOT SUPPLIED BESIDE THE EVIDENCE. Passing an independent claim or
-// grant list into reconciliation would be the FOURTH instance of one defect this lane has removed:
-// a manifest beside evidence it could disagree with, a contract beside a manifest, a cut beside the
-// populations it never observed, and now a control record beside a graph it never described.
 type TrainingRunExecutionControl<P> sole_constructor {
   subject: TrainingRunSubject<P>
   graph: TrainingRunAttemptGraph<P>
@@ -246,9 +210,6 @@ fn control_refusals_after_head<P>(
     .more
 }
 
-// TWO ACTIVE CLAIMS ON ONE TRANSITION SLOT IS THE STATE THE EXCLUSION KEY EXISTS TO PREVENT, so the
-// composition refuses it rather than letting a downstream fold pick one. If it is ever observed, the
-// compare-and-set did not hold and no conclusion drawn from this control record is trustworthy.
 fn admit_execution_control<P>(
   graph: TrainingRunAttemptGraph<P>,
   active_claims: List<TrainingExecutionClaim<P>>,
@@ -290,9 +251,6 @@ fn admit_execution_control<P>(
   }
 }
 
-// THE CONVERGENCE INPUT JOINS THE TWO ADMITTED COMPOSITIONS ON ONE SUBJECT. Reconciliation consumes
-// this and nothing else, so no caller can hand it evidence about one run beside control state about
-// another.
 type TrainingRunConvergenceInput<P> sole_constructor {
   evidence: TrainingRunEvidenceComposition<P>
   control: TrainingRunExecutionControl<P>

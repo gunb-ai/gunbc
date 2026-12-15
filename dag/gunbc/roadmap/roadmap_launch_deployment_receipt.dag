@@ -63,30 +63,6 @@ import gunbc.roadmap.roadmap_launch_deployment_observe {
 import gunbc.spool_queue { SpoolAttemptExit, spool_role_label }
 import std.algebra { length }
 
-// THE ONE JOIN THE ROADMAP LAUNCH MVP'S RLM-2 GATE PRODUCES. Every independent read RUNS -- desired
-// revision, plan receipt, apply receipt, dashboard receipt, deployed root tree, release binding,
-// readiness, transition, unit standing, tick standing, footprint, provider preflight, dispatch
-// preflight, the three public routes, the effective principal, the observed host, and the
-// observation window -- and the fact population is TOTAL: each member is a typed standing with its
-// own refusal arms, none is optional, and the verdict fold consults all of them before deciding.
-// The ruling (docs/plans/roadmap-launch-mvp-plan.md (deleted 2026-11-08), RLM-2 sections 3 and 9) rejected the earlier
-// `Complete | Incomplete { first blocking member }` because it discarded sibling evidence after the
-// first refusal and made diagnosis depend on evaluation order; here `first_blocker` is a
-// presentation projection over a nonempty blocker list, and `further_blockers` is the rest of that
-// list.
-// 
-// DeploymentComplete CANNOT BE AUTHORED. Its `proof` member is a sole_constructor record declared
-// in this module, so no other module can write the literal; the only producer is
-// roadmap_launch_deployment_verdict, which builds the proof exactly when the blocker fold is empty.
-// A witness that wants a Complete verdict must hand the fold a fact population the fold accepts --
-// which is what the red controls do, one substituted member at a time.
-// 
-// EVERY EQUALITY IS AGAINST THE SUBJECT, not against a sibling fact: R, the candidate tree, the
-// host, the active instance, the four run ids and the service principal are fixed in the subject
-// FIRST (from the operator's inputs and this run's own binding), and each fact is then held to
-// them. Facts are never compared to each other where the subject can stand between them, so a
-// coincidence between two wrong facts cannot green the join.
-// ---------------------------------------------------------------- subject
 type RoadmapLaunchDeploymentSubject {
   rlm1_merge_commit: String
   rlm1_contract_digest: String
@@ -94,10 +70,6 @@ type RoadmapLaunchDeploymentSubject {
   candidate_tree_oid: String
   host: String
   active_instance: String
-  // THE SPAWN MODE THE ACTIVE INSTANCE DECLARES (HostDashboardInstance.belt_spawn_mode). A tick is judged
-  // against this, not against one mode every instance was once forced to run: the mode is a per-instance
-  // fact (gunbc.design_ruling lab_launches_ready_nodes_automatically_2026_11_28), so a tick that ran under
-  // a DIFFERENT mode than the instance declares is the blocker, whichever mode that is.
   spawn_mode: SpawnMode
   service_principal: String
   repository: String
@@ -108,7 +80,6 @@ type RoadmapLaunchDeploymentSubject {
   receipt_run_id: String
 }
 
-// ---------------------------------------------------------------- facts
 type DesiredRevisionFact
   = DesiredRevisionObserved { revision_hex: String }
   | DesiredRevisionUnobserved { detail: String }
@@ -129,9 +100,6 @@ type ReadinessFact
   = ReadinessServed { revision: String, surface: String }
   | ReadinessRefused { detail: String }
 
-// THE LAST LAUNCH PASS, with no freshness bound: the launch runs on events, not on a clock, so the age
-// of its receipt is not evidence of liveness (that is the event backlog row). What the receipt still
-// establishes is which instance, revision and mode the belt last launched under.
 type TickFact
   = TickObserved { receipt: BeltTickReceipt }
   | TickUnobserved { detail: String }
@@ -192,10 +160,6 @@ type RoadmapLaunchDeploymentFacts {
   run_provenance: RunProvenanceFact
 }
 
-// THE FOUR-RUN PROVENANCE CHAIN (review 5061891290 P1-4): each predecessor run's record is read
-// back from the workflow-runs API by the receipt run, and the chain holds only when every
-// predecessor concluded success, ran the generated workflow file, and checked out R -- proved
-// against the canonical repository row, not restated from the observed run.
 type PredecessorRunProvenance {
   run_id: String
   conclusion_wire: String
@@ -203,16 +167,6 @@ type PredecessorRunProvenance {
   workflow_path: String
 }
 
-// THE PROVENANCE SPLIT, STATED AT THE MODEL (review 5063097188 B2 refinement). This fact carries
-// the three PREDECESSOR runs read back through the workflow-runs API -- run id, conclusion,
-// head_sha, workflow path -- plus the CURRENT receipt run's binding admitted against the canonical
-// repository and the generated workflow file. It deliberately does NOT carry the current run's own
-// terminal conclusion: a run cannot observe its own conclusion from inside itself, and representing
-// one here would be a fabricated observation. That conclusion is an explicit POST-RUN manager
-// verification (the RLM-2b sequence's final step) or a later attestation, never an internal claim.
-// The receipt run's workflow-ref standing, typed rather than a Bool discriminator (review 57760
-// finding 2): the refusing arm carries the OBSERVED ref, so a foreign workflow is named in the
-// blocker instead of collapsing to false.
 type ReceiptWorkflowRefStanding
   = ReceiptWorkflowRefNamesFile
   | ReceiptWorkflowRefForeign { workflow_ref: String }
@@ -227,7 +181,6 @@ type RunProvenanceFact
     }
   | RunProvenanceUnobserved { detail: String }
 
-// ---------------------------------------------------------------- blockers
 type RoadmapLaunchDeploymentBlocker {
   member: String
   detail: String
@@ -286,28 +239,10 @@ fn run_binding_blockers(member: String, s: RoadmapLaunchDeploymentSubject, run: 
   )
 }
 
-// THE SCOPE THIS TRANSACTION REQUIRES IS FIXED HERE, NOT SUPPLIED TO IT.
-//
-// RoadmapLaunchDeploymentSubject deliberately has no expected-scope field, and adding one is the
-// repair NOT taken: a subject that carried the scope as data would let a caller name whichever
-// scope its plan receipt happened to have, so the join would verify that the plan agreed with
-// itself. The scope RLM-2 requires is a property of the QUESTION -- can the launch environment be
-// proven converged at this revision -- not a parameter of a particular run, so it is a nullary
-// constant the fold reads and nobody passes.
-//
-// WHAT THIS CLOSES. Every fleet converge scope mints a FleetConvergePlanReceipt of the same type,
-// and each one is a perfectly valid receipt. Without this, a full-host plan, a fabric-cells-only
-// plan or an allocation-store plan could occupy the RLM plan slot and satisfy every other member of
-// the transaction -- run binding, revision, host, bundle hash -- while answering a question RLM-2
-// never asked. The terminal check does not catch it either: an allocation-store plan is FullyApplied
-// by the shape of its arm, so the wrong scope would arrive already green.
 fn rlm_required_plan_scope() -> FleetConvergeScope {
   LaunchEnvironment
 }
 
-// THE UNDECODABLE ARM IS SEPARATE FROM THE WRONG-SCOPE ARM because they have different causes and
-// different operator remedies: a wire this build cannot read is a version skew between the plan run
-// and the receipt run, while a wire it reads as another scope is the wrong plan in the slot.
 fn plan_scope_blockers(f: PlanReceiptFact) -> List<RoadmapLaunchDeploymentBlocker> {
   match f {
     PlanReceiptUnreadable { reason: _ } => []
@@ -463,9 +398,6 @@ fn transition_blockers(f: ActuationStanding) -> List<RoadmapLaunchDeploymentBloc
   }
 }
 
-// Matched per unit rather than through a Bool fold (predicate dissolution, review 57664): each
-// refused unit contributes the refusal's own rendering, so the blocker names WHICH unit and WHY
-// instead of discarding that into a joined line behind a Bool.
 fn unit_standing_blockers(f: LaunchUnitStanding) -> List<RoadmapLaunchDeploymentBlocker> {
   let dashboard = match f.dashboard {
     DashboardServiceConverged { unit: _ } => []
@@ -612,11 +544,6 @@ fn window_blockers(f: ObservationWindowFact) -> List<RoadmapLaunchDeploymentBloc
   }
 }
 
-// THE TOTAL FOLD: every member consulted, in declaration order, blockers accumulated.
-// API PROVENANCE reads the DISPATCH field: the workflow-runs API's head_sha is the commit GitHub
-// dispatched the run at, which is the receipt's run_revision and need not be R (apply and dashboard
-// execute at the plan's revision while dispatched from main's later head). The receipt's dispatch
-// revision is absent when its receipt is unreadable; that member already refuses.
 fn predecessor_run_blockers(which: String, s: RoadmapLaunchDeploymentSubject, expected_run_id: String, p: PredecessorRunProvenance, receipt_dispatch: String?) -> List<RoadmapLaunchDeploymentBlocker> {
   concat(
     concat(
@@ -657,9 +584,6 @@ fn run_provenance_blockers(s: RoadmapLaunchDeploymentSubject, f: RunProvenanceFa
   }
 }
 
-// The apply OUTCOME discriminators (review 5061891290 P0-2 and P0-1): a PartiallyApplied fleet
-// apply, or one admitted against a revision other than R, can never certify DeploymentComplete --
-// exit code 0 is deliberately not the fleet terminal.
 fn dashboard_provenance_blockers(plan: PlanReceiptFact, apply: ApplyReceiptFact, f: DashboardReceiptFact) -> List<RoadmapLaunchDeploymentBlocker> {
   match f {
     DashboardReceiptUnreadable { reason: _ } => []
@@ -699,8 +623,6 @@ fn apply_outcome_blockers(s: RoadmapLaunchDeploymentSubject, f: ApplyReceiptFact
             blocker(member: "apply_receipt", detail: join(["fleet apply terminal is PartiallyApplied (", to_string(n), " refused axes): ", d], ""))
           AwaitingCapability { capability: c } =>
             blocker(member: "apply_receipt", detail: join(["fleet apply terminal is AwaitingCapability: ", c], ""))
-          // A contradiction in the apply's own owed report is a blocker like any other unmet terminal, and
-          // it is NOT reported as a capability to wait for: no grant lifts it.
           OwedReportContradiction { detail: d } =>
             blocker(member: "apply_receipt", detail: join(["fleet apply terminal is OwedReportContradiction: ", d], ""))
         },
@@ -748,10 +670,6 @@ fn roadmap_launch_deployment_blockers(s: RoadmapLaunchDeploymentSubject, f: Road
   )
 }
 
-// ---------------------------------------------------------------- verdict
-// THE PROOF IS sole_constructor: only this module can write the literal, and this module writes
-// it in exactly one place -- the arm of roadmap_launch_deployment_verdict where the blocker list is
-// empty. There is no public record literal that authors DeploymentComplete.
 type DeploymentCompleteProof sole_constructor {
   receipt_identity: String
 }
@@ -786,7 +704,6 @@ fn verdict_blockers(v: RoadmapLaunchDeploymentVerdict) -> List<RoadmapLaunchDepl
   }
 }
 
-// ---------------------------------------------------------------- rendering
 fn subject_json(s: RoadmapLaunchDeploymentSubject) -> JsonValue {
   json_object(members: [
     json_kv(key: "rlm1_merge_commit", value: json_string(s: s.rlm1_merge_commit)),
@@ -904,10 +821,6 @@ fn facts_lines(f: RoadmapLaunchDeploymentFacts) -> List<String> {
   ]
 }
 
-// ---------------------------------------------------------------- structured facts (P1-7)
-// EVERY MEMBER SERIALIZES ITS TYPED ARM AND LOAD-BEARING PAYLOADS; the receipt identity hashes
-// THIS canonical structure, and the prose lines remain a separate presentation projection
-// ("facts_text"), never hashed and never parsed back.
 fn fact_arm(arm: String, members: List<JsonKeyValue>) -> JsonValue {
   json_object(members: concat([json_kv(key: "arm", value: json_string(s: arm))], members))
 }
@@ -1110,8 +1023,3 @@ fn belt_event_path_standing_json(s: BeltEventPathStanding) -> JsonValue {
     BeltEventPathRefused { unit: u, property: pr, expected: e, observed: o } => fact_arm(arm: "refused", members: [json_kv(key: "unit", value: json_string(s: u)), json_kv(key: "property", value: json_string(s: pr)), json_kv(key: "expected", value: json_string(s: e)), json_kv(key: "observed", value: json_string(s: o))])
   }
 }
-
-// The receipt's COMMITTED LOCATION — where the wet CLI stages it and under what artifact name the
-// workflow publishes it — is a fact about the artifact, not about the record this module renders. It
-// lives in gunbc.roadmap.roadmap_launch_deployment_receipt_location, which the CLI, the CI run step and
-// the workflow all read directly; nothing here imports it, because no fact of the record depends on it.

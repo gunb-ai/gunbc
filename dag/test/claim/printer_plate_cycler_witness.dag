@@ -11,8 +11,6 @@ import extdeps.languages.json.emit { serialize_json, json_object }
 
 fn paired(p: PlateCyclerPairing) -> Bool { match p { PlateCyclerPaired => true PlateCyclerMismatch { cause: _ } => false } }
 
-// The cycler recipe is v2 with the cycler's machine G-code: material, profiles and every imposed
-// process key are v2's, and it resolves from its wire name.
 test fn the_cycler_recipe_is_v2_with_the_cycler_machine_gcode() -> Bool {
   let c = a1_mini_petg_functional_v2_platecycler
   let v2 = a1_mini_petg_functional_v2
@@ -22,8 +20,6 @@ test fn the_cycler_recipe_is_v2_with_the_cycler_machine_gcode() -> Bool {
   serialize_json(v: json_object(members: recipe_process_overrides(r: c))) == serialize_json(v: json_object(members: recipe_process_overrides(r: v2)))
 }
 
-// On the live readings, printer-01 takes the cycler recipe and refuses the stock one, and printer-02,
-// which carries no cycler, does the opposite.
 test fn the_live_readings_pair_each_printer_with_its_recipe() -> Bool {
   let inv = owned_printer_inventory
   paired(p: pair_recipe_with_printer(readings: plate_cycler_readings, inventory: inv, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_01)) &&
@@ -32,16 +28,12 @@ test fn the_live_readings_pair_each_printer_with_its_recipe() -> Bool {
   !paired(p: pair_recipe_with_printer(readings: plate_cycler_readings, inventory: inv, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_02))
 }
 
-// With no reading anywhere, the cycler recipe refuses on every printer: the swap is never sent to a
-// printer nobody said carries one.
 test fn with_no_reading_the_cycler_recipe_refuses() -> Bool {
   let none_read: List<PlateCyclerReading> = []
   !paired(p: pair_recipe_with_printer(readings: none_read, inventory: owned_printer_inventory, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_01)) &&
   paired(p: pair_recipe_with_printer(readings: none_read, inventory: owned_printer_inventory, recipe: a1_mini_petg_functional_v2, printer: printer_01))
 }
 
-// A reading on a printer whose roster row is not an A1 mini refuses even with the cycler recipe. The
-// fixture roster holds printer-01 under the AMS Lite's catalog row, so only the fit check can refuse it.
 test fn a_reading_on_a_printer_the_cycler_does_not_fit_refuses() -> Bool {
   let wrong: List<PhysicalAsset> = [PhysicalAsset { identity: printer_01, catalog: ams_01_asset.catalog, physical_serial: none, procurement: none }]
   let read = [PlateCyclerReading { printer: printer_01, read_on: "2026-12-13" }]
@@ -51,8 +43,6 @@ test fn a_reading_on_a_printer_the_cycler_does_not_fit_refuses() -> Bool {
 
 fn admitted(n: Int, r: PrintRecipe) -> Bool { match plate_job_refusal(plate_count: n, recipe: r) { Absent => true Present { value: _ } => false } }
 
-// One plate prints under any recipe; several only under the cycler recipe and only up to the C1M's tray
-// of 10, and no plates at all is never a job.
 test fn several_plates_are_one_job_only_under_the_cycler_recipe_and_its_tray() -> Bool {
   admitted(n: 1, r: a1_mini_petg_functional_v2) && admitted(n: 1, r: a1_mini_pla_prototype_v1) && admitted(n: 1, r: a1_mini_petg_functional_v2_platecycler) &&
   admitted(n: 3, r: a1_mini_petg_functional_v2_platecycler) && admitted(n: 10, r: a1_mini_petg_functional_v2_platecycler) &&

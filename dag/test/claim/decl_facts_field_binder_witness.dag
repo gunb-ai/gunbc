@@ -10,16 +10,6 @@ import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node { Node, Edge, Authored, OccurrenceSynthetic, TypeNode, ComputationNode, Value, Atom, Conj, Symbol, NotADeclaration, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.node_query { DeclaredField, declared_field_list, binder_node, edge_field_type_name, FieldDefault, LiteralDefault, field_default_reading }
 
-// THE ONE INHABITANCE CLAIM for the host reflection of a record's fields: the node decl_facts yields
-// for a declared record reads, through v2.std.node_query declared_field_list, as the same field list
-// as the node the compiler builds (binder_node). Names, order, type, cardinality and default
-// PRESENCE plus the literal's lexeme are compared. The host cannot reproduce a lowered default
-// expression, so its marshal REFUSES every non-literal default (the refusal RED is the Rust test
-// coproduct_reflection field_binder_default_tests a_non_literal_default_refuses, since a host
-// TypeError aborts decl_facts and cannot be authored as a .dag fixture); see field_default_reading.
-// The route is asserted: the expected side is built by node_query's own constructor and the derived
-// side comes only from the real batched decl_facts pass.
-
 fn atom(name: String) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: symbol_of(text: name) } }, children: [], occurrence_id: OccurrenceSynthetic }
 }
@@ -79,8 +69,6 @@ fn first_default(payload: Node) -> String {
   })
 }
 
-// CONTROL: three defaults that share a spelling are three readings. The string "none", the
-// expression none and the string "false" versus the bool false never collapse.
 test fn defaults_with_one_spelling_are_distinct_readings() -> Bool {
   let quoted = render_default(d: optional_present(value: literal_node(lexeme: "\"none\"")))
   let bool_false = render_default(d: optional_present(value: literal_node(lexeme: "false")))
@@ -89,8 +77,6 @@ test fn defaults_with_one_spelling_are_distinct_readings() -> Bool {
   quoted != source && bool_false != quoted_false && source == "=MALFORMED" && bool_false == "=L:false"
 }
 
-// RED: a default node that is not a literal Value computation is a refusal reading. A Value
-// computation with no child, a Conj node and a bare source-text Atom must not read as a literal.
 test fn a_malformed_default_is_not_a_literal() -> Bool {
   let empty_value = Node { kind: ComputationNode { behavior: Value }, children: [], occurrence_id: OccurrenceSynthetic }
   let conj = compiler_built_conj(fields: [])
@@ -101,9 +87,6 @@ fn has_field(fields: List<FieldRef>, fname: String, tname: String) -> Bool {
   fold(fields, init: false, f: fn(acc, fr) { acc || (fr.field == fname && fr.type_name == tname) })
 }
 
-// RED: a literal default node with MORE than one child is malformed -- the extra child is never
-// silently dropped, so the first child's spelling is not read as the literal. CONTROL: the same
-// first child alone reads as the literal, so the refusal is the overfull shape and not the atom.
 test fn an_overfull_literal_default_is_malformed_and_its_single_child_form_is_a_literal() -> Bool {
   let second = Edge { label: Authored { name: symbol_of(text: "1") }, target: atom(name: "extra"), declaration: NotADeclaration }
   let first = Edge { label: Authored { name: symbol_of(text: "0") }, target: atom(name: "true"), declaration: NotADeclaration }
@@ -113,27 +96,6 @@ test fn an_overfull_literal_default_is_malformed_and_its_single_child_form_is_a_
 }
 
 
-// THE NAMED RECORDS, READ THROUGH THE KEYED READ (layer-zero repair, gunbc.plans.interpreter_back_doors,
-// node layer-zero-bounded-checks-are-ported-to-the-keyed-read). Three claims --
-// concept_index_reads_a_record_through_binder_fields, concept_index_reads_a_defaulted_record_through_binder_fields,
-// concept_index_reads_coproduct_arms_with_named_fields -- were deleted by layer 0 (#17517, 3839fd3e9b7)
-// because they built their population with `decl_facts(pool_roots:)`, a pool scan. They asked about NAMED
-// declarations in named homes, so the observation returns onto the keyed read
-// (v2.compiler.module_file_read.home_module_read), which refuses a file whose header names another module.
-// Per witness_one_interface ONE inhabitance claim performs the module's keyed reads -- each of the two
-// homes it names (v2.std.concept_index for FieldRef, extdeps.browser for BrowserConfig) is read EXACTLY
-// ONCE (keyed-module-reads-prepare-the-front-end-once-per-run) -- and every comparison runs through the
-// shared predicate below, which the supplied twin claims call on hand-shaped ConceptDecls. The third
-// deleted row (the coproduct specimen,
-// v2.test.claim.concept_index_enumeration.concept_index_enumeration.ConceptIndexWitnessCoproduct) is
-// witnessed with its own module's restored arms in v2.test.claim.concept_index_enumeration, where its
-// home is read once; it is not read a second time here. The route is PRODUCTION's:
-// v2.std.concept_index.enumerate_concepts_from_decls is what v2.lens.grounding
-// candidates_over_decls consumes; the deleted claims' own API (enumerate_concepts_in over scanned
-// DeclFacts) is gone from the lens and does not come back.
-
-// THE SHARED PREDICATE: the two named records, each unique in its population, carry exactly the fields
-// the binder reads -- FieldRef its two, BrowserConfig its four, defaults included.
 fn named_record_binder_facts_hold(decls: List<ConceptDecl>) -> Bool {
   let concepts = enumerate_concepts_from_decls(decls: decls)
   let field_ref_hits = filter(concepts, c => c.qualified_name == "v2.std.concept_index.FieldRef")
@@ -152,9 +114,6 @@ fn named_record_binder_facts_hold(decls: List<ConceptDecl>) -> Bool {
         && has_field(fields: c.concept.fields, fname: "viewport_height", tname: "Int"))
 }
 
-// ONE keyed read per named home, inside the ONE inhabitance claim. An unread or refused home
-// contributes no declarations, so its record disappears and the exactly-one arms refuse -- the claim
-// cannot credit a home it could not read.
 fn home_concept_decls(home: String) -> List<ConceptDecl> {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => []
@@ -176,8 +135,6 @@ test fn the_named_records_read_through_binder_fields_from_their_real_homes() -> 
   )
 }
 
-// SUPPLIED POSITIVE CONTROL: hand-shaped ConceptDecls of the same shape the read yields satisfy the
-// same predicate, so the inhabitance claim's green is the real homes saying what they say.
 fn supplied_named_record_decls() -> List<ConceptDecl> {
   [
     ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: optional_absent()), field_edge(name: "type_name", ty: "String", default: optional_absent())]) },
@@ -194,8 +151,6 @@ test fn the_binder_predicate_holds_on_supplied_record_shaped_declarations() -> B
   named_record_binder_facts_hold(decls: supplied_named_record_decls())
 }
 
-// SUPPLIED NEGATIVE CONTROLS, one per deleted row: a dropped FieldRef field, a defaulted BrowserConfig
-// field lost (the shape the binder would show if defaults were dropped at the read), a missing record.
 test fn a_field_ref_missing_its_type_name_refuses_the_binder_predicate() -> Bool {
   !named_record_binder_facts_hold(decls: [
     ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: optional_absent())]) },

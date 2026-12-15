@@ -58,8 +58,6 @@ import product.p4261.e1_b { e1_d2, e1_input, e1_j20, e1_j20_housing, p4261_e1_la
 import product.p4261.e1_design { e1_design }
 import product.p4261.k1_a { p4261_k1_layout }
 
-// ── HELPERS ───────────────────────────────────────────────────────────────────────────────────
-
 fn with_census(base: CarrierLayoutObservation, census: ConnectorPositionCensus) -> CarrierLayoutObservation {
   CarrierLayoutObservation { ambiguous_designators: [],
     asset: base.asset, design: base.design, revision: base.revision, markings: base.markings, module_receptacles: base.module_receptacles,
@@ -171,12 +169,6 @@ fn established(layout: CarrierLayoutObservation, f: CarrierFinding) -> Bool {
   finding_established(j: judge_finding(layout: layout, f: f))
 }
 
-// ── OBSERVATION AND CONFORMANCE ARE TWO FINDINGS ──────────────────────────────────────────────
-
-// THE RECORDED INVENTORY AND ITS AGREEMENT WITH THE REVISION ARE KEPT APART. The E1's mapping, nine and
-// nine, is a recorded inventory and supports the reconstructed E1 inventory of nine and nine. A
-// complete mapping of eight and nine is still a recorded inventory -- the recount stands -- but it
-// contradicts the claim. The K1, counted only off the listing, has no recorded inventory and no claim.
 test fn the_recorded_inventory_and_its_agreement_are_kept_apart() -> Bool {
   let eight = with_census(base: p4261_e1_layout, census: mapped(ps: without_latch_index(i: 9), coverage_partial: false, evidence: e1_j20_housing.sides_evidence))
   by_row(i: observed_inventory(census: p4261_e1_layout.j20), latch: 9, away: 9)
@@ -192,8 +184,6 @@ test fn the_recorded_inventory_and_its_agreement_are_kept_apart() -> Bool {
     && match j20_inventory_assessment(layout: p4261_k1_layout) { Absent => true, Present { value: _ } => false }
 }
 
-// THE CLAIM IS NOT THE OBSERVATION. A claim of eight and nine leaves the E1's mapping exactly as read --
-// nine and nine -- and is contradicted by it.
 test fn the_claim_does_not_shape_the_observation() -> Bool {
   let c = e1_claim()
   let eight_claim = P4261ContactInventory { position: c.position, latch_row_positions: 8, away_row_positions: 9, standing: c.standing }
@@ -201,12 +191,6 @@ test fn the_claim_does_not_shape_the_observation() -> Bool {
     && by_row(i: observed_inventory(census: p4261_e1_layout.j20), latch: 9, away: 9)
 }
 
-// ── COUNTING ──────────────────────────────────────────────────────────────────────────────────
-
-// POSITIONS ARE COUNTED ONCE, AND AN INCONSISTENT MAPPING IS REFUSED. Eight latch-side positions with
-// one of them listed twice count eight, not nine, and contradict. One terminal placed at two
-// positions, or two terminals at one position, refuses the mapping, and the claim is missing with the
-// defect -- never matched.
 test fn positions_are_counted_once_and_inconsistency_refused() -> Bool {
   let eight = without_latch_index(i: 9)
   let repeated = match eight.first() { Present { value: p } => concat(eight, [p]), Absent => eight }
@@ -219,10 +203,6 @@ test fn positions_are_counted_once_and_inconsistency_refused() -> Bool {
     && missing_as(o: assess(layout: with_census(base: p4261_e1_layout, census: mapped(ps: moved, coverage_partial: false, evidence: photo())), claim: e1_claim()), want: 2)
 }
 
-// AN UNREAD SIDE OR AN UNMAPPED POSITION IS NEVER A LOWER COUNT. One position's side unread: eighteen
-// positions, the split unread, the claim missing. A partial mapping of seventeen: missing, not
-// contradicted. A partial mapping already holding ten latch-side positions: contradicted. A count of
-// eighteen with no mapping: missing the split; of sixteen: contradicted.
 test fn an_unread_side_or_position_is_never_a_lower_count() -> Bool {
   let unread = with_census(base: p4261_e1_layout, census: mapped(ps: with_side_unread(i: 3), coverage_partial: false, evidence: photo()))
   let partial = with_census(base: p4261_e1_layout, census: mapped(ps: without_latch_index(i: 9), coverage_partial: true, evidence: photo()))
@@ -235,12 +215,6 @@ test fn an_unread_side_or_position_is_never_a_lower_count() -> Bool {
     && contradicted(o: assess(layout: with_census(base: p4261_e1_layout, census: CountedFromPhotograph { component: e1_j20, positions: 16, evidence: photo() }), claim: e1_claim()))
 }
 
-// ── ATTRIBUTION AND PROVENANCE ────────────────────────────────────────────────────────────────
-
-// SUPPORT NEEDS THIS CONNECTOR, THIS BOARD, AND OUR OWN READING. A census of another connector is not
-// attributable to J20; a matching mapping whose sides were read only off the seller's listing does not
-// support; a board whose labels are unread is not established as the revision; a second E1 with no
-// designator reading has no admitted J20.
 test fn support_needs_this_connector_this_board_and_our_reading() -> Bool {
   let other = component_instance_identity(design: e1_design, local_identity: "supplied other connector")
   let foreign = with_census(base: p4261_e1_layout, census: CountedFromPhotograph { component: other, positions: 18, evidence: photo() })
@@ -250,8 +224,6 @@ test fn support_needs_this_connector_this_board_and_our_reading() -> Bool {
     && unattributed_as(o: assess(layout: unlabelled(base: p4261_e1_layout), claim: e1_claim()), want: 2)
     && unattributed_as(o: assess(layout: second_e1(), claim: e1_claim()), want: 1)
 }
-
-// ── REVIEW ROUND 1: ADMISSION OF THE OBSERVATION ITSELF ──────────────────────────────────────
 
 fn with_input_housing(h: ConnectorHousing) -> CarrierLayoutObservation {
   let b = p4261_e1_layout
@@ -271,9 +243,6 @@ fn at_index(i: Nat) -> List<HousingPosition> {
   filter(e1_j20_housing.positions, p => p.index == i)
 }
 
-// THE RECOUNT IS THIS BOARD'S, COMPLETE AND READ ROW BY ROW. The E1-B's mapping, and one of eight and
-// nine, establish the recorded inventory. The same mapping under a second E1's identity, a mapping of
-// another connector, one whose sides were read only off the listing, and one with a row unread do not.
 test fn the_recount_is_this_boards_complete_and_read_by_row() -> Bool {
   let other = component_instance_identity(design: e1_design, local_identity: "supplied other connector")
   let foreign = with_census(base: p4261_e1_layout, census: MappedOnHousing { housing: ConnectorHousing { component: other, positions: e1_j20_housing.positions, coverage: EveryPositionMapped, sides_evidence: e1_j20_housing.sides_evidence } })
@@ -288,9 +257,6 @@ test fn the_recount_is_this_boards_complete_and_read_by_row() -> Bool {
     && !established(layout: unread, f: J20ContactInventory)
 }
 
-// WHOLE-ROW POLARITY NEEDS A HOUSING MAPPED WHOLE. The E1's housing establishes J20's polarity and D2's
-// placement. Position 1 of each row alone, marked partial, and the full mapping with one terminal
-// placed again at another index, establish neither -- though the readings they rest on are unchanged.
 test fn whole_row_polarity_needs_a_housing_mapped_whole() -> Bool {
   let partial = with_input_housing(h: housing_of(ps: at_index(i: 1), partial: true))
   let moved = match at_index(i: 2).first() { Present { value: p } => concat(e1_j20_housing.positions, [HousingPosition { terminal: p.terminal, side: p.side, index: 10 }]), Absent => e1_j20_housing.positions }
@@ -303,9 +269,6 @@ test fn whole_row_polarity_needs_a_housing_mapped_whole() -> Bool {
     && !established(layout: defective, f: ComponentAcrossInput { component: e1_d2 })
 }
 
-// KNOWN ROWS SURVIVE AN UNREAD SIDE. Ten positions known on the latch row, seven away and one unread
-// contradict nine and nine whether the mapping is declared complete or partial; eight, nine and one
-// unread are only missing the split.
 test fn known_rows_survive_an_unread_side() -> Bool {
   let ten_latch = concat(concat(e1_j20_housing.positions, [extra_latch(n: 1)]), [])
   let ten_seven_one = map(filter(ten_latch, p => !(row_side_key(s: p.side) == 2 && (p.index == 8 || p.index == 9))), p => p)
@@ -319,9 +282,6 @@ test fn known_rows_survive_an_unread_side() -> Bool {
     && missing_as(o: assess(layout: eight_nine_one, claim: e1_claim()), want: 0)
 }
 
-// AN UNREAD SIDE IS NOT A COORDINATE. Two distinct terminals at index 3 with both sides unread collide
-// with nothing and keep the total of eighteen; two distinct terminals at the same READ side and index
-// are refused.
 test fn an_unread_side_is_not_a_coordinate() -> Bool {
   let both_unread = map(e1_j20_housing.positions, p => if p.index == 3 { HousingPosition { terminal: p.terminal, side: SideUnrecorded, index: p.index } } else { p })
   match observed_inventory(census: mapped(ps: both_unread, coverage_partial: false, evidence: photo())) { InventorySidesUnread { latch_row_known, away_row_known, side_unread } => latch_row_known + away_row_known + side_unread == 18 && side_unread == 2, _ => false }

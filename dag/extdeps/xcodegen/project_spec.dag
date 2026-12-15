@@ -9,12 +9,6 @@ import extdeps.apple.xcode { XcodeRelease, xcode_release_text }
 import extdeps.apple.build_settings { BuildSetting, build_setting_name_token }
 import extdeps.languages.yaml.types { YamlValue, YamlKeyValue, kv, yaml_string, yaml_bool, yaml_mapping, yaml_sequence }
 
-// XcodeGen's project spec (project.yml), pinned at release 2.46.0. Field names are the spec's. Only
-// the fields a consumer in this tree writes are modeled: Options (bundleIdPrefix, deploymentTarget,
-// xcodeVersion, createIntermediateGroups), configFiles, Settings.base, and Target (type, platform,
-// sources, settings.base, info, entitlements, dependencies), and packages (url, from). Further fields land with their first
-// consumer. project_spec_yaml below is the spec's YAML encoding: one total projection from the modeled
-// spec, written by extdeps.languages.yaml.emit.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -34,7 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// Target.platform / Options.deploymentTarget keys.
 type XcodeGenPlatform
   = IosPlatform
   | TvosPlatform
@@ -52,7 +45,6 @@ fn xcodegen_platform_token(p: XcodeGenPlatform) -> String {
   }
 }
 
-// Target.type: the product type.
 type XcodeGenProductType
   = ApplicationProduct
   | UnitTestBundleProduct
@@ -64,7 +56,6 @@ fn xcodegen_product_type_token(t: XcodeGenProductType) -> String {
   }
 }
 
-// A dotted `major.minor` version, the spelling Options.deploymentTarget accepts.
 type DottedVersion {
   major: Int
   minor: Int
@@ -74,11 +65,6 @@ fn dotted_version_text(v: DottedVersion) -> String {
   join([to_string(v.major), ".", to_string(v.minor)], "")
 }
 
-// Options.xcodeVersion is an Xcode release, written `major.minor`. XcodeGen stamps it as the
-// project's LastUpgradeCheck (and each scheme's LastUpgradeVersion) through XCodeVersion.parse
-// (Sources/XcodeGenKit/Version.swift at 2.46.0): the major padded to two digits, then the minor,
-// then the patch or "0" -- so 26.0 -> 2600 and 26.6 -> 2660. This is that function, for the releases
-// this model writes (no patch).
 fn xcodegen_last_upgrade_check(r: XcodeRelease) -> String {
   let major = to_string(r.major)
   join([if major.length() == 1 { concat("0", major) } else { major }, to_string(r.minor), "0"], "")
@@ -96,23 +82,16 @@ type ProjectOptions {
   create_intermediate_groups: Bool
 }
 
-// configFiles: one .xcconfig per build configuration name.
 type ConfigFile {
   configuration: String
   path: String
 }
 
-// Plist: XcodeGen WRITES this file on every generation and points INFOPLIST_FILE /
-// CODE_SIGN_ENTITLEMENTS at it -- so for Info.plist, the properties here are the whole of what the
-// app's bundle declares beyond the keys XcodeGen fills in itself (CFBundleIdentifier,
-// CFBundleExecutable, CFBundleName, versions, package type).
 type XcodeGenPlist {
   path: String
   properties: List<PlistEntry>
 }
 
-// Target sources: a path compiled by the default rule for its type, or a path forced into the
-// resources build phase (buildPhase: resources).
 type TargetSource
   = SourcePath { path: String }
   | ResourcePath { path: String }
@@ -133,8 +112,6 @@ type XcodeGenTarget {
   package_dependencies: List<String>
 }
 
-// A Swift package the project depends on, by its `packages:` key: the repository url and the lowest
-// version XcodeGen resolves (`from`, up to the next major). A target names it in package_dependencies.
 type SwiftPackage {
   name: String
   url: String
@@ -149,8 +126,6 @@ type ProjectSpec {
   packages: List<SwiftPackage>
   targets: List<XcodeGenTarget>
 }
-
-// ── The YAML encoding ─────────────────────────────────────────────────────────────────────────
 
 fn plist_value_yaml(v: PlistValue) -> YamlValue {
   match v {

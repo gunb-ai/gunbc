@@ -1,69 +1,5 @@
 module v2.workflow.reference_migration
 
-// THE REFERENCE MIGRATION SURFACE: `plan` proposes guarded edits to references in source text,
-// `apply` performs exactly the accepted ones. It exists for the DESIGN section-number cutover and
-// for every later rename or move of a cited declaration, and it is a CONSUMER of the reference
-// grammar and of the resolver, never a second one of either:
-//
-//  - the reading of a marked reference, and of a rule's replacement coordinate, is
-//    std.annotation_reference's extractor (dag/std/annotation_reference.dag). This module holds no
-//    reference grammar: a coordinate is wrapped in the marker spelling and handed to that extractor,
-//    exactly as a file's text is. What it does not read as exactly one reference, with nothing
-//    malformed, names no target.
-//  - whether a replacement target resolves is the CHECKER's judgment: v2.cli.reference_check's
-//    reference_verdicts, over the same AcquisitionEnv the check-references verb uses. An edit is
-//    proposed only where that judgment is silent, so "the applied result passes check-references"
-//    holds by construction rather than by a second, softer rule of the migration's own.
-//  - std.decl_ref's DeclarationRef is the identity a rule talks about. declaration_ref_display_key
-//    renders one into a rule table and into replacement text; it is PRESENTATION and is never read
-//    back, because reading a spelling back is the extractor's work. migration_round_trips is the
-//    control that keeps that distinction honest.
-//
-// WHAT IS AUTHORITY AND WHAT IS NOT. An occurrence's scope decides what may happen to it before any
-// rule is consulted. EDIT and DELETE authority is COMMENTARY only — the comment lexemes the lex pass
-// hands over — so a citation inside a string literal, a diagnostic, a reviewer question or a
-// design-document row can never be rewritten or deleted by this surface. It is still REPORTED, as
-// InProgramText: DISCOVERY is not scoped to commentary, because a migration that reported only
-// comments would certify "no legacy reference remains" over a population it never looked at. A
-// registered generated output is the same story one level up: nothing here edits it, every citation
-// in it is the OWNING PRODUCER's change, and the authority for what counts as one is
-// gunbc.generated_artifact's committed path roster — never a filename, an extension or a directory.
-//
-// THE LEGACY READERS LIVE HERE AND ONLY HERE. `DESIGN §3`, `DESIGN section 3`, `DESIGN 4c`, the
-// ranges of those, and their backticked spellings are recognized by this module and nowhere else:
-// they are the spellings a migration must read in order to delete, and a checker must never accept
-// (DESIGN 4c: positional section numbers carry no stable identity, so the cited authority lives in
-// declarations and prose points at it). When the last population still spelling references this way
-// is migrated, these readers delete with it. They are not live aliases and they never enter the
-// checker.
-//
-// NOTHING IS INFERRED BECAUSE SOMETHING DISAPPEARED. A replacement exists only because a rule states
-// it. An occurrence the declared mapping does not cover, a keyword that matches candidates, or a
-// stated coordinate the checker will not resolve yields NeedsResolution with NO edit and NO default
-// target; a keyword may only ever SUGGEST candidates. Idempotence is the plan's own law: replanning
-// an applied population proposes zero further edits, and the findings that were never edits
-// (NeedsResolution, NonCitation, InProgramText, ProducerChangeRequired) stay visible.
-//
-// THE SCOPE LIMIT PR 3 MUST NOT MISTAKE FOR COVERAGE: the population is .dag module text read
-// through the v2 lex pass, so Rust comments and Markdown are outside this surface's continuous scope;
-// a file that will not lex is reported unread rather than certified, a file the caller NAMED that
-// cannot be read at all is reported unread too rather than dropped from the population (so a plan
-// over a smaller population than was named can never read as complete), and a registered generated
-// output is scanned as plain text without any claim that its language was read.
-//
-// WHO CALLS THIS (DESIGN §3c). Nothing else in this change runs it, and the consumer is named rather
-// than implied: the DESIGN section-number cutover — the change after this one — whose trigger is that
-// cutover's declared population, and whose `plan-references` / `apply-references` verbs call
-// `reference_migration_plan_bound` and `reference_migration_apply_bound` at the foot of this file and
-// nothing else here. Those two are the frontier entries: the caller names the files, the declared
-// mapping, the target context and the policy, and OWNERSHIP IS TAKEN FROM THE REGISTRY — so the only
-// route from a plan to generated-output truth is the registry, never a filename. They read and write
-// through the `Filesystem` and therefore run in that verb's process: hermetic claim mode refuses a
-// DAG-originated host effect, so a claim cannot execute the reading or the writing. What a claim does
-// execute is what they delegate to — `reference_migration_plan_with_ownership` and
-// `reference_migration_apply_with_ownership`, population and roster as data — and the pure
-// `reference_migration_apply`: every guard, refusal and splice, refusals included.
-
 import extdeps.filesystem.filesystem_io {
   Filesystem,
   filesystem_read_outcome,
@@ -96,63 +32,6 @@ import std.integer { int_to_decimal_string }
 import std.optional { Absent, Optional, Present }
 import std.unicode.char_class { unicode_char_code_point }
 import std.unicode.types { unicode_scalar_utf8_octet_count }
-// COST (DESIGN §6: a proven cost-shape defect is fixed, not argued). The unit that matters here is a
-// DENSE span — a comment block with a citation on nearly every line — because that is what the section
-// cutover feeds this module, and the fast path in `migration_text_can_hold_reference` cannot skip it.
-// Four costs were measured on such a span and removed:
-//   - converting octets to scalars by walking the file's octet table, twice per WORD (now: one table
-//     per file holding only the positions of continuation octets, and words carry the scalar boundary
-//     they already sit at);
-//   - recomputing a comment region's lines for every CITATION inside it (now: computed when the region
-//     is read, carried on the discovery, looked up by region);
-//   - accumulating findings, words, lines, regions and report-only occurrences by APPENDING, which
-//     copies the accumulated list per item (now: pushed in constant time, order restored once where it
-//     is observed — which is why the dense claim asserts order, not just counts);
-//   - the report-only overlap test comparing whole occurrence records inside the scan (now: the extents,
-//     two integers, lifted once per file). Two further rewritings were TRIED AND MEASURED SLOWER —
-//     sorting the extents to stop the scan early, and recursing over them to stop at the first overlap —
-//     so the host fold over integer keys stands.
-// The ladder, measured under the claim route as run WALL minus the ~250 s the same run spends
-// typechecking (a no-op claim in the same file is the baseline): 12 KB of dense citations went from
-// 754 s of evaluation to ~30 s, and 24 KB evaluates in ~50 s. The probe that produces those numbers is
-// a measurement harness, not a shipped claim; the shipped dense claim is the sixty-citation subject.
-//
-// SHAPE-PROVEN COSTS, REMOVED WITHOUT WAITING FOR A MEASUREMENT (§6: a copied accumulator or a
-// quadratic fold is fixed whatever n looks like today, because n is not time-stable):
-//   - every fold in this module that built its result by APPENDING (`acc + [x]`) or by concatenating
-//     whole lists per step: they push and read the order back once, at the point the list is observed;
-//   - the splice's copy-out, which rebuilt the whole new file content with `out + gap + replacement`
-//     for every accepted edit -- quadratic in the file, on precisely the input a cutover produces. It
-//     emits pieces now and converts them once (see migration_pieces_join);
-//   - the string-token pass, which searched each lexeme from octet 0, quadratic in file size for a
-//     string-heavy file. Tokens come in file order, so the scan carries a cursor;
-//   - membership and dedup tests that re-scanned the run inside the fold (`migration_string_list_contains`
-//     per step) -- the string-keyed ones are Map-backed now (see MigrationDedup);
-//   - per-scalar and per-candidate String building in gap trimming and candidate rendering, which
-//     accumulate scalars and convert once.
-//   What is NOT converted, and why: `migration_rule_targets` dedups DeclarationRefs by IDENTITY (==),
-//   and no spelling-derived key may stand in for that, so its scan stands -- bounded by the declared
-//   mapping, never by the text. `migration_edit_by_id` resolves one selected id per scan, because an
-//   edit id names one finding and is not a sortable value; it is bounded by the selection.
-//
-// WHAT IS NOT CERTIFIED, AND IS NOT HIDDEN: 48 KB of one dense comment region does not finish a plan in
-// the 900 s a measurement allowed, so the growth is still not linear past ~24 KB. Nothing in the four
-// fixes above accounts for that step, and neither did the two rejected rewritings; the per-citation
-// region re-reading (cost three) measured NEUTRAL at these sizes and is kept because it removes work
-// that scales with citations per region, not because the ladder moved.
-//
-// THE LIMIT IS NAMED AGAINST THE REAL POPULATION, not only against the synthetic ladder. The largest
-// contiguous line-comment regions in this repository (warm-bear-654's scan at 6cff8abea10d, and the same
-// scan here agrees to within a line): src/v2/workflow/floor_cost_debt.dag 29,024 B,
-// src/v2/workflow/floor_expected_red.dag 24,570 B, dag/gunbc/witness/witness_deferral_freeze.dag
-// 24,360 B, and nineteen regions over 12 KB (seventeen at this head). The population this surface is
-// built for already crosses the uncertified line, so the limit is not hypothetical.
-//
-// TRIGGER, for the cutover and not for this PR: its NATIVE plan run must complete over
-// src/v2/workflow/floor_cost_debt.dag's 29 KB region and report the time. The interpreter is not the
-// route that will run this — the cutover runs the emitted verbs over the real population — so if the
-// native run is still superlinear on that file, the cutover fixes the cost before it runs, and does not
-// certify a migration over a population it could not plan.
 
 import std.content_hash { sha256_hex_of_text }
 import std.decl_ref { DeclarationRef, declaration_ref_display_key }
@@ -178,10 +57,6 @@ import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node { symbol_intern_lexeme }
 import gunbc.generated_artifact_registry { committed_generated_artifact_paths }
 
-// THE TARGET UNIVERSE, built the way check-references builds it: one AcquisitionEnv over the bound
-// source roots, whose prepared lex rules are the same rules the population is lexed with. A migration
-// that lexed with its own rules, or resolved against a context of its own making, would be a second
-// checker; this is the single point where this surface obtains either.
 fn reference_migration_env(bindings: List<SourceRootBinding>) -> Optional<AcquisitionEnv> {
   match acquisition_env(layout: repository_storage_layout(), bindings: bindings) {
     AcquisitionEnvReady { env: env } => Present { value: env }
@@ -189,12 +64,6 @@ fn reference_migration_env(bindings: List<SourceRootBinding>) -> Optional<Acquis
   }
 }
 
-// ============================================================ THE POPULATION, AS SUPPLIED
-
-// One file of the declared population. `digest` is its identity: std.content_hash over exactly the
-// bytes the plan read, and the first thing apply re-checks. The plan is built over SUPPLIED content,
-// never re-reading the world, so a plan is a value a reviewer can hold; the wet wrappers at the
-// bottom are the only place this module touches the filesystem.
 type MigrationFile {
   path: String
   content: String
@@ -205,31 +74,10 @@ fn migration_file(path: String, content: String) -> MigrationFile {
   MigrationFile { path: path, content: content, digest: sha256_hex_of_text(text: content) }
 }
 
-// There is deliberately NO "parallel lists of paths and contents" builder here. One was written and
-// deleted: to pair two lists by position it had to index one list per element (quadratic), and when the
-// lists disagreed about length it invented a plausible path instead of refusing -- a fabricated default
-// of exactly the kind DESIGN §5 rejects. A caller that has paths supplies rows: migration_file, or the
-// wet reader below, which produces one row per path it actually read.
-
 fn migration_file_octets(file: MigrationFile) -> MigrationOctetTable {
   migration_octet_table_of(octets: bytes_octets(b: utf8_encode_bytes(s: file.content)))
 }
 
-// The octets [start, end) of a text, given that text's octet table. Every extent this module carries
-// is OCTETS — the unit the lex pass and the one extractor both report — and is converted to scalars
-// only where a host primitive needs them, by the same boundary rule the roster migration uses: a byte
-// that lands inside a scalar is not a boundary, and yields no slice rather than a wrong one.
-// THE OCTET TABLE, built once per file. Every extent this module carries is OCTETS - the unit the lex
-// pass and the one extractor both report - and is converted to scalars only where a host primitive
-// needs them, by the same boundary rule the roster migration uses: an octet inside a scalar is not a
-// boundary and yields no slice rather than a wrong one, and the scalar index of a boundary is the
-// number of octets before it that do not continue a scalar. The rule is kept; only how it is ANSWERED
-// changes. Walking the octet list from its head at every query made each text cut cost the whole file,
-// which is quadratic over a file with many citations. So the file is walked ONCE and what is kept is
-// the positions of UTF-8 continuation octets: an ASCII file keeps none and a cut costs nothing, a file
-// with non-ASCII text costs the count of such octets. The equivalence claim
-// `the_octet_table_answers_the_boundary_rule_it_replaces` pins that the answer is the integer
-// `roster_scalar_boundary` gives at every octet of a text mixing one-, two- and three-octet scalars.
 type MigrationOctetTable {
   octet_total: Int
   scalar_total: Int
@@ -259,7 +107,6 @@ fn migration_octet_table_of(octets: List<Int>) -> MigrationOctetTable {
   MigrationOctetTable { octet_total: scan.octet_index, scalar_total: scan.octet_index - length(xs: positions), continuation: positions }
 }
 
-// The scalar index of an octet offset, or -1 when the offset falls inside a scalar.
 fn migration_scalar_index(table: MigrationOctetTable, octet_index: Int) -> Int {
   if octet_index < 0 || octet_index > table.octet_total {
     0 - 1
@@ -292,9 +139,6 @@ fn migration_ownership_authored() -> MigrationOwnership {
   MigrationOwnership { generated_paths: [] }
 }
 
-// The one place this surface reads the registry. Everything downstream — the plan, the guards, the
-// frontier entries — talks to `MigrationOwnership`, so the registry has exactly one route in and a
-// caller cannot substitute a guess for it.
 fn migration_ownership_from_registry() -> MigrationOwnership {
   migration_ownership_with(paths: committed_generated_artifact_paths())
 }
@@ -307,24 +151,12 @@ fn migration_path_is_generated(ownership: MigrationOwnership, path: String) -> B
   migration_string_list_contains(xs: ownership.generated_paths, value: path)
 }
 
-// ============================================================ THE DECLARED MAPPING
-
-// What a rule is about: a marked reference's identity, or a legacy citation's locator as the legacy
-// readers below read it. A citation subject is spelled by document and label ("DESIGN" + "3b")
-// because that is all a positional citation says — it has no identity to name, which is exactly why
-// it is being migrated.
 type MigrationSubject
   = SubjectMarked { reference: DeclarationRef }
   | SubjectCitation { document: String, label: String }
 
-// How much a deletion takes. These are different edits and a rule must say which: the citation only,
-// the sentence that carries it, or the whole comment. A rule that did not choose would let the
-// surface decide how much of an author's prose to remove.
 type MigrationDeleteExtent = DeleteOccurrence | DeleteSentence | DeleteComment
 
-// The new side of a rule. A coordinate is a reference spelling read by the one extractor and then
-// judged by the checker; a keyword NAMES NO TARGET and may only suggest candidates; a deletion takes
-// an explicit extent. There is no "work it out" case: an old target disappearing is not a reason.
 type MigrationReplacement
   = ReplacementCoordinate { coordinate: String }
   | ReplacementKeyword { keyword: String }
@@ -351,9 +183,6 @@ fn migration_rule_delete_for_citation(document: String, label: String, extent: M
   MigrationRule { subject: SubjectCitation { document: document, label: label }, replacement: ReplacementDelete { extent: extent } }
 }
 
-// The lookup key of a subject: display keys joined for a table, and NOTHING MORE. It selects a rule;
-// no code here reads a key back into a reference, which is what keeps presentation from silently
-// becoming a codec.
 fn migration_subject_key(subject: MigrationSubject) -> String {
   match subject {
     SubjectMarked { reference: r } => annotation_reference_marker + declaration_ref_display_key(ref: r)
@@ -363,17 +192,11 @@ fn migration_subject_key(subject: MigrationSubject) -> String {
 
 fn migration_rules_for_subject(rules: List<MigrationRule>, subject: MigrationSubject) -> List<MigrationRule> {
   let key = migration_subject_key(subject: subject)
-  // Cons, then ONE reverse at the observation point: `acc + [rule]` copies the whole kept-run per
-  // rule, which is the copied accumulator §6 says not to leave in the tree.
   list_reverse(xs: fold_list(xs: rules, empty: Empty, cons: fn(acc, rule) {
     if migration_subject_key(subject: rule.subject) == key { Cons { head: rule, tail: acc } } else { acc }
   }))
 }
 
-// A coordinate becomes a DeclarationRef through THE ONE GRAMMAR: wrapped in the marker spelling and
-// scanned by std.annotation_reference, the same call a file's text gets. Exactly one reference and
-// nothing malformed is a target; anything else names none, so a rule can never name a target by
-// shape, by prefix or by guesswork.
 fn migration_reference_from_coordinate(coordinate: String) -> Optional<DeclarationRef> {
   let extraction = annotation_references_text(text: annotation_reference_marker + coordinate, start: 0)
   match extraction.malformed {
@@ -386,10 +209,6 @@ fn migration_reference_from_coordinate(coordinate: String) -> Optional<Declarati
   }
 }
 
-// The text an edit writes — presentation again: the marker spelling around the display key. The
-// round trip below is the control that keeps the two uses (render here, read there) from diverging:
-// a replacement the checker could not read would otherwise surface as a refusal at apply time
-// instead of a refusal at plan time.
 fn migration_marker_of(reference: DeclarationRef) -> String {
   annotation_reference_marker + declaration_ref_display_key(ref: reference)
 }
@@ -401,14 +220,6 @@ fn migration_round_trips(reference: DeclarationRef) -> Bool {
   }
 }
 
-// ============================================================ THE CONTEXT POLICY
-
-// What makes a paragraph of commentary not-a-citation is DECLARED, not guessed: the documents whose
-// section citations are ours, the external specification names that make a § citation somebody
-// else's, and the paragraph markers that introduce a list of literal spellings. Two further reads
-// are structural rather than lexical and need no vocabulary: inside a ``` fence, and inside a quoted
-// span. Those are positional facts about a paragraph, which is what a paragraph classification may
-// rest on; a word that merely resembles history does not turn a live citation into quoted history.
 type MigrationContextPolicy {
   documents: List<String>
   external_specifications: List<String>
@@ -419,8 +230,6 @@ fn migration_context_policy_none() -> MigrationContextPolicy {
   MigrationContextPolicy { documents: [], external_specifications: [], literal_example_markers: [] }
 }
 
-// The vocabulary the DESIGN cutover declares. It is an INPUT with a default, not a constant this
-// surface applies to whatever population it is pointed at.
 fn migration_context_policy_design() -> MigrationContextPolicy {
   MigrationContextPolicy {
     documents: ["DESIGN"],
@@ -429,17 +238,10 @@ fn migration_context_policy_design() -> MigrationContextPolicy {
   }
 }
 
-// ============================================================ OCCURRENCES AND DISPOSITIONS
-
-// Where an occurrence was found decides what may be done to it. Commentary is the only scope with
-// edit and delete authority; every other scope is report-only.
 type MigrationOccurrenceScope
   = ScopeCommentary { region_start: Int, region_end: Int }
   | ScopeProgramText { token_class: String }
 
-// What the occurrence says. A marked reference carries its identity; a citation carries the document
-// and label the legacy readers read out of it, which is all it says. An empty document is a § that
-// names nothing, and is reported as the ambiguity it is rather than resolved toward anything.
 type MigrationOccurrenceForm
   = FormMarked { reference: DeclarationRef }
   | FormCitation { document: String, label: String, external: Bool }
@@ -460,10 +262,6 @@ type MigrationDisposition
   | ProducerChangeRequired { reason: String }
   | InProgramText { reason: String }
 
-// A guarded edit. `digest` is the file's identity at plan time, `start`/`end` are octets in that
-// file, `expected` is the exact text apply must find there, and `target` is the replacement reference
-// the checker resolved — carried so apply can ask the same question again rather than trusting the
-// plan's own word for it.
 type MigrationEdit {
   id: String
   file: String
@@ -483,9 +281,6 @@ type MigrationFinding {
   disposition: MigrationDisposition
 }
 
-// A malformed marker stays a finding of the CHECKER, not an edit of the migration: this surface does
-// not rewrite a spelling it could not read. The plan carries them so a run over its own population
-// can never read cleaner than the same population reads to check-references.
 type MigrationMalformed {
   file: String
   marker: MalformedReferenceMarker
@@ -519,14 +314,10 @@ fn migration_plan_edits(plan: MigrationPlan) -> List<MigrationEdit> {
   }))
 }
 
-// The measure the idempotence law is stated in: replanning after an apply must move this to zero for
-// the accepted dispositions.
 fn migration_plan_edit_count(plan: MigrationPlan) -> Int {
   length(xs: migration_plan_edits(plan: plan))
 }
 
-// The other half of that law: the findings that were never edits stay visible, so an applied
-// population whose remaining findings have gone quiet is not a migrated one — it is an unread one.
 fn migration_plan_open_count(plan: MigrationPlan) -> Int {
   fold_list(xs: plan.findings, empty: 0, cons: fn(acc, finding) {
     match finding.disposition {
@@ -538,9 +329,6 @@ fn migration_plan_open_count(plan: MigrationPlan) -> Int {
   }) + length(xs: plan.malformed) + length(xs: plan.unread)
 }
 
-// Migration completion, stronger than idempotence: for a declared population, no active reference
-// remains unresolved, nothing went unread and nothing was left malformed. NonCitation and an applied
-// edit are settled; NeedsResolution, InProgramText and ProducerChangeRequired are not.
 fn migration_plan_complete(plan: MigrationPlan) -> Bool {
   migration_plan_edit_count(plan: plan) == 0 && migration_plan_open_count(plan: plan) == 0
 }
@@ -549,8 +337,6 @@ fn migration_edit_id(file: String, start: Int, end: Int) -> String {
   file + "@" + int_to_decimal_string(value: start) + "-" + int_to_decimal_string(value: end)
 }
 
-// ============================================================ DISCOVERY
-
 type MigrationDiscovery {
   occurrences: List<MigrationOccurrence>
   lines_by_region: List<MigrationRegionLines>
@@ -558,11 +344,6 @@ type MigrationDiscovery {
   unread: Optional<String>
 }
 
-// Discovery over one supplied file. An authored file is LEXED, so its comment lexemes and its
-// string-literal tokens are told apart — that distinction is what carries the whole edit-authority
-// rule. A registered generated output is not lexed (it may be any language, and nothing here may
-// edit it anyway) and every citation-shaped span in it is reported whole. A file that will not lex is
-// reported unread rather than passed over: never certify what you did not read.
 fn migration_discover(env: AcquisitionEnv, ownership: MigrationOwnership, policy: MigrationContextPolicy, documents: List<String>, file: MigrationFile) -> MigrationDiscovery {
   let octets = migration_file_octets(file: file)
   if migration_path_is_generated(ownership: ownership, path: file.path) {
@@ -581,8 +362,6 @@ fn migration_discover(env: AcquisitionEnv, ownership: MigrationOwnership, policy
   }
 }
 
-// The authored branch, spelled out: commentary first (the only place this surface may edit), then the
-// string-literal tokens, then a whole-file sweep for anything neither pass accounted for.
 fn migration_discover_authored(artifact: LexArtifact, file: MigrationFile, octets: MigrationOctetTable, policy: MigrationContextPolicy, documents: List<String>) -> MigrationDiscovery {
   let commentary = migration_comment_scan(file: file, octets: octets, policy: policy, documents: documents, annotations: lex_artifact_annotations(artifact: artifact))
   let comment = migration_comment_occurrences(scan: commentary)
@@ -604,7 +383,6 @@ fn migration_outside_occurrences(seen: List<MigrationOccurrence>, file: Migratio
     documents: documents,
     scope: ScopeProgramText { token_class: "not commentary" }
   )
-  // The keys are built once for the file, not once per report-only occurrence.
   let keys = migration_extent_keys(occurrences: seen)
 
   list_reverse(xs: fold_list(xs: whole, empty: Empty, cons: fn(acc, occ) { migration_outside_step(acc: acc, keys: keys, occ: occ) }))
@@ -614,14 +392,6 @@ fn migration_outside_step(acc: List<MigrationOccurrence>, keys: List<MigrationEx
   if migration_extent_overlaps_any(keys: keys, start: occ.start, end: occ.end) { acc } else { Cons { head: occ, tail: acc } }
 }
 
-// A report-only occurrence is kept only when it does not OVERLAP something already accounted for. The
-// test's file field is decided outside the scan, because discovery is per file and every occurrence in
-// `seen` belongs to it, and the extents are lifted out once per file instead of being compared field by
-// field inside the scan. Two rewritings of this scan were MEASURED AND REJECTED on the dense subject:
-// sorting the keys by start so the scan could stop early on position (the sort cost more than the scan),
-// and walking the keys with a DAG-level recursion that could stop at the first overlap (the interpreted
-// call per element cost more than the host fold step). The fold over integer keys is what the
-// measurements left standing.
 type MigrationExtentKey {
   start: Int
   end: Int
@@ -637,10 +407,6 @@ fn migration_extent_overlaps_any(keys: List<MigrationExtentKey>, start: Int, end
 
 
 
-// Commentary: the annotation captures the lex pass hands over. Consecutive comment lines are one
-// REGION — a paragraph of prose is written across `//` lines, and classifying a citation by its own
-// line would classify a sentence fragment instead. The join test is whitespace only, so any code
-// between two comments keeps them separate regions.
 type MigrationRegion {
   region_start: Int
   region_end: Int
@@ -655,10 +421,6 @@ fn migration_comment_regions(annotations: List<UnboundSourceAnnotation>, content
 
   list_reverse(xs: run)
 }
-// The step is a named function rather than a lambda so the accumulator's element type is stated once,
-// by the signature, instead of being asked of an empty list literal. Regions accumulate REVERSED: the
-// region just added is the head, so extending a run over the annotation that continues it replaces the
-// head rather than rebuilding everything before it.
 fn migration_region_step(acc: List<MigrationRegion>, content: String, octets: MigrationOctetTable, a: UnboundSourceAnnotation) -> List<MigrationRegion> {
   match acc {
     Cons { head: last, tail: rest } =>
@@ -679,11 +441,6 @@ fn migration_whitespace_between(content: String, octets: MigrationOctetTable, st
   })
 }
 
-// One pass per COMMENT REGION, and the region's lines are computed in that pass rather than per
-// occurrence in it: a run of consecutive line comments is one region, and the paragraph a citation
-// sits in is asked for by every citation in that region. Recomputing the region's lines per citation
-// made classification cost the region's size once per citation, which is the quadratic the reader
-// itself no longer has.
 type MigrationRegionLines {
   region_start: Int
   region_end: Int
@@ -715,7 +472,6 @@ fn migration_comment_occurrences(scan: MigrationCommentScan) -> List<MigrationOc
 }
 
 fn migration_comment_malformed(file: String, octets: MigrationOctetTable, annotations: List<UnboundSourceAnnotation>) -> List<MigrationMalformed> {
-  // One reverse for the file, not one list copy per annotation.
   list_reverse(xs: fold_list(xs: annotations, empty: Empty, cons: fn(acc, a) {
     fold_list(xs: list_map(xs: annotation_references(text: a.lexeme, start: a.start).malformed, f: fn(m) {
       MigrationMalformed { file: file, marker: MalformedReferenceMarker { text: m.text, start: m.start, end: m.end } }
@@ -723,10 +479,6 @@ fn migration_comment_malformed(file: String, octets: MigrationOctetTable, annota
   }))
 }
 
-// Program text: string-literal and string-template tokens. Discovery reaches here so that a citation
-// in a diagnostic, a reviewer question or a design-document row is REPORTED; the scope it lands in
-// has no edit and no delete authority, which is what keeps "deletable comment" a term about
-// commentary and nothing else.
 fn migration_program_occurrences(file: MigrationFile, policy: MigrationContextPolicy, documents: List<String>, tokens: List<Token>) -> List<MigrationOccurrence> {
   let octets = migration_file_octets(file: file)
   list_reverse(xs: fold_list(xs: tokens, empty: MigrationProgramScan { occurrences: Empty, cursor: 0 }, cons: fn(acc, token) {
@@ -734,10 +486,6 @@ fn migration_program_occurrences(file: MigrationFile, policy: MigrationContextPo
   }).occurrences)
 }
 
-// The scan carries the octet at which the LAST located token stood, so the search for the next one
-// starts there: the lexer emits tokens in file order, so a token's lexeme stands at or after the
-// previous one's. Restarting every search at octet 0 made the string pass quadratic in file size --
-// the same defect the comment pass used to have, on the other kind of dense file.
 type MigrationProgramScan {
   occurrences: List<MigrationOccurrence>
   cursor: Int
@@ -747,17 +495,9 @@ fn migration_program_step(acc: MigrationProgramScan, file: MigrationFile, octets
   if !migration_token_is_string(token: token) {
     acc
   } else {
-    // The token stream says WHICH spans are strings; it does not say where they are in the file in the
-    // units this surface reports — a token's own start/end are the lexer's progress marks, not file
-    // octets — so the extent is established here by locating the lexeme in the file text and counting
-    // octets the way every other extent in this module is counted. A lexeme that cannot be located
-    // contributes nothing here, and the whole-file sweep still reports whatever citation it carries:
-    // classification may be lost, a finding never is.
     let width = migration_octet_width(text: token.lexeme)
     let base = migration_lexeme_octet_from(content: file.content, octets: octets, lexeme: token.lexeme, width: width, index: acc.cursor)
     if base < 0 {
-      // Not found at or ahead of the cursor: this token contributes nothing here, and the cursor
-      // stays where it was so a later token is still searched from ground that is real.
       acc
     } else {
       MigrationProgramScan {
@@ -789,7 +529,6 @@ fn migration_octet_width(text: String) -> Int {
   fold_list(xs: unicode_scalar_unfold(s: text), empty: 0, cons: fn(acc, c) { acc + unicode_scalar_utf8_octet_count(code_point: unicode_char_code_point(c: c)) })
 }
 
-// A registered generated output: the whole text, unlexed. Every span is reported; none is editable.
 fn migration_discover_generated(policy: MigrationContextPolicy, documents: List<String>, file: MigrationFile) -> MigrationDiscovery {
   MigrationDiscovery {
     occurrences: migration_span_occurrences(
@@ -806,11 +545,6 @@ fn migration_discover_generated(policy: MigrationContextPolicy, documents: List<
   }
 }
 
-// One span of text at a known octet base, read by BOTH readers: the one extractor for marked
-// references, and the legacy readers for positional citations. That union is the whole of what the
-// migration can see, and it is the same call whether the span is a comment region, a string literal
-// or a generated file. Malformed markers are collected only where the file was lexed: in an unlexed
-// generated file the only reading is this one, and it is the producer's to fix.
 fn migration_span_occurrences(file: String, text: String, base: Int, policy: MigrationContextPolicy, documents: List<String>, scope: MigrationOccurrenceScope) -> List<MigrationOccurrence> {
   if !migration_text_can_hold_reference(text: text, policy: policy, documents: documents) {
     []
@@ -819,13 +553,6 @@ fn migration_span_occurrences(file: String, text: String, base: Int, policy: Mig
   }
 }
 
-// A span with no ATTRIBUTING token holds no occurrence, and skipping it is a consequence of what a
-// citation is rather than a heuristic: a marked reference needs the marker (its opening is read from
-// the one marker row in std.annotation_reference, never spelled again here) AND the `::` that makes
-// a span a marker at all — a hashtag that never reaches `::` is prose the grammar does not read —
-// and a positional citation needs a § sign or one of the document / external-specification tokens
-// the policy names: a bare number or word is never a citation (`migration_citation_open`). This is
-// what keeps a whole-repository plan from reading every byte of every file once per pass.
 fn migration_text_can_hold_reference(text: String, policy: MigrationContextPolicy, documents: List<String>) -> Bool {
   (string_contains(s: text, pattern: annotation_reference_marker) && string_contains(s: text, pattern: "::"))
     || string_contains(s: text, pattern: "§")
@@ -865,19 +592,6 @@ fn migration_token_class_name(token: Token) -> String {
   else { "token" }
 }
 
-// ============================================================ THE LEGACY READERS
-// THE ONLY PLACE THESE SPELLINGS ARE READ. Not live aliases: the checker must never accept one, and
-// when the last population still spelling references this way is migrated, these readers delete.
-//
-// What they recognize, with the document name REQUIRED so that "batch 6" and "the value 3" are never
-// citations:
-//   DESIGN §3   DESIGN §3b   DESIGN §§3-5   DESIGN §§3–§5
-//   DESIGN section 3   DESIGN sections 3b-3c
-//   DESIGN 4c   DESIGN 3b-3c
-//   `DESIGN §3`   `DESIGN section 3`      (the backticked spellings; the extent takes both backticks)
-// A § with no document token before it is still reported, with an empty document: an unattributable
-// citation is an ambiguity, and silence is how a migration certifies less than it names.
-
 type MigrationCitationRead {
   start: Int
   end: Int
@@ -887,18 +601,6 @@ type MigrationCitationRead {
   backtick_open: Bool
 }
 
-// A word of the scanned span, in the OCTETS of the span's base: identifier scalars, plus what
-// separated it from the previous word — which is where the § sign, the range dash and the backtick
-// live, none of which is an identifier character.
-// A word of the scanned span, in the OCTETS of the span's base: identifier scalars, plus what
-// separated it from the previous word - which is where the section sign, the range dash and the
-// backtick live, none of which is an identifier character.
-//
-// THE SCALAR FIELDS ARE NOT A SECOND COORDINATE SYSTEM; they are the same boundary, in the units the
-// host's text cut works in. Extents stay octets, but converting octet to scalar walks the file's
-// octet table from its head, and doing that per word - twice per word - is what made reading a span
-// quadratic in its size. A word begins and ends at an identifier scalar, which is a scalar boundary
-// by definition, so the word carries that boundary too and the reader cuts text with it directly.
 type MigrationWord {
   start: Int
   end: Int
@@ -927,10 +629,6 @@ fn migration_string_list_contains(xs: List<String>, value: String) -> Bool {
 
 fn migration_words(scalars: List<Char>, base: Int) -> List<MigrationWord> {
   let scan = fold_list(xs: scalars, empty: migration_word_initial(base: base), cons: fn(acc, c) { migration_word_step(acc: acc, c: c) })
-  // A word still open at the end of the span is a word, so it is closed here. Words are pushed in
-  // constant time inside the fold (see migration_word_step), which puts the span's words in reverse;
-  // the closed word joins at the FRONT of that run, and the one reverse below restores reading order.
-  // Copying the run once per span is what copying it once per WORD used to cost.
   let all = if scan.in_word {
     [
       MigrationWord {
@@ -1022,12 +720,6 @@ fn migration_code_is_identifier(code: Int) -> Bool {
   code == 95 || (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
 }
 
-// What may sit inside one citation without breaking it: spaces, the § sign, a range dash, a comma,
-// and the backtick of a backticked spelling. A line end and a full stop are NOT in this set: a
-// citation may not run on past a line end, and a stop is read as a word break rather than swallowed,
-// so `DESIGN 4b.1` arrives as the words `4b` and `1` with the gap `.` between them — which is exactly
-// the shape `migration_citation_continue` recognizes as one sub-item citation. A stop with a space
-// after it (`. `) is not that shape: it ends the sentence, and what follows is prose.
 fn migration_code_is_citation_gap(code: Int) -> Bool {
   code == 32 || code == 9 || code == 167 || code == 45 || code == 8211 || code == 8212 || code == 96 || code == 44
 }
@@ -1052,10 +744,6 @@ fn migration_read_citations(text: String, base: Int, policy: MigrationContextPol
     empty: MigrationCitationState { pending: Absent, phase: PhaseIdle, found: Empty, last_gap: "" },
     cons: fn(acc, word) { migration_citation_step(acc: acc, word: word, text: text, policy: policy, documents: documents) }
   )
-  // The span's tail is the last word's gap: it is where the closing backtick of a backticked spelling
-  // lives when nothing follows it. Nothing follows the last word to extend or contradict it, so the
-  // pending candidate is reported here. Finds are PREPENDED (appending copies the list per find), so
-  // this is where reading order is restored: one reverse for the whole span.
   list_reverse(xs: migration_citation_drain(state: state, gap: migration_tail_gap(text: text, words: words, scalar_total: length(xs: scalars))).found)
 }
 
@@ -1071,8 +759,6 @@ fn migration_last_word_scalar_end(words: List<MigrationWord>, seen: Int) -> Int 
 }
 
 fn migration_citation_step(acc: MigrationCitationState, word: MigrationWord, text: String, policy: MigrationContextPolicy, documents: List<String>) -> MigrationCitationState {
-  // Cut at the word's own scalar boundaries: see the note on MigrationWord for why this is not the
-  // octet slice. Both cuts sit at identifier scalars, which are scalar boundaries by definition.
   let gap = substring(s: text, start: word.gap_scalar_start, end: word.scalar_start)
   let word_text = substring(s: text, start: word.scalar_start, end: word.scalar_end)
   let carried = migration_citation_continue(state: acc, word: word, word_text: word_text, gap: gap)
@@ -1103,14 +789,6 @@ fn migration_citation_continue(state: MigrationCitationState, word: MigrationWor
   }
 }
 
-// A label followed by a stop and then digits is ONE citation of a sub-item: `DESIGN 4b.1` cites item 1
-// of section 4b — a spelling that exists in this repository's own comments, in a string. The reader's
-// job is to see what is there, so it reads the whole number: the citation is reported over `4b.1`, and
-// the only thing that could cut a version number in half — an EDIT — is out of reach, because no rule
-// can be written against half of what was read. Whether it maps is the classifier's question.
-//
-// The gap must be the stop ALONE. `3. 5` has a space after the stop, which ends the sentence, and the
-// digits after it are prose: reading that as a sub-item would invent a section out of punctuation.
 fn migration_citation_continues_sub_item(read: MigrationCitationRead, word_text: String, gap: String) -> Bool {
   gap == "." && read.label != "" && migration_word_is_label(word_text: word_text) && migration_word_begins_with_digit(word_text: word_text)
 }
@@ -1120,12 +798,6 @@ fn migration_gap_is_range(gap: String) -> Bool {
 }
 
 fn migration_citation_open(state: MigrationCitationState, word: MigrationWord, word_text: String, gap: String, policy: MigrationContextPolicy, documents: List<String>) -> MigrationCitationState {
-  // A candidate is reported as soon as the words stop continuing it. Nothing here decides whether the
-  // spelling is a number: `migration_citation_continue` has already taken the one shape where a stop
-  // belongs to the citation (`DESIGN 4b.1`), and a stop with a space after it ends the sentence. A
-  // candidate is never dropped for LOOKING numeric — an occurrence that cannot be understood is
-  // reported as an ambiguity and the completion law counts it, while dropping is how a population
-  // certifies clean while still holding the citation.
   let drained = migration_citation_drain(state: state, gap: gap)
   if migration_string_list_contains(xs: documents + policy.documents, value: word_text) {
     MigrationCitationState { pending: Absent, phase: PhaseDocument { document: word_text, start: word.start, external: false, backtick_open: migration_gap_ends_with(gap: gap, code: 96) }, found: drained.found, last_gap: gap }
@@ -1155,9 +827,6 @@ fn migration_citation_open(state: MigrationCitationState, word: MigrationWord, w
   }
 }
 
-// A candidate is reported the moment the words stop continuing it. Reporting is unconditional: the
-// reader has no authority to decide that a spelling it recognized is not worth reporting, and a
-// candidate dropped here is a citation the completion law would never see.
 fn migration_citation_drain(state: MigrationCitationState, gap: String) -> MigrationCitationState {
   match state.pending {
     Present { value: read } => MigrationCitationState {
@@ -1170,8 +839,6 @@ fn migration_citation_drain(state: MigrationCitationState, gap: String) -> Migra
   }
 }
 
-// A backticked spelling is one citation, so its extent takes both backticks — but only when the span
-// opened with one and closes with one, which is what makes it a spelling rather than two accidents.
 fn migration_citation_close(read: MigrationCitationRead, gap: String) -> MigrationCitationRead {
   if read.backtick_open && migration_gap_starts_with(gap: gap, code: 96) {
     MigrationCitationRead { start: read.start - 1, end: read.end + 1, document: read.document, label: read.label, external: read.external, backtick_open: true }
@@ -1198,11 +865,6 @@ fn migration_gap_edge(gap: String, code: Int, from_end: Bool) -> Bool {
   if from_end { migration_last_code(codes: codes, seen: 0 - 1) == code } else { migration_first_code(codes: codes) == code }
 }
 
-// The gap is trimmed of spaces before the edge test: `x `DESIGN §3` y` opens with a backtick even
-// though the space sits between the words, and a citation wrapped in backticks is a spelling.
-// Scalars are pushed onto one run and converted ONCE. The fold it replaces built a new String per
-// kept scalar — a copied accumulator per character, the shape §6 says not to leave in the tree
-// whatever the typical gap length happens to be.
 fn migration_gap_trim(gap: String) -> String {
   unicode_scalar_fold(xs: list_reverse(xs: fold_list(xs: unicode_scalar_unfold(s: gap), empty: Empty, cons: fn(acc, c) {
     let code = unicode_char_code_point(c: c)
@@ -1224,8 +886,6 @@ fn migration_first_code(codes: List<Int>) -> Int {
   }
 }
 
-// A label is digits with at most one trailing letter: 3, 3b, 4c. Nothing longer, so an identifier
-// that merely begins with digits is not a section label.
 fn migration_word_is_label(word_text: String) -> Bool {
   migration_label_go(scalars: unicode_scalar_unfold(s: word_text), digits: false, letters: 0)
 }
@@ -1241,13 +901,6 @@ fn migration_label_go(scalars: List<Char>, digits: Bool, letters: Int) -> Bool {
   }
 }
 
-// ============================================================ PARAGRAPH CONTEXT
-
-// The paragraph around an occurrence: within its comment region, the run of lines that contains it,
-// stopping at a blank line. A citation's meaning is carried by its sentences, and one sentence is
-// routinely wrapped across two `//` lines — so a citation is classified by its PARAGRAPH, never by
-// its own line. A region's lines are what the region's join made them: consecutive comment lines,
-// each one line of prose.
 type MigrationLine {
   start: Int
   end: Int
@@ -1261,9 +914,6 @@ fn migration_lines(content: String, octets: MigrationOctetTable, region: Migrati
   }
 }
 
-// Lines are found by their breaks, not by splitting: splitting a region on "\n" gives strings and
-// loses the octets, and every extent this surface carries came from the lex pass in octets. A line's
-// extent excludes its own break, and `blank` says the line holds only spaces — the paragraph's edge.
 type MigrationLineScan {
   position: Int
   line_start: Int
@@ -1319,9 +969,6 @@ fn migration_line_go(lines: List<MigrationLine>, index: Int) -> MigrationLine {
   }
 }
 
-// The line holding an octet, by INDEX: the paragraph is walked by stepping over line indices, which
-// keeps the walk's cost visible and its termination structural (both walks stop at a blank line or at
-// the region's edge).
 fn migration_line_index_of(lines: List<MigrationLine>, at: Int) -> Int {
   migration_line_index_go(lines: lines, at: at, position: 0)
 }
@@ -1333,9 +980,6 @@ fn migration_line_index_go(lines: List<MigrationLine>, at: Int, position: Int) -
   }
 }
 
-// The paragraph's octet extent: up from the occurrence's line while lines carry text, down the same
-// way. A blank line ends it, which is what makes "the paragraph declares a list of spellings" a claim
-// about one paragraph and not about the whole comment.
 fn migration_paragraph_extent(lines: List<MigrationLine>, index: Int) -> Optional<MigrationExtent> {
   if index < 0 { Absent } else {
     match migration_line_at(lines: lines, index: index) {
@@ -1381,10 +1025,6 @@ fn migration_paragraph_start(lines: List<MigrationLine>, at: Int) -> Int {
   }
 }
 
-// The sentence carrying an occurrence: bounded by a terminator followed by a space, clipped to the
-// paragraph. `DeleteSentence` is an explicit rule choice, so where a sentence ends is a rule's
-// business once the rule has chosen it; what this owes is that the bound is the same every time it is
-// asked, so an apply is reproducible and a control can name it.
 type MigrationExtent {
   start: Int
   end: Int
@@ -1395,8 +1035,6 @@ fn migration_sentence(lines: List<MigrationLine>, at: Int, content: String, octe
     Absent => Absent
     Present { value: paragraph } =>
       let text = migration_octet_slice(content: content, octets: octets, start: paragraph.start, end: paragraph.end)
-      // Boundaries are pushed in constant time, which leaves them descending; `migration_first_above`
-      // stops at the first boundary above the citation, so it needs them ascending — one reverse.
       let bounds = list_reverse(xs: migration_sentence_bounds(codes: unicode_scalar_unfold(s: text), position: paragraph.start, pending: 0 - 1, boundaries: [paragraph.start]))
       match migration_sentence_of(bounds: bounds, at: at, paragraph_end: paragraph.end) {
         Absent => Absent
@@ -1443,12 +1081,6 @@ fn migration_first_above(bounds: List<Int>, at: Int, seen: Int) -> Int {
 }
 
 
-// ============================================================ THE TARGET CONTEXT, JUDGED BY THE CHECKER
-
-// A candidate target's judgment is the CHECKER's judgment, reused: reference_verdicts over one
-// synthetic site per candidate, over the same AcquisitionEnv check-references uses. Silence means the
-// coordinate resolves in the target context; a line is the reason it does not, and that line is
-// carried into the NeedsResolution row verbatim rather than paraphrased into something softer.
 type MigrationTargetFailure {
   index: Int
   reason: String
@@ -1472,9 +1104,6 @@ type MigrationNumbered {
   reference: DeclarationRef
 }
 
-// Two linear passes: cons the references, then walk that run assigning DESCENDING indices while
-// pushing at the head, which lands them in ascending order with no per-step `length(acc)` — a fold
-// that measured its own accumulator was quadratic in the candidate count.
 fn migration_numbered(candidates: List<DeclarationRef>) -> List<MigrationNumbered> {
   let total = length(xs: candidates)
   let reversed = fold_list(xs: candidates, empty: Empty, cons: fn(acc, reference) { Cons { head: reference, tail: acc } })
@@ -1510,10 +1139,6 @@ fn migration_target_failure(failures: List<MigrationTargetFailure>, index: Int) 
   }
 }
 
-// The targets a mapping names, in mapping order, deduplicated. The accumulator is cons-built; the
-// dedup stays a scan because a DeclarationRef is deduplicated by IDENTITY (==) and no key derived
-// from its display spelling may stand in for that (identity, not presentation). The list it scans is
-// bounded by the declared mapping, never by the size of the text.
 fn migration_rule_targets(rules: List<MigrationRule>) -> List<DeclarationRef> {
   list_reverse(xs: fold_list(xs: rules, empty: Empty, cons: fn(acc, rule) {
     match rule.replacement {
@@ -1531,8 +1156,6 @@ fn migration_list_has_reference(references: List<DeclarationRef>, reference: Dec
   fold_list(xs: references, empty: false, cons: fn(acc, r) { acc || r == reference })
 }
 
-// The documents the legacy readers treat as ours: every document the declared mapping cites. A
-// document no rule names is not a citation this migration is about, and stays prose.
 fn migration_declared_documents(rules: List<MigrationRule>) -> List<String> {
   let scan = fold_list(xs: rules, empty: migration_dedup_initial(), cons: fn(acc, rule) {
     match rule.subject {
@@ -1544,10 +1167,6 @@ fn migration_declared_documents(rules: List<MigrationRule>) -> List<String> {
   list_reverse(xs: scan.values)
 }
 
-// Suggestions only, and never from a guess about the world: candidates are drawn from the DECLARED
-// mapping — the coordinates of rules in the same document, and any coordinate whose spelling carries
-// the needle. The resolver stays the only authority on whether a candidate exists; a suggestion is
-// something a reviewer reads, never something this surface applies.
 fn migration_suggest_candidates(rules: List<MigrationRule>, document: String, needle: String) -> List<String> {
   let scan = fold_list(xs: rules, empty: migration_dedup_initial(), cons: fn(acc, rule) {
     let same_document = match rule.subject {
@@ -1567,10 +1186,6 @@ fn migration_suggest_candidates(rules: List<MigrationRule>, document: String, ne
   list_reverse(xs: scan.values)
 }
 
-// The dedup step every string-keyed dedup in this module shares: the seen set is the Map std.algebra
-// already provides, and the values are cons-built for ONE reverse at the end. What it replaces was a
-// linear membership scan inside a fold — quadratic in the number of items, however small the lists
-// happened to be when the change was written.
 type MigrationDedup {
   seen: Map<String, Bool>
   values: List<String>
@@ -1580,15 +1195,11 @@ fn migration_dedup_initial() -> MigrationDedup {
   MigrationDedup { seen: empty_map(), values: Empty }
 }
 
-// Already-seen values are ignored here, so a caller never has to test first: the map is what makes
-// that a lookup instead of a re-scan of the run.
 fn migration_dedup_push(acc: MigrationDedup, value: String) -> MigrationDedup {
   if map_contains_key(m: acc.seen, key: value) { acc } else {
     MigrationDedup { seen: map_insert(m: acc.seen, key: value, value: true), values: Cons { head: value, tail: acc.values } }
   }
 }
-
-// ============================================================ THE PLAN
 
 type MigrationRequest {
   env: AcquisitionEnv
@@ -1611,10 +1222,6 @@ fn reference_migration_plan(request: MigrationRequest) -> MigrationPlan {
     empty: migration_plan_of(population: request.population),
     cons: fn(plan, file) { migration_plan_file(plan: plan, request: request, documents: documents, candidates: candidates, judged: judged, file: file) }
   )
-  // Findings are PREPENDED as they are decided, one per occurrence, because appending copies the list
-  // each time. Reversing the result restores both orders at once: the list is the concatenation of
-  // per-file reversed runs, so its reverse is the files in population order, each holding its
-  // occurrences in reading order.
   MigrationPlan { population: folded.population, findings: list_reverse(xs: folded.findings), malformed: folded.malformed, unread: folded.unread }
 }
 
@@ -1659,13 +1266,6 @@ fn migration_unread_line(unread: Optional<String>) -> List<String> {
   }
 }
 
-// THE DECISION, in the order that binds it. Ownership first: a registered generated output is never
-// edited here whatever its citation says, so the producer is named instead. Scope second: text that
-// is not commentary is reported and never edited. Paragraph third: a citation in a paragraph that
-// declares itself an example, a quote, or somebody else's specification is not ours to rewrite —
-// and a MARKED reference is never one of those, because marking is the author's own statement that
-// this is a reference (the checker counts it; the migration must not second-guess it). Rules last,
-// and only ever as written.
 fn migration_classify(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: List<MigrationRegionLines>, occurrence: MigrationOccurrence, request: MigrationRequest, candidates: List<DeclarationRef>, judged: List<MigrationTargetFailure>) -> Optional<MigrationDisposition> {
   if migration_path_is_generated(ownership: request.ownership, path: file.path) {
     Present { value: ProducerChangeRequired { reason: "registered generated output (not lexed): the owning producer must change and be regenerated" } }
@@ -1697,9 +1297,6 @@ fn migration_program_text_reason(scope: MigrationOccurrenceScope) -> String {
   }
 }
 
-// Paragraph classification. External specification, literal example and quoted history, read from the
-// PARAGRAPH rather than the line, because a sentence is routinely wrapped across lines and a quoted
-// span routinely opens on another one.
 fn migration_non_citation(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: List<MigrationRegionLines>, occurrence: MigrationOccurrence, document: String, policy: MigrationContextPolicy) -> Optional<String> {
   if !is_empty(xs: document) && migration_string_list_contains(xs: policy.external_specifications, value: document) {
     Present { value: "external specification: " + document + " is not a document this migration owns" }
@@ -1722,9 +1319,6 @@ fn migration_non_citation(file: MigrationFile, octets: MigrationOctetTable, line
   }
 }
 
-// The lines of the region an occurrence sits in, as computed once when that region was READ (see
-// migration_comment_scan). Falling back to the lex pass keeps the answer defined for a scope that did
-// not come from the region pass at all.
 fn migration_region_lines(lines_by_region: List<MigrationRegionLines>, scope: MigrationOccurrenceScope, content: String, octets: MigrationOctetTable) -> List<MigrationLine> {
   match scope {
     ScopeCommentary { region_start: from, region_end: _ } =>
@@ -1758,10 +1352,6 @@ fn migration_paragraph_declares_example(paragraph: String, markers: List<String>
   fold_list(xs: markers, empty: false, cons: fn(acc, marker) { acc || string_contains(s: paragraph, pattern: marker) })
 }
 
-// The rule lookup, and the only place a replacement is ever established. A marked occurrence with no
-// rule is not a finding at all — it is not this migration's subject, and check-references is the
-// surface that judges it. A citation with no rule IS a finding: the migration's completion law is
-// about legacy citations, and an unmapped one is precisely an unresolved one.
 fn migration_by_rule(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: List<MigrationRegionLines>, occurrence: MigrationOccurrence, subject: MigrationSubject, document: String, request: MigrationRequest, candidates: List<DeclarationRef>, judged: List<MigrationTargetFailure>) -> Optional<MigrationDisposition> {
   let matched = migration_rules_for_subject(rules: request.rules, subject: subject)
   match matched {
@@ -1858,9 +1448,6 @@ fn migration_edit_of(file: MigrationFile, octets: MigrationOctetTable, occurrenc
   }
 }
 
-// The extent a deletion takes. The three are different edits, and each is bounded to the comment that
-// carries the citation: a sentence never runs past its paragraph, and a whole comment is the region
-// the lex pass reported — never a guess at where the prose ends.
 fn migration_delete_extent(file: MigrationFile, octets: MigrationOctetTable, occurrence: MigrationOccurrence, extent: MigrationDeleteExtent) -> Optional<MigrationExtent> {
   match extent {
     DeleteOccurrence => Present { value: MigrationExtent { start: occurrence.start, end: occurrence.end } }
@@ -1872,8 +1459,6 @@ fn migration_delete_extent(file: MigrationFile, octets: MigrationOctetTable, occ
     DeleteSentence => migration_sentence(lines: migration_lines(content: file.content, octets: octets, region: occurrence.scope), at: occurrence.start, content: file.content, octets: octets)
   }
 }
-
-// ============================================================ APPLY
 
 type MigrationApplyRefusal {
   id: String
@@ -1888,15 +1473,6 @@ fn migration_refusal(id: String, reason: String) -> MigrationApplyOutcome {
   Refused { refusals: [MigrationApplyRefusal { id: id, reason: reason }] }
 }
 
-// APPLY, ALL OF IT OR NONE OF IT. Apply is handed the CURRENT population as well as the plan, and
-// the two are never confused: the plan carries what the reviewer accepted and the identity each edit
-// was planned against, and the current files carry what exists NOW. Every selected edit is validated
-// before anything is written — its file must still be in the population, must still carry the digest
-// the plan recorded (file identity), must still hold exactly the text the plan recorded at its extent
-// (the preimage), must not overlap another selected edit in the same file, and its replacement target
-// must still resolve against the target context. Only then are the accepted splices folded into their
-// files. Nothing here is a transaction system: it is the plan-then-revalidate-then-write discipline
-// the roster migration already uses, with no lock and no journal of its own.
 fn reference_migration_apply(request: MigrationRequest, plan: MigrationPlan, current: List<MigrationFile>, selected: List<String>) -> MigrationApplyOutcome {
   let chosen = migration_edits_of(plan: plan, selected: selected)
   let missing = migration_missing_ids(plan: plan, selected: selected)
@@ -1912,11 +1488,6 @@ fn reference_migration_apply(request: MigrationRequest, plan: MigrationPlan, cur
   }
 }
 
-// The selection is resolved in the order the reviewer wrote it, and `migration_edit_by_id` is a scan
-// of the plan's findings per id: selection cost is findings x selection, and this surface has no key
-// derived from an edit identity to index by (an id is a name for one finding, not a sortable value).
-// What WAS quadratic here — copying the accumulator per step — is not: the lists are cons-built and
-// read back once.
 fn migration_edits_of(plan: MigrationPlan, selected: List<String>) -> List<MigrationEdit> {
   list_reverse(xs: fold_list(xs: selected, empty: Empty, cons: fn(acc, id) {
     match migration_edit_by_id(plan: plan, id: id) {
@@ -1935,9 +1506,6 @@ fn migration_missing_ids(plan: MigrationPlan, selected: List<String>) -> List<St
   }))
 }
 
-// The distinct paths an accepted selection touches, in first-mentioned order. PATHS, not file rows: a
-// touched file is looked up where the truth lives (the current population) and looked up by name, so
-// this step has nothing to invent when a lookup fails.
 fn migration_paths_of_edits(chosen: List<MigrationEdit>) -> List<String> {
   let scan = fold_list(xs: chosen, empty: migration_dedup_initial(), cons: fn(acc, edit) {
     if map_contains_key(m: acc.seen, key: edit.file) { acc } else { migration_dedup_push(acc: acc, value: edit.file) }
@@ -1960,13 +1528,7 @@ fn migration_edit_by_id_step(acc: Optional<MigrationEdit>, finding: MigrationFin
   }
 }
 
-// The guards, in the order a reviewer reads them. A changed file is refused before its bytes are
-// examined, because the digest is the identity and a byte compare over a different file would only
-// look like evidence.
 fn migration_guard_refusals(request: MigrationRequest, chosen: List<MigrationEdit>, current: List<MigrationFile>) -> List<MigrationApplyRefusal> {
-  // Each edit's refusals are PUSHED onto the run (a whole-list copy per edit is the shape §6 rejects);
-  // the run is read back once, in the order the selection was made, and the overlap refusals follow
-  // the per-edit ones because that is the order a reviewer reads them in.
   let per_edit = list_reverse(xs: fold_list(xs: chosen, empty: Empty, cons: fn(acc, edit) {
     fold_list(xs: migration_guard_one(request: request, edit: edit, current: current), empty: acc, cons: fn(inner, refusal) { Cons { head: refusal, tail: inner } })
   }))
@@ -2003,13 +1565,7 @@ fn migration_current_file_step(acc: Optional<MigrationFile>, file: MigrationFile
   }
 }
 
-// Overlap is refused per file, on the octet extents: two edits that would each rewrite part of the
-// same citation cannot both be honoured. A well-formed plan never proposes such a pair, so a refusal
-// here means a selection was assembled from two plans, or from a plan and an edit of someone else's.
 fn migration_overlap_refusals(chosen: List<MigrationEdit>) -> List<MigrationApplyRefusal> {
-  // Both loops push at the head and the run is reversed ONCE, which restores exactly the order the
-  // nested scan used to build (first selection entry's pairs first, second's after them): reversing a
-  // reversed-per-block run puts the blocks back in order.
   list_reverse(xs: fold_list(xs: chosen, empty: Empty, cons: fn(acc, first) {
     fold_list(xs: chosen, empty: acc, cons: fn(inner, second) {
       if first.id == second.id {
@@ -2023,10 +1579,6 @@ fn migration_overlap_refusals(chosen: List<MigrationEdit>) -> List<MigrationAppl
   }))
 }
 
-// The target question is asked AGAIN at apply, against the target context as it is now: a plan is
-// minutes old at best, and an edit whose target has since been renamed must refuse rather than write
-// a reference the checker will call unresolved. The re-read of the coordinate goes through the one
-// extractor, so the text being written is what is re-asked about, not the plan's own opinion.
 fn migration_target_still_resolves(request: MigrationRequest, edit: MigrationEdit) -> Bool {
   match edit.target {
     Absent => true
@@ -2042,9 +1594,6 @@ fn migration_write_outcome(chosen: List<MigrationEdit>, current: List<MigrationF
   let outcomes = list_map(xs: touched, f: fn(path) {
     match migration_current_file(current: current, path: path) {
       Present { value: file } => migration_splice_file(file: file, chosen: chosen)
-      // The per-edit guards refuse a file that left the population before this is reached, naming the
-      // edit; this arm is what makes that ordering load-bearing instead of convenient: the write side
-      // has no row to splice into, so it refuses by path rather than inventing one.
       Absent => migration_refusal(id: path, reason: "the file is no longer in the population")
     }
   })
@@ -2074,9 +1623,6 @@ fn migration_write_outcome(chosen: List<MigrationEdit>, current: List<MigrationF
   }
 }
 
-// The splice fold, and the reason the extents are octets: the file is copied through in order, each
-// accepted replacement is written over its own extent, and the scalar boundary of every octet offset
-// is taken before the host substring is asked. An extent whose bytes are not a boundary refuses.
 fn migration_splice_file(file: MigrationFile, chosen: List<MigrationEdit>) -> MigrationApplyOutcome {
   let edits = list_sort_by_key(xs: migration_for_file(chosen: chosen, path: file.path), key: fn(edit) { edit.start }, order: int_total_order())
   let octets = migration_file_octets(file: file)
@@ -2086,7 +1632,6 @@ fn migration_splice_file(file: MigrationFile, chosen: List<MigrationEdit>) -> Mi
     cons: fn(acc, edit) { migration_splice_step(acc: acc, file: file, octets: octets, edit: edit) }
   )
   if !is_empty(xs: folded.refusals) {
-    // The fold pushed refusals at the head; the reviewer reads them in edit order.
     Refused { refusals: list_reverse(xs: folded.refusals) }
   } else {
     Applied {
@@ -2100,10 +1645,6 @@ fn migration_for_file(chosen: List<MigrationEdit>, path: String) -> List<Migrati
   list_reverse(xs: fold_list(xs: chosen, empty: Empty, cons: fn(acc, edit) { if edit.file == path { Cons { head: edit, tail: acc } } else { acc } }))
 }
 
-// The copy-out is a RUN OF PIECES, not a growing String: `out + gap + replacement` per accepted edit
-// copies everything written so far, which is quadratic in the file for a file with many edits — and
-// a file with many edits is exactly what a cutover produces. The pieces are pushed at the head (so
-// they stand reversed) and joined ONCE, in one scalar pass, by migration_pieces_join.
 type MigrationSpliceState {
   base_octet: Int
   base_scalar: Int
@@ -2112,11 +1653,6 @@ type MigrationSpliceState {
   rewrites: Int
 }
 
-// One scalar pass over the whole text, not one per piece. The pieces arrive REVERSED (the splice
-// pushed them at the head as it walked the file), so they are put back in file order FIRST and the
-// tail is appended as the last piece -- one append of one item, not an append per step. Then each
-// piece's scalars are pushed at the head and the run is reversed once, which yields the text in
-// piece order with the tail last.
 fn migration_pieces_join(reversed_pieces: List<String>, tail: String) -> String {
   let pieces = list_reverse(xs: reversed_pieces) + [tail]
   unicode_scalar_fold(xs: list_reverse(xs: fold_list(xs: pieces, empty: Empty, cons: fn(acc, piece) {
@@ -2150,13 +1686,6 @@ fn migration_splice_step(acc: MigrationSpliceState, file: MigrationFile, octets:
 fn migration_tail(content: String, from_scalar: Int, scalar_total: Int) -> String {
   substring(s: content, start: from_scalar, end: scalar_total)
 }
-// A NAMED FILE IS EITHER BYTES OR A REFUSAL THAT STAYS COUNTABLE — never nothing. The fold is the
-// interface authority's own (extdeps.filesystem.filesystem_io), not a local success/content pair: a
-// bare pair is exactly the shape that lets a failed read be answered with a default, which the
-// registry of that rule (gunbc.filesystem_read_outcome_adoption_standing) names as a defect for any
-// new site. A path that will not read is added to the plan's UNREAD rows — the same channel that
-// reports a file that will not lex — so a plan over a smaller population than the caller named
-// cannot read as a completed migration.
 type MigrationPopulationRead {
   files: List<MigrationFile>
   unread: List<String>
@@ -2174,11 +1703,6 @@ fn migration_population_read_empty() -> MigrationPopulationRead {
   MigrationPopulationRead { files: Empty, unread: Empty }
 }
 
-// The ARMS of the read live here, taking the outcome as data, so a control can hand them a refusal and
-// watch the row appear. `migration_read_population` above is the host call itself, which runs in the
-// verb's process: a hermetic claim cannot be served a repository read (the claim route registers no
-// mock for a DAG-originated Filesystem.Read), so the wrapper is the one part of the wet path no claim
-// executes, and that is stated rather than hidden.
 fn migration_read_outcome(acc: MigrationPopulationRead, path: String, outcome: FilesystemReadOutcome) -> MigrationPopulationRead {
   match outcome {
     FilesystemReadSucceeded { content: content } => MigrationPopulationRead {
@@ -2195,23 +1719,14 @@ fn migration_read_outcome(acc: MigrationPopulationRead, path: String, outcome: F
   }
 }
 
-// The host is allowed to refuse without words. The row still has to say something checkable, and it
-// must not invent a cause.
 fn migration_host_reason(error: String) -> String {
   if is_empty(xs: error) { "the host reported no reason" } else { error }
 }
 
-// A read failure joins the plan's unread rows, which the completion law already counts: an unreadable
-// named file makes "migration complete" false instead of quietly leaving the population.
 fn migration_plan_report_unread(plan: MigrationPlan, unread: List<String>) -> MigrationPlan {
   MigrationPlan { population: plan.population, findings: plan.findings, malformed: plan.malformed, unread: plan.unread + unread }
 }
 
-// THE FRONTIER ENTRIES (see "WHO CALLS THIS" at the head of this file): the shape the cutover's verbs
-// call. The caller names the files, the mapping, the target context and the policy, and ownership is
-// NOT an argument — taking it from the registry is the whole point of routing through here. These two
-// read and write through the Filesystem, so they run in the verb's process, not inside a hermetic
-// claim.
 fn reference_migration_plan_bound(env: AcquisitionEnv, paths: List<String>, rules: List<MigrationRule>, policy: MigrationContextPolicy) -> MigrationPlan {
   let read = migration_read_population(paths: paths)
   migration_plan_report_unread(
@@ -2221,17 +1736,10 @@ fn reference_migration_plan_bound(env: AcquisitionEnv, paths: List<String>, rule
 }
 
 fn reference_migration_apply_bound(env: AcquisitionEnv, paths: List<String>, rules: List<MigrationRule>, policy: MigrationContextPolicy, plan: MigrationPlan, selected: List<String>) -> MigrationApplyOutcome {
-  // The read here only supplies the request's population (which carries the target universe and the
-  // per-file ownership the guards consult). What a file's BYTES are is decided by the re-read inside
-  // apply, which refuses by name if a touched file will not read — so a path missing from this read
-  // can never be written on the strength of a default.
   let read = migration_read_population(paths: paths)
   reference_migration_apply_files(request: migration_request(env: env, population: read.files, rules: rules, ownership: migration_ownership_from_registry(), policy: policy), plan: plan, selected: selected)
 }
 
-// Both entries above delegate to these two, which take the population and the roster as data. They are
-// what a control can execute, and they are why no plan or apply can reach a population without
-// ownership of some kind.
 fn reference_migration_plan_with_ownership(env: AcquisitionEnv, population: List<MigrationFile>, rules: List<MigrationRule>, policy: MigrationContextPolicy, ownership: MigrationOwnership) -> MigrationPlan {
   reference_migration_plan(request: migration_request(env: env, population: population, rules: rules, ownership: ownership, policy: policy))
 }
@@ -2244,9 +1752,6 @@ fn reference_migration_apply_files(request: MigrationRequest, plan: MigrationPla
   let touched = migration_paths_of_edits(chosen: migration_edits_of(plan: plan, selected: selected))
   let reread = migration_reread(paths: touched)
   if !is_empty(xs: reread.refusals) {
-    // A file the apply step cannot read is refused BY THAT CAUSE, naming the path. Letting an empty
-    // preimage through would refuse on a digest mismatch instead — the right caution, the wrong
-    // reason, and a fabricated default all the same.
     Refused { refusals: reread.refusals }
   } else {
     let outcome = reference_migration_apply(request: request, plan: plan, current: reread.files, selected: selected)
@@ -2257,11 +1762,6 @@ fn reference_migration_apply_files(request: MigrationRequest, plan: MigrationPla
   }
 }
 
-// The re-read is what makes a stale preimage possible at all: the world is asked again between the
-// review and the write, and any answer that differs from the plan's recorded digest refuses.
-// A file that will not read is a refusal naming the path and the host's reason, NOT empty text: an
-// empty preimage would refuse on a digest mismatch, which is the right caution with the wrong
-// diagnosis — and a fabricated default all the same.
 type MigrationReread {
   files: List<MigrationFile>
   refusals: List<MigrationApplyRefusal>
@@ -2309,11 +1809,6 @@ fn migration_write(contents: List<MigrationFile>, paths: List<String>) -> Migrat
   if !is_empty(xs: failed) { Refused { refusals: failed } } else { Applied { written: paths, contents: contents } }
 }
 
-// ============================================================ THE REPORT
-
-// The human-facing rendering, and the selection a reviewer accepts from. `id` is deterministic — path
-// and extent — so a selection survives a re-plan of an unchanged population, which is what makes
-// "apply exactly the accepted ones" a thing you can do twice.
 fn migration_plan_render(plan: MigrationPlan) -> List<String> {
   list_reverse(xs: fold_list(xs: plan.findings, empty: Empty, cons: fn(acc, finding) {
     Cons {
@@ -2337,7 +1832,6 @@ fn migration_disposition_text(disposition: MigrationDisposition) -> String {
 }
 
 fn migration_candidate_text(candidates: List<String>) -> String {
-  // The suffix is accumulated as scalars and converted once, instead of a new String per candidate.
   if is_empty(xs: candidates) {
     ""
   } else {

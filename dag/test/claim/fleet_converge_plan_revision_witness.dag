@@ -7,17 +7,10 @@ import gunbc.fleet.fleet_converge_plan_revision {
   admit_checkout_head, CheckoutHeadAdmitted, CheckoutHeadMismatch,
 }
 
-// CONSUMER: the `plan-revision` job of the emitted fleet-converge workflow, through
-// resolve_plan_revision_admission, calls admit_plan_revision on (plan receipt, GitHub GetRun) and
-// the build/consumer checkouts take the admitted revision; verify_checkout_at_plan_revision calls
-// admit_checkout_head. These claims call the same functions with supplied boundary values; the
-// inhabitance of the GetRun and receipt reads is the resolver's own route.
 data plan_x: String = "1111111111111111111111111111111111111111"
 data plan_y: String = "2222222222222222222222222222222222222222"
 data wit_repo: String = "owner/gunbc"
 
-// POSITIVE CONTROL: the plan was made at X; main has since moved to Y. Admission takes no event sha,
-// so the admitted revision is X whatever Y is.
 test fn plan_at_x_is_admitted_at_x_after_main_moved_to_y() -> Bool {
   match admit_plan_revision(receipt_repository: wit_repo, receipt_revision: plan_x, github_head_sha: plan_x,
     github_head_branch: Present { value: "main" }, repository: wit_repo, default_branch: "main") {

@@ -5,37 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// ============================================================================================
-// THE DECLARED RUNG DROP for the class the eval-step ceiling CANNOT see (gunbc.design_argument::guarantee_ladder (no silent regression)).
-// ============================================================================================
-//
-// WHAT CHANGED AND WHY IT IS A LOSS AND NOT ONLY A FIX. The required floor's per-claim ceiling
-// moved from CPU milliseconds onto eval steps, and CPU became observed-only for every claim
-// (operator ruling via fierce-lark-661, 2026-09-12). That closes a real defect -- the CPU line was
-// refusing on which runner dequeued the job -- and it is an unambiguous improvement for the class
-// it was aimed at. It also GIVES SOMETHING UP, and the give-up is declared here rather than
-// carried in the improvement's shadow: a ceiling on steps refuses a claim that does MORE WORK, and
-// it cannot refuse a claim that does the SAME WORK MORE EXPENSIVELY.
-//
-// THE POPULATION IS REAL AND THIS REPOSITORY HAS HIT IT. Two shapes: a host-realized primitive
-// getting slower (the eval-step count is blind to what a step costs, because a step is a unit of
-// interpreter structure and not a unit of time), and an invariant-step realization seam -- a
-// realization swapped underneath a modeled operation with the step count unchanged, which is the
-// shape gunbc#11121's hash-to-scan seam has. Under the previous ceiling a large enough regression
-// of either kind eventually crossed 500ms and reddened. Under the new one nothing refuses; the CPU
-// figure is still measured and still published per claim, so the regression is VISIBLE and nothing
-// stops the line on it.
-//
-// WHY THE PREVIOUS RUNG WAS NEVER HIGHER THAN MECHANICALLY PREVENTABLE. The CPU line was a
-// threshold over a measurement, executed per run, with the invalid state fully writable -- a claim
-// could always be authored whose steps cost more. It caught the class noisily and late, which is
-// exactly rung 2, and the noise is what retired it.
-//
-// WHAT THIS ROW IS NOT. It is not a declaration that CPU regressions are acceptable, and it does
-// not authorize one. It is not a licence to enrol the affected identities as cost-debt rows: that
-// move is refused on this class by the same ruling, because a debt roster freezes identities and
-// says nothing about the mechanism. And it is not retired by a run in which a regression happens
-// not to occur -- absence of an occurrence is not the capability.
 data floor_cost_cpu_regression_at_constant_eval_steps: RungDrop = RungDrop {
   identity: "floor_cost_cpu_regression_at_constant_eval_steps" as NonEmptyStr,
 

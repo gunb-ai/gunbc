@@ -1,37 +1,5 @@
 module gunbc.live_deploy.deployment_execution_lease
 
-// THE ONE EXCLUSION FOR ONE DEPLOYMENT'S MUTABLE STATE (A2 slice 2, side-chat ruling (a)).
-//
-// The live deployment is mutated from several routes — pair delivery (stage, publish, restart), the apply
-// legs, retraction — and a second writer that addresses the same selector, staging sibling and per-revision
-// locus while a first is mid-continuation produces the interrupted states the recovery table must then
-// untangle. Exclusion belongs to the DEPLOYMENT, not to whichever lane got there first: this module is the
-// single home that names the lease path and spells the fenced command, homed in gunbc.live_deploy (NOT in
-// pair delivery, NOT in an apply leg), so every writer addresses the SAME lock inode on the target host by
-// derivation, not by agreement.
-//
-// THE REALIZATION IS flock(1) (extdeps.tools.util_linux_flock) — the existing shared exclusion authority;
-// there is no new durable-hold protocol and no second counter. The lock is taken for the LIFETIME OF THE
-// WRAPPED COMMAND (man7.org flock(1): the kernel drops it when the process dies), so the wrap encloses the
-// ENTIRE executing continuation — observation, staging, publication, restart — never a short-lived command
-// that exits while later legs run. A caller that wants the exclusion must run its continuation AS the
-// wrapped command; nothing here grants a lease that survives its own return.
-//
-// THE PATH IS DERIVED, NEVER ASSIGNED: the admitted deployment identity (DeploymentId name + realizing
-// instance id + host identity, all from the admitted HostDashboardInstance record) joined with the stable
-// base root. Two writers of the same deployment derive the same path; a writer of a DIFFERENT deployment
-// cannot collide into this lease by reusing a base root, because the identity members differ. The identity
-// must be ADMITTED upstream (roadmap_dashboard_instance's own admission) — this module consumes the record's
-// identity members as given, it does not mint them.
-//
-// SPLIT OBLIGATION (side-chat ruling (b), kept honest at every revision): the lease excludes writers
-// that address it. APPLY ADOPTION LANDED (the shared entry gate in this module fences the surviving
-// routes that mint LiveDeployApply); RETRACTION ADOPTION IS STILL OWED and must land — with a real
-// retraction route — BEFORE any srv1 flip or acceptance of the activation wall. Until every writer of
-// this deployment's mutable state goes through under_lease, the exclusion is partial. The durable
-// trigger for that adoption is gunbc.live_deploy.deployed_tree_observation's lease trigger (kept open),
-// and the activation wall must not be credited as exclusive until then.
-
 import std.types { NonEmptyStr, String, Int, List, Char }
 import std.measure { Second }
 import std.algebra { trim, string_contains, Cons, Empty, list_append }
@@ -50,10 +18,6 @@ import std.list { list_member }
 import std.coercion { unicode_scalar_fold }
 import gunbc.live_deploy.spec { PairDelivery, PairDelivered, NotPairDelivered }
 
-// THE LOCK FILE LIVES UNDER THE DEPLOYMENT'S OWN STABLE BASE ROOT, named for the admitted identity that
-// realizes it. One dotfile per deployment, no directory to keep, no second namespace: the base root is
-// already the deployment-scoped ground the selector and loci stand on, so a writer that knows the base root
-// and the admitted identity addresses the lock by the same derivation it uses for everything else.
 fn deployment_execution_lease_path(
   deployment_name: NonEmptyStr,
   instance_id: NonEmptyStr,
@@ -75,21 +39,8 @@ fn deployment_execution_lease_path(
   ) as NonEmptyStr
 }
 
-// THE CONFLICT STATUS IS NAMED, not improvised at a call site: flock reports "someone else could not be
-// given the lock" with THIS exit code (--conflict-exit-code). WHY 75 MEANS "NEVER LAUNCHED" WITH CERTAINTY:
-// flock uses the conflict code ONLY when lock acquisition fails, and the wrapped continuation CANNOT mint
-// 75 — the continuation is always the deployment's own unit entry, whose exit vocabulary is the two named
-// entry codes (success and the located failure); nothing inside it returns a subprocess's raw code as the
-// entry's own exit. A 75 from the fenced run is therefore flock's acquisition refusal, and the continuation
-// provably never started. Any OTHER non-zero exit stays honestly uncertain: flock itself can die before
-// launching (its own errors are exit 1/2), and a launched continuation's failure passes through unchanged —
-// the caller may classify that state as "did not complete", never as "did not start".
 data deployment_execution_held_exit: Int = 75
 
-// THE WRAP, spelled through the shared flock authority. The continuation is the argv of the WHOLE executing
-// leg, run under the exclusive lock with a bounded wait: the bound is the caller's budget as a std.measure
-// Second (never a bare integer), and a wait that expires reports the named conflict status without ever
-// starting the continuation — the writer does not proceed unlocked.
 fn deployment_execution_under_lease_command(
   lock_path: NonEmptyStr,
   wait: Second,
@@ -103,16 +54,8 @@ fn deployment_execution_under_lease_command(
   )
 }
 
-// THE FENCED RUN AS ONE SEALED ARGV: the wrap words spelled by the shared flock authority, split at
-// the program position the ArgvCommand model expects. The Empty arm is unreachable — the words always
-// begin with the flock row — and is written down rather than silently dropped.
 fn lease_flock_wrap_program() -> ProgramIdentity = uncataloged_program(invocation: flock_absolute_path)
 
-// THE WRAP AS AN ArgvCommand, WITHOUT A MINT FROM ARBITRARY WORDS (admission rule: the mint takes fixed
-// program rows, never a re-derived invocation). The shared flock authority spells the words; the argv form
-// is admitted ONLY when the words begin with exactly the shared flock row -- the head becomes the rostered
-// flock identity and the tail becomes the arguments. Words that deviate from the shared spelling are not a
-// world state to execute: they buy a refusal at the caller (Absent), never a command.
 fn deployment_execution_under_lease_argv(
   lock_path: NonEmptyStr,
   wait: Second,
@@ -129,10 +72,6 @@ fn deployment_execution_under_lease_argv(
   }
 }
 
-// THE OUTCOMES OF ONE FENCED RUN. Three states, never conflated: the continuation ran under the lock; the
-// lease was held by another writer and the continuation NEVER RAN; the continuation ran and failed on its
-// own facts. A held lease is not a failure of the continuation, and a failed continuation is not contention
-// — the caller must be able to tell them apart to decide retry-vs-report.
 type DeploymentExecutionLeaseOutcome
   = LeaseAcquiredRan { exit_code: Int }
   | LeaseHeldByOther {}
@@ -148,29 +87,10 @@ fn deployment_execution_lease_outcome(exit_code: Int, stderr: String) -> Deploym
   }
 }
 
-// ---------------------------------------------------------------- the child-side admission: the inherited fd IS the evidence
-
-// WHY AN ENV MARKER WAS DELETED. A variable readable in the environment is not evidence that THIS process
-// holds a lock — an operator (or a stray drop-in) could set it and skip the wrap entirely. The honest
-// boundary is the descriptor the wrap itself created: util-linux flock(1) opens the lock file, takes the
-// exclusive lock on that descriptor, and exec's the wrapped command with it inherited (same open file
-// description, same lock).
-//
-// THE INHERITED DESCRIPTOR IS DISCOVERED, NEVER ASSUMED (side-chat round, P1-1). An earlier shape assumed
-// "flock opens at fd 3" — a number that depends on which descriptors the parent happened to hold open.
-// The contract is now established from the kernel's own view: the child lists /proc/self/fd, asks the
-// kernel (stat -L, which DEREFERENCES the symlink to the open file, not the link itself) for each entry's
-// dev:inode, and admits exactly the descriptor whose identity AGREES with the derived lock path's identity.
-// A descriptor that is not this deployment's lock file never reaches flock; a process with no inherited
-// descriptor resolving to the lock inode has no hold and refuses terminally. The discovery operand is the
-// identity string, passed as a POSITIONAL to the probe script — data, never a re-parsed word.
-
 fn lease_stat_program() -> ProgramIdentity = uncataloged_program(invocation: "stat")
 
 fn lease_sh_program() -> ProgramIdentity = uncataloged_program(invocation: "sh")
 
-// THE DERIVED PATH'S IDENTITY: dev:inode of the lock path the lease module derived from the admitted
-// deployment identity — the reference every descriptor is measured against.
 fn deployment_execution_lease_path_identity_command(path: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: lease_stat_program(),
@@ -178,11 +98,6 @@ fn deployment_execution_lease_path_identity_command(path: NonEmptyStr) -> ArgvCo
   )
 }
 
-// THE DISCOVERY: for each entry under /proc/self/fd, `stat -L` DEREFERENCES the symlink to the OPEN FILE
-// (without -L stat reads the procfs symlink itself — 30:4273-style — which is a fact about /proc, never
-// about the lock) and prints the descriptor NUMBER of every entry whose dev:inode equals the operand.
-// `set -f` disables glob expansion so no token of the listing can be expanded; the identity arrives as
-// positional $1 — data, never re-parsed.
 fn deployment_execution_lease_fd_discovery_command(lock_inode_identity: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: lease_sh_program(),
@@ -197,10 +112,6 @@ fn deployment_execution_lease_fd_discovery_command(lock_inode_identity: NonEmpty
   )
 }
 
-// THE HOLD: flock --nonblock against the DISCOVERED descriptor (util-linux accepts a bare descriptor
-// number; success = the lock is ours on that description — already-held admits, free acquires, and either
-// way the child now holds it; refusal = it is not ours, and is never ours to assume). The fd word is the
-// fold-validated digit token, never ambient text.
 fn deployment_execution_lease_fd_hold_command(fd: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: flock_program(),
@@ -212,8 +123,6 @@ type LeasePathIdentity
   = PathIdentityEstablished { identity: NonEmptyStr }
   | LeaseAdmissionRefused { cause: NonEmptyStr }
 
-// READING 1 — the derived path's identity. An unreadable or empty stat REFUSES: unreadability is never
-// admitted as holding, and never admitted as "probably held".
 fn deployment_execution_lease_path_identity(read: ProcessOutcome) -> LeasePathIdentity {
   match read {
     ProcessOutputPresent { text: text } =>
@@ -237,12 +146,6 @@ fn deployment_execution_lease_path_identity(read: ProcessOutcome) -> LeasePathId
   }
 }
 
-// dev:inode shape: non-empty, contains ':', and no whitespace/control surprises — the characters `stat -c
-// %d:%i` can print. Colon membership plus the digit-only halves (checked here by character walk) pin the
-// shape without a regex.
-// THE EXACT dev:inode SHAPE, walked over the code points (the same honest walk the member folds use —
-// absence of a shape is admission refusal, never a defaulted pass): one colon, digits both sides,
-// nothing else. `stat -c %d:%i` prints exactly this; anything else was not produced by it.
 fn deployment_execution_lease_identity_shape(s: String) -> Bool {
   match chars(text: s) {
     Empty => false
@@ -273,8 +176,6 @@ fn deployment_execution_lease_shape_tail(cs: List<Char>) -> Bool {
   }
 }
 
-// AT LEAST ONE digit must follow the colon (the Empty arm refuses "5:"), and every character to
-// the end must be a digit (`after_colon_tail` exhausts successfully).
 fn deployment_execution_lease_after_colon(cs: List<Char>) -> Bool {
   match cs {
     Empty => false
@@ -295,9 +196,6 @@ type LeaseFdDiscovery
   = InheritedFdDiscovered { fd: NonEmptyStr, inode_identity: NonEmptyStr }
   | LeaseAdmissionRefused2 { cause: NonEmptyStr }
 
-// READING 2 — the discovery. EXACTLY ONE line, all kernel digits, matching the established path identity:
-// zero or several descriptors resolving to the lock inode is NOT a hold, and a non-digit token never
-// reaches flock. Every refusal NAMES what was missing.
 fn deployment_execution_lease_fd_discovery(path: LeasePathIdentity, read: ProcessOutcome) -> LeaseFdDiscovery {
   match path {
     PathIdentityEstablished { identity: identity } =>
@@ -346,13 +244,6 @@ type DeploymentExecutionLeaseHolding
   = LeaseHoldingAdmitted { inode_identity: NonEmptyStr }
   | LeaseHoldingRefused { cause: NonEmptyStr }
 
-// READING 3 — the hold. SUCCESS IS THE SHARED AUTHORITY gunbc.command_runner::process_outcome_admitted:
-// `flock --nonblock <fd>` on a HELD descriptor exits 0 with EMPTY stdout, which classify renders as
-// ProcessOutputAbsent — a fold that demands stdout text refuses the legitimate holder (round-6 P1,
-// reviewer-executed). So Admitted = the command RAN (Present OR Absent); only ProcessRefused is the
-// negative, and it keeps its located cause (exit + stderr). The inner match names each refusal — it adds
-// no success semantics of its own; the authority alone decides, and any disagreement refuses.
-// Only then is the hold admitted, carrying the dev:inode identity that BOTH readings agreed on.
 fn deployment_execution_lease_holding_final(discovery: LeaseFdDiscovery, fd_hold: ProcessOutcome) -> DeploymentExecutionLeaseHolding {
   match discovery {
     InheritedFdDiscovered { fd: _, inode_identity: inode } =>
@@ -377,25 +268,6 @@ fn deployment_execution_lease_holding_final(discovery: LeaseFdDiscovery, fd_hold
   }
 }
 
-// ---------------------------------------------------------------- the binding row: what makes the inode accountable
-
-// THE LOCK FILE IS A CLAIM, NOT A TOKEN (apply/retraction adoption, manager condition 1). Anyone who can
-// touch the directory can create a file at the derived path; an unverified file cannot tell this
-// deployment's lock from a decoy planted to SILENTLY SPLIT EXCLUSION (a foreign writer holds a foreign
-// inode while this deployment's holder believes it owns the lease). The binding row is the provenance that
-// makes the inode answerable: minted ONCE, create-only, naming exactly which deployment identity the inode
-// stands for, and re-read against the admitted identity at every admission (the child re-reads it UNDER the
-// hold, so a replace between verify and flock cannot smuggle an unbound inode past the gate). A foreign
-// file cannot carry this deployment's row; a file whose row does not match this deployment refuses with a
-// located cause and zero effects.
-//
-// THE ROW IS ONE TERMINATED LINE OF SIX SPACE-SEPARATED TOKENS:
-//   gunbc-deployment-execution-lease/1 host=<h> deployment=<n> instance=<i> base=<b>
-// Values arrive from the ADMITTED records (the HostDashboardInstance identity members and the mode's base
-// root — the same four inputs that feed deployment_execution_lease_path; one source, no second naming) and
-// are WALKED FOR LEGALITY before any command runs: letters, digits, '.', '_', '-' and '/'. A value with
-// whitespace, quotes or control bytes refuses outright, so the row is always exactly six tokens and data
-// never shapes a script — the path and the row reach every command as a POSITIONAL, data, never re-parsed.
 data deployment_execution_lease_binding_header: NonEmptyStr = "gunbc-deployment-execution-lease/1"
 
 fn deployment_execution_lease_binding_row(
@@ -420,9 +292,6 @@ fn deployment_execution_lease_binding_row(
   ) as NonEmptyStr
 }
 
-// THE LEGALITY WALK. Empty refuses (an empty identity member is not an identity); every character must be
-// in the legal set; a single byte outside it refuses the whole value. This is the no-injection boundary in
-// front of the mint/verify scripts and the row equality check.
 fn deployment_execution_lease_value_legal(s: String) -> Bool {
   deployment_execution_lease_value_walk(cs: chars(text: s))
 }
@@ -442,8 +311,6 @@ type DeploymentExecutionLeaseIdentityValues
   = IdentityValuesAdmitted {}
   | IdentityValuesRefused { cause: NonEmptyStr }
 
-// THE FOUR IDENTITY VALUES ARE CHECKED TOGETHER, and the refusal names WHICH one failed — an empty or
-// illegal value is a located refusal, never a defaulted proceed.
 fn deployment_execution_lease_identity_values(
   host_identity: NonEmptyStr,
   deployment_name: NonEmptyStr,
@@ -463,27 +330,6 @@ fn deployment_execution_lease_identity_values(
   }
 }
 
-// THE MINT IS NO LONGER A SHELL SCRIPT (manager P1-1, reviewer-executed). The earlier shell mint staged
-// beside the lock and published with a raw `ln`, which (a) demanded DIRECTORY WRITE even when a VALID
-// lock already existed — a lower-privileged principal could flock the existing inode (exit 0) while the
-// mint refused EACCES (exit 91, "cannot create lock.mint.$: Permission denied"), locking that principal
-// out of its own deployment; (b) spelled the stage name with a LITERAL `$` (the expansion never
-// happened), so one stranded stage file blocked every later acquisition; and (c) `ln "$t" "$p"`
-// SUCCEEDS BY CREATING A FILE INSIDE A DIRECTORY sitting at the destination, which the fold then read
-// back as "not our row" instead of refusing the object outright.
-//
-// THE CREATION PATH IS THE MODELED FILESYSTEM AUTHORITY (extdeps.filesystem.filesystem_io — the same
-// create-only publication discipline as every other admitted handoff in the live deployment; error kinds
-// are classified BY THE HOST, never by parsing command text). WriteCreateNewWithMode writes the binding
-// row to an INVOCATION-PRIVATE STAGE named by the outer's validated pid, with the PUBLISHED MODE
-// DECLARED: owner 0600-bits plus group/other READ (0644) — flock needs only O_RDONLY, so a root-published
-// lock never locks the service user out and a service-published lock never locks root out, BY MODE AND
-// NOT BY LUCK. LinkCreateNew publishes it create-only at the EXACT destination; a directory or any other
-// foreign object at the destination is EEXIST — nothing is ever created inside it or over it. An occupied
-// destination is not a failure to parse: it is THE RACE ARM (another principal published first) and the
-// VERIFY decides whether that row is ours. Nothing below needs directory write unless creation is
-// actually owed, and creation happens ONLY on an established-absence probe.
-
 data deployment_execution_lease_lock_file_mode: FileMode = FileMode {
   owner: PermissionBits { read: true, write: true, execute: false },
   group: PermissionBits { read: true, write: false, execute: false },
@@ -493,30 +339,14 @@ data deployment_execution_lease_lock_file_mode: FileMode = FileMode {
   sticky: false,
 }
 
-// THE PRIVATE STAGE NAME: the derived lock path plus ".stage." plus the OUTER'S VALIDATED PID. A
-// concurrent or crashed invocation cannot collide into it (a different pid is a different name), and a
-// pid is unique among live processes, so a stage this invocation names is either its own or a corpse no
-// live invocation references. mktemp-style unpredictable bytes are unnecessary: the admission test is
-// OWNERSHIP BY LIVE-PROCESS IDENTITY, and the write itself is create-only, so anything already occupying
-// the name refuses rather than being truncated.
 fn deployment_execution_lease_stage_path(lock_path: NonEmptyStr, token: NonEmptyStr) -> String {
   concat(concat(lock_path as String, ".stage."), token as String)
 }
 
-// THE INSTALL AUTHORITY THE SHARED GATE MAY USE (side-chat #17857 P1-1). Publication of the lock's FIRST
-// claim is the deployment SETUP's act under its EXISTING install privileges — the sudo -n roster the
-// dispatched transaction entries already carry (operator ruling 2026-12-12: no new privileged effect, no
-// one-time root step). Entries bound to ci_deploy_srv1_access carry DeploymentInstallAuthority with the
-// elevation program and the published identity (owner root, group the CI job user — the two install
-// principals the bind's owner guard admits, reused from their ONE naming in gunbc.live_deploy.apply); the
-// timer's own bind and any session route carry NoInstallAuthority: they acquire, and an absent claim
-// refuses them, located, with nothing created.
 type DeploymentExecutionInstallAuthority
   = DeploymentInstallAuthority { elevated_program: ProgramIdentity, owner_user: NonEmptyStr, owner_group: NonEmptyStr }
   | NoInstallAuthority {}
 
-// WHETHER THE BIND REFUSAL IS OWED AN INSTALL-ARM PUBLICATION — the pure fork the gate consults, witnessed
-// directly so the authority split is a tested arm and not control flow nobody reaches.
 fn deployment_execution_lease_elevated_publish_owed(
   first: DeploymentExecutionLeaseBind,
   authority: DeploymentExecutionInstallAuthority,
@@ -536,44 +366,16 @@ type DeploymentExecutionLeasePublish
   | PublishRaceOccupied {}
   | PublishRefused { cause: NonEmptyStr }
 
-// THE ELEVATED PUBLICATION'S argv, ONE kernel act per command through the caller-named elevation program.
-// Production names extdeps/sudo::sudo_program (sudo -n); a witness names a scratch stub beside the same
-// kernel acts. The words carry the "--" end-of-options guard the module's other kernel commands use; no
-// shell stands anywhere in this path, and no argv word is ever derived from another process's output.
 fn deployment_execution_lease_elevated_argv(program: ProgramIdentity, words: List<String>) -> ArgvCommand {
   argv_command(program: program, arguments: list_append(left: [sudo_non_interactive_flag as String], right: words))
 }
 
-// THE PRIVATE STAGE DIRECTORY: the derived lock path plus ".stage." plus the PUBLISHING ENTRY'S VALIDATED
-// PID, created 0700 by this publication alone. A live collision at that name refuses (this pid is alive and
-// did not create it — refuse, never truncate, never adopt); a crash leaves a corpse named by a dead pid,
-// and the next invocation derives a fresh private name. The stage lives INSIDE the base root because the
-// publication is a same-filesystem hard link — the elevated sequence is exactly what makes that ground
-// writable regardless of who owns the base root.
 fn deployment_execution_lease_elevated_stage_dir(lock_path: NonEmptyStr, token: NonEmptyStr) -> String {
   concat(concat(lock_path as String, ".stage."), token as String)
 }
 
-// THE PUBLICATION JUDGMENT, PURE over the sequence's exit classes and the destination's post-link probe
-// (production-consumed by the sequence below; the matrix is witnessed claim-for-claim). The row stage's
-// non-zero is the entry failing to stage its own bytes create-only — the elevated sequence never started.
-// install -d's non-zero is the stranded/collision refusal. install's non-zero is the located refusal of a
-// PARTIAL publication: with no rostered chown or chmod, that install IS the owner-and-mode act, and a LEASE
-// IDENTITY may not be published with the wrong bytes, owner or mode — partial publication is never adopted.
-// ln -T is the kernel's own create-only guard: -T refuses a DIRECTORY at the destination instead of
-// descending into it, and the link's EEXIST is the refusal — no pre-placement probe (a check before the act
-// is the race); zero admits, non-zero is decided by the FRESH PROBE — a present destination is the
-// race/already-published arm for the verify to judge by kernel type and row (an occupied destination is
-// never parsed out of an error message), an absent one is a located refusal of a link that linked nothing.
-// Cleanup is best effort everywhere: a corpse blocks nothing (a fresh invocation derives a fresh name), a
-// cleanup refusal is APPENDED to a refusal and mutates an admission into nothing.
 data deployment_execution_lease_row_src_prefix: NonEmptyStr = "/tmp/gunbc-deployment-execution-lease-row."
 
-// THE ROW STAGE, written UNELEVATED by the publishing entry's own principal: umask 077 plus shell
-// noclobber (`set -C`) makes the create exact — an existing name refuses rather than truncating — and the
-// token-derived name is validated pid digits, so a pre-created collision is the kernel's EEXIST, refused
-// not adopted. The elevated sequence then copies THESE bytes (read elevated, written nowhere else) and
-// sets owner and mode in the one rostered install; the row never passes through a root-spelled tool.
 fn deployment_execution_lease_row_stage_command(row_src: NonEmptyStr, row: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: lease_sh_program(),
@@ -608,9 +410,6 @@ fn deployment_execution_lease_elevated_publish_judgment(
   } else if link_zero {
     PublishAdmitted {}
   } else if destination_present_after_link {
-    // The race/already-published arm: the FRESH PROBE said a destination stands there, so the verify —
-    // kernel type then exact row — judges it. A cleanup failure here blocks nothing: the destination name,
-    // not the stage, is the lease, and a corpse carries a dead pid's name.
     PublishRaceOccupied {}
   } else if !cleanup_zero {
     PublishRefused { cause: "the create-only link ran but named no destination and the private stage could not be cleaned either — written down as it is: the publication published nothing and left a corpse" as NonEmptyStr }
@@ -619,15 +418,6 @@ fn deployment_execution_lease_elevated_publish_judgment(
   }
 }
 
-// THE ELEVATED SEQUENCE, production-consumed by the publisher, runs ONLY rostered words
-// (gunbc.fleet.fleet_posix_accounts::ci_runner_sudo_binaries): the entry's unprivileged noclobber row
-// stage, then install -d (private stage dir 0700, owner and group), then install (the staged row becomes
-// the final candidate with mode, owner and group in one act), then `ln -T` (exact-destination, create-only;
-// -T refuses a directory at the destination), then rm -rf of the stage plus the row source, best effort.
-// EVERY STEP GATES THE NEXT: a refusal stops the chain where it stands — nothing reaches the link after a
-// failed preparation step — and cleanup still runs. No chown, no chmod, no tee, no mkdir, no rmdir stand
-// anywhere in this path; no message text is parsed; the bytes of the claim are verified from the
-// destination afterwards, never trusted from here.
 fn deployment_execution_lease_elevated_publish_sequence(
   program: ProgramIdentity,
   stage_dir: NonEmptyStr,
@@ -673,13 +463,6 @@ fn deployment_execution_lease_elevated_publish_sequence(
   }
 }
 
-// ------------------------------------------------- the existence-and-kind probe: which arm do we owe
-
-// ONE stat THROUGH THE KERNEL'S OWN EYES, with the two absences and the failures told apart by EXIT
-// CODE rather than by message text: 0 = statable (dev:inode + type print); 91 = the NAME exists (via the
-// dangling-link and permission cases) but cannot be statted — the bind neither verifies nor creates over
-// an unreadable name; 92 = the name is ABSENT, the only arm that may reach creation. LC_ALL=C pins the
-// %F type words, which the judgment compares exactly.
 fn deployment_execution_lease_probe_command(path: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: lease_sh_program(),
@@ -691,10 +474,6 @@ fn deployment_execution_lease_probe_command(path: NonEmptyStr) -> ArgvCommand {
     ],
   )
 }
-// THE VERIFY reads the row from the PATH (positional $1) — never from a remembered description. The fold
-// below compares it against the row the SAME admitted identity builds; equality with the exact terminated
-// row is the whole judgment, and every other shape (absent, empty, extra lines, a row naming someone else)
-// refuses.
 fn deployment_execution_lease_verify_command(lock_path: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: lease_sh_program(),
@@ -707,11 +486,6 @@ type DeploymentExecutionLeasePathProbe
   | PathNameAbsent {}
   | ProbeUnobservable { cause: NonEmptyStr }
 
-// THE PROBE VERDICT, pure on the shell's answer. A present name carries the dev:inode pair (validated:
-// digits, one colon, digits — the SAME shape the child's five readings compare) and the kernel's type
-// word; an unparseable print is an unobservable, never a guess. Exit 92 is the ONLY arm that establishes
-// absence; exit 91 (a name that cannot be statted — dangling link, undescendable directory) and every
-// other failure are located refusals. Nothing here reads error TEXT to decide existence.
 fn deployment_execution_lease_path_probe(read: ProcessOutcome) -> DeploymentExecutionLeasePathProbe {
   match read {
     ProcessOutputPresent { text: raw } => {
@@ -743,9 +517,6 @@ fn deployment_execution_lease_path_probe(read: ProcessOutcome) -> DeploymentExec
 
 type LeaseProbeSplit = SplitOk { head: String, tail: String } | SplitFailed { cause: NonEmptyStr }
 
-// SPLIT AT THE FIRST SPACE ONLY — the type word itself carries spaces ("regular file", "regular empty
-// file", "symbolic link"), so the identity is the prefix and the kind is EVERYTHING after the first
-// space, preserved. No space means the print was not dev:inode + type at all.
 fn deployment_execution_lease_first_space_split(line: String) -> LeaseProbeSplit {
   let cs = chars(text: line)
   if !deployment_execution_lease_has_space(cs: cs) {
@@ -783,9 +554,6 @@ fn deployment_execution_lease_after_first_space(cs: List<Char>) -> List<Char> {
   }
 }
 
-// THE dev:inode SHAPE: digits, exactly one colon, digits. Hostnames and paths can carry a colon only
-// after this shape refuses, and the CHILD'S five readings use the same kernel spelling, so every lease
-// identity in the system is one shape.
 fn deployment_execution_lease_inode_shape(s: String) -> Bool {
   let parts = s.split(delimiter: ":")
   match parts {
@@ -802,18 +570,6 @@ fn deployment_execution_lease_inode_shape(s: String) -> Bool {
   }
 }
 
-// --------------------------------------------------- the ground: who may modify the lock's directory
-
-// THE LOCK INODE'S LIFETIME IS PROTECTED BY ITS DIRECTORY, NOT ONLY BY ITS OWN BYTES (manager condition
-// 1, side-chat ruling D). A dev:inode check and a binding row refuse a foreign FILE; they cannot refuse a
-// foreign WRITER who may unlink or replace the lock file while a holder has it — a replaced inode
-// silently splits exclusion. So before the bind touches anything it admits the GROUND: the derived lock's
-// directory (the base root itself) must be a directory the kernel reports, with NEITHER GROUP NOR OTHER
-// WRITE (only the deployment's principals can modify it), owned by one of the ADMITTED PRINCIPALS the
-// caller supplies from named production rows (root, the CI job user, the deployment's own service user —
-// never a literal invented at this call site). An unadmitted owner, a writable mode, or a ground that
-// cannot even be statted is a located refusal with ZERO effects: the bind creates nothing there and
-// proves nothing about a lock standing in ground it cannot protect.
 fn deployment_execution_lease_base_root_guard_command(base_root: String) -> ArgvCommand {
   argv_command(
     program: lease_sh_program(),
@@ -835,11 +591,6 @@ fn deployment_execution_lease_base_root_guard(
 ) -> DeploymentExecutionLeaseBaseRoot {
   match read {
     ProcessOutputPresent { text: raw } =>
-      // THE FIELD CONTRACT READS FROM BOTH ENDS: `stat -L -c '%F %a %U'` puts the OWNER last and the
-      // MODE second-to-last, and the TYPE WORD (`%F`) may itself carry spaces — "regular file",
-      // "regular empty file", "symbolic link" are single kernel kind names with a space in them. A
-      // fixed three-field split would truncate those kinds into foreign ones; the walk below pins owner
-      // and mode from the tail and keeps EVERYTHING before them as the kind.
       deployment_execution_lease_base_root_fields(acc: "", words: trim(s: raw).split(delimiter: " "), base_root: base_root, allowed_owners: allowed_owners)
     ProcessOutputAbsent =>
       BaseRootRefused { cause: "the base root produced no kernel report (the guard read is silent — the ground is not established)" as NonEmptyStr }
@@ -850,8 +601,6 @@ fn deployment_execution_lease_base_root_guard(
   }
 }
 
-// THE TAIL-PINNED WALK: [kind..., mode, owner]. Fewer than three words refuses with the missing role
-// named — never a defaulted proceed.
 fn deployment_execution_lease_base_root_fields(
   acc: String,
   words: List<String>,
@@ -926,10 +675,6 @@ fn deployment_execution_lease_mode_digit(cp: Int) -> Bool {
   cp >= 48 && cp <= 55
 }
 
-// THE LAST TWO OCTAL DIGITS (other, group) must not carry the write bit: ASCII '2','3','6','7'. The mode
-// row is already admitted as octal digits of length >= 3 by the caller, so the positional reading (last
-// two digits of the %a report) is well-formed whatever width the kernel chose (e.g. "1755" still ends
-// with group=5, other=5).
 fn deployment_execution_lease_mode_classes_closed(s: String) -> Bool {
   let cs = chars(text: s)
   deployment_execution_lease_last_digit_closed(cs: cs) && deployment_execution_lease_penultimate_digit_closed(cs: cs)
@@ -969,17 +714,9 @@ type DeploymentExecutionLeaseBindingVerdict
   = BindingVerified {}
   | BindingRefused { cause: NonEmptyStr }
 
-// THE BINDING VERDICT: the read bytes must equal the exact one-line row this deployment's identity mints —
-// including the terminating newline (a row without it was not written by the mint). Anything else is a
-// located refusal; the found text is echoed for diagnosis exactly as the descriptor readings echo theirs.
 fn deployment_execution_lease_binding_verdict(read: ProcessOutcome, expected: NonEmptyStr) -> DeploymentExecutionLeaseBindingVerdict {
   match read {
     ProcessOutputPresent { text: text } => {
-      // THE COMPARISON IS TRAILING-NEWLINE-INDEPENDENT: the row is ONE line and must equal the expected
-      // row after surrounding-newline trim, and the file must carry no SECOND line (an internal newline
-      // survives the trim and refuses). The earlier exact `expected + "\n"` equality depended on the
-      // capture preserving the terminating byte — a host answer the observation authority does not
-      // promise — so a real, correctly published lock read back as foreign on the host lane.
       let row = text.trim()
       if (row == (expected as String)) && string_contains(s: row, pattern: "\n") == false {
         BindingVerified {}
@@ -1006,33 +743,10 @@ fn deployment_execution_lease_binding_verdict(read: ProcessOutcome, expected: No
   }
 }
 
-// THE OUTER BIND: the fenced entry's first effect-adjacent act, BEFORE any wrap is built or any leg runs.
-// THE GROUND IS ADMITTED FIRST (the base root is a directory, group- and other-write CLOSED, owned by an
-// admitted principal — the lock inode's lifetime is protected by its DIRECTORY, not only its bytes); then
-// the derived path is probed and ONE OF TWO ARMS runs: an EXISTING lock is verified from the path without
-// needing directory write (a lower-privileged principal takes the SAME inode — creation privilege is not
-// admission to hold), and only an established-absence probe reaches creation, where the row goes through
-// the modeled create-only publication (private stage named by this invocation's pid, LinkCreateNew at the
-// exact destination; a directory or foreign object at the destination is refused by TYPE, never written
-// into). The verify arm then demands the read-back equal to this deployment's row — otherwise a located
-// refusal and the caller proceeds with NOTHING. The child admission re-establishes all of it from the
-// inode itself (below); this is the outer gate that keeps a bound-less deployment from ever building a
-// wrap whose continuation could act.
 type DeploymentExecutionLeaseBind
   = LeaseBound {}
   | BindRefused { cause: NonEmptyStr }
 
-// ACQUISITION IS ACQUIRE-ONLY (operator ruling 2026-12-12, retraction lease adoption; side-chat #17857
-// P1-1). The writers of a deployment — the apply transaction, the retraction transaction, the pair-delivery
-// timer — ACQUIRE the published claim; NONE of them creates it. An absent lock at acquisition is a LOCATED
-// REFUSAL, not a licence to mint. The lock's first publication rides the DEPLOYMENT SETUP's existing install
-// privileges through the shared entry gate (deployment_execution_lease_publish_claim_elevated, consumed only
-// by entries that carry DeploymentInstallAuthority — the dispatched transaction entries under the sudo -n
-// roster the setup already runs with). It is NOT the pair-delivery unit's act: that unit runs as the
-// deployment's service user, which can neither stage into a root-owned 0755 base root nor own one that
-// passes the bind's owner guard (the reviewer's reproduction). The ordering that follows: the flip's first
-// PairDelivered acquisition finds NO claim, the gate publishes it once under the install authority and
-// re-binds; an entry without install authority refuses, located, with nothing created.
 
 fn deployment_execution_lease_bind(
   lock_path: NonEmptyStr,
@@ -1068,17 +782,8 @@ fn deployment_execution_lease_bind(
           ) {
             ProbeUnobservable { cause: cause } => BindRefused { cause: cause }
             PathPresentObserved { inode_identity: _, kind: _ } =>
-              // THE NO-DIRECTORY-WRITE ARM: an existing lock is verified and acquired, never re-published.
-              // A principal the base root's owner cannot write still takes the SAME inode here — that is
-              // the whole point of separating verify from create (manager P1-1; the reviewer's reproduction
-              // had flock exit 0 for this writer while the old shell mint exited 91).
               deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
             PathNameAbsent {} =>
-              // THE ACQUISITION NEVER MINTS. Absence is the deployment-setup-not-complete arm, written down
-              // with the remedy: the pair-delivery entry publishes the claim through the existing install
-              // privileges before anything PairDelivered can run. Minting here would let an unprivileged
-              // writer silently self-authorize its own lease, or die at exit 91 in a root-owned 0755 base
-              // root — the reviewer's reproduction. Neither is acquisition's business.
               BindRefused {
                 cause: concat("no lease claim is published at the derived path (", concat(lock_path as String, ") — the deployment setup has not published this deployment's claim; the shared gate publishes it exactly once under the deployment's existing install privileges (sudo -n, the setup's own sudo row), and acquisition never mints (fail-closed, nothing was created)")) as NonEmptyStr
               }
@@ -1088,16 +793,6 @@ fn deployment_execution_lease_bind(
   }
 }
 
-// THE CLAIM PUBLICATION — the deployment setup's act under its EXISTING install privileges (operator
-// ruling 2026-12-12; side-chat #17857 P1-1). Consumed by the shared entry gate ONLY for entries that carry
-// DeploymentInstallAuthority, ONLY after the acquire-only bind refused an absent claim, and ONLY before any
-// wrap word exists: publication precedes the first acquisition ever succeeding, so every later
-// acquisition (apply transaction, retraction transaction, the timer's own bind) finds a published claim and
-// takes THIS inode. Idempotent by judgment, not by luck: an already-published claim is decided by the same
-// verify the acquisition takes — the same row admits (re-install, second publisher), a foreign row refuses,
-// a directory or other object refuses by kernel type, and nothing is ever unlinked or overwritten. The
-// stage is this invocation's private 0700 directory named by its validated pid; the link is the kernel's
-// own create-only ln; the post-link probe, not an error message, decides an occupied destination.
 fn deployment_execution_lease_publish_claim_elevated(
   lock_path: NonEmptyStr,
   host_identity: NonEmptyStr,
@@ -1168,11 +863,6 @@ fn deployment_execution_lease_publish_claim_elevated(
   }
 }
 
-// THE VERIFY ARM — ONE FRESH PROBE PLUS ONE ROW READ, and no create effect anywhere: the kind must be a
-// regular file (a DIRECTORY OR ANY OTHER OBJECT at the derived path is refused by name and type here,
-// where the old shell `ln` would have written a file inside it), and the row must equal exactly what THIS
-// admitted identity mints. A name that vanished between the bind probe and this fresh probe refuses: the
-// bind never publishes a belief about a path it cannot read at the moment of decision.
 fn deployment_execution_lease_verify_arm(
   lock_path: NonEmptyStr,
   row: NonEmptyStr,
@@ -1200,10 +890,6 @@ fn deployment_execution_lease_verify_arm(
   }
 }
 
-// THE POST-HOLD AGREEMENT, pure and PRODUCTION-CONSUMED (admit_child below; the witness mutates THIS
-// row). The dev:inode established before the hold and the one read after it must AGREE. A path whose
-// identity changed across the hold means the descriptor locks a file this deployment did not derive —
-// never a hold, and the disagreement is written into the cause with both identities.
 type DeploymentExecutionLeaseRestatement
   = RestatementAgreed { inode_identity: NonEmptyStr }
   | RestatementRefused { cause: NonEmptyStr }
@@ -1225,13 +911,6 @@ fn deployment_execution_lease_restatement_agreement(before: NonEmptyStr, restat:
   }
 }
 
-// THE CHILD'S ONE CALL — five sequenced readings at the ACTUAL derived path. A refusal short-circuits:
-// later readings never run once an earlier one has refused, so a child that has already lost the hold
-// boundary cannot even probe further. The caller may proceed with deployment effects ONLY on
-// LeaseHoldingAdmitted. After the hold, the path's dev:inode is re-established AGAINST THE PRE-HOLD
-// READING (an inode swapped under the path between verify and flock is a different lock, and the fd will
-// say so) and the binding row is re-read UNDER THE HOLD from the path the kernel said the fd resolves to
-// — the child never trusts the outer's earlier verify.
 fn deployment_execution_lease_admit_child(
   lock_path: NonEmptyStr,
   host_identity: NonEmptyStr,
@@ -1277,9 +956,6 @@ fn deployment_execution_lease_admit_child_read(
           match deployment_execution_lease_holding_final(discovery: discovery, fd_hold: fd_hold) {
             LeaseHoldingRefused { cause: cause } => LeaseHoldingRefused { cause: cause }
             LeaseHoldingAdmitted { inode_identity: inode } => {
-              // RE-STATE AFTER THE HOLD through the pure agreement, then THE BINDING UNDER THE HOLD:
-              // the row is read from the path the kernel already agreed the descriptor resolves to;
-              // only the exact row for THIS deployment admits.
               let restat_read = run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: lock_path), transport: LocalExec)
               match deployment_execution_lease_restatement_agreement(before: inode, restat: deployment_execution_lease_path_identity(read: restat_read)) {
                 RestatementRefused { cause: cause } => LeaseHoldingRefused { cause: cause }
@@ -1307,14 +983,6 @@ fn deployment_execution_lease_admit_child_read(
   }
 }
 
-// ------------------------------------------------------------- outer entry vs fenced child: one marker selects the ROUTE, only the fd proves the HOLD
-
-// The wrap (outer entry) re-runs the unit's own invocation words as the fenced command and marks the
-// continuation with this binding. A child that carries the marker takes the CHILD route — but the marker
-// establishes nothing on its own: the child route still passes through deployment_execution_lease_admit_child,
-// and a child whose admission refuses terminates LOUD and does NOT re-wrap. Recursion is therefore
-// impossible by construction: the only command that ever builds a flock wrap is the outer entry, and the
-// outer entry is only reached when the marker is absent.
 data deployment_execution_lease_child_role_env: NonEmptyStr = "GUNBC_DEPLOYMENT_EXECUTION_LEASE_ROLE"
 
 data deployment_execution_lease_child_role_value: NonEmptyStr = "continuation"
@@ -1324,8 +992,6 @@ type DeploymentExecutionLeaseRoute
   | RouteChildAdmitted { inode_identity: NonEmptyStr }
   | RouteChildRefusedTerminal { cause: NonEmptyStr }
 
-// THE PURE ROUTE FOLD. Marker absent => outer (wrap); marker present => child, and the child's fate is
-// EXACTLY the admission outcome — refusal is terminal, never a second wrap, never a silent proceed.
 fn deployment_execution_lease_route(marker: String?, holding: DeploymentExecutionLeaseHolding) -> DeploymentExecutionLeaseRoute {
   match marker {
     Absent => RouteWrapAsOuter {}
@@ -1343,50 +1009,8 @@ fn deployment_execution_lease_route(marker: String?, holding: DeploymentExecutio
   }
 }
 
-// ==================================================== THE SHARED EXECUTION ENTRY (apply adoption, side-chat ruling A)
-//
-// ONE SHARED WRAP FOR EVERY SURVIVING ROUTE THAT MINTS LiveDeployApply (and the pair-delivery entry keeps
-// its own already-admitted wrap — displacement of that entry's serve-binary identity onto this mechanism is
-// a NOTED FOLLOW-UP, not this PR). The wrap owns: MODE SELECTION (the lease is taken exactly when the
-// deployment's pair_delivery mode is PairDelivered { base_root }; NotPairDelivered proceeds unlocked, the
-// Q2 ruling — no second writer exists to exclude and no invented base root), the ONE PATH DERIVATION (the
-// caller derives lock_path with deployment_execution_lease_path; there is no second speller), OUTER vs
-// FENCED-CHILD ROUTING (the existing marker fold — the marker selects the route only), DESCRIPTOR-BASED
-// HELD ADMISSION (the five reads above), BOUNDED ACQUISITION with the honest three-state exit
-// classification (the shared flock authority; the conflict code means the continuation provably never
-// started), and RE-INVOCATION OF THE ORIGINAL ADMITTED ENTRY (the fenced command is `gunbc run` of the very
-// entry function, source roots, entry file, function name and arguments exactly as supplied, plus the
-// caller's env and cwd — env(1) adds bindings and passes the environment through; the wrap never
-// re-interprets what the entry means). Entries supply ONLY their invocation identities and fold the verdict
-// into their own exit vocabulary (the transaction folds contention into its refusal receipt — the
-// exactly-one-receipt contract holds because the OUTER fold, not the child, owes the receipt when the
-// continuation provably never started). The CHILD RE-ADMITS from the inode and mints its own warrants
-// under the held lease: nothing sealed crosses the fork.
-
-// The child carries the admitted self-image digest under this binding; env(1) preserves everything else.
 data deployment_execution_lease_self_digest_env: NonEmptyStr = "GUNBC_DEPLOYMENT_EXECUTION_SELF_DIGEST"
 
-// THE ACTUAL INVOCATION IS THE CONTRACT (manager P1-3b, side-chat ruling B). Entries still supply only
-// their invocation IDENTITIES — but the continuation the outer fences is no longer a re-spelling this
-// module keeps: it is what the CI step ACTUALLY ran, observed once from the kernel's record of the
-// running gunbc (/proc/<pid>/cmdline of the validated parent pid). A hand-coded pair of relative source
-// roots was evidence of an invocation only for as long as nobody changed the workflow step; equality
-// with the actual invocation is now structural — the words ARE the captured words. What is demanded
-// before a single word reaches a wrap: the invocation is a `gunbc run`; exactly one --entry whose value
-// equals this entry's own entry file, and exactly one --function whose value equals this entry's own
-// function name (the self-consistency guard that refuses a gate called for one entry while the process
-// is another); every word inside the admitted shape (letters, digits and ".-/_:=" — whitespace, quotes
-// and control bytes refuse the whole capture, located). The capture is ONE read. THE FRAMING IS THE
-// KERNEL'S, NOT A TRANSFORMATION'S: the record is NUL-delimited, so a newline byte inside the file can
-// only be an embedded byte inside ONE argument — an argument that was written with a line break would
-// gain a fake word boundary under tr. Such a record is AMBIGUOUS and the command refuses it (exit 94)
-// BEFORE any transformation; only a record whose newline observation SUCCEEDS and reads exactly zero —
-// where NUL and line agree word for word — is transformed. An observation that does not succeed, or
-// answers outside a decimal number (the count command unavailable, erroring, or malformed), refuses with
-// its own located exit (95): a failed observation must never be read as "zero newlines" and fall through
-// to the split (fail-closed; the side chat reproduced the fail-open reading of the earlier form).
-// The trailing NUL's empty line is the only empty line the fold drops (an empty
-// WORD in the middle stays and refuses).
 fn deployment_execution_lease_invocation_capture_command(pid: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: lease_sh_program(),
@@ -1403,9 +1027,6 @@ type DeploymentExecutionLeaseInvocation
   = InvocationCaptured { argv_tail: List<String> }
   | InvocationRefused { cause: NonEmptyStr }
 
-// THE GUARD'S TWO QUESTIONS, pure: how many times does the flag appear, and what value (if any) does
-// its FIRST appearance carry. Both must answer exactly: one appearance, and the value equals what this
-// gate was called to fence.
 fn deployment_execution_lease_flag_count(words: List<String>, flag: String) -> Int {
   match words {
     Empty => 0
@@ -1474,8 +1095,6 @@ fn deployment_execution_lease_invocation_capture(
         Empty =>
           InvocationRefused { cause: "the running process's argv was empty — nothing identifies an invocation (fail-closed)" as NonEmptyStr }
         Cons { head: _, tail: tail } =>
-          // argv[0] is the outer's own spelling of its image; the continuation re-spells it through
-          // /proc/<pid>/exe below, so the tail — the invocation as the step wrote it — is what travels.
           match tail {
             Empty =>
               InvocationRefused { cause: "the invocation carries no words after the program name — nothing to re-invoke (fail-closed)" as NonEmptyStr }
@@ -1530,12 +1149,6 @@ fn deployment_execution_lease_flag_report(words: List<String>, flag: String) -> 
   }
 }
 
-// THE CONTINUATION WORDS: env(1) adds EXACTLY the two named bindings and passes environment and cwd
-// through unchanged; the program is not a remembered pathname but THE KERNEL'S STABLE REFERENCE TO THE
-// RUNNING OUTER — /proc/<pid>/exe, re-resolved by the kernel at exec time while the outer is alive
-// (blocked waiting for the fenced run). A pathname observed earlier could be replaced during the wait
-// gap; the magic link cannot: it names the image the outer IS. The pid is the validated digit row from
-// the same observation series that admitted the digest agreement.
 fn deployment_execution_lease_continuation_words(
   pid: NonEmptyStr,
   digest: NonEmptyStr,
@@ -1547,9 +1160,6 @@ fn deployment_execution_lease_continuation_words(
   )
 }
 
-// THE ENVIRONMENT PREFIX: exactly two added bindings — the continuation-role marker (route selector) and
-// the admitted self-image digest — through env(1), which passes the caller's environment and cwd through
-// unchanged. The digest is a validated hex row, never ambient text.
 fn deployment_execution_lease_env_words(digest: NonEmptyStr) -> List<String> {
   [
     "env",
@@ -1557,19 +1167,6 @@ fn deployment_execution_lease_env_words(digest: NonEmptyStr) -> List<String> {
     concat(deployment_execution_lease_self_digest_env as String, "=", digest as String),
   ]
 }
-
-// ------------------------------------------- the self-image, grounded in THIS process (side-chat ruling B)
-//
-// WHY THE OBVIOUS SPELLINGS ARE WRONG (the ruling's traps, kept in the comment so nobody re-invents them):
-// dispatching `readlink /proc/self/exe` as an external command observes READLINK's image, not gunbc's;
-// handing /proc/self/exe to flock resolves in FLOCK's context. The ground is the correct /proc/<pid>/exe:
-// the shared argv wall execs the command directly, so the sh this probe runs has the gunbc process as its
-// PARENT — `$PPID` in that sh is the gunbc pid, exactly the /proc/<pid>/exe form (precedent:
-// src/v1/stage0/src/closure_identity.rs reads its own mapped image through /proc/self/exe). PATH ALONE IS
-// NOT ENOUGH: the digest of /proc/<pid>/exe (which follows to the RUNNING image even if the path was
-// unlinked) must AGREE with the digest of the path being re-invoked — a replaced image at that path
-// refuses rather than running a different image. The child repeats the path-digest check against the
-// digest the outer admitted (env, above), closing the replace-between-admission-and-exec window.
 
 type SelfImageObservation
   = SelfImageObserved { pid: NonEmptyStr, path: NonEmptyStr, digest: NonEmptyStr }
@@ -1579,20 +1176,14 @@ fn lease_self_sh_command(script: String, operand: String) -> ArgvCommand {
   argv_command(program: lease_sh_program(), arguments: ["-c", script, "sh", operand])
 }
 
-// THE PID PROBE: sh's own parent is the gunbc process (the wall execs argv[0] directly — no shell
-// sandwich). Digits only, non-empty.
 fn deployment_execution_lease_self_pid_command() -> ArgvCommand {
   lease_self_sh_command(script: "echo $PPID", operand: "sh")
 }
 
-// THE PATH OF THE RUNNING IMAGE: /proc/<pid>/exe READEd as a link, by the kernel's own answer.
 fn deployment_execution_lease_self_exe_path_command(pid: NonEmptyStr) -> ArgvCommand {
   lease_self_sh_command(script: "readlink \"/proc/$1/exe\"", operand: pid as String)
 }
 
-// THE DIGESTS: sha256sum follows symlinks — the digest of "/proc/<pid>/exe" is the digest of the RUNNING
-// image, and the digest of <path> is the file at the re-invocation target. Agreement is computed by the
-// pure fold below, never here.
 fn deployment_execution_lease_digest_of_proc_exe_command(pid: NonEmptyStr) -> ArgvCommand {
   lease_self_sh_command(script: "sha256sum \"/proc/$1/exe\" | cut -d\" \" -f1", operand: pid as String)
 }
@@ -1601,8 +1192,6 @@ fn deployment_execution_lease_digest_of_path_command(path: NonEmptyStr) -> ArgvC
   lease_self_sh_command(script: "sha256sum \"$1\" | cut -d\" \" -f1", operand: path as String)
 }
 
-// THE SHAPE LAWS. pid: kernel digits, non-empty. path: absolute, no whitespace/control bytes (a digest-
-// or word-shaped surprise in a path is a refusal, not a quoting exercise). digest: exactly 64 hex digits.
 fn deployment_execution_lease_pid_digits(s: String) -> Bool {
   deployment_execution_lease_fd_digits(s: s)
 }
@@ -1633,9 +1222,6 @@ fn deployment_execution_lease_hex_digit(cp: Int) -> Bool {
   deployment_execution_lease_digit(cp: cp) || (cp >= 97 && cp <= 102)
 }
 
-// THE AGREEMENT, pure and production-consumed: the running image's digest and the re-invocation target's
-// digest must be EQUAL (lowercase hex, both shape-validated before comparison). Disagreement is a named
-// refusal — the other image never runs.
 type SelfImageAgreement
   = ImageAgreementEstablished {}
   | ImageAgreementRefused { cause: NonEmptyStr }
@@ -1657,8 +1243,6 @@ fn deployment_execution_lease_read_text(cmd: ArgvCommand) -> ProcessOutcome {
   run_shell_command_capture(command: cmd, transport: LocalExec)
 }
 
-// THE SELF-IMAGE OBSERVATION, sequenced: pid -> path -> the two digests -> agreement. Any unreadable or
-// misshapen reading refuses with a located cause; nothing downstream of a refusal runs.
 fn deployment_execution_lease_self_image() -> SelfImageObservation {
   let pid_text = deployment_execution_lease_read_text(cmd: deployment_execution_lease_self_pid_command())
   match pid_text {
@@ -1738,13 +1322,6 @@ fn deployment_execution_lease_self_image() -> SelfImageObservation {
   }
 }
 
-// THE CHILD'S ADMITTED-IMAGE RECHECK, pure over the process observations: THE JUDGMENT IS A FUNCTION OF
-// THE RUNNING IMAGE AND THE ADMITTED DIGEST ONLY. `pathname` is the observation of the OLD PATHNAME —
-// production performs NO such read (it passes ProcessOutputAbsent: the child never consulted a pathname)
-// and the judgment never consults it either; it stays in the signature so the witness can hand the check
-// a REPLACED or UNLINKED pathname observation (ProcessRefused, or a Present digest that disagrees) and
-// prove the admitted run still stands. A correctly executed admitted image must never be refused because
-// the file at some old path moved — the kernel's /proc/<pid>/exe names the image the process IS.
 fn deployment_execution_lease_child_image_recheck(
   running: ProcessOutcome,
   pathname: ProcessOutcome,
@@ -1778,10 +1355,6 @@ fn deployment_execution_lease_child_image_recheck(
   }
 }
 
-// THE CHILD'S ADMITTED-IMAGE RECHECK, production route: the pid probe and the /proc/<pid>/exe digest —
-// both kernel reads of THIS running process — and the judgment above. The old pathname takes no part:
-// no read of it is performed here, and the judgment is built to exclude it. A missing/shape-violating
-// expectation is a located refusal (the child never proceeds on an unadmitted image).
 fn deployment_execution_lease_child_image_check(expected: String?) -> SelfImageAgreement {
   match expected {
     Absent => ImageAgreementRefused { cause: "the fenced child carries no admitted self-image digest (the wrap always sets it; an outside caller did not build this child)" as NonEmptyStr }
@@ -1808,11 +1381,6 @@ fn deployment_execution_lease_child_image_check(expected: String?) -> SelfImageA
   }
 }
 
-// THE ENTRY VERDICT: what the shared gate answers, in vocabulary each entry folds into its own contract.
-// OuterRan carries the honest three-state classification of the fenced run; a refusal is located and owes
-// the entry's refusal path (the transaction writes its refusal receipt from OuterHeldByOther and
-// OuterFailed — the continuation provably did not run or did not complete, and the exactly-one-receipt
-// contract is the OUTER's to keep).
 type DeploymentExecutionEntryVerdict
   = ProceedUnlocked {}
   | ChildAdmitted { inode_identity: NonEmptyStr }
@@ -1821,9 +1389,6 @@ type DeploymentExecutionEntryVerdict
   | OuterFailed { exit_code: Int, stderr: String }
   | EntryRefused { cause: NonEmptyStr }
 
-// THE PURE GATE DECISION: mode selects whether the lease applies at all (NotPairDelivered proceeds
-// byte-for-byte as before, no lease commands run — the tested Q2 arm); within PairDelivered the marker
-// selects the route through the SAME fold pair-deliver uses.
 type DeploymentExecutionGateDecision
   = GateProceedUnlocked {}
   | GateOuterWrap {}
@@ -1848,15 +1413,6 @@ fn deployment_execution_lease_gate_decision(marker: String?, mode: PairDelivery)
   }
 }
 
-// THE SHARED GATE, production-consumed by every fenced apply entry. The LOCK PATH IS DERIVED HERE and only
-// here for this route, from the admitted identity members and the mode's own base root through
-// deployment_execution_lease_path — the same single derivation pair-deliver uses, so at the flip the first
-// PairDelivered apply and the delivery timer address the identical inode. NotPairDelivered runs NOTHING
-// here beyond the pure decision (the tested Q2 arm). PairDelivered outer: bind (create-only mint +
-// read-back) then the fenced run through the shared flock authority with the bounded wait the entry
-// supplies. PairDelivered child: the five reads at the derived path, then the admitted-image recheck. A
-// wrong marker is terminal — no re-wrap, ever (the only leg that builds a wrap is the outer arm, and the
-// outer arm is unreachable with a marker set).
 fn deployment_execution_lease_entry_gate(
   marker: String?,
   mode: PairDelivery,
@@ -1909,12 +1465,6 @@ fn deployment_execution_lease_entry_gate(
             host_identity: host_identity,
             base_root: base_root as String,
           )
-          // THE ORDER IS THE POLICY: the self-image (which includes the replaced-path refusal) and the
-          // captured invocation are decided BEFORE the bind, and the bind — the first act that can write
-          // anything — is decided before any wrap word exists. assess_and_admit and the role-singleton
-          // install live in the continuation the child re-enters, which only ever runs under the held
-          // lease. The observations here read the PROCESS and the GROUND; none of them mutates the
-          // deployment.
           match deployment_execution_lease_self_image() {
             SelfImageUnobservable { cause: cause } => EntryRefused { cause: cause }
             SelfImageObserved { pid: pid, path: _, digest: digest } =>
@@ -1933,13 +1483,6 @@ fn deployment_execution_lease_entry_gate(
                     base_root: base_root as String,
                     allowed_base_root_owners: allowed_base_root_owners,
                   )
-                  // THE INSTALL-ARM PUBLICATION (side-chat #17857 P1-1): an acquire-only bind refusal at a
-                  // deployment whose setup HAS install privilege is the flip's first tick — the one moment
-                  // the claim must come into being. The gate, not the bind and never the service-user
-                  // timer, publishes it once through the deployment's existing install privileges (the
-                  // sudo -n roster the setup itself runs under — no new privileged effect), and re-binds.
-                  // An entry without install authority keeps the plain located refusal: nothing is created
-                  // and the cause names the remedy. The bind itself stays acquire-only for every caller.
                   let bound =
                     match first_bind {
                       LeaseBound {} => first_bind

@@ -61,28 +61,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── RETIRED WITH THE SECOND SLOT ───────────────────────────────────────────────────────────────
-//
-// Three claims lived here — witness_blue_active_selects_green_idle,
-// witness_green_active_selects_blue_idle and
-// witness_unknown_or_unparseable_route_refuses_before_slot_selection — over
-// srv1_blue_green_slot_selection and the tailscale status fixture that fed it. They are retired
-// rather than repointed because their subject was the SELECTOR: which of two slots is currently
-// serving, so the other may be deployed into. With one deployment there is no idle slot to pick
-// and the function is gone, so every one of them would have to be re-pointed at a question nobody
-// asks. gunbc.design_argument::guarantee_ladder's dissolution rule keeps evidence for surviving claims, not evidence
-// whose only subject is retired, and the third claim is the one worth naming: it asserted that an
-// unknown or unparseable route REFUSES instead of guessing a slot. That refusal has no subject
-// either — nothing selects — but the property it protected did not vanish, it moved: the deploy now
-// targets one declared spec, so the route is never inferred from observed state at all. The class
-// is closed by construction rather than by a check, which is the strictly better end state and the
-// reason this retires clean instead of leaving a gap.
-//
-// HONESTLY LOST with them: idle-slot discovery. A deploy into the live slot has no idle twin to
-// stage in, so a bad release is downtime rather than a held-back cutover. That is stated in
-// the annotation on gunbc.live_deploy.apply live_deploy_fold as the accepted cost of the
-// operator's single-deployment ruling, not papered over here.
-
 fn fixture_converged_mutation() -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
   Converged {
     evidence: ShellEffectApplied {
@@ -146,12 +124,6 @@ test fn witness_red_control_pending_readiness_cannot_converge() -> Bool {
   )
 }
 
-// THE DISPATCH READ-BACK PROBE, as a TYPED READ (the site's retained bash script dissolved;
-// delete-first with its builder). The boundary legs are asserted here with each boundary value
-// SUPPLIED (gunbc.design_argument::single_authority witness rule), and the old script's bounded-get pins survive as typed argv words.
-// Every refusal string is the dissolved script's own, verbatim. The script's digest leg was withdrawn on
-// 2026-11-26 (gunbc.rung_drop dispatch_readback_digest_equality_withdrawn): the readback observes that the
-// admitted process's dispatch route answers a well-formed document, and carries no expected digest.
 fn dispatch_readback_boundary_port() -> Int {
   deployment_plan_listen_port(spec: deployment_spec_srv1())
 }
@@ -173,14 +145,10 @@ fn dispatch_readback_url() -> String {
   )
 }
 
-// A REAL DISPATCH DOCUMENT, produced by the route's own body producer over the carrier-free tree projection --
-// a pure value, so the claim reads no event log.
 fn dispatch_readback_tree_body() -> String {
   roadmap_site_dispatch_json_body_over(plan: roadmap_site_tree_projection())
 }
 
-// (1) curl failed — the hermetic http GET mock's shape (success:false, body:"") supplied as the
-// boundary: the read did not happen, so the observation must refuse on the curl leg.
 test fn witness_dispatch_readback_curl_failure_refuses_verbatim() -> Bool {
   match live_deploy_dispatch_readback_verdict(
     intent: dispatch_readback_boundary_intent(),
@@ -195,8 +163,6 @@ test fn witness_dispatch_readback_curl_failure_refuses_verbatim() -> Bool {
   }
 }
 
-// (2) the positive boundary: an ACTUAL dispatch body converges, and the read-back bytes ARE the evidence —
-// more faithful than the old script's static receipt echo.
 test fn witness_dispatch_readback_dispatch_body_converges_with_readback_bytes() -> Bool {
   let body = dispatch_readback_tree_body()
   match live_deploy_dispatch_readback_verdict(
@@ -207,17 +173,12 @@ test fn witness_dispatch_readback_dispatch_body_converges_with_readback_bytes() 
   ) {
     Converged { evidence: ShellEffectApplied { exit_code: code, stdout: out, stderr: err }, applied: _ } =>
       code == 0 && out == body && err == ""
-    // the readback's own evidence is the shell's applied receipt; the other two HostEffectEvidence
-    // shapes (a 3-variant sum) are the exhaustive fallthrough for the specific pattern above.
     Converged { evidence: ConvergePlanApplied { exit_code: _, stdout: _ }, applied: _ } => false
     Converged { evidence: ToolchainHomeInterferenceDiscriminated, applied: _ } => false
     NotConverged { reason: _, applied: _ } => false
   }
 }
 
-// (3) dispatch json parse failed — a body that is not JSON, and the EMPTY body a mock GET answers with
-// success, both refuse on the parse leg. Red if the verdict admitted on `success` alone: with the digest leg
-// withdrawn, the parse leg is the only thing standing between an answered-but-empty route and a green readback.
 test fn witness_dispatch_readback_unparseable_or_empty_body_fails_parse_leg() -> Bool {
   let parse_refusal = "roadmap-site-readback: dispatch json parse failed"
   let not_json = match live_deploy_dispatch_readback_verdict(
@@ -241,8 +202,6 @@ test fn witness_dispatch_readback_unparseable_or_empty_body_fails_parse_leg() ->
   not_json && empty
 }
 
-// The bounded-get pins the old script carried (--connect-timeout, --max-time 5, the dispatch url)
-// survive as TYPED ARGV WORDS — no shell, no quoting, the url a parameter, the bounds kernel ops.
 test fn witness_dispatch_readback_argv_is_bounded_typed_words() -> Bool {
   let argv = live_deploy_dispatch_readback_argv(port: dispatch_readback_boundary_port())
   string_list_contains(xs: argv, wanted: "curl")
@@ -254,9 +213,6 @@ test fn witness_dispatch_readback_argv_is_bounded_typed_words() -> Bool {
     && string_list_contains(xs: argv, wanted: dispatch_readback_url())
 }
 
-// Inhabitance on the REAL ROUTE (gunbc.design_argument::single_authority): host_effect_apply(LiveDeployDispatchReadback, LocalShell)
-// reaches the typed read and, under the hermetic GET mock ({success:false, body:""}), refuses on
-// the curl leg — an observation never silently Converges when the read did not happen.
 test fn witness_dispatch_readback_local_route_typed_curl_failure() -> Bool {
   match host_effect_apply(
     target: HostOs { node: srv1_host },
@@ -270,9 +226,6 @@ test fn witness_dispatch_readback_local_route_typed_curl_failure() -> Bool {
   }
 }
 
-// RED (discriminating): EmitArtifactThenThinRun has no thin argv against an observation and keeps
-// its refusal — now in the per-effect template's TYPED words, no longer the shell carrier's. It
-// must NOT read as a retained-shell refusal (that marker died with the script).
 test fn witness_dispatch_readback_emit_transport_refuses_typed_not_shell() -> Bool {
   match host_effect_apply(
     target: HostOs { node: srv1_host },
@@ -291,12 +244,6 @@ test fn witness_dispatch_readback_emit_transport_refuses_typed_not_shell() -> Bo
   }
 }
 
-// THE READBACK NO LONGER DEPENDS ON WHICH EVENT SET THE ROUTE FOLDED. Two dispatch documents the route can
-// serve for one tree -- over the declared rows, and over a projection refused for an unreadable roster -- differ
-// in their digest, and both converge: the readback's subject is that the route answers a well-formed document.
-// Red is the withdrawn digest leg: with a candidate-carried digest, at most one of the two bodies could match it,
-// so the other refused "digest mismatch" (the deploy-time spurious mismatch an event landing between candidate and
-// readback used to cause).
 test fn witness_dispatch_readback_admits_every_event_set_the_route_can_fold() -> Bool {
   let tree_body = dispatch_readback_tree_body()
   let refused_body = roadmap_site_dispatch_json_body_over(plan: supplied_refused_projection())
@@ -317,8 +264,6 @@ fn dispatch_readback_converges(body: String) -> Bool {
   }
 }
 
-// THE EFFECT THE APPLY BUILDS NAMES ONLY THE DEPLOYMENT'S PORT: there is no candidate-carried expectation left
-// for it to carry.
 test fn witness_dispatch_readback_effect_names_the_deployment_port() -> Bool {
   match live_deploy_dispatch_readback_effect(spec: deployment_spec_srv1()) {
     LiveDeployDispatchReadback { port: p } => p == dispatch_readback_boundary_port()

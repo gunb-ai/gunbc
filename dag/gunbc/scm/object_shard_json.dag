@@ -17,27 +17,12 @@ import gunbc.scm.object_store {
 }
 import gunbc.scm.object_table_json { encode_object, EncodePositions, decode_object_table, DecodeAcc }
 
-// THE OBJECT SHARD, RE-GRAINED AT FIRST SAVE (2026-09-23): one shard per object put 7,050 host
-// reads on the cold load path, and every Filesystem.Read rides the wrapped host call (~0.6s
-// observed per call on the contended srv2 instance) -- the reads, not the parse, were the wall. A
-// shard now carries a BATCH of up to shard_batch_size objects in the store's own order; a shard
-// is sealed by size and named by the content hash of its members' identities, so a sealed shard's
-// bytes never change and a save rewrites nothing but the open tail shard and the small index.
-// The content-addressed law is unchanged, one level coarser: the shard's identity derives from
-// the content identities it carries.
 data object_shard_format_tag: NonEmptyStr = "gunbc-scm-object-shard/v2" as NonEmptyStr
 
-// v1 SHARDS (the same day's first grain, one object per document) ARE READ, NOT RETIRED: a
-// running belt may already persist them, and the v2 partition skips sealed shards by name -- so a
-// v1-sealed shard survives until a rewrite, and the reader must go on accepting it. The v1 law is
-// the content-addressed law one level finer: the name derives from the single member's own
-// content identity, and a shard whose bytes derive another identity is refused, never re-bound.
 data object_shard_format_tag_v1: NonEmptyStr = "gunbc-scm-object-shard/v1" as NonEmptyStr
 
 data shard_batch_size: Int = 512
 
-// The shard identity derives from the member identities it carries, in order -- two shards holding
-// the same members are the same shard, and a shard whose bytes derive another identity is refused.
 fn shard_identity_of(member_digests: List<String>) -> String {
   content_hash_atom(
     value: join([
@@ -195,10 +180,6 @@ fn decode_object_shard(text: String) -> ObjectShardDecode {
   }
 }
 
-// THE SHARD LAYOUT IS THE CODEC'S OWN VOCABULARY: an envelope at <dir>/<name>.gunbc-repository.json
-// shards into flat siblings <dir>/<name>.object.<digest>.json (no new directory -- the Filesystem
-// interface has no mkdir, and the directories a repository lives in already exist). Both the writer
-// and the reader derive addresses here, so they cannot disagree about one.
 type ShardPathAcc {
   skipped: Bool
   kept: List<String>
@@ -236,10 +217,6 @@ fn envelope_base_name(path: String) -> String {
   }
 }
 
-// THE FULL FILE NAME, for the listing observation a compare-and-set guard makes: absence is
-// established by a successful directory listing naming (or not naming) this entry, never by a
-// failed read. The last-segment shape is envelope_base_name's own; a path with no separator names
-// itself, the same fallback the base-name read carries.
 fn envelope_file_name(path: String) -> String {
   match (split(s: path, delimiter: "/")).last() {
     Present { value: name } => name
@@ -259,20 +236,6 @@ fn object_shard_path_for(envelope_path: String, identity_digest: String) -> Stri
   ], "")
 }
 
-// THE PARTITION IS DETERMINISTIC OVER THE STORE'S OWN ORDER: batches of shard_batch_size, sealed
-// by size; the open tail grows until it seals. A save rewrites only the tail (bounded by the batch
-// size) plus the index; every sealed shard is skipped by name. The basis is the stored order and
-// not a dependency re-sort because a re-sort is not stable across a load/save cycle (measured
-// 2026-09-23: fourteen shards rewritten for a two-object change) -- the stored order loads back
-// exactly as written, and store mutations append, so a sealed shard's membership never moves and
-// no operation reads or rewrites a batch it did not change.
-//
-// A CORPUS MANIFEST IS ALWAYS ALONE IN ITS SHARD (2026-10-03, the affected-set capture). A capture's
-// one content demand on history is its base commit's manifest; while manifests shared batches with
-// the sources they name, reading that one manifest decoded up to shard_batch_size source objects
-// beside it (srv2's shards reached 23 MB). A manifest is the unit a commit freezes, so it is the
-// unit a shard holds: reading a commit's root is one manifest-sized decode at any repository size.
-// Sources and nodes keep the batched grain, where the per-file read count is what the batch bought.
 type ShardPartitionAcc {
   current: List<ScmObject>
   sealed: List<List<ScmObject>>
@@ -313,8 +276,6 @@ fn shard_partition(objects: List<ScmObject>) -> List<List<ScmObject>> {
   }
 }
 
-// THE OBJECT ROSTER OF A PARTITION: one row per object, naming the shard that holds it. The writer
-// derives it from the same partition it writes, so a row can name only a shard this save writes.
 fn shard_rostered_rows(shard: List<ScmObject>) -> List<RosteredObject> {
   let digest = shard_identity_of(member_digests: shard_members_of(objects: shard))
   map(shard, o => RosteredObject { identity: scm_object_identity(object: o), kind: scm_object_kind(object: o), shard: digest })

@@ -16,11 +16,6 @@ test fn srv3_user_data_is_cloud_config_autoinstall() -> Bool {
     && string_contains(s: ud, pattern: "  interactive-sections: []")
 }
 
-// THE KEY-ONLY POSTURE, IN THE RENDERED BYTES (dashboard node adhoc-dfa3a487). srv3's install document
-// carries NO identity section — the section that used to name the hostname AND carry the committed
-// password hash is gone, its account replaced by one locked cloud-init user with the fleet's keys.
-// Patterns avoid leading indentation so they assert the document's MEANING, not the layout module's
-// choice of indent unit.
 test fn srv3_user_data_is_key_only_no_identity_block() -> Bool {
   let ud = srv3_rendered_user_data()
   !string_contains(s: ud, pattern: "identity:")
@@ -38,10 +33,6 @@ test fn srv3_user_data_enables_remote_access_and_locale() -> Bool {
     && string_contains(s: ud, pattern: "name: ubuntu")
 }
 
-// THE FLEET'S KEYS, CANONICAL, WITH PASSWORD SSH OFF. The key-only route writes the canonical public
-// key line — keytype and blob, no comment — because the document it produces is the one the
-// public-seed contract admits and a comment there makes the very same bytes inadmissible at the edge
-// (gunbc.os_install_emit.autoinstall_authorized_key_line). The comment spellings are asserted ABSENT.
 test fn srv3_user_data_bakes_fleet_keys_and_disables_password_ssh() -> Bool {
   let ud = srv3_rendered_user_data()
   string_contains(s: ud, pattern: "authorized-keys:")
@@ -51,14 +42,9 @@ test fn srv3_user_data_bakes_fleet_keys_and_disables_password_ssh() -> Bool {
     && !string_contains(s: ud, pattern: "fleet-automation@gunbc")
     && string_contains(s: ud, pattern: "allow-pw: false")
     && string_contains(s: ud, pattern: "shell: /bin/bash")
-    // The account has no password, so its sudo rule must not ask for one. Matched on its marker word so
-    // the claim holds whichever way the YAML renderer chooses to quote the scalar; the contract's closed
-    // list admits only this one rule (gunbc.provisioning.public_nocloud_seed).
     && string_contains(s: ud, pattern: "NOPASSWD")
 }
 
-// The rendered user-data, or "" when the writer refuses: every claim above asserts content the
-// refused value does not have, so a refusal cannot pass one.
 fn srv3_rendered_user_data() -> String {
   match autoinstall_user_data(payload: srv3_ubuntu_autoinstall) {
     AutoinstallUserDataRendered { content: c } => c

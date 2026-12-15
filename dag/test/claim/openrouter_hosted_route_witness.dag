@@ -57,11 +57,6 @@ import gunbc.harness.harness_cli { harness_turn_exit, harness_default_max_token_
 import std.process { ExitSuccess, ExitFailure }
 import std.measure { token_count }
 
-// ── THE QUOTA REFUSAL: a full pool stops the request before it is sent ──────────────────────
-//
-// Supplied lease answers at the decision's own interface (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface): the leases are gunbc.fabric.fabric_quota's subject and are witnessed there.
-
 fn w_leased(reference: String) -> QuotaLease {
   QuotaLeased {
     grant: LeaseGrant {
@@ -77,8 +72,6 @@ fn w_leased(reference: String) -> QuotaLease {
   }
 }
 
-// RED: the day pool is full after the minute pool leased. The round refuses as FULL, and the minute
-// lease is named as owed back -- a refusal that kept it would hold a slot for a request never sent.
 test fn hosted_round_refuses_full_when_the_day_pool_is_full_and_returns_the_minute_lease() -> Bool {
   match hosted_round_decision(minute: w_leased(reference: "m"), day: Present { value: QuotaFull { wire: "openrouter-free-models-day: 1000/1000" } }) {
     RoundRefusedFull { wire: w, minute_to_return: Present { value: QuotaLeased { grant: g, partition: _, store: _, limit: _ } } } =>
@@ -89,7 +82,6 @@ test fn hosted_round_refuses_full_when_the_day_pool_is_full_and_returns_the_minu
   }
 }
 
-// RED: the minute pool is full, so the day pool is never asked and nothing is owed back.
 test fn hosted_round_refuses_full_when_the_minute_pool_is_full_and_asks_nothing_else() -> Bool {
   match hosted_round_decision(minute: QuotaFull { wire: "openrouter-free-models-minute: 20/20" }, day: none) {
     RoundRefusedFull { wire: w, minute_to_return: Absent } => w.contains("free-models-minute")
@@ -99,7 +91,6 @@ test fn hosted_round_refuses_full_when_the_minute_pool_is_full_and_asks_nothing_
   }
 }
 
-// CONTROL: both pools leased is the only arm that posts.
 test fn hosted_round_posts_only_when_both_pools_leased() -> Bool {
   match hosted_round_decision(minute: w_leased(reference: "m"), day: Present { value: w_leased(reference: "d") }) {
     RoundBothLeased { minute: _, day: _ } => true
@@ -108,14 +99,11 @@ test fn hosted_round_posts_only_when_both_pools_leased() -> Bool {
   }
 }
 
-// A FULL ROUND IS A REFUSAL EXIT, NOT A COMPLETED TURN.
 test fn a_hosted_quota_full_turn_exits_as_a_refusal() -> Bool {
   let o = TurnHostedQuotaFull { wire: "openrouter-free-models-minute: 20/20", steps_taken: 2 }
   harness_outcome_label(outcome: o) == "hosted-quota-full"
     && (match harness_turn_exit(outcome: o) { ExitSuccess => false  ExitFailure { code, reason: _ } => code == 1 })
 }
-
-// ── THE 402 DECODE: limit_source is a closed set and names which budget refused ─────────────
 
 test fn a_402_from_the_key_limit_decodes_to_the_key_spend_limit() -> Bool {
   match openrouter_decode_error_body(body: "{\"error\":{\"code\":402,\"message\":\"Key limit exceeded\",\"metadata\":{\"limit_source\":\"openrouter_key_limit\",\"remedy_hint\":\"raise the key limit\"}}}") {
@@ -133,7 +121,6 @@ test fn a_402_from_the_in_flight_budget_carries_its_reason() -> Bool {
   }
 }
 
-// RED: an unpublished limit_source refuses rather than decoding as the nearest of three.
 test fn a_402_with_an_unpublished_limit_source_refuses_to_decode() -> Bool {
   match openrouter_decode_error_body(body: "{\"error\":{\"code\":402,\"message\":\"x\",\"metadata\":{\"limit_source\":\"openrouter_mystery_budget\"}}}") {
     OpenRouterErrorUndecodable { cause: c } => c.contains("openrouter_mystery_budget")
@@ -141,7 +128,6 @@ test fn a_402_with_an_unpublished_limit_source_refuses_to_decode() -> Bool {
   }
 }
 
-// RED: a 402 naming no budget is not decodable as a payment refusal.
 test fn a_402_without_a_limit_source_refuses_to_decode() -> Bool {
   match openrouter_decode_error_body(body: "{\"error\":{\"code\":402,\"message\":\"x\"}}") {
     OpenRouterErrorUndecodable { cause: c } => c.contains("limit_source")
@@ -157,9 +143,6 @@ test fn a_429_names_whose_limit_it_was() -> Bool {
   }
 }
 
-// ── THE REASONING LEVEL: mapped to a listed effort or refused ───────────────────────────────
-
-// RED: a listing whose supported efforts lack medium refuses the standard level instead of sending it.
 test fn a_level_mapping_to_an_unlisted_effort_is_refused() -> Bool {
   match harness_openrouter_reasoning_kwargs(unit: NemotronUltraFreeOnOpenRouter, level: ReasoningStandard, supported: [EffortHigh], mandatory: false) {
     ReasoningLevelUnsupported { unit: _, level: _, cause: c } => (c as String).contains("medium")
@@ -167,7 +150,6 @@ test fn a_level_mapping_to_an_unlisted_effort_is_refused() -> Bool {
   }
 }
 
-// RED: a listing that makes reasoning mandatory refuses the off level.
 test fn reasoning_off_is_refused_where_the_listing_makes_reasoning_mandatory() -> Bool {
   match harness_openrouter_reasoning_kwargs(unit: NemotronUltraFreeOnOpenRouter, level: ReasoningOff, supported: [EffortHigh, EffortMedium], mandatory: true) {
     ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => true
@@ -175,8 +157,6 @@ test fn reasoning_off_is_refused_where_the_listing_makes_reasoning_mandatory() -
   }
 }
 
-// CONTROL: the same mapping against the real listing's row sends OpenRouter's reasoning object, never the
-// model's chat-template keys.
 test fn the_standard_level_sends_effort_medium_on_the_real_listing() -> Bool {
   match harness_reasoning_kwargs_for(unit: NemotronUltraFreeOnOpenRouter, level: ReasoningStandard) {
     ReasoningKwargsAdmitted { kwargs: k } => {
@@ -186,8 +166,6 @@ test fn the_standard_level_sends_effort_medium_on_the_real_listing() -> Bool {
     ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => false
   }
 }
-
-// ── THE KEY READ: a key that can spend money is refused ─────────────────────────────────────
 
 test fn a_key_capped_at_zero_on_the_thousand_tier_decodes_both_facts() -> Bool {
   match openrouter_decode_key_read(body: "{\"data\":{\"limit\":0,\"limit_remaining\":0,\"usage\":0,\"is_free_tier\":false,\"free_model_daily_requests\":{\"used\":3,\"limit\":1000,\"remaining\":997}}}") {
@@ -202,7 +180,6 @@ test fn a_key_capped_at_zero_on_the_thousand_tier_decodes_both_facts() -> Bool {
   }
 }
 
-// RED: an uncapped key is refused by name.
 test fn an_uncapped_key_is_refused_as_able_to_spend() -> Bool {
   match openrouter_decode_key_read(body: "{\"data\":{\"limit\":null,\"is_free_tier\":false,\"free_model_daily_requests\":{\"used\":0,\"limit\":1000,\"remaining\":1000}}}") {
     OpenRouterKeyDecoded { key: k } => hosted_key_refusal(key: k).contains("no credit limit")
@@ -210,20 +187,12 @@ test fn an_uncapped_key_is_refused_as_able_to_spend() -> Bool {
   }
 }
 
-// THE TIER SETS THE DAY POOL'S CEILING, and an unpublished ceiling is not a tier.
 test fn the_daily_tier_selects_the_day_pool_ceiling_and_an_unpublished_one_refuses() -> Bool {
   openrouter_free_models_per_day(credits: CreditsPurchasedAtLeastTen).requests == 1000
     && openrouter_free_models_per_day(credits: CreditsPurchasedBelowTen).requests == 50
     && (match openrouter_credits_from_daily_limit(daily_limit: 200) { CreditsTierUnrecognized { daily_limit: n } => n == 200  CreditsTierObserved { credits: _ } => false })
 }
 
-// ── INHABITANCE ON THE REAL PATH ─────────────────────────────────────────────────────────────
-//
-// The real unit's real route, joined from the real listing rows, reaches the real decisions: it is placed
-// by a hosted quota lease rather than a seat; its route is HTTPS and names the listing's model id; the
-// selection over the real field chooses the maximum level for the harness's real max_tokens; and that level
-// renders effort high. Deleting the hosted arm from any of harness_unit_placement, harness_hosted_route_for,
-// the selection or the reasoning seam turns this red.
 test fn the_hosted_nemotron_route_is_quota_leased_https_and_selects_effort_high() -> Bool {
   match harness_hosted_route_for(unit: NemotronUltraFreeOnOpenRouter) {
     Absent => false
@@ -243,8 +212,6 @@ test fn the_hosted_nemotron_route_is_quota_leased_https_and_selects_effort_high(
   }
 }
 
-// RED: a max_tokens above the listing's completion ceiling leaves no admissible level, and the selection
-// refuses rather than choosing one.
 test fn a_request_above_the_completion_ceiling_selects_no_level() -> Bool {
   match harness_hosted_route_for(unit: NemotronUltraFreeOnOpenRouter) {
     Absent => false
@@ -256,13 +223,6 @@ test fn a_request_above_the_completion_ceiling_selects_no_level() -> Bool {
   }
 }
 
-// ── THE CHARGE FITS ITS WINDOW AT EVERY INSTANT, THROUGH THE REAL POOL ADMISSION ──────────────
-//
-// The pools are the production pools (product.capacity.quota quota_root_pool over the real OpenRouter
-// rows the hosted route carries), the term is the production derivation (gunbc.fabric.fabric_quota
-// quota_term_to_window_end), and admission is product.capacity.pool pool_acquire -- the function a
-// partition append adjudicates with. Only the clock is supplied: an instant one second into a UTC day
-// that is also one second into its minute, and instants one second before the minute and the day end.
 data w_day_start: Int = 1780531200
 
 fn w_charge_admitted(limit: UpstreamRateLimit, at: Int) -> Bool {
@@ -289,8 +249,6 @@ test fn a_hosted_charge_fits_both_real_pools_early_and_late_in_their_windows() -
   }
 }
 
-// RED, THE DEFECT THIS REPLACED: a lease held for the response deadline cannot fit the minute window at
-// any instant, so the pool refuses it as crossing the lapse.
 test fn a_lease_for_the_response_deadline_crosses_the_minute_lapse() -> Bool {
   match harness_hosted_route_for(unit: NemotronUltraFreeOnOpenRouter) {
     Absent => false
@@ -303,10 +261,6 @@ test fn a_lease_for_the_response_deadline_crosses_the_minute_lapse() -> Bool {
   }
 }
 
-// ── THE DAY POOL STARTS FROM WHAT THE UPSTREAM SAYS REMAINS ────────────────────────────────────
-//
-// The remaining count is read by the production reader off a decoded key read, recorded through the
-// fold's own observe_upstream_remaining, and then asked for leases through pool_acquire.
 fn w_key_remaining(used: Int, remaining: Int) -> Nat? {
   match openrouter_decode_key_read(body: join(["{\"data\":{\"limit\":0,\"is_free_tier\":false,\"free_model_daily_requests\":{\"used\":", to_string(used), ",\"limit\":1000,\"remaining\":", to_string(remaining), "}}}"], "")) {
     OpenRouterKeyDecoded { key: k } =>
@@ -334,8 +288,6 @@ fn w_day_headroom(pool: Pool<Count, One>, at: Int) -> Int {
   }
 }
 
-// RED: the upstream reports every free request spent (used = limit, remaining = 0) and the local ledger
-// is fresh -- the day pool admits nothing, so no request is ever sent.
 test fn an_exhausted_upstream_day_leaves_a_fresh_day_pool_no_headroom() -> Bool {
   let day = openrouter_free_models_per_day(credits: CreditsPurchasedAtLeastTen)
   match w_key_remaining(used: 1000, remaining: 0) {
@@ -348,7 +300,6 @@ test fn an_exhausted_upstream_day_leaves_a_fresh_day_pool_no_headroom() -> Bool 
   }
 }
 
-// A PARTIAL REMAINDER IS RESPECTED EXACTLY, and a later reading claiming more never gives any back.
 test fn a_partial_upstream_remainder_is_the_headroom_and_later_readings_never_replenish() -> Bool {
   let day = openrouter_free_models_per_day(credits: CreditsPurchasedAtLeastTen)
   match w_key_remaining(used: 997, remaining: 3) {
@@ -366,11 +317,6 @@ test fn a_partial_upstream_remainder_is_the_headroom_and_later_readings_never_re
   }
 }
 
-// ── A TRANSITION IS CHECKED AGAINST THE FOLDED POOL BEFORE IT IS WRITTEN ─────────────────────────
-//
-// gunbc.fabric.fabric_event_log fabric_pool_transition appends only what product.capacity.pool_events
-// pool_apply_payload advances on the folded pool -- the same function replay applies. These supply the
-// folded pool and ask that function, which is the decision the carrier makes before any write.
 fn w_env(id: String, at: Int, payload: PoolEvent) -> ChainEnvelope<PoolEvent> {
   ChainEnvelope {
     id: id as EventId,
@@ -378,10 +324,6 @@ fn w_env(id: String, at: Int, payload: PoolEvent) -> ChainEnvelope<PoolEvent> {
   }
 }
 
-// RED: the minute lease is taken one second before rollover (its term runs to the window end) and the
-// settlement arrives after it. The transition is refused -- so the checked carrier writes nothing and
-// reports no settlement -- and the CONTROL shows why that matters: the same settlement appended blind
-// makes the whole partition unfoldable.
 test fn a_settlement_after_rollover_is_refused_before_it_could_poison_the_partition() -> Bool {
   let minute = openrouter_free_models_per_minute
   let at = w_day_start + 59
@@ -410,8 +352,6 @@ test fn a_settlement_after_rollover_is_refused_before_it_could_poison_the_partit
   }
 }
 
-// TWO DECREASING UPSTREAM READINGS IN ONE SECOND STAY REPLAYABLE: each hold is named by its own event,
-// so the second is not a duplicate of the first, and the pool ends at the lower reading.
 test fn two_decreasing_upstream_readings_in_one_second_fold_to_the_lower() -> Bool {
   let day = openrouter_free_models_per_day(credits: CreditsPurchasedAtLeastTen)
   let at = w_day_start + 100
@@ -428,12 +368,6 @@ test fn two_decreasing_upstream_readings_in_one_second_fold_to_the_lower() -> Bo
   }
 }
 
-// ── A SEND IN FLIGHT ACROSS THE ROLLOVER IS CHARGED IN THE WINDOW IT MAY ARRIVE IN ───────────────
-//
-// The in-flight partition is the production seat-pool shape (gunbc.harness.harness_seat
-// harness_seat_pool_root) under the production partition name; the carried count is the production
-// hosted_inflight_carried; the charge is the real minute pool's pool_acquire at the amount the round asks
-// for (its own send plus the carried ones). Only the clock and the events are supplied.
 fn w_quota() -> HarnessHostedQuota {
   HarnessHostedQuota { short_hostname: "witness", actor: "hosted-witness" as NonEmptyStr, per_minute: openrouter_free_models_per_minute, per_day: openrouter_free_models_per_day(credits: CreditsPurchasedAtLeastTen) }
 }
@@ -445,7 +379,6 @@ fn w_inflight(events: List<ChainEnvelope<PoolEvent>>) -> Pool<Count, One>? {
   }
 }
 
-// The minute after the rollover, with `n` sends already charged and settled in it.
 fn w_minute_with(n: Nat, at: Int) -> Pool<Count, One>? {
   fold(nat_range_inclusive(lo: 1, hi: n), init: Present { value: quota_root_pool(limit: openrouter_free_models_per_minute) }, f: (acc, i) =>
     match acc {
@@ -475,10 +408,6 @@ fn w_round_admitted(minute: Pool<Count, One>, carried: Nat, at: Int) -> Bool {
   }
 }
 
-// RED: a send admitted at T+58 pauses across the rollover and is still in flight at T+61. With 19 sends
-// already charged in the new minute, the next round must cover 2 -- its own and the carried one -- so it
-// refuses: no request goes out in a window whose quota the paused send may already have spent. The same
-// round with nothing carried is admitted, so the refusal is the carried send's.
 test fn a_send_paused_across_the_rollover_is_charged_in_the_next_window() -> Bool {
   match w_inflight(events: [w_env(id: "s1", at: w_day_start + 58, payload: PoolAcquired { reference: "paused" as NonEmptyStr, amount: 1, term_seconds: 2348 })]) {
     Absent => false
@@ -499,9 +428,6 @@ test fn a_send_paused_across_the_rollover_is_charged_in_the_next_window() -> Boo
   }
 }
 
-// CONTROL: a send made inside its window whose answer arrives much later carries nothing into later
-// windows once its transport returns and its seat is released -- and the send is counted in its own window
-// only once, by its own charge, not by the in-flight count.
 test fn a_send_released_after_a_late_response_carries_nothing_forward() -> Bool {
   match w_inflight(events: [
     w_env(id: "s1", at: w_day_start + 10, payload: PoolAcquired { reference: "slow-answer" as NonEmptyStr, amount: 1, term_seconds: 2348 }),
@@ -514,7 +440,6 @@ test fn a_send_released_after_a_late_response_carries_nothing_forward() -> Bool 
   }
 }
 
-// A SEAT HELD BY A HOLDER THAT DIED IS NAMED WITH ITS RELEASE, so a starved route says what to free.
 test fn a_held_inflight_seat_is_named_with_its_release_in_the_refusal_hint() -> Bool {
   let events = [w_env(id: "s1", at: w_day_start + 58, payload: PoolAcquired { reference: "worker-7@1780531258#round3" as NonEmptyStr, amount: 1, term_seconds: 2348 })]
   match w_inflight(events: events) {
@@ -527,10 +452,6 @@ test fn a_held_inflight_seat_is_named_with_its_release_in_the_refusal_hint() -> 
   }
 }
 
-// ── A 429 FROM THE UPSTREAM IS THE TYPED BACKSTOP, AND IT IS NEVER RETRIED ───────────────────────────
-//
-// The decode is the production decode over the shapes the limits page documents: the error body, and the
-// header dump curl writes (the status line starts a block; only the last block is the answer).
 data w_429_body: String = "{\"error\":{\"code\":429,\"message\":\"Rate limit exceeded: free-models-per-min\",\"metadata\":{\"error_type\":\"rate_limit_exceeded\"}}}"
 
 data w_429_headers: String = "HTTP/2 429\r\ncontent-type: application/json\r\nretry-after: 30\r\nx-ratelimit-limit: 20\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1791265800000\r\n\r\n"
@@ -549,8 +470,6 @@ test fn a_429_decodes_to_the_typed_refusal_with_the_upstreams_retry_hints() -> B
   }
 }
 
-// A RETRY-AFTER THAT IS NOT DELTA-SECONDS IS CARRIED AS TEXT, never read as a number it is not; and a
-// refusal with no hint headers is still a typed refusal, saying so. The LAST block of a dump is the answer.
 test fn a_retry_after_that_is_not_seconds_and_a_missing_hint_are_stated_not_guessed() -> Bool {
   (match openrouter_decode_rate_limited(body: w_429_body, header_dump: HeaderDumpRead { text: "HTTP/2 429\r\nretry-after: Wed, 21 Oct 2026 07:28:00 GMT\r\n\r\n" }) {
     Present { value: r } => (match r.hints.retry_after { RetryAfterUnparsed { text: t } => t.contains("21 Oct 2026")  RetryAfterSeconds { seconds: _ } => false  RetryAfterAbsent => false  RetryAfterUnread { cause: _ } => false })
@@ -571,8 +490,6 @@ test fn a_retry_after_that_is_not_seconds_and_a_missing_hint_are_stated_not_gues
     })
 }
 
-// RED: a header dump that could not be read is NOT "no Retry-After". The upstream may have sent a hint that
-// this process failed to read, so the refusal says the hint is unknown and why, and carries no reset or counters.
 test fn an_unread_header_dump_is_stated_unknown_not_reported_as_no_retry_after() -> Bool {
   match openrouter_decode_rate_limited(body: w_429_body, header_dump: HeaderDumpUnread { cause: "the dump file is absent" }) {
     Absent => false
@@ -585,8 +502,6 @@ test fn an_unread_header_dump_is_stated_unknown_not_reported_as_no_retry_after()
   }
 }
 
-// RED: delay-seconds is 1*DIGIT, and the integer parser would accept a sign, so a signed, fractional or
-// unit-suffixed value is carried as text and never read as a number of seconds.
 fn w_retry_after_of(value: String) -> HttpRetryAfter? {
   match openrouter_decode_rate_limited(body: w_429_body, header_dump: HeaderDumpRead { text: join(["HTTP/2 429\r\nretry-after: ", value, "\r\n\r\n"], "") }) {
     Present { value: r } => Present { value: r.hints.retry_after }
@@ -613,8 +528,6 @@ test fn a_signed_fractional_or_suffixed_retry_after_is_not_read_as_seconds() -> 
     && (match w_retry_after_of(value: "30") { Present { value: RetryAfterSeconds { seconds: n } } => second_count(s: n) == 30  Present { value: _ } => false  Absent => false })
 }
 
-// RED: a 402, or any body that is not a 429, is NOT a rate-limit refusal -- it keeps its own typed error
-// (the 402 limit_source decode above), so a paid-model refusal is never read as a wait-and-retry.
 test fn only_a_429_is_a_rate_limit_refusal() -> Bool {
   (match openrouter_decode_rate_limited(body: "{\"error\":{\"code\":402,\"message\":\"x\",\"metadata\":{\"limit_source\":\"openrouter_key_limit\"}}}", header_dump: HeaderDumpRead { text: w_429_headers }) {
     Absent => true
@@ -623,8 +536,6 @@ test fn only_a_429_is_a_rate_limit_refusal() -> Bool {
     && (match openrouter_decode_rate_limited(body: "not json", header_dump: HeaderDumpRead { text: w_429_headers }) { Absent => true  Present { value: _ } => false })
 }
 
-// THE TURN ENDS ON IT. It is a terminal outcome of the turn -- there is no retry arm in the loop to take --
-// and a refusal exit that says it was not retried and carries the hint into the operator's line.
 test fn a_hosted_rate_limit_ends_the_turn_as_a_refusal_naming_the_hint_and_no_retry() -> Bool {
   match openrouter_decode_rate_limited(body: w_429_body, header_dump: HeaderDumpRead { text: w_429_headers }) {
     Absent => false
@@ -641,10 +552,6 @@ test fn a_hosted_rate_limit_ends_the_turn_as_a_refusal_naming_the_hint_and_no_re
   }
 }
 
-// ── THE SPENDABLE-KEY WALL, AT THE FUNCTION THAT ENFORCES IT ─────────────────────────────────────
-//
-// hosted_access_from_key is what refuses to build a binding; a witness over the rendering helper beside it
-// would stay green if the wall were removed. These decode real key reads and ask the wall itself.
 fn w_bind_from_key(limit_json: String, daily_limit: Int) -> Bool? {
   match openrouter_decode_key_read(body: join(["{\"data\":{\"limit\":", limit_json, ",\"is_free_tier\":false,\"free_model_daily_requests\":{\"used\":0,\"limit\":", to_string(daily_limit), ",\"remaining\":", to_string(daily_limit), "}}}"], "")) {
     OpenRouterKeyUndecodable { cause: _ } => none
@@ -660,9 +567,6 @@ fn w_bind_from_key(limit_json: String, daily_limit: Int) -> Bool? {
   }
 }
 
-// RED: a key with no credit limit, and one with a positive limit, can spend money on a priced model, so no
-// binding is built; the zero-credit key on a published tier is the only one that is. A tier that is neither
-// published value refuses even on the safe key.
 test fn only_a_zero_credit_key_on_a_published_tier_builds_a_binding() -> Bool {
   (match w_bind_from_key(limit_json: "null", daily_limit: 1000) { Present { value: b } => !b  Absent => false })
     && (match w_bind_from_key(limit_json: "5", daily_limit: 1000) { Present { value: b } => !b  Absent => false })
@@ -671,20 +575,6 @@ test fn only_a_zero_credit_key_on_a_published_tier_builds_a_binding() -> Bool {
     && (match w_bind_from_key(limit_json: "0.0", daily_limit: 50) { Present { value: b } => b  Absent => false })
 }
 
-// ── THE REAL LEASE PRODUCER IS EXECUTED, THROUGH THE PRODUCTION CHARGE ───────────────────────────
-//
-// The constructed leases above are for the decision's own boundary. This runs the PRODUCTION charge
-// (harness_hosted_round_charge -> gunbc.fabric.fabric_quota fabric_quota_lease_for) for a host the fleet declares no
-// dashboard instance for: the real producer answers with its typed refusal, the charge turns it into
-// HostedRoundUnleasable naming the host, and nothing is leased, charged or sent. Deleting the producer, or
-// the charge's call to it, turns this red.
-//
-// WHAT THIS DOES NOT EXECUTE, STATED: the producer's success arm -- a seat acquired and settled on a real
-// event-log store -- needs a store, and the floor refuses a new real-execution witness
-// (v2.workflow.floor_changed_witness), so no claim here can stand one up. Its pieces are witnessed at their
-// own interfaces above: the term derivation and admission through the production pool_acquire, and the
-// checked settlement through the replay's own pool_apply_payload. The joined route runs in the post-merge
-// live exercise.
 fn w_unplaced_quota() -> HarnessHostedQuota {
   HarnessHostedQuota { short_hostname: "no-such-host-witness", actor: "hosted-witness" as NonEmptyStr, per_minute: openrouter_free_models_per_minute, per_day: openrouter_free_models_per_day(credits: CreditsPurchasedAtLeastTen) }
 }
@@ -702,7 +592,6 @@ test fn the_production_charge_refuses_through_the_real_lease_producer_for_an_und
     })
 }
 
-// A SETTLEMENT OF A LEASE THAT NEVER EXISTED IS A TYPED REFUSAL, not a recorded charge.
 test fn settling_a_refused_lease_records_nothing() -> Bool {
   match fabric_quota_settle_at(lease: QuotaLeaseRefused { detail: "no dashboard instance is declared for host x" }, actual: 1, now: w_day_start + 59) {
     QuotaSettleRefused { detail: d } => d.contains("nothing to settle")

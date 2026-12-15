@@ -55,11 +55,6 @@ type BmcNetbootServePlan {
   serve_port: Port
   netboot_dir: NonEmptyStr
   boot_interface: NonEmptyStr
-  // THE HOST THIS EDGE INSTALLS. The plan's subject is a typed fact, not an inference: the BMC at
-  // bmc_host is the management interface OF this host, and the netboot client the served seed is
-  // keyed on is THIS host's boot NIC (gunbc.host.host_network_diagnosis.boot_nic_of), never "the
-  // interface that happens to be measured nearby". A plan whose subject has no boot-NIC row cannot
-  // name its client and refuses before staging anything.
   subject_host: HostIdentity
   bulk_iso_url: Uri
   autoinstall: UbuntuAutoinstallPayload
@@ -70,10 +65,6 @@ data srv4_bmc_netboot_serve_plan: BmcNetbootServePlan = BmcNetbootServePlan {
   serve_port: 8080,
   netboot_dir: "/tmp/netboot",
   boot_interface: "eth2",
-  // The typed statement of what this edge is for: 192.168.1.195 is srv4's BMC
-  // (gunbc.fleet.fleet_intent_network srv4_bmc_endpoint, subject EndpointHost srv4), so the host
-  // this serve plan installs is srv4, and its client MAC is srv4's boot NIC from the inventory —
-  // derived from the plan's subject, not hard-wired to srv4's interface row.
   subject_host: operator_host_srv4,
   bulk_iso_url: Uri {
     scheme: Https,
@@ -93,7 +84,6 @@ fn bmc_netboot_uri(plan: BmcNetbootServePlan, path: NonEmptyStr) -> Uri {
   }
 }
 
-// The seed's ds= argument through the one NoCloud token builder (extdeps.os.ubuntu_autoinstall).
 fn bmc_netboot_seed_kernel_arg(plan: BmcNetbootServePlan) -> KernelCmdlineArg {
   nocloud_seedfrom_kernel_arg(datasource: "nocloud-net", seedfrom: uri_wire(uri: bmc_netboot_uri(plan: plan, path: "/nocloud/")) as String)
 }
@@ -135,28 +125,6 @@ fn bmc_netboot_http_boot_entry(plan: BmcNetbootServePlan) -> UefiHttpBootEntry {
   }
 }
 
-// THE SERVED SEED IS THE ADMITTED PUBLIC SEED, NOT A RENDERING. This payload leaves the repository
-// over a network — httpd at the plan's BMC edge serves the volume to whatever NIC netboots — so the
-// document that reaches it must be the one the fleet's public-seed contract signs: the same
-// admit_public_nocloud_seed that governs a site PXE edge binding, over the SAME document tree the
-// emitter renders (autoinstall_user_data_document; never a re-parse of rendered text). Nothing
-// that does not pass is staged, and this module renders no seed of its own any more: the admitted
-// seed's user_data and meta_data bytes are what the staged puts carry. An identity section (a
-// password or not), an allow-pw that is not false, or a non-canonical key refuses by name here
-// (dashboard node adhoc-dfa3a487; the finding came from #15136's public-seed audit).
-//
-// THE CLIENT MAC IS THE PLAN'S SUBJECT HOST'S BOOT NIC. The instance-id rule this module defers to
-// derives the field from the netbooting client's MAC, so the plan carries a SUBJECT (subject_host)
-// and the MAC comes from gunbc.host.host_network_diagnosis.boot_nic_of(subject) — the inventory
-// that answers "which NIC does THIS host PXE from" with the row that measured it. That is a
-// derivation from the plan's own subject, not a hard-wire to any one host's interface row: a plan
-// whose subject has no boot-NIC assignment cannot name its client, and refuses below before any op
-// is prepared (a borrowed MAC would mint an instance-id for the wrong machine, which is exactly
-// what the contract's MAC-derived instance-id exists to prevent). The parse can still fail — the
-// row's mac is a NonEmptyStr whose bytes upstream chose — and that refusal says so too.
-// The client-MAC verdict, in this module's own vocabulary (gunbc.design_argument::fail_closed: a typed, located refusal): either
-// the plan's subject names a measured boot NIC whose bytes parse, or a reason that names the host
-// and the missing/bad row.
 type NetbootClientMacVerdict
   = ClientMacNamed { mac: Eui48Address }
   | ClientMacUnnameable { reason: NonEmptyStr }
@@ -207,11 +175,6 @@ fn bmc_netboot_user_seed_admission(plan: BmcNetbootServePlan) -> PublicSeedAdmis
   }
 }
 
-// The BMC fleet this module targets ships OpenBMC/Dropbear (gunbc.remote_shell_command
-// openbmc_dropbear_interpretation_note), so the interpretation is a determined fact of THIS
-// deployment, not Unknown -- named explicitly on SshExec rather than left for
-// command_over_transport to guess (gunbc.design_argument::fail_closed).
-
 fn bmc_transport(plan: BmcNetbootServePlan) -> CommandTransport {
   SshExec {
     ssh_target: join(["root@", plan.bmc_host as String], "") as NonEmptyStr,
@@ -233,19 +196,6 @@ fn bmc_netboot_staged_path(plan: BmcNetbootServePlan, name: NonEmptyStr) -> NonE
   join([plan.netboot_dir as String, "/", name as String], "") as NonEmptyStr
 }
 
-// ---- THE SEMANTIC OPERATIONS (the shell-typed-invocation shape, applied to this lane) ----
-
-// The BMC netboot provision is described as WHAT IT DOES TO THE TARGET, not as the commands that
-// do it: make a directory under the serve root, put a file there (from a local artifact, from
-// text rendered from a typed payload, or -- not realizable here -- from a uri), launch the serve.
-// Each put carries a NAME relative to the plan's own netboot_dir -- never a hand-spelled absolute
-// path -- so where the file lands is DERIVED from the plan at staging, exactly as the configfs
-// staging derives both link endpoints from the gadget's own record. The serve launch carries NO
-// fields at all: everything it needs (document root, port, the busybox binary the put ops stage)
-// is the plan's own record, so an op that serves from somewhere else or on another port is not
-// authorable. The three put arms are the SOURCES, split at the op rather than carried in a
-// sub-sum: preparation narrows them, so a source this lane has not realized (PutFromUri) is not
-// representable in a prepared operation at all, and the realization match has no dead arm.
 type BmcNetbootOp
   = BmcNetbootMakeDir { name: NonEmptyStr }
   | BmcNetbootPutArtifact { name: NonEmptyStr, artifact: NonEmptyStr }
@@ -253,12 +203,6 @@ type BmcNetbootOp
   | BmcNetbootPutFromUri { name: NonEmptyStr, source: Uri }
   | BmcNetbootLaunchServe
 
-// A staged name is a RELATIVE path under the plan's netboot_dir: no absolute spelling, no empty
-// segment (`//`, a leading or trailing `/`), no dot segment. Staging derives the remote path from
-// it, so a name that is not relative would aim the derived path outside the serve root exactly as
-// a hand-written absolute path would -- the same law configfs staging enforces on link names,
-// widened from "one segment" to "relative, well-formed", because THIS manifest legitimately
-// stages into a subdirectory (`nocloud/user-data`).
 type BmcNetbootStagedPathVerdict
   = BmcNetbootStagedPathWellFormed { name: NonEmptyStr }
   | BmcNetbootStagedPathNotRelative { name: NonEmptyStr }
@@ -276,35 +220,14 @@ fn bmc_netboot_staged_path_verdict(name: NonEmptyStr) -> BmcNetbootStagedPathVer
   }
 }
 
-// THE VALIDATED SEMANTIC OPERATIONS staging returns: the same operations with their remote paths
-// DERIVED from the plan's own record (proven under the serve root by construction), and with no
-// process form in them at all -- a prepared operation says what the provision will do, never
-// which program spells it. The variants are the PUBLIC descriptive sum; consumers match them
-// freely. The unrealizable source is GONE here, not refused beside the others: preparation
-// narrowed the authored sum to the two sources that can act, so a prepared put from a uri has no
-// constructor to reach.
 type BmcNetbootPreparedDisposition
   = BmcNetbootPreparedMakeDir { remote_path: NonEmptyStr }
   | BmcNetbootPreparedPutArtifact { remote_path: NonEmptyStr, local_path: NonEmptyStr }
   | BmcNetbootPreparedPutText { remote_path: NonEmptyStr, text: String }
   | BmcNetbootPreparedLaunchServe { serve_root: NonEmptyStr, serve_port: Port, busybox_path: NonEmptyStr }
 
-// THE SEALED STAGED VALUE. A bare public sum is constructible by anyone, so "staged" would be a
-// claim a caller could author rather than a fact staging minted: another module could write a
-// prepared put by hand with a remote path it chose, and the relative-path verdict would never
-// have run. The disposition stays public because it is descriptive; the wrapper is a
-// sole_constructor -- construction is confined to THIS file, so the only route to a
-// `BmcNetbootPreparedOp` is `bmc_netboot_op_prepared`, behind that verdict. The executor takes
-// the sealed value and nothing else; no open command sum is ever an authorization.
 type BmcNetbootPreparedOp sole_constructor { disposition: BmcNetbootPreparedDisposition }
 
-// THE STAGED RESULT: the validated semantic operations to hand the executor, or the WHOLE
-// staging refused. There is no state in which a refused op sits beside prepared ones, so a bad
-// argument cannot act while the ops around it are skipped past -- the refusal is a stop at the
-// grain a caller consumes. READY, not RAN: no operation has run yet; the name names what the
-// value IS. The old provision ran its mkdir first and discovered an unrealizable put (the
-// PutFromUri arm's typed refusal) MID-FOLD, after the mkdir and every earlier scp had already
-// executed against the BMC; as a staging verdict it refuses before anything runs at all.
 type BmcNetbootStaging
   = BmcNetbootStagingReady { operations: List<BmcNetbootPreparedOp> }
   | BmcNetbootStagingRefused { reason: NonEmptyStr }
@@ -336,9 +259,6 @@ fn bmc_netboot_staging_refused_seed(cause: String) -> BmcNetbootStaging {
   }
 }
 
-// One op prepared alone: the validated semantic operation, or the refusal of the staging it
-// would have joined. Path-carrying ops validate their names and derive the remote path from the
-// plan, which is what makes "lands under the plan's serve root" structural rather than checked.
 fn bmc_netboot_op_prepared(plan: BmcNetbootServePlan, op: BmcNetbootOp) -> BmcNetbootStaging {
   match op {
     BmcNetbootMakeDir { name: n } =>
@@ -395,9 +315,6 @@ fn bmc_netboot_op_prepared(plan: BmcNetbootServePlan, op: BmcNetbootOp) -> BmcNe
   }
 }
 
-// The staged provision: fold the ops, refusing the WHOLE staging at the first op that does not
-// prepare. Ops before a refusal never become observable -- a refused staging carries no
-// operation list at all, so a caller cannot act on the good prefix and skip the bad op past it.
 fn bmc_netboot_staging_of(plan: BmcNetbootServePlan, ops: List<BmcNetbootOp>) -> BmcNetbootStaging {
   fold(
     ops,
@@ -415,20 +332,6 @@ fn bmc_netboot_staging_of(plan: BmcNetbootServePlan, ops: List<BmcNetbootOp>) ->
   )
 }
 
-// THE STAGED PROVISION, ONE AUTHORITY: the directory, the seven staged files (five from the
-// artifact dir, grub.cfg rendered from the typed plan, and the two nocloud seed documents —
-// ADMITTED BY THE PUBLIC-SEED CONTRACT, never rendered freehand here), and the serve launch, in
-// the order they must act. This replaces the old hand-unrolled sequence -- a separate
-// mkdir run, then a per-file fold, then a serve launch gated on the fold's exit code -- whose
-// three argv call sites each reached the transport on their own.
-//
-// THE TWO SEED FILES ARE THE CONTRACT'S OWN BYTES. meta-data used to write the plan's identity
-// hostname as its instance-id; that route died with the identity section, and its replacement is
-// NOT a reinvention here: the admitted seed's meta_data is exactly
-// public_nocloud_seed_meta_data — "instance-id: iid-<the client MAC, hyphenated, lowercase>" —
-// the one cited rule for the field, applied to the measured srv4 NIC row. The bytes staged are
-// the bytes that passed; re-deriving them here would put a second copy of the format in this
-// module, where the next contract change edits one and forgets the other.
 fn seed_document_name(document: SeedDocument) -> String {
   match document {
     SeedUserData => "user-data"
@@ -486,10 +389,6 @@ fn bmc_netboot_staging_ops(
 }
 
 fn bmc_netboot_provision_staging(plan: BmcNetbootServePlan) -> BmcNetbootStaging {
-  // THE SEED IS ADMITTED BEFORE ANY OP IS PREPARED, so a document the public-seed contract
-  // refuses stages NOTHING rather than staging a file whose credential field or instance-id was
-  // made up. The refusal carries no operation list at all, which is how this module already says
-  // "none of this becomes observable".
   match bmc_netboot_user_seed_admission(plan: plan) {
     PublicSeedRefused { findings: f } => bmc_netboot_staging_refused_seed(cause: seed_admission_cause(findings: f))
     PublicSeedAdmitted { seed: admitted } => bmc_netboot_staging_of(
@@ -503,29 +402,13 @@ fn bmc_netboot_provision_staging(plan: BmcNetbootServePlan) -> BmcNetbootStaging
   }
 }
 
-// ---- THE REALIZATION BOUNDARY ----
-
-// A prepared semantic operation lowers here to what acts: a command that runs ON THE BMC (over
-// this plan's ssh transport), a file transfer pushed from here, or a file staged locally and
-// then transferred. The boundary is ENFORCED one rung up, at the sealed staged value --
-// realization accepts only a `BmcNetbootPreparedOp`, and only staging constructs one -- so
-// "lowered" is a fact about a value staging minted, not a claim about a visibility keyword this
-// language does not have. The executing consumer is the executor below and the tool-realization
-// witness reads past this point at argv grain; the domain witness stops at the staged value.
-// The local path of a staged-text put is DERIVED from the prepared op's own remote path, so the
-// write-then-transfer pair cannot disagree about which file they mean.
 type BmcNetbootOpCommand
   = BmcNetbootOpRunsOnBmc { command: ArgvCommand }
   | BmcNetbootOpTransfersFile { local_path: NonEmptyStr, remote_path: NonEmptyStr }
   | BmcNetbootOpStagesFile { local_path: NonEmptyStr, content: String, remote_path: NonEmptyStr }
 
-// The BMC's mkdir is a PATH-resolved BusyBox applet, deliberately not an absolute path: this
-// repository has never read that image's filesystem (extdeps.tools.mkdir
-// mkdir_parents_command_at, extdeps.exec.command program_spelling_is_an_observation_claim).
 data bmc_path_resolved_mkdir_applet: NonEmptyStr = "mkdir"
 
-// Text put locally first, at a name derived from the remote path it will land at: two staged
-// texts must not overwrite one another's local file, and the basename pairing is the derivation.
 data bmc_netboot_local_staging_prefix: NonEmptyStr = "/tmp/gunbc-bmc-"
 
 fn bmc_staged_file_basename(remote_path: NonEmptyStr) -> String {
@@ -561,15 +444,6 @@ fn bmc_netboot_prepared_realization(op: BmcNetbootPreparedOp) -> BmcNetbootOpCom
   }
 }
 
-// ---- THE EXECUTOR ----
-
-// THE ONE PLACE AN ARM BECOMES A RUN. The executor consumes the SEALED staged value: it matches
-// the realization out of the wrapper staging minted and runs it over the transport the arm
-// names -- on-Bmc commands over this plan's ssh transport, transfers from here over local exec.
-// The old provision had three call sites reaching the transport independently (run_bmc, put_path,
-// the serve launch); with one executor, "which transport acts" is a fact of the arm, read once.
-// This is the seam host_effect_apply's typed binding replaces (the dissolution trigger below):
-// when it lands, these arms fold onto typed staging effects and run_shell_command retires.
 fn bmc_netboot_transfer(plan: BmcNetbootServePlan, local: NonEmptyStr, remote_path: NonEmptyStr) -> ProcessExit {
   let remote_target = join([bmc_ssh_target(plan: plan) as String, ":", remote_path as String], "") as NonEmptyStr
   run_shell_command(command: scp_command(local_path: local, remote_target: remote_target), transport: LocalExec)
@@ -591,8 +465,6 @@ fn bmc_netboot_apply_prepared(plan: BmcNetbootServePlan, op: BmcNetbootPreparedO
   }
 }
 
-// A refused staging is a refusal with NOTHING RAN -- the reason says so, because the difference
-// between "refused before acting" and "failed part-way" is the fact a caller needs.
 fn bmc_netboot_staging_refused_exit(reason: String) -> ProcessExit {
   exit_failure(reason: concat("bmc-netboot: staging refused, nothing ran: ", reason))
 }

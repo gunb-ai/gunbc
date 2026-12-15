@@ -47,31 +47,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE CONTROLS FOR GEN-ONE'S ONE-LINE DOOR PROBE, ONE PER LINK THAT REFUSED IT. The built native CLI
-// could not emit `data native_cli_door_probe_value: Int = 606060` (gunbc.native_cli_door_probe):
-// translate's grounding gate found nodes infer had left underived. Three links upstream of that gate
-// were wrong, and each has a control here.
-//
-// (1) BODY LOWERING KEPT A `data` DECLARATION AS SURFACE SYNTAX (v2.compiler.body_lowering_fold
-// body_lower_data_decl_to_member). Infer was handed `:` and `=` tokens and the type's spelling.
-// The declaration now lowers to the named member a nullary fn lowers to. The lowering control reads
-// that shape on the resolved tree. The grounding control asserts that nothing in the declaration's
-// tree is left underived. Before the change, the tree held the tokens.
-//
-// (2) A `= expr` BODY READ THE LITERAL'S DIGIT LIST AS ITS BODY (body_lower_is_core_substrate).
-// The magnitude payload has a qualified name's cons shape, and the literal atom that owns it was not
-// recognized as lowered, so a deep search stepped past the literal. Resolve then refused the digit
-// list as an unbound qualified name. The eq-body control is `fn f() -> Int = 42`, which refused
-// with `resolve_reason_unbound_symbol` before the change.
-//
-// (3) INFER DISCHARGED A LITERAL'S PAYLOAD DIAGNOSTICS BUT NOT ITS FACTS (v2.compiler.infer
-// infer_literal_payload_entries), and left a nullary arrow's empty domain on the frontier
-// (infer_arrow_empty_domain_edge). The brace-body specimen `fn f() -> Int { 42 }` grounds only
-// when both hold. The two boundary controls pin where each rule stops. A literal whose magnitude
-// the canonical-literal query rejects keeps its child on the frontier. A childless Conj in an
-// Arrow's CODOMAIN position is not its domain and stays frontier. The standalone childless Conj stays
-// frontier too (v2.test.claim.execution.infer_product_introduction).
-
 data ddl_data_source: String = "module ddl_probe\n\ndata ddl_value: Int = 42\n"
 
 data ddl_fn_eq_source: String = "module ddl_probe\n\nfn ddl_value() -> Int = 42\n"
@@ -109,9 +84,6 @@ fn ddl_resolved(source: String) -> Outcome<ResolvedTree> {
   )
 }
 
-// The resolved stage is the portable share point, the same rule as
-// v2.compiler.self_host.direct_rust_door_fixture direct_rust_door_specimen_resolved: each of these
-// is nullary and warm-enrolled in v2.workflow.floor_pure_producer_share, and infer stays per claim.
 fn ddl_data_resolved() -> Outcome<ResolvedTree> {
   ddl_resolved(source: ddl_data_source)
 }
@@ -124,12 +96,6 @@ fn ddl_fn_brace_resolved() -> Outcome<ResolvedTree> {
   ddl_resolved(source: ddl_fn_brace_source)
 }
 
-// THE CHECK READS INFER'S OWN FRONTIER DIAGNOSTICS, ONE PASS. Infer carries a typed
-// `infer_grounding_not_derived` on its Accepted path for every node it leaves on the frontier
-// (v2.compiler.inferred_tree NodeGrounding), so "no such diagnostic" is "every recorded node
-// derived", which is what translate's gate reads. An earlier cut looked every node up in the facts
-// map, which is a linear scan per node, and cost 81k eval steps per claim on the required floor
-// against a 72.3k budget. The claim's subject is infer's verdict, not the lookup.
 fn ddl_is_frontier_diagnostic(d: Diagnostic) -> Bool {
   d.reason == ^infer_grounding_not_derived
 }
@@ -143,11 +109,6 @@ fn ddl_no_frontier_diagnostic(ds: Diagnostics) -> Bool {
   }
 }
 
-// THE SUBJECT IS THE DECLARATION'S MEMBER, NOT THE MODULE AROUND IT. Infer runs over the one
-// named member `Conj{ddl_value: Arrow}` the declaration lowered to, located the same way the
-// lowering control locates it. Inferring the whole module cost 78k eval steps on the required
-// floor, over the 72.3k new-witness budget, and the module wrapper is not what either claim is
-// about. The member is the subtree translate's gate walks for this declaration.
 fn ddl_node_holds_value_member(n: Node) -> Bool {
   any(xs: n.children, predicate: fn(e) { ddl_edge_names_value_member(e: e) })
 }
@@ -197,10 +158,6 @@ fn ddl_edge_is_body(e: Edge) -> Bool {
   edge_is_core(e: e, marker: ArrowBodyEdge)
 }
 
-// An Arrow shaped the way a lowered nullary fn is: a childless domain, the declared type twice, the
-// declared parameter order -- here the EMPTY list, one order edge (v2.std.node
-// arrow_signature_order_read) -- and a body edge, found by its label, whose target is the int literal
-// ATOM (never its digit list). Five children.
 fn ddl_is_nullary_literal_arrow(n: Node) -> Bool {
   match n.kind {
     TypeNode { connective: Arrow } =>
@@ -235,8 +192,6 @@ fn ddl_has_value_member(resolved: Outcome<ResolvedTree>) -> Bool {
   }
 }
 
-// No node anywhere in the lowered declaration is the `:` or `=` token. Before the change they were
-// the declaration's interior.
 fn ddl_is_surface_token(n: Node) -> Bool {
   match n.kind {
     TypeNode { connective: Atom { identity: id } } => (id == ^dag_token_colon) || (id == ^dag_token_eq)
@@ -299,9 +254,6 @@ fn ddl_unauthorized_atom() -> Node {
   }
 }
 
-// The payload rule covers only a literal the canonical-literal query ACCEPTS. A literal atom whose
-// magnitude field holds something that is not a decimal magnitude is malformed, and its child stays
-// on the frontier.
 test fn malformed_literal_payload_stays_on_the_frontier_holds() -> Bool {
   let bogus = ddl_unauthorized_atom()
   let literal = Node {
@@ -312,12 +264,6 @@ test fn malformed_literal_payload_stays_on_the_frontier_holds() -> Bool {
   ddl_hand_grounding(tree: literal, n: bogus) == 1
 }
 
-// THE RECORDED TYPE IS ASSERTED, NOT ONLY THE DERIVATION. The resolved-type field
-// (v2.compiler.infer inferred_facts_resolved_type) holds a node's TYPE. An earlier cut of the
-// payload rule stored the enclosing literal there, which recorded where the node came from under a
-// field that means what it is: a meaning fork. A check that only asked "derived?" was green over it.
-// So this control reads the type back: the digit list is a FreeMonoid<DecimalDigit> and its head a
-// DecimalDigit, in the integer authority's own nodes.
 fn ddl_resolved_type(tree: Node, n: Node) -> Optional<Node> {
   match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {
     Rejected { diagnostics: _ } => optional_absent()
@@ -365,8 +311,6 @@ test fn accepted_literal_payload_is_typed_by_the_integer_authority_holds() -> Bo
   }
 }
 
-// The empty-domain rule is positional. The same childless Conj as an Arrow's CODOMAIN is not the
-// product of any parameters and stays frontier.
 fn ddl_arrow_with(domain: Node, codomain: Node) -> Node {
   anonymous_signature_arrow(domain_types: [domain], codomain: codomain, source: domain)
 }
@@ -377,9 +321,6 @@ test fn childless_conj_in_codomain_stays_on_the_frontier_holds() -> Bool {
   ddl_hand_grounding(tree: tree, n: codomain) == 1
 }
 
-// The positive half, on the real nullary-fn specimen: the lowered domain derives, and its recorded
-// type is the empty product (a childless Conj that is not the domain itself). It is never the
-// Arrow that holds it.
 fn ddl_member_arrow(member: Node) -> Optional<Node> {
   fold_list(
     xs: member.children,

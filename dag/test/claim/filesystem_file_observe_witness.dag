@@ -27,14 +27,6 @@ import extdeps.filesystem.filesystem_io {
 import std.types { Bool, String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-// These execute the pure path-decomposition authority that fronts every
-// filesystem_file_observation_of_path call (review on the head of the helper's introduction). The
-// authority must name, as directory plus entry name, the same subject the caller's read names -- so
-// a single-component absolute operand observes the root, not the empty string -- and it must refuse
-// the operand shapes it cannot decompose BEFORE the wet operation lists or reads anything. Native
-// acquisition is exercised by the wet operation's own callers; the wet operation holds no path
-// semantics of its own to discriminate here.
-
 test fn a_two_component_absolute_path_decomposes_to_its_directory_and_entry() -> Bool {
   match filesystem_path_decomposition(path: "/tmp/token") {
     FilesystemPathDecomposed { directory: d, name: n } => d == "/tmp" && n == "token"
@@ -109,9 +101,6 @@ test fn a_dot_dot_cursor_entry_name_is_refused() -> Bool {
   }
 }
 
-// ANCESTOR-ABSENCE CONTROLS over supplied boundary values: a file whose parent directory is missing
-// (operations/<node>/ of a first operation) is absent when the grandparent's successful listing
-// lacks the parent, and stays indeterminate when that ancestor could not be listed.
 fn missing_parent_listing() -> FilesystemFileObservation {
   filesystem_file_observation(
     listing: filesystem_listing_observation(directory: "/w/operations/n", success: false, entries: "", error: "No such file or directory (os error 2)"),
@@ -225,7 +214,6 @@ test fn an_existing_directory_without_the_file_is_absent_as_before() -> Bool {
   }
 }
 
-// INHABITANCE: the real wet producer, over a checkout directory that exists and two missing levels below it.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn the_real_producer_establishes_a_file_two_missing_levels_deep_absent() -> Bool {

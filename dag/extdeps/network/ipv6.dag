@@ -17,7 +17,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Reading: RFC 4291 section 2.5.3 owns the loopback address; ipv6_is_loopback is that rule (::1) as code, so the function is the surface this citation owns.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef { declaration: DeclarationRef {
     module_path: "extdeps.network.ipv6", decl_name: "ipv6_is_loopback", field: WholeDeclaration
@@ -32,16 +31,6 @@ data ipv6_text_representation_authority: ExternalAuthority = ExternalAuthority {
     locator: "www.rfc-editor.org/rfc/rfc5952",
   }
 }
-
-// Structured IPv6 address (RFC 4291 §2.5): eight 16-bit groups. The group is the grounded unit — a
-// 0..65535 bound modeled with the same `Int where range` refinement std.types.Port uses (reuses the
-// bound idiom, not a fresh nickname), parallel to extdeps.network.ipv4's octet.
-//
-// RENDER IS BUILT, PARSE IS STAGED. render_ipv6_address is RFC 5952's canonical text, so
-// extdeps.network.address render_ip_address is total and no consumer carries a dead absent arm for a
-// v6 host. Parsing v6 TEXT is still unbuilt: zero fleet sources hand us v6 text, and
-// extdeps.network.endpoint parse_network_host refuses a v6 literal with a typed arm rather than
-// guessing. The frontier row below dissolves when parse_ipv6_address lands.
 
 data ipv6_text_codec_staged_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
@@ -79,10 +68,6 @@ fn ipv6_is_loopback(addr: Ipv6Address) -> Bool {
     && addr.group5 == 0 && addr.group6 == 0 && addr.group7 == 0 && addr.group8 == 1
 }
 
-// RFC 5952 §4, THE CANONICAL TEXT. §4.1 no leading zeros in a group; §4.3 lowercase hex; §4.2.1 `::`
-// shortens as much as possible, so it takes the LONGEST run of zero groups; §4.2.2 it never stands
-// for a single zero group; §4.2.3 on a tie the FIRST run is shortened. One renderer, so one address
-// has one spelling everywhere it is written (an ssh argv, a known_hosts host field, a receipt).
 type Ipv6GroupAt {
   index: Int
   value: Hextet
@@ -107,7 +92,6 @@ fn ipv6_groups(addr: Ipv6Address) -> List<Ipv6GroupAt> {
   ]
 }
 
-// Strictly longer replaces the best, so an equal later run never displaces an earlier one (§4.2.3).
 fn ipv6_longest_zero_run(groups: List<Ipv6GroupAt>) -> Ipv6ZeroRun {
   let scan = fold(groups, init: Ipv6ZeroScan { best: Ipv6ZeroRun { start: 0, len: 0 }, current: Ipv6ZeroRun { start: 0, len: 0 } }, f: (acc, g) =>
     if g.value == 0 {

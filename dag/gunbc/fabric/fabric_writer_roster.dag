@@ -15,44 +15,11 @@ import gunbc.fabric.fabric_writer_identity_observe {
   FabricWriterIdentityReceipt, fabric_writer_identity_ground, WriterUserPrincipalObserved, WriterPrincipalUnavailable, WriterLocalPeerObserved, NotAReadingOfTheDoor,
 }
 
-// THE ROW'S BINDING IS OBTAINED, NOT SPELLED. The srv1 receipt used to name the store's directory
-// (the deleted fabric_storage_file_root over fabric_storage_store_root) -- a caller-chosen directory is exactly the
-// route this lane deletes -- so the row now goes through the ONE mint, over the declared member chain and
-// the placed instance. That makes reading the roster an OBSERVATION: if the declared store is not standing
-// the roster is unread, and the refusal is carried out with its area and its cause. It is not projected
-// into an empty roster, which would turn "we cannot see the door's store" into "the door has no writers".
-// THE SERVED DOOR'S WRITER ROSTER: the tailnet USER principals admitted to append through
-// gunbc.fabric.fabric_storage_serve. IT IS AN AUTHORED ROSTER OF RECORDED READINGS, and says so: each row is
-// the receipt gunbc.fabric.fabric_writer_identity_observe printed on one fleet host, transcribed by hand
-// with the run that printed it, and the roster is the fold of those receipts' grounds -- a login
-// enters exactly when a recorded reading presented it, and a host that presented none contributes
-// nothing. WHAT IS NOT MECHANIZED, stated at its rung (gunbc.design_argument::guarantee_ladder (rung honesty)): nothing checks that a row
-// matches the run it names, so that correspondence is review diligence -- rung 1, mitigatable --
-// and adding a writer is a dispatch of the observe mode plus a hand-appended row. Its next-rung
-// trigger is a typed receipt store the observe mode writes and this fold reads, so a row can no
-// longer be authored without the run.
-//
-// THE GRAIN IS A USER, NOT A NODE (the drop row's chosen trust boundary): every device a rostered
-// user owns may write. An absent login is never admitted -- it is the shape a tagged device, a
-// stripped header or a direct connection produces (extdeps.tailscale.identity), and none is a
-// principal.
-//
-// THE HEADER IS BELIEVED ONLY FROM THE PROXY: the door is a unix socket whose peer the kernel
-// attests, so a login is read only when the peer is the tailscale proxy, and a local process that
-// sends the header is judged as itself (fabric_door_principal_of).
 type FabricWriterIdentityObservation {
   run: NonEmptyStr
   receipt: FabricWriterIdentityReceipt
 }
 
-// THE srv1 ROW IS A RECORDED RECEIPT: that run observed srv1, so it names srv1's instance, not the
-// role's holder (a receipt is history, not a placement).
-// THE READINGS, 2026-09-27 (fleet-converge mode fabric_writer_identity_observe, one run per host).
-// NONE IS A LOGIN: srv1 is the placed host and, before the door cutover, read unproxied; srv3 and
-// srv4 could not resolve the placed host's tailnet name (curl exit 6). So the roster is EMPTY and
-// the door refuses every proxied append -- costing no writer that works today, since none
-// reached the door. The binding each row carries is DERIVED from the current placement
-// (fabric_storage_binding_for), not a copy of the URL the run printed.
 fn recorded_binding(host: String) -> FabricStorageBinding {
   fabric_storage_binding_for(placement: fabric_storage_placement(), executor: host as HostIdentity)
 }
@@ -91,19 +58,11 @@ fn observed_login(o: FabricWriterIdentityObservation) -> List<NonEmptyStr> {
   }
 }
 
-// THE PROJECTION, OVER AN ALREADY-READ ROSTER. The decision "which logins may write" is a function of
-// the readings; it takes them, never a store. The one place that reads the store is
-// fabric_served_writer_roster below, and it projects through this same function -- so a witness of the
-// decision supplies readings, and one wet claim on the store proves those readings are what the real
-// roster holds.
 fn fabric_served_writer_roster_of(observations: List<FabricWriterIdentityObservation>) -> List<NonEmptyStr> {
   fold(flat_map(observations, o => observed_login(o: o)), init: [], f: (acc, l) =>
     if any(acc, a => (a as String) == (l as String)) { acc } else { concat(acc, [l]) })
 }
 
-// THE ROSTER IS A READING, and it stays one: when the declared store the receipts are read over is not
-// standing, the roster is Unread with that cause -- never an empty list, which would answer "no writer is
-// admitted" for a fact we do not have.
 type FabricServedWriterRoster
   = ServedWriterRosterListed { logins: List<NonEmptyStr> }
   | ServedWriterRosterUnread { detail: String }

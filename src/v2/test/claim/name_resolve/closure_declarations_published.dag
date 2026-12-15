@@ -22,8 +22,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A DOTTED module (three spine segments) and a single-segment one, each declaring a sum type and a record
-// that names it. Every dotted name is a spine of Authored edges above the module body.
 data cdp_decl_source: String = "module v2.test.cdp.decl\n\ntype Unit = | U\ntype Rec { value: Unit }\n"
 
 data cdp_user_source: String = "module v2.test.cdp.user\n\nimport v2.test.cdp.decl { Rec }\nfn f(x: Rec) -> Rec { x }\n"
@@ -62,8 +60,6 @@ fn cdp_closure_has(path: QualifiedName) -> Bool {
   }
 }
 
-// The closure index is the product of closure_publish_module's fill over the filtered root. A root whose
-// shell or spine was filtered away has no readable module name, so the fill indexed nothing.
 test fn the_closure_index_carries_a_dotted_modules_record() -> Bool {
   cdp_closure_has(path: [^v2, ^test, ^cdp, ^decl, ^Rec])
 }
@@ -80,9 +76,6 @@ test fn the_closure_index_carries_a_single_segment_modules_record() -> Bool {
   cdp_closure_has(path: [^cdpflat, ^Rec])
 }
 
-// THE CONSUMER. resolved_tree_of fills the closure index with the subject's own declarations
-// (resolved_declarations_over), so a subject that imports Rec sees the declarer's Rec only if the closure
-// published it.
 test fn a_subject_importing_a_record_sees_the_declarers_record_in_its_resolved_declarations() -> Bool {
   match native_test_context_from_ingest(ingest: cdp_ingest()) {
     Rejected { diagnostics: _ } => false

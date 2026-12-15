@@ -16,7 +16,6 @@ fn inputs(recipe: String, revision: String) -> PreparationInputs {
 
 fn tree_in(dir: String) -> HostStateTree { isolated_host_state_tree(dir: dir as NonEmptyStr) }
 
-// One preparation: staged, one bundle file written under the staging directory, published.
 fn prepare_one(dir: String, plan: String, inp: PreparationInputs, body: String) -> Bool {
   match prepared_bundle_stage(tree: tree_in(dir: dir), plan_text: plan) {
     PreparedBundleStagingUnready { detail: _ } => false
@@ -37,7 +36,6 @@ fn bundle_dir(dir: String, plan: String) -> String {
   }
 }
 
-// A published preparation reads back as exactly one verified bundle holding the bytes that were staged.
 test fn w_one_published_preparation_is_verified_and_read() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_bundle.XXXXXX").path
   let made = prepare_one(dir: dir, plan: "plan-a", inp: inputs(recipe: "r", revision: "v1"), body: "[1]")
@@ -45,7 +43,6 @@ test fn w_one_published_preparation_is_verified_and_read() -> Bool {
   made && read.success && read.content == "[1]"
 }
 
-// RED: an empty plan stages nothing and reads nothing.
 test fn w_an_empty_plan_names_no_bundle() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_bundle.XXXXXX").path
   let staged = match prepared_bundle_stage(tree: tree_in(dir: dir), plan_text: "") { PreparedBundleStagingUnready { detail: _ } => true PreparedBundleStagingReady { staging: _ } => false }
@@ -53,7 +50,6 @@ test fn w_an_empty_plan_names_no_bundle() -> Bool {
   staged && read
 }
 
-// An unpublished attempt is residue: reported, never read.
 test fn w_an_unpublished_attempt_is_residue_and_never_read() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_bundle.XXXXXX").path
   match prepared_bundle_stage(tree: tree_in(dir: dir), plan_text: "plan-r") {
@@ -66,7 +62,6 @@ test fn w_an_unpublished_attempt_is_residue_and_never_read() -> Bool {
   }
 }
 
-// RED: two published preparations of one plan refuse Ambiguous, naming both identities; neither is read.
 test fn w_two_published_preparations_for_one_plan_refuse_ambiguous() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_bundle.XXXXXX").path
   let a = prepare_one(dir: dir, plan: "plan-d", inp: inputs(recipe: "r", revision: "v1"), body: "[1]")
@@ -81,7 +76,6 @@ test fn w_two_published_preparations_for_one_plan_refuse_ambiguous() -> Bool {
   a && b && reading
 }
 
-// Cross-input: the same plan under another recipe is a distinct bundle beside the first, whose bytes are unchanged.
 test fn w_another_recipe_is_a_distinct_bundle_and_leaves_the_first_unchanged() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_bundle.XXXXXX").path
   let a = prepare_one(dir: dir, plan: "plan-e", inp: inputs(recipe: "r1", revision: "v1"), body: "[1]")
@@ -91,7 +85,6 @@ test fn w_another_recipe_is_a_distinct_bundle_and_leaves_the_first_unchanged() -
   a && b && first != "" && kept.success && kept.content == "[1]"
 }
 
-// RED: publishing the identity that is already published for the plan refuses, and the first stays the only one read.
 test fn w_the_same_identity_cannot_be_published_twice() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_bundle.XXXXXX").path
   let a = prepare_one(dir: dir, plan: "plan-f", inp: inputs(recipe: "r", revision: "v1"), body: "[1]")
@@ -99,7 +92,6 @@ test fn w_the_same_identity_cannot_be_published_twice() -> Bool {
   a && !again && bundle_dir(dir: dir, plan: "plan-f") != ""
 }
 
-// RED: a published bundle file changed after publication refuses Corrupt on read; there is no fallback.
 test fn w_a_changed_bundle_file_refuses_corrupt() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_bundle.XXXXXX").path
   let made = prepare_one(dir: dir, plan: "plan-g", inp: inputs(recipe: "r", revision: "v1"), body: "[1]")
@@ -109,7 +101,6 @@ test fn w_a_changed_bundle_file_refuses_corrupt() -> Bool {
   made && tampered && reading
 }
 
-// RED: a file added to a published bundle refuses Corrupt too (extra files are not covered by the receipt).
 test fn w_an_extra_bundle_file_refuses_corrupt() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_bundle.XXXXXX").path
   let made = prepare_one(dir: dir, plan: "plan-h", inp: inputs(recipe: "r", revision: "v1"), body: "[1]")

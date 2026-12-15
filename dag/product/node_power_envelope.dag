@@ -1,13 +1,5 @@
 module product.node_power_envelope
 
-// FROZEN homogeneous-candidate power path. No new host/population rows or
-// callers on this aggregate PopulationOption surface. It cannot certify power
-// for a selected MemoryConfiguration (especially retained/mixed placements).
-// Cutover trigger: per-connector load and channel-coverage evaluation consumes
-// MemoryConfiguration.population, preserving the present unsupported-density,
-// coverage and missing-power-evidence refusals; delete this aggregate input
-// atomically. See gunbc.host.memory_change_evaluation.memory_change_consumer_frontiers.
-
 import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
 import extdeps.power.eighty_plus { EfficiencyRating, Plus80, Bronze, Silver, Gold, Platinum, Titanium }
 import std.nat { Nat, nat_ceil_div, nat_ceil_div_by_succ, nat_saturating_sub }
@@ -78,53 +70,12 @@ import gunbc.memory_provisioning {
   PopulationOption,
 }
 
-// WHAT A NODE DRAWS AND WHAT ITS MEMORY DELIVERS — the electrical and bandwidth half of a build,
-// kept apart from what the build COSTS (product.build_fulfillment). They answer different questions;
-// fusing them was the shape of the deleted product.hardware_selection, where a candidate record
-// carried a synthetic price beside a real wall-draw and neither could be used without the other.
-//
-// RELOCATED, NOT REWRITTEN (2026-08-19). effective_data_rate_mts, memory_bandwidth, memory_power,
-// the DC/AC wall-draw pair and psu_is_adequate came from product.hardware_selection when it was
-// deleted at the root. What changed is their INPUTS: a cited PopulationOption from
-// gunbc.memory_provisioning and a cited CpuModelCatalogRow replace the deleted module's
-// hand-authored Platform/CpuCandidate/MemoryConfig records, so a population this repository refuses
-// upstream cannot be priced electrically here. The physics and its witnesses did not change.
-//
-// NO PRICES LIVE HERE, and no candidate records. A power envelope is a fact about hardware; a
-// candidate is a decision about buying it.
-
-// --- the memory channel context this module needs ----------------------------------------------
-
-// WHAT THIS MODULE ADDS TO THE UPSTREAM GEOMETRY, AND NOTHING ELSE. Channel count, admitted
-// topology and DRAM generation are already gunbc.memory_provisioning's MemoryChannelGeometry, so
-// they are referenced, not restated — a second channels field would be two authorities for one
-// fact. The new fact is the platform's rated transfer rate, an electrical figure the population
-// derivation has no reason to carry.
-//
-// The POPULATED depth is not a field either: it is a property of the chosen population, read from
-// that population's coverage below. A board with two DIMMs per channel populated one-deep is
-// electrically one-deep, and the only authority for which happened is the PopulationOption.
 type MemoryElectricalContext {
   geometry: MemoryChannelGeometry
   max_data_rate: MegatransfersPerSecond
   two_dpc_ceilings: TwoDpcRateCeilingTable
 }
 
-// THE 2DPC DERATING TABLE, AND THE CITATION ON THE TABLE. These ceilings arrived with the
-// physics relocated from the deleted product.hardware_selection, where they were uncited literals
-// 2933 MT/s (min two ranks) and 2400 MT/s (min four ranks). Moving them onto an Ampere citation
-// needs an authority actually read.
-//
-// READ 2026-09-10: Ampere Altra Rev A1 Processor Datasheet issue 1.50 section 2.10 states "Up to
-// DDR4-3200" and "Up to 2 DPC" and does not publish a rank-dependent 2DPC derate table. The Altra
-// Platform Hardware Design Specification v1.00 carries 2DPC topology (section 2.2) and no rate
-// table. The OCP Mt. Jade specification rev 1.0 (Ampere-contributed) states DIMM speed as
-// DDR4-3200 at 2DPC (section 7.1). Those figures are a PLATFORM CEILING, not an operating rate
-// for every 1R/2R/4R two-DIMM fill. THE TRANSCRIBED 2933/2400 FIGURES ARE NOT IN THE PUBLIC
-// AMPERE SOURCES THIS REPOSITORY MAY CARRY, and they stay retracted. Gated AVL / PCB Layout
-// Guidelines remain unread (HTTP 403): that unreadness cannot prove a derate and cannot prove
-// there is none. An empty row list is therefore UNRESOLVED for a 2DPC effective rate, not a
-// cited default of the maximum.
 type TwoDpcRateCeiling {
   min_rank_count: Nat
   ceiling: MegatransfersPerSecond
@@ -142,9 +93,6 @@ data altra_two_dpc_ceilings: TwoDpcRateCeilingTable = TwoDpcRateCeilingTable {
   },
 }
 
-// A full-channel population is as deep as its topology says; a partial one has
-// dark channels and the populated ones are single-deep, which is what
-// documented_coverage means by PartialChannel.
 fn populated_dimms_per_channel(population: PopulationOption) -> Nat {
   match population.coverage {
     FullChannel { topology: t } => dimms_per_channel_count(topology: t)
@@ -152,9 +100,6 @@ fn populated_dimms_per_channel(population: PopulationOption) -> Nat {
   }
 }
 
-// THE 2DPC CLOCK IS UNRESOLVED UNLESS A RANK-SPECIFIC ROW APPLIES. The platform maximum
-// (context.max_data_rate) is a capability ceiling, never the init of this fold: folding from
-// that maximum over an empty table manufactures 3200 for every rank count.
 fn min_nat(a: Nat, b: Nat) -> Nat {
   if a < b { a } else { b }
 }
@@ -243,14 +188,10 @@ fn dram_channel_bus_bytes() -> ByteSize {
   byte_size(count: bit_width_count(b: dram_data_word_width) / bits_per_byte())
 }
 
-// A second rank per channel lets the controller interleave, so a rank-starved
-// population does not reach the bus's rated throughput even at its rated clock.
 fn rank_interleave_percent(rank_count: Nat) -> Percent {
   if rank_count >= 2 { percent(count: 100) } else { percent(count: 90) }
 }
 
-// The platform downclocks to the SLOWEST module present, so the rated figure is
-// the minimum of what the module can do and what the topology admits.
 type MemoryBandwidthReading
   = MemoryBandwidthDerived { bandwidth: Bandwidth }
   | MemoryBandwidthUnresolved {
@@ -296,28 +237,6 @@ fn memory_bandwidth(
   }
 }
 
-// --- DIMM POWER AS A FUNCTION OF TRAFFIC, TEMPERATURE AND THE PART ------------------------------
-//
-// REPLACES memory_power's per-chip constant times devices_per_stick (host thermal plan finding B).
-// That arithmetic multiplied one arbitrary per-chip constant by the die count and had no traffic,
-// operating-state, temperature, buffer or evidentiary model (about 58 W per M393A8G40D40 stick at the
-// witness's 400 mW); it is deleted, not kept beside this. Per-die IDD currents legitimately use the
-// die count; the defect was the constant, not the count. Two evidence paths and no third:
-//   1. PART CURRENTS: the part's per-die IDD profile (extdeps.memory.types DramCurrentProfile) by the
-//      DDR4 current-based method. Background current on every die; activate, read and write on the
-//      addressed rank's dies only; refresh at tRFC/tREFI, DOUBLED above 85 C.
-//   2. CLASS BOUND: product.dimm_class_power_bound, a conservative ceiling by generation,
-//      class and capacity, used when no part evidence resolves.
-// A module resolving through neither REFUSES; it never reads as zero or as a default. The reading
-// carries the figure's CitedFigureStanding so a bet is never consumed as deduced (gunbc.design_argument::epistemic_humility).
-//
-// Consumers: node_draw below (and through it psu_adequacy and derived_wall_power). Declared later
-// consumers: P3 (host envelope) and P5 (steady-state prediction) of
-// gunbc.plans.host_thermal_operating_point.
-// The row-activation duty cannot be guessed and has no producer yet: the planned
-// ReadMemoryTrafficStanding observation covers read and write bandwidth only. Until an observation of
-// ACT/PRE (or a cited bound) exists, a part-current reading REFUSES rather than minting a wattage over
-// an arbitrary activation fraction. An uncited duty is a bet and is treated as not established.
 type DimmActivation
   = ActivationNotEstablished { read_obligation: NonEmptyStr }
   | ActivationEstablished { duty: Permille, standing: CitedFigureStanding }
@@ -328,11 +247,6 @@ type DimmTraffic {
   activation: DimmActivation
 }
 
-// The DDR4 refresh bands are stated on TCASE, the DRAM CASE temperature (extdeps.memory.jedec
-// Ddr4RefreshBand), not on the module's on-board sensor. A sensor reading is a different quantity, and
-// this repository holds no sensor-to-case conversion (the plan names that relationship as missing).
-// This is a plain record and .dag has no module-private constructor, so the type NAME is the caller's
-// declaration that the value is a TCASE source; it is not a guarantee the type enforces.
 type DramCaseTemperature {
   tcase: Celsius
 }
@@ -367,10 +281,6 @@ type DimmPowerReading
   | DimmPowerFromClassBound { power: Milliwatt, grounds: DimmPowerGrounds }
   | DimmPowerRefused { cause: DimmPowerRefusalCause }
 
-// THE REFRESH BAND IS READ FROM extdeps.memory.jedec, NOT RESTATED: its upper TCASE edges and tREFI
-// intervals are the canonical rows, and the refresh multiplier is their interval ratio. The band's own
-// standing travels with the answer; above the extended band the part is out of specification and no
-// band exists, so the reading is a refusal, never an extrapolated multiplier.
 type SelectedRefreshBand
   = NormalBand { normal_standing: CitedFigureStanding }
   | ExtendedBand {
@@ -400,10 +310,6 @@ fn band_extended_standing(band: SelectedRefreshBand) -> CitedFigureStanding? {
   }
 }
 
-// THE GROUNDS OF A DIMM POWER ARE SEVERAL INDEPENDENT FACTS, each with its own standing, and none is
-// collapsed into another (gunbc.design_argument::epistemic_humility): the current profile or class ceiling, the normal band row, the
-// extended band row (present only when the extended band was selected, since the multiplier is the
-// ratio of both rows), and the activation duty (present only on the part-current path).
 type DimmPowerGrounds {
   profile_or_class: CitedFigureStanding
   normal_band: CitedFigureStanding
@@ -463,8 +369,6 @@ fn module_peak_bandwidth(module: DramModuleCatalogRow) -> Bandwidth {
   Bandwidth { count: module.data_rate_mts * mega_factor() * byte_size_count(b: dram_channel_bus_bytes()) }
 }
 
-// A zero module peak has no per-mille share to divide into, so the arithmetic is absent rather than
-// answered; the caller refuses with ModulePeakBandwidthZero.
 fn dimm_power_from_currents(
   module: DramModuleCatalogRow,
   profile: DramCurrentProfile,
@@ -509,7 +413,6 @@ fn dimm_power_over_shares(
   )
 }
 
-// Division by 1000 (per-mille and milli- scaling): a literal divisor, nonzero by construction.
 fn per_mille_ceil(a: Nat) -> Nat {
   nat_ceil_div_by_succ(a: a, divisor_prev: 999)
 }
@@ -524,10 +427,6 @@ fn dimm_power_from_class_bound(bound: DramClassPowerBound, band: SelectedRefresh
   }
 }
 
-// WHICH EVIDENCE MAY LOWER THE CEILING. A part-specific profile replaces the conservative class bound
-// only when its standing is CITED or OBSERVED; an uncited transcription is a bet and a bet must not
-// lower a ceiling (gunbc.design_argument::epistemic_humility). Uncited part evidence beside a class bound keeps the class ceiling;
-// uncited part evidence with no class bound refuses rather than minting a derived figure.
 fn dimm_power_from_class_selection(
   module: DramModuleCatalogRow,
   evidence: DimmPowerEvidence,
@@ -547,7 +446,6 @@ fn dimm_power_from_class_selection(
   }
 }
 
-// The part-current reading, which needs an ESTABLISHED row-activation duty (cited or observed).
 fn dimm_power_from_part(
   module: DramModuleCatalogRow,
   part: DramPartCurrentEvidence,
@@ -599,8 +497,6 @@ fn dimm_power(
   dimm_power_over_bands(module: module, evidence: evidence, load: load, normal_row: ddr4_normal_refresh_band, extended_row: ddr4_extended_refresh_band)
 }
 
-// The DDR4 method is DDR4-only: a module of another generation refuses BEFORE any DDR4 refresh band is
-// selected, so a DDR5 module with matching part evidence cannot run through DDR4 semantics.
 fn dimm_power_over_bands(
   module: DramModuleCatalogRow,
   evidence: DimmPowerEvidence,
@@ -658,7 +554,6 @@ type MemoryPowerReading
   = MemoryPowerDerived { power: Watt, grounds: DimmPowerGrounds }
   | MemoryPowerRefused { cause: DimmPowerRefusalCause }
 
-// Module-grain power over a read population, rounded UP to whole watts (a heat figure never floors).
 fn memory_power(
   population: PopulationOption,
   evidence: DimmPowerEvidence,
@@ -679,43 +574,21 @@ fn memory_power(
   }
 }
 
-// --- CPU POWER AS A FUNCTION OF LOAD AND CAP (finding A) ---------------------------------------
-//
-// CpuModelCatalogRow.tdp_watts is DESIGN power; the usage power a vendor lists for a named workload
-// is a different fact (extdeps.cpu.types CpuUsagePower). The three loads are the three questions a
-// consumer can ask. Partial utilisation has NO cited power curve in this repository, so it refuses
-// rather than interpolating an invented idle point. A power cap bounds any answer from above.
-//
-// Consumers: node_draw (design worst case, which sizes the supply) and gunbc.fleet.fleet_cpu_heat_rejection
-// (rated usage, at a clock ceiling where one is held, which sizes the cooler -- see the two anchors under
-// cpu_power_at_clock_ceiling). product.cooling_qualification reads the row's design power directly.
 type CpuLoad
   = CpuDesignWorstCase
   | CpuRatedUsageWorkload { usage: CpuUsagePower }
   | CpuPartialUtilisation { utilisation: Permille }
-  // Every core loaded, with the clock held at or below `ceiling` (a cpufreq scaling_max_freq cap, for instance
-  // gunbc.fleet.cpu_freq_cap_boot_state). The design worst case at a lower clock is a smaller number, and how
-  // much smaller is a LAW, not a datasheet row -- see cpu_power_at_clock_ceiling.
   | CpuDesignWorstCaseAtClockCeiling { ceiling: Hertz }
-  // Every core loaded at the vendor's rated USAGE (sustained) power, with the clock held at or below `ceiling`:
-  // the same clock law anchored on the sustained figure instead of the design one. This is the HEAT question --
-  // what a cooler must carry hour after hour -- and the design arm above stays the SUPPLY question; see
-  // cpu_power_at_clock_ceiling for why the two anchors diverge.
   | CpuRatedUsageAtClockCeiling { usage: CpuUsagePower, ceiling: Hertz }
 
 type CpuPowerReading
   = CpuPowerDerived { watts: Watt, standing: CitedFigureStanding }
   | CpuPowerRefused { utilisation: Permille, read_obligation: NonEmptyStr }
   | CpuUsageEvidenceForeign { cpu_model: NonEmptyStr, usage_model: NonEmptyStr }
-  // THE ANCHOR POWER (design or rated usage) SCALED DOWN TO A CLOCK CEILING, as TWO numbers. `bound` is the conservative figure a
-  // supply or a cooler must be sized for; `expected` is the figure the same law expects in practice. Both carry
-  // the law's standing (a bet) beside the design figure's own, because the answer is only as grounded as the
-  // weaker of the two: an uncited TDP scaled by an assumed law is still an uncited TDP.
   | CpuPowerScaledToClock {
       bound: Watt
       expected: Watt
       ceiling: Hertz
-      // The standing of the figure the law was anchored on: the design power's, or the usage power's.
       anchor_standing: CitedFigureStanding
       law_standing: CitedFigureStanding
     }
@@ -752,37 +625,6 @@ fn cpu_power(cpu: CpuModelCatalogRow, load: CpuLoad, cap: Watt?) -> CpuPowerRead
   }
 }
 
-// --- CPU POWER AT A CLOCK CEILING (operator 2026-12-06) -----------------------------------------------------
-//
-// HOW PACKAGE POWER FALLS WITH CLOCK, as an order-of-magnitude law the repository owns until a reading replaces
-// it (operator: "a general conservative how-these-things-work estimate, and then if we have specific numbers we
-// fill that in"). Package power is a static part (leakage, uncore, I/O -- it does not follow the core clock)
-// plus a dynamic part that goes as C V^2 f. Two readings of that, at the design power P_d and nominal clock f_n:
-//
-//   bound     P <= P_d (s + (1 - s) f / f_n)            s = 30 %   voltage HELD at its nominal value, so the
-//                                                                  dynamic part falls only linearly with clock --
-//                                                                  the most power a lower clock can still draw;
-//   expected  P  ~ P_d (s' + (1 - s') (f / f_n)^3)      s' = 15 %  voltage scaled with clock (DVFS, V roughly
-//                                                                  proportional to f), the usual behaviour.
-//
-// The static shares are judgment, not citation: 30 % is a large share for a server part (making the bound
-// larger), 15 % a typical one. Both figures round UP to the watt. Worked against the M128-30 (250 W at 3.0 GHz)
-// at the fleet's 2.0 GHz ceiling: bound 192 W, expected 101 W.
-//
-// TWO ANCHORS, ONE LAW (operator 2026-12-06). The law scales whatever all-core figure it is anchored on, and two
-// questions anchor it differently:
-//   - SUPPLY (node_draw, the PSU): the DESIGN power (TDP). A supply must carry the transient ceiling -- a burst
-//     the package can reach for milliseconds still has to be delivered, and a supply sized below it browns out.
-//   - HEAT (a cooler, gunbc.fleet.fleet_cpu_heat_rejection): the vendor's rated USAGE power where one is
-//     published (extdeps.cpu.ampere altra_max_m12830_usage_power, 183 W on the M128-30; the operator separately
-//     "about 180 W max sustained"). A heatsink's thermal mass integrates over seconds to minutes, so what it must
-//     reject is the sustained figure, not the transient one. Where a vendor's design figure is ALREADY a
-//     sustained one (AMD's EPYC TDP), or no usage figure is published, the heat question anchors on the design
-//     figure too.
-// The divergence is deliberate and one-directional: heat is never anchored above supply, and the scaling law is
-// the same function for both -- only its anchor is a parameter (cpu_power_scaled_from).
-//
-// A ceiling at or above the nominal clock is no cap at all: the answer is the design figure itself.
 data cpu_clock_law_static_share_bound: Percent = percent(30)
 data cpu_clock_law_static_share_expected: Percent = percent(15)
 
@@ -798,14 +640,12 @@ fn cpu_power_at_clock_ceiling(cpu: CpuModelCatalogRow, ceiling: Hertz, cap: Watt
   cpu_power_scaled_from(cpu: cpu, anchor: cpu.tdp_watts, anchor_standing: cpu.tdp_standing, ceiling: ceiling, cap: cap)
 }
 
-// The law over an anchor: `anchor` is the all-core figure at the part's nominal clock.
 fn cpu_power_scaled_from(cpu: CpuModelCatalogRow, anchor: Watt, anchor_standing: CitedFigureStanding, ceiling: Hertz, cap: Watt?) -> CpuPowerReading {
   let nominal = cpu_clock_megahertz(h: cpu.nominal_sustained_per_thread_hz)
   let f = cpu_clock_megahertz(h: ceiling)
   if f >= nominal {
     CpuPowerDerived { watts: capped_watts(watts: anchor, cap: cap), standing: anchor_standing }
   } else {
-    // nominal > f >= 0, so nominal >= 1 and every divisor below is nonzero by construction.
     let design_milliwatts = watt_count(w: anchor) * 1000
     let s = percent_count(p: cpu_clock_law_static_share_bound)
     let bound_numerator = design_milliwatts * (s * nominal + nat_saturating_sub(a: 100, b: s) * f)
@@ -824,22 +664,6 @@ fn cpu_power_scaled_from(cpu: CpuModelCatalogRow, anchor: Watt, anchor_standing:
   }
 }
 
-// --- the whole node --------------------------------------------------------------------------
-
-// 80 PLUS IS AN EXTERNAL PROGRAM AND THIS TABLE IS A SIMPLIFICATION OF IT. Its level vocabulary is
-// extdeps.power.eighty_plus EfficiencyRating (moved there 2026-11-07 so a supply's catalog row and this
-// envelope name one level); only the one-figure-per-level table below is this module's. The program certifies
-// efficiency at FOUR load points (10, 20, 50 and 100 percent) and two input voltages, so one figure
-// per rating is at best the 50-percent-load 115 V column — the figures below arrived as uncited
-// literals with the physics relocated from the deleted product.hardware_selection.
-//
-// The consequence is real: a node idling at 15 percent of its supply's rating is materially less
-// efficient than this table says, so the derived wall figure is optimistic for a lightly loaded
-// machine. That is why the measured arm of this module exists, and why the divergence is reported
-// signed rather than reconciled.
-//
-// DISSOLVES ON: the 80 PLUS specification cited in extdeps/ with its load-point table, at which
-// point efficiency becomes a function of load rather than of rating alone.
 fn efficiency_percent(e: EfficiencyRating) -> Percent {
   match e {
     Plus80 => percent(count: 80)
@@ -851,16 +675,6 @@ fn efficiency_percent(e: EfficiencyRating) -> Percent {
   }
 }
 
-// A POPULATION WHOSE EXACT PART IS NOT YET READ IS A REAL STATE OF A REAL PURCHASE — the state of
-// the operator's pending configuration now: eight 64 GiB RDIMMs are arriving and the part number
-// has not been read. Capacity is answerable (the sticks state it) but DRAW IS NOT, because chip
-// count per rank comes from the module's data width and rank count, and a 64 GiB DDR4 module can be
-// 2Rx4, 4Rx4 or a stacked-die part with materially different device counts.
-//
-// So this is a coproduct, not an optional field, and the unread arm carries what IS known plus the
-// obligation that closes it. Assuming 2Rx4 to keep the arithmetic runnable would be fabricated
-// plausible output at its most expensive: the figure feeds a power allocation, and a wrong one is
-// not discovered until the rack is energised.
 type MemoryPopulationEvidence
   = PopulationModuleRead { population: PopulationOption }
   | PopulationModuleUnread {
@@ -869,10 +683,6 @@ type MemoryPopulationEvidence
       read_obligation: NonEmptyStr
     }
 
-// A node's electrical inputs. Board idle draw is declared by the caller because this repository
-// cites no row for it yet. The DIMM load (traffic and temperature), the DIMM evidence paths and the
-// CPU load are fields for the same reason: each is a figure a reader must supply rather than a
-// default buried in the arithmetic.
 type NodeElectricalInputs {
   label: NonEmptyStr
   sockets: Nat
@@ -888,10 +698,6 @@ type NodeElectricalInputs {
   psu_efficiency: EfficiencyRating
 }
 
-// WHY THE REFUSAL IS TYPED AND NOT A ZERO. A node whose memory draw could not be derived does not
-// draw only its processor: a CPU-plus-board figure is an answer a placement decision would happily
-// divide a power budget by. The refusal names the obligation, so the missing read is countable and
-// actionable rather than absorbed.
 type DrawRefusalCause
   = MemoryModuleUnread {
       stick_capacity: ByteSize
@@ -902,11 +708,6 @@ type DrawRefusalCause
   | CpuPowerUnresolved { utilisation: Permille, read_obligation: NonEmptyStr }
   | CpuUsageEvidenceForeignToCpu { cpu_model: NonEmptyStr, usage_model: NonEmptyStr }
 
-// EVERY TERM OF THE SUM CARRIES ITS STANDING. The whole-node figure is only as grounded as its
-// weakest term, and the board idle draw and the PSU efficiency table are uncited (the 80 PLUS table
-// below is a simplification), so a reading never presents as an unqualified derived figure: it
-// travels with the four standings that produced it, through node_draw, psu_adequacy and
-// derived_wall_power alike.
 type NodeDrawStandings {
   memory: DimmPowerGrounds
   cpu: CitedFigureStanding
@@ -936,9 +737,6 @@ fn memory_evidence_refusal(memory: MemoryPopulationEvidence) -> DrawRefusalCause
   }
 }
 
-// CPU draw per socket is cpu_power over the node's declared load (design worst case by default
-// callers choose), once per socket. The earlier home read tdp_watts directly; that figure is
-// DESIGN power, and usage power is a separate fact (extdeps.cpu.types CpuUsagePower).
 fn cpu_draw_watts(inputs: NodeElectricalInputs) -> CpuPowerReading {
   match cpu_power(cpu: inputs.cpu, load: inputs.cpu_load, cap: inputs.cpu_power_cap) {
     CpuPowerRefused { utilisation: m, read_obligation: o } =>
@@ -1003,8 +801,6 @@ fn node_draw(inputs: NodeElectricalInputs) -> NodeDrawReading {
               NodeDrawRefused { cause: CpuUsageEvidenceForeignToCpu { cpu_model: c, usage_model: u } }
             CpuPowerDerived { watts: cpu, standing: cs } =>
               node_draw_with_cpu(inputs: inputs, cpu: cpu, cpu_standing: cs, mem: mem, memory_grounds: g)
-            // A supply is sized for the law's BOUND, never its expectation, and the node figure carries the law's
-            // standing: the bound is a bet even where the design power it scales is cited.
             CpuPowerScaledToClock { bound: b, expected: _, ceiling: _, anchor_standing: _, law_standing: l } =>
               node_draw_with_cpu(inputs: inputs, cpu: b, cpu_standing: l, mem: mem, memory_grounds: g)
           }
@@ -1012,9 +808,6 @@ fn node_draw(inputs: NodeElectricalInputs) -> NodeDrawReading {
   }
 }
 
-// PSU ADEQUACY IS A TYPED VERDICT CARRYING BOTH NUMBERS, not a Bool. A false
-// tells a buyer nothing about which supply to buy instead, and the headroom is
-// exactly the figure the next decision needs.
 type PsuAdequacy
   = PsuAdequate { dc_load: Watt, rated: Watt, headroom: Watt }
   | PsuUndersized { dc_load: Watt, rated: Watt, shortfall: Watt }
@@ -1036,8 +829,6 @@ fn psu_adequacy_for_load(load: Watt, rated: Watt) -> PsuAdequacy {
   }
 }
 
-// A supply cannot be judged adequate for a load nobody could compute, and it
-// must not be judged adequate for the load MINUS its memory either.
 type NodePsuAdequacy
   = NodePsuAdequacyDerived { verdict: PsuAdequacy, standings: NodeDrawStandings }
   | NodePsuAdequacyUndecidable { cause: DrawRefusalCause }
@@ -1050,17 +841,6 @@ fn psu_adequacy(inputs: NodeElectricalInputs) -> NodePsuAdequacy {
   }
 }
 
-// --- derived and observed are two facts of the same shape --------------------------------------
-
-// THE MEASUREMENT SEAM. Once a host is built and qualified, someone puts a meter on it, and that
-// number is a DIFFERENT FACT from the one derived above — same units, same shape, different
-// epistemic standing. Neither overwrites the other: a derived figure that disagrees with a
-// measurement is not corrected by deletion; the disagreement locates a modelling error the next
-// node will repeat.
-//
-// So a reading carries its provenance, and the comparison below reports the divergence rather than
-// reconciling it. There is deliberately no function taking a measurement and returning a corrected
-// derivation.
 type WallPowerReading
   = WallPowerDerived { watts: Watt, standings: NodeDrawStandings }
   | WallPowerMeasured { watts: Watt, host: NonEmptyStr, observed_at: EpochMs }
@@ -1072,9 +852,6 @@ fn reading_watts(reading: WallPowerReading) -> Watt {
   }
 }
 
-// The divergence is signed and named in both directions, because over- and under-prediction have
-// different causes and remedies: reading high is usually a TDP standing in for a typical draw;
-// reading low usually means a component the model does not carry at all.
 type EnvelopeDivergence
   = EnvelopeAgrees { watts: Watt }
   | DerivationReadsHigh { derived: Watt, measured: Watt, excess: Watt }
@@ -1119,12 +896,6 @@ fn derived_wall_power(inputs: NodeElectricalInputs) -> DerivedWallPower {
   }
 }
 
-// --- capacity, for the projector -----------------------------------------------------------------
-
-// CAPACITY ANSWERS EVEN WHEN DRAW REFUSES, and the asymmetry is the point: a stick states its
-// capacity on the label, so an unread part number costs nothing here — while the device count that
-// decides draw is exactly what the part number carries. Two questions, two evidence requirements,
-// answered independently.
 fn node_memory_capacity(inputs: NodeElectricalInputs) -> ByteSize {
   match inputs.memory {
     PopulationModuleRead { population: p } =>

@@ -15,14 +15,6 @@ type SystemctlStopOutcome =
     SystemctlStopped { stdout: String }
   | SystemctlStopRefused { reason: String }
 
-// One dispatch, in the realization layer. See gunbc.systemctl_is_active_read for the same shape
-// commented in full.
-//
-// STOP IS THE ONE SEAM THAT READS STDERR, and it is why HostOperationObserved carries stderr as an
-// OPTIONAL rather than a String. systemd.Systemctl.Stop declares a stderr output; the readonly reads
-// beside it do not. An absent stderr therefore means THIS OPERATION DOES NOT MODEL ONE -- not that
-// the process wrote nothing -- so the arm below refuses with that distinction stated instead of
-// rendering `none` as an empty reason.
 fn systemctl_stop_run(transport: HostEffectTransport, unit: NonEmptyStr) -> SystemctlStopOutcome {
   match host_operation_exec(transport: transport, operation: SystemctlStop { unit: unit }) {
     HostOperationObserved { stdout: out, success: ok, stderr: err } =>

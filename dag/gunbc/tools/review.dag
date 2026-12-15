@@ -93,8 +93,6 @@ fn build_user_message(
   "PR #{int_to_decimal_string(value: pr_number)}: {pr_title}\nBranch: {branch} -> {base_ref}\n\n--- Diff ---\n{diff}"
 }
 
-// A REST REFUSAL TAKES THE SAME EXIT AS A REFUSED CONTEXT READ: reviewed is false and comment_url
-// carries the reason, naming the operation that refused.
 fn review_rest_refusal_reason(step: String, refusal: RestRefusal) -> String {
   match refusal {
     RestStatusRefused { status, body } =>
@@ -204,24 +202,11 @@ type ReviewAgentCycle
   | ReviewAgentCycleCronRefused { field: String, detail: String }
   | ReviewAgentCycleCronInstallFailed {}
 
-// THE DEFAULTS PROJECT FROM gunbc.repository RATHER THAN RESPELLING THE SLUG, closing the last of
-// the five nicknames (review 46301). Hazard not visible at this line: a default argument expression
-// is evaluated in the CALLER'S scope, so a caller in a module that does not import gunbc.repository
-// dies at the call site with an undefined variable it never wrote. Safe today only because
-// review_cycle has no in-corpus caller, so the default is unreachable rather than proven. A
-// caller that appears must import gunbc.repository, or pass owner and repo explicitly (the better
-// habit).
-
 fn review_cycle(
   owner: String = gunbc_repository.owner,
   repo: String = gunbc_repository.name
 ) -> ReviewAgentCycle {
 
-  // The schedule is passed as the TYPED CronSchedule this module already builds (review 95530); it is
-  // never rendered to a String and reparsed. The result is a typed union and MUST be matched with no
-  // arm dropped: a CronTabCronRefused stops the cycle with a located diagnostic, and a CronTabInstallFailed
-  // stops it too rather than reporting Completed while the scheduled job is missing or stale -- proceeding
-  // as if either had not happened is the escape hatch fail_closed forbids. Only CronTabInstalled proceeds.
   match upsert_tagged_cron_tab(
     tag: "review-agent",
     schedule: cron_schedule,

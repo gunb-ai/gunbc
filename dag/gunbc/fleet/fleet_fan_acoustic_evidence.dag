@@ -29,27 +29,6 @@ import extdeps.vendor.arctic { arctic }
 import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
 import extdeps.fans.noctua { noctua_nf_a9_hs_pwm_catalog }
 
-// THE ASYMMETRY WITNESS. Two fans cool this fleet and exactly one of them can be reasoned about
-// acoustically. Dynatron prints three levels, Noctua prints one, and one point fixes no slope -
-// so any level claim about the Noctua is a refusal rather than a number.
-//
-// This exists because the tempting error is specific and was nearly made: the Dynatron's three
-// points fit a fifth-power law to about 0.1 dB, which invites reusing that exponent for the
-// Noctua. The exponent is a property of one fan under one vendor's test conditions. Reusing it
-// would produce a confident number with no evidence behind it, in the direction that matters -
-// telling an operator a machine is quiet enough.
-//
-// The third conjunct is the one that would rot silently: 6033 rpm is a speed srv3 actually runs
-// at, and it is NOT a published Dynatron point. Asking for a level there must refuse even though
-// this fan is otherwise well anchored. If someone later adds interpolation without adding a
-// published-versus-derived distinction, this conjunct goes red.
-//
-// The anchor conjunct asserts the LEVEL, not merely that some level came back: 44.4 dBA is
-// carried as 444 tenths, so a carrier change that silently rescaled the published figures fails
-// here rather than passing on the shape alone.
-// A ROW CARRYING NEITHER SOURCE, which no vendor in the catalogue inhabits and which therefore
-// has to be authored here. It is the control for the refusal arm: without it the Unpublished
-// branch of fan_max_speed is unreachable from this witness and the arm would be a decoration.
 data speedless_fixture_catalog: FanCatalogRow = FanCatalogRow {
   model: "fixture: no published speed of any kind",
   manufacturer: arctic,

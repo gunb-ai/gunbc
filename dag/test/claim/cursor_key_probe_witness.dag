@@ -22,7 +22,6 @@ fn rejected(r: CursorKeyProbeReading) -> Bool {
   }
 }
 
-// Observed on 2026.09.15-d2fe57e, srv2 2026-10-17.
 test fn the_probe_is_list_models_on_the_supplied_program_with_the_flag() -> Bool {
   let words = argv_words(command: cursor_key_probe_command(program: cursor_agent_pinned_program()))
   words == [cursor_agent_executable_path(version: cursor_agent_pinned_version), cursor_disable_auto_update_flag, cursor_list_models_flag]
@@ -44,7 +43,6 @@ test fn only_the_invalid_key_marker_on_a_failure_rejects() -> Bool {
     && !accepted(r: cursor_key_probe_reading(exit_code: 1, stdout: "Available models\nauto - Auto\n", stderr: ""))
 }
 
-// Pre-header output never counts as a model row: a preamble followed by the bare header is not acceptance.
 test fn a_preamble_before_the_header_is_not_a_model_row() -> Bool {
   !accepted(r: cursor_key_probe_reading(exit_code: 0, stdout: "warning or preamble\nAvailable models\n", stderr: ""))
     && !accepted(r: cursor_key_probe_reading(exit_code: 0, stdout: "warning or preamble\nAvailable models\n\n", stderr: ""))

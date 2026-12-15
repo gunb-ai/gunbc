@@ -16,14 +16,6 @@ import gunbc.durable_cas_file_store {
   CasAttemptAdmitted, CasAttemptDigestMismatch, CasAttemptDigestIncomparable, CasAttemptKeyNotSlotAddressable,
 }
 
-// ONE CLAIM / SETTLE PAIR FOR EVERY AUTHORIZATION SLOT, beside the store root it writes to. The
-// srv3 boot-once-cd step and the Mt. Collins boot step each held a verbatim copy of these folds
-// (review 68456): same admit_cas_attempt -> file_compare_and_set shape, same arms, same refusal
-// sentences, on ONE shared slot domain -- two sources that could drift on claim/terminal
-// semantics for one store. The escalation id, the attempt and the step's label are the only
-// facts that differed, so they are the parameters; the label prefixes every exit so an operator
-// still reads which step left a claim unterminated.
-
 fn claim_authorization_slot(
   escalation_id: NonEmptyStr,
   attempt: AttemptIdentity,
@@ -52,11 +44,6 @@ fn claim_authorization_slot(
   }
 }
 
-// THE TERMINAL TRANSITION RIDES THE SAME COMPARE-AND-SET, expecting the generation the step holds.
-// If it does not land, the step's own result still stands -- the mutation already happened, and
-// lying about it to keep the ledger tidy would be the worse failure -- but the exit carries the
-// fact that the claim was left unterminated, because an operator reading a bare success would not
-// know a manual slot inspection is owed.
 fn settle_authorization_claim(
   label: String,
   outcome: ProcessExit,

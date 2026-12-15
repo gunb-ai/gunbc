@@ -25,23 +25,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// AN UNDECLARED NAME USED ONLY ON THE RIGHT OF AN OPERATOR EXPRESSION REFUSES AT RESOLVE, AT ITS ATOM.
-//
-// THE SUBJECT IS RESOLVE OVER A TREE WHOSE OPERATOR OPERANDS SURVIVED LOWERING, on the route the
-// native lane runs: native_test_context_from_ingest tokenizes, parses, normalizes and indexes the
-// supplied sources, and native_census_module_resolution resolves one module against it. Before
-// v2.compiler.body_lowering_fold body_lower_read_operator_expression read the grammar's precedence
-// tower whole, the operator reader lowered only the FIRST operator of a chain and its operand reader
-// narrowed any other sequence to its left element, so the three candidate modules below resolved
-// with no diagnostic: the name was never in the tree
-// (gunbc.recurring_failure_mode lowering_accessor_collapses_a_sequence_operand).
-//
-// THE MODULES VARY ONE THING EACH. The three candidates put an undeclared name where main dropped
-// it: the third operand of a chain, the right of an operator inside an if-arm the bottom-up fold does
-// not reach, and the operand of a prefix `!`. The declared-right module is the chain with a bound
-// name, so an operand reaching resolve is not by itself a refusal; the left-only module puts the
-// undeclared name in the first position, which main already lowered, so it refuses on both sides and
-// shows the refusal is resolve's and not an artefact of the new reader.
 data sqo_chain_right_source: String = "module v2.test.sqo_chain_right\n\nimport std.types { Bool }\n\nfn sqo_probe(p: Bool) -> Bool { p && p && sqo_undeclared_right }\n"
 
 data sqo_branch_right_source: String = "module v2.test.sqo_branch_right\n\nimport std.types { Bool }\n\nfn sqo_probe(p: Bool) -> Bool { if p { p && sqo_undeclared_right } else { false } }\n"
@@ -78,10 +61,6 @@ data sqo_ingest: SourceRootIngest = Cons {
     }
   }
 
-// ONE FRONT END FOR ALL FIVE CLAIMS, enrolled WARM in v2.workflow.floor_pure_producer_share for the
-// reason v2.test.claim.namespace_xl0.call_argument_resolve_refusal xl2_outcomes is: the stored value
-// is a verdict per module -- a reason symbol and the atom the refusal names -- with no resolution
-// context, Node or closure in it.
 type SqoVerdict
   = SqoResolved
   | SqoRefused { reason: Symbol, at_atom: Optional<Symbol> }
@@ -154,7 +133,6 @@ fn sqo_is_resolved(v: SqoVerdict) -> Bool {
   }
 }
 
-// Refused at resolve, the first refusal is unbound, and its locus is the operand's own atom.
 fn sqo_is_unbound_at(v: SqoVerdict, spelling: Symbol) -> Bool {
   match v {
     SqoRefused { reason: r, at_atom: Present { value: id } } =>

@@ -5,32 +5,6 @@ import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
 import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-// The v2 lens witnesses read declared fields through the node_query binder shape. The decl_facts
-// marshal migration (gunbc#14431) changes that shape, and no route reachable from a session or a
-// required lane executes these files, so the migrated readers are unexecuted. Measured on the
-// #14431 head and on a main-built seed alike: `gunbc run --source-root src --source-root dag --entry
-// <file> --claim-run` refuses grounding_lens ("effect summary incomplete: call to
-// candidates_over_decls has no established callee identity") and concept_index_enumeration ("no
-// field concept on type QualifiedConcept"); with roots dag + src/v2 the implicit-scope modules
-// refuse "unresolved type Symbol". No required job evaluates a witness (gunbc.design_document::ci_contract_blocks).
-// Current is Mitigatable and not a dropped rung: the migrated readers were never executed, so no
-// held rung is recorded as lost for the migrated readers. grounding_lens and concept_index_enumeration
-// DID run in July on a lane since withdrawn; that lost lane is already covered by `gunbc.rung_drop`
-// `v1_required_lanes_withdrawn`. FINDING at main 7c8300f438e6 (the base of gunbc#14431, seed built from it): both
-// refuse on the native claim route there (candidates_over_decls callee identity; QualifiedConcept
-// field concept), so they are broken on main independently of this change. v1-runnable twins of concept_index_enumeration live in
-// test.claim.decl_facts_field_binder_witness and cover the record, defaulted-record and
-// coproduct-arm reads.
-// UPDATE 2026-12-04 (interpreter back-door removal): concept_index_enumeration was deleted with the
-// host concept_decl_facts reader it enumerated through, and the live-corpus claims of the three
-// enforcement witnesses with the decl_facts reader; what remains of those files is fixture-fed.
-// UPDATE 2026-11-22 (claim-entrypoints-cutover, gunbc#16872): three of the five — enforcement_live_witness,
-// enforcement/cost_coverage_witness, enforcement/grammar_coverage_witness — moved to dag/test/claim as
-// test.claim.* modules, so the interpreter's claim route now accepts their labels; the paths above were
-// repointed in the same change. That makes them NAMEABLE through `gunbc test`, which is what the trigger
-// asks for, but not YET EXECUTED by a required lane: their only caller is gunbc.offline_local_recipe, an
-// operator-run offline path. So this stall stays open and its drop belongs to whoever enrols the three in
-// a required lane; the two genuine v2 lens witnesses above are unaffected by the move.
 data v2_lens_witnesses_unreachable_stall: GuaranteeStall = GuaranteeStall {
   subject: "v2 lens witnesses that consume decl_facts fields through the node_query binder shape and execute on no reachable route",
   current: Mitigatable,

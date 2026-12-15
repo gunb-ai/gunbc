@@ -6,10 +6,6 @@ import v2.std.inhabitance { type_variable_instance_lookup }
 import std.optional { Absent, Optional, Present }
 import std.algebra { Empty }
 
-// WHAT INFER SOLVES FOR A KINDED GENERIC APPLICATION (A0-1a). Real path: assemble, resolve, infer. The
-// instance recorded on the call node (InferredFacts.type_instances) is the one value a body-read of the
-// kinded binder must take; eval consuming it is held until eval runs record constructors
-// (branch session/fierce-newt-112-a0-eval-held, owner sunny-crab-777).
 fn kti_instance_of(src: String, name: Symbol, binder: Symbol) -> Optional<Node> {
   match cref_inferred_of(o: cref_assemble(src: src)) {
     Absent => Absent
@@ -58,9 +54,6 @@ test fn kti_non_generic_call_carries_no_instances() -> Bool {
   }
 }
 
-// THE BODY READ OF A KINDED BINDER HAS THE BINDER'S KIND AS ITS TYPE (review 80612): the argument may be
-// a Nat literal or a named inhabitant, so Int would fabricate a type for the named one. Positive
-// control: the read inhabits its kind (kti_prelude's width_of returns Resolution and infers).
 test fn kti_kinded_read_inhabits_its_kind() -> Bool {
   match cref_inferred_of(o: cref_assemble(src: kti_prelude())) {
     Present { value: _ } => true
@@ -68,9 +61,6 @@ test fn kti_kinded_read_inhabits_its_kind() -> Bool {
   }
 }
 
-// No implicit narrowing, as a MINIMAL PAIR: the two sources differ only in the return type. The control
-// (-> Resolution) is accepted, so the refusal of the other (-> Int) is the read's type, not an assembly,
-// parse or resolve slip that would refuse both.
 fn kti_return_pair_src(ret: String) -> String {
   concat(concat("module p\n\ntype Resolution\n  = Static\n  | Pointer\n\nfn read_it<bits: Resolution>(n: Int) -> ", ret), " {\n  bits\n}\n")
 }

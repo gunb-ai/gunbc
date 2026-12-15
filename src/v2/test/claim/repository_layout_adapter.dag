@@ -20,12 +20,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WITNESSES FOR THE ADAPTER FROM THE REPOSITORY POLICY (gunbc.source_layout) TO THE GENERIC STORAGE
-// TYPES. The generic rule is v2.compiler.source_authority module_file; the policy is rows; the
-// adapter only binds them, so these controls pin the binding at the repository's two real trees
-// -- the one place a v2 module name meets src/v2 and every other name meets dag -- and nothing about
-// the rule itself, which source_layout_lookup_test already covers over a hand-built layout.
-
 test fn adapter_derives_a_v2_module_into_the_v2_tree_with_the_namespace_elided() -> Bool {
   match module_file(layout: repository_storage_layout(), name: "v2.std.text") {
     ModuleFileDerived { file: file } =>
@@ -42,9 +36,6 @@ test fn adapter_derives_every_other_module_into_the_dag_tree() -> Bool {
   }
 }
 
-// A repository-relative path denotes the logical file under the tree whose directory owns it, and
-// the inverse restores the path: the pair is the one translation between the host's paths and the
-// storage rule's logical files.
 test fn adapter_path_and_logical_file_round_trip_in_both_trees() -> Bool {
   let v2_round_trip = match repository_module_file_of_path(path: "src/v2/std/text.dag") {
     Present { value: file } =>
@@ -61,8 +52,6 @@ test fn adapter_path_and_logical_file_round_trip_in_both_trees() -> Bool {
   v2_round_trip && dag_round_trip
 }
 
-// A path under no governed tree denotes no logical file. `dagger/` shares a prefix with `dag` but
-// not a directory, so the match is on the directory boundary, never on the string prefix.
 test fn adapter_path_outside_the_governed_trees_has_no_logical_file() -> Bool {
   let outside_is_absent = match repository_module_file_of_path(path: "docs/x.dag") {
     Present { value: _ } => false
@@ -98,9 +87,6 @@ fn root_argument_names_no_tree(argument: String) -> Bool {
   }
 }
 
-// A source-root argument is a governed tree's own directory, spelled relative to the repository root
-// or under any parent, with or without a trailing separator -- the one reading of which directory is
-// which tree, that every door which binds roots shares.
 test fn adapter_root_argument_denotes_the_tree_whose_directory_it_names() -> Bool {
   root_argument_is_dag_tree(argument: "dag")
     && root_argument_is_dag_tree(argument: "dag/")
@@ -111,9 +97,6 @@ test fn adapter_root_argument_denotes_the_tree_whose_directory_it_names() -> Boo
     && root_argument_is_v2_tree(argument: "/work/repo/src/v2")
 }
 
-// An argument that denotes no governed tree is Absent -- a copied single-root dump, a parent of both
-// trees, a sibling that shares a prefix with a tree directory -- and is never defaulted to one by what
-// the directory contains.
 test fn adapter_root_argument_naming_no_governed_tree_is_absent() -> Bool {
   root_argument_names_no_tree(argument: "/tmp/copied-closure")
     && root_argument_names_no_tree(argument: "src")

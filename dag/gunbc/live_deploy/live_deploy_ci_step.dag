@@ -1,12 +1,5 @@
 module gunbc.live_deploy.live_deploy_ci_step
 
-// THE CI RUN-STEP LEAF OF THE LIVE_DEPLOY DOMAIN: the `gunbc run` target and invoke of the
-// steps whose entry is a dag/gunbc/live_deploy module (gunbc.live_deploy.apply,
-// gunbc.live_deploy.apply_receipt, gunbc.live_deploy.pre_swap_admission). The shared run-step
-// machinery is v2.workflow.gunbc_invoke_step_emit, gunbc.ci.ci_layer_roots and
-// gunbc.ci.ci_run_step_target; the roster stays in gunbc.instruments.ci_run_step_roster, which imports these
-// targets. A step module imports the shared machinery, never the roster.
-
 import std.types { String }
 import v2.workflow.gunbc_invoke_step_emit {
   gunbc_run_step_script_for_target,
@@ -24,23 +17,11 @@ import gunbc.auth.github_app_credential_step {
   gunbc_ci_org_roster_read_app_token_prelude
 }
 
-// THE JOB-SIDE EXACTLY-ONE-RECEIPT ASSERTION (gunbc.live_deploy.apply_receipt): the rule -- exactly one
-// decodable document, apply XOR refusal, zero never (named), the receipt/conclusion pairing -- lives in
-// the receipt module with the documents it counts, not in shell in the workflow (gunbc.design_argument::how_to_work).
 data gunbc_ci_assert_dashboard_deploy_receipts_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.live_deploy.apply_receipt",
   function: "assert_dashboard_deploy_receipts",
 )
 
-// THE PLAN'S SERVE-ENTRY VERDICT (gunbc.live_deploy.pre_swap_admission): the plan job compiles the
-// prod-role serve entry once, with the release pair the run itself built, and publishes the verdict
-// beside the plan receipt; the swap transaction consumes it by identity instead of paying the cold
-// resolve again (prod gap 1, failure b).
-// THE PLAN JOB'S SERVE-ENTRY VERDICT PRODUCER lives in its own module
-// (gunbc.live_deploy.plan_serve_entry_verdict): it reads the SAME CI apply selection the deploy job
-// answers with, so it needs gunbc.live_deploy.apply, which already imports the verdict product
-// (gunbc.live_deploy.pre_swap_admission) -- a producer inside either of those two would be a cycle or
-// would make the apply route the author of a plan artifact.
 data gunbc_ci_record_plan_serve_entry_verdict_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.live_deploy.plan_serve_entry_verdict",
   function: "record_plan_serve_entry_compile_verdict",
@@ -51,25 +32,15 @@ data gunbc_ci_live_deploy_apply_srv1_target: GunbcRunStepTarget = gunbc_run_step
   function: "live_deploy_apply_prod_role_wet",
 )
 
-// THE RECEIPTED DASHBOARD DEPLOY (RLM-2a): the same fold as live_deploy_apply_prod_role_wet, bound to
-// the expected revision and the fleet transaction, minting gunbc.live_deploy.apply_receipt.
 data gunbc_ci_live_deploy_transaction_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.live_deploy.apply",
   function: "live_deploy_apply_prod_role_transaction_wet",
 )
-// THE RETRACTION LEG OF THE SAME CI TRANSACTION CLASS (operator ruling 2026-12-12): the deploy
-// workflow's retraction mode dispatches THIS entry — the same shared lease gate and fold as the
-// apply transaction, the retraction's own receipt name. No receipt_rel: the retraction's refusal
-// receipts land in the same artifact directory the upload step carries, and a SUCCESSFUL retraction
-// publishes no apply-shaped receipt — the run's exit code is its verdict, and no step may invent one.
 data gunbc_ci_live_deploy_retraction_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.live_deploy.apply",
   function: "live_deploy_retract_prod_role_transaction_wet",
 )
 
-// THE microVM SLOT CONTROLLER INSTALL is invoked on the host-pinned runner, never through
-// apply_dispatch, like the dark install; unlike it, its elevated legs run as the fleet administrator
-// over the SSH edge under the job's inherited approval, not under ci_deploy_srv1_access's sudo.
 data gunbc_ci_microvm_controller_install_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.live_deploy.apply",
   function: "microvm_controller_install_wet",
@@ -80,11 +51,6 @@ data gunbc_ci_microvm_controller_install_admission_target: GunbcRunStepTarget = 
   function: "microvm_controller_install_admission_wet",
 )
 
-// The dashboard deploy, invoked as a fleet-converge mode rather than from a workflow of its own.
-// The operation is unchanged and already correct: live_deploy_apply_prod_role_wet observes the candidate
-// release BEFORE any mutation and refuses when it cannot name the release it would install, so a
-// deploy that cannot identify itself stops the line with nothing touched. Only a caller was missing
-// — gunbc#8676 deleted the invocation, never the operation.
 fn gunbc_ci_live_deploy_apply_srv1_invoke() -> Outcome<String> {
   gunbc_run_step_script_for_target(
     source_roots: witness_layer_roots,
@@ -116,11 +82,6 @@ fn gunbc_ci_microvm_controller_install_invoke() -> Outcome<String> {
   )
 }
 
-// THE INSTALL'S TENANCY ADMISSION READS THE ORG'S RUNNER GROUPS (gunbc.live_deploy.apply
-// microvm_controller_install_admission_wet), so its step mints the roster reader's installation token,
-// down-scoped at the mint to organization_self_hosted_runners read: the job reads the groups and can
-// change none of them. The mint reads the app key with the job's workload-identity token, which the
-// step's environment carries. The step holds no fleet key: it runs before the step that loads one.
 fn gunbc_ci_microvm_controller_install_admission_invoke() -> Outcome<String> {
   gunbc_run_step_script_with_prelude_for_target(
     prelude: gunbc_ci_org_roster_read_app_token_prelude(),

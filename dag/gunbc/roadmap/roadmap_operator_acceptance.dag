@@ -1,34 +1,3 @@
-// operator acceptance: the daily close, durable and deterministic.
-//// the node must CLOSE: an acceptance fact, durable across restart, visible on the next page read,
-// with no hand-commit and no redeploy. Before this module the only way was to hand-append an
-// AcceptanceRecorded line to a committed JSONL carrier and redeploy — an operator act with no route
-// at all.
-//
-// ONE HOME. An acceptance is a fact about a node, and every other fact about a node — who holds it,
-// what it last said, whether it is retired — lives in the roadmap event log
-// (gunbc.roadmap.roadmap_event_carrier). Since 2026-11-09 the acceptance lives there too, as the
-// event kind AcceptanceRecorded, and nowhere else
-// (gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08). The two former homes — the
-// committed JSONL seed and this module's fabric partition "roadmap-operator-acceptance" — are retired:
-// an acceptance the log does not hold is an acceptance that did not happen. The chain the acceptance
-// tail used to be is read by nothing and written by nothing; its rows were migrated into the log's
-// node chains, each acceptance an event under its own node, in the order the operator recorded them.
-//
-// WHAT THIS MODULE OWNS IS THE OPERATOR LAW, not the storage: what a close must prove (a merged PR read
-// back through the GitHub boundary, the node's own review PR, a live receipt with a red control executed
-// and a handback delivered), what it refuses (every refusal typed and located, never a default), and the
-// receipt line's grammar — which is also the grammar the event's own members spell, so a line the law
-// refuses never becomes an event and an event read back folds to the receipt the line would have parsed
-// to. The append itself goes through the one command route that assigns an issue or retires a node
-// (gunbc.roadmap.roadmap_issue_command issue_command_apply): there is no second writer to keep honest.
-//
-// THE MERGED PR IS A GATE AND AN ATTACHMENT, NEVER THE ACCEPTANCE FACT. The standing ruling
-// "merged pull requests never accept" holds: the durable acceptance fact is the typed receipt
-// (red-control executed + handback delivered — the same schema the native carrier parser admits).
-// The PR enters twice, both honestly: (a) the route READS BACK GitHub through the extdeps.github
-// boundary and refuses unless the PR is verifiably merged — an unavailable read refuses too, so a
-// bare operator claim is never trusted; (b) the verified PR facts (url, merged_at, head sha) ride
-// the durable chain event beside the canonical receipt line, so the record shows its own evidence.
 module gunbc.roadmap.roadmap_operator_acceptance
 
 import std.types { String, NonEmptyStr, Bool, Int, List, EpochSecs }
@@ -43,7 +12,6 @@ import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_civil_from_day
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_array, json_object, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParse, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text }
 import extdeps.github.pulls { PullRequestViewState, PullRequestViewOpen, PullRequestViewClosed, PullRequestViewMerged, PullRequestViewUnknown, github_pull_request_view_state_text }
-// The capacity constant the close's own growth guard uses — the same budget the log's readers enforce.
 import gunbc.fabric.fabric_event_log { event_log_read_budget }
 import gunbc.roadmap.roadmap_model {
   RoadmapNodeId, RoadmapAcceptanceEvent, RoadmapAcceptanceReceipt, RoadmapAcceptanceRevocationFacts,
@@ -85,21 +53,6 @@ import gunbc.roadmap.roadmap_acceptance_history_carrier {
   RoadmapAcceptanceEventHistoryParse, RoadmapAcceptanceEventHistoryParsed, RoadmapAcceptanceEventHistoryParseRefused
 }
 
-// ── THE WIRE LINE ────────────────────────────────────────────────────────────────────────────────
-// The receipt -> canonical-line direction of the carrier codec; its reading side is this module's
-// roadmap_operator_acceptance_line_parse below, which reads through the event log's own member readers.
-// This produces exactly what that reader admits: {"variant":"acceptance_recorded",
-// "receipt":{...}} with the six receipt members, the red_control/handback tagged sub-objects, and
-// criteria_digest in lowercase hex16 (the parser's validate_hex16 law). Member order is fixed, so
-// the same receipt always serializes byte-identically — the determinism the close's replay relies
-// on. An evidence-free receipt has no wire form: it is not closable, and "" says so.
-
-// THE ONE SPELLING, THE ONE FUNCTION. The bytes come from the same member builder the event log nests its
-// receipt with (gunbc.roadmap.roadmap_event_log roadmap_acceptance_receipt_members), so the line an operator
-// dictates and the event the fold reads cannot drift apart: one fact, one grammar, one function that writes
-// it. The receipt's own "node" is a member of the NESTED object, where it does not collide with the node the
-// event is filed under. A receipt whose red control never ran, or whose handback was never delivered, has no
-// closable line -- "" says so rather than closing on an evidence-free acceptance.
 fn roadmap_operator_acceptance_receipt_is_closable(receipt: RoadmapAcceptanceReceipt) -> Bool {
   let red_ran = red_control_evidence_is_valid_red(e: receipt.red_control)
   let handback_given = match receipt.handback { HandbackDelivered { first_artifact: _, further_artifacts: _ } => true  HandbackNotDelivered => false }
@@ -116,23 +69,6 @@ fn roadmap_operator_acceptance_receipt_line(receipt: RoadmapAcceptanceReceipt) -
   }
 }
 
-// THE LINE, READ BY THE MODEL THAT WRITES IT. This direction used to be the native seed's
-// (gunbc.roadmap.roadmap_acceptance_history_carrier parse_roadmap_acceptance_event_history_jsonl), and the
-// seed kept its own copy of the member names. When the ruling made an executed red control carry its
-// red_at/green_at pair, the modeled writer gained the members and the seed did not: the operator's law then
-// WROTE a line its own reader refused (an unknown field), and an old-spelling line parsed into a value the
-// modeled types had no field for, so the first match on it died with an unhandled null. One grammar, two
-// owners, and the divergence was invisible until a run said so. The read now goes through the SAME readers
-// the fold uses for a durable row — gunbc.roadmap.roadmap_event_log roadmap_red_control_read,
-// red_observation_read and roadmap_acceptance_receipt_decode — so the line a dictation produces and the
-// event the fold reads can no more disagree than two readings of one function can.
-//
-// WHAT IS WRITTEN STAYS READABLE, WHAT IS NEW MUST SPELL. A row recorded before the pair existed is read as
-// the standing it actually holds (RedControlTreeUnrecorded), never as evidence and never as a refusal —
-// append-only history is not rewritten to satisfy a later law. A line being offered NOW is refused WITH
-// WORDS at the arm that fails: the log's readers answer `none` to every unspellable control, and this route
-// is where the ruling says the recorder must give "a named diagnostic"
-// (gunbc.design_ruling::executed_red_control_names_its_failing_commit).
 type RoadmapAcceptanceLineParse
   = AcceptanceLineParsed { line: RoadmapAcceptanceEvent }
   | AcceptanceLineRefused { reason: NonEmptyStr }
@@ -166,9 +102,6 @@ fn roadmap_operator_acceptance_recorded_line_parse(doc: JsonValue) -> RoadmapAcc
                 Present { value: red_variant } =>
                   match roadmap_red_control_read(red: red, variant: red_variant) {
                     RedControlReadRefused { detail: why } => AcceptanceLineRefused { reason: join(["the receipt's red control: ", why as String]) }
-                    // The control spells. The rest of the receipt is then read by the log's own reader, so
-                    // nothing here re-spells it: a digest that is not hex16, an undelivered handback, an
-                    // empty accepted_by or a day that is not a calendar day is the fold's refusal, quoted.
                     RedControlReadValue { control: _ } =>
                       match roadmap_acceptance_receipt_decode(node: node, doc: doc, key: "receipt") {
                         Absent => AcceptanceLineRefused { reason: "the receipt does not spell a closable acceptance: its criteria digest, handback, accepted_by or accepted_on is missing, empty, or malformed" }
@@ -181,8 +114,6 @@ fn roadmap_operator_acceptance_recorded_line_parse(doc: JsonValue) -> RoadmapAcc
   }
 }
 
-// A REVOCATION LINE, same discipline: every member the revocation law requires is asked for by name, and
-// the words say which one was missing.
 fn roadmap_operator_acceptance_revoked_line_parse(doc: JsonValue) -> RoadmapAcceptanceLineParse {
   match event_member_object(doc: doc, key: "exact_prior_receipt") {
     Absent => AcceptanceLineRefused { reason: "a revocation line carries the receipt it revokes under \"exact_prior_receipt\"" }
@@ -228,13 +159,6 @@ fn roadmap_operator_acceptance_revoked_line_parse(doc: JsonValue) -> RoadmapAcce
   }
 }
 
-// ── THE LOAD: THE EVENT LOG, ALL OF IT ────────────────────────────────────────────────────────────
-// THE ACCEPTANCE HISTORY, AS ONE LOAD. Every node the log speaks of, walked in causal order, its
-// acceptance events taken out and replayed through the one replay law. A log that will not order, or a
-// sequence the replay law refuses, answers with a located reason and writes nothing — the page, the
-// inbox, the plan and the belt then say so rather than showing a history with a quiet gap
-// (gunbc.design_argument::fail_closed). There is no seed prefix and no tail any more: one home, one
-// reader, one law.
 type RoadmapOperatorAcceptanceHistory
   = OperatorAcceptanceHistoryLoaded { events: List<RoadmapAcceptanceEvent>, replayed: AcceptanceHistoryReplayState, rows: List<RoadmapAcceptanceEventRow> }
   | OperatorAcceptanceHistoryRefused { detail: NonEmptyStr }
@@ -252,9 +176,6 @@ fn roadmap_operator_acceptance_history_of(envelopes: List<RoadmapEventEnvelope>)
   }
 }
 
-// ONE NODE AT A TIME, refusing the whole fold on the first chain that will not order: a partial
-// acceptance history read as a complete one is how an acceptance gets recorded beside another one nobody
-// could see.
 fn roadmap_operator_acceptance_rows_of_nodes(
   nodes: List<RoadmapNodeId>,
   envelopes: List<RoadmapEventEnvelope>,
@@ -270,11 +191,6 @@ fn roadmap_operator_acceptance_rows_of_nodes(
   }
 }
 
-// THE READ, AFTER ITS SNAPSHOT IS CLOSED. A read-only load cannot carry a close handle through every
-// consumer that wants an answer, so the reader that took the snapshot closes it here — the same law the
-// serve display path applies to the same read (roadmap_serve::serve_all_events_after_snapshot_close),
-// stated once in the module that owns the acceptance load so a reader cannot forget it
-// (gunbc.design_argument::single_authority).
 fn roadmap_all_events_after_snapshot_close(read: CarrierClosed<RoadmapAllEventsRead>) -> RoadmapAllEventsRead {
   match read.close {
     SnapshotNotOpened => read.result
@@ -283,22 +199,10 @@ fn roadmap_all_events_after_snapshot_close(read: CarrierClosed<RoadmapAllEventsR
   }
 }
 
-// THE LOAD PRODUCTION READS: the event log's acceptance history through the same reader the plan and the
-// page use, or the located reason it cannot be had. This is the ONLY way an acceptance fact reaches a
-// reader.
 fn roadmap_operator_acceptance_history_load(layout: RoadmapEventCarrierLayout) -> RoadmapAcceptanceEventHistoryLoad {
-  // The read opens a temporary snapshot worktree; this is a read-only load whose callers are pure readers, and
-  // it is closed the way the serve display path closes the same read (roadmap_serve::serve_all_events_after_
-  // snapshot_close) — by the reader that took it. The fold over what it read is SHARED with the plan projection
-  // (the _of_read below), so a log nobody opened refuses identically on both paths — one fold, not two
-  // (gunbc.design_argument::root_generalization).
   roadmap_operator_acceptance_history_of_read(read: roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)))
 }
 
-// THE SHARED ACCEPTANCE-HISTORY FOLD, over an ALREADY-READ log feed. The service record path (above) and the
-// plan projection (gunbc.roadmap.roadmap_runtime_plan roadmap_plan_projection_of_read) read through
-// roadmap_events_read_all and hand the result HERE, so the fold — and the located refusal a read-nobody-opened must produce — exists once. An empty
-// history read off a log nobody opened is the fail-open this change closes; here it is LoadRefused, never empty.
 fn roadmap_operator_acceptance_history_of_read(read: RoadmapAllEventsRead) -> RoadmapAcceptanceEventHistoryLoad {
   match read {
     AllEventsReadRefused { step, reason } =>
@@ -314,11 +218,6 @@ type RoadmapAcceptanceTailParse
   = RoadmapAcceptanceTailOk { events: List<RoadmapAcceptanceEvent> }
   | RoadmapAcceptanceTailBad { line_index: Nat, detail: NonEmptyStr }
 
-// THE RECEIPT LINE'S GRAMMAR, which is also the grammar the event's members spell. Each line through
-// the SAME native parser (its law is per line), in order; the fold keeps the FIRST refusal and stops
-// reporting after it — a caller refuses regardless, and one located cause is the honest diagnosis. This
-// is the route an operator's line takes into an event, and the route the migration of the retired
-// carriers' lines took into the log.
 fn roadmap_operator_acceptance_parse_tail(lines: List<String>) -> RoadmapAcceptanceTailParse {
   fold(
     lines,
@@ -334,9 +233,6 @@ fn roadmap_operator_acceptance_parse_tail(lines: List<String>) -> RoadmapAccepta
   )
 }
 
-// A HISTORY'S TEXT, ONE EVENT PER LINE, read through the same per-line law as the tail above. A blank line
-// carries no event and is skipped; the first refused line refuses the whole text, located by its place
-// among the event lines.
 fn parse_roadmap_acceptance_event_history_carrier(text: String) -> RoadmapAcceptanceEventHistoryParse {
   match roadmap_operator_acceptance_parse_tail(lines: filter(map(split(s: text, delimiter: "\n"), l => trim(l)), l => l != "")) {
     RoadmapAcceptanceTailOk { events: events } => RoadmapAcceptanceEventHistoryParsed { events: events }
@@ -354,11 +250,6 @@ fn load_roadmap_acceptance_event_history_from_carrier_text(text: String) -> Road
   }
 }
 
-// The replay law returned none — name WHERE it broke, for the located refusal. The law refuses exactly
-// two things over one sequence — an acceptance recorded twice, or a revocation naming no live
-// acceptance — so the walk replays the history event by event, stops at the first refusal, and names the
-// acceptance at fault by the node it is about. An operator reading the refusal must be able to tell
-// which acceptance to go and look at.
 fn roadmap_operator_acceptance_replay_violation(events: List<RoadmapAcceptanceEvent>) -> String {
   roadmap_operator_acceptance_replay_walk(events: events, acc: roadmap_operator_empty_replay_state(), named: "the start of the log")
 }
@@ -391,9 +282,6 @@ fn roadmap_operator_acceptance_event_name(event: RoadmapAcceptanceEvent) -> Stri
   }
 }
 
-// WHY THIS event is the one the law stops at, in the operator's own terms: a second acceptance of a node
-// that already holds one, a receipt the history already carries, or a revocation of an acceptance the
-// history does not hold live.
 fn roadmap_operator_acceptance_event_refusal(event: RoadmapAcceptanceEvent, state: AcceptanceHistoryReplayState) -> String {
   match roadmap_acceptance_line_acceptance_receipt(line: event) {
     Present { value: r } =>
@@ -410,28 +298,13 @@ fn roadmap_operator_acceptance_event_refusal(event: RoadmapAcceptanceEvent, stat
   }
 }
 
-// ── THE CLOSE ────────────────────────────────────────────────────────────────────────────────────
-// The write the operator's day needs. node + repo/PR are the required inputs; the receipt's
-// criteria_digest DERIVES from the node's own ticket text, accepted_by is the authenticated principal
-// the admission already verified, and the PR facts are the readback's, not the operator's claims.
-// Same inputs -> the same line, the same operation-key replay, the same durable record.
-
 type OperatorPrRow {
   number: Int
-  // Absence is Optional here, the one spelling the codebase owns (std.optional::Optional;
-  // dag_absence_is_one_meaning). The gh boundary collapses its three absence spellings — missing
-  // member, JSON null, empty text — into Absent at the reader, so downstream there is no empty
-  // string standing beside a present value, and the durable NonEmptyStr facts are only ever
-  // built by matching Present. Construction, not validation, makes the bad case unwritable.
-  // The decoded upstream word (extdeps.github.pulls.PullRequestViewState) — the state names
-  // GitHub actually returns are an upstream fact and live there, not in a hand-written list here.
   state: PullRequestViewState?
   merged_at: NonEmptyStr?
   head_sha: NonEmptyStr?
 }
 
-// The GitHub readback as the boundary hands it over. Unreadable is a RESULT, never a default: an
-// unavailable roster refuses the close fail-closed; it never admits one.
 type OperatorPrReadback
   = PrRoster { rows: List<OperatorPrRow> }
   | PrReadbackUnavailable { cause: NonEmptyStr }
@@ -454,18 +327,11 @@ type OperatorCloseInputs {
 type OperatorCloseRefusal
   = CloseUnknownNode { node: NonEmptyStr }
   | CloseAlreadyClosed { node: NonEmptyStr }
-  // The merged PR must be THE node's review PR, not any merged PR in the repo: the receipt is
-  // evidence about one node, and citing an unrelated merged PR is a fabricated plausible output
-  // (gunbc.design_argument::fail_closed). The node's NodeReadyForReview standing is where its PR is recorded; a mismatch
-  // says both numbers, and no other standing can substitute.
   | ClosePrNotForNode { pr_number: Int, expected: NonEmptyStr }
   | CloseEvidenceMissing { field: NonEmptyStr }
   | ClosePrUnreadable { cause: NonEmptyStr }
   | ClosePrNotFound { pr_number: Int }
   | ClosePrNotMerged { pr_number: Int, state: NonEmptyStr }
-  // The event log itself could not be read, or a chain in it could not be ordered. Named for what it
-  // is now: the log is the one home, so "the tail is unreadable" and "the log is unreadable" are the
-  // same fact and get one name.
   | CloseHistoryUnreadable { reason: NonEmptyStr }
   | CloseInvalidHistory { detail: NonEmptyStr }
   | CloseCapacityFull { budget: Nat }
@@ -474,22 +340,11 @@ type OperatorCloseRefusal
 
 type OperatorCloseWrite
   = CloseWritten { event_id: RoadmapEventId }
-  // The close's every durable fact — the receipt and the verified PR facts — is already in the log. The
-  // answer is the FIRST recording's own event identity, never a recomputed twin of it.
   | CloseAlreadyRecorded { event_id: RoadmapEventId }
   | CloseRefused { reason: OperatorCloseRefusal }
 
 type OperatorClosePrFacts { url: NonEmptyStr, merged_at: NonEmptyStr, head: NonEmptyStr }
 
-// THE CLOSE, END TO END. The gate runs FIRST and fail-closed: a roster we cannot read is not evidence
-// (ClosePrUnreadable); a PR absent from the roster is not merged (ClosePrNotFound); an open or
-// closed-unmerged PR refuses with its state. Nothing downstream ever sees an unverified PR. Then the
-// node's own lane must name that PR (readback-vs-record, never readback-vs-claim), then the log's
-// acceptance history is read through the ONE reader production uses, then idempotency, then the
-// already-closed refusal, then the evidence law, then the replay law WITH the new event in it, then the
-// capacity law — and only then is the event appended, through the same route that assigns an issue or
-// retires a node (gunbc.roadmap.roadmap_issue_command issue_command_apply). Every refusal is typed and
-// named; none of them is a default.
 fn roadmap_operator_close(
   instance: HostDashboardInstance,
   inputs: OperatorCloseInputs,
@@ -541,11 +396,6 @@ fn roadmap_operator_close(
   }
 }
 
-// The budget check in the Int lane, crossing to Nat once through
-// std.checked_arithmetic::checked_int_to_nat — the single Int->Nat crossing this codebase already owns.
-// count()'s answer is a list length, never negative, so the checked arm's Absent cannot arise; Zero there
-// compares under budget, which fails open ONLY into the append's own capacity law, never into an
-// unbounded write. The population counted is the log's own acceptance records — the ones that grow.
 fn roadmap_operator_close_over_budget(rows: List<RoadmapAcceptanceEventRow>) -> Bool {
   match checked_int_to_nat(n: count(rows) + 1) {
     Absent => false
@@ -553,10 +403,6 @@ fn roadmap_operator_close_over_budget(rows: List<RoadmapAcceptanceEventRow>) -> 
   }
 }
 
-// Does a review standing's pr reference name exactly this PR number? The published carriers are
-// a number tail after '#' (owner/repo#12210) or after the last '/' (…/pull/4242) — both are real
-// in the event lane today. The tail must equal the canonical decimal of the number: "007", "7x"
-// and "" are not 7. No parsing, so no parse can lie.
 fn roadmap_operator_pr_ref_matches(pr: NonEmptyStr, number: Int) -> Bool {
   match last(split(s: pr as String, delimiter: "#")) {
     Absent => false
@@ -568,10 +414,6 @@ fn roadmap_operator_pr_ref_matches(pr: NonEmptyStr, number: Int) -> Bool {
   }
 }
 
-// A merged PR only closes the node it belongs to: the node's NodeReadyForReview standing is the
-// fabric's own record of that PR, so the comparison is readback-vs-record, never readback-vs-claim.
-// No standing means no node on the lane; any other standing means the node never published a
-// review PR — closing it on a PR claim would fabricate the link the receipt cites.
 fn roadmap_operator_close_pr_binding(
   standing: RoadmapNodeStanding?,
   inputs: OperatorCloseInputs
@@ -596,11 +438,6 @@ fn roadmap_operator_close_pr_gate(inputs: OperatorCloseInputs, readback: Operato
   }
 }
 
-// Merged is what GitHub says, read back — the decoded upstream state (extdeps.github.pulls)
-// AND a merged_at AND a head sha, each by matching Present. The two carrier conventions are the
-// upstream's own (the gh CLI view says MERGED; the REST pull object says closed and proves merge
-// with mergedAt), so both constructors admit; an unknown word, an open PR, or a closed PR without
-// a merged_at all refuse. No hand-written state-word list lives on this side of the boundary.
 fn roadmap_operator_pr_is_merged(row: OperatorPrRow) -> Bool {
   match row.state {
     Absent => false
@@ -618,7 +455,6 @@ fn roadmap_operator_pr_is_merged(row: OperatorPrRow) -> Bool {
   }
 }
 
-// The state as the refusal names it, rendered by the upstream model; an absent word reads "none".
 fn roadmap_operator_pr_state_text(row: OperatorPrRow) -> NonEmptyStr {
   match row.state {
     Present { value: st } => github_pull_request_view_state_text(state: st)
@@ -633,9 +469,6 @@ fn roadmap_operator_close_pr_facts(inputs: OperatorCloseInputs, readback: Operat
       match filter(rows, r => r.number == inputs.pr_number).first() {
         Absent => none
         Present { value: row } =>
-          // The durable NonEmptyStr facts are BUILT BY MATCHING PRESENT — no cast and no reliance
-          // on an earlier gate: a row missing either fact cannot construct them at all, it can
-          // only answer none (which the gate renders as its typed refusal).
           match row.merged_at {
             Absent => none
             Present { value: m } =>
@@ -652,8 +485,6 @@ fn roadmap_operator_close_pr_facts(inputs: OperatorCloseInputs, readback: Operat
   }
 }
 
-// The replayed state already refuses a second live receipt for one node; naming it here turns that
-// law into the operator's typed CloseAlreadyClosed rather than a generic history refusal.
 fn roadmap_operator_node_has_live_receipt(replayed: AcceptanceHistoryReplayState, node: RoadmapNodeId) -> Bool {
   count(filter(replayed.live, r => r.node == node)) > 0
 }
@@ -669,35 +500,11 @@ fn roadmap_operator_close_receipt(inputs: OperatorCloseInputs) -> RoadmapAccepta
   }
 }
 
-// Inputs -> a wire-able record, or the located refusal. accepted_on must be a YYYY-MM-DD date (the
-// carrier's form); the receipt needs real red-control and handback evidence — empty witness fields
-// are refused here, with the field named, rather than minting an admissible-looking nothing.
 fn roadmap_operator_close_record(inputs: OperatorCloseInputs) -> OperatorCloseRefusal? {
-  // The date needs NO check: OperatorCloseInputs.accepted_on is an Iso8601CivilDate derived from
-  // the clock through the shared calendar law (extdeps.units.iso8601_calendar) — there is no
-  // hand-authored door, so a wrong state is unwritable, not validated (gunbc.design_argument::fail_closed). The
-  // witness_module/witness_fn/first_artifact emptiness branches were deleted for the same reason:
-  // NonEmptyStr already holds that constraint, so a check restating it is a second representation
-  // (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority). What is actually unchecked below is the receipt LINE — a String — so it is checked.
-  // THE FAILING COMMIT IS NAMED OR THE CLOSE IS REFUSED, with the fields called out (ruling
-  // gunbc.design_ruling::executed_red_control_names_its_failing_commit): red_at and green_at are two
-  // well-formed Git heads and they differ.
   if !red_observation_holds(o: inputs.observation) { Present { value: CloseEvidenceMissing { field: "red observation (well-formed commits: where the witness failed, where it passed, and for a probe its red_base and red-control/<row-id> ref)" as NonEmptyStr } } }
   else if roadmap_operator_acceptance_receipt_line(receipt: roadmap_operator_close_receipt(inputs: inputs)) == "" { Present { value: CloseEvidenceMissing { field: "red_control/handback" as NonEmptyStr } } } else { none }
 }
 
-// Idempotency by operation key, read from the chain itself: the same key carrying the same close
-// (same canonical line, same verified PR) is CloseAlreadyRecorded with the STORED event's id — the
-// durable record of the first attempt, never a recomputed twin; the same key carrying different
-// content is the typed CloseKeyConflict.
-// KEY IDEMPOTENCY, BEFORE THE SIDE EFFECT CAN REFUSE THE CALLER. A close whose every durable fact — the
-// receipt AND the verified PR facts — is already in the log answers the FIRST recording, carrying that
-// event's own identity. It is checked before the already-closed refusal because a retry of a recorded
-// close is not a second close: the same bytes must not be able to produce a second refusal, and never a
-// second event. The match is on the stored record's content, not on a caller's key — an event's identity
-// IS its content, so "the same submission twice" and "the same record twice" are one question here
-// (gunbc.design_argument::minimize_redundancy: the operation key the fabric record needed has no home
-// now that the record is an event).
 fn roadmap_operator_close_existing(
   rows: List<RoadmapAcceptanceEventRow>,
   inputs: OperatorCloseInputs,
@@ -709,9 +516,6 @@ fn roadmap_operator_close_existing(
   }
 }
 
-// The row that already carries THIS close: the same receipt on the same node, under the same review
-// thread, merged at the same time at the same head. The receipt is compared through the one canonical
-// line form, so the comparison is the operator law's own, field for field.
 fn roadmap_operator_close_matching_row(
   rows: List<RoadmapAcceptanceEventRow>,
   inputs: OperatorCloseInputs,
@@ -740,16 +544,6 @@ fn roadmap_operator_close_row_is_this_close(row: RoadmapAcceptanceEventRow, inpu
   }
 }
 
-// THE APPEND, THROUGH THE ONE ROUTE. The close builds an AcceptNode command and hands it to
-// gunbc.roadmap.roadmap_issue_command::issue_command_apply — the same route that assigns an issue or
-// retires a node — so acceptance is an event like any other, there is no second writer to keep honest,
-// and the route's own laws do the refusing: the receipt must name the node the subject names
-// (issue_command_receipt_disagreement), the parent must be the chain's current tip as read a moment ago
-// (a chain that moved underneath is the typed CloseStaleHead, never a blind write), and the carrier's
-// admission law refuses a history that cannot be ordered. The author is the operator the receipt names,
-// as an AUTHENTICATED principal: an event's author is who wrote it, and a bare email cannot be written.
-// The snapshot the reads open is the same temporary worktree the serve display path reads through
-// (roadmap_serve serve_all_events_after_snapshot_close); the write itself is closed by its own route.
 fn roadmap_operator_close_append(
   instance: HostDashboardInstance,
   inputs: OperatorCloseInputs,
@@ -773,11 +567,6 @@ fn roadmap_operator_close_append(
                 expected: expected,
               },
               receipt: roadmap_operator_close_receipt(inputs: inputs),
-              // The close route always names the pull request it was earned by: the PR facts are read
-              // from GitHub before this point, so the evidence is never absent here (the absence is the
-              // migration's case alone, and only for a receipt the closed set names by identity). The typed
-              // fact is BUILT here — the
-              // url, the merge time and the head arrive as one, never as three later-joined fields.
               evidence: EarnedByPullRequest {
                 pr_url: facts.url as String as NonEmptyStr,
                 merged_at: facts.merged_at as String as NonEmptyStr,
@@ -797,9 +586,6 @@ fn roadmap_operator_close_append(
   }
 }
 
-// THE TIP THE CLOSE EXPECTS, read from the node's own lane: the event no other event names as its
-// parent, or none when the lane is empty. Two tips is a fork — a state to refuse to write onto, never a
-// state to pick a favourite out of.
 type RoadmapCloseTip
   = CloseTipAt { expected: RoadmapEventId? }
   | CloseTipUnordered
@@ -814,7 +600,6 @@ fn roadmap_operator_acceptance_tip(layout: RoadmapEventCarrierLayout, node: Road
   }
 }
 
-// One tip is the tip; none is an empty lane; more than one is a fork to refuse to write onto.
 fn roadmap_operator_close_tip_of(tips: List<RoadmapEventEnvelope>) -> RoadmapCloseTip {
   if count(tips) > 1 {
     CloseTipUnordered
@@ -842,14 +627,6 @@ fn roadmap_operator_node_closed(node: RoadmapNodeId, history: RoadmapAcceptanceE
   }
 }
 
-// The belt's entry: the merged history over the instance's fabric store, then the closed read.
-// A REFUSED placement fails the load closed (a tail may exist and cannot be read — never hide it);
-// an UNPLACED binding reads the seed alone, which is the truth where no runtime store has ever
-// existed (repo tools, authoring time).
-// THE ACCEPTANCE HISTORY THE AUTHORITY, THE PAGE, THE INBOX AND THE BELT READ: the event log, through
-// the one load. A refusal is carried, never swallowed — a reader that cannot have the history says so,
-// and a node's closed-ness is reported as refused rather than absent, because "absent" would be an
-// opinion about a history nobody read (gunbc.design_argument::fail_closed).
 fn roadmap_operator_close_history(layout: RoadmapEventCarrierLayout) -> RoadmapAcceptanceEventHistoryLoad {
   roadmap_operator_acceptance_history_load(layout: layout)
 }
@@ -858,54 +635,10 @@ fn roadmap_operator_date_from_epoch_secs(secs: EpochSecs) -> Iso8601CivilDate {
   iso8601_civil_from_days(days: iso8601_floor_div(a: secs, b: iso8601_seconds_per_day()))
 }
 
-// Text only at the write: the wire carrier's accepted_on takes YYYY-MM-DD; the two-digit form is
-// the calendar's, and this is the one place the civil date becomes text.
 fn roadmap_operator_render_civil_date(date: Iso8601CivilDate) -> NonEmptyStr {
   join([to_string(value: date.year), "-", iso8601_two_digits(n: date.month), "-", iso8601_two_digits(n: date.day)], "") as NonEmptyStr
 }
 
-// ──────────────────────────────────────────────────────────────────────────────────────────────
-// THE MIGRATION'S OWN WITNESS: WHAT THE ONE HOME MUST HOLD BEFORE IT MAY SERVE.
-//
-// A readable empty log is NOT proof that the old acceptance history arrived in it (review of
-// gunb-ai/gunbc#16189). So the migration is not finished when the appends stop answering with
-// success — it is finished when this function, run over the LIVE carrier, says the facts it must hold
-// are the facts it holds. It is the activation gate: the new roadmap service starts only after this
-// outcome is MigrationVerified, and refuses to start on MigrationRefused. The words MIGRATION VERIFIED /
-// MIGRATION REFUSED exist only in the two renderers below (roadmap_acceptance_migration_report and its
-// cause-level half), which the runbook quotes; nothing decides on wording (gunbc.design_argument::fail_closed: "a typecheck and a `.contains()` grep
-// are not consumers").
-//
-// THREE SEPARATE COMPARISONS, BECAUSE THEY FAIL DIFFERENTLY — all of them in one pure function,
-// roadmap_acceptance_migration_problems, so each is witnessed directly over constructed lists and not
-// only through a live carrier:
-//   1. THE FACTS, AS A MULTISET, NOT A SET. Each side's COUNT of each COMPLETE canonical fact must
-//      agree. The fact is spelled by the same member law that writes the event's own canonical bytes:
-//      node, criteria digest, the red-control variant with its witness module, fn and executed day, the
-//      handback variant with its artifacts, the accepting principal and day — and for a revocation its
-//      disposition, reason, revoker and day. Comparing node and receipt digest alone would certify an
-//      event whose evidence had been swapped, and membership tested with `any` cannot see a count
-//      disagree; both refusals name the fact and both counts. The manifest is the exported text of the
-//      old carriers — the seed jsonl and the fabric tail's own lines — so the comparison is between what
-//      WAS recorded and what IS held, never between two readings of one source.
-//   2. CLOSEDNESS, BOTH WAYS. The receipts the manifest's own sequence leaves live, against what the
-//      log's reader (roadmap_operator_node_closed) establishes: an acceptance the log lost refuses, and
-//      so does a node the log calls closed that the manifest never accepted — the migration may not
-//      invent a closed node either. And a manifest that does not replay REFUSES: an unorderable history
-//      is not evidence that nothing was closed, and reading it as an empty expectation would certify
-//      whatever the log happened to hold.
-//   3. the retired roster: every node named must be in the log's retired set, and an unorderable lane
-//      REFUSES rather than answering "nothing is retired" (RoadmapRetiredNodeIds is a fail-closed sum).
-//
-// The per-event ids are printed because a receipt is an identity, not a count: the runbook's receipts
-// are these ids, read out of the carrier the same reader production uses.
-// ──────────────────────────────────────────────────────────────────────────────────────────────
-// THE VERDICT AS A FACT, NOT AS WORDING (review 93664 on gunb-ai/gunbc#16189). Every refusal this
-// verifier can reach is its own variant, so a consumer matches on WHAT HAPPENED instead of guessing it back
-// out of a sentence: gunbc.design_argument::fail_closed says "a typecheck and a `.contains()` grep are not
-// consumers", and the same section prefers making the wrong state unwritable over catching it. The prose
-// survives only as the rendering below, which the runbook quotes — and the claim population pins that
-// rendering to these variants, so an edit to a message cannot silently turn a refusal into an admission.
 type RoadmapMigrationRefusal
   = InstanceUnregistered { repo_root: String }
   | LogReadRefused { step: String, reason: String }
@@ -964,20 +697,7 @@ fn roadmap_acceptance_migration_verify_instance(
   }
 }
 
-// THE ROSTER IS CHECKED, NOT CONSUMED. `retired_roster` arrives from a file the operator's export wrote, and it
-// decides both which nodes the retired read interrogates and which nodes the comparison has standing over. A
-// name quietly dropped from that file would take the node out of BOTH — and a migration whose retirement of it
-// never arrived would verify. So the file is not the authority on its own contents: the model names the
-// retirements (`roadmap_migration_retirement_ids`), the verdict runs on the model's list, and the file is checked
-// against it, refusing before anything is certified. Whether two lists are the same roster is decided by the ONE
-// predicate the cutover gate already uses for that question (`roadmap_cutover_string_lists_agree`) — this mints
-// no second meaning of "the same roster" (gunbc.design_argument::single_authority); it only names the offenders,
-// because an operator in front of a refused step needs to know which name to go and look at.
 fn roadmap_migration_roster_refusals(supplied: List<String>, model_roster: List<String>) -> List<String> {
-  // A blank entry first, and the check stops there. "a,,b" is not "a,b" with a cosmetic extra comma: it is a
-  // roster with a position that names nothing, and the positional agreement below would be running over a list
-  // the file never held. One refusal through the same list the operator already reads — never a warning beside
-  // the verdict, and never a silently dropped component (gunbc.design_argument::fail_closed).
   let blank = count(filter(supplied, n => trim(n) == ""))
   if blank > 0 {
     [join(["the supplied retired roster holds ", to_string(value: blank), " empty of ",
@@ -1008,23 +728,12 @@ fn roadmap_migration_roster_refusals(supplied: List<String>, model_roster: List<
   }
 }
 
-// THE WET HALF, AND ONLY IT. `roadmap_operator_close_history` is the single host act inside the verdict: it is
-// the log's own reader, and the nodes it says are closed are the fact the comparison below stands over. The read
-// is taken here and handed down as a value, so the decision itself is a fold over values. That seam is not
-// decoration: until now the branch that CERTIFIES could not be reached from a claim at all (the read refuses
-// before it), so the counts the operator is told — among them `retired_named` — were unexecuted code. A
-// declaration whose only route of execution is a production host is a declaration nobody has seen answer
-// (gunbc.design_argument::consumption); the claim holding this route open is
-// test.claim.roadmap.roadmap_acceptance_evidence_witness::the_migration_verifier_certifies_a_migration_whose_facts_the_carrier_holds.
 fn roadmap_acceptance_migration_verdict(
   wanted: List<RoadmapAcceptanceEvent>, log_events: List<RoadmapAcceptanceEvent>,
   envelopes: List<RoadmapEventEnvelope>, layout: RoadmapEventCarrierLayout,
   retired_ids: List<RoadmapNodeId>, retired_roster: String
 ) -> RoadmapAcceptanceMigrationOutcome {
   let history = roadmap_operator_close_history(layout: layout)
-  // What the LOG's own reader says is closed: the nodes whose live receipt its fold establishes. The
-  // manifest's own sequence is replayed separately, inside the comparison below — two folds over two
-  // sources, so a lost acceptance or an un-applied revocation is a disagreement, never a silence.
   roadmap_acceptance_migration_decide(
     wanted: wanted, log_events: log_events, envelopes: envelopes,
     closed_nodes: map(
@@ -1034,21 +743,12 @@ fn roadmap_acceptance_migration_verdict(
     retired_ids: retired_ids, retired_roster: retired_roster)
 }
 
-// THE DECISION, over values: the manifest's sequence, the log's folded events, the nodes the log's own reader
-// closed, the retirements the log carries, and the roster the operator's export supplied. Nothing here touches a
-// host, which is what makes the certified outcome constructible by a witness.
 fn roadmap_acceptance_migration_decide(
   wanted: List<RoadmapAcceptanceEvent>, log_events: List<RoadmapAcceptanceEvent>,
   envelopes: List<RoadmapEventEnvelope>, closed_nodes: List<String>,
   retired_ids: List<RoadmapNodeId>, retired_roster: String
 ) -> RoadmapAcceptanceMigrationOutcome {
   let held_ids = map(log_events, e => roadmap_acceptance_migration_identity(e: e))
-  // The file is checked against the model's roster and then set aside: everything below runs on `model_roster`,
-  // so a file that drops, adds, repeats or reorders a name cannot move the retired read or the scope of the
-  // comparison. The refusal is folded into `problems`, so it renders through the same MIGRATION REFUSED the
-  // operator already knows and cannot be skipped by a caller that reads only the verdict token.
-  // The RAW split: an empty entry is a refusal in `roadmap_migration_roster_refusals`, never a component dropped
-  // here — see the same choice at the verdict.
   let supplied_roster = split(s: retired_roster, delimiter: ",")
   let model_roster = roadmap_migration_retirement_ids()
   let roster_refusals = roadmap_migration_roster_refusals(supplied: supplied_roster, model_roster: model_roster)
@@ -1075,14 +775,6 @@ fn roadmap_acceptance_migration_decide(
       manifest_events: count(wanted),
       accepted_events: count(filter(wanted, e => match e { AcceptanceRecorded { receipt: _ } => true AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => false })),
       revoked_events: count(filter(wanted, e => match e { AcceptanceRecorded { receipt: _ } => false AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => true })),
-      // The count the operator is told was retired is the MODEL's roster: the list the retired read above
-      // interrogated and the list the roster check admitted. It read `count(roster)` until now — a name this
-      // function stopped binding when the supplied file stopped being the authority it counts. Nothing in this
-      // module or its imports is called `roster`; the module kept resolving only because a seed over the file
-      // refuses at function lookup without ever checking bodies, and no claim had entered this branch. The first
-      // claim that constructs MigrationVerified
-      // (test.claim.roadmap.roadmap_acceptance_evidence_witness::the_migration_verifier_certifies_a_migration_whose_facts_the_carrier_holds)
-      // is red at the head before this line.
       retired_named: count(model_roster),
       held_events: count(held_ids),
       event_lines: event_lines
@@ -1090,11 +782,6 @@ fn roadmap_acceptance_migration_decide(
   }
 }
 
-// THE RENDERING, the only place the words MIGRATION VERIFIED / MIGRATION REFUSED exist. The cutover runbook
-// quotes these lines for the human log; admission is decided by matching RoadmapAcceptanceMigrationOutcome
-// (gunbc.roadmap.roadmap_event_cli), so rewording a sentence here cannot turn a refusal into an admission
-// or a good run into a refusal — and gunbc.test.claim.roadmap.roadmap_receipt_continuity_acceptance binds
-// each sentence to the variant that renders it.
 fn roadmap_acceptance_migration_report(outcome: RoadmapAcceptanceMigrationOutcome) -> String {
   match outcome {
     MigrationRefused { cause } => roadmap_acceptance_migration_refusal_report(cause: cause)
@@ -1108,8 +795,6 @@ fn roadmap_acceptance_migration_report(outcome: RoadmapAcceptanceMigrationOutcom
   }
 }
 
-// A REFUSAL RENDERED FROM ITS CAUSE ALONE, so a consumer holding only the cause can print it without
-// rebuilding an outcome around it.
 fn roadmap_acceptance_migration_refusal_report(cause: RoadmapMigrationRefusal) -> String {
   match cause {
     InstanceUnregistered { repo_root: r } =>

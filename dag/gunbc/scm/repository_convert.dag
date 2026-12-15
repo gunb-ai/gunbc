@@ -1,72 +1,5 @@
 module gunbc.scm.repository_convert
 
-// THE ONE-TIME MONOLITH-TO-SHARDED CONVERSION, DECLARED WHERE THE TWO FORMATS IT JOINS LIVE.
-//
-// v7 made the sharded envelope the only layout a production write produces, and the bounded read made
-// a v7 load affordable at envelope scale -- but nothing converts a repository that still sits on disk
-// as a monolith. The belt's own saves convert lazily (the integrate's save is sharded, so the first
-// successful integrate over a monolith rewrites it), and that lazy path died on the production
-// envelope: the dogfood integrate loads the `shell-typed-invocation` monolith fast now, then refuses
-// fast, because the candidate the capture bound is not a commit the envelope holds -- so no integrate
-// ever succeeds, so no integrate ever saves, so the monolith is never converted. The lazy conversion
-// has a prerequisite (a successful integrate) the damaged envelope cannot satisfy. The conversion
-// therefore stands alone: this module reads the monolith document, validates it whole, and writes the
-// v7 shards plus the index -- the same bytes the first sharded save would have written, produced by an
-// entry that does not need the integrate's luck.
-//
-// THE ENTRY IS VERSION-CHECKED, AND THE CHECK IS FIRST. The format tag is read before any other
-// member, and the read is refused unless the tag names a format this build converts FROM (v5 or v6 --
-// the two monolith populations `gunbc.scm.repository_envelope` certifies readers for). v7 is the
-// typed no-op: the envelope is already sharded, so a second run writes nothing and says so, which is
-// what makes a repeated wake-up over an already-converted envelope harmless. v4 is KNOWN and REFUSED
-// rather than converted: its population omits the stage member, no production envelope was ever
-// written in it, and a conversion entry that admits more than its mandate ("v5 to v7") is a widening
-// nobody reviewed. v3 is retired, and a tag this build has never heard of is unknown; both refuse
-// with the tag they found, because "the format this repository was written in, which this build will
-// not convert" and "a format this build has never heard of" are different facts an operator repairs
-// differently.
-//
-// A DAMAGED READ REFUSES BEFORE ANY WRITE, AND THAT ORDER IS THE TYPE'S ARGUMENT. The monolith decode
-// is total-in-memory: `decode_repository` validates the whole document -- every object, every commit
-// root, the allocator, the member census -- and only an admitted decode reaches `save_repository_sharded`.
-// There is no arm in which a shard was written for a repository whose read refused; refusing rather
-// than partially converting is not a check the writer performs but a state the writer cannot be
-// constructed in (gunbc.design_argument::fail_closed). A refused conversion leaves the monolith byte-for-byte on disk,
-// so the operator's next act can be a repair of the document, not a recovery from a half-written one.
-//
-// THE WRITE IS THE GUARDED SHARDED WRITER. `save_repository_sharded_guarded` writes shards first (each
-// sealed by its content identity, each skipped if a shard of that name already holds those bytes) and
-// the index last, so an interrupted conversion leaves the previous document naming only shards that
-// exist -- and it compares the generation this shell read against the generation on disk before any
-// byte moves, so a conversion that took minutes to plan refuses rather than clobbering an envelope
-// someone else moved. The monolith's bytes at the index path are replaced by the v7 index -- the
-// pre-conversion document is not deleted by name, it is superseded by contents, per the declared
-// migration's rollback note (docs/plans/scm-envelope-read-path-bounded-migration.md): the load path
-// dispatches on the format tag, so a restored v6 document reads exactly as today.
-//
-// WHY THE PLAN IS SPLIT FROM THE SHELL. `repository_convert_plan` is pure -- a parsed document in, a
-// write-plan, a no-op plan, or a refusal out -- so the version check, the admission set, and the
-// damaged-read refusal are witnessable on planted documents at the hermetic boundary, where the
-// effectful shell is not (the SCM witnesses are SubstrateInputsOnly). The shell composes read, plan,
-// and write; every decision a witness asserts lives in the plan.
-//
-// v7 -> v8, THE OBJECT-ROSTER MIGRATION (2026-10-03, the affected-set capture). A v7 index names its
-// shards but not which object each holds, so the belt's indexed load refuses it
-// (gunbc.scm.repository_load load_repository_indexed, RepositoryIndexHasNoObjectRoster) and the roster
-// can only be derived by decoding every shard ONCE. This entry is that once: a v7 envelope plans
-// RepositoryConvertShardedPlan, the shell loads it whole through load_repository (every shard read and
-// assembled, the full census run), and the same guarded sharded writer re-saves it in the rostered
-// layout (v9 since the typed intake record: v8's index plus each commit's intake, which a v7
-// repository's commits carry as unrecorded) -- manifests split into their own shards, every object
-// rostered. The writer's order is the migration's safety:
-// new shards first (the v7 shards are never touched or deleted), the roster's shard coverage
-// confirmed by a fresh listing, and the index -- the envelope pointer -- moved last under the
-// generation guard, so an interrupted run leaves the v7 index and every shard it rosters intact and
-// loadable. A v8 or v9 envelope is the typed no-op, so a re-run writes nothing: the two share the
-// rostered layout and differ only inside a commit record, which the indexed reader takes as it is. It is run outside a belt
-// tick: `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/scm/repository_convert.dag
-// --function scm_convert_repository_cli --arg path=<envelope> --arg receipt_path=<receipt>`.
-
 import std.types { String, Int }
 import std.measure { ByteSize, byte_size_count }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
@@ -127,36 +60,11 @@ import gunbc.scm.repository_save {
   GenerationExpected,
 }
 
-// THE OUTCOME OF ONE CONVERSION ATTEMPT. Three arms, and the distinction between the first two is the
-// idempotence contract: `RepositoryConverted` says this run wrote the v7 layout, `RepositoryConvertNoOp`
-// says the envelope already declared v7 and nothing was written. A caller scheduling repeated
-// wake-ups (the belt's per-item obligation shape) can hold either as the settled state; the refusal
-// arm is the only one that names work left to do.
 type RepositoryConvert
   = RepositoryConverted { path: String, from_format: String, objects: Int, shards: Int, written: ByteSize }
   | RepositoryConvertNoOp { path: String }
   | RepositoryConvertRefused { cause: RepositoryConvertRefusal }
 
-// THE REFUSALS CARRY THEIR PATH, as the load and save arms do: a conversion refusal that does not say
-// which envelope it was converting is not located, and a caller converting two envelopes cannot tell
-// which one refused.
-//
-// THE READ-SIDE ARMS AND THE WRITE-SIDE ARMS ARE NOT FOLDED, because their owners differ the same way
-// they differ in `gunbc.scm.repository_load` and `gunbc.scm.repository_save`: a document refusal is a
-// fact about the BYTES (repair or restore the document), an unwritable path is a fact about the HOST
-// (check the directory), an unrepresentable repository is a fact about the VALUE (no writer can write
-// it anywhere). One arm over the three would send the operator to the wrong repair.
-//
-// THE WRITE-SIDE ARMS THE GUARD ADDED, and why each is its own fact. Superseded is the
-// compare-and-set refusal: the conversion read the monolith at one generation and the guard
-// observed another, so someone else moved the envelope between the read and the write, and
-// converting would clobber their bytes with bytes derived from a world that no longer exists --
-// both identities are carried because the operator's first question is what the disk now holds.
-// GenerationUnobservable is the guard's fail-closed arm: the on-disk generation could not be read
-// at all, so the conversion cannot know whether the world moved, and an unguarded write is
-// exactly the silent-clobber failure the guarded entry exists to refuse. Both are reachable on
-// this route -- the expectation is always the generation of the bytes this shell just read, and
-// between that read and the write the envelope is anyone's.
 type RepositoryConvertRefusal
   = RepositoryConvertFileUnreadable { path: String, error: String }
   | RepositoryConvertDocumentUnparseable { path: String, gap: JsonDocumentGap }
@@ -169,35 +77,17 @@ type RepositoryConvertRefusal
   | RepositoryConvertSuperseded { path: String, expected: Fnv1a64Structural, found: Fnv1a64Structural }
   | RepositoryConvertGenerationUnobservable { path: String, error: String }
 
-// THE PLAN IS THE DECISION WITHOUT THE EFFECTS. `RepositoryConvertWritePlan` carries the decoded
-// envelope because the decode is the admission: a plan exists only for a document that read whole.
-// `RepositoryConvertRefusePlan`'s causes omit the path -- the plan decides about a DOCUMENT, and the
-// shell that read the document is the one that knows where it lives; locating the refusal is the
-// shell's act, one level up, the same split `gunbc.scm.repository_envelope` (pure decode, refuses
-// without paths) and `gunbc.scm.repository_load` (reads, locates) already carry.
 type RepositoryConvertPlan
   = RepositoryConvertWritePlan { from_format: String, envelope: RepositoryEnvelope }
   | RepositoryConvertNoOpPlan
   | RepositoryConvertShardedPlan { from_format: String }
   | RepositoryConvertRefusePlan { cause: RepositoryConvertReadRefusal }
 
-// THE READ-SIDE REFUSAL VOCABULARY, PATH-FREE FOR THE REASON THE PLAN'S HEADER GIVES, and named
-// apart from the outcome's arms because a coproduct's constructors are global in .dag -- two arms
-// spelling one name would collide at resolve time, which is the compiler keeping the plan's
-// unlocated causes from silently becoming the outcome's located ones. VersionUnreadable is its own
-// arm rather than a Damaged decode: a document with no readable `format` member has not declared a
-// version at all, and "unversioned" is the operator's first question, not a schema defect.
 type RepositoryConvertReadRefusal
   = RepositoryConvertReadVersionUnreadable
   | RepositoryConvertReadVersionRefused { found: String }
   | RepositoryConvertReadDamaged { cause: RepositoryDecodeRefusal }
 
-// THE VERSION CHECK, AND THE ADMISSION SET IT ENFORCES. v5 and v6 are the conversion sources because
-// both are the monolith population this build's reader certifies -- one reader body, two member
-// policies, and no invented migration between them. v7 is the no-op, v4 is known and refused, v3 is
-// retired, and anything else is unknown: all three refuse with the tag the document carried, and the
-// renderer below classifies them for the message, asking the format authority rather than matching
-// tags itself.
 fn repository_convert_format_plan(tag: String, v: JsonValue) -> RepositoryConvertPlan {
   match repository_format_of(tag: tag) {
     RepositoryFormatV9 => RepositoryConvertNoOpPlan
@@ -213,9 +103,6 @@ fn repository_convert_format_plan(tag: String, v: JsonValue) -> RepositoryConver
   }
 }
 
-// THE DECODE IS WHERE "REFUSES A DAMAGED READ RATHER THAN PARTIALLY CONVERTING" IS ENFORCED. The
-// decode answers the whole document or refuses it; there is no decoded-envelope-but-for-the-bad-part
-// value to write, and the save is only reachable from the admitted branch below.
 fn repository_convert_decode_plan(from_format: String, v: JsonValue) -> RepositoryConvertPlan {
   match decode_repository(v: v) {
     RepositoryDecoded { envelope } =>
@@ -225,8 +112,6 @@ fn repository_convert_decode_plan(from_format: String, v: JsonValue) -> Reposito
   }
 }
 
-// THE PURE DECISION, ONE DOCUMENT IN. The caller (the shell, or a witness at the hermetic boundary)
-// has already parsed; everything the conversion admits or refuses is decided here.
 fn repository_convert_plan(v: JsonValue) -> RepositoryConvertPlan {
   match read_string_member(v: v, key: "format") {
     MemberString { value: tag } => repository_convert_format_plan(tag: tag, v: v)
@@ -236,9 +121,6 @@ fn repository_convert_plan(v: JsonValue) -> RepositoryConvertPlan {
   }
 }
 
-// THE SHELL. Read, parse, plan, and only then write -- the order is the guarantee, not a check inside
-// the writer: every refusal arm returns before the guarded save is reachable, so no shard and
-// no index of a refused conversion is on disk.
 fn convert_repository_to_sharded(path: String) -> RepositoryConvert {
   let read = Filesystem.Read(path: path)
   match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
@@ -272,8 +154,6 @@ fn convert_repository_to_sharded(path: String) -> RepositoryConvert {
   }
 }
 
-// LOCATING A READ REFUSAL IS THE SHELL'S ACT. The plan's causes are path-free; the outcome's carry
-// the path the shell read, one match per arm, with nothing merged.
 fn repository_convert_load_refusal(path: String, cause: RepositoryLoadRefusal) -> RepositoryConvertRefusal {
   match cause {
     RepositoryFileUnreadable { path: p, error } => RepositoryConvertFileUnreadable { path: p, error: error }
@@ -293,11 +173,6 @@ fn repository_convert_read_refusal_located(path: String, cause: RepositoryConver
   }
 }
 
-// THE WRITE IS THE GUARDED SHARDED WRITER'S OUTCOME, CARRIED ONE-TO-ONE. The save's arms map to
-// the conversion's write-side arms without re-wording: the causes have one home, in
-// `gunbc.scm.repository_save`, and a second phrasing here would fork what the operator repairs.
-// The two guard-only refusals map to the two arms the type above admits for them; the success and
-// codec/host arms map exactly as the unguarded writer's did.
 fn repository_convert_write(
   path: String,
   from_format: String,
@@ -328,13 +203,6 @@ fn repository_convert_write(
   }
 }
 
-// ------------------------------------------------------------------------------------------------
-// THE OPERATOR ENTRY. One conversion attempt becomes one durable, dashboard-readable receipt, the
-// same shape the belt's per-item obligation entries use: the verdict travels as a written document,
-// not as an exit code, so a refused conversion is a record an operator can read, not a crash a
-// scheduler has to interpret. Exit is nonzero only when the receipt itself could not be written.
-// ------------------------------------------------------------------------------------------------
-
 data repository_convert_receipt_schema: String = "gunbc-scm-convert/v1"
 
 fn repository_convert_outcome_json(path: String, from_format: String, objects: Int, shards: Int, written: ByteSize) -> JsonValue {
@@ -357,12 +225,6 @@ fn repository_convert_noop_json(path: String) -> JsonValue {
   ])
 }
 
-// THE REFUSAL DETAIL NAMES THE ARM AND WITHHOLDS THE INNER CAUSE, for the reason
-// `gunbc.scm.repository_load`'s renderer states: the inner gap and decode payloads belong to their
-// own formats' renderers, and inventing a summary of a value this module did not decode is the
-// fabricated-plausible-output failure at a user-facing boundary. The arm's name is the operator's
-// handle; the classification of a refused version (retired / known-not-admitted / unknown) is asked
-// of `repository_format_of`, the format authority, not matched here.
 fn repository_convert_refused_json(cause: RepositoryConvertRefusal) -> JsonValue {
   match cause {
     RepositoryConvertFileUnreadable { path, error } =>
@@ -484,15 +346,6 @@ fn scm_convert_repository_cli(path: String, receipt_path: String) -> ProcessExit
 }
 
 
-// THE CAPTURE-DEMAND INSTRUMENT (2026-10-03). It runs exactly the reads a belt capture makes before
-// it touches the worktree -- the indexed load of the envelope, then the checked-out head's manifest
-// materialized from its shard -- and writes a receipt naming what was read: the shard population the
-// repository holds, the objects its roster names, and the shards this demand read (by digest). Run
-// it over a copy of a production projects store, under `/usr/bin/time -v` for wall time and peak
-// RSS, before and after a capture grows the store: the read population must stay one manifest
-// shard while the repository grows. The invocation is
-// `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/scm/repository_convert.dag
-// --function scm_capture_demand_cli --arg path=<envelope> --arg receipt_path=<receipt>`.
 data repository_capture_demand_receipt_schema: String = "gunbc-scm-capture-demand/v1"
 
 fn repository_capture_demand_json(path: String) -> JsonValue {

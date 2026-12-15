@@ -22,42 +22,13 @@ import v2.std.integer { Int }
 import v2.std.source_position { SourceByteColumn }
 import std.types { List }
 
-// THE NATIVE-TEST VERDICT VOCABULARY, HOMED BELOW BOTH OF ITS READERS.
-//
-// The route that MINTS these values is the SourceRootEvalDriver fold in
-// v2.compiler.source_root_eval; the authority that JUDGES them is the native-route admission,
-// which the emitted native compiler evaluates over its own receipt. The compiler library
-// (v2.compiler.compile) does not import that authority. One vocabulary, two readers, one home
-// (gunbc.design_argument::single_authority): re-declaring the verdict or the member row beside the authority would be
-// the nickname the authority's own header already refuses. NativeRouteMemberRow lives here so
-// dag consumers (gunbc.instrument_targets) that already import this module do not import
-// v2.workflow.*, and so the v2 route fold does not mint a second row type.
-
 type NativeTestStage
   = NativeTestStageContext
   | NativeTestStagePrepare
   | NativeTestStageEntry
   | NativeTestStageEval
-  // THE ROUTE STOPS AT TYPED; EXECUTION REFUSES. gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12
-  // cut this route's own use of the v2.compiler.eval tree-walker for a native test verdict. A
-  // request for an EXECUTION verdict (a runtime true/false) now refuses at this stage with a reason
-  // naming native-test-verdict-realization as the owner of that verdict, rather than descending into
-  // the interpreter. Typing keeps its own success result (`NativeTestTyped`), distinct from
-  // execution; this arm is only ever a refusal, never a success.
   | NativeTestStageExecutionUnavailable
 
-// A REFUSAL CARRIES WHAT THE FAILING STAGE SAID, NOT ONE SYMBOL COPIED OUT OF IT. The arm used to
-// carry `reason: Symbol` -- the fatal diagnostic's reason and nothing else -- so the stage
-// computed a located cause (v2.std.diagnostic Diagnostic: reason, locus, correction) and the
-// verdict dropped the locus at this boundary; every row the lane persisted and every line the
-// operator read said WHAT refused and never WHERE, and an ambiguous reference reported one
-// symbol where the resolver had named its lookup class and its competing declarations. The
-// verdict now carries the stage's NonEmptyDiagnostics unfolded, for the reason
-// v2.compiler.source_root_eval native_module_resolve_verdict already gives at the census grain:
-// summarizing is the CONSUMER's move. The reason every roster keys on is DERIVED --
-// v2.std.diagnostic diagnostics_fatal_reason, the LAST diagnostic, because rejected_with_pending
-// prepends the advisories that rode along -- so a consumer that classifies by reason reads the same symbol
-// it always read, and a consumer that needs the position reads it from the same value.
 type NativeTestVerdict
   = NativeTestTyped
   | NativeTestPassed
@@ -65,28 +36,12 @@ type NativeTestVerdict
   | NativeTestReturnedOther
   | NativeTestRefused { stage: NativeTestStage, diagnostics: NonEmptyDiagnostics }
 
-// TYPING'S OWN SUCCESS, DISTINCT FROM EXECUTION (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
-// A member that reached this arm was ACCEPTED through prepare and infer with no refusal for that
-// identity: the producer mints it only on the path where the prepared module's inference carried the
-// test's arrow body, and never where an Arrow merely exists somewhere in the tree. It is NOT an
-// execution result -- it claims nothing about the value the body would return -- so it is not
-// NativeTestPassed, and the census never reads it as an agreement. The execution verdict a typed
-// member would go on to produce is owned by native-test-verdict-realization, not this route.
 data native_test_typed_verdict: NativeTestVerdict = NativeTestTyped
 
-// THE OWNER OF THE VERDICT THIS ROUTE NO LONGER MINTS, and the class tag the live-pair enrollment
-// pins alongside it. The fatal reason (the chain's LAST diagnostic) names the owner of the execution
-// verdict; the class tag (carried earlier in the chain) distinguishes this refusal from any other
-// refusal that shares the owner reason, so a moved wall -- a refusal at another stage, or at this
-// stage for a different cause -- reads as NOT the enrolled red.
 data native_test_execution_owner_reason: Symbol = ^native_test_verdict_owned_by_native_test_verdict_realization
 
 data native_test_execution_class_reason: Symbol = ^native_test_execution_unavailable
 
-// A REQUEST FOR EXECUTION REFUSES, LOCATED. The chain is head = the class tag, fatal (last) = the
-// owner reason, both located where the route stopped. This is the ONLY mint for an
-// execution-unavailable verdict; a producer that has no position uses the Locus arms rather than
-// omitting one.
 fn native_test_execution_unavailable_located(at: Locus) -> NativeTestVerdict {
   NativeTestRefused {
     stage: NativeTestStageExecutionUnavailable,
@@ -105,9 +60,6 @@ fn native_test_execution_unavailable_located(at: Locus) -> NativeTestVerdict {
   }
 }
 
-// THE ROUTE'S TWO POSITIVES, TOLD APART. Typing success and execution success are different answers;
-// a consumer that wants one must not read it off the other. `is_typed` is typing's own success; the
-// execution verdicts (Passed/ReturnedFalse/ReturnedOther) are reached only by native-test-verdict-realization.
 fn native_test_verdict_is_typed(verdict: NativeTestVerdict) -> Bool {
   match verdict {
     NativeTestTyped => true
@@ -128,9 +80,6 @@ fn native_test_verdict_is_execution_result(verdict: NativeTestVerdict) -> Bool {
   }
 }
 
-// IS THIS REFUSAL THE ROUTE STOPPING AT TYPED? A refusal at the execution-unavailable stage is not a
-// capability wall the frontier grew -- it is the cut this ruling ordered. Consumers that must not
-// count it as a classified (green-keeping) exclusion read it here.
 fn native_test_verdict_is_execution_unavailable(verdict: NativeTestVerdict) -> Bool {
   match verdict {
     NativeTestTyped => false
@@ -142,12 +91,6 @@ fn native_test_verdict_is_execution_unavailable(verdict: NativeTestVerdict) -> B
   }
 }
 
-// THE ROUTE'S OWN REFUSALS ARE DIAGNOSTICS TOO, LOCATED WHERE THE ROUTE STOPPED. The Entry stage
-// refuses for reasons the pipeline never minted (a declaration the scope does not hold, a
-// declaration that is not an arrow), so it mints the diagnostic itself, with the locus the walk
-// reached. This is the ONLY constructor for a reason-first refusal, and it demands a locus: a
-// producer that has no position to give must say so through the Locus arms rather than through
-// a constructor that lets the position be omitted.
 fn native_test_refused_located(stage: NativeTestStage, reason: Symbol, at: Locus) -> NativeTestVerdict {
   NativeTestRefused {
     stage: stage,
@@ -159,11 +102,6 @@ fn native_test_refused_located(stage: NativeTestStage, reason: Symbol, at: Locus
   }
 }
 
-// THE ROUTE'S CLASSIFICATION SITS BEHIND WHAT THE PIPELINE SAID. When an Entry-stage walk refuses
-// with its own diagnostics and the route owes the roster a reason of its own (the module scope
-// could not be walked), the pipeline's chain is kept in carriage order and the route's reason is
-// appended as the fatal, located where the underlying fatal was -- so a consumer folding to the
-// last reason reads the roster's symbol and a consumer reading the chain sees what the walk hit.
 fn native_test_refused_after(stage: NativeTestStage, reason: Symbol, d: NonEmptyDiagnostics) -> NativeTestVerdict {
   let underlying = diagnostics_fatal(d: d)
   NativeTestRefused {
@@ -189,11 +127,6 @@ fn native_test_stage_text(stage: NativeTestStage) -> String {
   }
 }
 
-// STAGE EQUALITY IS STRUCTURAL AND ENUMERATED. Comparing the rendered stage text would let a
-// label rename or collision decide a semantic question (the ruling recorded at
-// gunbc.instruments.body_lowering_population_probe); a wildcard arm would let a fifth stage compile
-// and silently compare false. Enumerated, adding a stage fails to typecheck here until its
-// equality is decided. Consumer: v2.workflow.v2_native_route's live-pair enrollment.
 fn native_test_stage_eq(a: NativeTestStage, b: NativeTestStage) -> Bool {
   match a {
     NativeTestStageContext =>
@@ -239,10 +172,6 @@ fn native_test_stage_eq(a: NativeTestStage, b: NativeTestStage) -> Bool {
   }
 }
 
-// ONE LINE PER NON-PASSING VERDICT, FOR THE OPERATOR. The rendered driver prints this beside the
-// JSON row it persists, so the command an operator runs names the failing subject, the stage,
-// the cause and its position -- the same value the row carries, projected once here rather than
-// re-derived by the host from the bytes it just wrote.
 fn native_test_verdict_text(verdict: NativeTestVerdict) -> String {
   match verdict {
     NativeTestTyped => "typed (execution owned by native-test-verdict-realization)"
@@ -266,9 +195,6 @@ fn native_test_verdict_text(verdict: NativeTestVerdict) -> String {
   }
 }
 
-// ONE TEST IDENTITY AND ONE ROW, HOMED WITH THE VERDICT THEY CARRY. The dotted spelling is
-// DERIVED (never parsed back out of a string). One NativeRouteMemberRow declaration: the
-// instrument termination fold and the native product both read this type.
 type NativeRouteTestIdentity {
   module: String
   declaration: String
@@ -292,71 +218,16 @@ fn native_route_identities_unique(xs: List<NativeRouteTestIdentity>) -> Bool {
   })
 }
 
-// ACCEPTED-PATH FRONTIERS THE NATIVE VERDICT MUST NOT DROP (gunbc.design_argument::fail_closed). infer's Accepted
-// outcome carries advisories; GroundingNotDerived lives on InferredTree.facts. native_lane
-// and census-infer used to match diagnostics: _ and proceed as if infer had said nothing.
-// grounding_not_derived is counted from facts. advisories are the Accepted diagnostics
-// grouped by reason (inhabitance_undecidable_* and every other mint); infer_grounding_not_derived
-// also appears there as the advisory spelling of the facts count, not a second fact carrier.
-// These three types moved here from v2.compiler.source_root_eval so the member row below can carry the
-// frontier as DATA (the driver PERSISTS the row with serde_json::to_string, src/v1/05_emit_rust.dag's
-// row_serialization span -- NOT the v2 term serializer), with no std->compiler inversion and no
-// hand-written symbol table: the census is keyed on the NotDerivedSite VALUE and the advisory REASON,
-// both already-minted terms. The COMPUTE functions over them stay in v2.compiler.source_root_eval.
 type NativeInferAdvisoryCount {
   reason: Symbol
   count: Int
 }
 
-// THE CENSUS OF WHICH SITE LEFT EACH NODE UNDERIVED (v2.compiler.inferred_tree NotDerivedSite). The advisory
-// is one reason, so its count says how many and never why; the site on each GroundingNotDerived fact is the
-// cause. One row per site present, in first-met order, keyed on the NotDerivedSite value itself. The frontier's
-// grounding_not_derived total is the sum of these rows: one walk, not two.
 type NativeInferSiteCount {
   site: NotDerivedSite
   count: Int
 }
 
-// ONE NOT-DERIVED SITE, SEEN AS AN OCCURRENCE RATHER THAN AS A CLASS. The census above answers HOW MANY of each
-// site left a module's inference underived and cannot answer WHERE: at the N7 measurement three MatchFrontier
-// rows carried no subject, so a reader could not tell three sites in one declaration from one site in three, and
-// an eval-stage refusal -- whose verdict carries only eval's own diagnostics -- added nothing. This is the detail
-// stratum BESIDE the census, produced by the SAME traversal over the same facts
-// (v2.compiler.source_root_eval::native_infer_not_derived_site_details); the census is a projection of it, never
-// a second walk that might disagree (gunbc.design_argument::single_authority). They stay TWO strata rather than one
-// row because the census is a sealed comparison surface keyed on the NotDerivedSite value and must remain the
-// uncapped truth, while this stratum is the observation a reader follows up. NOTHING HERE IS A SECOND INFERENCE
-// ROUTE: the same `infer_and_discharge` result is read once, at the frontier boundary.
-//
-// COMPACT BY CONSTRUCTION, AND DELIBERATELY NOT A Locus THAT CARRIES A NODE. The row is persisted per identity
-// with serde_json (src/v1/05_emit_rust.dag, the row_serialization span) and the module frontier is IDENTICAL
-// across every identity of that module, so a recursive payload would be replicated once per member -- N7 alone
-// carries 148 not-derived facts. Hence: `node_kind` is the NodeKind coproduct (Atom{identity} / Conj / Disj /
-// Arrow / Instantiation, or one of the six Behaviors) and never the Node; `identity` is the node's OWN
-// NodeOccurrenceIdentity, which keeps minted, projected (its own id beside its authored cause), synthetic and
-// pending distinct -- a projected occurrence is NOT its cause and the two are never collapsed; `census_key` is the
-// position authority's key for that node (v2.compiler.source_root_eval::native_census_owner_key), held SEPARATE
-// from `identity` because its rule differs from std.occurrence_identity's authored key on purpose -- a projected
-// member keys on its authored cause, while synthetic and pending key on nothing at all; and `authored` is the
-// authored span through the SAME position table (v2.compiler.source_root_eval::native_node_authored_locus, whose
-// only reachable arm is the Textual one), so no NodeLocus -- and with it no whole-Node subtree -- can reach the
-// wire. An Absent `authored` is AN ANSWER, not a gap: a synthetic or pending occurrence has no authored text to
-// name, and neither has a node whose owning file the census never recorded
-// (gunbc.design_ruling::dag_absence_is_one_meaning).
-//
-// `declaration` is the QUALIFIED IDENTITY of the declaration the walk was inside when it met this node, and it is
-// NOT the node's location: identity answers "which declaration does this subject belong to", `authored` says
-// where the text lives, and the two are asked separately because they come apart -- a projected node's authored
-// span sits in its CAUSE's file while its declaration is wherever the walk found it. Two same-class sites in two
-// declarations stay two rows here; that distinction is precisely what the class census destroys, and it is the
-// property the controls hold (a repair that collapses two same-class subjects into one must go red even with the
-// aggregate census still right).
-// WHO OWNS THE SITE, AS THREE ANSWERS RATHER THAN ONE STRING. `ModuleOnly` and `Contested` are different facts
-// from `Declared`, and a single QualifiedName with a module-path fallback made them the same value: a site whose
-// declaration the table never named and a site whose occurrence is claimed by two declarations both read as
-// "some path", and a reader could not tell an owner it may use from one it must not. A missing owner is not a
-// wrong owner, and a contested one is not a chosen one -- an unavailable or contested owner must never drop the
-// site, and never picks a winner (see `native_infer_owner_table` in v2.compiler.source_root_eval).
 type NativeInferSiteOwner
   = NativeInferOwnerDeclared { declaration: QualifiedName }
   | NativeInferOwnerModuleOnly { module_path: QualifiedName }
@@ -369,17 +240,6 @@ type NativeInferSiteDetail {
   identity: NodeOccurrenceIdentity
   census_key: Optional<OccurrenceId>
   authored: Optional<Locus>
-  // A REFINEMENT OF `ConstructTypeAbsent`, NOT A NEW COUNTED CLASS. The counted class stays `site`: the census key
-  // is the NotDerivedSite VALUE and this field never joins it, so adding it moves no count (v2.compiler.infer::
-  // infer_record_construct_type has exactly two Absent exits -- undecided payload obligations, or a declared
-  // parameter with no recorded instance -- and one `ConstructTypeAbsent` site collapsed both, which is why a
-  // construct type could vanish with no way to say which happened). Present says WHICH exit closed this
-  // construction, as the data the settlement already decided; it is never recomputed here.
-  //
-  // THREE ANSWERS, KEPT DISTINCT. `Absent` on a ConstructTypeAbsent site means the record did not say, which is a
-  // different fact from either named exit; and on every OTHER class the field is Absent by construction -- the
-  // builder gates it on the site (`native_infer_construct_cause_for` in v2.compiler.source_root_eval), so a cause
-  // can never decorate a class it does not explain.
   construct_cause: Optional<ConstructTypeAbsentCause>
 }
 
@@ -387,21 +247,9 @@ type NativeInferAcceptedFrontier {
   grounding_not_derived: Int
   not_derived_sites: List<NativeInferSiteCount>
   advisories: List<NativeInferAdvisoryCount>
-  // Complete, not sampled: one entry per not-derived fact the walk met, in first-met order. There is NO cap by
-  // design -- a bound would make the census and the detail disagree, and the agreement (per site, entries ==
-  // count) is the property the whole stratum is worth. If a bound is ever forced by size, it must be a per-site
-  // budget that records the omitted count explicitly, so retained + omitted still equals the class count.
   site_details: List<NativeInferSiteDetail>
 }
 
-// THE FRONTIER AN ACCEPTED INFER THAT FOUND NOTHING CARRIES. This is the value inside a PRESENT module_frontier
-// when the module's inference was ACCEPTED and derived no not-derived site and raised no advisory -- a real
-// clean result. It is NOT the value for a row that has no accepted module-inference frontier to report: that
-// row carries Optional Absent (see NativeRouteMemberRow.module_frontier). The criterion is "is an ACCEPTED
-// module-inference frontier available", not "did infer run" -- a row whose infer RAN but was REJECTED has no
-// accepted frontier and is Absent, exactly like a row refused before infer. An empty frontier read as a clean
-// infer when the truth is "no accepted frontier" is the fabricated-clean-infer this Optional rules out
-// (gunbc.design_ruling::dag_absence_is_one_meaning: absence is not emptiness).
 fn native_infer_accepted_frontier_empty() -> NativeInferAcceptedFrontier {
   NativeInferAcceptedFrontier {
     grounding_not_derived: 0,
@@ -414,25 +262,6 @@ fn native_infer_accepted_frontier_empty() -> NativeInferAcceptedFrontier {
 type NativeRouteMemberRow {
   identity: NativeRouteTestIdentity
   verdict: NativeTestVerdict
-  // THE DECLARING MODULE'S infer accepted-path frontier (whole test-module tree), NOT a per-identity
-  // observation: for identities sharing one module this value is IDENTICAL across their rows. It rides the
-  // row as structured DATA (sites keyed on the NotDerivedSite value, advisories by reason) so an eval-stage
-  // refusal -- whose verdict carries only eval's own diagnostics -- is not fused with infer's separate
-  // observation (gunbc.design_argument::fail_closed: the frontier must not be dropped, and must not be
-  // smuggled into the verdict's "why did this identity refuse" chain).
-  // OPTIONAL BY DESIGN (absence is not emptiness, gunbc.design_ruling::dag_absence_is_one_meaning). The
-  // criterion is whether an ACCEPTED module-inference frontier is AVAILABLE -- not whether infer ran:
-  //   Present { value } -- an accepted module-inference frontier is available and rides the row. Producers that
-  //                       reach this all sit on the accepted-infer path: the Eval row, and an Entry-stage
-  //                       refusal raised AFTER infer was accepted -- native_test_eval_one's entry checks
-  //                       (native_test_entry_declaration_not_arrow / _declaration_not_found /
-  //                       _module_scope_unresolved), which run on an already-prepared module, so the frontier
-  //                       was computed and is known. An empty frontier inside a Present means "accepted infer
-  //                       found none," a real clean result, not a missing read.
-  //   Absent            -- NO accepted module-inference frontier is available: a Context or Prepare(resolve)
-  //                       refusal BEFORE infer, an infer that RAN but was REJECTED (a rejected infer yields no
-  //                       accepted frontier), or a hand-built row with no computed frontier. A reader of the
-  //                       rows/census must NOT read an Absent row as a clean infer.
   module_frontier: Optional<NativeInferAcceptedFrontier>
 }
 
@@ -450,27 +279,12 @@ type NativeTestObservation {
   verdict: NativeTestVerdict
 }
 
-// ONE SOURCE'S FRONT-END REFUSAL. `chain` IS THE REFUSAL'S DIAGNOSTICS, EACH LINK WITH ITS POSITION,
-// in carriage order: rejected_with_pending prepends the non-fatal advisories, so the head may be an
-// advisory and the LAST link is the cause that refused. It is non-empty by construction (a head plus
-// a tail), and the head and fatal reasons are DERIVED from it
-// (native_test_file_refusal_head_reason, native_test_file_refusal_fatal_reason), never stored beside
-// it: stored copies were second spellings of chain[0] and chain[last] (gunbc.design_argument::single_authority).
-// Positions are RESOLVED at the absorb, against the refused file's own span index and text, so the
-// row retains no occurrence id: a refused parse's ids are re-minted by the next file, and a retained
-// NodeLocus would resolve to the wrong one.
-// `module` is the module the refused file DECLARES, read from its header line
-// (v2.compiler.source_root_eval native_lane_declared_module_name) and parsed once into a QualifiedName, because a refused file never produced a
-// parsed module node to read it from. It is what lets a module that IMPORTS the refused one be
-// told why its import cannot bind (NativeModuleResolveImportTargetFileRefused), instead of being
-// told only that a name is unbound. Absent means the file declares no module line.
 type NativeTestFileRefusal {
   path: Symbol
   module: Optional<QualifiedName>
   chain: FreeSemigroup<FileRefusalLink>
 }
 
-// The cause that refused: the chain's LAST link.
 fn native_test_file_refusal_fatal_link(fr: NativeTestFileRefusal) -> FileRefusalLink {
   fold_list(xs: fr.chain.tail, empty: fr.chain.head, cons: fn(acc, link) { link })
 }
@@ -479,7 +293,6 @@ fn native_test_file_refusal_fatal_reason(fr: NativeTestFileRefusal) -> Symbol {
   native_test_file_refusal_fatal_link(fr: fr).reason
 }
 
-// The chain's first link: an advisory that rode along, or the fatal itself when nothing did.
 fn native_test_file_refusal_head_reason(fr: NativeTestFileRefusal) -> Symbol {
   fr.chain.head.reason
 }
@@ -489,11 +302,6 @@ type FileRefusalLink {
   at: FileRefusalAt
 }
 
-// WHERE ONE LINK POINTS, AND WHY IT HAS NO LINE WHEN IT HAS NONE. The column unit is BYTES
-// (v2.std.source_position SourceLineCol), named in the field. A locus in ANOTHER file is not
-// positioned against this one's text; an invariant port has no position by construction (the
-// grammar-construction residue heads every file this way); a node the span index does not cover
-// is unresolved, never guessed.
 type FileRefusalAt
   = FileRefusalAtLine { line: Int, byte_column: SourceByteColumn }
   | FileRefusalAtWholeFile
@@ -503,15 +311,6 @@ type FileRefusalAt
   | FileRefusalAtUnresolvedNode
 
 
-// AN ACCEPTED FILE'S ADVISORIES, COUNTED RATHER THAN DROPPED. An Accepted front-end outcome may
-// carry non-fatal diagnostics (parse residue, body lowering, infer, the accumulator-copy lens), and
-// they are prepended to any later refusal of the same file. The context fold used to match them
-// away as `diagnostics: _`, so an accepted file's advisories were visible only when something
-// downstream refused, and only as the head of that refusal's chain. Each accepted file with any
-// advisory is one row here, carrying every advisory reason in chain order: the reasons are the
-// identities, and the count is their length -- never a separate number that could disagree. The
-// chain is non-empty BY CONSTRUCTION (head plus tail, the shape of NonEmptyDiagnostics it is read
-// from), so a row with no advisory has no constructor rather than a reader that must refuse it.
 type NativeTestFileAdvisories {
   path: Symbol
   head: Symbol

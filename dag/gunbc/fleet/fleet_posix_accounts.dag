@@ -47,14 +47,6 @@ type PosixSudoGrant {
   probe: SudoNopasswdProbeKind
 }
 
-// PosixSudoGrant is the fleet-domain MATERIALIZATION carrier for std.effect_grant.Grant over
-// ExecuteEffect: posix_sudo_grant_to_effect_grant projects command_path to filesystem_position and
-// carries verb via verb_of_effect_shape(ExecuteEffect) -- never a parallel grant vocabulary (DESIGN
-// 3). probe chooses the typed verification operation (execute-check, or grant-list when the binary
-// may be absent); it is observation policy, not grant reach. WHO may sudo remains
-// GroundedPosixPrincipal / std.access. dissolve-on = deploy-preflight envelope admits via
-// admit_effect over projected grants.
-
 fn absolute_command_path_segments(path: NonEmptyStr) -> List<String> {
   filter(xs: split(s: path as String, delimiter: "/"), f: s => s != "")
 }
@@ -79,39 +71,6 @@ type DeployRunnerPrincipal {
   job_user: NonEmptyStr
 }
 
-// Two-phase runner principal (#6096 declared-vs-effective): unit_user is the systemd User= on the
-// actions-runner unit; job_user is the deprivileged effective principal for workflow steps. Deploy
-// authorization and sudoers roster ground on job_user only — never unit_user.
-//
-// THE PRINCIPAL IS NO LONGER A SINGLE srv1 DATUM. It was `srv1_ci_deploy_runner_principal { unit_user:
-// root, job_user: ghrunner }` -- a per-host named declaration, which operator ruling D2 forbids (per-host
-// declarations are mini forks). It now lives in each host's RunnerHostSpec (gunbc.runner.runner_host_deploy),
-// the single storage the deploy reads; the converge reads the SAME spec through runner_host_spec_for, so there
-// is no second place that could drift. srv1-srv4 keep their current listener (root) until each host's own B3d
-// cutover; butch (srv14) names gunbc-runner (fleet_posix_runner_listener_login, below, which the runner module
-// re-exports). fleet_deploy_job_principal below still resolves a job_user to a roster principal, unchanged.
-
-// ONE semantic principal population. The two new arms are PRINCIPAL IDENTITIES, not accounts:
-// they carry policy and no operating-system label, because fleet-automation@gunbc is an SSH key
-// comment and never was a username. What a principal IS lives here; what it is CALLED on a given
-// host is an allocation, and the two are joined only by an executed observation.
-//
-// FleetAccountHostAdministrator was spelled FleetAccountSrv3Host until a second host needed the
-// same principal. The old spelling named the FIRST PLACE the role was observed, not the role, so
-// every later host that has this account had to either mis-cite srv3 or fork a second key for one
-// concept. The role is: the primary human-facing administrator account the host image provisions,
-// distinct from root, from the CI runner, and from the key-only automation identity. srv3 is still
-// named where it is a receipt -- the observed user row, the declared probe, the grant set, the
-// accessor that composes them, the allocation rows -- because a receipt is about a place and this
-// key is not.
-//
-// Generalizing the key therefore FORCED a second change, and reviewing the rename without it
-// would have shipped the defect the rename created: this key can no longer be answered by
-// fleet_posix_principal at all. That accessor takes no host, and the account it names is
-// per-host, so the honest outcome is PrincipalRequiresHostScope -- the same answer the automation
-// and service identities already get, for the same reason. Under the old place-name spelling a
-// caller could read srv3 off the key and know which receipt it was getting; under a role name
-// they cannot, so the host-free arm had to stop answering rather than start lying.
 type FleetPosixAccountKey
   = FleetAccountRoot
   | FleetAccountOperator
@@ -124,11 +83,6 @@ type FleetPosixAccountKey
   | FleetAccountDeployJob
   | FleetAccountRunnerListener
 
-// THE ACCOUNT-KEY LABEL, ONE AUTHORITY BESIDE THE TYPE IT LABELS. A total match over
-// FleetPosixAccountKey elsewhere (boot_image_export_ownership's ownership reporting) reads this, so
-// adding an arm here is the single place that must grow -- the fail-closed gate's own specimen
-// (gunbc.recurring_failure_mode.fail_closed_gate_refuses_its_own_repair) is exactly a label match that
-// grew stale when the enum grew, so the label lives with the enum, not beside one consumer.
 fn fleet_account_key_label(key: FleetPosixAccountKey) -> String {
   match key {
     FleetAccountRoot => "root"
@@ -144,34 +98,11 @@ fn fleet_account_key_label(key: FleetPosixAccountKey) -> String {
   }
 }
 
-// ACCOUNT-KEY EQUALITY IS DIRECT VARIANT COMPARISON, not a comparison of rendered labels. Two distinct
-// variants are never equal, so a key can never silently merge into or vanish from an account because two
-// labels collided or one was mis-spelled (gunbc.design_argument::fail_closed: making the wrong state
-// unwritable, not just catching it). The label fn (fleet_account_key_label) is for reporting, not matching.
 fn fleet_account_key_matches(a: FleetPosixAccountKey, b: FleetPosixAccountKey) -> Bool {
   a == b
 }
 
-// THE RUNNER LISTENER'S LOGIN, ONE LITERAL IN THE ACCOUNT MODEL'S HOME. gunbc-runner is the systemd User= of
-// the actions-runner unit (the listener account, FleetAccountRunnerListener). The runner module already names
-// this account (gunbc.runner.runner_host_medium runner_host_medium_runner_account); that declaration is now a
-// re-export of THIS one, so "gunbc-runner" appears exactly once (gunbc.design_argument::single_authority) and
-// the per-host runner-principal rows -- which live in the runner module and must not import runner_host_medium
-// back (it already reaches the deploy module; the edge would close a cycle) -- can name the listener by
-// importing this authority instead. It is a login name, not a PosixUser: the listener is host-assigned and
-// carries no fixed uid, exactly as the automation and service identities are host-assigned.
 data fleet_posix_runner_listener_login: NonEmptyStr = "gunbc-runner"
-
-// WHICH ACCOUNTS A HOST CARRIES IS NOT A SECOND TABLE. The per-host account set is DERIVED, not stored: the
-// runner accounts a host names come from its deploy_runner_principal_row (gunbc.runner.runner_host_deploy --
-// unit_user names the listener, job_user names the ci-runner), and the host-administrator (ubuntu) account is
-// present wherever the principal->account grants (gunbc.fleet.fleet_ssh_access) grant it. A separate
-// host->account membership table was removed: it re-decided the listener (FleetAccountRunnerListener vs
-// FleetAccountRoot) independently of the principal row's unit_user, which is a fork (single_authority), and it
-// had no consumer in this change. Creating the OS accounts on a host is B3b (butch joins capacity) and B3d
-// (srv1-srv4 listener cutover) -- the named consumers, each with its trigger -- and they will read the
-// principal rows, not a parallel membership table. No hostname string appears in a value: the key is the
-// HostIdentity handle.
 
 data fleet_posix_root_user: PosixUser = PosixUser {
   name: "root",
@@ -187,17 +118,6 @@ data fleet_posix_operator_user: PosixUser = PosixUser {
   shell: LoginShellUnobserved,
 }
 
-// THE BOOTSTRAP PRINCIPAL'S LOGIN, DERIVED AND NAMED ONCE. It was `data spark_operator_bootstrap_login:
-// String = "briansrls"` in gunbc.spark.managed_access_bootstrap -- a second literal for the account
-// declared three lines above, which is the nickname gunbc.design_argument::single_authority calls a correctness concern rather than a style
-// one. It became load-bearing when gunbc.fleet.fleet_bootstrap_principal_session started deriving the SSH
-// session from the principal: with two literals, a divergence would silently resolve every bootstrap
-// leg to the key session and refuse, which is the exact defect that derivation exists to make
-// unauthorable. So this is the one name, and the one place the spelling comes from.
-//
-// It lives here rather than in the session module because the login is a fact of the ACCOUNT MODEL and
-// the session is a consequence of it; putting it with the session would make the account model read its
-// own member's name back from a consumer.
 fn fleet_bootstrap_principal_login() -> NonEmptyStr {
   fleet_posix_operator_user.name
 }
@@ -209,17 +129,6 @@ data fleet_posix_ci_runner_user: PosixUser = PosixUser {
   shell: LoginShellUnobserved,
 }
 
-// THE DEDICATED WORKER ACCOUNT: the identity a dispatched worker's system unit runs as when its
-// instance declares worker (gunbc.roadmap.roadmap_dashboard_instance HostDashboardInstance). It is a
-// member of NO root-equivalent group: not docker, lxd, sudo or adm, and it has no sudoers line, so a
-// process running as it holds no credential that reaches root. Its only supplementary group is the
-// shared attempt group below, which owns the directories the worker writes. The shell is declared
-// nologin because nothing logs in as it; the systemd unit execs the worker directly.
-//
-// CONVERGER: none in the model yet. The account and group are created by hand on a host that opts an
-// instance in (srv1's lab, by the operator's session), matching these rows exactly. Adding the
-// converge is the capability that retires the hand step, and the prod instance does not opt in until
-// an operator has qualified the lab.
 data fleet_posix_worker_user: PosixUser = PosixUser {
   name: "gunbc-worker",
   uid: 1004,
@@ -227,23 +136,12 @@ data fleet_posix_worker_user: PosixUser = PosixUser {
   shell: LoginShellObserved { path: fleet_posix_nologin_shell_path },
 }
 
-// THE SHARED ATTEMPT GROUP: the instance's service user and the worker account are its only members.
 data fleet_posix_worker_shared_group_name: NonEmptyStr = "gunbc-attempt"
 
 data fleet_posix_worker_shared_group_gid: Int = 1003
 
-// HOST READING, srv1, 2026-10-17 (bright-moth-475): uid/gid 1002 belong to ubuntu (ubuntu:x:1002:1002),
-// which is why gunbc-worker moved off 1002; 1003 to 1012 were free (1003 is the attempt group's gid above,
-// 1004 is gunbc-worker's). Other ids in use: briansrls 1000, gunbc-fleet 1001, gunbc-publication 995/985,
-// gunbc-ntfy 994/984. A reading, not a declaration: these accounts are not rows here, so a supplied
-// reading at this interface is what the no-collision claim compares against.
 data fleet_srv1_observed_numeric_ids: List<Int> = [1000, 1001, 1002, 995, 985, 994, 984]
 
-// THE PUBLICATION PRINCIPAL AS srv1 ALLOCATED IT. The account is persistent and its number is the host's choice
-// (publication_helper_realization_standing), so this row is a host-scoped reading, not a declaration of what any
-// host must assign. It is the row an access-control grant to the principal names (extdeps.access.posix_acl
-// PosixAclUserGrant): the grant is written by NAME and read back by NUMERIC ID, so a host whose account carries
-// another ID than this row reads back as a mismatch and the grant refuses rather than being assumed.
 data fleet_posix_publication_principal_label: NonEmptyStr = "gunbc-publication"
 
 data fleet_posix_srv1_publication_user: PosixUser = PosixUser {
@@ -259,8 +157,6 @@ data fleet_posix_srv1_publication_declared_probe: PosixAccountDeclaredProbe = Po
   host: "srv1",
 }
 
-// THE PUBLICATION PRINCIPAL ON A HOST, where a reading of it exists. A host with no reading has no row to grant
-// to, and a caller that needs one refuses with that cause; nothing guesses an ID.
 fn fleet_posix_publication_user_on(host: NonEmptyStr) -> PosixUser? {
   if (host as String) == (fleet_posix_srv1_publication_declared_probe.host as String) {
     Present { value: fleet_posix_srv1_publication_user }
@@ -269,32 +165,12 @@ fn fleet_posix_publication_user_on(host: NonEmptyStr) -> PosixUser? {
   }
 }
 
-// THE GROUPS THE WORKER ACCOUNT BELONGS TO, DECLARED AS A CLOSED LIST: the shared attempt group alone.
-// Membership of any group in fleet_root_equivalent_group_names (gunbc.fleet.fleet_root_equivalent_groups) would hand the worker a credential that
-// reaches root through a daemon socket or sudo, so a declaration check refuses it here. NO CONVERGE OR HOST READBACK CONSUMES THESE ROWS YET: the only consumer is
-// test.claim.roadmap.worker_dedicated_account_witness; the host readback (id gunbc-worker) is the declared
-// frontier whose arrival makes this a host-level guarantee.
 data fleet_posix_worker_supplementary_groups: List<NonEmptyStr> = [fleet_posix_worker_shared_group_name]
 
-// THE REMOTE-BUILD ACCOUNT (gunbc-build, uid and gid 1005) left with the old remote-build route (gunbc.design_ruling
-// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04). Its rows are
-// gone; removing the account from a host that still carries it is a host change, and 1005 is not reissued here.
-
-// THE HOST'S COMPUTE LEDGER GROUP: the service user and the serving account are its only members.
-// It groups the capacity ledger's directories (gunbc.compute.host_capacity compute_capacity_directories)
-// on a host that serves remote builds, so both principals reserve memory in the ONE ledger the host has
-// rather than each in its own.
 data fleet_posix_compute_ledger_group_name: NonEmptyStr = "gunbc-compute"
 
 data fleet_posix_compute_ledger_group_gid: Int = 1006
 
-// WHO OWNS A GROUP IS A FACT ABOUT THE GROUP, NOT ABOUT THE WRITE THAT ADDS A MEMBER TO IT. A group
-// this fleet declares is created at its declared gid, and its declared members are its closed member
-// set. A group the OPERATING SYSTEM creates (kvm: systemd-sysusers and udev make it, and its gid varies
-// by distribution) is observed by NAME only: never created and never renumbered, and its other members
-// are not ours. A converger reads this arm to decide whether an absent group is a write (FleetOwnedGroup)
-// or a refusal (HostOwnedGroup), and whether a member it did not declare is drift (owned) or none of its
-// business (host-owned).
 type FleetPosixGroupOwnership
   = FleetOwnedGroup { gid: Int }
   | HostOwnedGroup
@@ -306,8 +182,6 @@ data fleet_posix_compute_ledger_group: FleetPosixGroup = FleetPosixGroup {
   ownership: FleetOwnedGroup { gid: fleet_posix_compute_ledger_group_gid },
 }
 
-// /dev/kvm's group, named by its owning authority (extdeps.virtualization.firecracker kvm_device_group,
-// which cites the udev rule) and owned by the host.
 data fleet_posix_kvm_group: FleetPosixGroup = FleetPosixGroup {
   name: kvm_device_group,
   ownership: HostOwnedGroup,
@@ -315,19 +189,6 @@ data fleet_posix_kvm_group: FleetPosixGroup = FleetPosixGroup {
 
 
 
-// THE RESTRICTED COMPILE ACCOUNT: the identity the remote-build key's forced command runs as on a host
-// that serves only the restricted compile route (gunbc.compute.remote_build_hosts
-// remote_build_restricted_compile_hosts). It is a NEW account rather than the retired remote-build account,
-// because the restricted route's start rule (gunbc.design_ruling
-// restricted_compile_start_rule_operator_approved_2026_12_01) is stated over an account that never held
-// the old account's files, toolchain, checkout or kvm membership: on such a host the old account's login
-// is disabled at cutover and nothing it could read carries over. Like the retired remote-build account it holds
-// no root-equivalent group and no sudoers line, and its shell is a real shell because sshd runs a forced
-// command through the login shell (extdeps.access.posix posix_shell_permits_command_execution).
-//
-// IDS: 1007 is not declared by any row in this module. It is unobserved on the host it is meant for, and
-// a host whose id is taken refuses at the principal check rather than serving as whoever holds it
-// (gunbc.compute.remote_build_serve_principal remote_build_serve_principal_account_of).
 data fleet_posix_restricted_compile_user: PosixUser = PosixUser {
   name: "gunbc-compile",
   uid: 1007,
@@ -339,9 +200,6 @@ fn fleet_posix_restricted_compile_home() -> String {
   join(["/home/", fleet_posix_restricted_compile_user.name as String], "")
 }
 
-// The restricted compile account's supplementary groups, closed: the ledger group only. It runs no microVM,
-// so it is NOT in kvm, and it reaches no other shared directory. It may open the build socket because the
-// socket unit names it as SocketUser (gunbc.compute.restricted_compile_units), not through a group.
 data fleet_posix_restricted_compile_supplementary_groups: List<FleetPosixGroup> = [fleet_posix_compute_ledger_group]
 
 data fleet_posix_srv3_host_administrator_user: PosixUser = PosixUser {
@@ -396,8 +254,6 @@ fn fleet_posix_operator_sudo_grants() -> List<PosixSudoGrant> {
   ]
 }
 
-// Structural guard: operator roster must stay hostnamectl-only until operator rules on
-// set-property elevation — not whole-binary install/systemctl (root-equivalent).
 fn fleet_posix_operator_sudo_grant_is_hostnamectl_only() -> Bool {
   match fleet_posix_operator_sudo_grants().first() {
     Present { value: g } => g.command_path == fleet_hostnamectl_command_path
@@ -405,32 +261,12 @@ fn fleet_posix_operator_sudo_grant_is_hostnamectl_only() -> Bool {
   }
 }
 
-// OPERATOR HOLD (2026-08-13, parent eager-koi-458): widening fleet_posix_operator_sudo_grants
-// with whole-binary NOPASSWD /usr/bin/install or /usr/bin/systemctl is root-equivalent
-// (sudo install can mint setuid root shells). NOT enrolled. MemoryMax collapsed to
-// deploy-time host_axis_caps (operator ruling 2026-08-13) — no set-property elevation
-// path remains for converge on the operator account.
-// Precedent: fleet_posix_ci_runner_sudo_grants already carries both binaries for ghrunner —
-// that is a finding, not automatic justification for the operator account.
-// Receipt publication: gunbc.host.host_layout fleet_converge_receipt_atomic_publish_note.
-// b1 moved gunbc-roadmap-fleet-converge.service to User=briansrls. Whole-binary NOPASSWD
-// install/systemctl on the operator roster is held — root-equivalent. MemoryMax is deploy-time only
-// (gunbc.host.host_axis_caps); converge does not assert MemoryMax via set-property.
-
 data fleet_apt_get_binary_path: NonEmptyStr = "/usr/bin/apt-get"
 
 data fleet_visudo_binary_path: NonEmptyStr = visudo_binary_path
 
 data fleet_install_binary_path: NonEmptyStr = "/usr/bin/install"
 
-// ln JOINED THE ROSTER BY OPERATOR DECISION 2026-12-12 (escalation msg_8b80b757, relayed
-// msg_edad5293): the runner grant gains EXACTLY ONE command, used ONLY as
-// `sudo -n ln -T -- <stage> <lock>` — the -T is the point: it refuses a directory at the
-// destination instead of descending into it, giving the deployment-execution lock's
-// exact-destination create-only placement that no other rostered word can give (install
-// unlinks the destination first; see the snapshot-copy note above). Nothing else may
-// spell ln through this grant; the lease module's sequence and its roster-enforcing
-// stand-in hold that.
 data fleet_ln_binary_path: NonEmptyStr = "/usr/bin/ln"
 
 data fleet_systemctl_binary_path: NonEmptyStr = "/usr/bin/systemctl"
@@ -443,51 +279,17 @@ data fleet_cp_binary_path: NonEmptyStr = "/usr/bin/cp"
 
 data fleet_mv_binary_path: NonEmptyStr = "/usr/bin/mv"
 
-// THE TWO READ-ONLY METADATA BINARIES THE DEPLOY PLAN OBSERVES DIRECTORIES THROUGH. They are NOT rows
-// of ci_runner_sudo_binaries (no path-unrestricted grant): each is granted only as a pinned-argv
-// ExecutorPrivilegedOperation over one named directory (gunbc.executor_privileged_operation
-// ReadDirectoryIdentity, ListDirectoryEntries), rendered into the runner host's sudoers by
-// gunbc.runner.runner_host_grants. A managed directory whose mode admits only its owner cannot be traversed by
-// the job user, and its standing must still be observable before and after the apply.
 data fleet_stat_binary_path: NonEmptyStr = "/usr/bin/stat"
 data fleet_ls_binary_path: NonEmptyStr = "/usr/bin/ls"
 
-// nft LIVES IN sbin AND IS PRIVILEGED EVEN TO READ: listing a table needs CAP_NET_ADMIN, so a
-// readback of the installed ruleset is a granted command like any mutation.
 data fleet_nft_binary_path: NonEmptyStr = nft_installed_path() as NonEmptyStr
 
-// conntrack(8) READS AND WRITES THE KERNEL'S CONNECTION TRACKING TABLE, both of which need
-// CAP_NET_ADMIN -- listing the expectation table is as privileged as flushing a flow.
 data fleet_conntrack_binary_path: NonEmptyStr = conntrack_installed_path() as NonEmptyStr
 
-// THE LEGACY xtables SAVE BINARY AND THE USERSPACE HELPER TOOL, both privileged readers. A ruleset
-// created through iptables-legacy is invisible to `nft list ruleset`, and a userspace helper is
-// registered with the kernel rather than written in any ruleset, so each needs its own probe.
 data fleet_iptables_legacy_save_binary_path: NonEmptyStr = iptables_legacy_save_installed_path() as NonEmptyStr
 
 data fleet_nfct_binary_path: NonEmptyStr = nfct_installed_path() as NonEmptyStr
 
-// A CLOSED VOCABULARY OF WHAT THIS PRINCIPAL MAY SUDO, so that emitting an ungranted sudo command
-// has no spelling rather than being a mistake something downstream has to notice.
-//
-// THE CLASS THIS CLOSES, with a receipt. The runner principal's grants were declared here and the
-// privileged commands were spelled, as free strings, in the shell emitters -- extdeps.github
-// actions_runner named tar and chown, gunbc.fleet.fleet_converge_plan named mkdir and flock, and none of
-// those four are roster members. Nothing joined the two authorities, so the only mechanism that
-// could ever report the mismatch was executing the emitted script on a real host as the real
-// principal. That is what happened: an operator-authorized add-only materialization on srv3
-// refused at its first privileged command with zero slots mutated, and the roster had said so all
-// along. This is gunbc.design_argument::single_authority in its ordinary form -- one fact (what may run as root) with two
-// authorings -- and gunbc.design_argument::fail_closed's construction-over-validation rule says the repair is to make the
-// second authoring impossible, not to add a check that compares them.
-//
-// WHY A COPRODUCT AND NOT A PREDICATE. A predicate over the grant list would be validation: the
-// emitter could still build "sudo -n tar", and something would have to remember to ask. Requiring
-// a CiRunnerSudoBinary to obtain the path means the ungranted command cannot be constructed, and
-// adding a member without a grant row fails to compile at the match below. The rung is structural
-// impossibility for emitters that route through ci_runner_sudo_binary_path, and mitigatable for
-// any that still concatenate a literal -- NEXT-RUNG TRIGGER: no remaining sudo word in an emitted
-// fleet script built from a String rather than from this accessor.
 type CiRunnerSudoBinary
   = SudoAptGet
   | SudoInstall
@@ -551,62 +353,13 @@ fn ci_runner_sudo_binary_probe(b: CiRunnerSudoBinary) -> SudoNopasswdProbeKind {
   }
 }
 
-// useradd JOINED THE ROSTER 2026-09-04 WITH THE PUBLICATION HELPER'S REALIZATION. The helper runs
-// under its own principal (bb0451bbc87) and the deploy installs its spool directories owned by that
-// principal, so the account has to exist before the first install -o names it; the first deploy
-// through `gunbc converge --mode deploy` on srv1 refused `install: invalid user 'gunbc-publication'`
-// at exactly that step. The grant is the whole binary, like its six siblings, probed with -D
-// (print defaults, exit 0). What it may create is decided by the one operation that renders it,
-// gunbc.executor_privileged_operation EnsureSystemAccount: a --system account with the nologin
-// shell and no home, never a login user.
-// usermod JOINED THE ROSTER 2026-09-05 WITH THE RUNNER MICRO-VM HOST READINESS SLICE. Firecracker
-// opens /dev/kvm, which udev hands to the kvm group, and the executor that will launch a guest is
-// not in it (measured on srv2, gunbc.runner.runner_microvm_host_ready). The grant is the whole
-// binary like its siblings, probed with --help (exit 0); what it may change is decided by the one
-// operation that renders it, EnsureSupplementaryGroupMembership: append one named group to one
-// named login, never a primary-group, shell, home, or password change.
-// cp AND mv JOINED THE ROSTER 2026-09-23 WITH THE APPROVAL BROKER'S HELPER GRANT (#12124, parent
-// decision on escalation msg_14daeb59). They add NO PRIVILEGE CLASS: this roster already grants the
-// whole install and visudo binaries, and whole-binary install can write any file as root, so it is
-// root-equivalent. What they add is two operations install cannot express. mv -T is an atomic
-// rename(2), and it is the only way to swap a sudoers drop-in into place without a window where the
-// included path holds a partial file (GNU install unlinks the destination first). cp -R -P copies a
-// release's source tree into a ROOT-OWNED snapshot in one call, without following symlinks, so the
-// grantee of the helper grant cannot write the closure that grant executes
-// (gunbc.live_deploy.emit approval_broker_helper_snapshot_steps). Both are probed with --version.
-// This roster is what the deploy principal's drop-in (/etc/sudoers.d/gunbc-deploy, gunbc.ci.ci_deploy_access
-// gunbc_deploy_sudoers_dropin) is rendered from, and the deploy preamble installs it
-// (gunbc.ci.ci_deploy_sudoers deploy_sudoers_install_shell). So the new rows reach srv1 through the
-// operator-approved deploy that carries this change, not a hand edit.
 data ci_runner_sudo_binaries: List<CiRunnerSudoBinary> = [SudoAptGet, SudoInstall, SudoVisudo, SudoSystemctl, SudoTailscale, SudoRm, SudoUseradd, SudoUsermod, SudoCp, SudoMv, SudoLn]
 
-// THE GRANTS THE DROP-IN INSTALL ITSELF SPENDS, and so the only grants a deploy may demand BEFORE
-// the drop-in is installed. gunbc.ci.ci_deploy_sudoers deploy_sudoers_install_shell is the one step that
-// renders ci_runner_sudo_binaries onto a host, and it runs `sudo -n visudo -cf` and `sudo -n install`
-// and nothing else under sudo; it reads its two binaries from this list, so the install and the
-// pre-install demand are one value. Every other roster row is probed AFTER the install, inside the
-// same script (deploy_sudoers_post_install_roster_probe_shell), still refusing on a miss. Demanding
-// the whole roster before the step that grants it made every roster addition refuse forever on every
-// host (#12124 -> srv1 deploy run 35890035317): gunbc.recurring_failure_mode
-// a_preflight_demands_the_grant_its_gated_step_installs.
 data ci_runner_sudoers_install_binaries: List<CiRunnerSudoBinary> = [SudoVisudo, SudoInstall]
 
 
 data fleet_posix_nologin_shell_path: NonEmptyStr = "/usr/sbin/nologin"
 
-// THE FLEET AUTOMATION LOGIN ACCOUNT'S SHELL. The account the fleet SSH transport logs in as -- its login
-// is gunbc.fleet.fleet_ssh_locus fleet_automation_principal_login ("gunbc-automation") -- is a REAL login
-// account, so its shell is a login shell, not fleet_posix_nologin_shell_path (nothing logs in as the runner
-// service account; something logs in as this one). Measured on srv5 and srv6 as 1001:1001 /bin/bash, the
-// same standing recorded in the note beside fleet_automation_user. It lives HERE, the posix-account
-// authority, so the diskless runner's boot stage that realizes the account on the live session
-// (gunbc.runner.runner_host_medium runner_host_fleet_authorized_keys_command) reads the shell rather than
-// re-spelling "/bin/bash" at the boot edge -- one rule, one place (gunbc.design_argument::single_authority).
-// OPEN SINGLE-AUTHORITY QUESTION, deliberately NOT resolved here: the automation IDENTITY is spelled by two
-// names across the model -- fleet_automation_user (this module, name "gunbc-fleet", the srv automation
-// allocations) and fleet_automation_principal_login (fleet_ssh_locus, "gunbc-automation", the transport's
-// login). The boot stage realizes the transport's login; which name is THE fleet automation principal is an
-// open question carried in the PR, not silently settled by this row.
 data fleet_automation_login_shell_path: NonEmptyStr = "/bin/bash"
 
 
@@ -614,10 +367,6 @@ data gunbc_deploy_privileged_helper_path: NonEmptyStr = "/opt/gunbc/bin/gunbc-de
 
 data gunbc_deploy_privileged_helper_check_argv: NonEmptyStr = "probe"
 
-// DERIVED FROM THE CLOSED VOCABULARY, not authored beside it. The prior form listed six literal
-// paths, two of which duplicated data rows that already existed in this module and four of which
-// were spelled inline -- so the roster and the binary paths were themselves two authorings of one
-// fact, one layer below the emitter/roster split this vocabulary closes.
 fn fleet_posix_ci_runner_sudo_grants() -> List<PosixSudoGrant> {
   map(
     xs: ci_runner_sudo_binaries,
@@ -628,21 +377,6 @@ fn fleet_posix_ci_runner_sudo_grants() -> List<PosixSudoGrant> {
   )
 }
 
-// TWO GRANT SETS, ONE VALUE, TWO AUTHORITIES -- and the coincidence is why this is easy to get
-// wrong. The srv3 set is an OCCURRENCE FACT: what the probe found on that host. The role set is a
-// POLICY CLAIM: what the fleet grants this role anywhere, which is what fleet_principal_intent
-// asks for and what a srv4 or Spark occurrence is measured AGAINST. Collapsing them because both
-// read [] today would make a future srv3-only privilege change silently become policy for every
-// other host administrator -- the same role-versus-occurrence leak the receipt family was renamed
-// to close, one field upstream (review 58941).
-//
-// NO WITNESS GUARDS THIS SPLIT TODAY, DELIBERATELY. Both sets are empty, so a check that the
-// intent reads the role set and not srv3's is green under either wiring -- permanently green by
-// construction, which gunbc.design_argument::guarantee_ladder says is worse than absent because it would be cited as coverage. The
-// separation is carried by construction instead: two declarations, each consumed at exactly one
-// grain. The trigger for an executing check is the first host-administrator occurrence whose
-// OBSERVED grants are non-empty; at that moment the two sets can differ, the RED becomes
-// authorable, and the witness lands with it.
 fn fleet_posix_srv3_host_administrator_sudo_grants() -> List<PosixSudoGrant> {
   []
 }
@@ -651,28 +385,12 @@ fn fleet_posix_host_administrator_sudo_grants() -> List<PosixSudoGrant> {
   []
 }
 
-// ---------------------------------------------------------------------------------------------
-// NAME REQUIREMENTS -- what a name must BE, kept separate from what it must SPELL.
-//
-// The hostname authority already separates HostIdentity from an allocated DnsLabel, and an
-// unallocated host cannot recover a label by parsing its identity. This is that decomposition at
-// account grain. It exists because the opposite was tried in this very module and reverted: static
-// usernames gunbc / gunbc-inference put the role back into the string, and once a role is legible
-// in a label, consumers start reading the label as authority.
-//
-// NOT one universal name type. DNS labels, POSIX login names, unit names and secret resource names
-// have different grammars, different collision domains and different external authorities. What is
-// shared is the REQUIREMENTS vocabulary; the lexical authority stays with the target namespace.
 data name_requirements_authority_note: String = "Meaning lives in typed identity; human friendliness, protocol legality, stability and collision behaviour live in explicit requirements; the resulting string is an allocated handle -- stable where required, arbitrary where meaning would be dangerous, and never parsed back into authority. Modeled after the reverted static-username commit demonstrated the alternative: a readable role in the label is indistinguishable, to every downstream consumer, from identity."
 
 type NameAudience = MachineOnly | HumanObservable | HumanEntered
 
 type NameHumanFactors = Opaque | Compact | Pronounceable | OperatorMeaningful
 
-// TWO INDEPENDENT AXES, corrected: an earlier revision made NoDomainMeaning and MnemonicOnly peer
-// variants of one coproduct, which is a false exclusion. A pronounceable arbitrary word is BOTH a
-// mnemonic for a human AND free of domain meaning -- that combination is precisely what an
-// automation label should be, and the fused coproduct made it unrepresentable.
 type NameSemanticContent
   = EncodesNoDomainMeaning
   | EncodesAuthorityMeaning { authority: DeclarationRef }
@@ -685,12 +403,6 @@ type NameStability
   | StableAcrossReplacement
   | StableUntilExplicitRetirement
 
-// CONSISTENCY IS FOUR REQUIREMENTS, NOT ONE, and fusing them is how the reverted commit asserted
-// cross-host equality ("an account whose uid differs per host is not one identity") when what it
-// actually needed was per-occurrence STABILITY. Reproducibility = same subject/scheme/attempt gives
-// the same candidate. Persistence = an allocated name survives reapply. Uniformity = whether two
-// occurrences must share a spelling. Uniqueness = whether one namespace admits a collision. Only
-// uniformity is modeled here as a choice; the others are laws stated on the allocation.
 type NameScopeIdentity = NonEmptyStr where brand("NameScopeIdentity")
 type NameSchemeIdentity = NonEmptyStr where brand("NameSchemeIdentity")
 
@@ -705,9 +417,6 @@ type NameAllocationMethod
 
 type NameRetirement = ReusableAfterRetirement | Tombstoned
 
-// SPLIT: what a name must BE is not the same fact as how it is CHOSEN and retired. Allocation
-// method, collision scope and retirement are policy about the allocation process; they are not
-// characteristics of the string.
 type NameIntent {
   audience: NameAudience
   human_factors: NameHumanFactors
@@ -728,14 +437,6 @@ type NameRequirements {
   allocation_policy: NameAllocationPolicy
 }
 
-// ---------------------------------------------------------------------------------------------
-// PRINCIPAL INTENT -- total over every semantic principal, and carrying NO name and NO uid.
-// ---------------------------------------------------------------------------------------------
-
-// HumanAccessOnly is a STRUCTURAL policy, not a comment. FleetAccountOperator was broad enough that
-// automation already bound to it -- host_identity_access and ci_deploy_access both resolve it today
-// -- so the fusion is live rather than hypothetical. Rather than rename the arm (20 call sites, a
-// separate migration), the constraint is carried where a consumer can read it.
 type FleetLoginPolicy
   = HumanAccessOnly
   | KeyOnlyAutomation
@@ -781,9 +482,6 @@ data service_name_requirements: NameRequirements = NameRequirements {
   },
 }
 
-// The human exception, stated as requirements rather than as an apology: a person must be able to
-// know and type this name, so readability and cross-scope uniformity are genuine requirements here
-// and nowhere else.
 data human_access_name_requirements: NameRequirements = NameRequirements {
   intent: NameIntent {
     audience: HumanEntered,
@@ -881,14 +579,6 @@ fn fleet_principal_intent(key: FleetPosixAccountKey) -> FleetPrincipalIntent {
         name_requirements: service_name_requirements,
         sudo_grants: fleet_posix_deploy_job_sudo_grants(),
       }
-    // THE RUNNER LISTENER: the systemd User= of the actions-runner unit (DeployRunnerPrincipal.unit_user).
-    // It is a service identity, not a login account and not the CI job user -- the listener accepts the
-    // job, the job user (ghrunner) does the work -- so it holds NO sudo of its own. Its login name is THIS
-    // module's authority, fleet_posix_runner_listener_login
-    // (#gunbc.fleet.fleet_posix_accounts::fleet_posix_runner_listener_login), which
-    // gunbc.runner.runner_host_medium re-exports as runner_host_medium_runner_account -- never a second
-    // literal; the account is host-assigned, so it carries policy and no operating-system label, exactly as
-    // the automation and service identities already do.
     FleetAccountRunnerListener =>
       FleetPrincipalIntent {
         principal: key,
@@ -899,11 +589,6 @@ fn fleet_principal_intent(key: FleetPosixAccountKey) -> FleetPrincipalIntent {
   }
 }
 
-// ONE closed privileged operation, consuming the EXISTING helper-path authority in this module
-// rather than declaring a second one with the same literal (the reverted commit did exactly that).
-// The probe is grant-list rather than execute-check because the helper is not installed yet, and
-// this module's own materialization note reserves grant-list for precisely that case: an absent
-// binary and an absent grant are different states with different remedies.
 fn fleet_posix_automation_sudo_grants() -> List<PosixSudoGrant> {
   [
     PosixSudoGrant {
@@ -913,61 +598,22 @@ fn fleet_posix_automation_sudo_grants() -> List<PosixSudoGrant> {
   ]
 }
 
-// EMPTY BY CONSTRUCTION. The served process runs a model and answers requests; it never needs to
-// change the host it runs on, under either a persistent or a supervisor-managed identity.
 fn fleet_posix_inference_service_sudo_grants() -> List<PosixSudoGrant> {
   []
 }
 
-// EMPTY BY CONSTRUCTION, AND THE EMPTINESS IS THE WHOLE POINT OF THE PRINCIPAL. This account exists
-// so that ONE capability -- reading pull requests for the repository this roadmap publishes into --
-// is held by a principal that has no other capability at all. A sudo grant of any shape would give
-// the publication reader a route to act as somebody else, which is precisely the property the
-// separation was created to remove; the account is therefore not merely ungranted today but
-// declared empty, so a future grant is a visible edit to this function rather than a roster append
-// nobody reads.
-//
-// It is also why the publication helper spawns no session. The belt's leak surface is the sessions
-// it dispatches into -- `env -C <workdir> <program>` inherits the environment, so an ambient token
-// reaches git, tmux and the provider session that outlives the tick. The helper does spawn
-// children, `printenv` and `git`, and neither is a session anything is dispatched into nor survives
-// the run. A principal with no grants running a process that starts no session has no such surface,
-// and that is a fact about what the helper DOES rather than a promise about what it will not do.
 fn fleet_posix_publication_helper_sudo_grants() -> List<PosixSudoGrant> {
   []
 }
 
-// EMPTY BY CONSTRUCTION, for a sharper reason than its sibling's. This principal runs the
-// notification server that carries approval links, and an approval link is a spendable capability
-// -- so a grant here would let the process that HANDLES approvals also ACT on them, collapsing the
-// separation the whole loop is built to maintain. The server only binds a loopback port, reads its
-// own config, and writes its own state directory; none of that needs sudo, and the account is
-// declared empty so a future grant is a visible edit to this function rather than a roster append.
 fn fleet_posix_notification_service_sudo_grants() -> List<PosixSudoGrant> {
   []
 }
 
-// EMPTY AS A BINARY ROSTER, BY CONSTRUCTION. The account jobs of the deploy slot run as
-// (gunbc.ci.deploy_slot_tenancy deploy_slot_job_user, plan decision D5) holds no whole-binary grant:
-// the root-equivalent entries of fleet_posix_ci_runner_sudo_grants (systemctl, install, apt-get,
-// visudo) are exactly what the split removes from the principal PR code can reach, and giving them
-// to a second account would move the finding rather than close it. Its per-unit authority -- the
-// retirement mask lines and the fabric-cell set-property lines -- is rendered as exact operations in
-// the runner host sudoers (gunbc.runner.runner_host_grants deploy_slot_privileged_operations), which
-// a binary-path PosixSudoGrant cannot express. A future binary grant is a visible edit here.
 fn fleet_posix_deploy_job_sudo_grants() -> List<PosixSudoGrant> {
   []
 }
 
-// ---------------------------------------------------------------------------------------------
-// ALLOCATION -- the host-local handle, and the numeric identity, kept apart from both.
-// ---------------------------------------------------------------------------------------------
-
-// A UID is not a username and not a principal. An inode records the NUMBER, so a uid change is an
-// ownership migration rather than a rename, which is why numeric identity is stronger and more
-// operationally load-bearing than the label. It is scoped to an identity DOMAIN: two independent
-// hosts share nothing numerically unless something makes them, so equality across srv5 and srv6 is
-// permitted but never required, and is never evidence of one principal.
 type PosixIdentityDomain
   = HostLocalIdentityDomain { host: HostIdentity }
   | SharedNumericOwnershipDomain { identity: NonEmptyStr, members: List<HostIdentity> }
@@ -992,13 +638,6 @@ type PosixAccountAllocationConflict
   | NumericIdentityOccupied { uid: Int }
   | AllocationContradictsObservation
 
-// Three states, not an Optional. "Never allocated", "allocated" and "allocation refused because
-// something already holds the name or number" have different remedies, and a two-valued answer
-// would force the apply to guess which one it was looking at.
-// SUBJECT-BOUND. An unallocated standing that does not say WHICH occurrence is unallocated can be
-// produced for srv5 and consumed as srv6's answer with nothing to detect the swap -- the copied-
-// receipt failure at allocation grain. Conflicts carry first-plus-rest so an EMPTY conflict
-// population has no constructor: "conflicted, with no causes" is not a state.
 type PosixAccountAllocationStanding
   = AccountUnallocated { occurrence: PosixAccountOccurrence }
   | AccountAllocated { allocation: PosixAccountAllocation }
@@ -1008,32 +647,11 @@ type PosixAccountAllocationStanding
       more: List<PosixAccountAllocationConflict>
     }
 
-// ---------------------------------------------------------------------------------------------
-// GROUNDING -- six states, because Optional collapses six remedies into one absence.
-// ---------------------------------------------------------------------------------------------
-
-// Absent cannot carry a remedy. Intent-absent, allocated-but-unapplied, applied-but-unobserved,
-// observation-contradicts-allocation, drifted and grounded are six different situations with six
-// different next actions, and an Optional answer makes them one. Only PrincipalGrounded may enter
-// live SSH or deployment access -- that is the construction wall replacing the reverted commit's
-// attempt to present a desired account as a grounded one.
-
 type PosixAccountConflict
   = ObservedNameDiffersFromAllocation { observed: NonEmptyStr, allocated: NonEmptyStr }
   | ObservedUidDiffersFromAllocation { observed: Int, allocated: Int }
   | ObservationSubjectMismatch { observed_host: HostIdentity, allocated_host: HostIdentity }
 
-// THE OBSERVATION CARRIES ITS OWN SUBJECT, never a copy of the desired allocation. Copying the
-// allocation in would make every observation agree with the plan by construction -- the authored-
-// versus-executed defect this whole split exists to end, reproduced inside its own repair. The
-// grounding fold now compares the two subjects and reports a mismatch as drift.
-//
-// RECEIPT-BACKED. Without these fields any caller can author a record asserting an account exists,
-// which is #8068's authored-versus-executed defect at account grain: the carrier would prove an
-// account was DESCRIBED, never that a command ran. effect_receipt is our own record of the
-// execution (exit status observed by the dispatcher, and an attempt identity distinguishing two
-// runs against one subject); raw_output_identity pins the bytes the decode consumed, so a decoder
-// change is detectable; observed_at is when, not whether.
 type PosixAccountObservation {
   occurrence: PosixAccountOccurrence
   observed_user: PosixUser
@@ -1042,17 +660,6 @@ type PosixAccountObservation {
   observed_at: Timestamp
 }
 
-// ACCOUNT GROUNDING IS NOT ACCESS GROUNDING, and fusing them is why the earlier fold could call an
-// account grounded while copying DESIRED sudo grants into the result -- proving policy, never that
-// the sudoers entry was ever installed. Four facts, and each may hold while the next does not:
-//
-//   account exists and matches its allocation
-//   the exact authorized-key population is observed
-//   the login policy is observed (key-only, password refused)
-//   the narrow privileged capability is observed to execute
-//
-// Only HostAccessGrounded may authorize a serving deployment. That progression -- account created,
-// key login proven, narrow privilege proven, host subsumed -- is the whole srv5 canary.
 type PosixAccessObservation {
   account: PosixAccountObservation
   observed_authorized_keys: List<SshPublicKey>
@@ -1067,17 +674,6 @@ type HostAccessOutcome
   | HostAccessPasswordLoginStillAdmitted
   | HostAccessPrivilegeNotProven
 
-// THE JOIN A SERVING DEPLOYMENT MUST CONSULT lives in gunbc.host.host_authorized_keys_reconcile
-// (ground_host_access), not here: its key-population leg compares the observed authorized_keys against
-// gunbc.fleet.fleet_ssh_access authorized_keys_for_account, and that roster imports this module, so the
-// fold sits downstream of both. The account-grounding half it begins with is ground_posix_principal below.
-
-// PrincipalRequiresHostScope is the state whose ABSENCE forced the fabrication. An account is
-// per-host, so a host-less question about a host-scoped principal has no answer -- and the legacy
-// accessor asks exactly that question, because it predates the occurrence split and takes no host.
-// Without this arm the only way to keep that accessor total was to invent a principal, which is
-// what UNALLOCATED-PRINCIPAL was. The missing state was the defect; the poison value was its
-// symptom.
 type GroundedPosixPrincipalOutcome
   = PrincipalGrounded { principal: GroundedPosixPrincipal }
   | PrincipalRequiresHostScope { principal: FleetPosixAccountKey }
@@ -1094,8 +690,6 @@ type GroundedPosixPrincipalOutcome
       more: List<PosixAccountConflict>
     }
 
-// The join. An observation whose account does not match what was allocated is DRIFT, reported with
-// both sides, never silently accepted and never rounded to "absent".
 fn ground_posix_principal(
   intent: FleetPrincipalIntent,
   standing: PosixAccountAllocationStanding,
@@ -1148,23 +742,12 @@ fn ground_posix_principal(
   }
 }
 
-// THE SPARKS TODAY: both automation occurrences are UNALLOCATED. No name has been chosen, no uid
-// reserved, and nothing has been applied -- so nothing here can render useradd, User=, a home path,
-// sudoers or authorized_keys, which is the point. This is the honest starting standing, not a
-// placeholder waiting to be filled with a static name.
 fn spark_automation_allocation_standing(host: HostIdentity) -> PosixAccountAllocationStanding {
   AccountUnallocated {
     occurrence: PosixAccountOccurrence { host: host, principal: FleetAccountAutomation },
   }
 }
 
-// THE HOST ADMINISTRATOR'S ALLOCATIONS, one row per host whose administrator account exists. The login
-// is the executor bootstrap principal's (gunbc.fleet.fleet_bootstrap_principal executor_bootstrap_principal),
-// never a second literal; the uid is a fact the host assigned when the account was created, recorded here
-// so an observation can be compared against it rather than copied into it. A host with no row is
-// AccountUnallocated, so access grounding refuses there instead of grounding an account nobody declared.
-//
-// ken (host-e2d4b7): the account the Ubuntu installer created at first boot, read 2026-12-11.
 data host_administrator_allocations: List<PosixAccountAllocation> = [
   PosixAccountAllocation {
     occurrence: PosixAccountOccurrence { host: operator_host_e2d4b7, principal: FleetAccountHostAdministrator },
@@ -1175,13 +758,6 @@ data host_administrator_allocations: List<PosixAccountAllocation> = [
     name_scheme: "executor-bootstrap-principal" as NameSchemeIdentity,
     name_attempt: 0,
   },
-  // dan (host-6ce85c): the account created by the operator-approved one-time hand bootstrap
-  // (gunbc.design_ruling::dan_administrator_hand_bootstrap_operator_approved_2026_12_11, D7), so its numbers are the
-  // ones useradd assigned there and are recorded, not chosen: uid 1001 and gid 1001, read back by that bootstrap
-  // session on 2026-12-11 (getent passwd and id), and uid 1001 again in the fleet's own administrator-access read,
-  // fleet-converge run 49109745910 (2026-12-13), whose receipt artifact sha256 is
-  // 867eda3d143618918212b66c3e27bce97bf7baa0f8de613d4c47d5f11db3a811. That read refused as account-not-grounded
-  // because this row did not exist; the gid is carried from the bootstrap readback, which the receipt does not print.
   PosixAccountAllocation {
     occurrence: PosixAccountOccurrence { host: operator_host_6ce85c, principal: FleetAccountHostAdministrator },
     local_name: executor_bootstrap_principal.login as PosixLoginName,
@@ -1202,10 +778,6 @@ fn host_administrator_allocation_standing(host: HostIdentity) -> PosixAccountAll
   }
 }
 
-// UNSELECTED, not unallocated. Answering "unallocated" would already have chosen a persistent
-// /etc/passwd account, before the serving runtime exists to say whether a supervisor-managed
-// dynamic identity is sufficient. Choosing a realization by default is the same fusion one layer
-// down.
 type ServicePrincipalRealizationStanding
   = ServicePrincipalRealizationUnselected
   | DynamicServicePrincipal { supervisor: NonEmptyStr }
@@ -1215,14 +787,6 @@ fn spark_inference_realization_standing(host: HostIdentity) -> ServicePrincipalR
   ServicePrincipalRealizationUnselected
 }
 
-// THE PUBLICATION HELPER'S REALIZATION IS SELECTED: A PERSISTENT SYSTEM ACCOUNT (operator ruling,
-// 2026-09-04, choosing it over a supervisor-managed dynamic identity). The member already installs
-// its spool directories owned by the principal with `install -o`, which a dynamic identity cannot
-// satisfy without rewriting the member around systemd-managed ownership. The name is the modeled
-// one; the uid is host-assigned by useradd --system at first deploy, so the allocation standing is
-// AccountUnallocated until the six-state grounding observes what the host chose -- the account is
-// persistent by policy and its number is a fact the host owns, exactly as for every other observed
-// principal here.
 fn publication_helper_realization_standing(host: HostIdentity) -> ServicePrincipalRealizationStanding {
   PersistentServiceAccount {
     allocation: AccountUnallocated {
@@ -1231,12 +795,6 @@ fn publication_helper_realization_standing(host: HostIdentity) -> ServicePrincip
   }
 }
 
-// THE NOTIFICATION SERVER'S REALIZATION IS PERSISTENT FOR THE SAME REASON AS ITS SIBLING'S, not by
-// copying it: the server owns a state directory across restarts (its message database and the
-// subscriber's read position), and a supervisor-managed dynamic identity gets a fresh uid each
-// start, so the files it wrote yesterday would not be its own today. The uid is host-assigned by
-// useradd --system at first converge, so the standing is AccountUnallocated until an observation
-// records what the host chose.
 fn notification_service_realization_standing(host: HostIdentity) -> ServicePrincipalRealizationStanding {
   PersistentServiceAccount {
     allocation: AccountUnallocated {
@@ -1245,18 +803,6 @@ fn notification_service_realization_standing(host: HostIdentity) -> ServicePrinc
   }
 }
 
-// TOTAL PER-ACCOUNT ACCESSORS for the principals whose accounts WERE observed, so the question
-// "what is this account" has an answer that needs no host parameter and no optional. Callers
-// asking about a host-scoped principal must go through ground_posix_principal with an occurrence.
-// The split is what lets the fabricated placeholder be deleted instead of relocated.
-//
-// Each accessor's NAME carries the occurrence its receipt came from. That is why the host
-// administrator's is fleet_posix_srv3_host_administrator_principal and not the bare role name:
-// the KEY is the role (srv3, srv4 and a Spark all have this account), but the probe, uid and
-// grant set inside are one host's observation. A role-spelled accessor handing out srv3's
-// receipt is the meaning fork gunbc.design_argument::single_authority forbids -- one name, two materially different answers -- and
-// it is the exact shape a Spark consumer would have reached for. srv4 and the Sparks get their
-// own observation rows, or they get ground_posix_principal; they do not get srv3's.
 fn fleet_posix_root_principal() -> GroundedPosixPrincipal {
   GroundedPosixPrincipal {
     posix: fleet_posix_root_user,
@@ -1289,10 +835,6 @@ fn fleet_posix_srv3_host_administrator_principal() -> GroundedPosixPrincipal {
   }
 }
 
-// The legacy call sites all ask about an srv1 account that WAS observed. This keeps them total
-// without reintroducing a fabricated value: the three srv1-observed keys are grounded, and every
-// host-scoped principal REFUSES here rather than returning an inventable placeholder. A caller that
-// wants those must go through ground_posix_principal with an occurrence.
 fn fleet_posix_legacy_principal(key: FleetPosixAccountKey) -> GroundedPosixPrincipal? {
   match fleet_posix_principal(key: key) {
     PrincipalGrounded { principal: p } => Present { value: p }
@@ -1304,12 +846,6 @@ fn fleet_posix_legacy_principal(key: FleetPosixAccountKey) -> GroundedPosixPrinc
   }
 }
 
-// THE LEGACY ACCESSOR, now returning an OUTCOME. Its three srv1-observed keys resolve and keep
-// working. Its four host-scoped keys cannot be answered here at all -- not because the
-// accounts are missing, but because this function takes no host and an account is per-host. That is
-// PrincipalRequiresHostScope, and it is the honest answer a fabricated principal was standing in
-// for. Dissolve-on: the legacy three migrate to receipt-backed allocation+observation rows and this
-// accessor is deleted in favour of ground_posix_principal.
 fn fleet_posix_principal(key: FleetPosixAccountKey) -> GroundedPosixPrincipalOutcome {
   match key {
     FleetAccountRoot =>
@@ -1390,23 +926,6 @@ fn fleet_posix_account_exists(name: NonEmptyStr) -> Bool {
   }
 }
 
-// ── Reported contradiction of an authored row ─────────────────────────────────────────────
-// fleet_posix_ci_runner_user carries uid 1001 / gid 1001 and a declared_probe claiming
-// probe_command "id ghrunner" on srv1. A live readback of that exact command on that exact host
-// returns 999 / 987, reported by witty-raven-412 (msg_051d4971) from srv1 AND srv2.
-//
-// The defect is not the integers. It is that the declared_probe STAMPS a probe whose own output
-// contradicts the values beside it, so either the probe never ran or its result was discarded for
-// authored numbers. A wrong integer is visible; a provenance stamp is what made it look checked.
-// That is the authored-versus-executed class at account grain, inside the module whose header text
-// already warns that declared_probe is authored provenance and not live observation.
-//
-// This is recorded as a REPORTED contradiction rather than a correction. Overwriting the row with
-// 999/987 would replace one authored pair with another that I cannot verify from this session --
-// better sourced, still not executed here. A PosixAccountObservation is deliberately NOT minted
-// either: that carrier requires a ProcessReceipt and a raw-output identity precisely so an account
-// cannot be asserted without a command having run, and fabricating one to record someone else's
-// reading would defeat the wall it exists to be. The DISAGREEMENT is the durable fact.
 type ReportedAccountContradiction {
   account: FleetPosixAccountKey
   modeled_uid: Int
@@ -1435,56 +954,6 @@ fn reported_contradiction_is_open(c: ReportedAccountContradiction) -> Bool {
   c.modeled_uid != c.reported_uid || c.modeled_gid != c.reported_gid
 }
 
-// dissolve-on: fleet_posix_ci_runner_user carries authored uid/gid contradicted by a live readback
-// on two hosts, and its declared_probe stamps a probe whose own command returns the contradicting
-// values. DISSOLVES WHEN a PosixAccountObservation with a real ProcessReceipt grounds the ghrunner
-// row through deploy_access_check_observed, at which point the observed values replace the authored
-// ones and this contradiction row is deleted rather than kept beside them. Until then the model
-// must not report the ghrunner account as grounded. FURTHER EVIDENCE 2026-08-22: `getent passwd
-// ghrunner` returns nothing on srv5 and srv6 — the account is ABSENT there, not merely carrying
-// different numbers, so the authored row is wrong on those hosts in a second and different way.
-// This is recorded as EVIDENCE ONLY and deliberately does not correct the authored values:
-// hand-editing observed numbers into the row would satisfy the letter of this condition while
-// bypassing the ProcessReceipt grounding the condition exists to require, which is the failure mode
-// the condition was written against. It also narrows what a corrected row must say — uid/gid alone
-// cannot express an account that does not exist on a host, so grounding has to carry per-host
-// presence rather than one fleet-wide pair.
-
-// The stale duplicate is a filesystem-grain second representation of one grant authority, and it
-// has a consequence beyond tidiness: srv1's effective privilege is the UNION of both files, so a
-// grant readback that reads one file reports a strict subset of real privilege and would classify
-// an over-granted host as exact.
-// srv1 carries /etc/sudoers.d/gunbc-deploy.bak-wavec-verify-179889 duplicating the managed grant
-// list, reported by witty-raven-412 (msg_051d4971). Effective privilege is the union of both files,
-// so any effective-access observation that reads a single dropin under-reports it. An
-// effective-grant readback must enumerate the whole sudoers.d population before classifying a host
-// exact.
-
-// ── The applied FleetAccountAutomation allocation ─────────────────────────────────────────
-// Label gunbc-fleet, THE SAME ON EVERY HOST THIS PRINCIPAL COVERS -- srv1 through srv4. That
-// scoping is not pedantry: the sentence used to read "the same on every host", and measured
-// 2026-08-22 the spark serving hosts srv5 and srv6 carry NO gunbc-fleet account at all. They run
-// `gunbc-automation`, a separately declared principal (operator declaration 2026-08-12 in
-// gunbc.spark.serving_desired: "executor-owned serving process under gunbc-automation"), whose
-// permitted operations are disjoint from this one's -- linger and reboot-this-host, against this
-// principal's deploy privileged helper.
-//
-// Leaving the unscoped sentence while the fleet contains a counterexample is the stale-citation
-// mechanism: a reader looking for the automation account on srv5 would search for gunbc-fleet,
-// find nothing, and conclude the host is unprovisioned rather than that they read a claim whose
-// scope had silently narrowed underneath it. Same-label is not a claim about independence: the
-// operator's ruling makes independence a property of the grant (principal x operation x resource x
-// context), so a matching or differing string changes no identity, no authorized resource, no
-// permitted operation, and no key or sudo policy. Occurrences stay distinct because occurrence
-// identity is host x role.
-//
-// Applied on srv1 and srv2 by witty-raven-412 under the four allocation conditions, with preflight
-// receipts showing no pre-existing account or group (so nothing was adopted) and no sshd allow-list
-// that would silently exclude the principal. srv3 and srv4 are NOT allocated: unreachable, and an
-// unreachable host has no allocation rather than a presumed one.
-//
-// Reported, with source, not independently verified here -- same discipline as every other cloud
-// and host row this session did not execute itself.
 type FleetAutomationAllocationStanding
   = AutomationAllocationApplied {
       host: HostIdentity
@@ -1493,15 +962,6 @@ type FleetAutomationAllocationStanding
     }
   | AutomationAllocationPending { host: HostIdentity, cause: NonEmptyStr }
 
-// THIS FUNCTION TOOK A HOST AND DISCARDED IT, and that was a defect before srv5 and srv6 existed
-// rather than a consequence of them. A signature promising a host-varying answer over a body that
-// cannot give one is a false promise in the type: every caller reads `on(host:)` and believes the
-// answer was computed for that host, and no amount of testing on hosts that happen to agree can
-// expose it. The parameter is removed rather than made to branch, because the fact this returns is
-// genuinely uniform across the hosts it covers -- and a constant that says so honestly is better
-// than a function pretending to a variation it does not have. If a covered host ever differs, this
-// becomes a real per-host lookup and every call site is forced to be re-read, which is what the
-// old signature quietly prevented.
 data fleet_automation_user: PosixUser = PosixUser {
   name: "gunbc-fleet",
   uid: 1001,
@@ -1526,23 +986,6 @@ fn fleet_automation_allocations() -> List<FleetAutomationAllocationStanding> {
   ]
 }
 
-// gunbc-fleet is uid 1001 on srv1 and srv2 (next free id). fleet_posix_ci_runner_user also claims
-// 1001, wrongly -- ghrunner is 999/987 on both hosts. MEASURED 2026-08-22, a THIRD account reads
-// 1001: gunbc-automation on srv5 and srv6 (1001:1001, /bin/bash), and ghrunner is ABSENT on those
-// hosts entirely, so the ci-runner row is wrong there in a second way. Three accounts now read 1001
-// across four hosts. The hazard the earlier revision named got WORSE rather than different: uid is
-// host-local and is never fleet principal identity, but a reader who treats a uid as identity now
-// fuses three principals instead of two, and one of the three has disjoint sudo grants from the
-// other two. It raises the priority of grounding the ghrunner row through
-// deploy_access_check_observed rather than by hand-editing numbers, which would satisfy the letter
-// of the contradiction row while bypassing the grounding it exists to require.
-
-// THE NUMERIC COINCIDENCE, carried because it is a reading hazard rather than a defect. gunbc-fleet
-// landed on uid 1001 because 1001 was the next free id on those hosts -- and 1001/1001 is exactly
-// what the ghrunner row WRONGLY claims. Two rows now read 1001 for different accounts on the same
-// host. The numbers are not identity, so nothing is broken; but a reader comparing uids to decide
-// which account a file belongs to would fuse them, and that is precisely why the ghrunner
-// contradiction must be resolved by observation rather than left standing.
 fn automation_allocation_is_applied(a: FleetAutomationAllocationStanding) -> Bool {
   match a {
     AutomationAllocationApplied { host: _, user: _, source: _ } => true
@@ -1550,13 +993,6 @@ fn automation_allocation_is_applied(a: FleetAutomationAllocationStanding) -> Boo
   }
 }
 
-// A LOGIN'S HOME DIRECTORY UNDER THE FLEET'S CONVENTION, SPELLED ONCE. Every fleet host creates its
-// accounts under /home/<login> (the provisioning rows above); a consumer that needs a home path --
-// the microVM slot controller reading the job user's guest image root -- derives it here rather
-// than joining the prefix itself. gunbc.spark.managed_access_bootstrap carries the same join and is
-// a consumer to move onto this row. It is the CONVENTION and not a readback: a host whose passwd
-// entry disagrees is a host this row is wrong about, and the reader's existence check is what
-// catches it.
 fn fleet_posix_home_directory(login: NonEmptyStr) -> NonEmptyStr {
   join(["/home/", login as String], "") as NonEmptyStr
 }

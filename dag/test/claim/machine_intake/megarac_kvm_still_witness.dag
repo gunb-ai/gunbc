@@ -39,9 +39,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data a_digest_hex: NonEmptyStr = "4fc53fea3fe49bc3ed3b967511654223578d59d963546117ab524df11b419bcd"
 
-// JOURNAL LINES AS THE OBSERVER WROTE THEM on the executed protocol run of 2026-09-28 06:41Z (remote
-// runner, headless Chromium, playwright 1.62.1, the table-driven loopback transport): the normal run
-// and the model-scheduled drop. Copied verbatim so the parser is held to the real spelling.
 data journal_ok: String = join([
   "1790577669914 2026-09-28T06:41:09.914Z connection-requested url=\"ws://127.0.0.1:45865/kvm?token=csrf-1\"",
   "1790577669915 2026-09-28T06:41:09.915Z connection-open gen=1 url=\"ws://127.0.0.1:45865/kvm?token=csrf-1\"",
@@ -75,8 +72,6 @@ fn instant(iso: String) -> KvmInstant {
   KvmInstant { since_epoch: millisecond(count: 1), iso: iso }
 }
 
-// ESTABLISHED ONLY FOR THE EXPECTED SUBJECT, and every still carries its capture instant and the
-// connection generation it was taken under.
 test fn established_is_bound_to_the_expected_host_and_attempt() -> Bool {
   let events = kvm_journal_events(text: journal_ok)
   let bound = match kvm_observer_standing(events: kvm_journal_events(text: "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" session=7 attempt=wet gen=1\n"), subject: ok_subject()) {
@@ -87,8 +82,6 @@ test fn established_is_bound_to_the_expected_host_and_attempt() -> Bool {
   bound && stills == 1
 }
 
-// A MISMATCHED OR INCOMPLETE ESTABLISHED LINE IS NEVER ESTABLISHED: another host, another attempt,
-// or a missing session each read Mismatch.
 test fn a_mismatched_or_incomplete_established_line_is_not_established() -> Bool {
   let line = "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" session=7 attempt=wet gen=1\n"
   let other_host = match kvm_observer_standing(events: kvm_journal_events(text: line), subject: KvmObserverSubject { host: "192.168.1.228", attempt: "wet" }) { KvmObserverMismatch { at: _, detail: d } => string_contains(s: d, pattern: "expected 192.168.1.228")  _ => false }
@@ -97,8 +90,6 @@ test fn a_mismatched_or_incomplete_established_line_is_not_established() -> Bool
   other_host && other_attempt && no_session
 }
 
-// THE STANDING FOLLOWS THE CONNECTION: a loss after establishment is Lost, and the still asked after
-// it is not-connected; both are boundary events the watch reports.
 test fn a_loss_after_establishment_is_lost_and_reported() -> Bool {
   let events = kvm_journal_events(text: journal_drop)
   let lost = match kvm_observer_standing(events: events, subject: drop_subject()) { KvmObserverLost { at: a, established_at: e } => a.iso == "2026-09-28T06:41:36.558Z" && e.iso == "2026-09-28T06:41:31.967Z"  _ => false }
@@ -106,8 +97,6 @@ test fn a_loss_after_establishment_is_lost_and_reported() -> Bool {
   lost && not_connected && count(kvm_boundary_events(events: events)) == 2
 }
 
-// A STILL WHOSE CONNECTION CHANGED DURING ACQUISITION IS A FAILED ACQUISITION, and an unexportable
-// canvas is its own cause with the browser's words.
 test fn acquisition_failures_keep_their_cause() -> Bool {
   let changed = match kvm_journal_event(line: "1790577698732 2026-09-28T06:41:38.732Z acquisition-failed seq=2 reason=periodic gen=1 started_ms=1790577698700 cause=connection-changed-during-acquisition") {
     KvmJournalAcquisitionFailed { at: _, seq: _, reason: _, cause: c, gen: g } => g == "1" && match c { KvmConnectionChangedDuringAcquisition => true  _ => false }
@@ -120,9 +109,6 @@ test fn acquisition_failures_keep_their_cause() -> Bool {
   changed && tainted
 }
 
-// CONTROL OF THE DROP handoff_observer_is_sol_not_kvm_viewer: when a public client restores the
-// observer, this is the refusal that returns to the handoff. THE KVM ADMISSION IS ADMITTED ONLY OVER AN ESTABLISHED OBSERVER, through the selector
-// calls: not started, pending, a busy seat, a mismatch and a loss each refuse with their standing.
 test fn the_handoff_is_admitted_only_over_an_established_observer() -> Bool {
   let at = instant(iso: "t1")
   let admitted = match kvm_handoff_admission_of(start: started(standing: KvmObserverPending), standing: KvmObserverEstablished { at: at, host: "127.0.0.1:45865", session: "7", attempt: "wet" }) { KvmHandoffAdmitted { session: s } => s == "7"  _ => false }
@@ -134,10 +120,6 @@ test fn the_handoff_is_admitted_only_over_an_established_observer() -> Bool {
   admitted && not_started && pending && seat && mismatch && lost
 }
 
-// LIVE, NOT HISTORICAL (hold on gunbc#12492): an established journal counts only over a running owned
-// process. Quiet but live stays established; a writer that died without a line, one whose process is
-// unreadable, a stop, and an unread journal each have their own standing, and none of them admits the
-// handoff.
 test fn establishment_is_live_only_over_a_running_owned_process() -> Bool {
   let text = "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" session=7 attempt=wet gen=1\n"
   let running = OwnedRunning { pid: "4242", start_time: "100" }
@@ -151,8 +133,6 @@ test fn establishment_is_live_only_over_a_running_owned_process() -> Bool {
   quiet_live && died_ok && unreadable && stopped && unread && refuses
 }
 
-// THE OWNED PROCESS'S READBACK KEEPS EACH OBSERVATION AS ITSELF: a missing stat is Gone, an unreadable
-// one is Unreadable, an unparseable one is Unparseable, a different start time is Foreign.
 test fn owned_process_observations_are_kept_distinct() -> Bool {
   let rec = "4242 100\n"
   let stat_100 = "4242 (node) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 100 12345 67 18446744073709551615\n"
@@ -165,8 +145,6 @@ test fn owned_process_observations_are_kept_distinct() -> Bool {
   run && gone && unread && garbled && foreign
 }
 
-// RED: the three unparseable-stat causes were one fixed detail under the wildcard; each now
-// names its own cause, so a truncated comm, a short field list and a non-integer start time differ.
 test fn unparseable_stat_causes_are_distinguished() -> Bool {
   let rec = "4242 100\n"
   let comm = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "4242 (node") { OwnedUnparseable { pid: _, detail: d } => d  _ => "" }
@@ -175,8 +153,6 @@ test fn unparseable_stat_causes_are_distinguished() -> Bool {
   comm != "" && short != "" && nonint != "" && comm != short && comm != nonint && short != nonint
 }
 
-// GAPS ARE RETAINED: an interval over two cadences, a clock that stepped back, and a final gap left
-// unclosed when the last mark is not a stop request.
 test fn gaps_step_backs_and_unclosed_ends_are_retained() -> Bool {
   let text = join([
     "1000000 t0 established host=h session=1 attempt=a gen=1",
@@ -193,8 +169,6 @@ test fn gaps_step_backs_and_unclosed_ends_are_retained() -> Bool {
   over == 1 && back == 1 && unclosed == 1 && count(filter(closed, g => match g { KvmFinalGapUnclosed { from: _, observed_until: _ } => true  _ => false })) == 0
 }
 
-// AN UNREAD JOURNAL IS NOT A QUIET ONE: only read text yields events; absent and unread yield none
-// and are carried as themselves.
 test fn only_a_read_journal_yields_events() -> Bool {
   count(kvm_journal_events_of(read: KvmJournalText { text: journal_ok })) == 9
     && count(kvm_journal_events_of(read: KvmJournalUnread { cause: "EISDIR" })) == 0
@@ -202,7 +176,6 @@ test fn only_a_read_journal_yields_events() -> Bool {
     && match kvm_journal_event(line: "not a journal line") { KvmJournalUnparsed { line: l } => l == "not a journal line"  _ => false }
 }
 
-// HASH-BOUND: a still is retained only with the digest our own sha256sum read took.
 test fn a_still_is_retained_only_when_hash_bound() -> Bool {
   let at = instant(iso: "t")
   let bound = kvm_retained_still(dir: "artifacts/mtcollins1-boot-kvm-1", at: at, seq: "1", reason: "periodic", file: "still-1.jpg", digest: Sha256FileDigest { digest: sha256_digest(hex: a_digest_hex) })
@@ -212,11 +185,6 @@ test fn a_still_is_retained_only_when_hash_bound() -> Bool {
   ok && refused
 }
 
-// THE REAL START, EXECUTED, WITH NOTHING TO DRIVE, over the real MegaRAC admission of the managed host
-// mtcollins1: an unbound credential, an unbound directory and an unresolved toolchain each refuse before
-// any process starts, a carrier admitted for another MegaRAC operation (virtual media) refuses, and a
-// trigger on an observer that never started is refused. A controller the viewer was never read on is
-// refused earlier, at the admission (test.claim.host.megarac_managed_host_witness).
 fn admitted(operation: MegaRacOperation) -> AdmittedMegaRacHost? {
   match megarac_host_admission_for(host: operator_host_mtcollins1 as NonEmptyStr, operation: operation) {
     MegaRacHostAdmitted { host: h } => Present { value: h }
@@ -224,13 +192,6 @@ fn admitted(operation: MegaRacOperation) -> AdmittedMegaRacHost? {
   }
 }
 
-// THE STILL IS READ ON THE BUILD THE CONTROLLER REPORTS, AND THE VIEWER STILL NEVER STARTS. The cutover
-// moved the canvas still from unread to read: the journal retained for boot run 37102391062 (its
-// mtcollins1_run_37102391062_kvm_journal receipt, executed 2026-10-03T08:38:30Z, after the reflash window
-// closed at mtcollins1_reflash_not_after) is an executed MegaRacKvmCanvasStill receipt on the release
-// this controller's own hpm check reads, so admission for the still now SUCCEEDS. The refusal this claim
-// used to assert moved one link later and did not weaken: the start itself refuses for want of a client,
-// and a trigger on the observer that never started is refused with it.
 test fn the_kvm_canvas_still_admits_at_the_read_build_and_no_viewer_start_is_reachable() -> Bool {
   match admitted(operation: MegaRacKvmCanvasStill) {
     Absent => false
@@ -256,13 +217,10 @@ test fn a_carrier_admitted_for_virtual_media_does_not_start_the_viewer() -> Bool
   }
 }
 
-// RETAINED WITH THE BUNDLE: the observer's directory sits under the boot's upload prefix.
 test fn the_observer_directory_is_retained_with_the_boot_artifacts() -> Bool {
   starts_with(s: mtcollins1_kvm_observer_dir(attempt: "36335369059"), prefix: mtcollins1_boot_retained_artifact_prefix)
 }
 
-// EVERY DECLARED EVENT WORD PARSES BACK to its own journal variant, never to Unparsed; a word the rows
-// do not declare stays Unparsed (the control).
 fn kvm_word_line(w: String) -> String { concat("1790000000000 2026-09-30T00:00:00.000Z ", concat(w, " detail=x")) }
 
 test fn the_journal_vocabulary_is_declared_once_and_read_back_by_the_parser() -> Bool {
@@ -271,13 +229,10 @@ test fn the_journal_vocabulary_is_declared_once_and_read_back_by_the_parser() ->
   parsed && control
 }
 
-// ── THE JOURNAL, WRITTEN: kvm_journal_line is kvm_journal_event read the other way ─────────────────
 fn kvm_at(ms: Nat) -> KvmInstant {
   KvmInstant { since_epoch: millisecond(count: ms), iso: "2026-09-30T10:00:00.000Z" }
 }
 
-// One event of every arm, and every refusal and acquisition cause, with the field values in the form
-// the parser returns them (a JSON-quoted host and detail stay quoted).
 fn kvm_event_sample() -> List<KvmJournalEvent> {
   [
     KvmJournalEstablished { at: kvm_at(ms: 1790000000001), host: "\"bmc.example\"", session: "7", attempt: "4242", gen: "1" },
@@ -310,9 +265,6 @@ fn kvm_event_sample() -> List<KvmJournalEvent> {
   ]
 }
 
-// ROUND TRIP: every rendered line parses back to EXACTLY the event it was rendered from (structural
-// equality, every field). Comparing re-rendered text instead would be symmetric in a renderer that drops
-// a field -- both renderings drop it -- and was measured to stay green when gen was dropped.
 fn rendered(r: KvmJournalRender) -> String {
   match r { KvmJournalRendered { line: l } => l  KvmJournalRenderRefused { event_word: _, would_write: _ } => "" }
 }
@@ -325,8 +277,6 @@ test fn every_rendered_journal_line_parses_back_to_its_event() -> Bool {
   all(kvm_event_sample(), e => !refused(r: kvm_journal_line(event: e)) && kvm_journal_event(line: rendered(r: kvm_journal_line(event: e))) == e)
 }
 
-// FIDELITY TO THE OBSERVER: lines as the committed observer journal records them re-render byte for byte where the
-// journal carries only keys the parser reads, and differ only by the unread keys where it writes more.
 test fn a_written_line_renders_as_the_observer_writes_it() -> Bool {
   let established = "1790577698700 2026-09-28T06:41:38.700Z established host=\"192.168.1.30\" session=12 attempt=4242 gen=1"
   let lost = "1790577710007 2026-09-28T06:41:50.007Z connection-lost gen=1"
@@ -338,10 +288,6 @@ test fn a_written_line_renders_as_the_observer_writes_it() -> Bool {
     && rendered(r: kvm_journal_line(event: kvm_journal_event(line: still))) == "1790577710009 2026-09-28T06:41:50.009Z still seq=3 reason=periodic gen=1 file=still-3.jpg"
 }
 
-// A NAVIGATION AS THE OBSERVER WRITES IT (framenavigated on the main frame): seq, phase, then the URL
-// JSON-quoted and last, since a URL is the free-text key the parser reads to the end of the line. A
-// hash route and a query survive the round trip whole, so the journal records exactly where the page
-// went rather than a prefix of it.
 test fn a_navigation_line_reads_back_its_phase_and_whole_url() -> Bool {
   let line = "1790577698650 2026-09-28T06:41:38.650Z navigated seq=2 phase=held url=\"https://192.168.1.30/viewer.html?next=%2Fkvm#login\""
   match kvm_journal_event(line: line) {
@@ -352,8 +298,6 @@ test fn a_navigation_line_reads_back_its_phase_and_whole_url() -> Bool {
   }
 }
 
-// THE RED: a line that is not a journal line (no epoch-milliseconds word) is Unparsed and renders as
-// the line it carried, never as a fabricated event.
 test fn a_malformed_journal_line_is_unparsed_and_renders_verbatim() -> Bool {
   let bad = "2026-09-30T10:00:00.000Z established host=x session=1 attempt=a gen=1"
   match kvm_journal_event(line: bad) {
@@ -362,9 +306,6 @@ test fn a_malformed_journal_line_is_unparsed_and_renders_verbatim() -> Bool {
   }
 }
 
-// THE RENDERER REFUSES AN EVENT NO LINE CAN CARRY (review 73156): each of these is constructible from
-// the event's String fields, and each would otherwise be written as a plausible line that parses back
-// as a DIFFERENT event. Refused, never written.
 test fn an_event_no_line_can_carry_is_refused_not_written() -> Bool {
   refused(r: kvm_journal_line(event: KvmJournalRefused { at: kvm_at(ms: 1790000000100), refusal: KvmLoginRefused { detail: "denied" } }))
     && refused(r: kvm_journal_line(event: KvmJournalRefused { at: kvm_at(ms: 1790000000101), refusal: KvmNoFrame { detail: "" } }))
@@ -373,8 +314,6 @@ test fn an_event_no_line_can_carry_is_refused_not_written() -> Bool {
     && refused(r: kvm_journal_line(event: KvmJournalStill { at: kvm_at(ms: 1790000000104), seq: "3", reason: "periodic gen=9", file: "still-3.jpg", gen: "1" }))
 }
 
-// NOT OVER-BROAD: free text is carried where the grammar can carry it. A detail is always the last
-// field, so one holding " gen=" still parses back to its own event -- it renders, it is not refused.
 test fn free_text_the_grammar_can_carry_is_rendered() -> Bool {
   let e = KvmJournalConnectionError { at: kvm_at(ms: 1790000000105), gen: "1", detail: "a gen=9 b" }
   !refused(r: kvm_journal_line(event: e)) && kvm_journal_event(line: rendered(r: kvm_journal_line(event: e))) == e

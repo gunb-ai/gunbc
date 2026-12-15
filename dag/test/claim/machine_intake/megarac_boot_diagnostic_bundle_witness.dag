@@ -1,9 +1,3 @@
-// The witness of the MegaRAC boot diagnostic bundle. Named for its subject: it was the mtcollins1
-// boot-diagnostic-bundle witness until cut 4d-ii split that root into gunbc.host.boot_attempt (the
-// neutral facts), gunbc.machine_intake.megarac_boot_diagnostic_bundle (the protocol reads and raw
-// records, which is what these claims test) and gunbc.machine_intake.mtcollins1_boot_row (the row
-// receipts). The claims are unchanged; a host-named witness for protocol behaviour was the same
-// category error as the host-named module.
 module test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness
 
 import gunbc.host.pxe_boot_delivery { PxeDeliveryRunRecord, PxeDeliveryNotApplicable, PxeDeliveryNoOfferObserved, pxe_run_admits_success }
@@ -107,8 +101,6 @@ import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A PROBED READING OVER SUPPLIED OUTCOMES, rendered against mtcollins1's real admitted site. A refused
-// site yields NOT TAKEN with the marker, so a claim expecting a probed reading fails loudly.
 fn smpro_probed(outcomes: List<SmproProbeOutcome>) -> SmproReading {
   match mtcollins1_smpro_site() {
     SmproSiteAdmitted { site: s } => SmproProbed { observation: smpro_pass_observation_fixture(host: operator_host_mtcollins1, site: s, outcomes: outcomes) }
@@ -116,23 +108,10 @@ fn smpro_probed(outcomes: List<SmproProbeOutcome>) -> SmproReading {
   }
 }
 
-// ── SUPPLIED FIXTURES ────────────────────────────────────────────────────────────────────────
-//
-// THE SEL ROWS ARE mtcollins1's OWN. gunbc.machine_intake.mtcollins1_32dimm_bringup_observation
-// transcribes records 1004 (OEM, manufacturer 00cd3a) and 1084/1085 (threshold events with the
-// seventh "Reading" field) from this controller; they are re-rendered here in `ipmitool sel elist`
-// form with hexadecimal ids (1004 = 3ec, 1084 = 43c, 1085 = 43d). The boot-restart row follows
-// the shape pre_os_observer_witness_test already reads. The Memory-sensor row is SPEC-SHAPED, not
-// observed: IPMI v2.0 section 42.2 sensor type 0Ch rendered the way ipmitool renders a sensor-type
-// name. No memory-sensor record from this BMC is in the corpus.
 data sel_before_fixture: String = "3ec | 09/10/2026 | 09:25:55 PM UTC | OEM record c0 | 00cd3a | 12c805000000\n43c | 09/11/2026 | 06:24:35 PM UTC | Voltage CPU0_0V75_PCP | Lower Non-critical going low | Asserted | Reading 0 < Threshold 0.68 Volts"
 
 data sel_after_fixture: String = "3ec | 09/10/2026 | 09:25:55 PM UTC | OEM record c0 | 00cd3a | 12c805000000\n43c | 09/11/2026 | 06:24:35 PM UTC | Voltage CPU0_0V75_PCP | Lower Non-critical going low | Asserted | Reading 0 < Threshold 0.68 Volts\n43d | 09/23/2026 | 01:00:00 AM UTC | Voltage CPU1_0V75_PCP | Lower Critical going low | Asserted | Reading 0 < Threshold 0.63 Volts\n43e | 09/23/2026 | 01:00:05 AM UTC | Memory DIMM_S1_A1 | Memory training failure | Asserted\n43f | 09/23/2026 | 01:00:06 AM UTC | OEM record c0 | 00cd3a | 0fde70330102"
 
-// THE REDFISH BODIES ARE SPEC-SHAPED (DMTF Memory, Processor and Resource schemas), NOT OBSERVED:
-// no response from mtcollins1's Memory or Processors collection exists in the corpus. They carry
-// the property names the schemas define, and they are the shape a socket-1-absent boot would
-// produce if the controller lists unpopulated slots as members with State Absent.
 data memory_collection_fixture: String = "{\"@odata.id\": \"/redfish/v1/Systems/Self/Memory\", \"Members\": [{\"@odata.id\": \"/redfish/v1/Systems/Self/Memory/DIMM_S0_A1\"}, {\"@odata.id\": \"/redfish/v1/Systems/Self/Memory/DIMM_S1_A1\"}], \"Members@odata.count\": 2}"
 
 data memory_member_present_fixture: String = "{\"Id\": \"DIMM_S0_A1\", \"DeviceLocator\": \"DIMM 1\", \"MemoryLocation\": {\"Socket\": 0, \"MemoryController\": 0, \"Channel\": 0, \"Slot\": 1}, \"CapacityMiB\": 16384, \"Status\": {\"State\": \"Enabled\", \"Health\": \"OK\"}}"
@@ -141,10 +120,6 @@ data memory_member_absent_fixture: String = "{\"Id\": \"DIMM_S1_A1\", \"DeviceLo
 
 data processor_member_fixture: String = "{\"Id\": \"CPU0\", \"Socket\": \"CPU 0\", \"TotalCores\": 80, \"Status\": {\"State\": \"Enabled\", \"Health\": \"OK\"}}"
 
-// THE SENSOR TABLE IS mtcollins1's OWN LINES, EDITED. Six lines are copied from its committed
-// `sdr elist` (gunbc.machine_intake.mtcollins1_32dimm_bringup_observation mtcollins1_sdr_capture,
-// read with both sockets up), and the two CPU1 rails are then rewritten to "ns | No Reading": the
-// shape a dark socket-1 VRM would print. No socket-1-dark sensor table from this BMC is in the corpus.
 data sensors_socket1_dark_fixture: String = "CPU0_0V75_PCP    | 20h | ok  | 19.0 | 1.06 Volts\nCPU0_CPU_VCORE   | 47h | ok  | 19.40 | 1.03 Volts\nCPU0_CPU_Status  | D9h | ok  |  3.2 | \nCPU1_0V75_PCP    | 2Eh | ns  | 19.0 | No Reading\nCPU1_CPU_VCORE   | 58h | ns  | 19.51 | No Reading\nFAN0_0_Speed     | 01h | ok  | 29.0 | 5802 RPM"
 
 fn parsed_memory(body: String) -> List<RedfishMemoryMember> {
@@ -173,9 +148,6 @@ fn no_run() -> MegaRacRunRecord {
   megarac_run_record_not_taken(reason: "fixture: no run record")
 }
 
-// THE NAMING THE FIXTURE'S SENSOR READING CARRIES IS THE REAL ONE: minted through the MegaRAC admission of
-// the managed host mtcollins1 (gunbc.host.megarac_managed_host), as mtcollins1_boot_sensors mints it before it
-// reads. A host that stopped admitting leaves the fixture with no sensor reading, and the sensor claims red.
 fn sensors_socket1_dark() -> SensorReading {
   match megarac_host_admission_for(host: operator_host_mtcollins1 as NonEmptyStr, operation: MegaRacSdrSocketNaming) {
     MegaRacHostRefused { cause: c } => SensorsNotTaken { reason: megarac_host_refusal_text(cause: c) }
@@ -226,10 +198,6 @@ fn bundle_bmc_silent() -> BootDiagnosticBundle {
   }
 }
 
-// A PRE-POWER LOOK THAT LEAKED ITS SESSION AND ALSO LEFT ITS CSRF HEADER FILE (side chat on gunbc#16247). The
-// withheld cause is the leak, and the residue is a second, independent fact: the real harness generation
-// (megarac_boot_findings over a bundle whose run record holds the withheld attach) must still name the file
-// and raise CredentialMayRemain. The control is the identical record whose look removed its file.
 fn withheld_by_a_leaky_look(secret_file: MegaRacSecretFileStanding) -> BootDiagnosticBundle {
   let b = bundle_bmc_silent()
   let r = no_run()
@@ -260,20 +228,10 @@ test fn a_pre_power_look_that_leaked_and_left_its_file_raises_both_whatever_the_
     && !raises_credential_may_remain(bundle: clean)
 }
 
-// WHAT THE BUNDLE FOUND, rendered: the power-on fold's decoded errors and stage anomalies, then the
-// harness findings, each by its one renderer.
-// The account receipt the RUN procedure's consumer passes to findings: the adapter turns its own
-// protocol readings into evidence and the mtcollins1 row -- which owns the power-on account model --
-// classifies it. Composed here because the adapter cannot import the row (the row imports the
-// adapter); boot_run makes the same composition at its write site.
 fn row_account(bundle: BootDiagnosticBundle) -> MegaRacAccountReceipt {
   mtcollins1_boot_account_receipt(e: megarac_boot_evidence(row: mtcollins1_boot_row_value, bundle: bundle))
 }
 
-// WHAT THE BUNDLE FOUND, as strings. THREE sources, each with its one renderer: the power-on fold's
-// account notes, this row's harness findings, and the findings the attempt's OWN RECORD states -- the
-// last derived and worded by the neutral core, since review 81601 deleted this row's copies of the two
-// decisions that produce the override and the powered-off-without-a-terminal findings.
 fn found(bundle: BootDiagnosticBundle) -> List<String> {
   let f = megarac_boot_findings(row: mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle))
   concat(concat(f.account.notes, map(f.harness, h => harness_finding_text(f: h))),
@@ -283,8 +241,6 @@ fn found(bundle: BootDiagnosticBundle) -> List<String> {
 fn any_contains(xs: List<String>, pattern: String) -> Bool {
   any(xs, x => contains(x, pattern))
 }
-
-// ── THE REDFISH MODEL ────────────────────────────────────────────────────────────────────────
 
 test fn an_absent_slot_parses_to_state_absent_on_its_socket() -> Bool {
   match redfish_memory_member_of(body: memory_member_absent_fixture) {
@@ -336,7 +292,6 @@ test fn a_collection_without_members_is_not_an_empty_collection() -> Bool {
   }
 }
 
-// count=32 served 8 per page through nextLink: complete only when every page is followed.
 test fn thirty_two_members_across_four_pages_assemble_complete() -> Bool {
   match redfish_collection_assembly(pages: [
     page(links: eight_links(page_index: 0), total: Present { value: 32 }, next: Present { value: "/redfish/v1/Systems/Self/Memory?$skip=8" }),
@@ -349,7 +304,6 @@ test fn thirty_two_members_across_four_pages_assemble_complete() -> Bool {
   }
 }
 
-// The first page alone, still naming a next page, is incomplete -- never "8 members".
 test fn a_first_page_with_a_pending_next_link_is_incomplete() -> Bool {
   match redfish_collection_assembly(pages: [page(links: eight_links(page_index: 0), total: Present { value: 32 }, next: Present { value: "/redfish/v1/Systems/Self/Memory?$skip=8" })], member_bound: 40) {
     CollectionRefused { detail: d } => contains(d as String, "still carries Members@odata.nextLink; 8 of 32")
@@ -391,7 +345,6 @@ test fn a_link_is_used_exactly_or_refused_never_rebuilt() -> Bool {
     && (match redfish_same_origin_link(link: "/redfish/v1/Systems/../../etc") { RedfishLinkRefused { cause: _ } => true _ => false })
 }
 
-// An incomplete collection is an unread section, so no short-inventory finding can be minted from it.
 test fn an_incomplete_memory_collection_mints_no_short_inventory_finding() -> Bool {
   let cause = BmcCollectionIncomplete { endpoint: "https://192.168.1.228/redfish/v1/Systems/Self/Memory", at: "2026-09-23T01:00:00Z", detail: "Members@odata.nextLink not followed" }
   let b = bundle_socket1_absent()
@@ -402,12 +355,6 @@ test fn an_incomplete_memory_collection_mints_no_short_inventory_finding() -> Bo
     && contains(megarac_boot_bundle_text(row: mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "memory: UNREAD: collection incomplete at https://192.168.1.228/redfish/v1/Systems/Self/Memory")
 }
 
-// ── THE DIAGNOSTICS DEADLINE ─────────────────────────────────────────────────────────────────
-
-// 2 SEL snapshots, 1 SDR dump, 1 sensor read and the SMpro probes (2 sockets x the planned read order,
-// gunbc.machine_intake.ampere_smpro_observation smpro_pass_read_order) x (20 s + 5 s
-// kill-after) + 48 Redfish reads x 15 s + 60 s publish. The SMpro term was the literal 10 until #13058
-// grew the read order to 24 registers per socket, which left this claim red on main.
 test fn the_allowance_is_the_sum_of_the_bounds() -> Bool {
   (second_count(s: megarac_diagnostics_allowance(row: mtcollins1_boot_row_value, )) as Int) == (4 + 2 * count(smpro_pass_read_order)) * 25 + mtcollins1_boot_redfish_read_budget * 15 + 60
 }
@@ -429,8 +376,6 @@ test fn a_partial_bundle_renders_the_reads_not_reached() -> Bool {
   contains(megarac_boot_bundle_text(row: mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "memory: UNREAD: diagnostics read budget spent before https://192.168.1.228/redfish/v1/Systems/Self/Memory/DIMM_20 (t); not reached: 12 of 32 member read(s)")
 }
 
-// ── READ CAUSES ──────────────────────────────────────────────────────────────────────────────
-
 test fn curl_exit_codes_type_the_bmc_failure() -> Bool {
   let e: NonEmptyStr = "https://192.168.1.228/redfish/v1/Systems"
   let t: NonEmptyStr = "2026-09-23T01:00:00Z"
@@ -446,8 +391,6 @@ test fn an_ipmi_session_failure_is_not_split_into_a_guess() -> Bool {
     _ => false
   }
 }
-
-// ── THE SEL DELTA OVER THIS BMC'S OWN ROWS ───────────────────────────────────────────────────
 
 test fn the_real_threshold_rows_of_this_bmc_are_read_not_refused() -> Bool {
   match sel_read(text: sel_before_fixture) {
@@ -469,18 +412,11 @@ test fn the_render_keeps_raw_records_beside_the_decode_and_counts_oem_opaque() -
     && contains(text, "-- raw after (ipmitool sel elist, verbatim) --\n3ec | 09/10/2026")
 }
 
-// ── DECISIVE INVENTORY FINDINGS ──────────────────────────────────────────────────────────────
-
-// A SHORTFALL IS JUDGED AGAINST THE ATTEMPT'S RECEIPT, never the historical census (law 6). With the
-// production receipt (nothing recorded) none is minted and the open question says so; a receipt that
-// does expect two sockets finds the one listed processor short.
 test fn with_no_recorded_topology_a_missing_processor_is_a_question_not_a_shortfall() -> Bool {
   let f = found(bundle: bundle_socket1_absent())
   !any_contains(xs: f, pattern: "Processor member(s);") && any_contains(xs: f, pattern: "the expected topology was not recorded for this attempt")
 }
 
-// A BUNDLE WHOSE ATTEMPT NAMED NO RECEIPT: the configuration gunbc.host.host_boot_attempt_admission
-// projects then, every field not recorded.
 fn no_receipt_configuration() -> AttemptConfigurationReceipt {
   attempt_configuration_not_recorded(host: "mtcollins1", attempt: "witness", reason: "the witness attempt named no attempt receipt")
 }
@@ -490,7 +426,6 @@ fn expecting_two_sockets() -> AttemptConfigurationReceipt {
   AttemptConfigurationReceipt { subject: r.subject, attempt: r.attempt, expected: ExpectedSockets { sockets: [0, 1], source: "witness" }, requested: r.requested, applied: r.applied, cpus: r.cpus, dimms: r.dimms, firmware: r.firmware }
 }
 
-// A SECOND MEMBER THAT ALSO NAMES SOCKET 0: the same spec-shaped body with another Id.
 fn processor_also_socket0() -> List<RedfishProcessorMember> {
   match redfish_processor_member_of(body: "{\"Id\": \"CPU0B\", \"Socket\": \"CPU 0\", \"TotalCores\": 80, \"Status\": {\"State\": \"Enabled\", \"Health\": \"OK\"}}") {
     ObservationEstablished { observed: p } => [p]
@@ -502,17 +437,12 @@ test fn a_receipt_expecting_two_sockets_finds_socket_1_missing() -> Bool {
   any(processor_anomalies(processors: MembersRead { members: processors_socket0_only() }, receipt: expecting_two_sockets()), a => match a { ProcessorMissingOnExpectedSocket { socket: k } => k == 1 _ => false })
 }
 
-// RED (count is not completeness): two members, both naming socket 0, against an expectation of [0, 1]
-// -- a count would call it complete; per socket, socket 0 is duplicated and socket 1 is missing.
 test fn two_members_both_on_socket_0_leave_socket_1_missing_and_socket_0_duplicated() -> Bool {
   let xs = processor_anomalies(processors: MembersRead { members: concat(processors_socket0_only(), processor_also_socket0()) }, receipt: expecting_two_sockets())
   any(xs, a => match a { ProcessorMissingOnExpectedSocket { socket: k } => k == 1 _ => false })
     && any(xs, a => match a { ProcessorSocketDuplicated { socket: k, members: ms } => k == 0 && count(ms) == 2 _ => false })
 }
 
-// ABSENT MEMBERS ARE JUDGED AGAINST THE RECEIPT'S POPULATION (law 6): with the production receipt
-// (nothing recorded) the socket-1 member reading Absent mints nothing; a receipt recording that slot
-// populated makes it an anomaly, and one recording it unpopulated does not.
 fn receipt_with_rows(rows: List<SlotRow>) -> AttemptConfigurationReceipt {
   let r = no_receipt_configuration()
   AttemptConfigurationReceipt { subject: r.subject, attempt: r.attempt, expected: r.expected, requested: r.requested, applied: r.applied, cpus: r.cpus,
@@ -523,8 +453,6 @@ fn socket1_absent_kind(xs: List<BmcAnomaly>) -> Bool {
   any(xs, a => match a { MemoryBelowRecordedPopulation { socket: k, present: _, populated: _ } => k == 1 _ => false })
 }
 
-// RED (the union of sockets): the receipt records one DIMM on socket 1 and the collection is complete
-// with members on socket 0 only -- socket 1 never appears in the collection, and is still reported.
 test fn a_recorded_socket_the_collection_never_mentions_is_reported() -> Bool {
   socket1_absent_kind(xs: memory_anomalies(memory: MembersRead { members: parsed_memory(body: memory_member_present_fixture) }, receipt: receipt_with_rows(rows: [SlotRow { label: "DIMM 1", socket: 1, populated: true }])))
 }
@@ -543,13 +471,10 @@ test fn the_findings_reach_the_one_line_refusal() -> Bool {
   }
 }
 
-// ── THE BUNDLE NEVER FLIPS THE VERDICT ───────────────────────────────────────────────────────
-
 test fn findings_never_turn_a_success_into_a_failure() -> Bool {
   count(found(bundle: bundle_socket1_absent())) > 0 && match megarac_boot_outcome_with_findings(row: mtcollins1_boot_row_value, outcome: ExitSuccess, findings: megarac_boot_findings(row: mtcollins1_boot_row_value, bundle: bundle_socket1_absent(), account: row_account(bundle: bundle_socket1_absent()))) { ExitSuccess => true _ => false }
 }
 
-// A REFUSAL KEEPS ITS OWN REASON FIRST; the account is appended, never substituted.
 test fn a_refusal_keeps_its_reason_first() -> Bool {
   match megarac_boot_outcome_with_findings(row: mtcollins1_boot_row_value, outcome: exit_failure(reason: "r"), findings: megarac_boot_findings(row: mtcollins1_boot_row_value, bundle: bundle_bmc_silent(), account: row_account(bundle: bundle_bmc_silent()))) {
     ExitFailure { code: _, reason: r } => starts_with(s: r, prefix: "r | power-on account: ")
@@ -557,17 +482,12 @@ test fn a_refusal_keeps_its_reason_first() -> Bool {
   }
 }
 
-// ── A BMC THAT DOES NOT ANSWER ───────────────────────────────────────────────────────────────
-
-// IPMI's session failure cannot say "did not answer", so beside a Redfish connect failure the
-// aggregate names both kinds instead of a verdict on the BMC.
 test fn an_ambiguous_ipmi_failure_is_not_rendered_as_did_not_answer() -> Bool {
   let findings = found(bundle: bundle_bmc_silent())
   any_contains(xs: findings, pattern: "every BMC read failed (no IPMI session (unreachable and credential-refused are indistinguishable); unreachable); first: no IPMI session at ipmi lanplus 192.168.1.228 (2026-09-23T00:59:00Z")
     && !any_contains(xs: findings, pattern: "did not answer")
 }
 
-// Only an aggregate made wholly of definitive no-answer causes says the BMC did not answer.
 test fn only_definitive_no_answers_say_the_bmc_did_not_answer() -> Bool {
   let b = bundle_bmc_silent()
   let timeout = bmc_ipmitool_read_cause(endpoint: "ipmi lanplus 192.168.1.228", at: "2026-09-23T00:59:00Z", exit_code: 124, stderr: "")
@@ -575,9 +495,6 @@ test fn only_definitive_no_answers_say_the_bmc_did_not_answer() -> Bool {
   any_contains(xs: found(bundle: bundle), pattern: "every BMC read failed and the BMC did not answer; first: BMC timed out at ipmi lanplus 192.168.1.228")
 }
 
-// THE DISCRIMINATING CONTROL for the aggregate: the SDR dump and the sensor read answer while
-// both SEL reads and both Redfish reads fail. The BMC answered, so this is not "every read failed",
-// and each failed section still carries its own cause.
 test fn a_bmc_that_answered_on_the_sensor_channel_is_not_all_failed() -> Bool {
   let b = bundle_bmc_silent()
   let good = bundle_socket1_absent()
@@ -589,8 +506,6 @@ test fn a_bmc_that_answered_on_the_sensor_channel_is_not_all_failed() -> Bool {
     && contains(megarac_boot_bundle_text(row: mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "before: UNREAD: no IPMI session")
 }
 
-// The same bundle with the sensor channel failing too is all-failed, and names every failed channel;
-// the sensor read that was never attempted (no cache) is not listed as failed.
 test fn the_all_failed_finding_names_its_channels() -> Bool {
   let findings = found(bundle: bundle_bmc_silent())
   any_contains(xs: findings, pattern: "; failed channels: ipmi sel before, ipmi sel after, ipmi sdr dump, redfish memory, redfish processors")
@@ -604,11 +519,6 @@ test fn a_silent_bmc_still_renders_every_section_with_its_cause() -> Bool {
     && contains(text, "memory: UNREAD: BMC unreachable")
 }
 
-// ── EVERY SECTION, ON EVERY ARM ──────────────────────────────────────────────────────────────
-//
-// THE MUTATION CONTROL. Deleting any one section's line from megarac_boot_bundle_text turns
-// this claim red, because it asserts each section by its header AND by the reading it carries on
-// an arm where nothing was read.
 test fn a_bundle_from_an_attempt_that_never_reached_the_bmc_names_why_in_every_section() -> Bool {
   let why: NonEmptyStr = "the attempt ended before the BMC credential was read (refused: mtcollins1 boot: approval window expired; controller untouched)"
   let bundle = BootDiagnosticBundle { configuration: no_receipt_configuration(),
@@ -635,17 +545,12 @@ test fn a_bundle_from_an_attempt_that_never_reached_the_bmc_names_why_in_every_s
     && contains(text, "NOT CONFIGURED: the SOL capture path was unset")
 }
 
-// THE REAL PRODUCER OF AN EARLY TERMINAL: mtcollins1_boot_ended_before_bmc is what every
-// pre-credential return in mtcollins1_boot_wet_on_srv1 goes through, and its reason is what the
-// bundle's NOT TAKEN sections carry.
 test fn an_early_refusal_carries_its_own_reason_into_the_bmc_sections() -> Bool {
   match mtcollins1_boot_ended_before_bmc(outcome: exit_failure(reason: "mtcollins1 boot: GITHUB_SHA is unset")).bmc {
     BmcAccessNotReached { reason: r } => contains(r as String, "GITHUB_SHA is unset")
     _ => false
   }
 }
-
-// ── THE PRE-OS CONSOLE ───────────────────────────────────────────────────────────────────────
 
 test fn a_capture_outside_the_uploaded_glob_is_reported_not_retained() -> Bool {
   match mtcollins1_boot_console_reading(path: "/tmp/sol.capture", size: byte_size(count: 1), capture: CaptureContentsRead { text: "x", digest: unread_digest }, reference: no_reference) {
@@ -654,12 +559,6 @@ test fn a_capture_outside_the_uploaded_glob_is_reported_not_retained() -> Bool {
   }
 }
 
-// THE CONTAINMENT IS ANCHORED AT PATH SEPARATORS, NOT ANYWHERE INSIDE A SEGMENT (review 81108).
-// Both paths below carry the row's retained-artifact prefix as a substring, so a substring check
-// would call them retained and console_text would tell the reader the capture "retained in this
-// artifact" for files that are nowhere near the row's artifact root. One hides the prefix inside a
-// longer directory name; the other buries the whole prefix under a directory of its own with a
-// different file name. Neither is under the root, so neither may read as retained.
 test fn a_prefix_inside_a_longer_directory_name_is_not_retention() -> Bool {
   match mtcollins1_boot_console_reading(path: "/tmp/xartifacts/mtcollins1-boot-sol.capture",
                                         size: byte_size(count: 1), capture: CaptureContentsRead { text: "x", digest: unread_digest },
@@ -686,16 +585,12 @@ test fn a_retained_capture_reports_its_firmware_statement() -> Bool {
   }
 }
 
-// THE BOUND IS DECIDED ON stat's BYTE COUNT, not on the String: a capture whose stat size exceeds
-// the bound is reported over it even when its content is short.
 test fn a_capture_over_the_byte_bound_is_reported_whole() -> Bool {
   match mtcollins1_boot_console_reading(path: "artifacts/mtcollins1-boot-sol.capture", size: byte_size(count: 16777217), capture: CaptureContentsRead { text: "", digest: unread_digest }, reference: no_reference) {
     ConsoleExceedsBound { path: _, size: s, bound: b } => (byte_size_count(b: s) as Int) == 16777217 && (byte_size_count(b: b) as Int) == 16777216
     _ => false
   }
 }
-
-// ── THE ATTEMPT'S IDENTITY ───────────────────────────────────────────────────────────────────
 
 test fn a_missing_run_id_is_a_typed_unavailable_identity_not_a_blank() -> Bool {
   (match mtcollins1_boot_attempt_identity(read: ActionsVariableAbsent { variable: "GITHUB_RUN_ID", detail: "not set" }) {
@@ -711,8 +606,6 @@ test fn the_unavailable_identity_is_rendered_as_such() -> Bool {
   contains(megarac_boot_bundle_text(row: mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "attempt=UNAVAILABLE: GITHUB_RUN_ID could not be read: not set")
 }
 
-// THE DRAM FIRMWARE'S EMPTY SOCKET REACHES THE ONE-LINE REFUSAL through the real console route
-// (console_reading -> ampere_dram_console_observation -> bundle findings).
 test fn an_empty_dram_socket_in_the_console_reaches_the_refusal() -> Bool {
   let capture = "NOTICE:  DRAM FW version 210525\r\nMEMC param:\r\n  mcu_enable_mask = 00000011 [default: 000000ff]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\n"
   let bundle = BootDiagnosticBundle { configuration: no_receipt_configuration(),
@@ -734,12 +627,6 @@ test fn an_empty_dram_socket_in_the_console_reaches_the_refusal() -> Bool {
   }
 }
 
-// ── THE IPMI SENSOR SECTION AND THE SOCKET CONSOLE, THROUGH THE BUNDLE ───────────────────────
-
-// The reference comparison's own claims (over the committed two-socket capture) are in
-// ampere_socket_console_observation_witness_test; here the reference is a supplied unread, and the
-// bundle must say so rather than print "no difference".
-// A digest the claims do not need: supplied as unavailable, which the relation carries as such.
 data unread_digest: Sha256FileDigest = Sha256FileDigestUnavailable { path: "witness", reason: "not digested in this claim" }
 
 data no_reference: CaptureContents = CaptureContentsUnread { reason: "not supplied" }
@@ -776,7 +663,6 @@ test fn a_one_socket_firmware_summary_reaches_the_refusal() -> Bool {
     && contains(text, "against the two-socket reference boot artifacts/bmc/mtcollins1-hw-census-sol.log: UNREAD: not supplied")
 }
 
-// A supplied two-socket reference reaches the bundle's text as named differences.
 test fn a_supplied_reference_renders_its_differences() -> Bool {
   let reference = "UEFI RC version: 1.08\r\n    Number of active sockets    : 2\r\n    Inter Socket Connection 0   : Width: x16 / Speed 25 GT/s\r\n    Socket[0]: Core voltage     : 1065\r\n    Socket[1]: Core voltage     : 1035\r\n"
   let capture = "UEFI RC version: 1.08\r\n    Number of active sockets    : 1\r\n    Socket[0]: Core voltage     : 1065\r\n"
@@ -791,9 +677,6 @@ test fn a_supplied_reference_renders_its_differences() -> Bool {
     _ => false
   }
 }
-
-// ── THE SMpro SECTION THROUGH THE BUNDLE ────────────────────────────────────────────────────────
-// Supplied ipmitool raw renderings; no SMpro exchange with this BMC is in the corpus yet.
 
 fn smpro_raw(socket: Int, register: NonEmptyStr, exit_code: Int, stdout: String, stderr: String) -> SmproProbeRaw {
   SmproProbeRaw { sequence: 0, socket: socket, register: register, request: "raw 0x06 0x52 0x05 0x9e 0x02 0xb0 0x02", at: "2026-09-24T12:00:00Z", exit_code: exit_code, stdout: stdout, stderr: stderr }
@@ -816,8 +699,6 @@ test fn a_socket_one_smpro_stage_reaches_the_refusal() -> Bool {
   }) && contains(megarac_boot_bundle_text(row: mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "== smpro boot stage (ipmi master write-read) ==")
 }
 
-// A NAK FROM THE BMC IS AN ANSWER: a pass where SEL, SDR and Redfish all failed but the SMpro probe
-// came back with completion code 83h is not "every BMC read failed".
 test fn an_smpro_nak_means_the_bmc_answered() -> Bool {
   let b = bundle_bmc_silent()
   let nak = smpro_probe_outcome(raw: smpro_raw(socket: 0, register: smpro_manufacturer_id_reg.name, exit_code: 1, stdout: "", stderr: "Unable to send RAW command (channel=0x0 netfn=0x6 lun=0x0 cmd=0x52 rsp=0x83): Unknown (0x83)"))
@@ -827,9 +708,6 @@ test fn an_smpro_nak_means_the_bmc_answered() -> Bool {
     && any_contains(xs: found(bundle: bundle_bmc_silent()), pattern: "every BMC read failed")
 }
 
-// AN EXIT-ZERO RESPONSE THAT DID NOT PARSE IS STILL THE BMC ANSWERING: with SEL, SDR and Redfish all
-// failed and the SMpro returning one byte, neither 'every BMC read failed' nor 'did not answer' is
-// rendered, and the probe keeps its MALFORMED standing in the dossier.
 test fn a_malformed_smpro_answer_means_the_bmc_answered() -> Bool {
   let b = bundle_bmc_silent()
   let bad = smpro_probe_outcome(raw: smpro_raw(socket: 0, register: smpro_manufacturer_id_reg.name, exit_code: 0, stdout: " cd\n", stderr: ""))
@@ -839,8 +717,6 @@ test fn a_malformed_smpro_answer_means_the_bmc_answered() -> Bool {
   !any_contains(xs: findings, pattern: "every BMC read failed") && !any_contains(xs: findings, pattern: "did not answer")
     && contains(megarac_boot_bundle_text(row: mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "MANUFACTURER_ID_REG: MALFORMED")
 }
-
-// ── IDENTITY COMPLETENESS ────────────────────────────────────────────────────────────────────
 
 fn dimm_body(odata_id: String, id: String, socket: Int) -> String {
   concat("{\"@odata.id\": \"", odata_id, "\", \"Id\": \"", id, "\", \"MemoryLocation\": {\"Socket\": ", to_string(socket), "}, \"Status\": {\"State\": \"Enabled\", \"Health\": \"OK\"}}")
@@ -889,7 +765,6 @@ test fn a_member_answering_as_another_resource_leaves_the_section_unread() -> Bo
   }
 }
 
-// CONTROL: two distinct links, a stable total and distinct matching ids are complete and read.
 test fn distinct_links_stable_total_and_matching_ids_are_complete() -> Bool {
   let links = match redfish_collection_assembly(pages: [
     page(links: [link_a as String], total: Present { value: 2 }, next: Present { value: "/redfish/v1/Systems/Self/Memory?$skip=1" }),
@@ -903,8 +778,6 @@ test fn distinct_links_stable_total_and_matching_ids_are_complete() -> Bool {
     _ => false
   }
 }
-
-// ── THE SELECTED SYSTEM IS IDENTITY-JOINED ───────────────────────────────────────────────────
 
 data system_link_a: NonEmptyStr = "/redfish/v1/Systems/Self"
 
@@ -926,14 +799,6 @@ test fn a_system_answering_at_its_own_link_yields_its_inventory_links() -> Bool 
   }
 }
 
-// ── RUN 35871654468: THE STAT SIZE, AND A POST-BOOT SEL TIMEOUT ──────────────────────────────
-//
-// THE RED THIS FILE WAS MISSING. On that run the post-boot SEL read timed out (coreutils exit 124)
-// and was typed correctly; the attempt then ABORTED one read later, in console_size_of_stat, on
-// "cannot cast Int to Nat", so no bundle and no receipt were written. Every console claim above
-// supplies byte_size(count: <literal>), so the one Int-to-Nat crossing on the real path was never
-// evaluated by any claim. This one evaluates it on the size stat(1) prints: restoring `n as Nat`
-// turns it red with the run's own error.
 test fn a_stat_size_crosses_to_its_byte_size() -> Bool {
   match console_size_of_stat(size_text: "31449\n") {
     Present { value: b } => (byte_size_count(b: b) as Int) == 31449
@@ -941,15 +806,11 @@ test fn a_stat_size_crosses_to_its_byte_size() -> Bool {
   }
 }
 
-// CONTROL: a size stat(1) cannot have printed is no size, never its magnitude or a zero.
 test fn a_negative_or_non_numeric_stat_size_is_no_size() -> Bool {
   (match console_size_of_stat(size_text: "-1") { Absent => true Present { value: _ } => false })
     && (match console_size_of_stat(size_text: "stat: cannot statx") { Absent => true Present { value: _ } => false })
 }
 
-// THE SPECIMEN'S SEL SHAPE: before read, after timed out. The bundle renders the typed timeout in
-// the after section, mints no SEL delta from half a window, and the verdict is the one the rest
-// of the attempt supports: a success stays a success, a refusal keeps its reason.
 test fn a_post_boot_sel_timeout_is_a_typed_after_section_and_moves_no_verdict() -> Bool {
   let b = bundle_socket1_absent()
   let timeout = bmc_ipmitool_read_cause(endpoint: "ipmi lanplus 192.168.1.228", at: "2026-09-23T15:12:43Z", exit_code: 124, stderr: "")
@@ -961,12 +822,6 @@ test fn a_post_boot_sel_timeout_is_a_typed_after_section_and_moves_no_verdict() 
     && (match megarac_boot_outcome_with_findings(row: mtcollins1_boot_row_value, outcome: ExitSuccess, findings: findings) { ExitSuccess => true _ => false })
 }
 
-// ── THE INVENTORY STARTS AT THE SERVICE ROOT ─────────────────────────────────────────────────
-//
-// Run 35871654468 requested an authored /redfish/v1/Systems and got 404. The reader now requests
-// only DSP0266's fixed service root and follows the Systems link that root publishes. The bodies are
-// SPEC-SHAPED (DMTF ServiceRoot schema), not observed: no service-root response from mtcollins1 is in
-// the corpus.
 test fn the_systems_collection_is_the_link_the_service_root_publishes() -> Bool {
   match megarac_systems_link(row: mtcollins1_boot_row_value, root_body: "{\"@odata.id\": \"/redfish/v1/\", \"Systems\": {\"@odata.id\": \"/redfish/v1/Systems\"}}", at: "t") {
     ObservationEstablished { observed: p } => (p as String) == "/redfish/v1/Systems"
@@ -974,7 +829,6 @@ test fn the_systems_collection_is_the_link_the_service_root_publishes() -> Bool 
   }
 }
 
-// A root that publishes no Systems link is that typed absence, not an empty inventory.
 test fn a_service_root_without_a_systems_link_is_an_unpublished_link() -> Bool {
   match megarac_systems_link(row: mtcollins1_boot_row_value, root_body: "{\"@odata.id\": \"/redfish/v1/\", \"Managers\": {\"@odata.id\": \"/redfish/v1/Managers\"}}", at: "t") {
     ObservationRefused { cause: BmcLinkUnpublished { endpoint: e, at: _, property: p } } => (p as String) == "Systems" && (e as String) == "https://192.168.1.228/redfish/v1/"
@@ -982,7 +836,6 @@ test fn a_service_root_without_a_systems_link_is_an_unpublished_link() -> Bool {
   }
 }
 
-// A Systems link off the service's own origin is refused before a credential is presented to it.
 test fn a_cross_origin_systems_link_is_refused() -> Bool {
   match megarac_systems_link(row: mtcollins1_boot_row_value, root_body: "{\"Systems\": {\"@odata.id\": \"https://elsewhere.example/redfish/v1/Systems\"}}", at: "t") {
     ObservationRefused { cause: BmcResponseMalformed { endpoint: _, at: _, detail: d } } => contains(d, "service root Systems link refused")
@@ -990,11 +843,6 @@ test fn a_cross_origin_systems_link_is_refused() -> Bool {
   }
 }
 
-// ── THE RUN RECORD: ONE-SHOT OVERRIDE CONSUMPTION AND POWER AFTER THE ATTEMPT ─────────────────
-//
-// The pending fixture is assembled from the renderings the handoff's own verdict expects, so it
-// cannot drift from what "this attempt's override is pending" means; "Boot Flag Invalid" is what the
-// controller renders once a boot consumed the one-shot override.
 fn p5_pending() -> String {
   join([
     ipmi_boot_expected_flag_rendering(selection: uefi_once_boot_selection(device: IpmiBootCdrom)) as String,
@@ -1020,23 +868,14 @@ fn consumption(before: String, after: String) -> BootOverrideConsumption {
   consumption_with(before: before, after: after, census_ended: true)
 }
 
-// The harness no longer carries an override finding at all (review 81601): the record's own override
-// field states the fact and gunbc.host.boot_attempt derives the finding from it, so a consumed override
-// is silent in BOTH lists, and this row cannot raise the finding on its own.
 test fn an_override_gone_after_a_census_boot_is_consumed_by_it() -> Bool {
   match consumption(before: p5_consumed, after: p5_consumed) { OverrideConsumedByAttempt => true _ => false }
 }
 
-// REVIEW 71115: an override no longer pending is not a consumption without the discriminator. The
-// BMC's own valid-bit timeout, a power-off or another writer clears it too.
 test fn an_override_gone_without_a_census_boot_is_only_no_longer_pending() -> Bool {
   match consumption_with(before: p5_consumed, after: p5_consumed, census_ended: false) { OverrideNoLongerPendingAfterAttempt => true _ => false }
 }
 
-// Still pending after the attempt is a finding, and it is no longer this row's harness that raises it:
-// the record's override field states it and the core derives it (megarac_boot_record_mapping_witness
-// claims the count and the wording over real records). What is claimed HERE is the part this row owns:
-// which readback rendering produces that answer.
 test fn an_override_still_pending_after_the_attempt_was_not_consumed() -> Bool {
   match consumption(before: p5_consumed, after: p5_pending()) { OverrideStillPendingAfterAttempt => true _ => false }
 }
@@ -1052,12 +891,6 @@ test fn consumption_without_a_read_is_never_minted() -> Bool {
   }
 }
 
-// THE READER ANSWERS THE CHASSIS QUESTION ALONE. What the chassis said becomes what the record stores,
-// in the core's reading carriers -- on, off, "did not answer", with the decoder's cause kept. Whether
-// that off is a FINDING is no longer this module's question to answer here: the core pairs the reading
-// with the record's terminal (power_after_attempt) and derives the finding from the pair, which
-// megarac_boot_record_mapping_witness claims over real records, including that the same off is silent
-// after a terminal and a finding without one (review 81601 deleted this row's harness arm for it).
 test fn power_off_after_the_census_end_marker_is_expected_not_a_finding() -> Bool {
   let off = megarac_power_after_from_observation(observation: ChassisPowerRead { power_on: false })
   let ended: TerminalObserved = TerminalMarker { marker: "the diagnostic census ended" }
@@ -1069,24 +902,10 @@ test fn power_off_after_the_census_end_marker_is_expected_not_a_finding() -> Boo
     && (match megarac_power_after_from_observation(observation: ChassisUnreadable) { HostPowerRead { state: PowerUnread { reason: _ } } => true _ => false })
 }
 
-// ── INHABITANCE: THE POWER-ON ACCOUNT OVER THE REAL ROUTE ────────────────────────────────────────
-// The account's own claims supply their evidence (mtcollins1_power_on_account_witness_test). This one
-// runs the production route end to end on ONE real attempt, run 37069907299 -- the bundle's console
-// reading over its SOL bytes, its SEL snapshots through the real SEL reader, the bundle's evidence
-// assembly, the account -- and asserts the ROUTE: two cycles opened by the window's own typed records
-// (c26 "Initiated by power up", c2b "System Restart"), the two DRAM spans bound to them, the first
-// cycle ending after the token the console reader read and the second going on to the summary.
-// run 37069907299, artifact mtcollins1-boot-receipts, file mtcollins1-boot-diagnostics.txt (sha256
-// 5d11c12a4bb1d9eda3b7b0c5568e46b91f57b93d68507f1e3e6f6969cc3946f6): the raw `sel elist` rows as the
-// bundle rendered them, before lines 3133-3135 (excerpt sha256 f17b4783cbe06412610b564848d9609469e2f44158dabbe304e3a3c81ee807d1) and after lines 6240-6251
-// (excerpt sha256 f0a028e0bea44ec0b86f6fb9d3d9a16e64bacb44cbc7004991806dd0c8d1dced).
 data run_37069907299_sel_before: String = " c20 | 10/02/2026 | 05:58:34 PM UTC | Power Supply PSU2_Status | Presence detected | Asserted\n c21 | 10/02/2026 | 05:58:34 PM UTC | Power Supply PSU2_Status | Power Supply AC lost | Asserted\n c22 | 10/02/2026 | 05:59:24 PM UTC | System Firmwares Boot_Progress | System boot initiated | Asserted\n"
 
 data run_37069907299_sel_after: String = " c20 | 10/02/2026 | 05:58:34 PM UTC | Power Supply PSU2_Status | Presence detected | Asserted\n c21 | 10/02/2026 | 05:58:34 PM UTC | Power Supply PSU2_Status | Power Supply AC lost | Asserted\n c22 | 10/02/2026 | 05:59:24 PM UTC | System Firmwares Boot_Progress | System boot initiated | Asserted\n c23 | 10/02/2026 | 06:12:19 PM UTC | Session Audit SOL_Status |  | Asserted\n c24 | 10/02/2026 | 06:13:16 PM UTC | Power Unit ChassisPwrStatus | Soft-power control failure | Asserted\n c25 | 10/02/2026 | 06:13:23 PM UTC | Power Unit ChassisPwrStatus | Power off/down | Asserted\n c26 | 10/02/2026 | 06:13:25 PM UTC | System Boot Initiated Sys_Boot_Restart | Initiated by power up | Asserted\n c27 | 10/02/2026 | 06:13:25 PM UTC | Power Unit ChassisPwrStatus | Power cycle | Asserted\n c28 | 10/02/2026 | 06:13:43 PM UTC | OEM record c0 | 00cd3a | caee7114ffff\n c29 | 10/02/2026 | 06:13:44 PM UTC | OEM record c0 | 00cd3a | caeef114ffff\n c2a | 10/02/2026 | 06:14:08 PM UTC | OEM record c0 | 00cd3a | caee7114ffff\n c2b | 10/02/2026 | 06:14:09 PM UTC | System Boot Initiated Sys_Boot_Restart | System Restart | Asserted\n"
 
-// the same run's mtcollins1-boot-sol.capture (sha256
-// bfddc9ff3856bbdba500ee6b03571634a5b080588796c18c1b007ecc16361bf9), lines 1-89: both DRAM passes and
-// the firmware summary's first line, all the route needs; excerpt sha256 f12b720e3e71d24ab05746ae4b7c8a91faae505759220faeccfb2942bb04e258.
 data run_37069907299_firmware: String = "[SOL Session operational.  Use ~? for help]\nCheckpoint B4\r\n\0NOTICE:  DRAM FW version 210525\r\nCP: 0ff00900\r\nMEMC param:\r\n  mcu_enable_mask = 00000001 [default: 000000ff]\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\nCP: 3ff00200\r\nCP: 00f01902\r\nCP: 0ff00a00\r\nCP: 0ff00b01\r\nCP: 00f01901\r\nCP: 00f01904\r\nCP: 00f02901\r\nCP: 00f01905\r\nCP: 00f02902\r\nCP: 00f02903\r\nCP: 00f02904\r\nCP: 00f01907\r\nCP: 00f01906\r\nCP: 00f01908\r\nCP: 00f01909\r\nCP: 0ff00b02\r\nCP: 0ff00c00\r\nCP: 3ff00300\r\nCP: 00001a02\r\nCP: 00001a03\r\nCP: 00001a04\r\nCP: 00001a05\r\nCP: 00f01a07\r\nCP: 00001a09\r\nCP: 00001a0a\r\nNOTICE:  DRAM FW version 210525\r\nCP: 0ff00900\r\nMEMC param:\r\n  mcu_enable_mask = 00000001 [default: 000000ff]\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\nCP: 3ff00200\r\nCP: 00f01902\r\nCP: 0ff00a00\r\nCP: 0ff00b01\r\nCP: 00f01901\r\nCP: 00f01904\r\nCP: 00f02901\r\nCP: 00f01905\r\nCP: 00f02902\r\nCP: 00f02903\r\nCP: 00f02904\r\nCP: 00f01907\r\nCP: 00f01906\r\nCP: 00f01908\r\nCP: 00f01909\r\nCP: 0ff00b02\r\nCP: 0ff00c00\r\nCP: 3ff00300\r\nCP: 00001a02\r\nCP: 00001a03\r\nCP: 00001a04\r\nCP: 00001a05\r\nCP: 00f01a07\r\nCP: 00001a09\r\nCP: 00001a0a\r\nCP: 00001a0b\r\nCP: 00001a0c\r\nCP: 00001a0c\r\nCP: 3ff00400\r\nCP: 0ff01000\r\nCP: 0ff01101\r\nDRAM ECC Initialization: [6] [ ==>                  ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [12] [ ===>                 ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [18] [ ====>                ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [25] [ ======>              ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [31] [ =======>             ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [37] [ ========>            ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [43] [ =========>           ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [50] [ ===========>         ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [56] [ ============>        ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [62] [ =============>       ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [68] [ ==============>      ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [75] [ ================>    ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [81] [ =================>   ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [87] [ ==================>  ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [93] [ ===================> ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08DRAM ECC Initialization: [100] [ ==================== ]\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\r\nCP: 0ff01200\r\nCP: 3ff00800\r\nDRAM memory regions:\r\n  Node[0] Region[0]: 0x000080000000 - 0x0000bfffffff \r\n  Node[0] Region[1]: 0x080000000000 - 0x08007fffffff \r\n  Node[0] Region[2]: 0x0800c0000000 - 0x0803ffffffff \r\nDRAM: 16GB DDR4 2666 SYMBOL ECC\r\nCheckpoint 2F\r\nCheckpoint 2E\r\nCheckpoint 31\r\nCheckpoint 32\r\nUEFI RC version: 1.08\r\n"
 
 test fn the_real_route_binds_two_dram_spans_to_two_typed_cycles() -> Bool {
@@ -1102,8 +921,6 @@ test fn the_real_route_binds_two_dram_spans_to_two_typed_cycles() -> Bool {
     && (match a.ending { StoppedWithoutRestart { last_milestone: _, ended_after: _, console_errors: _, restarts_before: n } => n == 1 _ => false }) }
 }
 
-// GAP 4: THE ERROR-RECORD REGISTERS ARE THEIR OWN CARRIER. CUR/BOOTSTAGE read while GPI_RAS_ERR and the
-// record words refused is a read progress carrier and a refused or partial error-record carrier.
 test fn refused_error_registers_beside_a_read_stage_pair_are_their_own_coverage_gap() -> Bool {
   let b = bundle_socket1_absent()
   let nak = "Unable to send RAW command (channel=0x0 netfn=0x6 lun=0x0 cmd=0x52 rsp=0x83): Unknown (0x83)"
@@ -1121,16 +938,6 @@ test fn refused_error_registers_beside_a_read_stage_pair_are_their_own_coverage_
     && any(p.coverage, c => (match c.carrier { SmproErrorRegisters => true _ => false }) && (match c.standing { CarrierRefused { cause: _ } => true CarrierPartial { detail: _ } => true _ => false })) }
 }
 
-// A READBACK WITH THE VALID BIT STILL SET KEEPS WITHHOLDING THE HANDOFF. These are the bytes boot run
-// 41573858366 read after the only clear this lane was given at the time: the vendor's device word reports
-// nothing selected, and the flag byte says the BMC still has a flag to consume ('Boot parameter data:
-// 8000000000', 'Boot Flag Valid', 'Boot Device Selector : No override' --
-// extdeps.bmc.ipmitool_observed_output ipmitool_bootparam5_valid_after_bootdev_none). The handoff is gated on
-// the BIT and not on the word: this readback is pending, so the release reports the controller left with a
-// flag in force and the attempt does not hand off on it. The same read with bit 7 clear ('0000000000', the
-// capture ipmitool_bootparam5_no_override) is not pending -- the two differ in one bit and in nothing else the
-// verdict could hang on. `chassis bootdev none` produced the first shape and was retired for it; the raw Set
-// System Boot Options now writes the second.
 test fn a_readback_whose_valid_bit_is_still_set_keeps_withholding_the_handoff() -> Bool {
   boot_param5_override_is_pending(readback: ipmitool_bootparam5_valid_after_bootdev_none)
     && match megarac_override_release(clear: BootParam5ClearIssued { policy: BootParamNotTaken { reason: "fixture: parameter 3 was not read" }, write: ClearWriteAccepted, readback: BootParamRead { readback: ipmitool_bootparam5_valid_after_bootdev_none, at: "2026-11-03T04:04:23Z" } }) {
@@ -1144,9 +951,6 @@ test fn a_readback_whose_valid_bit_is_still_set_keeps_withholding_the_handoff() 
     }
 }
 
-// The configurations document a pre-ready look decodes into one of the row-based arms: status 0 beside the
-// no-session marker, which is the interval this repository has never been able to observe. Two bodies that
-// differ only in their marker, so a claim can tell "the body was carried" from "the body was dropped".
 fn configurations_body(marker: String) -> String {
   concat("[{\"image_name\":\"census.iso\",\"media_index\":0,\"session_index\":255,\"redirection_status\":0,\"marker\":\"",
     concat(marker, "\"}]"))
@@ -1166,12 +970,6 @@ fn a_look(reading: AttachReadiness) -> ReadinessLook {
   ReadinessLook { observed_at: 1790776024465, reading: reading }
 }
 
-// THE PRE-READY LOOK KEEPS WHAT IT READ. Started, Connecting and Started-with-no-bound-session are the answers
-// a successful StartMedia produces, and the interval between that write and the started reading is the interval
-// megarac_start_media_interval is a hypothesis about (its read_obligation asks for exactly this look). Before
-// these arms carried the document, the look ran, decoded, and left nothing behind -- a read that happened with
-// nothing observed, so no boot could ever commit the interval. Each arm must reach the receipt text with the
-// configurations it was decoded from.
 test fn a_started_look_prints_the_configurations_it_read() -> Bool {
   string_contains(
     s: readiness_look_text(l: a_look(reading: ReadinessStarted { row: pre_ready_row(wire: 1, session: "0"), configurations: configurations_body(marker: "started-look") })),
@@ -1193,10 +991,6 @@ test fn an_unbound_started_look_prints_the_configurations_it_read() -> Bool {
   )
 }
 
-// RED: THE TEXT MAY NOT SILENTLY DROP THE DOCUMENT. The same row, the same arm, two bodies: if the render ever
-// stops carrying the configurations -- dropped in the fold, or printed from the row alone -- the two renders
-// collapse to one string and this claim goes red. Distinctness is the property; the marker checks above only
-// prove a body can appear at all.
 test fn the_receipt_text_distinguishes_two_configurations_of_the_same_row() -> Bool {
   let row = pre_ready_row(wire: 0, session: "255")
   let left = readiness_look_text(l: a_look(reading: ReadinessConnecting { row: row, configurations: configurations_body(marker: "left") }))
@@ -1206,7 +1000,6 @@ test fn the_receipt_text_distinguishes_two_configurations_of_the_same_row() -> B
     && string_contains(s: right, pattern: "\"marker\":\"right\"")
 }
 
-// THE VERDICT GATE (RED): a successful process outcome over a bundle whose run delivered no network boot is refused, not passed; removable media (never requested) and an established delivery admit success, and a failure keeps its own code and reason.
 test fn a_success_over_a_run_whose_delivery_was_not_established_is_not_a_success() -> Bool {
   let bundle = bundle_socket1_absent()
   let gated = megarac_boot_outcome_after_bundle(row: mtcollins1_boot_row_value, outcome: ExitSuccess, bundle: bundle, write: BundleWritten, account: row_account(bundle: bundle))
@@ -1227,7 +1020,6 @@ fn bundle_with_delivery(delivery: PxeDeliveryRunRecord) -> BootDiagnosticBundle 
       override: r.override, override_clears: r.override_clears, power_after: r.power_after, timing: r.timing, fan_gate: r.fan_gate } }
 }
 
-// THE GATE THROUGH THE REAL OUTCOME FUNCTION: a bundle whose run carries a no-offer delivery (client boot mode missing) refuses a success, and one whose delivery was never requested keeps it.
 test fn a_no_offer_delivery_refuses_success_and_not_applicable_keeps_it_at_the_real_outcome_boundary() -> Bool {
   let no_offer = bundle_with_delivery(delivery: PxeDeliveryNoOfferObserved { missing: [NetworkBootClientBootMode] })
   let na = bundle_with_delivery(delivery: PxeDeliveryNotApplicable { reason: "fixture" })

@@ -1,20 +1,5 @@
 module test.claim.runner.runner_host_withdraw_witness
 
-// THE WITHDRAW/RESTORE CONTROLS, executed through the claim dispatcher (never self-host): a withdraw
-// drains through the bracket's OWN legs and leaves every slot masked and inactive with a written record;
-// a restore lifts the recorded units and reads back admitting; a drain that exceeds its declared bound
-// REFUSES and states where it left the host; and a host that re-admits after a withdraw makes the
-// readback control go RED rather than certify a lie by file.
-//
-// THE WORLD ANSWERS, THE ROUTE ASKS. The scenario is not a ledger of scripted answers in a fixed order
-// (that would test the script, not the code): the realization holds the host -- each slot's systemd
-// state, its worker/listener processes, its roster registration, the modeled files, and a virtual clock
-// that advances by exactly the seconds the route asked it to sleep. A `systemctl mask` mutates the
-// world; the next `systemctl show` answers FROM it. So a route that claims to mask without masking,
-// or clears a record it never wrote, or sleeps without the bound ever being measured, fails here. The
-// mask-ineffective world (control 4) is the mutation: the hand keeps re-admitting, and the withdraw
-// must refuse -- an unred mutation is a broken control, not a passing test.
-
 import std.types { Bool, String, List, NonEmptyStr }
 import std.optional { Absent, Present }
 import std.algebra { string_contains, list_head, skip }
@@ -65,10 +50,6 @@ data organization_self_hosted_runners_operation: OperationRef = OperationRef { p
 
 data withdraw_witness_name: String = "runner_host_withdraw"
 
-// THE HOST, AS THE WORLD HOLDS IT. One row per slot: what systemd reports (load / unit-file / active),
-// what the cgroup owns (a worker, a listener, nothing), and whether the registration is on the roster.
-// `mask_sticks` is the mutation knob: in the hand-mask world a mask leaves the unit loaded and active,
-// and the withdraw must notice rather than certify the file it just wrote.
 type SlotWorld {
   n: String
   load: String
@@ -84,18 +65,8 @@ type WithdrawWorld {
   fs: ModeledFilesystem
   elapsed: Int
   mask_sticks: Bool
-  // EVERY COMMAND THE ROUTE DISPATCHED OVER THE EDGE, in order. The split controls read this: a
-  // precondition refusal must leave it EMPTY -- not merely "no mask" -- because the ruling demands the
-  // refusal fire before any drain or mask actuation, and the only honest evidence of that is that no
-  // leg ever went out.
   acts: List<String>
-  // THE SLOT TREES THIS HOST NEVER BUILT: instance names whose install dir is missing from
-  // /opt/actions-runner. Empty for an ordinary world -- a slot the host provisioned has a tree.
   trees_absent: List<String>
-  // DOES A STOP STICK? True is an ordinary host: `systemctl stop` leaves the unit inactive. False is a unit
-  // whose restart route brings the ExecStart straight back, so the ONLY thing that can catch it is reading
-  // the unit back after the stop. Nothing in the withdrawal route asks for this; the settle leg's read-back
-  // control does (runner_slot_settle_loop_witness).
   stop_sticks: Bool
 }
 
@@ -105,9 +76,6 @@ fn fresh_fs() -> ModeledFilesystem {
   ModeledFilesystem { directories: withdraw_dirs, files: [], refused_reads: [], stats: [] }
 }
 
-// THE HOST AS srv3 PRESENTS IT TODAY: both slots loaded/enabled/active, listeners idle, registrations
-// on the roster under their CURRENT mint (the identity the bracket joins on). No memory.max anywhere;
-// the envelope refuses; only this mode takes the host out.
 fn admitted_slots() -> List<SlotWorld> {
   [
     SlotWorld { n: "01", load: "loaded", file: "enabled", active: "active", worker: false, listener: true, registered: true },
@@ -119,31 +87,20 @@ fn world(slots: List<SlotWorld>, mask_sticks: Bool) -> WithdrawWorld {
   WithdrawWorld { slots: slots, fs: fresh_fs(), elapsed: 0, mask_sticks: mask_sticks, acts: [], trees_absent: [], stop_sticks: true }
 }
 
-// THE SAME WORLD WITH TREES THIS HOST NEVER BUILT. trees_absent names instance names whose install
-// dir is missing from /opt/actions-runner -- the srv3-06/srv3-07 shape, where a unit file exists and the
-// runner tree under it does not.
 fn world_with(slots: List<SlotWorld>, mask_sticks: Bool, trees_absent: List<String>) -> WithdrawWorld {
   let w = world(slots: slots, mask_sticks: mask_sticks)
   WithdrawWorld { slots: w.slots, fs: w.fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: trees_absent, stop_sticks: w.stop_sticks }
 }
 
-// THE STOP THAT DOES NOT STICK: same world, but a stopped unit comes straight back. Only the settle leg's
-// read-back control asks for this; every withdrawal claim keeps the ordinary host.
 fn world_with_stop_not_sticking(slots: List<SlotWorld>, mask_sticks: Bool, trees_absent: List<String>) -> WithdrawWorld {
   let w = world_with(slots: slots, mask_sticks: mask_sticks, trees_absent: trees_absent)
   WithdrawWorld { slots: w.slots, fs: w.fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: false }
 }
 
-// THE ENVIRONMENT the bracket's own routes read: the step budget the bracket measures itself against,
-// RUNNER_TEMP the release obligation is filed under, and the run identity the obligation is keyed by.
 fn withdraw_environment() -> List<ModeledVariable> {
   [
     ModeledVariable { name: "GUNBC_ORG_ADMIN_TOKEN", value: "in-run-installation-token" },
     ModeledVariable { name: "GH_TOKEN", value: "in-run-installation-token" },
-    // THE SAME DERIVED BUDGET the workflow delivers (fleet_converge_workflow binds this env to
-    // host_cap_bracket_budget(runner_host_cap_drain_policy)); the pre-derivation literal 3540 cannot
-    // cover the derived wait bound + allowances, and the bracket would refuse before the first leg --
-    // the witness must run the route the step runs, budget included.
     ModeledVariable { name: "RUNNER_HOST_CAP_STEP_BUDGET_SECONDS", value: to_string(second_count(s: host_cap_bracket_budget(policy: runner_host_cap_drain_policy))) },
     ModeledVariable { name: "RUNNER_TEMP", value: "/runner-tmp" },
     ModeledVariable { name: "GITHUB_RUN_ID", value: "9001" },
@@ -151,9 +108,6 @@ fn withdraw_environment() -> List<ModeledVariable> {
   ]
 }
 
-// A command belongs to a slot when it names the unit (`<n>.service`) OR the slot's instance path --
-// the registration `cat` carries the decoded instance name, not the unit name, and it is still a read
-// OF THAT SLOT.
 fn slot_match(s: SlotWorld, unit: String) -> Bool {
   unit == s.n || string_contains(s: unit, pattern: concat(s.n, ".service")) || string_contains(s: unit, pattern: registration_of(n: s.n))
 }
@@ -171,20 +125,6 @@ fn slot_put(w: WithdrawWorld, unit: String, s: SlotWorld) -> WithdrawWorld {
   WithdrawWorld { slots: map(w.slots, x => if slot_match(s: x, unit: unit) { s } else { x }), fs: w.fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: w.stop_sticks }
 }
 
-// THE SAME SIX WORDS THE REAL SERVICE MANAGER ANSWERS, from the bracket witness's faithful fixture.
-// gunbc.runner.runner_slot_actuation.slot_actuation_reading_of REFUSES a `systemctl show` block that omits
-// ANY of Id/LoadState/UnitFileState/ActiveState/Result/MainPID, so the five-word block this world used to
-// answer with made every read come back SlotReadRefused: bracket acquisition then refused with
-// ownership-unproven BEFORE a single leg was dispatched, and every control that needs the legs went red
-// while looking like a route regression. MainPID and Result are not decoration -- MainPID is what says an
-// active unit has a listener, Result is what distinguishes a cleanly stopped slot from a failed one, and
-// the drain's stop leg decides on exactly those words.
-// THE BLOCK AS THE HOST ANSWERS A SHOW OVER A SLOT: the six words the slot reader requires, plus the two
-// the cgroup count lives in (ControlGroup, TasksCurrent) -- because the stop admission in
-// gunbc.runner.runner_host_file_converge reads them from the SAME observation, and a world that answered
-// only six words would make every admission refuse for a reason the host never gave. The count is not
-// scripted per claim: it follows the row's own worker/listener grain, the same grain the ps listing and
-// the org roster are built from.
 fn show_block(s: SlotWorld) -> String {
   let six = systemctl_show_fixture(n: s.n, load: s.load, file: s.file, active: s.active)
   let tasks = if s.worker || s.listener { "1" } else { "0" }
@@ -202,9 +142,6 @@ fn show_answer(s: SlotWorld) -> ShellExchangeObservation {
   }
 }
 
-// THE LISTING THE ROUTE ASKS FOR, per unit: a worker answers worker, a listener answers listener, a
-// genuinely stopped slot answers nothing. The classification the bracket leans on is computed by the
-// route from THESE bytes, never scripted here.
 fn listing_answer(s: SlotWorld) -> ShellExchangeObservation {
   let body = if s.worker { concat(u(n: s.n) as String, " Runner.Worker\n") } else if s.listener { concat(u(n: s.n) as String, " Runner.Listener\n") } else { "" }
   ShellProcessExited { exit_code: 0, stdout: body, stderr: "" }
@@ -228,19 +165,11 @@ fn unmatched(cmd: String) -> ShellExchangeObservation {
   ShellProcessExited { exit_code: 255, stdout: "", stderr: concat("the withdrawal world answers no command like: ", cmd) }
 }
 
-// THE SSH ROUTE, ANSWERED BY COMMAND SHAPE (never by position). Each systemctl verb mutates the world
-// it just read; a mask in the mutated world answers success while changing NOTHING, which is exactly
-// the hand-mask pathology control 4 must catch. Unmatched commands exit 255 naming the command: an
-// unbound dispatch fails the run instead of silently passing it.
 type SshAnswer {
   world: WithdrawWorld,
   answer: ShellExchangeObservation,
 }
 
-// THE PROCESS LISTING IS A GLOBAL READ: `ps -e -o unit=,comm=` names NO unit, so the per-slot matcher
-// would drop it and the worker reading would come back unobserved -- an unobserved worker makes every
-// drain judge the slot UNPROVEN and the bracket refuse to acquire. The listing is therefore answered
-// from the whole world: one line per slot the world says is up, which the route then filters by unit.
 fn world_listing(w: WithdrawWorld) -> ShellExchangeObservation {
   ShellProcessExited {
     exit_code: 0,
@@ -252,24 +181,12 @@ fn world_listing(w: WithdrawWorld) -> ShellExchangeObservation {
 }
 
 fn ssh_answer(state: WithdrawWorld, cmd: String) -> SshAnswer {
-  // EVERY dispatch is accounted before it is answered -- including the ones that find no slot. The
-  // split controls assert this ledger empty; recording only the answered commands would let a refusal
-  // that dispatched reads hide behind a slot-less world.
   let state = WithdrawWorld { slots: state.slots, fs: state.fs, elapsed: state.elapsed, mask_sticks: state.mask_sticks, acts: append(state.acts, items: [cmd]), trees_absent: state.trees_absent, stop_sticks: state.stop_sticks }
   if string_contains(s: cmd, pattern: "ps -e") {
     SshAnswer { world: state, answer: world_listing(w: state) }
   } else {
     match slot_of(w: state, unit: cmd) {
       Absent => if cmd == actions_runner_base_dir || string_contains(s: cmd, pattern: concat("ls -1 -A -- ", actions_runner_base_dir)) {
-        // ls -1 -A -- /opt/actions-runner: the slot-tree presence read that releasing an admission now
-        // makes before it starts anything. The answer is this world's tree state -- the install dirs the
-        // host actually built, and nothing for a slot it never instantiated. BOTH spellings are matched
-        // because the remote side of the leg depends on how the transport renders the elevation: the bare
-        // parent path when a "--" marker is present in the argv list, the rendered elevated command when
-        // the whole command arrives as one item. A world that guesses one spelling answers the read with
-        // 'no such command' (exit 255), and the classifier deliberately refuses rather than calling an
-        // unread parent a clean absence -- so the caller sees an unreadable tree, not a missing one.
-        // No other parent is listed anywhere on the withdrawal route, so this cannot shadow another read.
         SshAnswer { world: state, answer: tree_listing_answer(w: state) }
       } else { SshAnswer { world: state, answer: unmatched(cmd: cmd) } }
       Present { value: s } =>
@@ -283,9 +200,6 @@ fn ssh_answer(state: WithdrawWorld, cmd: String) -> SshAnswer {
         else if string_contains(s: cmd, pattern: " enable ") { SshAnswer { world: slot_put(w: state, unit: cmd, s: SlotWorld { n: s.n, load: s.load, file: "enabled", active: s.active, worker: s.worker, listener: s.listener, registered: s.registered }), answer: ok_exit() } }
         else if string_contains(s: cmd, pattern: " start ") { SshAnswer { world: slot_put(w: state, unit: cmd, s: SlotWorld { n: s.n, load: s.load, file: s.file, active: "active", worker: false, listener: true, registered: true }), answer: ok_exit() } }
         else if string_contains(s: cmd, pattern: " stop ") {
-          // A stop the unit does not honour is not an error on the wire: systemctl exits 0, the restart route
-          // puts the ExecStart back, and only the read-back knows. That is the whole reason the settle leg
-          // reads the unit back before it lets the install arm near it.
           if state.stop_sticks { SshAnswer { world: slot_put(w: state, unit: cmd, s: SlotWorld { n: s.n, load: s.load, file: s.file, active: "inactive", worker: false, listener: false, registered: s.registered }), answer: ok_exit() } }
           else { SshAnswer { world: state, answer: ok_exit() } }
         }
@@ -294,9 +208,6 @@ fn ssh_answer(state: WithdrawWorld, cmd: String) -> SshAnswer {
   }
 }
 
-// THE PARENT LISTING the tree-presence read asks for: ls -1 -A -- /opt/actions-runner, which the
-// transport renders down to the bare parent path. A slot the host provisioned appears as its instance
-// name; a name in trees_absent does not.
 fn tree_listing_answer(w: WithdrawWorld) -> ShellExchangeObservation {
   let present = filter(w.slots, s => !any(w.trees_absent, a => a == registration_of(n: s.n)))
   ShellProcessExited { exit_code: 0, stdout: join(map(present, s => concat(registration_of(n: s.n), "\n")), ""), stderr: "" }
@@ -312,10 +223,6 @@ fn command_of(call: OperationCall) -> String {
   }
 }
 
-// DISTINCT ROSTER IDS, per slot. The roster parser treats one id carried by two entries as DISPUTED and
-// withholds both from the members -- which the drain reads as a partial roster, and a partial roster is
-// an unread one: every listener then fails the join "the roster did not say whether the registration is
-// busy". A world whose two slots share id 11 cannot drain, however honest every other reading is.
 fn slot_roster_id(n: String) -> Int {
   if string_contains(s: n, pattern: "01") { 11 }
   else if string_contains(s: n, pattern: "02") { 12 }
@@ -325,16 +232,9 @@ fn slot_roster_id(n: String) -> Int {
 }
 
 fn roster_answer(w: WithdrawWorld, busy_override: Bool) -> String {
-  // A slot with a Worker process in its cgroup is BUSY in the org's own report -- that is what makes a
-  // job-carrying listener busy at both grains at once, which is the only state the drain will wait out
-  // instead of stopping. A slot that is merely an idle listener with no Worker stays idle in the roster,
-  // so the stop leg is what closes it.
   roster_of(entries: map(filter(w.slots, s => s.registered), s => runner_json(id: slot_roster_id(n: s.n), name: minted(n: s.n, tag: slot_current_mint_tag), busy: busy_override || s.worker)))
 }
 
-// THE REALIZATION. The clock is virtual and advances ONLY through the sleep route, by exactly the
-// seconds the route asked to sleep: the drain's bound is measured against that clock, so a route that
-// never sleeps cannot outrun it and a busy host cannot hide from it.
 fn withdraw_realization(initial: WithdrawWorld, busy_override: Bool) -> OperationRealization<WithdrawWorld> {
   OperationRealization {
     identity: withdraw_identity(),
@@ -374,10 +274,6 @@ fn withdraw_realization(initial: WithdrawWorld, busy_override: Bool) -> Operatio
   }
 }
 
-// THE FRAME'S OWN IDENTITY, stamped on its grants. The bracket witness's grants stamp the BRACKET's
-// realization identity; borrowing them while declaring a different realization makes every dispatch
-// refuse with OperationRealizationMismatch -- the zero-dispatch split controls pass and everything
-// that dispatches one op fails. A frame's grants and its realization must name the same thing.
 fn withdraw_identity() -> NonEmptyStr { "runner-host-withdraw-witness" as NonEmptyStr }
 
 fn withdraw_grant(service: String, verb: std.effect_grant.Verb) -> Grant {
@@ -408,16 +304,6 @@ type WithdrawRun<T>
   = WithdrawRunReturned { value: T, world: WithdrawWorld }
   | WithdrawRunEnded { cause: String }
 
-// THE RUN, on the srv3 subject -- the same host the withdraw is being run for in the field. The unit
-// names this fixture builds are actions-runner@srv3-NN, and the cap bracket's drain authorization is
-// granted at host grain from the width authority, so subject host and unit names have to agree or the
-// stop leg is unauthorized and every actuation control here refuses before it acts.
-// multiply the same legs). The world is threaded through by the dispatcher; what comes back is the
-// host as the route LEFT it -- which is what every control below reads.
-// THE SUBJECT THE ROUTES DIAL. The model's srv3 subject supplies the target the hermetic transport
-// speaks to; its units and slot trees are re-pointed at THIS world's two slots, so a release's tree
-// presence read answers from the world -- including a tree the host never built -- rather than from
-// srv3's real roster. The owner is this fixture's own CI user literal; nothing in these controls reads it.
 fn withdraw_subject(sj: RunnerHostFileSubject) -> RunnerHostFileSubject {
   RunnerHostFileSubject {
     host: sj.host,
@@ -449,12 +335,6 @@ fn withdraw_run<T>(initial: WithdrawWorld, busy_override: Bool, body: fn(SshTarg
   }
 }
 
-// ── THE CONTROLS ─────────────────────────────────────────────────────────────────────────────────
-
-// 1. WITHDRAW, THEN READ BACK MASKED. The route must return Withdrawn, and the WORLD it left must
-// agree: every slot masked and stopped, no processes, and a record file present at the exact route
-// path whose contents name both units. A route that wrote a record over a host it did not mask fails
-// the world half of this control even though its own verdict says Withdrawn.
 test fn withdraw_leaves_every_slot_masked_inactive_with_a_record() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv4-01" })
@@ -462,11 +342,6 @@ test fn withdraw_leaves_every_slot_masked_inactive_with_a_record() -> Bool {
   match r {
     WithdrawRunEnded { cause: _ } => false
     WithdrawRunReturned { value: Withdrawn { units: us, certified: cs, record_written: rw }, world: w } =>
-      // cs is EMPTY here, and that is the drain's fold, not a gap: `certified` counts listeners the
-      // mask closed WHILE THEY WERE STILL LISTENING (RunListenerIdle under a closed admission, with the
-      // roster agreeing they hold no job). This world's listeners were closed by the stop leg -- after
-      // it they read RunStopped under a closed admission, which the drain classifies DRAINED, and a
-      // drained slot carries no certified registration. The certified arm is the world below this one.
       rw && length(us) == 2 && length(cs) == 0
         && all(w.slots, s => s.load == "masked" && s.active == "inactive" && !s.worker && !s.listener)
         && any(w.fs.files, f => f.path == (runner_host_withdraw_record_path(host: "srv3") as String)
@@ -477,11 +352,6 @@ test fn withdraw_leaves_every_slot_masked_inactive_with_a_record() -> Bool {
   }
 }
 
-// 2. RESTORE, THEN READ BACK ADMITTING. From a world the withdraw control left behind (both slots
-// masked and stopped, record present), restore must lift the RECORDED units, bring them back
-// loaded/enabled/active with listeners and registrations, and remove the record only after the
-// read-back held. A restore that deleted the file before the host agreed would leave the world here
-// masked with the record gone -- and that fails this control.
 test fn restore_brings_the_recorded_units_back_admitting() -> Bool {
   let withdrawn = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv4-01" })
@@ -501,17 +371,6 @@ test fn restore_brings_the_recorded_units_back_admitting() -> Bool {
   }
 }
 
-// 2b. A KEPT SLOT WHOSE INSTALL TREE THE HOST NEVER BUILT IS NOT RE-ADMITTED BY STARTING IT. The restore
-// leg used to unmask a recorded unit, start it, and read back "unmasked and active" -- a read a unit with
-// no /opt/actions-runner/<slot> tree can pass while serving nothing. That is srv3-06 and srv3-07 exactly:
-// restore 44606128349 reported both admitting, and the caps converge 44621007740 then read REFUSED
-// step=slot-tree 'slot tree absent while active' for both, so the cap phase has been unsettled ever since
-// (gunbc.recurring_failure_mode::a_restore_reopens_a_slot_the_host_never_provisioned). So releasing an
-// admission reads the tree FIRST (gunbc.runner.runner_host_file_converge::runner_slot_release_intake_over):
-// an absent tree over a unit proven not instantiated takes the host's OWN first-install route, and when
-// that install cannot be proven the release REFUSES -- the unit stays masked, the withdrawn record stays,
-// and the sibling that does have a tree is admitted anyway. RED ON MAIN: main releases blind, so this world
-// ends Restored with both slots 'admitting' and no tree leg ever dialed.
 test fn restore_refuses_a_kept_slot_whose_tree_the_host_never_built() -> Bool {
   let withdrawn = withdraw_run(initial: world_with(slots: admitted_slots(), mask_sticks: true, trees_absent: ["srv3-02"]), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv4-01" })
@@ -522,17 +381,11 @@ test fn restore_refuses_a_kept_slot_whose_tree_the_host_never_built() -> Bool {
         restore_host_over(subject: subject, context: context, host: "srv3", executor_runner_name: Present { value: "actions-runner@srv4-01" })
       }) {
         WithdrawRunReturned { value: RestorationRefused { refusal: RestorationRefusalNotActive { units: _, detail: detail } }, world: w } =>
-          // The refusal names the slot whose tree is missing and says so at the tree step.
           string_contains(s: detail, pattern: "REFUSED step=slot-tree")
             && string_contains(s: detail, pattern: u(n: "02") as String)
-            // The unit with a tree was still admitted: the fold is per-unit, not a host-wide halt.
             && match slot_of(w: w, unit: u(n: "01") as String) { Present { value: a } => a.load == "loaded" && a.file == "enabled" && a.active == "active" Absent => false }
-            // The treeless unit was NEVER started: still masked, still inactive -- the state a restore
-            // that had blind-started it (main) cannot report.
             && match slot_of(w: w, unit: u(n: "02") as String) { Present { value: b } => b.load == "masked" && b.active == "inactive" Absent => false }
-            // Still withdrawn, still recorded: the host has not been told it is back in service.
             && any(w.fs.files, f => f.path == (runner_host_withdraw_record_path(host: "srv3") as String))
-            // And the release really did ask the host for its trees before deciding anything.
             && any(w.acts, a => string_contains(s: a, pattern: concat("ls -1 -A -- ", actions_runner_base_dir)))
         _ => false
       }
@@ -540,9 +393,6 @@ test fn restore_refuses_a_kept_slot_whose_tree_the_host_never_built() -> Bool {
   }
 }
 
-// 2c. THE POSITIVE CONTROL FOR THAT REFUSAL: the same withdraw/restore over a host that DID build both
-// trees admits both slots and clears the record. This is what every ordinary restore does, and it must
-// stay green while 2b holds -- the tree read gates a release, it does not stall one.
 test fn restore_admits_a_kept_slot_whose_tree_is_present() -> Bool {
   let withdrawn = withdraw_run(initial: world_with(slots: admitted_slots(), mask_sticks: true, trees_absent: []), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv4-01" })
@@ -563,11 +413,6 @@ test fn restore_admits_a_kept_slot_whose_tree_is_present() -> Bool {
   }
 }
 
-// 3. A DRAIN THAT EXCEEDS ITS BOUND REFUSES. One slot holds a worker the whole bound long (the world
-// simply never loses it); the drain must end in WithdrawalRefusalDrainBound -- never Withdrawn -- and
-// the refusal must carry the state it LEFT (the undo released what it owned, so the host reads as it
-// was found). The clock here advanced only through the route's own sleeps, so the bound was measured,
-// not assumed.
 test fn a_drain_past_the_bound_refuses_and_never_claims_withdrawn() -> Bool {
   let stubborn = map(admitted_slots(), s => if s.n == "02" { SlotWorld { n: s.n, load: s.load, file: s.file, active: s.active, worker: true, listener: true, registered: s.registered } } else { s })
   let r = withdraw_run(initial: world(slots: stubborn, mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
@@ -576,21 +421,11 @@ test fn a_drain_past_the_bound_refuses_and_never_claims_withdrawn() -> Bool {
   match r {
     WithdrawRunEnded { cause: _ } => false
     WithdrawRunReturned { value: WithdrawalRefused { refusal: WithdrawalRefusalDrainBound { busy: b, unproven: up, waited: _ }, left: _ }, world: _ } =>
-      // The slot that keeps a Runner.Worker is the one the bracket cannot close: mask_slot_only acts only
-      // on a unit ALREADY proven stopped, and the stop leg stops admitted LISTENERS, never a
-      // worker-carrying cgroup -- that is the point of never masking a running unit. So it sits in
-      // `unproven` for the whole bound. `busy` is the narrower reading -- a worker live under an
-      // admission the mask had already closed -- and this world's admission never closed, so it is empty.
       length(b) == 0 && length(up) == 1 && match first(up) { Present { value: x } => (x as String) == (u(n: "02") as String) Absent => false }
     WithdrawRunReturned { value: _, world: _ } => false
   }
 }
 
-// 4. A MUTATION THAT RE-ADMITS AFTER WITHDRAW GOES RED. The mask no longer holds (the world answers
-// every mask with success but keeps the unit loaded and its listener live -- exactly what the operator
-// fights when systemd brings a slot back). The withdraw must REFUSE: no record may be left claiming
-// a host that contradicts it, and no Withdrawn verdict. If this test ever passes while the route
-// claims Withdrawn, the readback control is decorative.
 test fn a_host_that_re_admits_after_withdraw_is_refused_not_certified() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: false), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv4-01" })
@@ -603,9 +438,6 @@ test fn a_host_that_re_admits_after_withdraw_is_refused_not_certified() -> Bool 
   }
 }
 
-// NEVER HALF-WITHDRAWN SILENTLY: when the drain refuses on its bound, the undo must have run -- every
-// mask THIS attempt filed is gone, no record was written, and the refusal carries the host AS READ.
-// An operator left with masked slots and no record has a host nobody admits to owning.
 test fn the_bound_refusal_undoes_every_mask_this_attempt_filed() -> Bool {
   let stubborn = map(admitted_slots(), s => if s.n == "02" { SlotWorld { n: s.n, load: s.load, file: s.file, active: s.active, worker: true, listener: true, registered: s.registered } } else { s })
   match withdraw_run(initial: world(slots: stubborn, mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
@@ -618,9 +450,6 @@ test fn the_bound_refusal_undoes_every_mask_this_attempt_filed() -> Bool {
   }
 }
 
-// THE OBSERVABILITY THE BRIEF DEMANDS: a later converge or restore reads the truth. With the record
-// written and the world masked, the observe line says withdrawn with both units and both certified
-// registrations; with the record absent it says nothing (a hand mask is not this route's to name).
 test fn the_observe_line_reports_withdrawn_from_the_record_and_not_without_it() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(target, context, subject) {
     let done = withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv4-01" })
@@ -633,16 +462,6 @@ test fn the_observe_line_reports_withdrawn_from_the_record_and_not_without_it() 
   }
 }
 
-// ─── THE SPLIT CONTROLS (operator ruling 2026-10-24, after refused run 40085967610) ───────────────
-//
-// The ruling demands executor != subject as a TYPED refusal, fired BEFORE any drain or mask actuation,
-// and the control must assert no actuation step ran. The empty `acts` ledger is that assertion: every
-// ssh dispatch -- answered or not -- is accounted in ssh_answer before it is handled, so a refusal that
-// left this list non-empty dispatched something, however harmless it looked.
-
-// A withdrawal whose executor is pinned to the subject it drains REFUSES, and NOTHING WENT OVER THE
-// EDGE. This is the srv3 shape: the job pinned to srv3 draining srv3, waiting on actions-runner@srv3-13
-// -- the slot running itself.
 test fn a_withdraw_whose_executor_is_the_subject_refuses_with_zero_actuation() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv3-03" })
@@ -656,9 +475,6 @@ test fn a_withdraw_whose_executor_is_the_subject_refuses_with_zero_actuation() -
   }
 }
 
-// The slot-name shape of the same fact: a runner named actions-runner@srv3-13 LIVES on srv1 even
-// though its name is not the host -- the deploy gate's own proving relation decides, and here it says
-// the executor belongs to the subject. Refused, zero actuation.
 test fn a_withdraw_whose_executor_slot_lives_on_the_subject_refuses_with_zero_actuation() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv3-13" })
@@ -669,8 +485,6 @@ test fn a_withdraw_whose_executor_slot_lives_on_the_subject_refuses_with_zero_ac
   }
 }
 
-// An executor that cannot name itself is refused too -- fail-open here is the deadlock again, and an
-// unregistered process proves nothing about not being the subject. Zero actuation again.
 test fn a_withdraw_with_no_executor_identity_refuses_with_zero_actuation() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: none)
@@ -682,10 +496,6 @@ test fn a_withdraw_with_no_executor_identity_refuses_with_zero_actuation() -> Bo
   }
 }
 
-// THE LEDGER IS NOT VACUOUS. The three split controls above assert an EMPTY actuation ledger, which is
-// only meaningful if a real run produces a NON-EMPTY one -- otherwise every "zero actuation" assertion
-// would pass even when the route happily dispatched. This is the honest split-ok run: the same route,
-// the same world, a legitimate executor, and the ledger comes back full of legs.
 test fn a_split_ok_withdraw_actuates_so_the_empty_ledgers_mean_something() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
     withdraw_host_over(subject: subject, context: context, host: "srv3", units: [u(n: "01"), u(n: "02")], executor_runner_name: Present { value: "actions-runner@srv4-01" })
@@ -697,14 +507,6 @@ test fn a_split_ok_withdraw_actuates_so_the_empty_ledgers_mean_something() -> Bo
   }
 }
 
-// THE WIRES THIS WORLD ANSWERS ARE READ BY THE PRODUCTION READER, not by a copy of it. The bracket
-// witness has carried this guard for its own fixture since the stop leg landed; this world was answering
-// `systemctl show` by hand in FIVE words while
-// gunbc.runner.runner_slot_actuation::slot_actuation_reading_of refuses a block missing ANY of the six
-// properties it requests (Id, LoadState, UnitFileState, ActiveState, Result, MainPID). Every read came
-// back refused, bracket acquisition refused with ownership-unproven before a leg was dispatched, and
-// eight controls went red three layers below the fixture that was wrong. If the reader's contract moves
-// again, THIS control fails, and it names the fixture.
 fn show_stdout_of(s: SlotWorld) -> String { show_block(s: s) }
 
 test fn the_withdrawal_worlds_show_block_parses_through_the_slot_reader() -> Bool {
@@ -718,11 +520,6 @@ test fn the_withdrawal_worlds_show_block_parses_through_the_slot_reader() -> Boo
   })
 }
 
-// THE FIXTURE ASSERTS ITS OWN PREMISE: the host it dials is a host that can stop the units its world
-// answers for. The drain's permission is host grain
-// (gunbc.runner.runner_slot_retirement::host_drain_unit_scope, derived from the width authority), so a
-// fixture naming units of another host has no drain at all -- and its refusal is indistinguishable, at
-// the dispatcher, from a route regression. This control fails BY NAME if the two ever disagree again.
 test fn the_fixture_units_lie_inside_the_scope_the_declared_host_derives() -> Bool {
   let scope = map(host_drain_unit_scope(host: "srv3" as HostIdentity), x => x as String)
   all(map(admitted_slots(), s => u(n: s.n) as String), n => any(scope, x => x == n))

@@ -39,37 +39,10 @@ import v2.std.node {
   NotADeclaration
 }
 
-// WHAT THIS FILE ESTABLISHES: a fn's body is judged at its declared return. v2.compiler.infer
-// infer_arrow_declared_return_check builds a DeclaredTypeObligation at PositionDeclaredReturn for
-// every Arrow carrying an ^arrow_body_edge and hands it to v2.std.inhabitance
-// declared_type_inhabitance -- the relation an argument meets at its formal, so there is one
-// relation and two producers. Each red here has a positive control that differs from it only in
-// the body (or the declared return), so a red cannot be satisfied by a check that refuses
-// everything.
-//
-// WHY TREES AND NOT SOURCE TEXT. The fixtures are the Arrow body lowering produces
-// (v2.compiler.body_lowering_fold body_lower_fn_decl_arrow: domain, return, return, declared order,
-// body), handed to `infer`, so each arm judges the relation at one interface. The source-text twins
-// -- the same judgment reached from authored source through the production assembly route, with
-// records, coproducts, aliases and FreeMonoid applications -- are
-// v2.test.claim.compiler.infer_declared_return_source_witness.
-//
-// WHY THE GENERIC DISCRIMINATOR AT INFER IS A LIST LITERAL. The only Instantiation-typed value v2
-// infer derives is the FreeMonoid introduction (v2.compiler.infer infer_freemonoid_type_of); an
-// application's result type stays GroundingNotDerived, so a body `Outcome<Record>` produced by a
-// call is counted UndecidableArgumentTypeNotDerived at the return, not decided. The
-// `Outcome<Node>` / `Outcome<Record>` pair is therefore established on the relation directly, and
-// through infer with `List<Bool>` declared against a `[1]` body.
-
 fn dr_empty_domain() -> Node {
   node_synthetic(kind: TypeNode { connective: Conj }, children: [])
 }
 
-// ONE DECLARED PARAMETER, NOT NONE. Every node here is OccurrenceSynthetic, and a childless product
-// derives the childless synthetic node as its evidence -- itself -- so an empty domain is refused
-// grounding_evidence_is_source (v2.std.constraints canonical_grounding_from_derived_type) before any
-// return is judged. A lowered domain carries its fn's occurrence id and cannot meet that state; this
-// fixture is shaped like test.claim.compiler.infer_arrow_elimination_witness_test ae_domain instead.
 fn dr_domain() -> Node {
   node_synthetic(
     kind: TypeNode { connective: Conj },
@@ -189,8 +162,6 @@ test fn declared_return_list_of_int_with_an_int_list_body_admits_holds() -> Bool
   )
 }
 
-// THE DECLARED SIDE IS READ AT ITS DENOTATION. `Bool` as written is not the value type `true`
-// derives (v2.std.logic bool_node); comparing the spelling would refuse every Bool-returning fn.
 test fn declared_return_bool_with_a_bool_body_admits_holds() -> Bool {
   dr_admits(tree: dr_arrow(return_type: dr_bool(), body: dr_bool_literal()))
 }
@@ -204,8 +175,6 @@ test fn declared_return_list_of_bool_with_a_bool_list_body_admits_holds() -> Boo
   )
 }
 
-// A RETURN THE BINDING JOIN DOES NOT DENOTE IS COUNTED, NOT REFUSED AND NOT SILENT. Before this
-// relation judged returns, such an Arrow was admitted with no diagnostic at all.
 test fn declared_return_undenoted_atom_is_counted_formal_unresolved_holds() -> Bool {
   match infer(tree: claim_resolved_tree_without_declarations(root: dr_arrow(return_type: dag_type_atom_node(identity: ^dr_type_undenoted), body: dr_bool_literal()))) {
     Rejected { diagnostics: _ } => false
@@ -214,9 +183,6 @@ test fn declared_return_undenoted_atom_is_counted_formal_unresolved_holds() -> B
   }
 }
 
-// A RETURN SPELLED AS THE FN'S OWN TYPE VARIABLE IS COUNTED, NOT COMPARED. `fn f<T>() -> T { 1 }`
-// must not refuse because the Atom `T` is not the Atom `Int`; the relation holds no instance for T,
-// so the obligation is UndecidableGenericFormal on the Accepted path.
 test fn declared_return_type_variable_is_counted_generic_formal_holds() -> Bool {
   match infer(
     tree: claim_resolved_tree_without_declarations(
@@ -245,8 +211,6 @@ fn dr_return_obligation(declared: Node, produced: Node, type_variables: List<Sym
   }
 }
 
-// THE CLASS #12441 REPAIRS ON THE SEED, DECIDED BY THE ONE v2 RELATION: two instantiations of one
-// generic coproduct at distinct type arguments are distinct types.
 test fn relation_refuses_outcome_of_record_at_outcome_of_node_holds() -> Bool {
   match declared_type_inhabitance(
     obligation: dr_return_obligation(

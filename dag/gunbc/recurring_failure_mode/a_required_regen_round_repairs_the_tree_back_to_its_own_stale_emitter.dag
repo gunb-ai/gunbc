@@ -6,26 +6,6 @@ import gunbc.recurring_failure_mode { FoundOnRung, RecurringFailureMode, RungRea
 import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A --required-regen ROUND IS TRUSTED BECAUSE IT REFUSES LOUDLY. This row files the one thing it
-// cannot see: that the binary running it may be an older generation than the authorities it is
-// regenerating. The round compares the emitted surface against the COMMITTED surface, and mid-merge
-// the committed surface can itself be the older side -- so the round rewrites the newer generated
-// content back to the older spelling, prints no refusal, names the drift it did cause, writes a
-// candidate, and reaches a fixed point. Its output is indistinguishable from a correct repair.
-//
-// WHY THIS IS NOT JUST "USE A FRESH BINARY". Mid-merge there is no compilable seed that carries both
-// sides: each side's mirror bytes are self-consistent, and together they do not compile (this branch
-// hit E0061 'this function takes 12 arguments but 11 were supplied' where main's call-site bytes met
-// this branch's parameter bytes). The route's "rebuild and run the seed emitter" step therefore has
-// no declared way to choose a starting generation. What converged was: take ONE side's mirrors
-// wholesale, regenerate from the merged authorities, install the named candidate files, rebuild,
-// re-run. That is a workaround an operator has to know; the row files the missing check.
-//
-// WHY THE GREEN LANE IS NOT EVIDENCE. The required lane passed at the head that carried the wrong
-// expectation, because the control that asserts the newer spelling is a seed unit test no required
-// route runs. Only a review caught it. "The route printed no refusal" plus "CI is green" was not
-// evidence the repair was correct, and that is the fact worth keeping.
-
 data a_required_regen_round_repairs_the_tree_back_to_its_own_stale_emitter: RecurringFailureMode = RecurringFailureMode {
   identity: "a_required_regen_round_repairs_the_tree_back_to_its_own_stale_emitter" as NonEmptyStr,
 

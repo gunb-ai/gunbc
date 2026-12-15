@@ -12,26 +12,6 @@ import gunbc.session_residency {
   host_session_evidence,
 }
 
-// WHAT WAS OBSERVED AND WHAT WAS CHOSEN ARE TWO FACTS, AND THE OLD CARRIER HAD ONE FIELD FOR BOTH.
-// gunbc_ci_session_reservation_mode declared SessionAggregateMeasured { 21474836480 } -- the
-// MEASURED constructor over a round power of two that its own module note admits has "no derivation
-// from the thirteen measured per-session samples beside it". That is rung inflation in a
-// constructor name (gunbc.design_argument::guarantee_ladder): the carrier claims the evidence class it does not hold, and no
-// reader can tell a measurement from a policy literal because the type cannot express the
-// difference.
-//
-// The split follows the precedent this repository already set for the same problem one field over:
-// HostFixedOverhead separates Measured { bytes, provenance } from Allowance { bytes, reason }. This
-// is that shape applied to the session reservation, so it is a reuse rather than a new coinage.
-
-// A PROSE RECEIPT DOES NOT IDENTIFY THE OBSERVATION THAT PRODUCED A NUMBER. The first cut of this
-// module carried the string "gunbc.session_demand_observe session_demand_observe_ci_wet on srv1"
-// (that module has since been deleted with the rest of the session-container lane),
-// which names a FUNCTION and a HOST and no execution: it cannot distinguish one invocation from
-// another, and after the srv2 scope population changes it cannot distinguish one census from a
-// later one either. Given that this whole lane exists because a stale binary produced numbers
-// nobody could attribute, the executing revision is load-bearing rather than decorative -- so the
-// citation is a typed record and the value is authored beside the citation that produced it.
 type SessionDemandCitationOrigin
   = CollectorRevision { revision: NonEmptyStr }
   | OperatorCgroupRead { session: NonEmptyStr }
@@ -53,13 +33,6 @@ type SessionAggregateEvidence
   | SessionAggregateDenominatorUnestablished { unattributed_scope_count: Int, cause: String, citation: SessionDemandReceiptCitation }
   | SessionAggregateUnobserved
 
-// THE SIZING AUTHORITY ANSWERS HOW MUCH AND NEVER WHETHER, and the missing NotApplicable arm is the
-// whole point. An earlier cut of this type carried SessionReservationNotApplicable { evidence:
-// SessionAggregateUnobserved } for srv3 and srv4, which is a second answer to the residency
-// question grounded in an ABSENT AGGREGATE READING -- and an absent reading cannot establish that a
-// host carries no sessions. gunbc.session_residency owns that question and observes it. Here a host
-// with no authored sizing row is simply ReservationSizingAbsent, and the join below decides what
-// that means by reading residency.
 type HostSessionReservationSizing
   = ReservationAllowance { bytes: ByteSize, evidence_floor: SessionAggregateEvidence, operator_reason: NonEmptyStr }
   | ReservationUnestablished { evidence: SessionAggregateEvidence, cause: String }
@@ -75,40 +48,12 @@ data srv1_session_aggregate_citation: SessionDemandReceiptCitation = SessionDema
   metric: "memory.peak+memory.current",
 }
 
-// (VALUES SUPERSEDED by the 2026-12-12 ruling at srv1_session_slice_memory_max; the evidence floor
-// below is unchanged.) OPERATOR RULING 2026-10-14 (sleek-owl-397 via clever-crane-830): the allowance IS the live
-// sessions.slice MemoryMax of 128 GiB, today a hand set-property drop-in under
-// /etc/systemd/system.control (and any /run/systemd/system.control twin, the same route as the
-// broker's 18/20 GiB runtime residue). Converge reverts then set-property so the model owns both.
-// /etc/systemd/system.control/sessions.slice.d. The same reading: memory.current 71.2 GB SI
-// (71200000000), memory.peak 120.3 GB SI (120300000000). Peak is the evidence floor; current is
-// cited in the receipt metric, not as a second floor. MemoryHigh 112 GiB is the live throttle
-// and is authored beside the Max (session_slice_memory_high_for), not inside ReservationAllowance
-// which remains the Max.
 data srv1_session_aggregate_epoch_peak: SessionAggregateEvidence = SessionAggregateEpochPeakObserved {
   peak: byte_size(120300000000),
   epoch: "cgroup lifetime; read 2026-10-14 by sleek-owl-397; did not reset memory.peak",
   citation: srv1_session_aggregate_citation,
 }
 
-// OPERATOR RULING 2026-12-12: THE LARGEST CAP THAT KEEPS ALL SIX OF srv1's RUNNER SLOTS WORKING,
-// MemoryMax 137 GiB / MemoryHigh 119 GiB. srv1's transitional CI slot srv1-01 is granted the runner
-// envelope's remainder (gunbc.runner.runner_slot_allocation transitional_ci_slot_memory_max), so every
-// GiB the sessions take above 128 GiB comes out of srv1-01 one for one. The operator set srv1-01's
-// floor at 14 GiB (15032385536, the per-slot MemoryMax of the 2026-08-05 row; the current fleet row
-// gunbc_runner_slot_memory_max is 25 GiB, which srv1-01 was already below at 128 GiB), and 137 GiB is
-// the largest whole GiB at which srv1-01 keeps it: 15365736053 bytes at 137 GiB, 14291994229 at 138
-// (test.claim.host.sessions_slice_cpu_witness pins both sides). The reading "the largest cap at which
-// srv1 still commits six slots" gives 151 GiB and was REJECTED: there the slot count holds but srv1-01
-// is granted 333350517 bytes, which cannot run a CI job. The High keeps the 112/128 proportion of the
-// rows it replaces, rounded down to whole GiB, since nothing in the model derives it from the Max.
-// These two rows remain the ONE authority for srv1's sessions.slice caps: the ci budget tree, the
-// runner width envelope and the sessions CPU share all read them, and the slice-control converge
-// (gunbc.host.host_converge slice_control_plan_for, written by the approval broker's dark install)
-// removes the slice's set-property residue in both system.control directories before it sets them.
-// The 128/112 GiB rows were clipping the population they cap: a read-only sessions.slice read on
-// 2026-12-12 found memory.peak at the 112 GiB MemoryHigh and memory.events oom_kill 191, with the
-// charge mostly file cache under 18 session scopes, while srv1 had over 250 GB available.
 data srv1_session_slice_memory_max: ByteSize = byte_size(147102629888)
 
 data srv1_session_slice_memory_high: ByteSize = byte_size(127775277056)
@@ -133,18 +78,6 @@ data srv2_session_aggregate_citation: SessionDemandReceiptCitation = SessionDema
   metric: "memory.peak",
 }
 
-// srv2's SESSIONS ARE SIZED BY THE OPERATOR'S SPLIT, AND THE DENOMINATOR THAT BLOCKED AN ALLOWANCE IS
-// SUPERSEDED, NOT ESTABLISHED (gunbc.design_ruling
-// srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13). Until that ruling this
-// row was ReservationUnestablished on two facts read on 2026-09-12: the managed slice was clipping its own
-// population, and session-image containers ran in system.slice, outside the cap. The second is now
-// answered by the split itself: system.slice and user.slice carry authored reservations enforced as their
-// limits (gunbc.host.host_memory_observation srv2_resident_reservations), so what runs outside
-// sessions.slice is charged and constrained there. The first still holds and is recorded, not hidden: on
-// 2026-12-13 sessions.slice sat at its 52 GiB MemoryMax with memory.events max=638223890 oom=20879
-// oom_kill=651 since boot. So 53 GiB is the operator's partition choice, the largest whole GiB that
-// conserves beside the 40 and 24 GiB reservations, and NOT a demand reading; its evidence floor is the
-// censored peak, which the allowance covers.
 data srv2_session_aggregate_read_2026_12_13: SessionDemandReceiptCitation = SessionDemandReceiptCitation {
   observation_id: "local-cgroup-read-srv2-2026-12-13",
   origin: OperatorCgroupRead { session: "srv2-sessions-slice (gunbc#17947)" },
@@ -165,21 +98,6 @@ data srv2_session_slice_memory_max: ByteSize = byte_size(56908316672)
 
 data srv2_session_slice_memory_high: ByteSize = byte_size(49392123904)
 
-// ONLY HOSTS WITH AN AUTHORED SIZING ROW APPEAR HERE. srv3 and srv4 are absent by construction
-// rather than enumerated as not-applicable, because whether they carry sessions is residency's
-// question and this table has no standing to answer it.
-// EVERY AUTHORED ROW PASSES THROUGH THE COVERAGE CHECK ON ITS WAY OUT, so an allowance that sits
-// below its own evidence floor cannot leave this function as an allowance. allowance_covers_its_evidence
-// existed before this and was consumed by ONE fixture assertion against srv1 only -- so the invariant
-// held for the host someone had thought to assert about, and any row added later could hand a lying
-// number straight through host_session_reservation_outcome to SessionReservationCharged. That is
-// gunbc.design_argument::fail_closed's validation-standing-where-construction-was-available in its exact form: a check
-// satisfied by editing the declaration while the realization keeps lying.
-//
-// The predicate is unchanged and still has its fixture; what changed is that the PRODUCTION path now
-// consumes it too, and a failing row degrades to ReservationUnestablished naming the violation rather
-// than being charged. The state stays authorable -- this is a wall at the boundary, not an
-// unrepresentable state -- but no consumer downstream can receive it.
 fn session_reservation_sizing_for(host: HostIdentity) -> HostSessionReservationSizing {
   admit_sizing(s: authored_session_reservation_sizing(host: host))
 }
@@ -218,11 +136,6 @@ fn authored_session_reservation_sizing(host: HostIdentity) -> HostSessionReserva
   }
 }
 
-// THE JOIN OWNS THE FINAL ANSWER, AND IT IS THE ONLY PLACE BOTH DISAGREEMENT DIRECTIONS ARE
-// OBSERVABLE. The earlier shape inspected the sizing table only on the residency-true branch, so
-// "residency says sessions, policy says not applicable" refused while "residency says no sessions,
-// policy carries an allowance" was silently ignored -- an authored allowance for a session-free
-// host would simply never be read, which is the quieter and more dangerous of the two.
 type HostSessionReservationOutcome
   = SessionReservationCharged { bytes: ByteSize, evidence_floor: SessionAggregateEvidence }
   | SessionReservationUnsized { cause: String }
@@ -269,18 +182,6 @@ fn host_session_reservation_outcome(host: HostIdentity) -> HostSessionReservatio
   }
 }
 
-// AN UNOBSERVED HOST IS JOINED AS IF SESSIONS WERE PRESENT, and that is deliberate rather than a
-// collapse. gunbc.session_residency records the reasoning: the negative arms GRANT capacity, so
-// reading an unobserved host as session-free removes the largest non-runner claim from the
-// conservation sum and overcommits the machine. Routing it through the present-residency join means
-// it charges when a sizing row exists and REFUSES when one does not, which is the fail-closed pair.
-// See session_residency unknown_host_defaults_to_hosting_sessions_note for why the unknown arm
-// charges rather than exempts; this module inherits that direction rather than re-deciding it.
-
-// NO CONSUMER SHOULD HAVE TO RECONSTRUCT WHICH KIND OF ABSENCE IT RECEIVED. The Option this
-// replaces returned Absent for BOTH "safely charge nothing" and "refuse the whole derivation" --
-// opposite remedies behind one constructor, the exact conflation step 4A had just repaired one
-// module over.
 type SessionReservationBytesResolution
   = ReservationBytes { bytes: ByteSize }
   | ReservationBytesNotApplicable
@@ -305,10 +206,6 @@ fn evidence_floor_bytes(e: SessionAggregateEvidence) -> ByteSize? {
   }
 }
 
-// AN ALLOWANCE BELOW ITS OWN EVIDENCE FLOOR IS A CONTRADICTION, not a conservative choice: it would
-// reserve less than the host has already been observed to use, while carrying the observation that
-// says so. This is the one relation between the two fields that must hold, and it is checked here
-// rather than trusted, because the fields are authored independently.
 fn allowance_covers_its_evidence(s: HostSessionReservationSizing) -> Bool {
   match s {
     ReservationAllowance { bytes: b, evidence_floor: e, operator_reason: _ } =>

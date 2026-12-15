@@ -1,21 +1,5 @@
 module test.claim.fleet.srv1_root_mutation_workflow_witness
 
-// THE EMITTED srv1 ROOT-MUTATION JOBS, as gunbc.fleet.fleet_converge_workflow projects them: the gate step
-// before any root step, the mode bound at job level, the approved selection covering every input a root step
-// consumes, and the fleet key held only after the approval that authorizes it.
-//
-// WHY THIS FILE EXISTS APART FROM test.claim.fleet.srv1_root_mutation_approval_witness (split 2026-11-05,
-// gunbc#15901). Those six claims read the emitted Job/Step structures, so they need the projecting module in
-// their closure; that module is 7.8k lines and its typecheck alone outran the witness harness's 90-minute
-// budget, which meant the seventeen gate-fold claims sharing the file never reached a verdict either. A
-// witness that cannot run proves nothing, so the expensive closure is now paid only where it is spent: this
-// file imports the projection, the approval witness no longer does. No claim here is a copy of one from that
-// file, and the helpers below serve only these claims.
-//
-// gunbc.design_argument::single_authority still decides what each claim touches: it asserts over the EMITTED shape, the workflow's own
-// output, and never re-derives a gate decision -- the decisions themselves are witnessed at the fold, in the
-// other file, one interface apiece.
-
 import gunbc.fleet.srv1_root_mutation_approval_step { gunbc_ci_srv1_root_mutation_approval_invoke }
 import std.types { Bool, Int, NonEmptyStr, String, List, Timestamp }
 import std.algebra { string_contains, list_map }
@@ -50,9 +34,6 @@ import gunbc.fleet.srv1_root_mutation_approval_run {
 import gunbc.auth.privileged_effect_registry { srv1_root_mutation_approval_root, srv1_root_mutation_approval_row, privileged_effect_registry }
 import gunbc.auth.authorization_pattern_selection { EntailedByApprovedConvergence }
 import std.decl_ref { declaration_ref_display_key }
-// The family's own wire and job id, declared in gunbc.fleet.srv1_root_mutation_mode: the workflow module
-// DELEGATES to these, and a claim that compares the two must name the callee, or its effect summary
-// cannot be joined (stern's run at eab572a3).
 import gunbc.fleet.srv1_root_mutation_mode {
   Srv1RootMutationMode, srv1_root_mutation_mode_wire, srv1_root_mutation_mode_job_id,
   srv1_root_mutation_modes,
@@ -68,19 +49,12 @@ import gunbc.fleet.fleet_converge_workflow {
 import gunbc.live_deploy.apply { live_deploy_desired_apply_selection, DesiredApplySelection, DesiredApplySelected, DesiredApplyRefused, ci_deploy_srv1_access }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id }
 
-// THE GENERATOR AND THE AUTHORITY SPEAK THE SAME WIRE AND THE SAME JOB NAME: the dispatch vocabulary
-// carries the family as ONE constructor and delegates both names to the family module, so the string a
-// dispatch carries is the string the request builder parses back. Enumerated from the family's own
-// list -- no mode is spelled by hand in this witness.
 test fn the_generator_delegates_the_family_wire_and_job_names() -> Bool {
   all(srv1_root_mutation_modes, m =>
     fleet_converge_workflow_mode_wire(mode: Srv1RootMutation(m)) == srv1_root_mutation_mode_wire(mode: m)
       && (fleet_converge_mode_job_id(mode: Srv1RootMutation(m)) as String) == srv1_root_mutation_mode_job_id(mode: m))
 }
 
-// THE MODE REACHES EVERY STEP OF THE JOB AT JOB LEVEL: the gate step AND the inheriting steps rebuild
-// the same request from the run's variables, so a mode only one step could see would make the others
-// refuse mid-job, after the operator has already said yes.
 fn job_binds_its_mode_at_job_level(o: Outcome<Job>) -> Bool {
   match outcome_accepted_value(o) {
     Present { value: j } =>
@@ -113,8 +87,6 @@ fn step_id_of(st: Step) -> String {
   }
 }
 
-// THE ORDER, read off the emitted job: WIF auth, then the gate, then the root step. The fold's state
-// is how far the sequence has got; a root step seen before the gate is sticky at -1.
 fn gated_before(o: Outcome<Job>, root_step: String) -> Bool {
   match outcome_accepted_value(o) {
     Present { value: j } =>
@@ -136,8 +108,6 @@ test fn every_srv1_root_mutation_job_runs_the_gate_before_its_root_step() -> Boo
     && gated_before(o: fleet_converge_approval_broker_dark_install_job(), root_step: "approval_broker_dark_install")
     && gated_before(o: fleet_converge_microvm_controller_install_job(), root_step: "microvm_controller_install")
     && gated_before(o: fleet_converge_approval_ntfy_retire_job(), root_step: "approval_ntfy_retire")
-    // THE RETRACTION MODE, rostered 2026-12-12 (operator approval, escalation msg_8c6002d2), is
-    // bound by the same four laws as its siblings -- its root step runs only behind the approval gate.
     && gated_before(o: fleet_converge_deployment_retraction_job(), root_step: "deployment_retraction")
 }
 
@@ -160,10 +130,6 @@ fn step_input_strings(st: Step) -> List<String> {
   }
 }
 
-// EVERY DISPATCH INPUT A ROOT STEP CONSUMES IS IN THE APPROVED SELECTION, read off the emitted job:
-// each env or with value after the gate that reads an input names one the gate binds, or host / mode,
-// which the job's own condition fixes. A step that starts reading a new input without the selection
-// naming it fails here, so the approved subject cannot silently fall behind what the job converges.
 fn later_inputs_are_selected(o: Outcome<Job>, selects: List<String>) -> Bool {
   match outcome_accepted_value(o) {
     Present { value: j } =>
@@ -187,8 +153,6 @@ test fn every_input_a_root_step_consumes_is_in_the_approved_selection() -> Bool 
     && !later_inputs_are_selected(o: fleet_converge_dashboard_deploy_job(), selects: ["plan_workflow_run_id"])
 }
 
-// A NON-srv1 DISPATCH NEVER REACHES THE CREDENTIAL (review 5649820707): the host check is the job's
-// own condition, so the WIF step and the submission-key fetch never run on another host's runner.
 fn job_admits_srv1_only(o: Outcome<Job>) -> Bool {
   match outcome_accepted_value(o) {
     Present { value: j } =>
@@ -232,30 +196,11 @@ fn step_with_has_value(o: Outcome<Job>, id: String, value: String) -> Bool {
   }
 }
 
-// THE RETRACTION JOB IS RECEIPTLESS, THE PLAN-BOUND MODES ARE NOT (side-chat #17857 P1-2): the
-// shared checkout verifier's contract is 'the checkout equals the PLAN RECEIPT's revision' — it
-// reads fleet_converge_plan_receipt_path and refuses when absent — and a retraction dispatch
-// carries no plan receipt, so with that verifier in the job a CLEAN retraction would die at the
-// verifier before ever reaching the fold. The verifier stands exactly where the plan binds it (the
-// plan-bound deploy job still runs it; its refusal against a missing plan receipt is unchanged);
-// only the receiptless retraction job is exempt, and its executing-binary contract is the sibling
-// manual root-mutation jobs' own: ci_release_bins_download + unpack_verify pin the image the fold,
-// receipts and lease run under. A probe that re-adds the verifier to retraction, or drops it from
-// the plan-bound job, flips this one claim.
 test fn receiptless_retraction_skips_the_plan_verifier_plan_modes_keep_it() -> Bool {
   !has_step_id(o: fleet_converge_deployment_retraction_job(), id: "checkout_verify")
     && has_step_id(o: fleet_converge_dashboard_deploy_job(), id: "checkout_verify")
 }
 
-// THE UPLOAD POLICY AND THE OUTPUT CONTRACT AGREE (side-chat #17857 P1-3): a SUCCESSFUL retraction
-// writes no receipt document — retraction is an un-act, and its fold exits success with nothing to
-// show but the removal — so its upload must tolerate the empty-success case: AbsenceExpected
-// reaches the action as if-no-files-found: warn. The plan-bound deploy receipt upload keeps the
-// NoFilesError answer (its contract is to always produce a receipt), so honesty about the missing
-// document cannot be laundered job-wide. The retraction step's own non-zero exit still fails the
-// job on refusal (the upload is always()-for-artifacts-only), so tolerating absence here hides
-// nothing. A probe turning the retraction upload into AbsenceRefused flips claim half one; turning
-// the deploy upload optional flips half two.
 test fn retraction_upload_tolerates_empty_success_deploy_upload_does_not() -> Bool {
   step_with_has_value(o: fleet_converge_deployment_retraction_job(), id: "retraction_receipt_upload", value: "warn")
     && !step_with_has_value(o: fleet_converge_dashboard_deploy_job(), id: "dashboard_receipt_upload", value: "warn")
@@ -273,9 +218,6 @@ fn is_key_step(st: Step) -> Bool { string_contains(s: step_name_of(st: st), patt
 
 fn is_key_cleanup_step(st: Step) -> Bool { string_contains(s: step_name_of(st: st), pattern: "kill the in-run ssh-agent") }
 
-// THE ADMINISTRATOR'S KEY EXISTS ONLY IN AN APPROVED RUN, read off the emitted job: the gate, then the
-// key, then the install, and the agent's teardown last. A key step before the gate leaves the fold
-// sticky at -1; a job with no key step, or no teardown after the install, never reaches 4.
 test fn the_controller_install_holds_the_fleet_key_only_after_its_approval() -> Bool {
   match outcome_accepted_value(fleet_converge_microvm_controller_install_job()) {
     Present { value: j } =>
@@ -292,21 +234,6 @@ test fn the_controller_install_holds_the_fleet_key_only_after_its_approval() -> 
   }
 }
 
-// THE THREE JOBS THAT CARRY THE APPROVAL STEP FIT INSIDE THE PLATFORM CEILING. Review 91262 asked for
-// this arithmetic to be checked rather than trusted, and it is the one place the ceiling is NOT already
-// enforced: only the fleet-converge job routes its backstop through gunbc.fleet.fleet_workflow_steps
-// checked_job_timeout_minutes, while the deploy, controller-install and dark-install backstops are plain
-// sums -- so a raise of gunbc.auth.approval_gate approval_request_window would today widen the step and
-// all three job totals with nothing refusing an impossible timeout-minutes. At the four-hour default the
-// totals are 344 (deploy: 5 prelude + 10 transfer + 5 aux + 60 dashboard-deploy fold + 5 WIF aux + 249 step + 10
-// receipt upload), 344 (controller install: the same 284 frame + its own two 30-minute live-deploy folds
-// -- tenancy admission and controller install -- NOT the deploy fold's 60, which it never runs) and
-// 331 (dark install: the same frame with the deploy tier replaced by the dark-install step's 47, whose
-// 12-minute render allowance and 10-minute broker readback poll are each derived, not guessed). That is
-// 16, 16 and 29 minutes of headroom, which is why the row can move but not by much: the step's own
-// ceiling claim in the approval witness goes red first, and this one catches a raise that leaves the step
-// legal but the jobs not. Nothing here repeats 360 or any of the totals -- both bounds are read from the
-// rows that own them, so the claim moves with the model.
 test fn the_three_root_mutation_carrying_job_backstops_stay_inside_the_platform_ceiling() -> Bool {
   let deploy_minutes = gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes()
   let controller_minutes = gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes()
@@ -319,8 +246,6 @@ test fn the_three_root_mutation_carrying_job_backstops_stay_inside_the_platform_
     && dark_install_minutes <= max_job_timeout_minutes
 }
 
-// THE SELECTION REACHES ONLY THE NAMED ROW, and an unknown id is refused -- the entry converges exactly the
-// one instance named, never another (positive control + red control in one).
 test fn the_selection_names_only_the_lab_and_refuses_an_unknown_id() -> Bool {
   let named = match live_deploy_desired_apply_selection(instance_id: srv1_dashboard_lab_id as String, access: ci_deploy_srv1_access) {
     DesiredApplySelected { deployment } => deployment.instance.instance_id == srv1_dashboard_lab_id

@@ -4,21 +4,6 @@ import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// A LIVE RETRIEVAL CANNOT PRODUCE ADMISSIBLE EVIDENCE, AND THE REASON IS THE TRANSPORT.
-// http.Client.GetBounded reports body and success only: the HTTP status is never observed, and no
-// realization digests a response body without a filesystem round trip. So gunbc.information_retrieval
-// cannot witness the two facts a CitationRetrievalObservation needs, and every reachable fetch is
-// typed InformationEvidenceUnobservable and refuses.
-//
-// WHY THIS IS A STALL AND NOT A DEFECT. Refusing is the correct arm today: the alternative is
-// writing an unobserved status into an observation record, which this module did in an earlier
-// revision and which gunbc.design_argument::fail_closed names as fabricated plausible output. The class is mitigated
-// -- the wrong state is refused rather than recorded -- and it cannot climb further while the
-// transport stays blind, which is what makes it a stall rather than an unbuilt wall.
-//
-// THE VERIFIED ARM IS EXERCISED ONLY OVER CONSTRUCTED RECEIPTS. That is the population below: the
-// hermetic witnesses reconcile digests the test authored, so nothing proves the reconciliation path
-// against bytes that actually crossed the network.
 data information_retrieval_transport_cannot_report_status_stall: GuaranteeStall = GuaranteeStall {
   subject: "gunbc.information_retrieval -- a live retrieval cannot reach CitationRepresentationVerified, so admissible evidence is unreachable from the network path",
   current: Mitigatable,

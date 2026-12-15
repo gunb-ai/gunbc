@@ -12,14 +12,6 @@ import std.frame_boundary {
   boundary_admits,
 }
 
-// Discriminating witnesses for the frame-boundary SPEC (std.frame_boundary). Claim: fail-closed
-// boundary admission (gunbc.design_argument::fail_closed) — a frame runs only when every layer it requires closed is covered
-// by the provided materialization; an uncovered required layer is a located BoundaryUnmaterialized
-// naming that tree, never a silent pass. Common case: require the network layer (UriTree) closed;
-// the Simulated/mock handler closes it at LifecycleByConvention (admissible, honestly weaker). RED
-// control = refuses_uncovered_layer: with the coverage check dropped, an uncovered UriTree would
-// admit. Grade is the MEET across covered layers (as strong as the weakest), pinned by
-// grade_is_meet.
 data net_convention_provided: BoundaryMaterialization = BoundaryMaterialization {
   closures: [BoundaryClosure { tree: UriTree, grade: LifecycleByConvention }]
 }
@@ -118,10 +110,6 @@ test fn frame_boundary_refusal_is_located() -> Bool {
        )
 }
 
-// D1 derived-equality backfill (namespace_tree_eq deleted): the hand fold's job is now the
-// primitive structural ==. Discriminating RED: distinct variants must compare unequal (a broken
-// == that ignores the variant / returns true would make this claim fail). Positive control: the
-// same variant compares equal.
 test fn namespace_tree_derived_eq_red_and_positive_holds() -> Bool {
   !(FilesystemPathTree == UriTree)
     && !(UriTree == ProcTree)

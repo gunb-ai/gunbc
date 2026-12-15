@@ -33,96 +33,16 @@ import std.process { ProcessExit }
 import gunbc.guarantee_measurement { GuaranteeProbeId }
 import std.optional { Absent, Present }
 
-// THE CLASS, AND WHY ITS ENROLMENT IS NOT THE ONE THE SOURCE NOTE ASKED FOR. An alias whose
-// right-hand side is a generic application (`type PConfigPatch = PatchRecord<PConfig>`) standing at
-// a formal declared with that same applied type. The class was authored in
-// `docs/plans/compiler-guarantee-recovery-gap-analysis.md` as a FALSE REFUSAL -- the alias refused
-// where the identical spelling compiled clean -- and that document names its only surviving
-// discriminator as an unenrolled closure-free fixture. Measured at 71b23d66defc with the release
-// gunbc sha256 75dadf78018376797d75e80a32caf2e87df9538a7fe729940d77a0d21d42473e (artifact
-// 15082738996, run 45745306828), the false refusal is GONE: the aliased formal and the
-// directly-spelled formal now settle to the SAME verdict, zero blocking plus exactly one
-// `v1.std.core` `DeclaredTypeInhabitanceUnmodeled` advisory. Enrolling the documented pair as an
-// expected red would have authored a false red against main, so the enrolled rows carry the measured
-// standing and this witness asserts them. The document was NOT edited: it is hand-authored plan
-// prose, and its staleness is routed rather than patched here.
-//
-// WHAT THIS WITNESS HOLDS, in order: each row against its own census, so a row that no longer
-// matches the compiler reds; the PAIR-AGREEMENT INVARIANT as its own assertion, because rows 1 and
-// 2 are one claim -- the two spellings of one formal must not diverge, in either direction, and an
-// agreement pinned at zero would be a different agreement, so the invariant also refuses the zero;
-// the counted hole as the standing its repair must invert (when the terminal refusal arm lands, this
-// witness reds by design and the row flips to ExpectBlockingRefusal, per
-// gunbc.design_argument::guarantee_ladder); and the roster's own shape, five rows under one class,
-// so an enrolment that silently loses a row is not read as coverage.
-//
-// LIVE-TREE IS READ TRUTHFULLY. `compile_dag_diagnostic_census` resolves its synthetic module's
-// imports against the live checkout, so this module reads the tree; the fixture sources below import
-// nothing and declare everything they need, which is what makes the verdict attributable to the
-// alias edge and to nothing else.
-
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// CAPABILITY OBLIGATION (outstanding, recorded not hidden): the original claims 1, 2, 4, 5, 6 each
-// carried the premise "the probe row expectation holds" (row_holds(probe, source)), which judged
-// the ACTIVE REGISTERED ROW against a live seed census via
-// guarantee_probe_corpus::probe_row_expectation_holds. The runner row route has no bridge that
-// consumes a registered GuaranteeProbeRow against a fixture's observed rows (CensusPredicate has
-// no probe-expectation arm), so that census-side binding CANNOT be expressed here today. It is
-// conserved registry-side by the claim `the_registered_rows_bind_the_judged_expectations` below
-// (registry <-> judged literals) while the row claims conserve (compiler <-> judged literals);
-// the two together red on any registry/compiler drift, as the census premise did.
-// TRIGGER for restoring the census-side form: a runner helper that judges a registered
-// GuaranteeProbeRow against CompileFixtureRow observed rows (a probe-expectation CensusPredicate
-// arm). Tracked in the PR body as an outstanding capability obligation.
-
-// CAPABILITY OBLIGATION 2 (first-advisory observation, recorded not hidden): the three
-// accepted-counted claims
-//   - aliased_formal_is_counted_and_not_refused
-//   - directly_spelled_formal_is_counted_and_not_refused
-//   - wrong_instantiation_through_an_alias_is_admitted_and_counted
-// each carry, on the runner route, class-count == 1 over DeclaredTypeInhabitanceUnmodeled and
-// blocking == 0 (ROWS measure), which conserves the originals' unmodeled_count/blocking_count
-// premises. What the runner CANNOT yet express is the originals' FIRST-ROW judgment: the seed
-// premise row_holds(probe, source) folded into
-// guarantee_probe_corpus::census_primary_observation, whose ExpectAcceptedCounted arm (no
-// blocking rows, nonempty census) requires the FIRST census row to carry the registered class
-// DeclaredTypeInhabitanceUnmodeled -- not merely that one such row exists somewhere. The row
-// route has row_primary_blocking_class (first BLOCKING row) but no first-advisory twin, so with
-// blocking == 0 nothing pins which class the single advisory row occupies in row order.
-// RUNNER CAPABILITY NEEDED: a first-advisory judgment sugar -- judging the first row's class
-// when there are no blocking rows, mirroring row_primary_blocking_class -- i.e. a
-// CensusPredicate arm over the head row under a zero-blocking guard.
-// OUTSTANDING JOIN: registered-expectation-to-observation (the registered
-// ExpectAcceptedCounted { diagnostic_class: "DeclaredTypeInhabitanceUnmodeled" } vs the first of
-// the fixture's OBSERVED rows). Registry-side binding is conserved today by
-// the_registered_rows_bind_the_judged_expectations; the observational half returns with the
-// capability above (same trigger: a runner helper judging a registered GuaranteeProbeRow against
-// CompileFixtureRow observed rows). Restored by L1 per the restoration ledger.
-
-// THE SAME SUBJECT, SPOKEN TWO WAYS. These two sources differ in ONE token: the spelling of the
-// formal `q`. Everything else -- declarations, the generic callee, the call form, the actual -- is
-// byte-identical except the module name (the two synthetic compiles cannot share one), which is what
-// lets a verdict difference be attributed to the alias and nothing else.
 data alias_at_matching_formal_source: String = "module probe_aga_alias_formal\ntype PConfig {\n  name: String\n}\ntype PatchRecord<Config> {\n  payload: Config\n}\ntype PConfigPatch = PatchRecord<PConfig>\nfn patch_layer<Config>(base: Config, patch: PatchRecord<Config>) -> Config { base }\nfn apply_layer(x: PConfig, q: PConfigPatch) -> PConfig { patch_layer(base: x, patch: q) }\n"
 
 data form_spelled_directly_source: String = "module probe_aga_direct_formal\ntype PConfig {\n  name: String\n}\ntype PatchRecord<Config> {\n  payload: Config\n}\ntype PConfigPatch = PatchRecord<PConfig>\nfn patch_layer<Config>(base: Config, patch: PatchRecord<Config>) -> Config { base }\nfn apply_layer(x: PConfig, q: PatchRecord<PConfig>) -> PConfig { patch_layer(base: x, patch: q) }\n"
 
-// THE TRANSPARENCY CONTROL: an UNPARAMETERIZED alias settles to its target and is admitted there,
-// zero diagnostics. Without it the two counted arms above could be read as aliases simply never
-// working at a formal, which is not what this class found.
 data unparameterized_alias_source: String = "module probe_aga_plain_alias\ntype Inner {\n  v: Int\n}\ntype InnerAlias = Inner\nfn take(i: Inner) -> Int { i.v }\nfn call(a: InnerAlias) -> Int { take(i: a) }\n"
 
-// THE HOLE: the formal is the applied alias, the actual is a DIFFERENT instantiation of the same
-// declaration. Accepted, counted. This is the specimen recorded by
-// gunbc.recurring_failure_mode::nominal_call_arg_brand_mismatch_does_not_fire_for_an_alias_of_an_applied_form
-// (found executing gunbc#14330); it is enrolled as counted because counting is what the compiler
-// does with it today.
 data wrong_instantiation_source: String = "module probe_aga_wrong_instantiation\ntype Inner<T> {\n  v: T\n}\ntype IntInner = Inner<Int>\nfn take(x: IntInner) -> Int { 0 }\nfn p(b: Inner<Bool>) -> Int { take(x: b) }\n"
 
-// THE POSITIVE CONTROL ON THE HOLE: with BOTH sides named by an alias of an applied form, the same
-// brand mismatch is refused, one blocking TypeMismatch. The pair says where the relation stops
-// judging -- one side aliased is unmodeled, both sides aliased reaches the type-mismatch arm.
 data both_sides_aliased_source: String = "module probe_aga_both_aliased\ntype Inner<T> {\n  v: T\n}\ntype IntInner = Inner<Int>\ntype BoolInner = Inner<Bool>\nfn take(x: IntInner) -> Int { 0 }\nfn p(b: BoolInner) -> Int { take(x: b) }\n"
 
 test fn aliased_formal_is_counted_and_not_refused() -> CompileFixtureRow {
@@ -139,12 +59,6 @@ test fn directly_spelled_formal_is_counted_and_not_refused() -> CompileFixtureRo
   ])
 }
 
-// THE INVARIANT AS ITS OWN ASSERTION, not implied by the two rows above: the two spellings of one
-// formal agree. Either arm moving alone -- the aliased one starting to refuse while the direct one
-// does not, or the direct one losing its advisory while the aliased one keeps it -- reds here. The
-// agreement is also pinned away from zero, because two arms agreeing at no diagnostics is a
-// different claim (the relation judging the pair, or the harness never reaching it) and would have to
-// be enrolled as such, not inherited from this one.
 test fn the_two_spellings_of_one_formal_agree() -> CompileFixtureRow {
   rows_all([
     row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_rows())),
@@ -157,9 +71,6 @@ test fn unparameterized_alias_stays_transparent_at_its_target_formal() -> Compil
   row_count(fixture: single_module_fixture(inline_fixture_module(content: unparameterized_alias_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_rows())
 }
 
-// THE HOLE IS ENROLLED SO ITS REPAIR IS LOUD. If the relation grows the arm that refuses this pair,
-// this witness reds and the row flips to ExpectBlockingRefusal -- the dissolution-on-climb the
-// guarantee ladder requires, held by a row rather than by a paragraph.
 test fn wrong_instantiation_through_an_alias_is_admitted_and_counted() -> CompileFixtureRow {
   rows_all([
     row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
@@ -169,11 +80,6 @@ test fn wrong_instantiation_through_an_alias_is_admitted_and_counted() -> Compil
 
 test fn both_sides_aliased_refuses_one_type_mismatch() -> CompileFixtureRow {
   rows_all([
-    // The registered expectation for aliased_both_sides_different_instantiation_probe is
-    // ExpectBlockingRefusal { diagnostic_class: "TypeMismatch" }, so the judgment is TYPEMISMATCH
-    // rows (ROWS measure, matching the original count(census_blocking_rows) over the class) -- NOT
-    // any single blocking row -- plus the PRIMARY-BLOCKING-CLASS observation judgment: the census's
-    // first blocking row must carry that class (mirrors observation_is_blocking_refusal).
     row_count(
       fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
       selector: selector_classes(["TypeMismatch"], severity_blocking()),
@@ -181,9 +87,6 @@ test fn both_sides_aliased_refuses_one_type_mismatch() -> CompileFixtureRow {
       k: 1,
       measure: measure_rows()
     ),
-    // THE TOTAL BLOCKING BOUND, conserved from the original: exactly one blocking row across ALL
-    // classes (the original counted census_blocking_rows without class filtering). The class-bound
-    // row above says that one is TypeMismatch-shaped; this row says there is no OTHER blocking row.
     row_count(
       fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
       selector: selector_all_blocking(),
@@ -198,12 +101,6 @@ test fn both_sides_aliased_refuses_one_type_mismatch() -> CompileFixtureRow {
   ])
 }
 
-// THE REGISTRY-EXPECTATION BINDING, conserved from the original five row_holds premises (see the
-// CAPABILITY OBLIGATION above). Each of the five probes ACTIVE registered row must carry exactly
-// the judgment its row claim makes here: three accepted-counted rows over
-// DeclaredTypeInhabitanceUnmodeled, the transparency control over zero diagnostics, and the
-// both-sides refusal over TypeMismatch. If the registry re-classes any row (or a row goes absent),
-// this claim reds loudly -- which is what the census-side premise did, from the registry side.
 fn registered_expectation_is_accepted_counted(probe: GuaranteeProbeId, wanted: NonEmptyStr) -> Bool {
   match active_probe_row(probe: probe) {
     Present { value: row } => probe_expectation_fold(
@@ -257,12 +154,6 @@ test fn the_registered_rows_bind_the_judged_expectations() -> Bool {
     && registered_expectation_is_blocking_refusal(probe: aliased_both_sides_different_instantiation_probe, wanted: "TypeMismatch" as NonEmptyStr)
 }
 
-// THE ROSTER'S OWN SHAPE. Five probes under one class, each with an active row. Without this, an
-// enrolment that lost a row would show as four green witnesses, which is the shape
-// gunbc.recurring_failure_mode::census_instrument_silently_drops_items names as the failure of a
-// census, not of a compiler.
-// Each of the five probe ids named HERE (not a line of any document) must resolve to an active row
-// under this class. A roster that lost one would otherwise show as four green witnesses.
 fn probe_active_under_this_class(probe: GuaranteeProbeId) -> Bool {
   match active_probe_row(probe: probe) {
     Present { value: row } => (row.class as String) == (applied_generic_alias_at_formal_class as String)

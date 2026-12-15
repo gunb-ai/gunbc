@@ -8,24 +8,6 @@ import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_m
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.diagnostic { Accepted, Rejected }
 
-// THE CONCEPT ENUMERATION WITNESS, RESTORED ONTO THE KEYED READ (layer-zero repair,
-// gunbc.plans.interpreter_back_doors, node layer-zero-bounded-checks-are-ported-to-the-keyed-read).
-// Layer 0 (#17517, 3839fd3e9b7) deleted this whole module -- eleven claims -- because its two
-// mechanisms were the host loaded-registry reader (`enumerate_concepts()`) and the pool scanner
-// (`enumerate_concepts_in(pool_roots:)`), both removed from production. Neither comes back. The
-// population is now taken through v2.compiler.module_file_read.home_module_read, which refuses a file
-// whose header names another module: ONE inhabitance claim performs this module's keyed reads -- its
-// OWN home (the witness types below are the population they always were) and the one other home the
-// self-projection rows name, v2.std.concept_index -- each read EXACTLY ONCE
-// (keyed-module-reads-prepare-the-front-end-once-per-run). Every assertion runs through the shared
-// predicate below; the supplied twin claims call the SAME predicate on hand-shaped ConceptDecls, so no
-// claim passes on a minted population it never read. The route is production's:
-// v2.std.concept_index.enumerate_concepts_from_decls is the API v2.lens.grounding candidates_over_decls
-// consumes (v2.lens.grounding:306). The live/parse-only claim PAIRS collapse into one read because the
-// keyed read IS the single canonical source both halves used to approximate; the perturbed/stale pair
-// keeps its discrimination INSIDE the read (beta: Int on the Perturb record, beta: String on the
-// canonical, and a refusal that the canonical ever reads as Int), so a stale extraction still reddens.
-
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 type ConceptIndexWitnessRecord {
@@ -46,10 +28,6 @@ fn fields_contains(fields: List<FieldRef>, fname: String, tname: String) -> Bool
   fold(fields, init: false, f: fn(acc, fr) { acc || ((fr.field == fname) && (fr.type_name == tname)) })
 }
 
-// THE SHARED PREDICATE: the observations the deleted module made, restated over a population shaped
-// like the read's OUTPUT. Each named concept must appear EXACTLY ONCE with the name, field count and
-// field facts its declaration spells; the stale and absent arms must refuse. The supplied twins call
-// this same predicate on hand-shaped QualifiedConcepts.
 fn unique_concept(concepts: List<QualifiedConcept>, qualified: String, check: fn(QualifiedConcept) -> Bool) -> Bool {
   let hits = filter(concepts, c => c.qualified_name == qualified)
   count(hits) == 1 && all(hits, check)
@@ -88,14 +66,10 @@ fn concept_facts_hold(concepts: List<QualifiedConcept>) -> Bool {
       fields_contains(fields: c.concept.fields, fname: "beta", tname: "Int")
     })
     && count(filter(concepts, c => c.qualified_name == concat(own, ".NoSuchConceptZZZ"))) == 0
-    // The deleted witness's EXACT production-home exclusion (review of #17923): the enumeration
-    // must not fabricate this name in the home that actually declares FieldRef/QualifiedConcept.
     && count(filter(concepts, c => c.qualified_name == concat(ci, ".NoSuchConceptZZZ"))) == 0
     && count(filter(concepts, c => c.qualified_name == "std.concept_index.FieldRef")) == 0
 }
 
-// ONE keyed read per home, both inside the ONE inhabitance claim. An unread or refused home
-// contributes nothing, and the exactly-one arms refuse -- absence is never credited as green.
 fn home_concept_decls(home: String) -> List<ConceptDecl> {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => []
@@ -118,9 +92,6 @@ test fn the_witness_home_and_concept_index_read_as_enumerable_concepts() -> Bool
   )))
 }
 
-// SUPPLIED POSITIVE CONTROL: hand-shaped QualifiedConcepts -- the shape the read's output enumerates
-// to -- satisfy the same predicate, so the inhabitance claim's green is the two homes saying what they
-// say rather than a predicate that accepts anything.
 fn fr(field: String, type_name: String) -> FieldRef {
   FieldRef { field: field, type_name: type_name }
 }
@@ -141,9 +112,6 @@ test fn the_supplied_shape_control_states_what_the_predicate_accepts() -> Bool {
   concept_facts_hold(concepts: supplied_concept_index_concepts())
 }
 
-// SUPPLIED NEGATIVE CONTROLS. (1) STALE EXTRACTION: the canonical record carrying beta: Int -- the
-// old stale-field-type red -- refuses. (2) A LOST COPRODUCT ARM refuses. Each differs from the
-// positive shape in exactly one fact.
 test fn a_stale_canonical_field_type_refuses_the_predicate() -> Bool {
   !concept_facts_hold(concepts: [
     QualifiedConcept { qualified_name: "v2.std.concept_index.FieldRef", concept: ConceptStruct { name: "FieldRef", fields: [fr("field", "String"), fr("type_name", "String")] } },

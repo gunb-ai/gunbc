@@ -5,34 +5,6 @@ import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailur
 import gunbc.guarantee_rung { MechanicallyPreventable, StructurallyImpossible }
 import gunbc.rung_climb { ClimbableButUnbuilt }
 
-// WORKFLOW EXPRESSIONS BUILT FROM STRING FRAGMENTS, NOT THE TYPED TEMPLATE MODEL.
-// GitHub Actions expression syntax — the dollar-brace interpolation medium — has ONE carrier,
-// extdeps.github.expressions: ExpressionTemplate over LiteralText/Interpolation segments,
-// spelled back to text only by serialize_template (and interpolate for single expressions).
-// gunbc.instruments.instrument_dispatch_workflow and gunbc.heal_workflow reach the medium only
-// through that carrier (gunbc#14613; review 85263). OTHER workflow models still embed the medium
-// directly in string literals: whole values (a kv carrying a bare context read) and fragments
-// joined around it ("${{ ", some_name, " }}" style), so the model text now contains an untyped
-// spelling alongside the thing the typed model exists to own (gunbc.design_argument::single_authority), and the witnesses of those
-// models must assert fixed medium text instead of segment structure (gunbc.design_argument::fail_closed's second representation).
-//
-// THE POPULATION IS ENUMERATED BY AN EXECUTED SEARCH, AND BY NOTHING ELSE (gunbc.design_argument::how_to_work — no figure is
-// written here, because any figure rots the moment a site is converted):
-//   grep -rlE '"[^"]*\$\{\{' dag/ --include=*.dag | grep -v dag/test/claim | grep -v extdeps/github/expressions
-// lists every model file that embeds the medium in a string literal, outside the witness claims
-// dir and outside the carrier itself. Owner: Charter 4 (Charter 4 triage 2026-10-24, warm-wolf-570
-// routing of review 85263's REQUEST_CHANGES point; the sites this PR owns were fixed directly
-// rather than filed).
-//
-// ONE NUANCE THE MECHANICAL CENSUS MUST NOT LOSE: some hits are PAYLOADS, not expressions —
-// compiler_gate_contract_stamp builds adversarial contract subjects (an argv row containing the
-// medium plus a secret reference) precisely to test that fragment syntax gets refused, and a few
-// sites use the medium text as a string_contains PATTERN to detect it. Those are legitimate uses
-// of the medium as DATA; the class is the medium as a COMPOSED VALUE. The future census named in
-// the trigger must distinguish payload from composition (or exempt declared payload rows), or it
-// will refuse its own test fixtures. That distinction is recorded here so the climb is designed
-// with it, not discovered by a broken gate.
-
 data workflow_expressions_assembled_from_string_fragments: RecurringFailureMode = RecurringFailureMode {
   identity: "workflow_expressions_assembled_from_string_fragments" as NonEmptyStr,
 

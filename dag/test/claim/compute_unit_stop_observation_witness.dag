@@ -7,23 +7,6 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_census_pair, census_relation_total_blocking_delta, delta_cmp_eq, delta_cmp_at_least,
 }
 
-// NEGATIVE CONTROL: compute_run_unit takes a CLOSED LIST of ComputeUnitStopObservation arms, never a
-// property list. An arm is a closed choice, so composing observations means adding ARMS, not appending
-// properties to the unit -- which is how a caller would smuggle MemoryMax, WorkingDirectory, Slice or
-// KillMode past the grant that compute_unit_properties ties to the unit. The forged source passes a
-// well-formed List<SystemdRunProperty> at the observation operand, so the only thing wrong with it is
-// the type the door must refuse. The closure compute_run_unit carries blocking diagnostics of its own,
-// so nothing here asserts an absolute count or a diagnostic CLASS name: each row measures the DELTA
-// against the stats-only baseline module, which differs from the lawful module only in which arms the
-// operand carries.
-//
-// The forged module therefore IMPORTS EVERY NAME IT CONSTRUCTS, NamedUnitSetting included (it is an arm
-// of the SystemdRunProperty sum, declared at dag/extdeps/systemd/systemd_run.dag). If it did not, the
-// red side would carry an unresolved-name diagnostic beside the type refusal, and because the assertion
-// is a delta of at least one, the row would PASS EVEN IF THE DOOR REFUSED NOTHING: the unresolved name
-// alone would supply the delta. A negative control whose red can be satisfied by an unrelated error
-// witnesses nothing, so the import is part of the control's correctness, not decoration.
-
 
 data forged_raw_property_source: String = "module probe_forged_raw_unit_property
 import gunbc.compute.work_provider_local { compute_run_unit, ComputeUnitRunReading, ComputeLayout, NoPathVirtualization }
@@ -37,11 +20,6 @@ fn forged(instance: HostDashboardInstance, layout: ComputeLayout, dir: FilePath)
 }
 "
 
-// The BASELINE probe: the same lawful module carrying only the sccache-stats arm, which is the shape the
-// door had before the seat's exit record joined the coproduct. The closure compute_run_unit carries
-// blocking diagnostics of its own (unrelated census rows), so an absolute count means nothing here --
-// every assertion below is a DELTA against this module, which differs from the accepted probe only in
-// which closed arms the operand carries.
 data stats_only_observation_source: String = "module probe_stats_only_observation
 import gunbc.compute.work_provider_local { compute_run_unit, ComputeUnitRunReading, ComputeLayout, SccacheStatsAtStop, NoPathVirtualization }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
@@ -67,18 +45,6 @@ fn accepted(instance: HostDashboardInstance, layout: ComputeLayout, dir: FilePat
 }
 "
 
-// The census is taken on BLOCKING DIAGNOSTICS, not on one named class: what the control must show is
-// that the same operand carrying property WORDS is refused where the closed arms are accepted, and an
-// assertion on a class name the compiler happens not to use would pass by never testing anything. The
-// control is the lawful module itself, so the red side pays at least one blocking diagnostic the lawful
-// side does not.
-// MOVED ONTO THE RUNNER ROUTE (gunbc.plans.interpreter_back_doors, layer 2: diagnostic-census-fixtures-are-
-// compiled-by-the-test-runner). These were `test fn -> ProcessExit` folding a host census builtin the
-// INTERPRETER answered from Rust; gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both
-// forbids that shape. Each is now a `test data : CompileFixtureRow` the RUNNER compiles with the IDENTICAL
-// census fold the deleted seed call drove, so each verdict equals its before by construction. Each row is a
-// total-blocking DELTA (red minus control) over the same closure; the red carries >= 1 more blocking than the
-// stats-only control, and the closed-observation control adds EXACTLY zero.
 test data a_compute_unit_cannot_take_a_raw_property_at_stop: CompileFixtureRow =
   row_census_pair(
     fixture: single_module_fixture(source: inline_fixture_module(content: forged_raw_property_source)),
@@ -86,9 +52,6 @@ test data a_compute_unit_cannot_take_a_raw_property_at_stop: CompileFixtureRow =
     relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1)
   )
 
-// The accepted probe carries BOTH closed arms -- the sccache stats and the seat's own exit record -- so
-// it shows the record arm is COMPOSABLE, not merely declared, and it must compile with no blocking
-// diagnostic at all.
 test data a_compute_unit_takes_the_closed_stop_observation: CompileFixtureRow =
   row_census_pair(
     fixture: single_module_fixture(source: inline_fixture_module(content: accepted_closed_observation_source)),
