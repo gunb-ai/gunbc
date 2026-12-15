@@ -23,7 +23,7 @@ import v2.compiler.module_acquisition {
   acquisition_ingest,
   enumerate_bound_modules
 }
-import v2.cli.population_verbs { PopulationReport, check_layout, parse_population, parse_verdict_reuse_off, parse_verdict_reuse_requested }
+import v2.cli.population_verbs { PopulationReport, ParseReceipts, ReportCounts, PublishReceipts, ReportReuseCounts, check_layout, parse_population, parse_verdict_reuse_off, parse_verdict_reuse_requested }
 import v2.cli.parse_verdict_reuse { parse_verdict_base_read }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import v2.cli.population_verb_names { cli_verb_check_layout, cli_verb_check_references, cli_verb_parse_population }
@@ -811,6 +811,13 @@ fn parse_population_written(
   }
 }
 
+fn published_receipts(compiler: Optional<String>) -> ParseReceipts {
+  match compiler {
+    Present { value: cid } => PublishReceipts { compiler: cid }
+    Absent => ReportCounts
+  }
+}
+
 fn parse_population_reusing(
   bindings: List<SourceRootBinding>,
   compiler: Optional<String>,
@@ -829,7 +836,7 @@ fn parse_population_reusing(
             Absent =>
               parse_population(
                 bindings: bindings,
-                compiler: compiler,
+                receipts: ReportReuseCounts { compiler: i_head },
                 reuse: parse_verdict_reuse_requested(base: parse_verdict_base_read(dir: dir, current_compiler: i_head))
               )
           }
@@ -854,7 +861,7 @@ fn parse_population_published(
           detail: "--write-identity and --receipts require --compiler"
         }
       Present { value: cid } => {
-        let report = parse_population(bindings: bindings, compiler: compiler, reuse: parse_verdict_reuse_off())
+        let report = parse_population(bindings: bindings, receipts: PublishReceipts { compiler: cid }, reuse: parse_verdict_reuse_off())
         if !report.held {
           report
         } else {
@@ -870,7 +877,7 @@ fn parse_population_published(
       }
     }
   } else {
-    parse_population(bindings: bindings, compiler: compiler, reuse: parse_verdict_reuse_off())
+    parse_population(bindings: bindings, receipts: published_receipts(compiler: compiler), reuse: parse_verdict_reuse_off())
   }
 }
 
