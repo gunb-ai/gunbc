@@ -1,20 +1,28 @@
 module v2.test.claim.cli.reference_check
 
-import std.types { Bool }
-import std.algebra { Cons, Empty, is_empty, string_contains, length, list_at_optional, map_insert, map_support_keys }
+import std.types { Bool, Char, Int }
+import std.algebra { Cons, Empty, FreeSemigroup, fold_list, is_empty, string_contains, length, list_at_optional, list_tail, empty_map, map_insert, map_lookup, map_support_keys }
 import std.occurrence_identity { occurrence_id_allocator_initial }
 import v2.cli.population_verbs { PopulationReport }
-import v2.cli.reference_check { check_references, reference_check_holds_head, reference_check_refused_head, run_step_target_extract_from_load, ReferenceWalkCaller, run_step_target_callee_verdict, run_step_target_row_named, run_step_target_callee_cache, run_step_target_callee_cache_empty, run_step_target_callee_key, run_step_target_demand_set_empty, run_step_target_demanded_entry_modules, run_step_target_scan_cache_empty, run_step_target_site_line, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetCalleeUnconfirmed, RunStepTargetIsConstructor, RunStepTargetLiteral, RunStepTargetNotConstructor, RunStepTargetNotLiteral, RunStepTargetSite }
-import v2.compiler.live_resolution_context { live_context_load_empty }
+import v2.cli.reference_check { check_references, reference_check_holds_head, reference_check_refused_head, run_step_target_extract_from_load, ReferenceWalkCaller, run_step_target_callee_verdict, run_step_target_row_named, run_step_target_callee_cache, run_step_target_callee_cache_empty, run_step_target_callee_key, run_step_target_demand_set_empty, run_step_target_demanded_entry_modules, run_step_target_scan_cache_empty, run_step_target_site_line, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetCalleeUnconfirmed, RunStepTargetIsConstructor, RunStepTargetLiteral, RunStepTargetNotConstructor, RunStepTargetNotLiteral, RunStepTargetSite , run_step_target_entry_scan_of, run_step_target_existence_refusal, RunStepTargetEntryScan, EntryScanAbsent, EntryScanUnread, EntryScanUnlexable, EntryScanUnparseable, EntryScanUnretained, EntryScanScanned, CitedModule, CitedModuleRead, CitedModuleUnread }
+import v2.compiler.live_resolution_context { live_context_load_empty, live_context_load_modules, LiveContextLoad, LiveContextRawEntry, RawEntryRetention, RetainRawEntries, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable }
+import v2.compiler.parse { PreparedGrammar, prepare_grammar }
+import v2.compiler.tokenize { prepare_lex_rules }
+import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
+import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
+import v2.std.artifact { Artifact, SourceFile }
+import extdeps.communication.medium { Lossless, Medium }
+import v2.std.node { Symbol }
+import std.content_hash { Fnv1a64Structural }
 import v2.compiler.name_resolve { ResolutionContext, resolution_context }
 import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.extdeps.languages.dag { dag_language_model_surface_empty_prelude }
+import v2.extdeps.languages.dag { dag_language_model, dag_language_model_surface_empty_prelude }
 import v2.std.resolution_policy { ImportScoped }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
 import std.optional { Absent, Present }
 import v2.compiler.module_acquisition { SourceRootBinding }
 import v2.std.cross_tree.import_model { DagTree }
-import v2.std.text { String }
+import v2.std.text { String, string_split }
 
 // THE CHECK OVER REAL DIRECTORIES, through the production fold: check_references reads each module
 // under the bound root, lexes it, extracts its markers and resolves them in the context built from
@@ -189,7 +197,7 @@ test fn a_wrapper_forwarded_run_step_target_refuses_holds() -> Bool {
 // fixture can reproduce without a module that lexes the constructor but breaks the whole tree's typecheck.
 test fn a_run_step_target_caller_without_a_root_refuses_and_is_not_dropped_holds() -> Bool {
   let ex = run_step_target_extract_from_load(
-    load: live_context_load_empty(seed: occurrence_id_allocator_initial()),
+    load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries),
     callers: [ ReferenceWalkCaller { caller: "gunbc.a_module_that_never_normalized", file: "gunbc/run_step_target_unnormalized_step.dag" } ]
   )
   match ex.sites {
@@ -208,7 +216,7 @@ test fn a_run_step_target_caller_without_a_root_refuses_and_is_not_dropped_holds
 // closed arm fires only on a genuinely missing root, not on every caller).
 test fn a_run_step_target_caller_with_a_root_is_not_falsely_refused_holds() -> Bool {
   let ex = run_step_target_extract_from_load(
-    load: live_context_load_empty(seed: occurrence_id_allocator_initial()),
+    load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries),
     callers: []
   )
   is_empty(xs: ex.sites) && is_empty(xs: ex.lines)
@@ -364,4 +372,304 @@ test fn a_site_missing_from_the_callee_cache_refuses_and_is_not_dropped_holds() 
       }
     }
   }
+}
+
+// ---- the entry check reads the projection the load kept (node ci-reference-target-parse) ----------
+//
+// WHAT THESE CONTROLS PIN, and what the fixture controls above cannot. The entry half of a run-step target used
+// to answer its question by taking the target module's STANDING READ and running the lexer and the parser over
+// it again -- the same read the live load had already tokenized, parsed and normalized
+// (gunbc.recurring_failure_mode::a_stage_discards_a_fact_its_consumer_must_recover, whose receipt asks to
+// "preserve raw function names and the lex or parse failure at the first parse, before normalization"). It now
+// reads what that first parse kept (v2.compiler.live_resolution_context::LiveContextRawEntry), and
+// run_step_target_entry_scan_of holds no lexer and no grammar at all -- so the second front-end run is not
+// merely avoided, it has no door to be written through. These controls execute the two halves of that claim
+// that a fixture cannot: (1) the load keeps ONE projection per module it read, including the two malformed
+// states the fixture's own text cannot reach without breaking the population walk, and (2) an entry answer
+// comes from the kept fact or the site refuses -- never from a re-derivation.
+//
+// THE READS ARE BUILT HERE, not read from disk, for the same reason the other claims build them: a fixture file
+// whose text does not tokenize is a population member the walk would have to explain, while a hand-built read
+// exercises the load's own parse of exactly that text.
+
+fn kept_read(source: String, id: Symbol, path: String) -> DagSourceReadWitness {
+  DagSourceReadWitness {
+    source: Medium { carried: source, fidelity: Lossless },
+    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+    compilation_unit: id,
+    source_root: DagTree
+  }
+}
+
+// A WELL-FORMED TARGET: one top-level fn, and a DATA of a name no fn declares -- so "declares" can be told apart
+// from "mentions".
+data kept_target_source: String = "module gunbc.kept_target\n\nimport std.types { Int }\n\nfn kept_entry() -> Int {\n  7\n}\n\ndata kept_data_named_entry: Int = 1\n"
+
+// A LEXICALLY INVALID TARGET: the string literal is never closed, so the lexer reaches end of input with the
+// string mode still pushed and refuses the text (v2.compiler.tokenize).
+data kept_unlexable_source: String = "module gunbc.kept_unlexable\n\nimport std.types { String }\n\ndata kept_text: String = \"an unclosed literal\n"
+
+// A SYNTACTICALLY INVALID TARGET: every token here is one the dag lexer admits (a module header and a bare `fn`
+// keyword), so the parse refuses what the lexer accepted.
+data kept_unparseable_source: String = "module gunbc.kept_unparseable\n\nfn\n"
+
+fn kept_load(reads: SourceRootIngest, by_name: Map<String, DagSourceReadWitness>, modules: List<String>, retention: RawEntryRetention) -> Optional<LiveContextLoad> {
+  match prepare_grammar(grammar: dag_language_model().grammar) {
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: grammar, diagnostics: _ } =>
+      match program_assembly_ingest_scope_outcome(ingest: reads) {
+        Rejected { diagnostics: _ } => Absent
+        Accepted { value: scope, diagnostics: _ } =>
+          Present { value: live_context_load_modules(load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: retention), by_name: by_name, modules: modules, lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
+      }
+  }
+}
+
+fn kept_by_name() -> Map<String, DagSourceReadWitness> {
+  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
+  let with_target = map_insert(m: no_reads, key: "gunbc.kept_target", value: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"))
+  let with_unlexable = map_insert(m: with_target, key: "gunbc.kept_unlexable", value: kept_read(source: kept_unlexable_source, id: ^kept_unlexable_cu, path: "dag/gunbc/kept_unlexable.dag"))
+  map_insert(m: with_unlexable, key: "gunbc.kept_unparseable", value: kept_read(source: kept_unparseable_source, id: ^kept_unparseable_cu, path: "dag/gunbc/kept_unparseable.dag"))
+}
+
+fn kept_reads() -> SourceRootIngest {
+  [
+    kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"),
+    kept_read(source: kept_unlexable_source, id: ^kept_unlexable_cu, path: "dag/gunbc/kept_unlexable.dag"),
+    kept_read(source: kept_unparseable_source, id: ^kept_unparseable_cu, path: "dag/gunbc/kept_unparseable.dag")
+  ]
+}
+
+// THE ONE-MODULE SHAPE of the same corpus, for the load that must show ONE projection and ONE root.
+fn kept_target_only_by_name() -> Map<String, DagSourceReadWitness> {
+  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
+  map_insert(m: no_reads, key: "gunbc.kept_target", value: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"))
+}
+
+fn kept_target_reads() -> SourceRootIngest {
+  [ kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag") ]
+}
+
+// THE DECLARATION PROJECTION of the well-formed target as the load would keep it: the fn's name, and not the
+// data's. Written out here so the scan-level controls can be read without depending on the load's own result.
+fn kept_declares() -> Map<String, Bool> {
+  let no_names: Map<String, Bool> = empty_map()
+  map_insert(m: no_names, key: "kept_other_entry", value: true)
+}
+
+fn kept_standing() -> Map<String, CitedModule> {
+  let no_standing: Map<String, CitedModule> = empty_map()
+  let with_target = map_insert(m: no_standing, key: "gunbc.kept_target", value: CitedModuleRead { read: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag") })
+  let with_unlexable = map_insert(m: with_target, key: "gunbc.kept_unlexable", value: CitedModuleRead { read: kept_read(source: kept_unlexable_source, id: ^kept_unlexable_cu, path: "dag/gunbc/kept_unlexable.dag") })
+  let with_unparseable = map_insert(m: with_unlexable, key: "gunbc.kept_unparseable", value: CitedModuleRead { read: kept_read(source: kept_unparseable_source, id: ^kept_unparseable_cu, path: "dag/gunbc/kept_unparseable.dag") })
+  map_insert(m: with_unparseable, key: "gunbc.kept_never_read", value: CitedModuleUnread { cause: "no registered storage root" })
+}
+
+// THE LOAD KEEPS ONE PROJECTION PER MODULE IT READ, keyed by that module, and a module cited TWICE in one load
+// is read ONCE: one key and one root, not two. The roots count is the half a name-keyed map cannot show --
+// a second processing of the module would append a second root.
+test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_adds_neither_holds() -> Bool {
+  match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target", "gunbc.kept_target"], retention: RetainRawEntries) {
+    Absent => false
+    Present { value: load } =>
+      length(xs: map_support_keys(m: load.raw_entries)) == 1
+        && length(xs: load.roots) == 1
+        && match map_lookup(m: load.raw_entries, key: "gunbc.kept_target") {
+             Present { value: RawEntryDeclared { names: names } } =>
+               match map_lookup(m: names, key: "kept_entry") {
+                 Present { value: _ } => match map_lookup(m: names, key: "kept_data_named_entry") {
+                   Absent => true
+                   Present { value: _ } => false
+                 }
+                 Absent => false
+               }
+             _ => false
+           }
+  }
+}
+
+// A DISCARDING LOAD KEEPS NOTHING AND STILL READS THE MODULE: the projection is what the policy discards, not
+// the parse. This is the fast lane's own shape (a marker-only check has no entry consumer to serve), pinned
+// COUNTABLE rather than merely absent -- zero keys beside one root.
+test fn a_discarding_load_keeps_no_projection_while_still_reading_the_module_holds() -> Bool {
+  match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target"], retention: DiscardRawEntries) {
+    Absent => false
+    Present { value: load } => is_empty(xs: map_support_keys(m: load.raw_entries)) && length(xs: load.roots) == 1
+  }
+}
+
+// THE TWO MALFORMED STATES ARE DIFFERENT FACTS ABOUT DIFFERENT PHASES, kept as such by the load and read as
+// such by the scan: an empty projection map would collapse them into one, and a scan that could re-parse would
+// not need the load to say which phase refused.
+test fn a_module_that_does_not_tokenize_and_one_that_does_not_parse_are_kept_and_read_as_two_causes_holds() -> Bool {
+  match kept_load(reads: kept_reads(), by_name: kept_by_name(), modules: ["gunbc.kept_unlexable", "gunbc.kept_unparseable"], retention: RetainRawEntries) {
+    Absent => false
+    Present { value: load } =>
+      match map_lookup(m: load.raw_entries, key: "gunbc.kept_unlexable") {
+        Present { value: RawEntryUnlexable } => match map_lookup(m: load.raw_entries, key: "gunbc.kept_unparseable") {
+          Present { value: RawEntryUnparseable } =>
+            run_step_target_entry_scan_of(standing: kept_standing(), raw: load.raw_entries, module_name: "gunbc.kept_unlexable") == EntryScanUnlexable
+              && run_step_target_entry_scan_of(standing: kept_standing(), raw: load.raw_entries, module_name: "gunbc.kept_unparseable") == EntryScanUnparseable
+          _ => false
+        }
+        _ => false
+      }
+  }
+}
+
+// THE SCAN ANSWERS FROM THE KEPT PROJECTION, NOT FROM THE READ IT SITS BESIDE: with the module's standing read
+// in hand and NO projection in the load, the scan refuses rather than certifying. There is no route from here
+// to a lexer, so "re-parse it" is not an option the function could take -- the absent key is a bookkeeping
+// slip and it reds the site (gunbc.design_argument::fail_closed).
+test fn a_read_with_no_kept_projection_refuses_rather_than_being_reparsed_holds() -> Bool {
+  let kept_nothing: Map<String, LiveContextRawEntry> = empty_map()
+  run_step_target_entry_scan_of(standing: kept_standing(), raw: kept_nothing, module_name: "gunbc.kept_target") == EntryScanUnretained
+}
+
+// THE ENTRY CAUSES ARE SIX, AND EACH SAYS ITS OWN CAUSE, located at the site. Built from the scans map the
+// per-site loop reads, so this is the producer's own words on the arms the fixtures cannot all reach (the
+// unread and never-parsed states need a standing map and a load this root cannot produce).
+fn kept_entry_site(constructor: RunStepTargetConstructor) -> RunStepTargetSite {
+  census_site(caller: "gunbc.kept_caller", module_name: "gunbc.kept_target", function_name: "kept_entry", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
+}
+
+fn kept_scan_line(scans: Map<String, RunStepTargetEntryScan>, constructor: RunStepTargetConstructor) -> String {
+  match run_step_target_existence_refusal(site: kept_entry_site(constructor: constructor), module_name: "gunbc.kept_target", function_name: "kept_entry", scans: scans) {
+    Absent => ""
+    Present { value: line } => line
+  }
+}
+
+fn kept_scans(scan: RunStepTargetEntryScan) -> Map<String, RunStepTargetEntryScan> {
+  map_insert(m: run_step_target_scan_cache_empty(), key: "gunbc.kept_target", value: scan)
+}
+
+test fn the_six_entry_scan_causes_each_refuse_with_their_own_cause_holds() -> Bool {
+  match run_step_target_row_named(name: "gunbc_run_step_target") {
+    Absent => false
+    Present { value: constructor } => {
+      let absent = kept_scan_line(scans: kept_scans(EntryScanAbsent), constructor: constructor)
+      let unread = kept_scan_line(scans: kept_scans(EntryScanUnread { cause: "permission denied" }), constructor: constructor)
+      let unlexable = kept_scan_line(scans: kept_scans(EntryScanUnlexable), constructor: constructor)
+      let unparseable = kept_scan_line(scans: kept_scans(EntryScanUnparseable), constructor: constructor)
+      let unretained = kept_scan_line(scans: kept_scans(EntryScanUnretained), constructor: constructor)
+      let declared_absent = kept_scan_line(scans: kept_scans(EntryScanScanned { declares: kept_declares() }), constructor: constructor)
+      string_contains(s: absent, pattern: "RunStepTargetModuleAbsent")
+        && string_contains(s: unread, pattern: "permission denied")
+        && string_contains(s: unlexable, pattern: "did not tokenize")
+        && string_contains(s: unparseable, pattern: "did not parse")
+        && string_contains(s: unretained, pattern: "RunStepTargetEntryUnretained")
+        && string_contains(s: unretained, pattern: "refuses rather than skips")
+        && string_contains(s: declared_absent, pattern: "RunStepTargetDeclarationAbsent")
+        && !string_contains(s: unlexable, pattern: "did not parse")
+        && !string_contains(s: unparseable, pattern: "did not tokenize")
+        && !string_contains(s: absent, pattern: "Unreadable")
+    }
+  }
+}
+
+// THE CAPABILITY-BEARING ENTRY STILL RESOLVES, and its plain neighbour resolves beside it: the retained
+// projection is the PARSE's, upstream of the normalize that drops a capability fn and of the ImportScoped
+// finish that prunes a run-time entry (gunbc.integration_concern::normalize_drops_fn_with_out_of_scope_capability).
+// Read off a normalized root instead, the capability site refuses while the plain one holds -- which is why the
+// two live in one module and one caller.
+test fn a_capability_bearing_run_step_target_entry_still_resolves_holds() -> Bool {
+  let r = run_step_target_holds_report()
+  r.held
+    && !string_contains(s: r.text, pattern: "run_step_target_capability_entry")
+    && !string_contains(s: r.text, pattern: "RunStepTargetDeclarationAbsent")
+}
+
+fn run_step_target_entry_refused_text() -> String {
+  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: "fixtures/run_step_target_entry_refused/dag" }, tail: Empty }).text
+}
+
+// THE ROOT REFUSED, and the fragment is present: the refused-head test is stated rather than assumed, so a
+// fragment cannot be matched out of a report that in fact held.
+fn run_step_target_entry_refused_fragment(fragment: String) -> Bool {
+  let t = run_step_target_entry_refused_text()
+  string_contains(s: t, pattern: reference_check_refused_head) && string_contains(s: t, pattern: fragment)
+}
+
+// THE RED CONTROL THE NODE ASKS FOR, EXECUTED: the TARGET was renamed and the caller is unchanged, so the
+// refusal must name the target module and the name it no longer declares.
+test fn renaming_the_target_under_an_unchanged_caller_refuses_holds() -> Bool {
+  run_step_target_entry_refused_fragment("the target module gunbc.run_step_target_renamed_home declares no function named run_step_target_entry_before_rename")
+}
+
+// SAME-NAMED DATA IS NOT AN ENTRY (the projection keys on the fn-declaration production).
+test fn a_same_named_data_declaration_does_not_satisfy_the_run_step_target_entry_holds() -> Bool {
+  run_step_target_entry_refused_fragment("the target module gunbc.run_step_target_literal_home declares no function named run_step_target_data_named_entry")
+}
+
+// AN UNRELATED LITERAL IS NOT AN ENTRY either: the name exists in the target module only as the text of a
+// string literal, and a scan of rendered text would certify it.
+test fn an_unrelated_literal_spelling_an_entry_name_does_not_satisfy_it_holds() -> Bool {
+  run_step_target_entry_refused_fragment("the target module gunbc.run_step_target_literal_home declares no function named run_step_target_string_spelled_entry")
+}
+
+// THE FOUR ENTRY FAILURE CAUSES STAY FOUR, each attached to the module that caused it: the lexically invalid
+// module says the lexer's cause and NOT the parser's, the syntactically invalid one says the parser's and NOT
+// the lexer's, and the absent one is acquisition's own cause rather than either. The negative conjuncts are
+// the distinctness -- a check that collapsed the two malformed states into one phrase, or folded a malformed
+// module into "no registered storage root", would satisfy every positive conjunct and fail these.
+test fn the_entry_failure_causes_stay_distinct_and_each_names_its_own_module_holds() -> Bool {
+  let t = run_step_target_entry_refused_text()
+  string_contains(s: t, pattern: "the target module gunbc.run_step_target_unlexable_home was read but its source did not tokenize")
+    && string_contains(s: t, pattern: "the target module gunbc.run_step_target_unparseable_home was read but its source did not parse")
+    && string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_never_declared")
+    && !string_contains(s: t, pattern: "gunbc.run_step_target_unlexable_home was read but its source did not parse")
+    && !string_contains(s: t, pattern: "gunbc.run_step_target_unparseable_home was read but its source did not tokenize")
+    && !string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unlexable_home")
+    && !string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unparseable_home")
+    && !string_contains(s: t, pattern: ": not lexed")
+}
+
+// THE ORDERED DIAGNOSTICS OF THE CONTROLS. The node's handback asks to COMPARE the controls' diagnostics, so
+// this reads the refused root's report as the ordered LIST it is (one line per report line, the summary line
+// dropped) rather than as a bag of phrases, and pins three things a phrase-search cannot: the COUNT (exactly
+// one diagnostic per marked site -- six), that every line carries EXACTLY ONE of the four entry causes (a
+// diagnostic that merged two causes, or a site that was judged twice, reds it), and that each control's own
+// module-and-cause sentence appears EXACTLY ONCE. Position-by-position equality is deliberately not asserted:
+// the site order across files is the host directory listing's order, not the check's, while the one-cause and
+// once-only claims are the producer's own contract -- and within a file the two literal sites are covered by
+// the same once-each claim.
+data entry_diagnostic_line_break: Char = 10
+
+fn entry_refused_diagnostic_lines() -> List<String> {
+  match list_tail(xs: string_split(source: run_step_target_entry_refused_text(), delimiter: FreeSemigroup { head: entry_diagnostic_line_break, tail: Empty })) {
+    Absent => []
+    Present { value: lines } => lines
+  }
+}
+
+// HOW MANY OF THE FOUR ENTRY CAUSES ONE DIAGNOSTIC CARRIES. Two on one line is one refusal swallowing another;
+// zero is a line the entry check did not judge.
+fn entry_line_cause_count(line: String) -> Int {
+  fold_list(
+    xs: [
+      string_contains(s: line, pattern: "did not tokenize"),
+      string_contains(s: line, pattern: "did not parse"),
+      string_contains(s: line, pattern: "RunStepTargetModuleAbsent"),
+      string_contains(s: line, pattern: "RunStepTargetDeclarationAbsent")
+    ],
+    empty: 0,
+    cons: fn(acc, carried) { if carried { acc + 1 } else { acc } }
+  )
+}
+
+fn entry_count_lines(lines: List<String>, pattern: String) -> Int {
+  fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if string_contains(s: line, pattern: pattern) { acc + 1 } else { acc } })
+}
+
+test fn the_entry_controls_emit_one_ordered_diagnostic_each_carrying_exactly_one_cause_holds() -> Bool {
+  let lines = entry_refused_diagnostic_lines()
+  length(xs: lines) == 6
+    && fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if entry_line_cause_count(line: line) == 1 { acc } else { acc + 1 } }) == 0
+    && entry_count_lines(lines: lines, pattern: "the target module gunbc.run_step_target_unlexable_home was read but its source did not tokenize") == 1
+    && entry_count_lines(lines: lines, pattern: "the target module gunbc.run_step_target_unparseable_home was read but its source did not parse") == 1
+    && entry_count_lines(lines: lines, pattern: "no registered storage root contains gunbc.run_step_target_never_declared") == 1
+    && entry_count_lines(lines: lines, pattern: "the target module gunbc.run_step_target_renamed_home declares no function named run_step_target_entry_before_rename") == 1
+    && entry_count_lines(lines: lines, pattern: "the target module gunbc.run_step_target_literal_home declares no function named run_step_target_data_named_entry") == 1
+    && entry_count_lines(lines: lines, pattern: "the target module gunbc.run_step_target_literal_home declares no function named run_step_target_string_spelled_entry") == 1
 }
