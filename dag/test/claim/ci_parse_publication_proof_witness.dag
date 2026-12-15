@@ -43,22 +43,24 @@ module test.claim.ci_parse_publication_proof_witness
 // argument for the proposed fix: bind an EXPLICIT steps.<walk-id>.outcome == 'success' term so
 // the save no longer leans on a positionally-prepended success() that a skipped walk leaves true.
 //
-// THE BOUNDARY IS OBSERVED, NOT HYPOTHETICAL. The scheduled audit itself was CANCELLED at 90 minutes before
-// saving on 2026-12-13 and 2026-12-14 (GitHub Actions runs 49146386573 and 49378878744), so "the scheduled audit
-// can expire before saving" is now a recorded fact, not a worry -- which sharpens why the save's trust in its
-// inputs must be a STATED condition, not a position the save can lose.
+// THE BOUNDARY IS OBSERVED, NOT HYPOTHETICAL. The scheduled audit was CANCELLED at the 90-minute job limit before
+// saving on 2026-12-13 and 2026-12-14 (GitHub Actions runs 49146386573 and 49378878744) -- the limit hit INSIDE THE
+// WALK, so "the scheduled audit can expire before saving" is now a recorded fact. It sharpens why the save's trust in
+// its inputs must be a STATED condition, not a position the save can lose.
 //
-// THE DIGEST STEP MASKS AN INCOMPLETE POPULATION (a second hazard on the trust path). The emitted population-digest
-// step runs under `set -e` but suffixes each `git rev-parse --verify --quiet HEAD:<root>` with `|| 'true'`, so a root
-// missing from HEAD yields an EMPTY part and exit 0 -- an incomplete population STILL emits a digest and the step
-// reports success. An `outcome == 'success'` check on the digest step therefore CANNOT establish population
-// completeness. What establishes it: the WALK refuses a missing root (so a failed walk reddens the prepended
-// success()), and per-module the consumer's parse_verdict_standing decides each module by its own sealed SOURCE
-// DIGEST + the recording's compiler identity, so a module the masked-incomplete receipts never sealed is a typed
-// miss, never a verdict. The controls the_complete_population_reuses_by_content,
+// A SEPARATE, DISTINCT COMPLETENESS HAZARD ON THE TRUST PATH (NOT the cause of the cancellations above -- those were
+// the walk's 90-minute limit). The emitted population-digest step runs under `set -e` but suffixes each
+// `git rev-parse --verify --quiet HEAD:<root>` with `|| 'true'`, so a root missing from HEAD yields an EMPTY part and
+// exit 0 -- an incomplete population STILL emits a digest and the step reports success. An `outcome == 'success'`
+// check on the digest step therefore CANNOT establish population completeness today. What establishes it now: the
+// WALK refuses a missing root (so a failed walk reddens the prepended success()), and per-module the consumer's
+// parse_verdict_standing decides each module by its own sealed SOURCE DIGEST + the recording's compiler identity, so
+// a module the masked-incomplete receipts never sealed is a typed miss, never a verdict. The controls
+// the_complete_population_reuses_by_content,
 // w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step and the_digest_step_masks_a_failed_root_lookup
-// EXECUTE this. The proposed fix must therefore gate the save on the WALK's outcome, NEVER the digest step's outcome
-// -- a step whose success is `|| 'true'`-masked is not trustable (it belongs to ci-parse-publication-guard).
+// EXECUTE this. Routed repair (it belongs to ci-parse-publication-guard): FIRST remove the `|| 'true'` mask so a
+// failed root lookup FAILS the digest step -- which makes the digest step's outcome meaningful -- THEN gate the save
+// on BOTH the walk's outcome AND the digest step's outcome, as the operator ruling has the save state both.
 //
 // WHAT THE KEY CANNOT DO. A partial/unwalked unit is NOT made safe by the key: #18007 restores
 // by the compiler-identity PREFIX, so an empty digest gives <prefix><identity>- and the exact
@@ -343,12 +345,14 @@ test fn the_complete_population_reuses_by_content() -> Bool {
   standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "reused"
 }
 
-// THE DIGEST STEP MASKS A FAILED ROOT LOOKUP (the boundary hazard, now with a cause -- see the preamble). The
-// emitted population-digest script runs under `set -e`, yet each per-root lookup is suffixed `|| 'true'`, so a
-// root missing from HEAD yields an EMPTY part with exit 0: an INCOMPLETE population still emits a digest and the
-// step reports success. So the save's trust in population completeness CANNOT come from the digest step's
-// OUTCOME -- it comes from the WALK (which refuses a missing root) and the per-module standing below. The fix
-// (gate the save on the WALK's outcome, never the digest's) belongs to ci-parse-publication-guard. This row goes
+// THE DIGEST STEP MASKS A FAILED ROOT LOOKUP (a completeness hazard on the trust path; distinct from the walk's
+// 90-minute cancellations -- see the preamble). The emitted population-digest script runs under `set -e`, yet each
+// per-root lookup is suffixed `|| 'true'`, so a root missing from HEAD yields an EMPTY part with exit 0: an
+// INCOMPLETE population still emits a digest and the step reports success. So the save's trust in population
+// completeness CANNOT come from the digest step's OUTCOME today -- it comes from the WALK (which refuses a missing
+// root) and the per-module standing below. Routed repair (belongs to ci-parse-publication-guard): remove the
+// `|| 'true'` mask so a failed lookup fails the digest step, THEN gate the save on BOTH the walk's and the digest
+// step's outcomes. This row goes
 // red if the masking is silently removed (changing the analysis) or if the fail-soft lookup never lands.
 test fn the_digest_step_masks_a_failed_root_lookup() -> Bool {
   let s = parse_verdict_population_digest_script()
