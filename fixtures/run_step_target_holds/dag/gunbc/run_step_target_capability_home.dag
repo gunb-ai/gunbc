@@ -1,0 +1,23 @@
+module gunbc.run_step_target_capability_home
+
+import std.types { Int }
+
+// THE CAPABILITY-BEARING TARGET MODULE. `run_step_target_capability_entry` is the declaration the entry half of
+// a well-formed target must still find, even though a downstream stage can make it vanish: normalize_scoped
+// DROPS a top-level fn whose `uses` capability is out of scope while still reporting an Accepted tree, and
+// ImportScoped finish prunes a run-time entry from the ACTIVE roots
+// (gunbc.integration_concern::normalize_drops_fn_with_out_of_scope_capability -- 27 real `fn e() -> ProcessExit
+// uses <capability>` entries answered RunStepTargetDeclarationAbsent when their existence was read off the
+// normalized roots). So this fn is the discriminator between a check that reads the RAW parse and one that reads
+// a root: the capability clause is the only difference between it and the plain entry below, and
+// `run_step_target_capability_step` names both. If the entry half were read from a normalized population, the
+// first site would refuse and the second would hold -- which is what makes this pair a control and not a
+// duplicate.
+
+fn run_step_target_capability_entry() -> Int uses net: Network {
+  0
+}
+
+fn run_step_target_plain_entry() -> Int {
+  3
+}

@@ -47,16 +47,6 @@ type ResolveFuncSigsResult {
   diagnostics: List<ErrorNode>
 }
 
-type SigsAccum {
-  signatures: Map<String, ResolvedFuncSig>
-  diagnostics: List<ErrorNode>
-}
-
-type CallEdge {
-  caller: String
-  callee: String
-}
-
 // Cost shape (gunbc.design_argument::how_to_work bare-minimum cost): ResolvedFuncEnv.parents is the module's transitive import
 // closure held FLAT — precedence-ordered (first = highest precedence: the last direct import's
 // closure first, then earlier imports'; own local always wins before any parent), merged by env
@@ -506,41 +496,31 @@ fn none_resolved_sig_with_owner() -> ResolvedSigWithOwner? {
   Absent
 }
 
-fn collect_func_call_edges(items: List<Node>, local_func_set: Map<String, Bool>, source_indices: Map<String, NewlineIndex>) -> List<CallEdge> {
-  flat_map(items, item =>
-    if item.params |> count > 0 && item.body != none {
-      collect_calls_in_expr(caller: authored_name_at(source_indices: source_indices, node: item), texpr: item.body.value, local_func_set: local_func_set, source_indices: source_indices)
-    } else {
-      []
-    }
-  )
-}
-
-fn collect_calls_in_expr(caller: String, texpr: Node, local_func_set: Map<String, Bool>, source_indices: Map<String, NewlineIndex>) -> List<CallEdge> {
-  let this_edges = match texpr.expr_data {
+// Both clients supply their own set of local functions. Keep repeated calls
+// and self calls in source order. Only the complexity graph drops self edges.
+fn local_callees_in_expr(body: Node, local_func_set: Map<String, Bool>, source_indices: Map<String, NewlineIndex>) -> List<String> {
+  let here = match body.expr_data {
     ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let f = expr_call_func_at(texpr: texpr, source_indices: source_indices)
-      if emit_map_has(m: local_func_set, key: f) { [CallEdge { caller: caller, callee: f }] }
-      else { [] }
+      let name = expr_call_func_at(texpr: body, source_indices: source_indices)
+      if emit_map_has(m: local_func_set, key: name) { [name] } else { [] }
     _ => []
   }
-  let child_edges = texpr.children |> flat_map(child =>
-    collect_calls_in_expr(caller: caller, texpr: child, local_func_set: local_func_set, source_indices: source_indices)
-  )
-  let result = concat(this_edges, child_edges)
-  result
+  concat(here, body.children |> flat_map(child =>
+    local_callees_in_expr(body: child, local_func_set: local_func_set, source_indices: source_indices)
+  ))
 }
 
-fn func_reaches_self(root: String, current: String, call_edges: List<CallEdge>, visited: Map<String, Bool>) -> Bool {
-  if emit_map_has(m: visited, key: current) { false }
-  else {
-    let next_visited = map_insert(visited, current, true)
-    let callees = call_edges |> filter(e => e.caller == current) |> map(e => e.callee)
-    callees |> any(c =>
-      if c == root { true }
-      else { func_reaches_self(root: root, current: c, call_edges: call_edges, visited: next_visited) }
-    )
-  }
+fn collect_func_call_edges(functions: List<Node>, local_func_set: Map<String, Bool>, source_indices: Map<String, NewlineIndex>) -> Map<String, List<String>> {
+  let initial: Map<String, List<String>> = empty_map()
+  fold(functions, init: initial, f: (acc, item) =>
+    let caller = authored_name_at(source_indices: source_indices, node: item)
+    let calls = local_callees_in_expr(body: item.body.value, local_func_set: local_func_set, source_indices: source_indices)
+    // Duplicate declarations still contribute all their calls during recovery.
+    match map_get(acc, caller) {
+      Present { value: previous } => map_insert(acc, caller, concat(previous, calls))
+      Absent => map_insert(acc, caller, calls)
+    }
+  )
 }
 
 fn build_name_set(names: List<String>) -> Map<String, Bool> {
@@ -551,85 +531,48 @@ fn declared_to_resolved(dsig: DeclaredFuncSig) -> ResolvedFuncSig {
   ResolvedFuncSig { name: dsig.name, params: dsig.params, resolved_formals: LocalFormalsAwaitingModuleContext {}, inferred: dsig.inferred.value, output_provenance: dsig.output_provenance, variant_provenance: dsig.variant_provenance }
 }
 
+// Dependencies only determine the order and wording of missing annotations.
+// A callee leaves the pending set even if it lacked an annotation. Such a
+// callee still blocks its callers because it has no resolved signature.
 fn topo_resolve_loop(
     remaining: List<String>,
-    resolved: Map<String, ResolvedFuncSig>,
+    signatures: Map<String, ResolvedFuncSig>,
     declared_sigs: Map<String, DeclaredFuncSig>,
-    call_edges: List<CallEdge>,
-    local_func_set: Map<String, Bool>,
+    callees: Map<String, List<String>>,
     module_name: String,
-    diagnostics: List<ErrorNode>,
-    parent_envs: List<ResolvedFuncEnv>,
-    fuel: Int
-) -> ResolveFuncSigsResult {
-  if remaining |> count == 0 {
-    let all_resolved = fold(map_values(declared_sigs), init: resolved, f: (acc, dsig) =>
-      if dsig.inferred != none {
-        map_insert(acc, dsig.name, declared_to_resolved(dsig: dsig))
-      } else { acc }
-    )
-    return ResolveFuncSigsResult {
-      func_env: ResolvedFuncEnv { name: module_name, local: all_resolved, parents: parent_envs },
-      diagnostics: diagnostics
+    diagnostics: List<ErrorNode>
+) -> List<ErrorNode> {
+  if remaining |> count == 0 { return diagnostics }
+  let pending = build_name_set(names: remaining)
+  let ready = remaining |> filter(name =>
+    match map_get(callees, name) {
+      Absent => true
+      Present { value: calls } => calls |> all(callee =>
+        !emit_map_has(m: pending, key: callee) && map_get(signatures, callee) != none
+      )
     }
-  }
-
-  let ready = remaining |> filter(fn_name =>
-    let local_callees = call_edges
-      |> filter(e => e.caller == fn_name)
-      |> map(e => e.callee)
-      |> filter(c => emit_map_has(m: local_func_set, key: c))
-    local_callees |> all(c => map_get(resolved, c) != none)
   )
-
-  if ready |> count == 0 {
-    let cycle_accum = fold(remaining, init: SigsAccum { signatures: resolved, diagnostics: [] }, f: (acc, fn_name) =>
-      match map_get(declared_sigs, fn_name) {
-        Present { value: dsig } =>
-          if dsig.inferred != none {
-            SigsAccum { signatures: map_insert(acc.signatures, fn_name, declared_to_resolved(dsig: dsig)), diagnostics: acc.diagnostics }
-          } else {
-            SigsAccum { signatures: acc.signatures, diagnostics: list_push(acc.diagnostics, make_error_node(diagnostic: MissingAnnotation { fn_name: fn_name, what: "return type (recursive)", span: no_span() }, module_name: module_name)) }
-          }
-        Absent => acc
-      }
-    )
-    let all_resolved = fold(map_values(declared_sigs), init: cycle_accum.signatures, f: (acc, dsig) =>
-      if dsig.inferred != none {
-        map_insert(acc, dsig.name, declared_to_resolved(dsig: dsig))
-      } else { acc }
-    )
-    return ResolveFuncSigsResult {
-      func_env: ResolvedFuncEnv { name: module_name, local: all_resolved, parents: parent_envs },
-      diagnostics: concat(diagnostics, cycle_accum.diagnostics)
-    }
-  }
-
-  let ready_accum = fold(ready, init: SigsAccum { signatures: resolved, diagnostics: diagnostics }, f: (acc, fn_name) =>
-    match map_get(declared_sigs, fn_name) {
-      Present { value: dsig } =>
-        if dsig.inferred != none {
-          SigsAccum { signatures: map_insert(acc.signatures, fn_name, declared_to_resolved(dsig: dsig)), diagnostics: acc.diagnostics }
-        } else {
-          SigsAccum { signatures: acc.signatures, diagnostics: list_push(acc.diagnostics, make_error_node(diagnostic: MissingAnnotation { fn_name: fn_name, what: "return type", span: no_span() }, module_name: module_name)) }
-        }
+  let blocked = ready |> count == 0
+  let batch = if blocked { remaining } else { ready }
+  let what = if blocked { "return type (recursive)" } else { "return type" }
+  let errors = fold(batch, init: diagnostics, f: (acc, name) =>
+    match map_get(declared_sigs, name) {
+      Present { value: sig } =>
+        if sig.inferred == none {
+          list_push(acc, make_error_node(
+            diagnostic: MissingAnnotation { fn_name: name, what: what, span: no_span() },
+            module_name: module_name
+          ))
+        } else { acc }
       Absent => acc
     }
   )
-
-  let ready_set = fold(ready, init: empty_map(), f: (acc, fn_name) => map_insert(acc, fn_name, true))
-  let next_remaining = remaining |> filter(fn_name => emit_map_has(m: ready_set, key: fn_name) == false)
-
+  if blocked { return errors }
+  let ready_set = build_name_set(names: ready)
   topo_resolve_loop(
-    remaining: next_remaining,
-    resolved: ready_accum.signatures,
-    declared_sigs: declared_sigs,
-    call_edges: call_edges,
-    local_func_set: local_func_set,
-    module_name: module_name,
-    diagnostics: ready_accum.diagnostics,
-    parent_envs: parent_envs,
-    fuel: fuel - 1
+    remaining: remaining |> filter(name => !emit_map_has(m: ready_set, key: name)),
+    signatures: signatures, declared_sigs: declared_sigs, callees: callees,
+    module_name: module_name, diagnostics: errors
   )
 }
 
@@ -640,20 +583,27 @@ fn resolve_func_sigs(
     module_name: String,
     source_indices: Map<String, NewlineIndex>
 ) -> ResolveFuncSigsResult {
-  let local_func_names = items
-    |> filter(item => item.params |> count > 0 && item.body != none)
-    |> map(item => authored_name_at(source_indices: source_indices, node: item))
-  let local_func_set = build_name_set(names: local_func_names)
-  let call_edges = collect_func_call_edges(items: items, local_func_set: local_func_set, source_indices: source_indices)
-  topo_resolve_loop(
-    remaining: local_func_names,
-    resolved: empty_map(),
-    declared_sigs: declared_sigs,
-    call_edges: call_edges,
-    local_func_set: local_func_set,
-    module_name: module_name,
-    diagnostics: [],
-    parent_envs: flatten_parent_envs(direct_parents: parent_envs),
-    fuel: local_func_names |> count
+  // The declaration already supplies every result type we can publish.
+  // Include nullary functions here even though they do not enter the walk.
+  let initial: Map<String, ResolvedFuncSig> = empty_map()
+  let declarations = map_values(declared_sigs)
+  let signatures = fold(declarations, init: initial, f: (acc, sig) =>
+    if sig.inferred != none { map_insert(acc, sig.name, declared_to_resolved(dsig: sig)) }
+    else { acc }
   )
+  let diagnostics = if declarations |> all(sig => sig.inferred != none) {
+    []
+  } else {
+    let functions = items |> filter(item => item.params |> count > 0 && item.body != none)
+    let names = functions |> map(item => authored_name_at(source_indices: source_indices, node: item))
+    let callees = collect_func_call_edges(functions: functions, local_func_set: build_name_set(names: names), source_indices: source_indices)
+    topo_resolve_loop(
+      remaining: names, signatures: signatures, declared_sigs: declared_sigs,
+      callees: callees, module_name: module_name, diagnostics: []
+    )
+  }
+  ResolveFuncSigsResult {
+    func_env: ResolvedFuncEnv { name: module_name, local: signatures, parents: flatten_parent_envs(direct_parents: parent_envs) },
+    diagnostics: diagnostics
+  }
 }

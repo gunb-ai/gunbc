@@ -8071,6 +8071,62 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       ) },
       parent: in_project(project: "factory", contribution: "A dispatched node closes by an adversarial review of what it published, not by someone remembering to sign."),
     ),
+    // MERGED-BUT-UNACCEPTED WORK BOUNDS NEW STARTS (2026-12-13): gunbc.design_ruling::merged_unaccepted_work_bounds_new_starts_2026_12_13.
+    roadmap_node(
+      identity: "rn_TDNZ2OTKFMUGLLKE7ZBRC6I96Y",
+      id: "merged-unaccepted-work-bounds-new-starts",
+      owner: "planning",
+      carriers: carrier(path: "dag/gunbc/roadmap/roadmap_readiness.dag"),
+      line: ticket(t: fields(
+        headline: "A project holding two merged nodes that are not yet accepted starts no new node until one is accepted, and a refused acceptance makes the nodes built on it owe a replan",
+        boundary: "gunbc.design_ruling::merged_unaccepted_work_bounds_new_starts_2026_12_13. Merged means merged to main; accepted means an acceptance recorded under gunbc.design_ruling::acceptance_is_recorded_only_on_work_merged_to_main_2026_12_11. The merged-but-unaccepted set is derived from the event log, never written beside it. It is one more arm of the one readiness predicate (gunbc.roadmap.roadmap_readiness), beside the owed-replan arm, not a second gate: a node in a project that already holds two merged-but-unaccepted nodes is refused with a typed cause naming them. A start on top of a merged-but-unaccepted predecessor is run-ahead and is admitted only while that bound has slack. A predecessor whose acceptance is refused makes each dependent owe a replan through the owed-replan arm. A merged-but-unaccepted node past its acceptance deadline is reported as an escalation, never as nothing. Only work dispatched after this arm lands is counted; the backlog merged before it is the operator's, handled by hand (operator, 2026-12-13).",
+        displaced_cost: "Without the bound, work runs ahead of its acceptance without limit: from 2026-12-03 to 2026-12-10, 315 pull requests merged against 23 acceptances, so nodes were started on premises nobody had checked, and a premise found false later reaches every node built on it at once.",
+        first_slice: "Derive the merged-but-unaccepted set per project from the event log and add the refusal arm to the readiness predicate with its witness, the bound of two held as one modeled value.",
+        red_control: "A project with two merged-but-unaccepted nodes refuses a third start with both named; recording an acceptance for one admits the start again. A project with one such node admits a start, including one on top of that node. A refused acceptance of a predecessor leaves its dependent owing a replan, refused until the replan is decided. A node merged before the arm landed counts toward no bound. A merged-but-unaccepted node past its deadline appears as an escalation.",
+        out_of_scope: "The acceptance review itself (acceptance-is-a-stage-of-every-dispatched-node); the owed-replan arm and its decision (owed-replan-refuses-dispatch); the backlog merged before this lands, which the operator handles by hand; a per-owner bound, which the ruling did not choose.",
+        handback: "The readiness arm, the derivation of the merged-but-unaccepted set, the dependent-owes-a-replan route, and the witness."
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "factory", contribution: "Work runs ahead of its acceptance only a bounded distance, so a false premise is found before much is built on it."),
+    ),
+    // AUTOMATIC DISPATCH IS ADMITTED BY A LAB REHEARSAL (2026-12-13): the operator, 2026-12-13, wants acceptance and replan
+    // working and tested before automatic dispatch; the rehearsal does not wait on placement off srv1, scaling past it does.
+    roadmap_node(
+      identity: "rn_GP4GX7JC65SUP5PRBYMAX5861S",
+      id: "automatic-dispatch-admitted-by-a-lab-rehearsal",
+      owner: "harness",
+      carriers: carrier(path: "dag/gunbc/roadmap/roadmap_spawn_mode.dag"),
+      line: ticket(t: fields(
+        headline: "The lab dispatches a declared set of nodes automatically and each ends in the outcome written down before dispatch -- accepted, refused with its cause, or returned to its owner as an owed replan -- with no node dispatched twice for one claim",
+        boundary: "Premises: acceptance-is-a-stage-of-every-dispatched-node (a node closes by an adversarial review of what it published); owed-replan-refuses-dispatch (a node owing a replan is not dispatchable); dispatched-claims-close-with-one-terminal-entry (one claim, one settling entry); merged-unaccepted-work-bounds-new-starts (run-ahead is bounded); the operator, 2026-12-13: automatic dispatch needs acceptance and replan working and tested first. The rehearsal runs on the srv1 lab at a recorded revision, with a set of three to five nodes. Before any dispatch, a rehearsal record names each node, its expected terminal outcome and the route that outcome must take. The comparison reads the lab's event log, not a session's account of it. The rehearsal does not wait on lab-workers-validate-on-the-remote-compile-route; switching automatic dispatch on beyond the rehearsal set does (operator, 2026-12-13).",
+        displaced_cost: "Without this, automatic dispatch is switched on by belief: the 2026-12-11 six-hour retry loop showed a node that could not succeed re-dispatched with nobody reading why.",
+        first_slice: "One node expected to be accepted and one whose premise is deliberately false, dispatched automatically on the lab; the first closes by the acceptance review, the second comes back as an owed replan and is refused re-dispatch.",
+        red_control: "The rehearsal fails if any node is dispatched a second time under one claim, if the false-premise node gets a fresh attempt instead of an owed replan, if a node is recorded accepted without the review, if a refused audit leaves no cause, or if any outcome was not written down before dispatch.",
+        out_of_scope: "Placement off srv1 (lab-workers-validate-on-the-remote-compile-route), which gates switching automatic dispatch on beyond the rehearsal set and not the rehearsal; estimate overrun; per-project replan views.",
+        handback: "The rehearsal record (expected outcome and route per node, written before dispatch), the lab event-log entries that settled each node, and the comparison, with every miss classified as a defect of the route or of the expectation."
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "factory", contribution: "Automatic dispatch is switched on only after the lab shows each terminal outcome reached by the route it is supposed to take."),
+    ),
+    // PLANNING CARRIERS ARE ONE FILE PER ROW (2026-12-14): the operator asked for this item after the lab session reported that
+    // planning changes from parallel sessions keep colliding in three shared files.
+    roadmap_node(
+      identity: "rn_NZWH6JX1WGCDFYYBH0YX56U7UU",
+      id: "planning-carriers-are-one-file-per-row",
+      owner: "planning",
+      carriers: concat(carrier(path: "dag/gunbc/roadmap/roadmap_authority.dag"), concat(carrier(path: "dag/gunbc/design_ruling.dag"), carrier(path: "dag/gunbc/roadmap/roadmap_decomposition.dag"))),
+      line: ticket(t: fields(
+        headline: "Each design ruling, roadmap node and decomposition is its own file and membership is the directory, so two planning changes conflict only when they edit the same row",
+        boundary: "Three carriers hold every planning row in one list each: gunbc.design_ruling design_rulings(), gunbc.roadmap.roadmap_authority declared_roadmap_nodes() with its edges, and gunbc.roadmap.roadmap_decomposition. Every planning change appends to the same list tail, so parallel sessions collide on lines neither changed. The precedent is gunbc.recurring_failure_mode: one row per file, the roster derived from the directory (gunbc.recurring_failure_mode.roster recurring_failure_mode_roster), which also made a duplicate row unwritable (two files cannot share a name) and made the rows a change adds a set difference over filenames. Each carrier is a replacement migration (gunbc.design_argument::replacement_migration): the list literal is the root and is deleted in the same change that derives the list from the directory, with its consumers enumerated by name first, because a consumer outside the required gate can stop resolving while every required lane stays green. A node's edges live in that node's file, keyed by the child. The file name is the row's identity: a ruling's declaration name, a node's id. Row text moves byte-for-byte; no row is re-worded in the cut.",
+        displaced_cost: "Measured on main from 2026-12-07 to 2026-12-14: 83 commits touched roadmap_authority.dag, 38 design_ruling.dag and 30 roadmap_decomposition.dag. PR #17967 conflicted with main within a day on the design_rulings() list alone, and the 2026-12-14 lab merge of main hit eight conflicting hunks in roadmap_authority.dag. Each conflict is a hand merge that can drop or duplicate a row, and the cost grows with the number of sessions writing plans in parallel, which the operator intends to raise.",
+        first_slice: "Design rulings: one file per ruling under a directory, design_rulings() derived from it, the list literal deleted in the same change, and the derived set shown equal to the old list by an identity join.",
+        red_control: "Two branches that each add a ruling (later a node, later a decomposition) merge with no conflict. A second file declaring an existing ruling name or node id refuses at resolution by name. The derived set equals the pre-cut list by identity join, not by count, and a row missing from it or added to it is named. A row file that does not parse refuses loudly rather than dropping out of the derived set.",
+        out_of_scope: "The citation form of carriers (gunbc.roadmap.roadmap_model Pointer path versus declared-module targets, #17858); re-wording or re-deciding any row; the lab branch's own carriers, which take the cut at their next merge of main; generated documents, which keep reading the same derived lists.",
+        handback: "The three directories with every row moved, the three derived lists, the deleted list literals, the identity-join control per carrier, the consumer census for each root before its deletion, and a two-branch merge receipt per carrier."
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "factory", contribution: "Many sessions write plans in parallel without hand-merging shared planning files."),
+    ),
     // FAILURE DISPOSITION IS POLICY (2026-12-10): gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10. The transactional element the
     // convergence row declares as its frontier: prior capture, commit point, and a disposition chosen by policy.
     roadmap_node(
@@ -11983,6 +12039,40 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "pipeline-runs-in-seconds", contribution: "Makes the tail of the full job attributable without speculative fleet changes."),
     ),
     roadmap_node(
+      identity: "rn_XPVS5NA44JCXCWWEWMWIQGPO4R",
+      id: "ci-parse-publication-guard",
+      owner: "ci-performance",
+      carriers: concat(carrier(path: "dag/gunbc/parse_verdict_publish.dag"), carrier(path: "dag/gunbc/witness/compiler_gate_workflow.dag")),
+      line: ticket(t: fields(
+        headline: "P0 · The parse-verdict save states the success of the walk and digest it publishes",
+        boundary: "Authorized by gunbc.design_ruling::parse_verdict_save_states_its_walk_and_digest_trust_2026_12_14, on the proof of ci-parse-publication-proof. The audit save is guarded only by materialization_audit_publish_if. A failed walk or digest skips it through the implicit success(), but a skipped walk does not, and the walk and save guards are supplied separately.",
+        displaced_cost: "A walk guard that diverges from the save guard publishes an unwalked unit that every later pull request restores and trusts.",
+        first_slice: "Give parse_verdict_publish_walk_step_guarded a stable id. AND the walk's and parse_population_digest's outcome == success into the save guard, mirroring fast_lane_publish_gate, and bind the id where the audit job assembles the pair.",
+        red_control: "Evaluate the typed guard expression, never its parsed text: schedule on main with both outcomes success authorizes; a skipped or failed walk, a failed digest, a pull request event or another ref refuses. A guard built without the outcome terms must fail the skipped-walk case.",
+        out_of_scope: "Moving the save onto the push lane, changing the store, the key or the complete audit, or the fast-lane publisher.",
+        handback: "Show the emitted workflow diff limited to the walk id and the save condition, the evaluated controls green and the outcome-free mutant red, and unchanged receipt bytes when both steps succeed.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "pipeline-runs-in-seconds", contribution: "The only parse publisher fails closed on a walk that did not run."),
+    ),
+    roadmap_node(
+      identity: "rn_JRJDMMLDN4NGSEORUMNT2QORAJ",
+      id: "ci-parse-audit-publishes-for-the-live-compiler",
+      owner: "ci-performance",
+      carriers: concat(concat(carrier(path: "dag/gunbc/parse_verdict_publish.dag"), carrier(path: "dag/gunbc/parse_verdict_restore.dag")), carrier(path: "dag/gunbc/witness/compiler_gate_workflow.dag")),
+      line: ticket(t: fields(
+        headline: "P0 · The scheduled audit publishes a parse unit for the compiler main is running",
+        boundary: "The only parse publisher, the scheduled audit, has not published since 2026-12-12: runs 49146386573 (2026-12-13) and 49378878744 (2026-12-14) were cancelled at the 90-minute job limit inside 'Walk parse-population on default-branch push', entered about 72 and 73 minutes in. The newest stored unit predates #18007's content key. So the live compiler identity f1b7f948... has no unit at all, and every pull request's walk restores nothing and parses about 10,900 modules cold (49393384489, 49395961672 and 49415912904 all carry that same identity with RESTORED_PUBLICATION empty). A pull request then fits the job only by margin: #18058 passed at 1h28m; #18047 and #18061 were cut. A timed-out job is broken (gunbc.design_ruling::timed_out_job_is_broken_not_a_budget_to_raise_2026_12_14). The proof of ci-parse-publication-proof names this hazard.",
+        displaced_cost: "No pull request can reuse a parse verdict, so each one pays a cold walk behind the full build prefix, and the publisher that would end that cannot finish.",
+        first_slice: "Derive what the audit's walk consumes: the native CLI binary, the population and the compiler identity. Establish which steps of the audit job's prefix produce nothing the walk, the digest or the save reads, and remove them from that job, or order the walk before them, so the walk and save complete. Each step removed or reordered is justified by its consumer, not by a timing. Keep the parser identity as it is (it already hashes the tokenize, parse and schema closures, their emitted Rust, runtime and rustc) unless a dependency analysis shows an input is redundant. The cold path itself must also fit, since the audit is always cold for a new identity.",
+        red_control: "An audit job assembled without a step the walk consumes must refuse. An audit run on main must save a unit under <live identity>-<digest>, and the next pull request on that identity must restore it and report reused > 0. A unit saved by a different compiler must never be reused.",
+        out_of_scope: "Raising any job limit, splitting the walk, skipping or weakening it, or changing the publisher's schedule or authority. The save condition belongs to ci-parse-publication-guard.",
+        handback: "Establish all three by execution, within the existing limit: a genuinely cold compiler change completes its required job; the scheduled audit completes and saves a unit for the live identity; and a later pull request on that identity restores it, reports reused > 0, and produces verdicts identical to a cold walk over the same tree. Show the consumer derivation behind each change.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "pipeline-runs-in-seconds", contribution: "Pull requests reuse main's parse verdicts again."),
+    ),
+    roadmap_node(
       identity: "rn_F4BOG8BST1T30CEEOUXKPRM58M",
       id: "main-is-clean",
       owner: "debt",
@@ -12757,6 +12847,7 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "ci-front-end-inputs", parent: "ci-reference-target-parse"),
     edge(child: "ci-native-entry-reuse", parent: "ci-native-hit-evidence"),
     edge(child: "ci-native-entry-reuse", parent: "native-artifact-reuse-through-request-key"),
+    edge(child: "ci-parse-publication-guard", parent: "ci-parse-publication-proof"),
     // #gunbc.plans.pipeline_runs_in_seconds::pipeline_runs_in_seconds_plan: the general cuts wait on the derivation map, the test-target
     // item waits on a clean main, and the CI redesign consumes every required-job member's answer.
     edge(child: "ci-required-run-cost", parent: "pipeline-derivation-map"),
@@ -13172,6 +13263,16 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "acceptance-is-a-stage-of-every-dispatched-node", parent: "review-and-hand-in-outcomes-are-typed"),
     edge(child: "fleet-hardware-error-health", parent: "fleet-health-0-live-receipt"),
     edge(child: "fleet-hardware-error-health", parent: "fleet-health-1-admitted-baselines"),
+    // Run-ahead is bounded by acceptance (gunbc.design_ruling::merged_unaccepted_work_bounds_new_starts_2026_12_13): the bound counts
+    // recorded acceptances and its refused-acceptance arm records an owed replan; the lab rehearsal reads all of them.
+    edge(child: "merged-unaccepted-work-bounds-new-starts", parent: "acceptance-is-a-stage-of-every-dispatched-node"),
+    edge(child: "merged-unaccepted-work-bounds-new-starts", parent: "owed-replan-refuses-dispatch"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "dispatched-claims-close-with-one-terminal-entry"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "acceptance-is-a-stage-of-every-dispatched-node"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "owed-replan-refuses-dispatch"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "escalations-route-to-the-replan"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "dispatch-brief-asks-for-the-finding"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "merged-unaccepted-work-bounds-new-starts"),
   ], guarantee_ladder_edges())
 }
 

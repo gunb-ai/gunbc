@@ -88,9 +88,19 @@ pub fn source_annotation_graph_concat(
     left: Rc<SourceAnnotationGraph>,
     right: Rc<SourceAnnotationGraph>,
 ) -> Rc<SourceAnnotationGraph> {
-    Rc::new(SourceAnnotationGraph {
-        rows: v1_rt::concat(left.rows.clone(), right.rows.clone()),
-    })
+    {
+        let __rb_0_0 = v1_rt::concat(left.rows.clone(), right.rows.clone());
+        let mut __rb_h = right;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.rows = __rb_0_0;
+            }
+            None => {
+                __rb_h = Rc::new(SourceAnnotationGraph { rows: __rb_0_0 });
+            }
+        }
+        __rb_h
+    }
 }
 
 pub fn code_point_is_line_feed(cp: i64) -> bool {
@@ -168,20 +178,16 @@ pub fn advance_annotation_line_state(
                     acc.clone()
                 } else {
                     match acc.current.clone() {
-                        crate::std_source_annotation::AnnotationLineShape::BlankLine => {
-                            Rc::new(AnnotationLineState {
-                                previous: acc.previous.clone(),
-                                current: if is_annotation.clone() {
-                                    AnnotationLineShape::AnnotationOnlyLine
-                                } else {
-                                    AnnotationLineShape::CodeLine
-                                },
-                            })
-                        }
-                        crate::std_source_annotation::AnnotationLineShape::AnnotationOnlyLine => {
-                            acc.clone()
-                        }
-                        crate::std_source_annotation::AnnotationLineShape::CodeLine => acc.clone(),
+                        AnnotationLineShape::BlankLine => Rc::new(AnnotationLineState {
+                            previous: acc.previous.clone(),
+                            current: if is_annotation.clone() {
+                                AnnotationLineShape::AnnotationOnlyLine
+                            } else {
+                                AnnotationLineShape::CodeLine
+                            },
+                        }),
+                        AnnotationLineShape::AnnotationOnlyLine => acc.clone(),
+                        AnnotationLineShape::CodeLine => acc.clone(),
                     }
                 }
             }
@@ -442,9 +448,9 @@ pub fn annotation_attach_step(
         match acc.pending.clone() {
             Some(open) => {
                 if (continues.clone() && (open.gap.clone() == gap.clone())) {
-                    Rc::new(AnnotationAttachAcc {
-                        rows: acc.rows.clone(),
-                        pending: Some(Rc::new(SourceAnnotationDebt {
+                    {
+                        let __rb_0_0 = acc.rows.clone();
+                        let __rb_1_0 = Some(Rc::new(SourceAnnotationDebt {
                             gap: open.gap.clone(),
                             text: v1_rt::concat(
                                 open.text.clone(),
@@ -456,32 +462,80 @@ pub fn annotation_attach_step(
                                 end: capture.origin.end.clone(),
                             }),
                             placement: open.placement.clone(),
-                        })),
-                        pending_adjacent: true,
-                    })
+                        }));
+                        let __rb_2_0 = true;
+                        let mut __rb_h = acc;
+                        match Rc::get_mut(&mut __rb_h) {
+                            Some(__rb_r) => {
+                                __rb_r.rows = __rb_0_0;
+                                __rb_r.pending = __rb_1_0;
+                                __rb_r.pending_adjacent = __rb_2_0;
+                            }
+                            None => {
+                                __rb_h = Rc::new(AnnotationAttachAcc {
+                                    rows: __rb_0_0,
+                                    pending: __rb_1_0,
+                                    pending_adjacent: __rb_2_0,
+                                });
+                            }
+                        }
+                        __rb_h
+                    }
                 } else {
-                    Rc::new(AnnotationAttachAcc {
-                        rows: v1_rt::rc_list_push(acc.rows.clone(), open.clone()),
-                        pending: Some(Rc::new(SourceAnnotationDebt {
+                    {
+                        let __rb_0_0 = v1_rt::rc_list_push(acc.rows.clone(), open.clone());
+                        let __rb_1_0 = Some(Rc::new(SourceAnnotationDebt {
                             gap: gap.clone(),
                             text: capture.text.clone(),
                             origin: capture.origin.clone(),
                             placement: capture.placement.clone(),
-                        })),
-                        pending_adjacent: true,
-                    })
+                        }));
+                        let __rb_2_0 = true;
+                        let mut __rb_h = acc;
+                        match Rc::get_mut(&mut __rb_h) {
+                            Some(__rb_r) => {
+                                __rb_r.rows = __rb_0_0;
+                                __rb_r.pending = __rb_1_0;
+                                __rb_r.pending_adjacent = __rb_2_0;
+                            }
+                            None => {
+                                __rb_h = Rc::new(AnnotationAttachAcc {
+                                    rows: __rb_0_0,
+                                    pending: __rb_1_0,
+                                    pending_adjacent: __rb_2_0,
+                                });
+                            }
+                        }
+                        __rb_h
+                    }
                 }
             }
-            std::option::Option::None => Rc::new(AnnotationAttachAcc {
-                rows: acc.rows.clone(),
-                pending: Some(Rc::new(SourceAnnotationDebt {
+            std::option::Option::None => {
+                let __rb_0_0 = acc.rows.clone();
+                let __rb_1_0 = Some(Rc::new(SourceAnnotationDebt {
                     gap: gap.clone(),
                     text: capture.text.clone(),
                     origin: capture.origin.clone(),
                     placement: capture.placement.clone(),
-                })),
-                pending_adjacent: true,
-            }),
+                }));
+                let __rb_2_0 = true;
+                let mut __rb_h = acc;
+                match Rc::get_mut(&mut __rb_h) {
+                    Some(__rb_r) => {
+                        __rb_r.rows = __rb_0_0;
+                        __rb_r.pending = __rb_1_0;
+                        __rb_r.pending_adjacent = __rb_2_0;
+                    }
+                    None => {
+                        __rb_h = Rc::new(AnnotationAttachAcc {
+                            rows: __rb_0_0,
+                            pending: __rb_1_0,
+                            pending_adjacent: __rb_2_0,
+                        });
+                    }
+                }
+                __rb_h
+            }
         }
     }
 }

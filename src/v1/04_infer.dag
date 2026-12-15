@@ -3,7 +3,7 @@ module v1.compiler.infer
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
-import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine }
+import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
 import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
@@ -213,7 +213,6 @@ import v1.compiler.infer_emit_info {
   TypeRepr, StructRepr, EnumRepr,
   TypeSummary, EmitGraphInfo, EmitInfoBuildState, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, empty_type_summary_index, is_enum_in_summaries,
   empty_emit_graph_info, empty_type_env, lookup_emit_type_summary,
-  build_struct_field_summaries, build_enum_field_summaries,
   add_emit_item_summary, derive_variant_to_enum, close_fn_fields, empty_type_decl_index, type_decl_index_with_qualified_names
 }
 import v1.compiler.infer_items {
@@ -9075,7 +9074,7 @@ fn builtin_call_application_plan(func_name: String, typed_args: List<Node>, scop
       let subst = build_type_substitution(
         param_templates: templates,
         arg_types: operand_args |> map(ta => expression_value_type(e: arg_value(n: ta))),
-        receiver: receiver, enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names, base_subst: empty_map(), source_indices: source_indices)
+        receiver: receiver, base_subst: empty_map(), source_indices: source_indices)
       sig.params |> enumerate |> flat_map(pair => {
         let param = pair.second
         let matched = typed_args |> enumerate |> filter(ap =>
@@ -10094,7 +10093,38 @@ fn annotate_pattern_parent_enums(pattern: MatchPattern, scrutinee_subject: Patte
             if is_coproduct {
               PatternParentReading { parent_enum: Present { value: scrutinee_name }, identity: variant_parent_identity_of(owner: Present { value: resolved_scrut_node }, scope: scope) }
             } else {
-              PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+              // ALIAS FOLLOW (gunbc#17945 side-chat round 3 P1; roadmap node
+              // emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0). A scrutinee
+              // stamped with an ALIAS of a coproduct (`type PlacementAlias = Placement`) resolves to
+              // the alias node, whose connective is not Disj, so this arm used to answer Unrecovered
+              // and let the emitter ask the LEAF set about the pattern -- where a disagreeing
+              // same-spelling homonym poisons the answer (measured: a fielded arm over a marked
+              // Placement emitted with no Rc handling, rustc E0308 at fx_unrec_marked.rs:46:5 while
+              // the same position in a twin-free closure answered Rc). A declaration is readable HERE,
+              // so the position is routed through the SAME identity authority every other identity
+              // question uses -- declaration_ref_of_declaration_node, settled_head_of_declaration
+              // (the chain walk, same fuel convention as its other in-file caller), and
+              // declaration_node_of_ref -- and a coproduct head answers through
+              // variant_parent_identity_of on the HEAD node. The alias position then carries the
+              // resolved declaration's OWN marking and never consults the leaf set. A non-coproduct
+              // head, an unreadable ref, and a chain exhaustion all keep the old located Unrecovered.
+              match declaration_ref_of_declaration_node(decl: resolved_scrut_node, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+                Absent => PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+                Present { value: d } =>
+                  match settled_head_of_declaration(d: d, source_indices: scope.type_env.source_indices, env: scope.type_env, fuel: 16) {
+                    Absent => PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+                    Present { value: head } =>
+                      match declaration_node_of_ref(d: head, env: scope.type_env) {
+                        Absent => PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+                        Present { value: target } =>
+                          if target.connective == Disj {
+                            PatternParentReading { parent_enum: Present { value: authored_name_at(source_indices: scope.type_env.source_indices, node: target) }, identity: variant_parent_identity_of(owner: Present { value: target }, scope: scope) }
+                          } else {
+                            PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's resolved type is not a coproduct declaration" as NonEmptyStr } }
+                          }
+                      }
+                  }
+              }
             }
           }
         PatternDynamic { span: _ } => PatternParentReading { parent_enum: none, identity: VariantParentUnrecovered { cause: "the scrutinee's type is dynamic" as NonEmptyStr } }
@@ -10967,8 +10997,44 @@ fn qualified_path_has_declared_prefix(index: SymbolIndex, path: String) -> Bool 
   }
 }
 
-fn unresolved_qualified_reference_optional(receiver: Node, root: String, path: String, span: SourceSpan, scope: InferScope) -> InferResult? {
-  if spine_root_is_shadowed(scope: scope, root: root) || name_is_enclosing_declared_type_parameter(name: root, scope: scope) || qualified_path_has_declared_prefix(index: scope.type_env.symbol_index, path: path) {
+// Only an unshadowed root can start a namespace. An ordinary local
+// named x owns x.inner.Tool even if that dotted service also exists.
+fn unshadowed_field_spine(texpr: Node, scope: InferScope) -> FieldAccessSpine? {
+  match field_access_spine(texpr: texpr, source_indices: scope.type_env.source_indices) {
+    Absent => none
+    Present { value: spine } =>
+      if spine_root_is_shadowed(scope: scope, root: spine.root) { none }
+      else { Present { value: spine } }
+  }
+}
+
+// Look up the complete service name. Its prefixes need not be values.
+fn service_spine_projection(spine: FieldAccessSpine, scope: InferScope) -> Node? {
+  match map_get(scope.service_registry, spine.dotted) {
+    Absent => none
+    Present { value: _ } => Present { value: nominal_type_ref(name: spine.dotted) }
+  }
+}
+
+// Both direct calls and the nullary check must leave service operations
+// to the receiver path before looking for a module declaration (#14147).
+fn qualified_method_candidate(recv: Node, method_name: String, scope: InferScope) -> FieldAccessSpine? {
+  match unshadowed_field_spine(texpr: recv, scope: scope) {
+    Absent => none
+    Present { value: spine } =>
+      match service_spine_projection(spine: spine, scope: scope) {
+        Present { value: _ } => none
+        Absent => Present { value: FieldAccessSpine {
+          root: spine.root,
+          dotted: concat(spine.dotted, ".", method_name)
+        } }
+      }
+  }
+}
+
+fn unresolved_qualified_reference_optional(receiver: Node, spine: FieldAccessSpine, span: SourceSpan, scope: InferScope) -> InferResult? {
+  let path = spine.dotted
+  if name_is_enclosing_declared_type_parameter(name: spine.root, scope: scope) || qualified_path_has_declared_prefix(index: scope.type_env.symbol_index, path: path) {
     none
   } else if typed_var_is_unbound(typed: infer_expr(texpr: field_access_spine_root_node(texpr: receiver), scope: scope, expected: none).typed) {
     Present { value: InferResult {
@@ -10980,75 +11046,6 @@ fn unresolved_qualified_reference_optional(receiver: Node, root: String, path: S
   }
 }
 
-fn qualified_value_projection(texpr: Node, scope: InferScope, span: SourceSpan, expected: Node?) -> InferResult? {
-  match field_access_spine(texpr: texpr, source_indices: scope.type_env.source_indices) {
-    Absent => none
-    Present { value: spine } =>
-      match spine_root_is_shadowed(scope: scope, root: spine.root) {
-        true => none
-        false =>
-          match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: spine.dotted) {
-            Absent => none
-            Present { value: decl } =>
-              let raw_value_type = match decl.inferred {
-                Present { value: Resolved { node: rt } } => rt
-                _ => match decl.type_annotation {
-                  Present { value: ann } => ann
-                  Absent => decl
-                }
-              }
-              let declared_type = qualify_borrowed_type_names(
-                n: raw_value_type,
-                owner_module_path: qualified_all_but_last(name: spine.dotted),
-                env: scope.type_env,
-                excluded: empty_map(),
-                keep_existing_occurrence: false
-              )
-              let value_type = qualified_function_value_type(decl: decl, declared: declared_type, expected: expected)
-              Present { value: ok_infer(texpr: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                name: spine.dotted,
-                expr_data: ExprVar { binding_kind: Present { value: FunctionValueBinding } },
-                children: [],
-                inferred: Present { value: Resolved { node: value_type } },
-                span: span,
-                name_span: kernel_span(name: spine.dotted)
-              )) }
-          }
-      }
-  }
-}
-
-// SERVICE NAMES ARE ARBITRARILY SEGMENTED, and this is where that is decided (operator ruling,
-// 2026-09-05: "you should be able to arbitrarily segment any name in the repo"). It resolves the
-// COMPLETE dotted occurrence in one lookup, exactly as qualified_value_projection above resolves a
-// qualified value, and for the same reason: a dotted name is one name, so asking about it once is
-// both the correct question and the cheap one.
-//
-// WHY NOT WALK THE SPINE HOP BY HOP. Because the intermediate hops are not values. Resolving
-// `diagnostic.ipmi.Tool` by first admitting `diagnostic.ipmi` requires giving that prefix a type,
-// and it does not have one — it names no declaration, and nothing in the expression grammar forces
-// a further hop to complete it, so the prefix escapes as an ordinary admissible expression naming
-// nothing. Resolving the whole occurrence never asks about a prefix at all, so the escape has no
-// spelling. It also costs one map_get rather than a scan of the service population per hop.
-//
-// THE SHADOWING CHECK IS LOAD-BEARING and is the same one qualified_value_projection uses: if the
-// spine's root is bound to an ordinary local, then `x.inner.Tool` is a field access on a value that
-// happens to share a root name with a service namespace, and reading it as a service would take the
-// binding away from the local that owns it.
-//
-// WHAT THIS DOES NOT DO: it does not decide that a call is a service call, and it must not be read
-// as making the emitters' spelling-based receiver predicates semantic. Those consume a different
-// judgment and are unchanged by this.
-// THE TWO WHOLE-OCCURRENCE PROJECTIONS, TRIED IN ORDER, so the ExprFieldAccess arm asks one
-// question. A qualified VALUE wins over a service name of the same spelling: a declaration the
-// symbol index can resolve is a stronger claim than a service-registry key, and preferring the
-// registry would let a service name shadow a real declaration.
-// THE NAME SPAN IS A KERNEL SPAN, NOT THE SOURCE SPAN, and the difference is not cosmetic:
-// expr_var_name_at reads a node's name THROUGH its name_span, so a synthetic node pointing at the
-// original source range answers "" rather than the dotted name. That empty name then travels:
-// collect_typed_service_calls records it and emit_func_params renders the service parameter as
-// `: &` with neither identifier nor type — a signature that is syntactically present and useless.
-// qualified_value_projection beside this uses kernel_span for the same reason.
 // A QUALIFIED FUNCTION NAME IN VALUE POSITION IS THE FUNCTION, TYPED BY ITS ARROW -- the same
 // judgment the bare-name arm makes with resolved_callable_type. A function declaration's `inferred`
 // is its RETURN type, so reading it as the value's type typed `pred: m.analyze.finding_is_suspect`
@@ -11068,41 +11065,47 @@ fn qualified_function_value_type(decl: Node, declared: Node, expected: Node?) ->
   }
 }
 
-fn qualified_or_service_projection(texpr: Node, scope: InferScope, span: SourceSpan, expected: Node?) -> InferResult? {
-  match qualified_value_projection(texpr: texpr, scope: scope, span: span, expected: expected) {
-    Present { value: proj } => Present { value: proj }
-    Absent =>
-      match service_spine_projection(texpr: texpr, scope: scope) {
-        Absent =>
-          match field_access_spine(texpr: texpr, source_indices: scope.type_env.source_indices) {
-            Absent => none
-            Present { value: spine } => unresolved_qualified_reference_optional(receiver: field_access_base(texpr: texpr), root: spine.root, path: spine.dotted, span: span, scope: scope)
-          }
-        Present { value: svc_type } =>
-          let svc_name = authored_name_at(source_indices: scope.type_env.source_indices, node: svc_type)
-          Present { value: ok_infer(texpr: make_named_expr_node(
-            occurrence_identity: texpr.occurrence_identity,
-            name: svc_name,
-            expr_data: ExprVar { binding_kind: Present { value: ServiceValueBinding } },
-            children: [],
-            inferred: Present { value: Resolved { node: svc_type } },
-            span: span,
-            name_span: kernel_span(name: svc_name),
-          )) }
-      }
-  }
+// The projected variable uses the whole dotted spelling. A source span
+// for just its last segment would lose the name read by expr_var_name_at.
+fn projected_variable(texpr: Node, name: String, binding: VarBindingKind, value_type: Node) -> InferResult {
+  ok_infer(texpr: make_named_expr_node(
+    occurrence_identity: texpr.occurrence_identity,
+    name: name,
+    expr_data: ExprVar { binding_kind: Present { value: binding } },
+    children: [],
+    inferred: Present { value: Resolved { node: value_type } },
+    span: texpr.span,
+    name_span: kernel_span(name: name)
+  ))
 }
 
-fn service_spine_projection(texpr: Node, scope: InferScope) -> Node? {
-  match field_access_spine(texpr: texpr, source_indices: scope.type_env.source_indices) {
+// Resolve a declared value before trying a service of the same name.
+fn qualified_or_service_projection(texpr: Node, scope: InferScope, expected: Node?) -> InferResult? {
+  match unshadowed_field_spine(texpr: texpr, scope: scope) {
     Absent => none
     Present { value: spine } =>
-      match spine_root_is_shadowed(scope: scope, root: spine.root) {
-        true => none
-        false =>
-          match map_get(scope.service_registry, spine.dotted) {
-            Absent => none
-            Present { value: _ } => Present { value: nominal_type_ref(name: spine.dotted) }
+      match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: spine.dotted) {
+        Present { value: decl } =>
+          let raw = match decl.inferred {
+            Present { value: Resolved { node: rt } } => rt
+            _ => match decl.type_annotation {
+              Present { value: ann } => ann
+              Absent => decl
+            }
+          }
+          let declared = qualify_borrowed_type_names(
+            n: raw, owner_module_path: qualified_all_but_last(name: spine.dotted),
+            env: scope.type_env, excluded: empty_map()
+          )
+          let value_type = qualified_function_value_type(decl: decl, declared: declared, expected: expected)
+          Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: FunctionValueBinding, value_type: value_type) }
+        Absent =>
+          match service_spine_projection(spine: spine, scope: scope) {
+            Present { value: svc_type } =>
+              let name = authored_name_at(source_indices: scope.type_env.source_indices, node: svc_type)
+              Present { value: projected_variable(texpr: texpr, name: name, binding: ServiceValueBinding, value_type: svc_type) }
+            Absent =>
+              unresolved_qualified_reference_optional(receiver: field_access_base(texpr: texpr), spine: spine, span: texpr.span, scope: scope)
           }
       }
   }
@@ -11524,6 +11527,73 @@ fn expected_type_is_set_collection(exp: Node, scope: InferScope) -> Bool {
   }
 }
 
+fn inferred_field_access(
+  texpr: Node, base: Node, name: String, inferred: InferredNode,
+  summary: FieldSummary?, emissions: InferEmissions
+) -> InferResult {
+  InferResult {
+    typed: make_named_expr_node(
+      occurrence_identity: texpr.occurrence_identity,
+      name: name,
+      expr_data: ExprFieldAccess { summary: summary },
+      children: [base],
+      inferred: Present { value: inferred },
+      span: texpr.span,
+      name_span: node_name_span(n: texpr)
+    ),
+    emissions: emissions
+  }
+}
+
+fn infer_instance_field(texpr: Node, scope: InferScope) -> InferResult {
+  let si = scope.type_env.source_indices
+  let name = field_access_field_at(texpr: texpr, source_indices: si)
+  let base = infer_expr(texpr: field_access_base(texpr: texpr), scope: scope, expected: none)
+  let original = resolved_type(n: base.typed)
+  let expansion = if is_deferred_field_access_base(n: original, env: scope.type_env) {
+    NodeResolveResult { resolved: original, diagnostics: [] }
+  } else {
+    expand_type_for_field_access(n: original, env: scope.type_env, module_name: scope.module_name)
+  }
+  let resolved = expansion.resolved
+  let emissions = infer_emissions_concat(left: base.emissions, right: infer_emissions_of_diagnostics(diagnostics: expansion.diagnostics))
+  if resolved.inferred != none && is_compiler_error(inferred: resolved.inferred.value) {
+    return InferResult {
+      typed: make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: SemanticExprError, message: "error type cascade", span: texpr.span),
+      emissions: emissions
+    }
+  }
+  match lookup_field_type_node(n: resolved, field_name: name, source_indices: si) {
+    Present { value: raw } =>
+      let field_type = stamp_field_type_from_decl_params(field_type: raw, serving_decl: resolved, source_indices: si)
+      let summary = match field_summary_for_type(base_type: original, env: scope.type_env, field: name) {
+        Present { value: s } => Present { value: s }
+        Absent => field_summary_for_type(base_type: resolved, env: scope.type_env, field: name)
+      }
+      inferred_field_access(texpr: texpr, base: base.typed, name: name, inferred: Resolved { node: field_type }, summary: summary, emissions: emissions)
+    Absent =>
+      let stored = FieldSummary { access_style: StoredField, value_shape: PlainValue }
+      if is_deferred_field_access_base(n: resolved, env: scope.type_env)
+        && !is_never_constrained_enclosing_generic_base(n: resolved, base_expr: base.typed, scope: scope) {
+        inferred_field_access(texpr: texpr, base: base.typed, name: name,
+          inferred: TypeVariable { id: "field_of_type_var" }, summary: Present { value: stored }, emissions: emissions)
+      } else {
+        match check_service_field_access_node(base_type: original, field: name, service_registry: scope.service_registry, source_indices: si) {
+          Present { value: svc_type } =>
+            inferred_field_access(texpr: texpr, base: base.typed, name: name,
+              inferred: Resolved { node: svc_type }, summary: Present { value: stored }, emissions: emissions)
+          Absent =>
+            let message = concat("no field '", name, "' on type '", type_node_label(n: resolved, source_indices: si), "'")
+            let error = inference_error(message: message, span: texpr.span, module_name: scope.module_name)
+            InferResult {
+              typed: make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: SemanticExprError, message: message, span: texpr.span),
+              emissions: infer_emissions_concat(left: emissions, right: infer_emissions_of_diagnostics(diagnostics: [error]))
+            }
+        }
+      }
+  }
+}
+
 fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResult {
   match texpr.expr_data {
     ExprLiteral { value: lit } =>
@@ -11755,97 +11825,9 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       }
 
     ExprFieldAccess { summary: _ } =>
-      let field_name = field_access_field_at(texpr: texpr, source_indices: scope.type_env.source_indices)
-      let span = texpr.span
-      let base_expr = field_access_base(texpr: texpr)
-      match qualified_or_service_projection(texpr: texpr, scope: scope, span: span, expected: expected) {
-        Present { value: proj } => proj
-        Absent =>
-      let base_result = infer_expr(texpr: base_expr, scope: scope, expected: none)
-      let base_typed = base_result.typed
-      let base_emissions = base_result.emissions
-      let base_rt = resolved_type(n: base_typed)
-      let base_expansion = if is_deferred_field_access_base(n: base_rt, env: scope.type_env) {
-        NodeResolveResult { resolved: base_rt, diagnostics: [] }
-      } else {
-        expand_type_for_field_access(n: base_rt, env: scope.type_env, module_name: scope.module_name)
-      }
-      let resolved_base = base_expansion.resolved
-      let resolved_base_diags = base_expansion.diagnostics
-      let resolved_base_is_error = if resolved_base.inferred != none { is_compiler_error(inferred: resolved_base.inferred.value) } else { false }
-      if resolved_base_is_error {
-        InferResult {
-          typed: make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: SemanticExprError, message: "error type cascade", span: span),
-          emissions: infer_emissions_concat(left: base_emissions, right: infer_emissions_of_diagnostics(diagnostics: resolved_base_diags))
-        }
-      } else {
-      let field_type_lookup = lookup_field_type_node(n: resolved_base, field_name: field_name, source_indices: scope.type_env.source_indices)
-      match field_type_lookup {
-        Present { value: raw_field_type } =>
-
-          let field_type = stamp_field_type_from_decl_params(field_type: raw_field_type, serving_decl: resolved_base, source_indices: scope.type_env.source_indices)
-          let field_summary = match field_summary_for_type(base_type: base_rt, env: scope.type_env, field: field_name) {
-            Present { value: s } => Present { value: s }
-            Absent => field_summary_for_type(base_type: resolved_base, env: scope.type_env, field: field_name)
-          }
-          let fa_texpr = make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-            name: field_name,
-            expr_data: ExprFieldAccess { summary: field_summary },
-            children: [base_typed],
-            inferred: Present { value: Resolved { node: field_type } },
-            span: span,
-            name_span: node_name_span(n: texpr)
-          )
-          InferResult {
-            typed: fa_texpr,
-            emissions: infer_emissions_concat(left: base_emissions, right: infer_emissions_of_diagnostics(diagnostics: resolved_base_diags))
-          }
-        Absent =>
-          let defer_field_miss = is_deferred_field_access_base(n: resolved_base, env: scope.type_env)
-            && !is_never_constrained_enclosing_generic_base(n: resolved_base, base_expr: base_typed, scope: scope)
-          if defer_field_miss {
-            let fa_texpr = make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-              name: field_name,
-              expr_data: ExprFieldAccess { summary: Present { value: FieldSummary { access_style: StoredField, value_shape: PlainValue } } },
-              children: [base_typed],
-              inferred: Present { value: TypeVariable { id: "field_of_type_var" } },
-              span: span,
-              name_span: node_name_span(n: texpr)
-            )
-            InferResult {
-              typed: fa_texpr,
-              emissions: infer_emissions_concat(left: base_emissions, right: infer_emissions_of_diagnostics(diagnostics: resolved_base_diags))
-            }
-          } else {
-            match check_service_field_access_node(base_type: base_rt, field: field_name, service_registry: scope.service_registry, source_indices: scope.type_env.source_indices) {
-              Present { value: svc_type } =>
-                let fa_texpr = make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                  name: field_name,
-                  expr_data: ExprFieldAccess { summary: Present { value: FieldSummary { access_style: StoredField, value_shape: PlainValue } } },
-                  children: [base_typed],
-                  inferred: Present { value: Resolved { node: svc_type } },
-                  span: span,
-                  name_span: node_name_span(n: texpr)
-                )
-                InferResult {
-                  typed: fa_texpr,
-                  emissions: infer_emissions_concat(left: base_emissions, right: infer_emissions_of_diagnostics(diagnostics: resolved_base_diags))
-                }
-              Absent =>
-                let error_message = concat("no field '", field_name, "' on type '", type_node_label(n: resolved_base, source_indices: scope.type_env.source_indices), "'")
-                let fa_texpr = make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: SemanticExprError, message: error_message, span: span)
-                InferResult {
-                  typed: fa_texpr,
-                  emissions: infer_emissions_concat(left: base_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(resolved_base_diags, [inference_error(
-                    message: error_message,
-                    span: span,
-                    module_name: scope.module_name
-                  )])))
-                }
-            }
-          }
-      }
-      }
+      match qualified_or_service_projection(texpr: texpr, scope: scope, expected: expected) {
+        Present { value: projection } => projection
+        Absent => infer_instance_field(texpr: texpr, scope: scope)
       }
 
     ExprCall { call_semantics: _, descent_evidence: _ } =>
@@ -12167,7 +12149,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                         Present { value: acc } => fold_override_map(key: "FoldAccumulator", value: acc)
                         Absent => empty_override_map()
                       }
-                      resolve_type_variables_from_template(template: t, arg_types: call_arg_types, receiver_type: first_arg_type, overrides: fold_overrides, enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names, source_indices: scope.type_env.source_indices)
+                      resolve_type_variables_from_template(template: t, arg_types: call_arg_types, receiver_type: first_arg_type, overrides: fold_overrides, source_indices: scope.type_env.source_indices)
                     } else {
                       KernelTypeBuild { ty: base_result_type, diagnostics: [] }
                     }
@@ -12490,35 +12472,24 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let span = texpr.span
       let recv = method_receiver(texpr: texpr)
       let mc_args = method_arg_nodes(texpr: texpr)
-      let qualified_direct_call = match field_access_spine(texpr: recv, source_indices: scope.type_env.source_indices) {
+      let qualified_direct_call = match qualified_method_candidate(recv: recv, method_name: method_name, scope: scope) {
         Absent => none
-        Present { value: recv_spine } =>
-          match spine_root_is_shadowed(scope: scope, root: recv_spine.root) {
-            true => none
-            false =>
-              let dotted = concat(recv_spine.dotted, ".", method_name)
-              // A service operation is classified BEFORE a module path or a receiver (#14147: the
-              // module-path rewrite turned effect operations into missing functions).
-              match service_spine_projection(texpr: recv, scope: scope) {
-                Present { value: _ } => none
-                Absent =>
-              match declared_module_owner(index: scope.type_env.symbol_index, name: dotted) {
-                Absent => unresolved_qualified_reference_optional(receiver: recv, root: recv_spine.root, path: dotted, span: span, scope: scope)
-                Present { value: _ } =>
-                  Present { value: infer_expr(
-                    texpr: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                      name: dotted,
-                      expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: CallableTargetUndetermined } }, descent_evidence: none },
-                      children: mc_args,
-                      inferred: none,
-                      span: span,
-                      name_span: kernel_span(name: dotted)
-                    ),
-                    scope: scope,
-                    expected: expected
-                  ) }
-              }
-              }
+        Present { value: candidate } =>
+          match declared_module_owner(index: scope.type_env.symbol_index, name: candidate.dotted) {
+            Absent => unresolved_qualified_reference_optional(receiver: recv, spine: candidate, span: span, scope: scope)
+            Present { value: _ } =>
+              Present { value: infer_expr(
+                texpr: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+                  name: candidate.dotted,
+                  expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: CallableTargetUndetermined } }, descent_evidence: none },
+                  children: mc_args,
+                  inferred: none,
+                  span: span,
+                  name_span: kernel_span(name: candidate.dotted)
+                ),
+                scope: scope,
+                expected: expected
+              ) }
           }
       }
       match qualified_direct_call {
@@ -12571,7 +12542,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                     Present { value: acc } => fold_override_map(key: "FoldAccumulator", value: acc)
                     Absent => empty_override_map()
                   }
-                  resolve_type_variables_from_template(template: t, arg_types: mc_arg_types, receiver_type: recv_rt, overrides: mc_fold_overrides, enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names, source_indices: scope.type_env.source_indices)
+                  resolve_type_variables_from_template(template: t, arg_types: mc_arg_types, receiver_type: recv_rt, overrides: mc_fold_overrides, source_indices: scope.type_env.source_indices)
                 } else {
                   KernelTypeBuild { ty: base_result_type, diagnostics: [] }
                 }
@@ -23400,21 +23371,12 @@ fn nullary_callee_spelling(n: Node, scope: InferScope) -> String? {
     ExprMethodCall { method_semantics: _ } =>
       let method_name = expr_method_name_at(texpr: n, source_indices: si)
       let recv = method_receiver(texpr: n)
-      match field_access_spine(texpr: recv, source_indices: si) {
+      match qualified_method_candidate(recv: recv, method_name: method_name, scope: scope) {
         Absent => none
-        Present { value: spine } =>
-          if spine_root_is_shadowed(scope: scope, root: spine.root) {
-            none
-          } else {
-            match service_spine_projection(texpr: recv, scope: scope) {
-              Present { value: _ } => none
-              Absent =>
-                let dotted = concat(spine.dotted, concat(".", method_name))
-                match declared_module_owner(index: scope.type_env.symbol_index, name: dotted) {
-                  Absent => none
-                  Present { value: _ } => Present { value: dotted }
-                }
-            }
+        Present { value: candidate } =>
+          match declared_module_owner(index: scope.type_env.symbol_index, name: candidate.dotted) {
+            Absent => none
+            Present { value: _ } => Present { value: candidate.dotted }
           }
       }
     _ => none
