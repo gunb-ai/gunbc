@@ -42,7 +42,7 @@ import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.tools.util_linux_flock { flock_absolute_path, flock_exclusive_wait_words, flock_program }
 import extdeps.access.posix { FileMode, PermissionBits, file_mode_octal }
-import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture, run_shell_command_stdin_local }
+import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture }
 import std.process { ExitSuccess }
 import extdeps.sudo.elevation { sudo_non_interactive_flag }
 import std.optional { Optional, Present, Absent }
@@ -555,32 +555,56 @@ fn deployment_execution_lease_elevated_stage_dir(lock_path: NonEmptyStr, token: 
 }
 
 // THE PUBLICATION JUDGMENT, PURE over the sequence's exit classes and the destination's post-link probe
-// (production-consumed by the sequence below; the matrix is witnessed claim-for-claim). mkdir's non-zero is
-// the stranded/collision refusal; tee's, chown's and chmod's non-zeros are located refusals (a LEASE
-// IDENTITY may not be published with the wrong bytes, owner or mode — partial publication is never
-// adopted); ln WITHOUT -f is the kernel's own create-only guard: zero admits, non-zero is decided by the
-// FRESH PROBE — a present destination is the race/already-published arm for the verify to judge by kernel
-// type and row (an occupied destination is never parsed out of an error message), an absent one is a
-// located refusal of a link that linked nothing. Cleanup is best effort everywhere: a corpse blocks
-// nothing (a fresh invocation derives a fresh name), a cleanup refusal is APPENDED to a refusal and
-// mutates an admission into nothing.
+// (production-consumed by the sequence below; the matrix is witnessed claim-for-claim). The row stage's
+// non-zero is the entry failing to stage its own bytes create-only — the elevated sequence never started.
+// install -d's non-zero is the stranded/collision refusal. install's non-zero is the located refusal of a
+// PARTIAL publication: with no rostered chown or chmod, that install IS the owner-and-mode act, and a LEASE
+// IDENTITY may not be published with the wrong bytes, owner or mode — partial publication is never adopted.
+// ln -T is the kernel's own create-only guard: -T refuses a DIRECTORY at the destination instead of
+// descending into it, and the link's EEXIST is the refusal — no pre-placement probe (a check before the act
+// is the race); zero admits, non-zero is decided by the FRESH PROBE — a present destination is the
+// race/already-published arm for the verify to judge by kernel type and row (an occupied destination is
+// never parsed out of an error message), an absent one is a located refusal of a link that linked nothing.
+// Cleanup is best effort everywhere: a corpse blocks nothing (a fresh invocation derives a fresh name), a
+// cleanup refusal is APPENDED to a refusal and mutates an admission into nothing.
+data deployment_execution_lease_row_src_prefix: NonEmptyStr = "/tmp/gunbc-deployment-execution-lease-row."
+
+// THE ROW STAGE, written UNELEVATED by the publishing entry's own principal: umask 077 plus shell
+// noclobber (`set -C`) makes the create exact — an existing name refuses rather than truncating — and the
+// token-derived name is validated pid digits, so a pre-created collision is the kernel's EEXIST, refused
+// not adopted. The elevated sequence then copies THESE bytes (read elevated, written nowhere else) and
+// sets owner and mode in the one rostered install; the row never passes through a root-spelled tool.
+fn deployment_execution_lease_row_stage_command(row_src: NonEmptyStr, row: NonEmptyStr) -> ArgvCommand {
+  argv_command(
+    program: lease_sh_program(),
+    arguments: [
+      "-c",
+      "umask 077; set -C; printf '%s\\n' \"$2\" > \"$1\"",
+      "sh",
+      row_src as String,
+      row as String,
+    ],
+  )
+}
+
+fn deployment_execution_lease_row_cleanup_command(row_src: NonEmptyStr) -> ArgvCommand {
+  argv_command(program: lease_sh_program(), arguments: ["-c", "rm -f -- \"$1\"", "sh", row_src as String])
+}
+
 fn deployment_execution_lease_elevated_publish_judgment(
-  mkdir_zero: Bool,
-  tee_zero: Bool,
-  chown_zero: Bool,
-  chmod_zero: Bool,
+  row_stage_zero: Bool,
+  install_dir_zero: Bool,
+  install_final_zero: Bool,
   link_zero: Bool,
   destination_present_after_link: Bool,
   cleanup_zero: Bool,
 ) -> DeploymentExecutionLeasePublish {
-  if !mkdir_zero {
-    PublishRefused { cause: "the private elevated stage directory already exists or could not be created — the publication refuses rather than adopt or truncate a stage it did not create (fail-closed)" as NonEmptyStr }
-  } else if !tee_zero {
-    PublishRefused { cause: "staging the binding row through the elevated publication was refused by the host (fail-closed, nothing is linked)" as NonEmptyStr }
-  } else if !chown_zero {
-    PublishRefused { cause: "the elevated publication could not set the published identity's owner — a lease claim owned by anyone but the install principals would fail the acquisition's verify anyway, so a partial publication is refused rather than linked (fail-closed)" as NonEmptyStr }
-  } else if !chmod_zero {
-    PublishRefused { cause: "the elevated publication could not set the published identity's mode — a lease claim not readable by both writers of this deployment would fail the acquisition's verify anyway, so a partial publication is refused rather than linked (fail-closed)" as NonEmptyStr }
+  if !row_stage_zero {
+    PublishRefused { cause: "the publishing entry could not stage the binding row create-only in its own namespace — the elevated sequence never started: nothing was installed and nothing was linked (fail-closed)" as NonEmptyStr }
+  } else if !install_dir_zero {
+    PublishRefused { cause: "the private elevated stage directory already exists or could not be created by the rostered install -d — the publication refuses rather than adopt, truncate or reach through it" as NonEmptyStr }
+  } else if !install_final_zero {
+    PublishRefused { cause: "the rostered install could not publish the staged row as the identity's final candidate — with no rostered chown or chmod, that install IS the owner-and-mode act: a LEASE IDENTITY may not be published with the wrong bytes, owner or mode, and a partial publication is never adopted" as NonEmptyStr }
   } else if link_zero {
     PublishAdmitted {}
   } else if destination_present_after_link {
@@ -589,48 +613,63 @@ fn deployment_execution_lease_elevated_publish_judgment(
     // not the stage, is the lease, and a corpse carries a dead pid's name.
     PublishRaceOccupied {}
   } else if !cleanup_zero {
-    PublishRefused { cause: "the create-only link ran but named no destination and the private stage could not be cleaned either — written down as it is: the link published nothing and a corpse stands (fail-closed)" as NonEmptyStr }
+    PublishRefused { cause: "the create-only link ran but named no destination and the private stage could not be cleaned either — written down as it is: the publication published nothing and left a corpse" as NonEmptyStr }
   } else {
     PublishRefused { cause: "the create-only link ran but named no destination — the publication published nothing (fail-closed)" as NonEmptyStr }
   }
 }
 
-// THE ELEVATED SEQUENCE, production-consumed by the publisher: mkdir 0700, tee from stdin, chown, chmod,
-// the create-only ln, then rm + rmdir best effort. Each step's EXIT class feeds the pure judgment above;
-// no message text is parsed anywhere. tee echoes to the entry's stdout — the deployment's ground stays
-// silent and the bytes of the claim are verified from the destination afterwards, never trusted from here.
+// THE ELEVATED SEQUENCE, production-consumed by the publisher, runs ONLY rostered words
+// (gunbc.fleet.fleet_posix_accounts::ci_runner_sudo_binaries): the entry's unprivileged noclobber row
+// stage, then install -d (private stage dir 0700, owner and group), then install (the staged row becomes
+// the final candidate with mode, owner and group in one act), then `ln -T` (exact-destination, create-only;
+// -T refuses a directory at the destination), then rm -rf of the stage plus the row source, best effort.
+// EVERY STEP GATES THE NEXT: a refusal stops the chain where it stands — nothing reaches the link after a
+// failed preparation step — and cleanup still runs. No chown, no chmod, no tee, no mkdir, no rmdir stand
+// anywhere in this path; no message text is parsed; the bytes of the claim are verified from the
+// destination afterwards, never trusted from here.
 fn deployment_execution_lease_elevated_publish_sequence(
   program: ProgramIdentity,
   stage_dir: NonEmptyStr,
   stage_file: NonEmptyStr,
+  row_src: NonEmptyStr,
   row: NonEmptyStr,
   lock_path: NonEmptyStr,
   owner_user: NonEmptyStr,
   owner_group: NonEmptyStr,
   mode_word: NonEmptyStr,
 ) -> DeploymentExecutionLeasePublish {
-  let mkdir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["mkdir", "-m", "0700", "--", stage_dir as String]), transport: LocalExec)
-  if !process_outcome_admitted(outcome: mkdir) {
-    deployment_execution_lease_elevated_publish_judgment(mkdir_zero: false, tee_zero: false, chown_zero: false, chmod_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
+  let row_stage = run_shell_command_capture(command: deployment_execution_lease_row_stage_command(row_src: row_src, row: row), transport: LocalExec)
+  if !process_outcome_admitted(outcome: row_stage) {
+    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
   } else {
-    let tee = run_shell_command_stdin_local(command: deployment_execution_lease_elevated_argv(program: program, words: ["tee", "--", stage_file as String]), stdin_payload: concat(row as String, "\n"))
-    let chown = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["chown", "--", concat(concat(owner_user as String, ":"), owner_group as String), stage_file as String]), transport: LocalExec)
-    let chmod = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["chmod", "--", mode_word as String, stage_file as String]), transport: LocalExec)
-    let link = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["ln", "--", stage_file as String, lock_path as String]), transport: LocalExec)
-    let probe_now = deployment_execution_lease_path_probe(
-      read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
-    )
-    let rm = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-f", "--", stage_file as String]), transport: LocalExec)
-    let rmdir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rmdir", "--", stage_dir as String]), transport: LocalExec)
-    deployment_execution_lease_elevated_publish_judgment(
-      mkdir_zero: true,
-      tee_zero: match tee { ExitSuccess => true _ => false },
-      chown_zero: process_outcome_admitted(outcome: chown),
-      chmod_zero: process_outcome_admitted(outcome: chmod),
-      link_zero: process_outcome_admitted(outcome: link),
-      destination_present_after_link: match probe_now { PathPresentObserved { inode_identity: _, kind: _ } => true _ => false },
-      cleanup_zero: process_outcome_admitted(outcome: rm) && process_outcome_admitted(outcome: rmdir),
-    )
+    let install_dir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-d", "-m", "0700", "-o", owner_user as String, "-g", owner_group as String, "--", stage_dir as String]), transport: LocalExec)
+    if !process_outcome_admitted(outcome: install_dir) {
+      let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+      deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_src))
+    } else {
+      let install_final = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-m", mode_word as String, "-o", owner_user as String, "-g", owner_group as String, "--", row_src as String, stage_file as String]), transport: LocalExec)
+      if !process_outcome_admitted(outcome: install_final) {
+        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
+      } else {
+        let link = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["ln", "-T", "--", stage_file as String, lock_path as String]), transport: LocalExec)
+        let probe_now = deployment_execution_lease_path_probe(
+          read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
+        )
+        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(
+          row_stage_zero: true,
+          install_dir_zero: true,
+          install_final_zero: true,
+          link_zero: process_outcome_admitted(outcome: link),
+          destination_present_after_link: match probe_now { PathPresentObserved { inode_identity: _, kind: _ } => true _ => false },
+          cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src),
+        )
+      }
+    }
   }
 }
 
@@ -1110,6 +1149,7 @@ fn deployment_execution_lease_publish_claim_elevated(
                       program: elevated_program,
                       stage_dir: deployment_execution_lease_elevated_stage_dir(lock_path: lock_path, token: mint_token) as NonEmptyStr,
                       stage_file: concat(deployment_execution_lease_elevated_stage_dir(lock_path: lock_path, token: mint_token), "/row") as NonEmptyStr,
+                      row_src: concat(deployment_execution_lease_row_src_prefix as String, mint_token) as NonEmptyStr,
                       row: row,
                       lock_path: lock_path,
                       owner_user: owner_user,

@@ -541,15 +541,23 @@ fn argv_command(program: ProgramIdentity, arguments: List<String>) -> ArgvComman
     // fixed scripts ride, the self-image observation legs ($PPID, /proc/<pid>/exe readlink, sha256 of the
     // running image and of the re-invocation target), and the child's admitted-image recheck that consumes
     // them. ACQUISITION CREATES NOTHING: the bind verifies an established row and flock-holds it, so no
-    // principal ever needs directory-write to ACQUIRE an existing row. PUBLICATION RIDES THE SUDO ROWS:
-    // deployment_execution_lease_elevated_argv mints each step of the staged create-only publish
-    // (mkdir 0700 stage, tee, chown, chmod, create-only ln, rm, rmdir) as ONE reviewed non-interactive
+    // principal ever needs directory-write to ACQUIRE an existing row. PUBLICATION RIDES THE SUDO ROWS,
+    // EACH ONE INSIDE THE APPROVED RUNNER ROSTER (fleet_posix_accounts::ci_runner_sudo_binaries — with
+    // the single operator-approved addition of ln, escalation msg_8b80b757):
+    // deployment_execution_lease_elevated_argv mints each elevated step of the staged create-only publish
+    // (install -d 0700 private stage, install as the ONE rostered owner-and-mode act — no chown, no chmod,
+    // no tee, no mkdir; ln -T create-only, rm stage cleanup) as ONE reviewed non-interactive
     // sudo -n row with an end-of-options guard, admitted only through the deployment's install authority.
+    // The two row builders are the UNELEVATED prelude and postscript, written by the acquiring principal
+    // in its own namespace: the create-only noclobber stage of the binding row (umask 077, set -C, printf
+    // redirect — the kernel's EEXIST refuses a pre-created collision) and the best-effort row cleanup.
     decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "deployment_execution_lease_probe_command"),
     decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "deployment_execution_lease_base_root_guard_command"),
     decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "deployment_execution_lease_invocation_capture_command"),
     decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "deployment_execution_lease_verify_command"),
     decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "deployment_execution_lease_elevated_argv"),
+    decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "deployment_execution_lease_row_stage_command"),
+    decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "deployment_execution_lease_row_cleanup_command"),
     decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "lease_self_sh_command"),
     decl_ref(module_path: "test.claim.live_deploy.release_pair_activation_exec_witness", decl_name: "w_argv"),
     decl_ref(module_path: "test.claim.live_deploy.release_pair_launcher_witness", decl_name: "w_l_argv"),
