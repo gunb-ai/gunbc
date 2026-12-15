@@ -363,7 +363,14 @@ pub fn seed_build(checkout: &Path, target_dir: &Path) -> SeedOutcome {
         Err(reason) => return refused(reason),
     };
     SeedOutcome::Done {
-        stdout_line: bin.display().to_string(),
+        stdout_line: {
+            let abs = if bin.is_absolute() {
+                bin.clone()
+            } else {
+                std::env::current_dir().map_or_else(|_| bin.clone(), |cwd| cwd.join(&bin))
+            };
+            abs.display().to_string()
+        },
         summary: format!("seed build: materialized {written} mirrors"),
     }
 }

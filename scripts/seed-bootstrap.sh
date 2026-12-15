@@ -9,5 +9,6 @@ if [ ! -f "$CHECKOUT/src/v1/seed-pin/Cargo.toml" ] || [ ! -f "$CHECKOUT/src/v1/s
   echo "seed bootstrap: refused: the pin directory $CHECKOUT/src/v1/seed-pin is missing its manifest or lockfile" >&2
   exit 1
 fi
-cargo build --release --locked --manifest-path "$CHECKOUT/src/v1/seed-pin/Cargo.toml" --target-dir "$CHECKOUT/src/v1/seed-pin/target" -p v1-compiler --features v1-compiler/pinned_stage --bin gunbc-pinned
-"$CHECKOUT/src/v1/seed-pin/target/release/gunbc-pinned" stage0 seed-build checkout "$CHECKOUT" target-dir "$TARGET"
+cd "$CHECKOUT"
+cargo build --release --locked --manifest-path src/v1/seed-pin/Cargo.toml --target-dir src/v1/seed-pin/target -p v1-compiler --features v1-compiler/pinned_stage --bin gunbc-pinned
+src/v1/seed-pin/target/release/gunbc-pinned stage0 seed-build checkout . target-dir "$TARGET"
