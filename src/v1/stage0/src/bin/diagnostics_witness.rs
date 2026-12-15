@@ -406,12 +406,94 @@ fn constructor_owner_ruling_walls() {
     );
 }
 
+/// AMBIGUITY REFUSALS ARE SITED AT THE REFERENCE, NOT AT THE MODULE HEAD
+/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
+///
+/// A bare spelling resolved through a scope carrying two declarers is refused by the emitter's
+/// reference-derived pass. That pass walks authored NODES, and until this change it dropped every
+/// node on the way into a refusal: the candidate walk collapsed to names, `unique_strings`
+/// collapsed them further, and the row's carrier had no field for a site -- so the refusal was
+/// stamped with the MODULE node's span, byte zero of the file, and readers of a 336-source closure
+/// were handed `entry.dag:1:1` for a read the compiler had held in hand. The sibling advisory of
+/// the same walk (`UnlistedImportUse`, raised at resolve time from the node) was correctly located
+/// in the very same compile, which is what pins the defect to the carrier rather than to the
+/// resolver or to the renderer.
+///
+/// Two specimens, because the walk has two producers of the ambiguous leaf and each reads a
+/// different node family: a bare reference in a FUNCTION SIGNATURE, and a bare reference in a
+/// DATA ANNOTATION plus its record literal. Each asserts the class still refuses (the fix must not
+/// silence it), the exact authored token, and -- the RED this case was written against -- that the
+/// answer is not the module head.
+fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+
+    let signature_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field + a_probe(x) + b_probe(x) }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n";
+    let data_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\ndata entry_leaf: Leaf = Leaf { field: 7 }\n\ndata entry_used: Int = a_probe(entry_leaf) + b_probe(entry_leaf)\n";
+
+    for (label, entry, expected_line, expected_col) in [
+        ("signature_position", signature_entry, 6_i64, 19_i64),
+        ("data_annotation", data_entry, 6_i64, 18_i64),
+    ] {
+        let result = compile_multi(&[
+            ("ambloc/a.dag", peer_a),
+            ("ambloc/b.dag", peer_b),
+            ("ambloc/entry.dag", entry),
+        ]);
+        let refusals: Vec<&ErrorNode> = result
+            .diagnostics
+            .iter()
+            .map(|d| &**d)
+            .filter(|d| {
+                matches!(
+                    &*d.diagnostic,
+                    CompilerDiagnostic::AmbiguousReference { .. }
+                )
+            })
+            .collect();
+        assert_eq!(
+            refusals.len(),
+            1,
+            "{label}: exactly one ambiguous-reference refusal is expected, got {}: {:?}",
+            refusals.len(),
+            diagnostic_messages(&result)
+        );
+        let refusal = refusals[0];
+        let message = diagnostic_to_message(refusal.diagnostic.clone());
+        assert!(
+            message.contains("Leaf")
+                && message.contains("ambloc.a")
+                && message.contains("ambloc.b"),
+            "{label}: the refusal must name the spelling and both declarers: {message}"
+        );
+        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire: {message}"
+        );
+        assert_eq!(
+            (line, col),
+            (expected_line, expected_col),
+            "{label}: the refusal must be sited at the authored token of the bare spelling: {message}"
+        );
+    }
+}
+
 fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
     match suite {
-        SUITE_IMPORT_RESOLUTION => Ok(vec![(
-            "import_resolution_variants_and_span",
-            import_resolution_variants_and_span,
-        )]),
+        SUITE_IMPORT_RESOLUTION => Ok(vec![
+            (
+                "import_resolution_variants_and_span",
+                import_resolution_variants_and_span,
+            ),
+            (
+                "ambiguous_reference_refusal_is_sited_at_the_occurrence",
+                ambiguous_reference_refusal_is_sited_at_the_occurrence,
+            ),
+        ]),
         SUITE_REEXPORT_SURFACE => Ok(vec![(
             "reexport_surface_missing_variant",
             reexport_surface_missing_variant,

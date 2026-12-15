@@ -99,12 +99,12 @@ test fn cross_module_candidate_with_export_proof_survives() -> Bool {
 
 test fn census_counts_each_arm_separately() -> Bool {
   let rows = [
-    ReferenceDerivedCandidateRow { module_name: "m", name: "a", disposition: CandidateSurvived { provider_module: "p" } },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "b", disposition: CandidateOwnModule },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "c", disposition: CandidateRegistryAbsent },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" } },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "e", disposition: CandidateVariantDelegatedToParent { parent_enum: "E" } },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "f", disposition: CandidateVariantParentUnresolved }
+    ReferenceDerivedCandidateRow { module_name: "m", name: "a", disposition: CandidateSurvived { provider_module: "p" }, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "b", disposition: CandidateOwnModule, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "c", disposition: CandidateRegistryAbsent, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" }, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "e", disposition: CandidateVariantDelegatedToParent { parent_enum: "E" }, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "f", disposition: CandidateVariantParentUnresolved, occurrence: none }
   ]
   let census = reference_derived_census(rows: rows)
   census.candidates == 6
@@ -220,18 +220,18 @@ test fn non_variant_name_still_answers_registry_absent() -> Bool {
 
 test fn only_export_proof_failed_produces_a_diagnostic() -> Bool {
   let rows = [
-    ReferenceDerivedCandidateRow { module_name: "m", name: "a", disposition: CandidateSurvived { provider_module: "p" } },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "b", disposition: CandidateOwnModule },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "e", disposition: CandidateVariantDelegatedToParent { parent_enum: "E" } },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "c", disposition: CandidateRegistryAbsent },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" } }
+    ReferenceDerivedCandidateRow { module_name: "m", name: "a", disposition: CandidateSurvived { provider_module: "p" }, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "b", disposition: CandidateOwnModule, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "e", disposition: CandidateVariantDelegatedToParent { parent_enum: "E" }, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "c", disposition: CandidateRegistryAbsent, occurrence: none },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" }, occurrence: none }
   ]
   reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span()) |> count == 1
 }
 
 test fn the_export_unproven_diagnostic_is_advisory() -> Bool {
   let rows = [
-    ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" } }
+    ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" }, occurrence: none }
   ]
   reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span())
     |> all(e => !is_error_diagnostic(d: e.diagnostic))
@@ -241,14 +241,14 @@ data registry_absent_not_surfaced_note: String = "The RED that keeps registry-ab
 
 test fn registry_absent_produces_no_diagnostic() -> Bool {
   let rows = [
-    ReferenceDerivedCandidateRow { module_name: "m", name: "bool", disposition: CandidateRegistryAbsent }
+    ReferenceDerivedCandidateRow { module_name: "m", name: "bool", disposition: CandidateRegistryAbsent, occurrence: none }
   ]
   reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span()) |> count == 0
 }
 
 test fn the_export_unproven_message_names_its_own_remedy() -> Bool {
   let rows = [
-    ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" } }
+    ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" }, occurrence: none }
   ]
   reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span())
     |> all(e => string_contains(s: diagnostic_to_message(d: e.diagnostic), pattern: "NOT an import"))
@@ -262,13 +262,30 @@ fn fixture_homonym_registry() -> Map<String, ItemInfo> {
   )
 }
 
+data unsited_leaf_ambiguity_wall_note: String = "The refusal a CandidateLeafAmbiguous row gets when it arrives with no occurrence is NOT an ambiguity refusal. A reference-grain refusal sited on a module head asks the reader to hunt a whole file for a read the compiler had in hand, and it is the defect this change exists to retire; an un-sitable name from the walk is an internal defect of the walk, and it is reported as one -- with the module span, which is all a module-grain fact is allowed to claim -- rather than passing for a located reference refusal. That is why this row asserts the ABSENCE of the ambiguity message on the unsited form and its PRESENCE on the sited form: the pair is what makes the module span unwritable as a fallback for an ambiguity."
+
+fn fixture_occurrence_span() -> SourceSpan {
+  SourceSpan { file: "fixture/consumer.dag", start: 137, end: 145 }
+}
+
 test fn a_leaf_naming_two_declarations_refuses_naming_both() -> Bool {
   let rows = [
-    ReferenceDerivedCandidateRow { module_name: "m", name: "BitWidth", disposition: CandidateLeafAmbiguous }
+    ReferenceDerivedCandidateRow { module_name: "m", name: "BitWidth", disposition: CandidateLeafAmbiguous, occurrence: Present { value: fixture_occurrence_span() } }
   ]
   let diagnostics = reference_derived_row_diagnostics(rows: rows, registry: fixture_homonym_registry(), module_span: no_span())
   let messages = diagnostics |> map(e => diagnostic_to_message(d: e.diagnostic))
   (diagnostics |> count) == 1
     && diagnostics |> all(e => is_error_diagnostic(d: e.diagnostic))
     && messages |> all(m => string_contains(s: m, pattern: "ambiguous reference 'BitWidth'") && string_contains(s: m, pattern: "std.measure") && string_contains(s: m, pattern: "test.fixture.qualified_alias_homonym"))
+}
+
+test fn an_unsited_leaf_ambiguity_is_refused_as_a_walk_defect_not_as_an_ambiguity() -> Bool {
+  let rows = [
+    ReferenceDerivedCandidateRow { module_name: "m", name: "BitWidth", disposition: CandidateLeafAmbiguous, occurrence: none }
+  ]
+  let diagnostics = reference_derived_row_diagnostics(rows: rows, registry: fixture_homonym_registry(), module_span: no_span())
+  let messages = diagnostics |> map(e => diagnostic_to_message(d: e.diagnostic))
+  (diagnostics |> count) == 1
+    && diagnostics |> all(e => is_error_diagnostic(d: e.diagnostic))
+    && messages |> all(m => !string_contains(s: m, pattern: "ambiguous reference") && string_contains(s: m, pattern: "carries no authored occurrence"))
 }
