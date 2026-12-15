@@ -225,6 +225,7 @@ pub enum FuncSigLookup {
     FuncSigResolved {
         sig: Rc<ResolvedFuncSig>,
         declared: Rc<DeclaredCallableIdentity>,
+        selected_declaration: Option<Rc<Node>>,
     },
     FuncSigUnresolved,
     FuncSigAmbiguous {
@@ -432,6 +433,7 @@ pub fn decide_callable_candidates(candidates: Rc<Vec<Rc<CallableCandidate>>>) ->
     crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable { identity: identity, .. } => Rc::new(FuncSigLookup::FuncSigResolved {
     sig: only.sig.clone(),
     declared: identity.clone(),
+    selected_declaration: std::option::Option::None,
 }),
     crate::v1_compiler_infer_sigs::CallableIdentity::BuiltinCallable { primitive_name: _, .. } => Rc::new(FuncSigLookup::FuncSigUnresolved),
 },
@@ -512,6 +514,7 @@ pub fn lookup_resolved_sig(env: Rc<ResolvedFuncEnv>, name: String) -> Rc<FuncSig
                 owner_module_path: env.name.clone(),
                 decl_name: name.clone(),
             }),
+            selected_declaration: std::option::Option::None,
         }),
         std::option::Option::None => {
             if v1_rt::name_resolution_policy_is_namespace_only() {
@@ -546,6 +549,7 @@ pub fn lookup_resolved_sig(env: Rc<ResolvedFuncEnv>, name: String) -> Rc<FuncSig
                                 owner_module_path: found.owner_module_path.clone(),
                                 decl_name: name.clone(),
                             }),
+                            selected_declaration: std::option::Option::None,
                         }),
                         std::option::Option::None => Rc::new(FuncSigLookup::FuncSigUnresolved),
                     }

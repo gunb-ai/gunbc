@@ -19634,7 +19634,21 @@ Rc::new(InferResult {
                                             match infer_variant_constructor_call(texpr.occurrence_identity.clone(), func_name.clone(), call_args.clone(), span.clone(), crate::v1_std_core::node_name_span(texpr.clone()), scope.clone(), expected.clone()) {
     Some(ctor_result) => ctor_result.clone(),
     std::option::Option::None => {
-                                                let data_value_decl = crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone());
+                                                let data_value_decl = match (*call_target.clone()).clone() {
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => if local_binding_callably_admitted(b.clone(), scope.clone()) {
+                                                    std::option::Option::None
+                                                } else {
+                                                    match b.resolved.type_annotation.clone() {
+    Some(_) => Some(Rc::new(BorrowedCensusDecl {
+    owner_module_path: scope.module_name.clone(),
+    node: b.resolved.clone(),
+})),
+    std::option::Option::None => std::option::Option::None,
+}
+                                                },
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
+    _ => crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()),
+};
 let data_value_gate = match data_value_decl.clone() {
     Some(dvd) => {
                                                     let data_callable = data_declared_callability(scope.type_env.clone(), dvd.clone());
@@ -33023,24 +33037,36 @@ pub fn call_target_for_direct_call(
                     crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved {
                         sig: s,
                         declared: d,
+                        selected_declaration: sd,
                         ..
-                    } => match crate::v1_compiler_infer_lookup::census_data_item_decl(
-                        scope.type_env.clone(),
-                        func_name.clone(),
-                    ) {
-                        Some(dd) => {
-                            match data_declared_callability(scope.type_env.clone(), dd.clone()) {
-                                Some(_) => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
-                                    sig: s.clone(),
-                                    declared: d.clone(),
-                                }),
-                                std::option::Option::None => {
-                                    Rc::new(CallTargetOutcome::CallableUnresolved {
-                                        name: func_name.clone(),
-                                    })
+                    } => match sd.clone() {
+                        Some(dd) => match dd.module_item_kind.clone() {
+                            crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => {
+                                match data_declared_callability(
+                                    scope.type_env.clone(),
+                                    Rc::new(BorrowedCensusDecl {
+                                        owner_module_path: d.owner_module_path.clone(),
+                                        node: dd.clone(),
+                                    }),
+                                ) {
+                                    Some(_) => {
+                                        Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                                            sig: s.clone(),
+                                            declared: d.clone(),
+                                        })
+                                    }
+                                    std::option::Option::None => {
+                                        Rc::new(CallTargetOutcome::CallableUnresolved {
+                                            name: func_name.clone(),
+                                        })
+                                    }
                                 }
                             }
-                        }
+                            _ => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                                sig: s.clone(),
+                                declared: d.clone(),
+                            }),
+                        },
                         std::option::Option::None => {
                             Rc::new(CallTargetOutcome::DeclaredCallableResolved {
                                 sig: s.clone(),
@@ -33113,14 +33139,23 @@ pub fn call_target_for_direct_call(
 },
     crate::v1_compiler_infer_method::NonDeclarationBinding::DeclarationOnly => match crate::v1_compiler_infer_lookup::census_declaration_identity(scope.type_env.clone(), func_name.clone()) {
     Some(bd) => match (*crate::v1_compiler_infer_lookup::func_sig_from_global_bare(scope.type_env.clone(), func_name.clone())).clone() {
-    crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved { sig: s, declared: d, .. } => match crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()) {
-    Some(dd) => match data_declared_callability(scope.type_env.clone(), dd.clone()) {
+    crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved { sig: s, declared: d, selected_declaration: sd, .. } => match sd.clone() {
+    Some(dd) => match dd.module_item_kind.clone() {
+    crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => match data_declared_callability(scope.type_env.clone(), Rc::new(BorrowedCensusDecl {
+    owner_module_path: d.owner_module_path.clone(),
+    node: dd.clone(),
+})) {
     Some(_) => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
     sig: s.clone(),
     declared: d.clone(),
 }),
     std::option::Option::None => Rc::new(CallTargetOutcome::CallableUnresolved {
     name: func_name.clone(),
+}),
+},
+    _ => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+    sig: s.clone(),
+    declared: d.clone(),
 }),
 },
     std::option::Option::None => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
@@ -47393,6 +47428,35 @@ pub fn discriminant_waiver_eligible(target: Option<Rc<CallTargetIdentity>>) -> b
                 || discriminant_bare_legacy_exception(y.clone()))
         }
         std::option::Option::None => false,
+    }
+}
+
+pub fn local_binding_callably_admitted(binding: Rc<TypeBinding>, scope: Rc<InferScope>) -> bool {
+    {
+        let ann_arrow = match binding.resolved.type_annotation.clone() {
+            Some(ann) => {
+                if (ann.connective.clone() == Connective::Arrow) {
+                    true
+                } else {
+                    (crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(
+                        ann.clone(),
+                        scope.type_env.clone(),
+                        scope.module_name.clone(),
+                    )
+                    .connective
+                    .clone()
+                        == Connective::Arrow)
+                }
+            }
+            std::option::Option::None => false,
+        };
+        let inf_arrow = match binding.resolved.inferred.clone().as_deref().cloned() {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: inf, .. }) => {
+                (inf.connective.clone() == Connective::Arrow)
+            }
+            _ => false,
+        };
+        (ann_arrow.clone() || inf_arrow.clone())
     }
 }
 
