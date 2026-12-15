@@ -4,7 +4,7 @@ import std.types { Bool, Int, List, Map }
 import std.algebra { string_contains, Cons, Empty, fold_list, is_empty, length, list_head, list_map, list_reverse, skip, empty_map, map_contains_key, map_insert, map_lookup, collection_concat_shape, collection_join_shape }
 import std.optional { Absent, Optional, Present }
 import std.integer { int_to_decimal_string }
-import v2.cli.parse_verdict_reuse { ParseVerdictBase, ParseVerdictReuseCounts, parse_verdict_reuse_counts_zero, parse_verdict_reuse_counts_add, parse_verdict_reuse_counts_text }
+import v2.cli.parse_verdict_reuse { ParseVerdictBase, ParseVerdictReuseCounts, parse_verdict_reuse_counts_zero, parse_verdict_reuse_counts_add, parse_verdict_reuse_counts_digested, parse_verdict_reuse_counts_text }
 import gunbc.parse_population_refusals { RefusalClass, parse_population_declared_refusal_classes }
 import gunbc.parse_verdict_schema {
   ParseVerdictStanding,
@@ -425,6 +425,19 @@ fn population_parse_counted(tally: PopulationParse, standing: Optional<ParseVerd
   }
 }
 
+fn population_parse_hashed(tally: PopulationParse) -> PopulationParse {
+  PopulationParse {
+    parsed: tally.parsed,
+    declared: tally.declared,
+    roster: tally.roster,
+    judged: tally.judged,
+    refusals: tally.refusals,
+    accepted_receipts: tally.accepted_receipts,
+    receipts: tally.receipts,
+    reuse: ParseVerdictReuse { base: tally.reuse.base, counts: parse_verdict_reuse_counts_digested(counts: tally.reuse.counts) }
+  }
+}
+
 fn population_parse_member(env: AcquisitionEnv, name: String, tally: PopulationParse) -> PopulationParse {
   match population_member(layout: env.layout, bindings: env.bindings, name: name) {
     PopulationMemberRefused { cause: cause } =>
@@ -459,7 +472,7 @@ fn population_parse_member(env: AcquisitionEnv, name: String, tally: PopulationP
               }
             other => other
           }
-          let counted = population_parse_counted(tally: tally, standing: Present { value: standing })
+          let counted = population_parse_counted(tally: population_parse_hashed(tally: tally), standing: Present { value: standing })
           match standing {
             Reused => population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest })
             _ =>
@@ -471,7 +484,7 @@ fn population_parse_member(env: AcquisitionEnv, name: String, tally: PopulationP
         }
         WalkNeedsPublication => {
           let source_digest = content_hash_atom(value: member.content).digest as String
-          let counted = population_parse_counted(tally: tally, standing: Absent)
+          let counted = population_parse_counted(tally: population_parse_hashed(tally: tally), standing: Absent)
           match acquisition_parse(env: env, file: member.file, content: member.content) {
             MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest })
             MemberParseRefused { cause: cause, at: at } => population_parse_refused(tally: counted, key: key, cause: cause, at: at)
