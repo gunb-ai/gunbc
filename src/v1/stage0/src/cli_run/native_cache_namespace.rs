@@ -248,7 +248,8 @@ mod runner_cache_namespace_tests {
         // Absence is restored too: with no prior binding, drop removes the runner's bind and
         // leaves the variable unset (the ambient authority, not a stale namespace path).
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
-        let ns3 = provision_cache_namespace("a_probe_claim").expect("provision without a prior binding");
+        let ns3 =
+            provision_cache_namespace("a_probe_claim").expect("provision without a prior binding");
         assert_eq!(
             std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
             ns3.path().display().to_string()
