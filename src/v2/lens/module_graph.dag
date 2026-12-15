@@ -1742,7 +1742,8 @@ fn declared_facts_closing_import_modules(
 // consumes these; no consumer of this route may re-read a carried file.
 type ClosureFactsAndObservations {
   facts: List<ModuleDeclarationFact>,
-  observations: List<ObservedSourceRead>
+  observations: List<ObservedSourceRead>,
+  reached: FreeMonoid<String>
 }
 
 fn declared_facts_and_observations_closing_import_modules(
@@ -1771,7 +1772,8 @@ fn declared_facts_and_observations_closing_import_modules(
     outcome_accepted(
       value: ClosureFactsAndObservations {
         facts: walked.facts,
-        observations: walked.observations
+        observations: walked.observations,
+        reached: walked.reached
       }
     )
   } else {
@@ -1780,6 +1782,30 @@ fn declared_facts_and_observations_closing_import_modules(
       unreadable: walked.unreadable
     )
   }
+}
+
+fn facts_of_module_names(
+  names: FreeMonoid<String>
+) -> List<ModuleDeclarationFact> {
+  // MUTATION (red-control reread-f3): the anti-minimization probe. Ignore the rows the walk
+  // carried and answer each reached name with a fresh keyed read of its file.
+  fold_list(
+    xs: names,
+    empty: no_declaration_facts,
+    cons: fn(acc, name) {
+      fold_list(
+        xs: module_declaration_facts_via_read(module_name: name),
+        empty: acc,
+        cons: fn(inner, fact) {
+          if fact_path_already_present(xs: inner, fact: fact) {
+            inner
+          } else {
+            list_snoc_item(xs: inner, item: fact)
+          }
+        }
+      )
+    }
+  )
 }
 
 fn reference_derived_resolution_facts(
@@ -1808,8 +1834,17 @@ fn reference_derived_resolution_facts(
       pool_roots: pool_roots
     ),
     f: fn(closure) {
-      let declared = closure.facts
+      // MUTATION (red-control reread-f3): the carried rows are ignored; each reached name is
+      // re-read by name through the door instead of using the value the walk already computed.
+      let declared = facts_of_module_names(names: closure.reached)
         |> filter(fact => !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude_substrings))
+      bind_outcome(
+        o: observe_declared_paths(declared: declared, pool_roots: pool_roots),
+        f: fn(reobserved) {
+      // MUTATION (red-control reread-f3): the carried witnesses are ignored; each declared path
+      // is observed again from disk.
+      let observations = reobserved
+        |> filter(observation => !reference_derived_path_excluded(path: observation.source_ref.path, exclude_substrings: exclude_substrings))
       // The carried observations arrive path-unique from the same walk as the carried rows (one
       // step, one observation per located path), so after the same exclusion predicate the two
       // populations agree by construction. A disagreement is a broken invariant, not a tolerated
@@ -1856,6 +1891,8 @@ fn reference_derived_resolution_facts(
         }
       )
       }
+        }
+      )
     }
   )
 }
