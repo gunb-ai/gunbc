@@ -6,6 +6,7 @@ import extdeps.exec.command { ArgvCommand, LocalExec }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.filesystem.filesystem_io {
   Filesystem,
+  filesystem_read_outcome,
   FilesystemEntryLookup,
   filesystem_link_create_new,
   FilesystemLinked,
@@ -108,7 +109,7 @@ import std.host_text { string_split_on, trim }
 import std.nat { Nat }
 import std.integer { int_to_decimal_string }
 import extdeps.posix.sh_invocation { posix_sh_program_command }
-import extdeps.tools.gnu_coreutils { cat_command, cat_file_command, ln_symbolic_command, mv_exact_destination_command }
+import extdeps.tools.gnu_coreutils { cat_command, ln_symbolic_command, mv_exact_destination_command }
 import extdeps.linux.proc_pid { proc_pid_leaf_path, ProcPidExe }
 import extdeps.linux.proc_stat { proc_stat_path }
 import gunbc.build_cache.build_cache_endpoint_observe { boot_id_read_command }
@@ -158,9 +159,10 @@ fn exec_observe_staging(base_root: String) -> PairStagingLinkObservation {
 
 fn exec_observe_receipt(base_root: String, expected_head: CommitSha, expected_digest: NonEmptyStr) -> PairReceiptObservation {
   let receipt_path = release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: expected_head })
+  let read = Filesystem.Read(path: receipt_path)
   release_pair_receipt_observation(
     presence: host_entry_lookup_reading(path: receipt_path),
-    read: run_shell_command_capture(command: cat_file_command(path: receipt_path), transport: LocalExec),
+    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
     expected_head: expected_head,
     expected_digest: expected_digest
   )
@@ -739,7 +741,8 @@ fn exec_launcher_admit(base_root: String) -> PairStartupAdmission {
           LocusAdmitted { head: head, locus: _ } => {
             let receipt_path =
               release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: head })
-            run_shell_command_capture(command: cat_file_command(path: receipt_path), transport: LocalExec)
+            let read = Filesystem.Read(path: receipt_path)
+            filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
           }
           LocusRefused { cause: _ } => ProcessOutputAbsent
         }

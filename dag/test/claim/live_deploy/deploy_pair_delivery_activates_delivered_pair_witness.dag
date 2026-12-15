@@ -23,6 +23,9 @@ import extdeps.filesystem.filesystem_io {
   FilesystemEntryPresentByLookup,
   FilesystemEntryAbsentByLookup,
   FilesystemEntryUnobservable,
+  FilesystemReadOutcome,
+  FilesystemReadSucceeded,
+  FilesystemReadRefused,
 }
 import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
 import gunbc.live_deploy.release_pair_activation {
@@ -209,34 +212,40 @@ fn receipt_text(revision: String, digest: String) -> String {
   concat("candidate_revision=", concat(revision, concat("\ninstalled_digest=", digest)))
 }
 
-fn receipt_matching() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_b_hex()) }
+fn receipt_matching() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) }
 }
-fn receipt_with_digest_c() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_c_hex()) }
+fn receipt_with_digest_c() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_c_hex()) }
 }
-fn receipt_foreign_b_in_a() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_b_hex()) }
+fn receipt_foreign_b_in_a() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) }
 }
-fn receipt_duplicate_revision() -> ProcessOutcome {
-  ProcessOutputPresent {
-    text: concat("candidate_revision=", concat(head_b_hex(),
+fn receipt_duplicate_revision() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded {
+    content: concat("candidate_revision=", concat(head_b_hex(),
       concat("\ncandidate_revision=", concat(head_a_hex(), concat("\ninstalled_digest=", digest_b_hex())))))
   }
 }
-fn receipt_duplicate_digest() -> ProcessOutcome {
-  ProcessOutputPresent {
-    text: concat("candidate_revision=", concat(head_b_hex(),
+fn receipt_duplicate_digest() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded {
+    content: concat("candidate_revision=", concat(head_b_hex(),
       concat("\ninstalled_digest=", concat(digest_b_hex(), concat("\ninstalled_digest=", digest_c_hex())))))
   }
 }
-fn receipt_malformed() -> ProcessOutcome {
-  ProcessOutputPresent { text: "candidate_revision=zzzz\ninstalled_digest=yyyy" }
+fn receipt_malformed() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: "candidate_revision=zzzz\ninstalled_digest=yyyy" }
 }
-fn receipt_unreadable() -> ProcessOutcome {
-  ProcessRefused { exit_code: 1, stderr: "cat: permission denied" as NonEmptyStr }
+fn receipt_trailing_space() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: concat(receipt_text(head_b_hex(), digest_b_hex()), " ") }
 }
-fn receipt_no_output() -> ProcessOutcome { ProcessOutputAbsent }
+fn receipt_trailing_tab() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: concat(receipt_text(head_b_hex(), digest_b_hex()), "\t") }
+}
+fn receipt_unreadable() -> FilesystemReadOutcome {
+  FilesystemReadRefused { error: "permission denied" as NonEmptyStr }
+}
+fn receipt_no_output() -> FilesystemReadOutcome { FilesystemReadSucceeded { content: "" } }
 
 fn receipt_present_obs() -> PairReceiptObservation {
   release_pair_receipt_observation(
@@ -1412,4 +1421,41 @@ test fn witness_one_admitted_invocation_end_to_end() -> Bool {
       }
     StartupAdmissionRefused { cause: _ } => false
   }
+}
+
+test fn witness_receipt_admission_refuses_trailing_space_and_tab_via_observation_route() -> Bool {
+  let space_case = release_pair_receipt_observation(
+    presence: present(receipt_path_b()),
+    read: receipt_trailing_space(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+  let tab_case = release_pair_receipt_observation(
+    presence: present(receipt_path_b()),
+    read: receipt_trailing_tab(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+  match space_case {
+    ReceiptDisagrees { cause: cause } =>
+      (cause as String).contains(needle: "malformed") &&
+        match tab_case {
+          ReceiptDisagrees { cause: c2 } => (c2 as String).contains(needle: "malformed")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn witness_receipt_admission_refuses_trailing_space_and_tab_via_candidate_route() -> Bool {
+  is_candidate_refused(release_pair_candidate_selection(
+    base_root: lab_base_root(),
+    reading: sel_names(selection_b().locus),
+    receipt_read: receipt_trailing_space()
+  )) &&
+    is_candidate_refused(release_pair_candidate_selection(
+      base_root: lab_base_root(),
+      reading: sel_names(selection_b().locus),
+      receipt_read: receipt_trailing_tab()
+    ))
 }
