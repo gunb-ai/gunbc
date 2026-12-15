@@ -132,11 +132,12 @@ import gunbc.witness.compiler_gate_workflow {
 }
 import gunbc.workflow_capability_closure { capability_neutral }
 import v2.std.diagnostic { outcome_accepted_value }
-import std.algebra { string_contains, list_head, empty_map, map_insert, fold_list, list_append }
+import std.algebra { string_contains, list_head, empty_map, map_insert, fold_list, list_append, FreeMonoid }
 import gunbc.parse_verdict_schema {
   parse_verdict_standing, Reused, MissIdentityMismatch, MissIdentityAbsent, MissDigestUnseen,
 }
 import v2.std.read_set { ReadSetDigestAccepts, DigestAcceptsRecorded }
+import v2.cli.compile_cli { v2_cli_parse, CliPlanParsed, CliPlanRefused }
 
 // --------------------------------------------------------------------------
 // Helpers. Reads are pure: builders, the guard tree, the committed workflow text.
@@ -331,22 +332,43 @@ fn step_id_of(step: Step) -> String {
   }
 }
 
-// The walk step's EFFECTIVE outcome. The walk CONSUMES the compiler producer's EXECUTABLE and IDENTITY (the
-// real invocation is the v2_native_cli product run with `--compiler <identity>` ... `--write-identity`):
-// witnesses.yml L1036-1056 reads `steps.emit_build_v2_native_cli.outputs.compiler_identity` and compile_cli.dag
-// L485-490 REFUSES an empty/stale `--compiler` (it errors the moment `--compiler` is followed by `--write-identity`
-// with nothing between). So the walk cannot complete when its producer is MISSING (skipped: no executable/identity)
-// or STALE (ran but emitted a foreign/old identity): in both cases the walk's effective outcome is 'failure', even
-// if the scenario's nominal walk wire says 'success'. A nominal 'skipped'/'failure' walk passes through unchanged.
+// The walk step's EFFECTIVE outcome, ESTABLISHED against the real CLI (not assumed). The real invocation
+// (witnesses.yml L1036-1056) runs `parse-population --compiler <identity> --write-identity <path> ...`. The real
+// argument parser (v2.cli.compile_cli v2_cli_parse -> CliParseSeekCompilerValue / cli_parse_finish) REFUSES ONLY a
+// MISSING value -- an OPTION immediately following --compiler (reason cli_compiler_missing_value); it ACCEPTS any
+// other token, a foreign value included. So the walk FAILS only when its producer is MISSING (emitted nothing ->
+// --compiler is followed by --write-identity); a STALE (present but foreign) identity is ACCEPTED and the walk
+// SUCCEEDS. The trust against a foreign identity is NOT at the parser nor the save: it is the producer's hash-check
+// (keep_generation_one_executable refuses GenOneExecutableNotKept, so a foreign identity has no trusted path) plus
+// the consumer's parse_verdict_standing (a foreign identity is a miss, never a verdict) -- see the finding row.
 fn walk_effective_outcome(scenario: SaveRunScenario) -> String {
-  if scenario.identity_producer == "success" { scenario.walk } else { "failure" }
+  if scenario.identity_producer == "missing" { "failure" } else { scenario.walk }
 }
 
-// The producer step's OWN reported outcome. A STALE producer still RAN and reported success (the defect is the
-// IDENTITY VALUE it emitted, which the WALK refuses -- see walk_effective_outcome), so it must not redden the
-// producer's own success() position; only a skipped/failed producer reports non-success for itself.
+// The producer step's OWN reported outcome. A STALE producer RAN and reported success (its defect is the IDENTITY
+// VALUE, which the real parser accepts); a MISSING producer did not run (a skip -- its own success() is not reddened,
+// but it emitted nothing, so the walk's --compiler is missing and the walk fails). "success" passes through.
 fn producer_self_outcome(scenario: SaveRunScenario) -> String {
-  if scenario.identity_producer == "stale" { "success" } else { scenario.identity_producer }
+  if scenario.identity_producer == "missing" { "skipped" }
+  else { if scenario.identity_producer == "stale" { "success" } else { "success" } }
+}
+
+// EXECUTE the REAL argument parser (v2.cli.compile_cli v2_cli_parse) on a parse-population invocation, so the
+// identity refusal/acceptance is ESTABLISHED by the shipped parser rather than assumed. A --compiler immediately
+// followed by an OPTION is a MISSING value -> CliPlanRefused (reason cli_compiler_missing_value); any other token is
+// a supplied value -> the plan parses. These are the ground truth the walk's effective outcome is read against.
+fn cli_parser_refused_missing_compiler(argv: FreeMonoid<String>) -> Bool {
+  match v2_cli_parse(argv: argv) {
+    CliPlanRefused { reason: r, detail: _ } => r == ^cli_compiler_missing_value
+    _ => false
+  }
+}
+
+fn cli_parser_accepted(argv: FreeMonoid<String>) -> Bool {
+  match v2_cli_parse(argv: argv) {
+    CliPlanParsed { verb: _ } => true
+    _ => false
+  }
 }
 
 // The bound prior-step outcome for a real step, matched by its id (present ids) then by step_name (none ids).
@@ -365,31 +387,22 @@ fn bound_outcome(b: CompilerGateBoundStep, scenario: SaveRunScenario) -> String 
   }
 }
 
-// Does this step RUN when reached, ignoring the running success() (i.e. is its OWN `if` truthy)? On the
-// scheduled-main context the audit's preceding steps all run: only the walk carries an `if`, and it is the
-// SAME schedule && main guard the save carries, so it is truthy here. `walk_runs` is the dial for the
-// guard-DIVERGENCE scenario (the caller-supplied `if_value` of the two steps is a parameter today, so a
-// divergence is the only way a walk is skipped while the save authorizes).
-fn own_if_runs(b: CompilerGateBoundStep, walk_runs: Bool) -> Bool {
-  if b.step_name == parse_verdict_publish_step_name { walk_runs } else { true }
-}
-
-// The running success() over every step BEFORE the save, with the walk's run dial. `[]` means reached-from-start.
-// The running success() over a PREBUILT slice of steps before the save, with the walk's run dial. Built
+// The running success() over every step BEFORE the save. On the scheduled-main context the audit's preceding trust
+// steps all RUN (their own `if` is the same schedule && main guard the save carries, truthy here), so success()
+// depends only on their OUTCOMES: a step that FAILED or was CANCELLED with continue-on-error ABSENT reddens it; a
+// SKIPPED step leaves it true (the whole point of the skipped-walk hazard). No walk_runs dial -- a walk that did not
+// run is modelled by its OUTCOME ('skipped'), not by a separate run flag that could disagree with the outcome. Built
 // once per test (audit_trust_prefix()) and threaded in, so the heavy assembly is built only by the binding control.
-fn success_so_far_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, walk_runs: Bool) -> Bool {
+fn success_so_far_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario) -> Bool {
   fold_list(
     xs: pre,
     empty: true,
     cons: fn(acc, b) {
       if !acc { false }
       else {
-        if !own_if_runs(b: b, walk_runs: walk_runs) { acc }   // skipped by its own guard: success() unchanged
-        else {
-          let o = bound_outcome(b: b, scenario: scenario)
-          if o == "cancelled" { false }
-          else { if o == "failure" && step_continue_on_error_absent(step: b.step) { false } else { true } }
-        }
+        let o = bound_outcome(b: b, scenario: scenario)
+        if o == "cancelled" { false }
+        else { if o == "failure" && step_continue_on_error_absent(step: b.step) { false } else { true } }
       }
     }
   )
@@ -525,8 +538,8 @@ fn assembled_walk_if_text() -> String {
 
 // EFFECTIVE SAVE ELIGIBILITY under the SHIPPED (positional) model: the save runs iff its OWN guard is
 // truthy (evaluated on the shipped tree) AND the prepended success() over every preceding step is true.
-fn shipped_save_runs_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String, walk_runs: Bool) -> Bool {
-  success_so_far_over(pre: pre, scenario: scenario, walk_runs: walk_runs)
+fn shipped_save_runs_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String) -> Bool {
+  success_so_far_over(pre: pre, scenario: scenario)
     && (guard_value_under(tree: audit_guard_tree(), event: event, branch_ref: branch_ref) == "true")
 }
 
@@ -539,10 +552,10 @@ fn shipped_save_runs_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunSce
 // (which the positional success() lets through) is now refused, because the save NAMES the walk's outcome. The
 // untrusted OTHER entry (self_host) is NOT named, but is still a POSITIONAL prerequisite via success() -- a failed
 // self-host strands the save under BOTH models.
-fn proposed_save_runs(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String, walk_runs: Bool) -> Bool {
+fn proposed_save_runs(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String) -> Bool {
   (guard_value_under(tree: audit_guard_tree(), event: event, branch_ref: branch_ref) == "true")
     // implicit success() STILL applies (the if carries no status-check function):
-    && (success_so_far_over(pre: pre, scenario: scenario, walk_runs: walk_runs))
+    && (success_so_far_over(pre: pre, scenario: scenario))
     // the proposal's STATED trusted-producer terms:
     && (walk_effective_outcome(scenario: scenario) == "success")
     && (scenario.digest == "success")
@@ -794,11 +807,11 @@ test fn w_RED_a_failed_required_calibration_never_authorizes_the_save() -> Bool 
   let pre = audit_trust_prefix()
   let calibration_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "failure", digest: "success", seed_build: "success" }
   // (1) shipped: the failed prerequisite reddens the prepended success() -> the save is SKIPPED.
-  (shipped_save_runs_over(pre: pre, scenario: calibration_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+  (shipped_save_runs_over(pre: pre, scenario: calibration_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     // (2) proposed: the implicit success() STILL applies (no status-check function in the if) -> save ALSO refused.
-    && (proposed_save_runs(pre: pre, scenario: calibration_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    && (proposed_save_runs(pre: pre, scenario: calibration_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     // (3) Baseline: with the prerequisite SUCCEEDED the same context DOES save (so (1)-(2) are about the FAILURE).
-    && (shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
+    && (shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
 }
 
 // A SKIPPED WALK CANNOT LET THE SAVE PUBLISH AN UNWALKED UNIT (BUILDER-LEVEL MUTATION). The ticket's "delay the
@@ -841,8 +854,8 @@ test fn w_RED_the_consumer_trust_is_content_not_ordering() -> Bool {
 test fn w_RED_a_skipped_walk_saves_an_unwalked_unit_through_the_assembled_job() -> Bool {
   let pre = audit_trust_prefix()
   let walk_skipped = SaveRunScenario { walk: "skipped", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
-  (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
-    && (proposed_save_runs(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+  (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
+    && (proposed_save_runs(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
 }
 
 // A FAILED (NOT SKIPPED) WALK SKIPS THE SAVE TODAY. The complement above: a FAILED walk with continue-on-error
@@ -852,42 +865,59 @@ test fn w_RED_a_skipped_walk_saves_an_unwalked_unit_through_the_assembled_job() 
 test fn the_failed_walk_skips_the_save_under_both_models() -> Bool {
   let pre = audit_trust_prefix()
   let walk_failed = SaveRunScenario { walk: "failure", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
-  (shipped_save_runs_over(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    && (proposed_save_runs(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+  (shipped_save_runs_over(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
 }
 
-// A MISSING OR STALE COMPILER IDENTITY REFUSES THE EFFECTIVE SAVE (both models). The walk CONSUMES the compiler
-// producer's executable + identity (witnesses.yml L1036-1056; compile_cli.dag L485-490 refuses an empty/stale
-// `--compiler`). So the producer is a true dependency of the walk: a MISSING identity (producer skipped/failed ->
-// no executable, empty `--compiler`) and a STALE identity (producer ran but emitted a foreign/old identity) BOTH
-// make the walk refuse -- its EFFECTIVE outcome is 'failure' (walk_effective_outcome), which reddens the prepended
-// success() and SKIPS the save under the SHIPPED model, and the PROPOSED model refuses too (it NAMES the walk's
-// outcome, and the implicit success() also applies). This is distinct from a SKIPPED WALK (the producer succeeded,
-// the walk itself skipped -- see the skipped-walk row): here the producer is the cause. MISSING and STALE are also
-// distinguished in the published KEY: MISSING -> empty identity segment; STALE -> a non-empty foreign segment; both
-// distinct from the complete key. (The consumer-side standing miss is carried by
-// w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict.)
-test fn w_RED_missing_or_stale_identity_refuses_the_effective_save() -> Bool {
+// A MISSING COMPILER IDENTITY IS REFUSED BY THE REAL CLI PARSER, AND THE EFFECTIVE SAVE REFUSES (both models).
+// The walk feeds `--compiler` from steps.emit_build_v2_native_cli.outputs.compiler_identity (witnesses.yml
+// L1036-1056). The REAL argument parser (v2.cli.compile_cli v2_cli_parse) is EXECUTED here: when an OPTION follows
+// --compiler -- exactly what a producer that emitted NOTHING leaves (the value slot is --write-identity) -- the parser
+// REFUSES with reason cli_compiler_missing_value. So the walk step exits non-zero, the prepended success() reddens,
+// the SHIPPED model SKIPS the save, and the PROPOSED model refuses (its named walk term is not 'success' and the
+// success() fold is red). This is the refusal ESTABLISHED by the shipped parser, not invented by the simulator.
+test fn w_RED_a_missing_identity_is_refused_by_the_real_cli_parser() -> Bool {
   let pre = audit_trust_prefix()
-  let missing = SaveRunScenario { walk: "success", identity_producer: "skipped", other_entry: "success", digest: "success", seed_build: "success" }
-  let stale = SaveRunScenario { walk: "success", identity_producer: "stale", other_entry: "success", digest: "success", seed_build: "success" }
-  // The walk cannot complete without a fresh compiler identity: effective outcome 'failure' in BOTH cases.
-  (walk_effective_outcome(scenario: missing) == "failure")
-    && (walk_effective_outcome(scenario: stale) == "failure")
-    && (walk_effective_outcome(scenario: all_steps_succeeded) == "success")
-    // MISSING identity: the effective SAVE refuses under BOTH models.
-    && (shipped_save_runs_over(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    && (proposed_save_runs(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    // STALE identity: the effective SAVE refuses under BOTH models.
-    && (shipped_save_runs_over(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    && (proposed_save_runs(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    // MISSING vs STALE are distinguished in the key: MISSING -> empty identity segment; STALE -> a foreign segment;
-    // the three keys (complete / missing / stale) are pairwise distinct.
+  let missing = SaveRunScenario { walk: "success", identity_producer: "missing", other_entry: "success", digest: "success", seed_build: "success" }
+  // (1) EXECUTED on the real parser: --compiler immediately followed by --write-identity -> CliPlanRefused, missing value.
+  (cli_parser_refused_missing_compiler(
+     argv: ["parse-population", "--compiler", "--write-identity", "gunbc-parse-compiler-identity", "--receipts", "gunbc-parse-verdict-receipts.tsv", "--source-root", "dag", "--source-root", "src/v2"]))
+    // (2) The walk cannot run without the identity: effective outcome 'failure'; the effective save refuses under both models.
+    && (walk_effective_outcome(scenario: missing) == "failure")
+    && (shipped_save_runs_over(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    // (3) MISSING leaves an EMPTY key segment -- distinct from the complete key.
     && (modelled_save_key(scenario: missing) != modelled_save_key(scenario: all_steps_succeeded))
+}
+
+// FINDING (recorded honestly, NOT a claimed refusal): a STALE -- foreign but NON-EMPTY -- compiler identity is
+// ACCEPTED by the real parser and the SAVE does NOT refuse it. EXECUTED: the shipped parser accepts `--compiler
+// stalecid ...` (CliPlanParsed), so the walk SUCCEEDS and, under BOTH the shipped positional model and the proposed
+// named-outcome model, the SAVE RUNS (its gate is the walk/digest OUTCOMES, which are 'success' -- the parser never
+// rejected the foreign value). Nothing in the walk or the save rejects a foreign-but-present identity. The trust
+// against a foreign identity lives elsewhere, and BOTH arms are load-bearing:
+//   (1) the PRODUCER cannot supply one -- run_v2_native_cli derives parse_compiler_identity from the binary it just
+//       built and keep_generation_one_executable REFUSES (GenOneExecutableNotKept) unless the kept executable hashes
+//       to it (native_lane_runner.rs ~L3905-3915), so a foreign identity has NO trusted path; and
+//   (2) the CONSUMER -- parse_verdict_standing -- rejects a foreign/old identity as a miss, never a verdict
+//       (w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict).
+// RESIDUAL GAP, recorded as a finding routed to ci-parse-publication-guard: the save's OWN eligibility does not
+// re-check identity freshness; were the producer's hash-check ever bypassed, a foreign identity could be published and
+// only the consumer would catch it. Closing the save-side gate is that node's job. A1 is proof-only: it records the
+// gap and the two arms that make it safe today; it does NOT claim a save-side refusal that the real parser does not perform.
+test fn the_stale_identity_is_accepted_by_the_parser_and_rejected_only_by_the_consumer() -> Bool {
+  let pre = audit_trust_prefix()
+  let stale = SaveRunScenario { walk: "success", identity_producer: "stale", other_entry: "success", digest: "success", seed_build: "success" }
+  // (1) EXECUTED on the real parser: --compiler stalecid (a non-option token) is ACCEPTED -> CliPlanParsed.
+  (cli_parser_accepted(
+     argv: ["parse-population", "--compiler", "stalecid", "--write-identity", "gunbc-parse-compiler-identity", "--receipts", "gunbc-parse-verdict-receipts.tsv", "--source-root", "dag", "--source-root", "src/v2"]))
+    // (2) The walk therefore SUCCEEDS with the foreign identity; the save does NOT refuse it -- under BOTH models.
+    && (walk_effective_outcome(scenario: stale) == "success")
+    && (shipped_save_runs_over(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
+    && (proposed_save_runs(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
+    // (3) The stale identity still yields a DISTINCT (foreign) key segment, and the CONSUMER rejects it as a miss.
     && (modelled_save_key(scenario: stale) != modelled_save_key(scenario: all_steps_succeeded))
-    && (modelled_save_key(scenario: missing) != modelled_save_key(scenario: stale))
-    // Consumer side: a stale/foreign identity standing is a miss, never a verdict.
-    && (standing_under(head: "", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "identity-mismatch")
+    && (standing_under(head: "stalecid", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "identity-mismatch")
 }
 
 // AN INCOMPLETE POPULATION WRONGLY SAVES UNDER THE MASKED DIGEST STEP; REMOVING THE MASK RESTORES THE REFUSAL.
@@ -905,12 +935,12 @@ test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> B
   let sc_unmasked = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: unmasked, seed_build: "success" }
   // Mask present: the digest step lies success -> the save WRONGLY runs.
   (masked == "success")
-    && (shipped_save_runs_over(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
-    && (proposed_save_runs(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))   // outcome-gating alone is defeated by the mask
+    && (shipped_save_runs_over(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
+    && (proposed_save_runs(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))   // outcome-gating alone is defeated by the mask
     // Mask removed: the digest step fails -> the save is skipped under BOTH models -> removing the mask is the prerequisite for trusting its outcome.
     && (unmasked == "failure")
-    && (shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    && (proposed_save_runs(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    && (shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
 }
 
 // THE OTHER ENTRY IS ORDERING, NOT TRUST -- the ticket's "delay the other entry". The self-host subject
@@ -927,14 +957,14 @@ test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
   let self_host_skipped = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "skipped", digest: "success", seed_build: "success" }
   let self_host_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "failure", digest: "success", seed_build: "success" }
   // (a) Delaying/skipping the other entry does NOT change save eligibility, under BOTH models (not a trust dependency).
-  (shipped_save_runs_over(pre: pre, scenario: self_host_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true)
-   == shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
-    && (proposed_save_runs(pre: pre, scenario: self_host_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true)
-        == proposed_save_runs(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true))
+  (shipped_save_runs_over(pre: pre, scenario: self_host_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)
+   == shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
+    && (proposed_save_runs(pre: pre, scenario: self_host_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)
+        == proposed_save_runs(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     // (b) A FAILED other entry STRANDS the save under BOTH models -- the implicit success() applies even under the
     //     proposal (no status-check function in the if), so the proposal is NOT immune to a non-trust step's failure.
-    && (shipped_save_runs_over(pre: pre, scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
-    && (proposed_save_runs(pre: pre, scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, walk_runs: true) == false)
+    && (shipped_save_runs_over(pre: pre, scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: self_host_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     // (c) The other entry NEVER enters the key: its outcome cannot change the published key (content, not ordering).
     && (modelled_save_key(scenario: self_host_failed) == modelled_save_key(scenario: all_steps_succeeded))
 }
