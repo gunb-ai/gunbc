@@ -1,20 +1,5 @@
 module test.claim.namespace_reference_derived_closure_generated_demand_facts
 
-// THE SUPPLIED DEMAND TABLE, OBSERVED (gunbc.plans.names_without_imports /
-// namespace-reference-derived-closure, provider-demand entry leaf; manager approval msg_48df2a17,
-// condition 2). These legs read the compiler-supplied seam v2.lens.module_graph
-// .running_program_provider_demand_facts through its keyed lookup. THEY RUN ONLY WHERE THE
-// COMPILER SUPPLIES THE ROW: the carrier is a self-call declaration (a function has a body or a
-// native segment, never both -- gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both),
-// so at a tree without the realization row the call has no body -- these units exist with the row
-// and are not run before it. The behavioral RED with its accepted twin is the pair in
-// test.claim.namespace_reference_derived_closure_generated_demand_entry.
-//
-// Fail-closed law under test (manager msg_100af307: "absence of observation must refuse, never
-// answer empty"): Present with a one-element row = the compile typechecked the module and
-// projected ZERO crossings -- a production observation. Absent = this compile never observed the
-// module's typecheck -- the consumer must refuse, not read "no demands". Rows are keyed by the
-// importer's WORKSPACE PATH, the same grain as keyed_import_facts.
 
 data facts_subject_path: String = "dag/test/fixture/reference_derived_demand_entry.dag"
 data facts_self_path: String = "dag/test/claim/namespace_reference_derived_closure_generated_demand_facts.dag"
@@ -36,9 +21,6 @@ fn facts_contains(xs: List<String>, item: String) -> Bool {
   std.algebra.count_equal(xs: xs, item: item, eq: v2.std.text.string_eq) > 0
 }
 
-// A CROSSING MODULE YIELDS EXACTLY THE CONVERSION-ROUTE ROW: head is the importer path, and the
-// row holds exactly one provider -- the route module -- nothing else entered the table for this
-// file.
 test fn crossing_module_yields_exactly_the_conversion_route_row() -> Bool {
   match v2.lens.module_graph.keyed_provider_demand_fact_row(path: facts_subject_path) {
     v2.std.optional.Present { value: row } =>
@@ -49,9 +31,6 @@ test fn crossing_module_yields_exactly_the_conversion_route_row() -> Bool {
   }
 }
 
-// A MODULE WITH NO CROSSING, typechecked in this very process (this claim module IS the running
-// program), YIELDS THE EMPTY OBSERVATION: a one-element row (head only) -- not Absent, because
-// the compile DID observe this module's typecheck.
 test fn no_crossing_module_yields_synthesized_empty() -> Bool {
   match v2.lens.module_graph.keyed_provider_demand_fact_row(path: facts_self_path) {
     v2.std.optional.Present { value: row } =>
@@ -60,10 +39,6 @@ test fn no_crossing_module_yields_synthesized_empty() -> Bool {
   }
 }
 
-// A NEVER-TYPECHECKED MODULE YIELDS REFUSION, NOT AN EMPTY ROW: the keyed lookup answers Absent,
-// and Absent must never be consumed as "demands nothing". (The fold arm's behavior is pinned by
-// the fail-closed condition in the entry leaf; this unit pins the seam's half: no row exists to
-// be misread.)
 test fn never_typechecked_module_yields_no_row() -> Bool {
   match v2.lens.module_graph.keyed_provider_demand_fact_row(path: facts_unseen_path) {
     v2.std.optional.Absent => true

@@ -1,9 +1,6 @@
 module gunbc.instruments.nrdfc_demand_probe
 import std.optional { Absent, Present }
 
-// THROWAWAY DIAGNOSTIC (evidence branch only, not for PR): does the reference arm REFUSE for the
-// zero-import demand fixture subject, or answer zero edges? String-only return (run route prints
-// returned values on rc=2). Counts are unary marks to avoid an Int-to-string helper.
 
 data probe_subject_module: String = "test.fixture.reference_derived_demand_entry"
 
@@ -52,8 +49,6 @@ fn probe_importers() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
   v2.lens.module_graph.module_declaration_facts_via_read(module_name: probe_subject_module)
 }
 
-// CHAIN FORM: the witness-composed five producers with the population as data, printing the
-// subject's edge targets for a given population spelled in argv -- here fixed to the two cases.
 
 data probe_subject_file: String = "dag/test/fixture/reference_derived_demand_entry.dag"
 
@@ -299,11 +294,6 @@ fn probe_chain_three() -> String {
   probe_chain_roots(population: probe_three_population(), roots: ["dag", "src/v2"])
 }
 
-// RED classification row (manager msg_e8b784c3): the PRODUCTION demand fold arm at the subject
-// path, straight through the module_graph door. EXECUTED pre-H2 this must read exactly
-// demand:provider_demand_rows_unobserved -- the refusal is the seam table having no row for the
-// importer (absence of observation refuses, msg_100af307). Post-H2 it reads accepted with the
-// subject's providers as edges. Any other text means the RED is not the RED.
 fn probe_demand_arm_row() -> String {
   match v2.lens.module_graph.demand_owner_edges_for_importer(
     fact: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: "dag/test/fixture/reference_derived_demand_entry.dag" }
