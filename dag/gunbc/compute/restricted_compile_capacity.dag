@@ -10,8 +10,7 @@ import std.nat { Nat, nat_min, nat_ceil_div }
 import std.list { first_where }
 import std.checked_arithmetic { checked_int_to_nat }
 import product.host_identity { HostIdentity }
-import gunbc.ci.ci_fleet { fleet_owned_compute_offer_catalog }
-import gunbc.fleet.fleet_intent { compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
+import gunbc.fleet.fleet_intent { fleet_intent_supplied_hosts, compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
 import gunbc.live_deploy.serving_child_observations { user_work_request_footprint_of, user_work_serving_census_headroom }
 
 // WHAT ONE RESTRICTED COMPILE REQUEST HOLDS, AND HOW MANY A HOST RUNS AT ONCE. This is the capacity half of
@@ -162,15 +161,13 @@ fn restricted_compile_concurrency_of(limits: RestrictedCompileLimits, pool: Byte
 // THE CPU BUDGET OF ONE HOST: the threads its hardware census reads (gunbc.fleet.fleet_intent
 // compute_host_cpu_threads), less the threads the route holds back for the host itself. Per host, never one
 // machine's figure for all: a host the census has not read, or one with no more threads than are held back,
-// has no budget and runs no build. The census is found among the fleet's owned machines
-// (gunbc.ci.ci_fleet fleet_owned_compute_offer_catalog), not among the hosts the fleet schedules CI onto
-// (fleet_intent_known_hosts), which ken (operator_host_e2d4b7) is held out of (gunbc.integration_concern
-// h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population).
+// has no budget and runs no build. The census is found among every host the fleet has a supply row for
+// (gunbc.fleet.fleet_intent fleet_intent_supplied_hosts), not only the hosts it schedules fleet work onto.
 fn restricted_compile_cpu_budget_for(host: HostIdentity) -> HardwareThreadCount? {
-  match first_where(fleet_owned_compute_offer_catalog, o => o.supply.physical.identity == host) {
+  match first_where(fleet_intent_supplied_hosts, h => h.identity == host) {
     Absent => none
-    Present { value: o } =>
-      match compute_host_cpu_threads(host: o.supply.physical) {
+    Present { value: h } =>
+      match compute_host_cpu_threads(host: h) {
         CpuThreadsCensusUnread { host: _ } => none
         CpuThreadsMeasured { threads } =>
           match checked_int_to_nat(n: (hardware_thread_count_value(t: threads) as Int) - restricted_compile_reserved_threads) {
