@@ -19055,7 +19055,14 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
         match func_sig_from_global_bare(type_env: scope.type_env, name: func_name) {
           FuncSigResolved { sig: s, declared: d } =>
             match census_data_item_decl(type_env: scope.type_env, func_name: func_name) {
-              Present { value: _ } => CallableUnresolved { name: func_name }
+              // Demote ONLY data the gate would refuse: a data value whose resolved type
+              // IS an arrow (data cb: fn(Int) -> Int) keeps main's declared-callable
+              // route byte-identically (its direct-call shape wall is #7519's, not here).
+              Present { value: dd } =>
+                match data_declared_callability(type_env: scope.type_env, dvd: dd) {
+                  Present { value: _ } => DeclaredCallableResolved { sig: s, declared: d }
+                  Absent => CallableUnresolved { name: func_name }
+                }
               Absent => DeclaredCallableResolved { sig: s, declared: d }
             }
           FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
@@ -19108,9 +19115,14 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
                   match func_sig_from_global_bare(type_env: scope.type_env, name: func_name) {
                     FuncSigResolved { sig: s, declared: d } =>
                       match census_data_item_decl(type_env: scope.type_env, func_name: func_name) {
-                        // CALL-TARGET VETO ON DATA (see the other site in this function): the
-                        // DeclarationOnly arm must not admit a data declaration as a callee.
-                        Present { value: _ } => CallableUnresolved { name: func_name }
+                        // CALL-TARGET VETO ON DATA (see the other site in this function):
+                        // demote only data the gate would refuse; arrow-typed data values
+                        // keep main's declared-callable route byte-identically.
+                        Present { value: dd } =>
+                          match data_declared_callability(type_env: scope.type_env, dvd: dd) {
+                            Present { value: _ } => DeclaredCallableResolved { sig: s, declared: d }
+                            Absent => CallableUnresolved { name: func_name }
+                          }
                         Absent => DeclaredCallableResolved { sig: s, declared: d }
                       }
                     FuncSigUnresolved => DeclaredCallableIdentityResolved {
