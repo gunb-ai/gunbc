@@ -58,7 +58,7 @@ pub use crate::std_termination::{
 };
 pub use crate::std_types::SourceSpan;
 pub use crate::v1_compiler_emit_core_support::to_string;
-pub use crate::v1_compiler_infer_sigs::CallEdge;
+pub use crate::v1_compiler_infer_sigs::{build_name_set, local_callees_in_expr};
 pub use crate::v1_compiler_infer_types::{node_is_collection, resolved_type};
 use crate::v1_compiler_parse::ParserCallIdentity::{ParserCallFunction, ParserCallHelper};
 use crate::v1_compiler_parse::ParserResultWitness::{
@@ -6117,100 +6117,54 @@ pub fn extract_unknown_reason(mut __tco_loop_expr: Rc<CostExpr>) -> String {
     }
 }
 
-pub fn collect_local_call_edges_in_expr(
-    caller: String,
-    body: Rc<Node>,
-    local_func_set: Rc<HashMap<String, bool>>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<CallEdge>>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let this_edges = match (*body.expr_data.clone()).clone() {
-            ExprData::ExprCall { .. } => {
-                let callee = crate::v1_std_core::expr_call_func_at(body.clone(), si.clone());
-                if set_has(local_func_set.clone(), callee.clone()) {
-                    Rc::new(vec![Rc::new(CallEdge {
-                        caller: caller.clone(),
-                        callee: callee.clone(),
-                    })])
-                } else {
-                    Rc::new(vec![])
-                }
-            }
-            _ => Rc::new(vec![]),
-        };
-        let child_edges = Rc::new({
-            let mut __result = Vec::new();
-            for child in body.children.clone().iter().cloned() {
-                __result.extend(
-                    (*collect_local_call_edges_in_expr(
-                        caller.clone(),
-                        child.clone(),
-                        local_func_set.clone(),
-                        si.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        v1_rt::concat(this_edges.clone(), child_edges.clone())
-    })
-}
-
 pub fn build_call_graph(
     func_entries: Rc<Vec<Rc<FuncEntry>>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<CallGraph> {
     {
-        let names = Rc::new({
+        let local_func_set = crate::v1_compiler_infer_sigs::build_name_set(Rc::new({
             let mut __result = Vec::new();
             for entry in func_entries.iter().cloned() {
                 __result.push(entry.name.clone());
             }
             __result
-        });
-        let local_func_set = names.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |acc: Rc<HashMap<String, bool>>, name: String| {
-                v1_rt::rc_map_insert(acc, name.clone(), true)
-            },
-        );
-        let edges = Rc::new({
-            let mut __result = Vec::new();
-            for entry in func_entries.iter().cloned() {
-                __result.extend(
-                    (*collect_local_call_edges_in_expr(
-                        entry.name.clone(),
-                        entry.body.clone(),
-                        local_func_set.clone(),
-                        si.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
+        }));
         Rc::new(CallGraph {
             edges: Rc::new({
                 let mut __result = Vec::new();
-                for edge in Rc::new({
-                    let mut __result = Vec::new();
-                    for edge in edges.iter().cloned() {
-                        if (edge.caller.clone() != edge.callee.clone()) {
-                            __result.push(edge);
-                        }
-                    }
-                    __result
-                })
-                .iter()
-                .cloned()
-                {
-                    __result.push(Rc::new(GraphEdge {
-                        caller: edge.caller.clone(),
-                        callee: edge.callee.clone(),
-                    }));
+                for entry in func_entries.iter().cloned() {
+                    __result.extend(
+                        (*Rc::new({
+                            let mut __result = Vec::new();
+                            for callee in Rc::new({
+                                let mut __result = Vec::new();
+                                for callee in crate::v1_compiler_infer_sigs::local_callees_in_expr(
+                                    entry.body.clone(),
+                                    local_func_set.clone(),
+                                    si.clone(),
+                                )
+                                .iter()
+                                .cloned()
+                                {
+                                    if (callee.clone() != entry.name.clone()) {
+                                        __result.push(callee);
+                                    }
+                                }
+                                __result
+                            })
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(Rc::new(GraphEdge {
+                                    caller: entry.name.clone(),
+                                    callee: callee.clone(),
+                                }));
+                            }
+                            __result
+                        }))
+                        .iter()
+                        .cloned(),
+                    );
                 }
                 __result
             }),

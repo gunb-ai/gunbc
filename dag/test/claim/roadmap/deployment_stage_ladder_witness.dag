@@ -3,7 +3,7 @@ module test.claim.roadmap.deployment_stage_ladder_witness
 // RED CONTROLS for deployment-stage-ladder (R1, wave 1). Four discriminating controls, each a
 // separate test fn. A red commit that re-introduces a per-row policy flips specific labels.
 
-import std.types { Bool, String, NonEmptyStr, List }
+import std.types { Bool, String, NonEmptyStr, List, GitRef }
 import std.optional { Present, Absent }
 import gunbc.deployment_risk {
   srv1_lab_codex_feedback_deployment, srv2_deploy_deployment,
@@ -19,10 +19,11 @@ import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
 import gunbc.live_deploy.desired { deployment_spec_srv1 }
 import gunbc.live_deploy.spec { DeploymentSpec }
 import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name, fleet_posix_worker_user }
 import gunbc.ensure { EnsureObserved, EnsurePlanUnavailable }
 import extdeps.posix.identity { PosixOwnerNames }
 import extdeps.access.posix { FileMode, PermissionBits }
+import gunbc.managed_directory { DirectoryOwnerOnly, DirectoryOwnerGroupWritableSetgid }
 import gunbc.owned_directory {
   OwnedDirectoryReading, owned_directory_plan,
   ForeignOwnershipRefuses, SameUserRegroupToDeclaredGroup, SameUserRegroupFromPriorGroup,
@@ -34,22 +35,46 @@ import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instan
 import gunbc.roadmap.roadmap_deployment_stage {
   DeploymentStage, Prod, Stage, Test, Dev,
   deployment_stage_spawn_mode, deployment_stage_dispatch_admitted,
-  deployment_stage_materialization_store_root,
+  deployment_stage_materialization_store_root, InheritStageWorker, DeclaredAcceptanceSource,
+  deployment_stage_worker_account, deployment_stage_acceptance_source,
+  WorkerIdentity, WorkerIsServiceUser, WorkerDedicatedAccount,
+  DashboardWorkerAccountSelection, DeclaredWorkerAccount,
+  DashboardAdmittedRevisionSource, DashboardAcceptanceSourceSelection,
+  InheritStageAcceptanceSource, fleet_admitted_revision_source,
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady, AutomaticReady, Paused }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  DeclaredStore, InheritStageStore, DashboardStoreSelection,
-  HostDashboardInstance, srv1_live_dashboard_instance, srv1_lab_dashboard_instance,
-  dashboard_instance_spawn_mode, dashboard_instance_store_root,
-  dashboard_instance_dispatch_admitted, public_builtin_dashboard_instances,
+  DeclaredStore,
+  InheritStageStore,
+  DashboardStoreSelection,
+  HostDashboardInstance,
+  srv1_live_dashboard_instance,
+  srv1_lab_dashboard_instance,
+  dashboard_instance_spawn_mode,
+  dashboard_instance_store_root,
+  dashboard_instance_dispatch_admitted,
+  public_builtin_dashboard_instances,
   dashboard_instance_dispatch_worktree_directory,
-  dashboard_instance_dispatch_attempt_state_directory, dashboard_instance_provider_state_directory,
-  dashboard_instance_worker_writable_group_adoption, dashboard_instance_risk_class,
-  isolated_dashboard_instance_admitting, DashboardSeededByConvergence,
-  BuildInPlaceFromAdmittedRevision, dashboard_apply_neutral_workdir, WorkerIsServiceUser,
-  srv1_dashboard_lab_root, srv1_dashboard_lab_provision_parent,
-  srv1_lab_admitted_revision_source, srv1_lab_publication_base_branch,
-  srv1_lab_belt_max_concurrent, srv1_lab_dispatch_worker_memory_max,
+  dashboard_instance_dispatch_attempt_state_directory,
+  dashboard_instance_provider_state_directory,
+  dashboard_instance_worker_writable_group_adoption,
+  dashboard_instance_risk_class,
+  isolated_dashboard_instance_admitting,
+  DashboardSeededByConvergence,
+  BuildInPlaceFromAdmittedRevision,
+  dashboard_apply_neutral_workdir,
+  srv1_dashboard_lab_root,
+  srv1_dashboard_lab_provision_parent,
+  srv1_lab_admitted_revision_source,
+  srv1_lab_publication_base_branch,
+  srv1_lab_belt_max_concurrent,
+  srv1_lab_dispatch_worker_memory_max,
+  dashboard_instance_worker_identity, dashboard_instance_acceptance_source,
+  dashboard_instance_worker_user, dashboard_instance_worker_writable_owner,
+  dashboard_instance_worker_writable_mode,
+  macbook_local_dashboard_instance, srv2_preview_dashboard_instance, srv2_lab_dashboard_instance,
+  srv2_deploy_dashboard_instance,
+  macbook_local_admitted_revision_source, srv2_deploy_admitted_revision_source,
 }
 
 // ── CONTROL 1: dispatch admission derived from stage, not a list ──────────────────────────────
@@ -152,10 +177,10 @@ fn lab_row(
     },
     actuation: DashboardActuating,
     actuator_host: "srv1" as NonEmptyStr,
-    admitted_revision: srv1_lab_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: srv1_lab_admitted_revision_source },
     dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
     publication_base_branch: srv1_lab_publication_base_branch,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     provision_parent_root: srv1_dashboard_lab_provision_parent,
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
     belt_spawn_mode_override: spawn_override,
@@ -357,10 +382,10 @@ fn approval_pair_row(stage: DeploymentStage) -> HostDashboardInstance {
     },
     actuation: DashboardActuating,
     actuator_host: "srv1" as NonEmptyStr,
-    admitted_revision: srv1_lab_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: srv1_lab_admitted_revision_source },
     dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
     publication_base_branch: srv1_lab_publication_base_branch,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     provision_parent_root: srv1_dashboard_lab_provision_parent,
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
     belt_spawn_mode_override: Absent,
@@ -412,4 +437,135 @@ test fn control_approval_class_is_the_authoritys_answer() -> Bool {
     // stage-to-class switch cannot give.)
     && dashboard_instance_risk_class(instance: approval_pair_row(Prod)) == TestRisk
     && dashboard_instance_risk_class(instance: approval_pair_row(Test)) == TestRisk
+}
+
+
+// ── CONTROL 8 (L3): worker account and acceptance source come from the stage ──────────────
+
+// THE LAST TWO DEFAULTS ON THE LADDER (roadmap_deployment_stage header). A row declares a
+// DashboardWorkerAccountSelection and a DashboardAcceptanceSourceSelection; InheritStageWorker /
+// InheritStageAcceptanceSource take the stage's answer and the Declared arms are the row's own
+// decision. The two accessors (gunbc.roadmap.roadmap_dashboard_instance
+// dashboard_instance_worker_identity / dashboard_instance_acceptance_source) resolve each once, and
+// every consumer -- the worker account, the writable ownership and mode, the apply legs, the unit
+// confinement, the convergence writer and the release record's admitted source -- must ask the
+// accessor. The roster today carries no per-row worker declaration, so INHERITANCE alone is not
+// discriminating; the discriminators are (1) the declared acceptance sources the roster really
+// keeps (the lab, macbook-local, the srv2-deploy rehearsal admit against their own deliberately-
+// advanced refs) and (2) the twin probes below: a declared dedicated worker and a declared source
+// must answer through the accessor while the stage-inheriting twin on the SAME deployment and stage
+// keeps the stage's answers. No difference is invented: the probes construct the declared arms the
+// types exist to carry.
+
+fn worker_probe_row(worker: DashboardWorkerAccountSelection) -> HostDashboardInstance {
+  // A Test-stage row on the srv2-deploy deployment, the worker arm supplied by the caller so the
+  // declared probe and its stage-inheriting twin differ in nothing else.
+  isolated_dashboard_instance_admitting(
+    deployment: srv2_deploy_deployment,
+    instance_id: "worker-account-probe" as NonEmptyStr,
+    stage: Test,
+    layout: srv1_host_layout(),
+    root: srv1_dashboard_lab_root,
+    serve_function: "roadmap_serve_handle_worker_probe" as NonEmptyStr,
+    listen_port: 18100,
+    source_seed: DashboardSeededByConvergence {
+      serve_binary_origin: BuildInPlaceFromAdmittedRevision,
+      apply_workdir: dashboard_apply_neutral_workdir,
+    },
+    actuation: DashboardActuating,
+    actuator_host: "srv1" as NonEmptyStr,
+    admitted_revision: InheritStageAcceptanceSource,
+    dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
+    publication_base_branch: srv1_lab_publication_base_branch,
+    worker: worker,
+    provision_parent_root: srv1_dashboard_lab_provision_parent,
+    belt_max_concurrent: srv1_lab_belt_max_concurrent,
+    belt_spawn_mode_override: Absent,
+    materialization_store_root: InheritStageStore,
+    dispatch_worker_memory_max: srv1_lab_dispatch_worker_memory_max,
+  )
+}
+
+data l3_probe_admitted_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
+  remote: "origin",
+  ref_name: "refs/gunbc/l3-acceptance-probe" as GitRef,
+}
+
+fn acceptance_probe_row(selection: DashboardAcceptanceSourceSelection) -> HostDashboardInstance {
+  isolated_dashboard_instance_admitting(
+    deployment: srv2_deploy_deployment,
+    instance_id: "acceptance-source-probe" as NonEmptyStr,
+    stage: Test,
+    layout: srv1_host_layout(),
+    root: srv1_dashboard_lab_root,
+    serve_function: "roadmap_serve_handle_acceptance_probe" as NonEmptyStr,
+    listen_port: 18101,
+    source_seed: DashboardSeededByConvergence {
+      serve_binary_origin: BuildInPlaceFromAdmittedRevision,
+      apply_workdir: dashboard_apply_neutral_workdir,
+    },
+    actuation: DashboardActuating,
+    actuator_host: "srv1" as NonEmptyStr,
+    admitted_revision: selection,
+    dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
+    publication_base_branch: srv1_lab_publication_base_branch,
+    worker: InheritStageWorker,
+    provision_parent_root: srv1_dashboard_lab_provision_parent,
+    belt_max_concurrent: srv1_lab_belt_max_concurrent,
+    belt_spawn_mode_override: Absent,
+    materialization_store_root: InheritStageStore,
+    dispatch_worker_memory_max: srv1_lab_dispatch_worker_memory_max,
+  )
+}
+
+fn worker_account_legs(row: HostDashboardInstance) -> Bool {
+  let id = dashboard_instance_worker_identity(instance: row)
+  // THE ACCESSOR answers the stage row for a row with no per-row declaration...
+  id == deployment_stage_worker_account(stage: row.stage)
+    // ...and THE REAL CONSUMERS hold that answer: the account the unit runs as, the owner of a
+    // directory the worker writes, and the mode it is written at.
+    && dashboard_instance_worker_user(instance: row) == match id {
+      WorkerIsServiceUser => row.directory_owner.user
+      WorkerDedicatedAccount => fleet_posix_worker_user.name
+    }
+    && dashboard_instance_worker_writable_owner(instance: row).group == match id {
+      WorkerIsServiceUser => row.directory_owner.group
+      WorkerDedicatedAccount => fleet_posix_worker_shared_group_name
+    }
+    && dashboard_instance_worker_writable_mode(instance: row, staged: DirectoryOwnerOnly) == match id {
+      WorkerIsServiceUser => DirectoryOwnerOnly
+      WorkerDedicatedAccount => DirectoryOwnerGroupWritableSetgid
+    }
+}
+
+test fn control_worker_account_and_acceptance_source_from_stage() -> Bool {
+  // Every rostered row: inherited worker, consumers holding the answer.
+  all(public_builtin_dashboard_instances(), row => worker_account_legs(row))
+    // THE NAMED POSITIVES: srv1-live runs as the service user THROUGH THE PROD STAGE and admits
+    // revisions THROUGH THE FLEET ANSWER, with no per-row spelling of either.
+    && dashboard_instance_worker_identity(instance: srv1_live_dashboard_instance()) == WorkerIsServiceUser
+    && dashboard_instance_acceptance_source(instance: srv1_live_dashboard_instance()) == fleet_admitted_revision_source
+    // The lab: service user through the TEST stage (the approved interim arrangement, operator
+    // decision 2026-12-05, now carried by the stage row); its OWN admitted ref survives as a
+    // declaration -- inheritance is not flattening.
+    && dashboard_instance_worker_identity(instance: srv1_lab_dashboard_instance()) == WorkerIsServiceUser
+    && dashboard_instance_acceptance_source(instance: srv1_lab_dashboard_instance()) == srv1_lab_admitted_revision_source
+    // The other declared rows keep their authorities through the accessor; the other inheriting
+    // rows get the fleet answer from the stage.
+    && dashboard_instance_acceptance_source(instance: macbook_local_dashboard_instance()) == macbook_local_admitted_revision_source
+    && dashboard_instance_acceptance_source(instance: srv2_deploy_dashboard_instance()) == srv2_deploy_admitted_revision_source
+    && dashboard_instance_acceptance_source(instance: srv2_preview_dashboard_instance()) == fleet_admitted_revision_source
+    && dashboard_instance_acceptance_source(instance: srv2_lab_dashboard_instance()) == fleet_admitted_revision_source
+    // THE DISCRIMINATORS. A declared dedicated worker answers the dedicated arm through the
+    // accessor AND its consumers, while its stage-inheriting twin on the same deployment and stage
+    // keeps the stage's service-user answers; a declared acceptance source is answered verbatim
+    // while the inheriting twin answers the fleet value.
+    && dashboard_instance_worker_identity(instance: worker_probe_row(DeclaredWorkerAccount { identity: WorkerDedicatedAccount })) == WorkerDedicatedAccount
+    && dashboard_instance_worker_user(instance: worker_probe_row(DeclaredWorkerAccount { identity: WorkerDedicatedAccount })) == fleet_posix_worker_user.name
+    && dashboard_instance_worker_writable_owner(instance: worker_probe_row(DeclaredWorkerAccount { identity: WorkerDedicatedAccount })).group == fleet_posix_worker_shared_group_name
+    && dashboard_instance_worker_writable_mode(instance: worker_probe_row(DeclaredWorkerAccount { identity: WorkerDedicatedAccount }), staged: DirectoryOwnerOnly) == DirectoryOwnerGroupWritableSetgid
+    && dashboard_instance_worker_identity(instance: worker_probe_row(InheritStageWorker)) == WorkerIsServiceUser
+    && dashboard_instance_worker_user(instance: worker_probe_row(InheritStageWorker)) == worker_probe_row(InheritStageWorker).directory_owner.user
+    && dashboard_instance_acceptance_source(instance: acceptance_probe_row(DeclaredAcceptanceSource { source: l3_probe_admitted_source })) == l3_probe_admitted_source
+    && dashboard_instance_acceptance_source(instance: acceptance_probe_row(InheritStageAcceptanceSource)) == fleet_admitted_revision_source
 }

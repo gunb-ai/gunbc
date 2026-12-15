@@ -61,7 +61,7 @@ import v1.compiler.infer_env {
 import v1.compiler.infer_resolve { fn_type_param_names, expand_nominal_alias_rhs, reference_with_declaration, node_with_declaration }
 
 import v1.compiler.infer_emit_info {
-  build_struct_field_summaries, build_enum_field_summaries
+  struct_field_summary, enum_field_summary
 }
 
 import v1.compiler.infer_sigs {
@@ -1053,18 +1053,12 @@ fn field_summary_for_type(base_type: Node, env: TypeEnv, field: String) -> Field
         } }
       Absent => none
     }
+  } else if resolved.connective == NoConnective {
+    none
+  } else if resolved.connective == Conj {
+    struct_field_summary(parent: resolved, field_name: field, source_indices: env.source_indices)
   } else {
-    let no_structure = resolved.connective == NoConnective
-    if no_structure {
-      none
-    } else {
-      let is_product = resolved.connective == Conj
-      if is_product {
-        map_get(build_struct_field_summaries(parent: resolved, source_indices: env.source_indices), field)
-      } else {
-        map_get(build_enum_field_summaries(variants: resolved.children, source_indices: env.source_indices), field)
-      }
-    }
+    enum_field_summary(variants: resolved.children, field_name: field, source_indices: env.source_indices)
   }
 }
 

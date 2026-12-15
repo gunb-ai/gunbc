@@ -25,15 +25,26 @@ module test.claim.roadmap.dedicated_worker_probe
 import std.types { Bool, NonEmptyStr }
 import gunbc.deployment_risk { srv1_lab_codex_feedback_deployment }
 import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, deployment_stage_spawn_mode }
-import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
-  HostDashboardInstance, DashboardSeededByConvergence, BuildInPlaceFromAdmittedRevision,
-  DashboardActuationPosture, DashboardActuating, DashboardAdmittedRevisionSource,
-  WorkerIdentity, WorkerIsServiceUser, WorkerDedicatedAccount, isolated_dashboard_instance_admitting,
-  srv1_dashboard_lab_id, srv1_dashboard_lab_root, srv1_dashboard_lab_provision_parent,
-  srv1_lab_admitted_revision_source, srv1_lab_publication_base_branch,
-  srv1_lab_belt_max_concurrent, srv1_lab_dispatch_worker_memory_max,
-  srv1_lab_dashboard_instance, dashboard_apply_neutral_workdir,
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, deployment_stage_spawn_mode, WorkerIsServiceUser, WorkerDedicatedAccount, DeclaredWorkerAccount, DeclaredAcceptanceSource
+}
+import gunbc.roadmap.roadmap_dashboard_instance {
+  dashboard_instance_worker_identity,
+  DeclaredStore,
+  HostDashboardInstance,
+  DashboardSeededByConvergence,
+  BuildInPlaceFromAdmittedRevision,
+  DashboardActuationPosture,
+  DashboardActuating,
+  isolated_dashboard_instance_admitting,
+  srv1_dashboard_lab_id,
+  srv1_dashboard_lab_root,
+  srv1_dashboard_lab_provision_parent,
+  srv1_lab_admitted_revision_source,
+  srv1_lab_publication_base_branch,
+  srv1_lab_belt_max_concurrent,
+  srv1_lab_dispatch_worker_memory_max,
+  srv1_lab_dashboard_instance,
+  dashboard_apply_neutral_workdir,
 }
 
 data dedicated_worker_probe_id: NonEmptyStr = "srv1-lab-dedicated-probe" as NonEmptyStr
@@ -55,11 +66,11 @@ fn dedicated_worker_probe_instance() -> HostDashboardInstance {
     },
     actuation: DashboardActuating,
     actuator_host: "srv1" as NonEmptyStr,
-    admitted_revision: srv1_lab_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: srv1_lab_admitted_revision_source },
     dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
     publication_base_branch: srv1_lab_publication_base_branch,
     // THE ROUTE UNDER TEST: the dedicated worker account.
-    worker: WorkerDedicatedAccount,
+    worker: DeclaredWorkerAccount { identity: WorkerDedicatedAccount },
     provision_parent_root: srv1_dashboard_lab_provision_parent,
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
     belt_spawn_mode_override: Present { value: deployment_stage_spawn_mode(Prod) },
@@ -74,8 +85,8 @@ fn dedicated_worker_probe_instance() -> HostDashboardInstance {
 test fn the_dedicated_probe_carries_the_dedicated_route() -> Bool {
   let probe = dedicated_worker_probe_instance()
   let lab = srv1_lab_dashboard_instance()
-  (probe.worker == WorkerDedicatedAccount)
-    && (lab.worker == WorkerIsServiceUser)
+  (dashboard_instance_worker_identity(instance: probe) == WorkerDedicatedAccount)
+    && (dashboard_instance_worker_identity(instance: lab) == WorkerIsServiceUser)
     && (probe.instance_id != lab.instance_id)
     && ((probe.instance_id as String) == (dedicated_worker_probe_id as String))
     && (probe.repo_root == lab.repo_root)

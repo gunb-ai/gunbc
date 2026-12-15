@@ -25,9 +25,7 @@ pub use crate::std_primitive_projection::{
     PrimitiveProjection, ProjectionFidelity,
 };
 pub use crate::std_types::is_kernel_type;
-pub use crate::v1_compiler_infer_emit_info::{
-    build_enum_field_summaries, build_struct_field_summaries,
-};
+pub use crate::v1_compiler_infer_emit_info::{enum_field_summary, struct_field_summary};
 use crate::v1_compiler_infer_env::GlobalBareLookupState::*;
 use crate::v1_compiler_infer_env::OwnerImportRead::{
     OwnerImportAbsent, OwnerImportAmbiguous, OwnerImportFound,
@@ -1464,25 +1462,21 @@ pub fn field_summary_for_type(
                     }
                 }
             } else {
-                {
-                    let no_structure = (resolved.connective.clone() == Connective::NoConnective);
-                    if no_structure.clone() {
-                        std::option::Option::None
+                if (resolved.connective.clone() == Connective::NoConnective) {
+                    std::option::Option::None
+                } else {
+                    if (resolved.connective.clone() == Connective::Conj) {
+                        crate::v1_compiler_infer_emit_info::struct_field_summary(
+                            resolved.clone(),
+                            field.clone(),
+                            env.source_indices.clone(),
+                        )
                     } else {
-                        {
-                            let is_product = (resolved.connective.clone() == Connective::Conj);
-                            if is_product.clone() {
-                                v1_rt::map_get(&crate::v1_compiler_infer_emit_info::build_struct_field_summaries(resolved.clone(), env.source_indices.clone()), field.clone())
-                            } else {
-                                v1_rt::map_get(
-                                    &crate::v1_compiler_infer_emit_info::build_enum_field_summaries(
-                                        resolved.children.clone(),
-                                        env.source_indices.clone(),
-                                    ),
-                                    field.clone(),
-                                )
-                            }
-                        }
+                        crate::v1_compiler_infer_emit_info::enum_field_summary(
+                            resolved.children.clone(),
+                            field.clone(),
+                            env.source_indices.clone(),
+                        )
                     }
                 }
             }

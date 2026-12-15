@@ -26,7 +26,7 @@ import gunbc.fleet.fleet_enrollment {
   NoRunScopedFederation,
   RunScopedFederationNames,
   host_key_login_unavailable_reason,
-  dan_host_key_login_unanchored_reason,
+  dan_administrator_access_read_receipt,
   fleet_enrollments,
   apply_mode_for_host,
   reach_policy_for_host,
@@ -74,17 +74,23 @@ test fn srv3_is_refused_by_its_own_row() -> Bool {
   }
 }
 
-// dan (host-6ce85c) is enrolled before the fleet holds an anchor row or an access read for it, so its
-// row refuses reach with ITS OWN reason. The shared "host-key login unavailable" reason would be a
-// different, false fact about this host: the login exists, the fleet has not yet read it.
-test fn dan_is_refused_by_its_own_row_with_its_own_reason() -> Bool {
-  match host_reach_admission_for_fleet_host(host: operator_host_6ce85c) {
-    HostReachAdmitted => false
-    HostReachRefused { host: refused, reason: reason } =>
-      is_host(a: refused, b: operator_host_6ce85c)
-        && (reason as String) == (dan_host_key_login_unanchored_reason as String)
-        && (reason as String) != (host_key_login_unavailable_reason as String)
-  }
+// dan (host-6ce85c) is admitted on its own fleet read: its real row carries the receipt arm with dan's receipt, and
+// the one reach gate admits it. A row carrying a receipt but admitted under another host's receipt, or put back on a
+// refusal, fails this claim.
+test fn dan_is_admitted_on_its_own_fleet_read_receipt() -> Bool {
+  fleet_enrollments.any(e =>
+    is_host(a: e.host, b: operator_host_6ce85c)
+      && match e.reach_policy {
+           HostKeyLoginRefused { reason: _ } => false
+           HostKeyLoginAdmitted { evidence: ev } => match ev {
+             AdmittedByFleetRead { receipt: r } => r.run.value == dan_administrator_access_read_receipt.run.value
+             AdmittedBeforeReceipts { row: _ } => false
+           }
+         })
+    && match host_reach_admission_for_fleet_host(host: operator_host_6ce85c) {
+         HostReachAdmitted => true
+         HostReachRefused { host: _, reason: _ } => false
+       }
 }
 
 test fn srv4_is_refused_by_its_own_row() -> Bool {
