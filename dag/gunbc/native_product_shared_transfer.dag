@@ -23,16 +23,6 @@ import gunbc.native_product_shared_store {
   NativeProductSharedPutNotAdmitted, NativeProductSharedPutAnswered,
 }
 
-// THE EXECUTING CONSUMER OF gunbc.native_product_shared_store (CI programme row R3, gunbc.design_argument::consumption).
-// Two entries, run by the seed (cli_run native_lane_runner) around its own L1: RESTORE on an L1 miss,
-// SAVE after the lane on the merge queue. They move one directory, <root>/native-products/<key>
-// (the two files native_product_cache commits: executable and manifest.json), as one tar object whose
-// R2 address is the SEED'S product key -- passed in, never re-derived here (one key authority).
-// What the bytes MEAN is the seed's: it re-hashes the restored executable against its manifest and
-// the key on lookup, exactly as for a locally committed entry, so a restore only fills the
-// job-private store and decides nothing. Every failure here exits nonzero with a located reason; the
-// seed counts it as a MISS, names it on stderr and builds cold. Nothing in this module can fail a lane.
-
 data native_product_key_variable: NonEmptyStr = "GUNBC_NATIVE_PRODUCT_KEY"
 data native_product_root_variable: NonEmptyStr = "GUNBC_NATIVE_CACHE_ROOT"
 data native_product_event_variable: NonEmptyStr = "GITHUB_EVENT_NAME"
@@ -43,10 +33,6 @@ data native_product_head_repository_variable: NonEmptyStr = "GUNBC_PULL_REQUEST_
 
 data native_product_repository_variable: NonEmptyStr = "GITHUB_REPOSITORY"
 
-// A fork's pull request is handed no workload identity, so the token source is unavailable and the
-// run proceeds cold; a same-repo pull request is read-only; the queue's composed revision reads and writes.
-// A pull request is attributed by where its head lives against the repository the run belongs to; a head
-// that cannot be read is not guessed to be this repository.
 fn native_product_standing_for(event: String, head: String, repository: String) -> NativeProductRunStanding {
   if event == "pull_request" {
     if head == "" || repository == "" { UnattributedRun }
@@ -72,8 +58,6 @@ fn native_product_expected_members(key: String) -> List<String> {
   [join([key, "/", native_product_executable_name], ""), join([key, "/", native_product_manifest_name], "")]
 }
 
-// THE ARCHIVE'S MEMBERSHIP IS EXACTLY THE TWO FILES UNDER THE KEY, NOTHING ELSE: a listing carrying
-// any other path (including .. or an absolute path) is refused before anything is extracted.
 fn native_product_listing_is_exactly(key: String, listing: String) -> Bool {
   match filter(split(listing, separator: "\n"), l => l != "") {
     Cons { head: a, tail: Cons { head: b, tail: Empty } } =>
@@ -94,9 +78,6 @@ fn native_product_run_ok(run: ProcessRunOutcome) -> String? {
   }
 }
 
-// RESTORE: fetch the object at the seed's key, check its listing, extract into a private scratch
-// directory and move the key directory into the store with mv -T (which fails if the entry already
-// exists: an existing entry is the seed's, left as it is).
 fn native_product_restore_extract(key: String, store: String, archive: String) -> String? {
   match run_shell_command_observe_outcome(command: tar_list_command(archive: archive), transport: LocalExec) {
     ProcessNotSpawned { program: p, cause: c } => Present { value: join(["tar listing did not run: ", c as String], "") }
@@ -148,14 +129,6 @@ fn native_product_restore_wet() -> ProcessExit {
   }
 }
 
-// SAVE: run on the merge queue after the lane. Every directory under <root>/native-products whose
-// name is a product key is an entry the seed committed under publication_admitted (completed red,
-// merge_group), because nothing else writes the job-private store; each is packed to a tar of exactly
-// its two files and created-if-absent at its key. An occupied address is a success (a peer won).
-// THE MARKER THE SEED WRITES INSIDE AN ENTRY IT COMMITTED THIS RUN FROM ITS OWN VERIFIED BUILD (the
-// seed's `native_product_cache::COMMITTED_MARKER`). Save publishes only marked entries: a restored
-// entry, a peer's entry or a refused one carries no marker, so nothing this run did not build and verify
-// is republished. The marker is outside the two-member archive, so it is never uploaded.
 data native_product_committed_marker_name: String = "committed-this-run"
 
 fn native_product_save_one(key: String, store: String, token_source: AccessTokenSource) -> String? {

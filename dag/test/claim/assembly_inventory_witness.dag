@@ -98,7 +98,7 @@ test fn satisfaction_carries_inspection_evidence() -> Bool {
 test fn residential_producer_without_preparation_requests_preparation() -> Bool {
  match residential_assembly() {
  ResidentialAssemblyRefused {reason:_}=>false
- ResidentialAssemblyReady {parts:parts,joints:_,pitch:_,cooling:_}=>{
+ ResidentialAssemblyReady {parts:parts,joints:_,connections:_,pitch:_,cooling:_}=>{
  let required=required_printed_parts(parts:parts,bindings:[])
  let membership=any(required,p=>p.slot=="M140") && any(required,p=>p.slot=="G140") && !any(required,p=>p.slot=="BOARD")
  membership && match assess_inventory(desired:required,observed:InventoryCaptured {retired_rejections:[],snapshot:"independent-empty-coverage",covered_slots:[],entries:[]}) {GoalIndeterminate {known_deviations:d,unknowns:u}=>count(d)==0 && count(u.tail)+1==count(required) _=>false}
@@ -118,7 +118,6 @@ fn bound_readback() -> String {bound_readback_with(pose:[json_kv(key:"print_pose
 fn bound_readback_with(pose:List<JsonKeyValue>) -> String {
  serialize_json(v:json_object(members:concat(pose,[json_kv(key:"project_sha256",value:json_string(s:revision().project.hex as String)),json_kv(key:"objects",value:json_array(elements:[json_string(s:"M140")])),json_kv(key:"cad_binding",value:json_object(members:[json_kv(key:"cad_manifest_sha256",value:json_string(s:revision().cad_manifest.hex as String)),json_kv(key:"steps",value:json_object(members:[json_kv(key:"M140",value:json_string(s:revision().cad_manifest.hex as String))])),json_kv(key:"placements",value:json_array(elements:[json_object(members:[json_kv(key:"id",value:json_string(s:"M140"))])]))]))])))
 }
-// A readback that never recorded pose conformance, or recorded it for another object, names no slot.
 test fn a_readback_without_pose_conformance_names_no_slot() -> Bool {
  let absent=match checked_readback_slots(text:bound_readback_with(pose:[]),cad:revision().cad_manifest,project:revision().project,attempt:"prepared-attempt") {Absent=>true _=>false}
  let other=match checked_readback_slots(text:bound_readback_with(pose:[json_kv(key:"print_pose",value:json_object(members:[json_kv(key:"G140",value:json_object(members:[]))]))]),cad:revision().cad_manifest,project:revision().project,attempt:"prepared-attempt") {Absent=>true _=>false}

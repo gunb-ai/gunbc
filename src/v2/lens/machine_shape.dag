@@ -45,25 +45,6 @@ import std.algebra { Cons, Empty }
 import v2.std.qualified_name { QualifiedName, qualified_name_last_segment, qualified_name_to_dotted_string }
 import v2.std.witness { Holds, Witness }
 
-// Single-constructor discipline (operator
-// redirect 2026-07-16): MachineShape may be MATERIALIZED only inside std.machine_shape,
-// extdeps.*.machine_shape (shape_from_catalog fills beside cited catalog rows), or in test/claim
-// RED controls. Every other direct MachineShape { .. } record literal is an unsanctioned
-// hand-authored shape — judgment-guarded until this compile gate lands. Precedent:
-// symbol_index_fill's fill-only discipline (SymbolIndex materializes only through
-// symbol_index_fill_* / empty_symbol_index, never a parallel index walk). Recognition:
-// module-context fold_node_topdown over BOTH lowered spellings of a construction: a record literal
-// `MachineShape { .. }` lowers to a construct (a Conj whose marked first edge targets the tag's path,
-// v2.std.node_query construct_tag_path_optional), and a call-spelled `MachineShape(..)` to an
-// application whose head is the atom. Until MQ-2 (gunbc#12202) only the call spelling was read, so
-// a real record literal passed unseen.
-
-// SCOPE: dag/test/claim and src/v2/test/claim are deliberately OUT OF SCOPE — a witness that
-// CONSTRUCTS MachineShape to exercise machine_shape_validate RED arms is building the escape hatch
-// to TEST it, not smuggling a shape. std.machine_shape is the type authority; extdeps cpu/gpu
-// machine_shape modules are the sanctioned catalog fills. Production substrate elsewhere must call
-// shape_from_catalog and match on MachineShapeConstruction.
-
 data machine_shape_authority_module: String = "std.machine_shape"
 
 fn qualified_name_is_authority_home(qn: QualifiedName) -> Bool {
@@ -114,18 +95,11 @@ fn machine_shape_unsanctioned_construction_diagnostic(n: Node) -> Diagnostic {
   }
 }
 
-// WHAT THIS NODE CONSTRUCTS, IF ANYTHING. The application is read through the head layer
-// application_head_read: the question is the head, never an operand, and a refused application is a
-// finding in its own right. An Arrow head is a resolved function reference, never a constructor.
 type ConstructedTag
   = NoConstruction
   | Constructs { tag: Symbol }
   | ConstructionUnreadable { diagnostics: NonEmptyDiagnostics }
 
-// A construct's tag is its authored path here: this lens reads the lowered tree before resolution,
-// so it holds the author's spelling, never a declaration identity, at the same grain as the call
-// spelling below. The whole path is read, so `std.machine_shape.MachineShape { .. }` is the
-// construction of MachineShape as much as the bare spelling is.
 fn constructed_tag(n: Node) -> ConstructedTag {
   match construct_tag_path_optional(n: n) {
     Present { value: path } =>

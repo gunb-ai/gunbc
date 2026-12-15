@@ -12,15 +12,6 @@ import gunbc.auth.standing_operator_grant {
 import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_srv15 }
 import gunbc.host.managed_host { managed_hosts }
 
-// ── ARRIVAL-CONVERGE SUBJECT POPULATION ───────────────────────────────────────────────────────
-// J2/J4 cannot read gunbc.host.managed_host managed_hosts() for their subject: a unit is not a member
-// until its ManagedHostAdmission. The dispatch input for those effects is this population, distinct from
-// the executor `host` input and from `managed_host`. Options are derived from the rows, never a second
-// hand list in fleet-converge.yml.
-//
-// A row is a unit that has an arrival-prefix producer. It is not a HostIdentity enrollment and not a
-// managed-host row. Every per-unit fact is a FIELD of the row -- its host, its producer and the standing
-// grant it runs under -- so a second unit is a second row and the admit fold below names no unit.
 type ArrivalConvergePopulationRow {
   host: HostIdentity
   producer: DeclarationRef
@@ -33,10 +24,6 @@ data arrival_converge_population: List<ArrivalConvergePopulationRow> = [
     producer: decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_mtjade1_arrival_prefix"),
     grant: mtjade1_live_standing_grant,
   },
-  // srv15/bobo joins the population through the row-driven producer: its capture rows say what its arrival
-  // reads (gunbc.machine_intake.arrival_unit_captures), and its grant row is the operator's 2026-11-10 ruling
-  // scoped to this host alone. Being in the population says nothing about how far its fold gets -- srv15's
-  // first unmet evidence is the FRU print of its BMC, and the fold stops there with that read named.
   ArrivalConvergePopulationRow {
     host: operator_host_srv15,
     producer: decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_unit_prefix"),
@@ -44,8 +31,6 @@ data arrival_converge_population: List<ArrivalConvergePopulationRow> = [
   },
 ]
 
-// THE EFFECTS THE ARRIVAL DOOR PERFORMS, the same for every unit: the prior-life archive and the firmware
-// qualification. A row's grant must cover each of them on the row's own host.
 data arrival_door_effects: List<StandingGrantEffect> = [StandingArrivalArchive, StandingArrivalFirmwareQualification]
 
 fn arrival_converge_subject_options() -> List<String> {
@@ -72,10 +57,6 @@ fn arrival_row_grant_covers_the_door(row: ArrivalConvergePopulationRow) -> Bool 
   all(arrival_door_effects, e => standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: row.host }, effect: e))
 }
 
-// THE ADMIT FOLD, over a population and the managed-host members it must not confuse with an arrival.
-// A spelling no row carries is unknown. A managed host is already past arrival: driving it through this
-// door is the executor/subject confusion, read from MEMBERSHIP, never from a unit's name. Otherwise the
-// row's own grant must cover every door effect on the row's own host.
 fn admit_arrival_subject_in(
   population: List<ArrivalConvergePopulationRow>,
   managed: List<HostIdentity>,
@@ -98,7 +79,6 @@ fn admit_arrival_subject_in(
   }
 }
 
-// THE ADMIT FOLD THE ARRIVAL JOB RUNS BEFORE WIF, over the committed population and today's members.
 fn admit_arrival_subject(wire: String) -> ArrivalSubjectAdmission {
   admit_arrival_subject_in(
     population: arrival_converge_population,

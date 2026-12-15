@@ -12,28 +12,8 @@ import extdeps.proxy.openresty {
   ProxyBufferingOff, ProxyRequestBufferingOff, ProxyNextUpstreamOff, ClientMaxBodySize, ClientBodyBufferSize, nginx_token, nginx_variable, render_nginx_directives,
 }
 
-// The router's byte-carrying proxy configuration (plan gunbc.plans.fabric_serving_router, S1), as
-// typed directive rows over extdeps.proxy.openresty; the text is the rendering of those rows.
-// The proxy takes its upstream only from the authz callout's answer header and holds no placement
-// policy: proxy_pass has a variable target (no upstream block, hence no balancing or health state),
-// proxy_next_upstream is off, and a non-200 authz answer refuses before any forwarding. The stream-end
-// callout fires from the log phase on every end of a request and only when a permit was issued; its
-// outcome label is not used for release because the log-phase variables were observed unreliable on client abort in an uncommitted local run.
-//
-// CONSUMER. Declared frontier: the plan's S7 live-deploy leg (gunbc.live_deploy.apply_legs) emits this
-// config onto the proxy unit; until it lands nothing but the witness reads it.
-//
-// DISSOLUTION CONDITION. This module dissolves with the proxy, when a v2-native streaming door
-// carries the bytes itself (plan section 3, named later realization).
-
 fn router_proxy_pinned_version() -> OpenRestyVersion { openresty_1_27_1_1 }
 
-// THE REQUEST-BODY POLICY. limit is the largest body the router admits (16 MiB holds a full long-context
-// chat request; nginx's default 1 MiB would refuse one with 413 before authz). buffer is how much of it is
-// held in memory; a larger body is spooled to a temporary file, and every reader of the body must take it
-// from either (the authz subrequest forwards the file-backed body as it is; a Lua reader that finds no
-// in-memory data reads ngx.req.get_body_file). The two are separate facts, so a body above the buffer is
-// an ordinary path, not a cliff.
 type RouterBodyPolicy {
   limit: ByteSize
   buffer: ByteSize
@@ -45,9 +25,6 @@ fn router_request_body_limit() -> ByteSize { router_body_policy().limit }
 
 fn router_request_body_buffer() -> ByteSize { router_body_policy().buffer }
 
-// Serving-router policy over the OpenResty model: the header carrying the seat permit, the header the authz
-// answer names the upstream in, and the authz and stream-end routes are gunbc facts, not OpenResty's.
-// Every token comes from the checked constructors, so an unsafe token yields RouterProxyConfigRefused.
 type RouterProxyVocabulary {
   seat_permit_header: NginxToken
   upstream_answer_header: NginxToken
@@ -95,22 +72,6 @@ fn router_proxy_vocabulary() -> Optional<RouterProxyVocabulary> {
   Absent => Absent }
 }
 
-// The router's two callouts, in its own terms: the authz subrequest and the stream-end notice. The
-// authz subrequest carries the client's original body (read once, forwarded to the subrequest, and still
-// sent upstream unchanged), so the callout can normalize the request to demand from its model, size and
-// stream fields; a non-200 answer refuses with failure_status before any forwarding, and so does a 200
-// answer whose copied header is absent or not of its declared shape, because a missing upstream or permit
-// would otherwise fail later or lose the only handle release needs. The
-// stream-end notice (fire-and-forget from the log phase, only when a permit was issued). The loopback host,
-// the HTTP framing and the reading of 200 as admitted are router decisions, so they live here and reach
-// OpenResty only as the lines of a phase block.
-// What a copied answer header must hold: a host:port upstream address, or a value in the model's admitted
-// token class. A copied value is interpolated VERBATIM into hand-written output — the permit reaches the
-// stream-end notice as 'header: ' .. value — so "any non-empty text" is not a shape: a value carrying CR/LF
-// would split that request into extra headers or a second request against the stream-end service. The
-// admitted class is the one nginx_token admits (alphanumerics and - . / : _), which a seat permit (a JWT
-// compact serialization) lives in and which excludes every character that could break HTTP or Lua framing.
-// The '+' quantifier also makes the value non-empty, which is what the shape used to be the only check for.
 type HeaderShape
   = AdmittedTokenHeader
   | HostPortHeader
@@ -121,9 +82,6 @@ type HeaderCopy {
   shape: HeaderShape
 }
 
-// The character class is the one class the model admits (extdeps.proxy.openresty nginx_token: alphanumerics
-// and code points - . / : _), written as the Lua pattern its emitted check needs. Same class, not a second
-// rule about which characters are safe.
 fn header_shape_check(shape: HeaderShape) -> String {
   match shape {
     AdmittedTokenHeader => "string.match(v, '^[A-Za-z0-9._:/%-]+$') ~= nil"

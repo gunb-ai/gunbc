@@ -1,0 +1,18 @@
+module gunbc.planning.piece.second_generation
+
+import gunbc.planning.piece { Piece, pid, seed_tests, native_tests }
+import gunbc.planning.piece.v2_emitter_native_crate_partition { v2_emitter_native_crate_partition }
+import gunbc.planning.piece.native_seven { native_seven }
+import gunbc.planning.piece.compiler_closure_names_homed_and_types_merged { compiler_closure_names_homed_and_types_merged }
+
+data second_generation: Piece = Piece {
+  id: pid(s: "second-generation"),
+  name: "The built v2 CLI emits the compiler closure, which then builds",
+  produces: [],
+  needs: [v2_emitter_native_crate_partition.id, native_seven.id, compiler_closure_names_homed_and_types_merged.id],
+  checks: [
+    native_tests(module_path: "v2.test.claim.cli.v2_native_cli", anchor: "the_emit_verb_with_one_root_parses_holds"),
+    seed_tests(module_path: "test.claim.source_root_read_witness", anchor: "only_not_a_directory_admits_a_walked_file"),
+    seed_tests(module_path: "test.claim.self_host_generation_identity_witness", anchor: "generation_identity_agrees_with_itself"),
+  ],
+}

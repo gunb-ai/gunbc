@@ -26,9 +26,6 @@ import extdeps.github.expressions { serialize_expression, evaluate_expression, g
 import gunbc.runner.runner_host_cap_bracket { runner_host_cap_step_budget_env_name, host_cap_bracket_budget, runner_host_cap_drain_policy }
 import v2.std.diagnostic { outcome_accepted_value }
 
-// THE LINKAGE CONTROLS OF THE CAP BRACKET'S WORKFLOW: the emitted job carries the release step and the budget
-// delivery, and its timeout covers converge + release (a job-level timeout is a cancellation).
-
 fn step_id_of(st: Step) -> String {
   match st {
     RunStep { name: _, id: Present { value: i }, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
@@ -88,12 +85,6 @@ test fn the_job_carries_the_release_receipt_upload() -> Bool {
   }
 }
 
-// ─── THE SPLIT CONTROLS OF THE EMITTED JOB (operator ruling 2026-10-24, run 40085967610) ──────────
-//
-// The ruling: executor != subject must be a TYPED refusal that fires BEFORE any drain or mask
-// actuation, and the control must assert no actuation step ran. Structurally, that is three facts about
-// the emitted job, checked against the job model itself -- not against a transcription of it.
-
 fn run_text_of(st: Step) -> String {
   match st {
     RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
@@ -108,9 +99,6 @@ fn env_pairs_of(st: Step) -> List<YamlKeyValue> {
   }
 }
 
-// THE GATE STANDS BEFORE EVERY ACT STEP. The three drain-and-mask steps (converge, withdraw, restore)
-// all sit after fleet_converge_executor_subject_split_gate in the emitted job, so nothing can actuate
-// before the precondition has run. Positions are computed, not remembered.
 test fn the_split_gate_precedes_every_drain_and_mask_step() -> Bool {
   match outcome_accepted_value(fleet_converge_job()) {
     Absent => false
@@ -135,7 +123,6 @@ fn index_of_from(ids: List<String>, wanted: String, i: Int) -> Optional<Int> {
   if i >= length(xs: ids) {
     Absent
   } else {
-    // Indexing an out-of-range-safe accessor returns an optional element: match it, do not compare it.
     match ids[i] {
       Present { value: x } => if x == wanted { Present { value: i } } else { index_of_from(ids: ids, wanted: wanted, i: i + 1) }
       Absent => Absent
@@ -143,10 +130,6 @@ fn index_of_from(ids: List<String>, wanted: String, i: Int) -> Optional<Int> {
   }
 }
 
-// THE GATE CARRIES THE REFUSAL AND NO ACTUATION. Its script prints the typed refusal marker and exits
-// 1; it contains NEITHER act entry's invoke -- so a job that failed the precondition dispatched nothing
-// beyond the gate's own echo. (The invoke strings are the entries' identities: the gate not containing
-// them is the gate not invoking them.)
 test fn the_split_gate_step_carries_the_refusal_and_no_act_entry() -> Bool {
   match outcome_accepted_value(gunbc_ci_runner_host_withdraw_invoke()) {
     Absent => false
@@ -170,13 +153,6 @@ test fn the_split_gate_step_carries_the_refusal_and_no_act_entry() -> Bool {
   }
 }
 
-// THE GATE SCRIPT IS WELL-FORMED SHELL AND DECIDES BOTH REFUSALS ITSELF (reviews 38602, 386096,
-// 86194). The script was once hand-joined strings whose second test read `[ -z "$X"] || [ -z "$Y"] ]`
-// (no space before `]`, a stray `]`, an echo whose quote never closed), so bash died on a PARSE ERROR
-// and printed nothing. The fold's own spelling single-quotes each literal word, so a test bracket is
-// its own token `']'`; the negatives are the broken signatures, which the fold cannot produce. Both
-// refusals live HERE, not in the `if:`: the executor == subject test and the either-name-empty test,
-// each exiting 1 (the `if:` only says which modes the precondition applies to).
 test fn the_split_gate_script_is_well_formed_and_decides_both_refusals() -> Bool {
   match fleet_converge_executor_subject_split_gate_step() {
     RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
@@ -194,11 +170,6 @@ test fn the_split_gate_script_is_well_formed_and_decides_both_refusals() -> Bool
   }
 }
 
-// THE GATE'S `if:`, EVALUATED. The gate's expression tree is evaluated by extdeps.github.expressions
-// evaluate_expression against a dispatch's inputs, and the step's `if:` TEXT must be exactly that
-// tree's serialization, so the evaluated tree is the one the workflow carries (a step whose text
-// drifted from the tree is unreadable, hence red). An input the evaluator refuses is red too. The text
-// is not parsed back: that module's reader reads `||` over atoms and has no `==` or `&&` arm.
 fn gate_if_text() -> String {
   match fleet_converge_executor_subject_split_gate_step() {
     RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: Present { value: cond }, continue_on_error: _, timeout_minutes: _ } => cond
@@ -232,37 +203,27 @@ fn executes(g: GateRuns) -> Bool { match g { GateExecutes => true  GateSkipped =
 
 fn skipped(g: GateRuns) -> Bool { match g { GateSkipped => true  GateExecutes => false  GateUnreadable => false } }
 
-// THE FAIL-OPEN CASE (review 86194): a restore whose subject_host is EMPTY while host is named. The
-// former `(A || B || C) && host == subject_host` evaluated false here and skipped the gate; the gate
-// must execute, and its script refuses on the empty subject.
 test fn a_restore_with_an_empty_subject_executes_the_gate() -> Bool {
   executes(g: gate_runs_for(mode: "runner_host_restore", host: "srv3", subject_host: ""))
     && executes(g: gate_runs_for(mode: "runner_host_withdraw", host: "", subject_host: "srv3"))
 }
 
-// DISTINCT HOSTS: the gate executes (and its script passes, printing the holding line).
 test fn distinct_hosts_execute_the_gate() -> Bool {
   executes(g: gate_runs_for(mode: "runner_host_restore", host: "srv1", subject_host: "srv3"))
     && executes(g: gate_runs_for(mode: "runner_host_file_converge", host: "srv1", subject_host: "srv3"))
 }
 
-// EQUAL HOSTS: the gate executes (and its script refuses on self-subject).
 test fn equal_hosts_execute_the_gate() -> Bool {
   executes(g: gate_runs_for(mode: "runner_host_withdraw", host: "srv3", subject_host: "srv3"))
     && executes(g: gate_runs_for(mode: "runner_host_file_converge", host: "srv3", subject_host: "srv3"))
 }
 
-// AN OBSERVE-ONLY MODE does not run the gate, whatever its host inputs: it actuates nothing, so the
-// split precondition is not its obligation (and an empty subject_host is legitimate there).
 test fn an_observe_only_mode_skips_the_gate() -> Bool {
   skipped(g: gate_runs_for(mode: "runner_host_file_observe", host: "srv3", subject_host: ""))
     && skipped(g: gate_runs_for(mode: "runner_host_file_observe", host: "srv3", subject_host: "srv3"))
     && skipped(g: gate_runs_for(mode: "plan", host: "srv1", subject_host: "srv3"))
 }
 
-// The env pair carries exactly this rendered value. The value is a YamlValue, so the read is a match,
-// not a string field: an env bound to anything but the named dispatch input (a hardcoded host, say)
-// fails here.
 fn env_value_is(e: YamlKeyValue, wanted: String) -> Bool {
   match e.value {
     YamlString { value: v } => v == wanted
@@ -270,8 +231,6 @@ fn env_value_is(e: YamlKeyValue, wanted: String) -> Bool {
   }
 }
 
-// An env value is a YamlValue VARIANT: handing one to string_contains is a type error at RUNTIME, not
-// parse time. Unwrap first.
 fn env_value_of(e: YamlKeyValue) -> String {
   match e.value {
     YamlString { value: v } => v
@@ -279,10 +238,6 @@ fn env_value_of(e: YamlKeyValue) -> String {
   }
 }
 
-// THE SUBJECT TRAVELS AS ITS OWN NAME. Every step that touches the subject -- the three acts AND the
-// always-run finalizer -- is delivered FLEET_CONVERGE_SUBJECT_HOST beside its executor attestation: the
-// finalizer included, because a converge that died mid-bracket must have its masks lifted on the
-// SUBJECT, not re-admitted on the executor.
 test fn the_subject_named_steps_carry_their_subject_env() -> Bool {
   let carriers = [
     fleet_converge_runner_host_file_converge_step(),

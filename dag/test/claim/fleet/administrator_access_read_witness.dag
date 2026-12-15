@@ -42,15 +42,6 @@ import gunbc.fleet.fleet_multi_principal_probe {
   host_access_outcome_wire,
 }
 
-// THE ADMINISTRATOR ACCESS READ AND THE KEY-POPULATION LEG OF ground_host_access, over SUPPLIED leg
-// outputs (gunbc.design_argument::witness_one_interface). The population used here is built from the
-// roster's own keys plus one out-of-band key the model already records
-// (gunbc.host.host_authorized_keys_reconcile srv3_observed_briansrls_srv1_key), so no key material is
-// authored by this witness. The real route -- the anchored target, the in-run fleet key, the six legs on
-// the subject -- runs only under a fleet-converge administrator_access_observe dispatch; the one claim here
-// that executes production routing is the unanchored-subject refusal, which reaches the anchor lookup and
-// stops before any credential or leg.
-
 fn admin_roster() -> List<SshPublicKey> {
   authorized_keys_for_account(account: FleetAccountHostAdministrator)
 }
@@ -86,34 +77,25 @@ fn without_comment(k: SshPublicKey) -> SshPublicKey {
   SshPublicKey { algorithm: k.algorithm, material: k.material, comment: "" }
 }
 
-// RED -- the roster's population plus one key no principal is granted: the population drifted, whatever
-// the login posture and privilege say. Before the key-population leg existed this answered grounded.
 test fn an_unrostered_key_on_the_administrator_account_is_population_drift() -> Bool {
   grounded_for(keys: list_append(left: admin_roster(), right: [srv3_observed_briansrls_srv1_key]), pw_refused: true, priv_ok: true)
     == "key-population-drifted"
 }
 
-// RED -- a rostered key missing from the account is drift in the other direction.
 test fn a_missing_rostered_key_is_population_drift() -> Bool {
   grounded_for(keys: admin_roster().skip(n: 1), pw_refused: true, priv_ok: true) == "key-population-drifted"
 }
 
-// GREEN -- exactly the roster's projection, key-only login, privilege proven: grounded. Comments do not
-// participate in the population (login is admitted by the key), so the comment-less lines a hand install
-// writes ground as well as the roster's own lines.
 test fn the_exact_roster_population_grounds_with_or_without_comments() -> Bool {
   grounded_for(keys: admin_roster(), pw_refused: true, priv_ok: true) == "grounded"
     && grounded_for(keys: map(admin_roster(), k => without_comment(k: k)), pw_refused: true, priv_ok: true) == "grounded"
 }
 
-// The population leg is ordered after the account and before the login posture: a drifted population on a
-// host that still admits passwords reports the population first.
 test fn population_drift_is_reported_before_the_login_posture() -> Bool {
   grounded_for(keys: list_append(left: admin_roster(), right: [srv3_observed_briansrls_srv1_key]), pw_refused: false, priv_ok: true) == "key-population-drifted"
     && grounded_for(keys: admin_roster(), pw_refused: false, priv_ok: true) == "password-login-still-admitted"
 }
 
-// A host with no administrator allocation does not ground, whatever its observation shows.
 test fn an_unallocated_administrator_does_not_ground() -> Bool {
   host_access_outcome_wire(outcome: ground_host_access(
     intent: fleet_principal_intent(key: FleetAccountHostAdministrator),
@@ -122,10 +104,6 @@ test fn an_unallocated_administrator_does_not_ground() -> Bool {
   )) == "account-not-grounded"
 }
 
-// dan's administrator allocation is the account its ruled hand bootstrap created, uid 1001 / gid 1001. GREEN: an
-// observation of exactly that account, with the roster's population, key-only login and privilege proven, grounds
-// on dan's real allocation row. RED: the same observation carrying ken's numbers (uid 1000 / gid 1000) does not --
-// the allocation is per host, so one host's account cannot ground another's.
 fn dan_access(uid: Int, gid: Int) -> PosixAccessObservation {
   PosixAccessObservation {
     account: PosixAccountObservation {
@@ -154,24 +132,16 @@ test fn dan_grounds_on_its_bootstrapped_account_and_not_on_kens_numbers() -> Boo
     && dan_grounded_for(uid: 1000, gid: 1000) == "account-not-grounded"
 }
 
-// ---- the fold over supplied leg outputs ------------------------------------------------------------
-
 fn keys_text(keys: List<SshPublicKey>) -> String {
   join(map(keys, k => concat(ssh_public_key_line(k: k), "\n")), "")
 }
 
-// The subject's `ssh-keygen -lf` output, SUPPLIED: one line per key in file order. The fingerprint value is
-// the host's reading and the fold carries it through without recomputing it, so a supplied constant is the
-// interface's whole input.
 data one_fingerprint_line: String = "256 SHA256:witness-supplied x (ED25519)\n"
 
 fn fingerprint_listing(keys: String) -> String {
   join(map(filter(split(s: keys, delimiter: "\n"), ln => ln != ""), _ => one_fingerprint_line), "")
 }
 
-// The connection the fixtures were read for (RFC 5737 documentation addresses), in SSH_CONNECTION's own
-// shape -- client address, client port, local address, local port -- and the -C argv the route derives from
-// it. The fixtures below are sshd's real answer for exactly this context.
 data fixture_connection_text: String = "192.0.2.10 50022 198.51.100.20 22\n"
 
 fn fixture_connection() -> SshConnectionEnvironment {
@@ -224,15 +194,11 @@ fn extra_key_legs() -> AdministratorAccessLegs {
   legs(keys: keys_text(keys: list_append(left: admin_roster(), right: [srv3_observed_briansrls_srv1_key])), listing: "authorized_keys\n", privileged_exit: 0, sshd: sshd_green_readout)
 }
 
-// RED and GREEN through the fold: the same legs with and without the out-of-band line.
 test fn the_read_reports_an_extra_key_as_drift_and_the_exact_roster_as_grounded() -> Bool {
   verdict_of(r: read_of(l: extra_key_legs())) == "key-population-drifted"
     && verdict_of(r: read_of(l: legs(keys: keys_text(keys: admin_roster()), listing: "authorized_keys\n", privileged_exit: 0, sshd: sshd_green_readout))) == "grounded"
 }
 
-// THE RECEIPT. A key the roster does not carry is named by the fingerprint the host printed for it, and
-// its comment is never printed; a grounded read names each rostered key by principal and carries an empty
-// plan and the verdict.
 test fn the_receipt_names_the_unrostered_key_by_its_host_fingerprint_only() -> Bool {
   let receipt = administrator_access_receipt_text(read: read_of(l: extra_key_legs()))
   administrator_access_observed_key_line(o: ObservedAuthorizedKey { key: srv3_observed_briansrls_srv1_key, fingerprint: "SHA256:witness-supplied" })
@@ -249,17 +215,10 @@ test fn the_grounded_receipt_names_rostered_keys_by_principal() -> Bool {
     && contains(s: receipt, p: "verdict=grounded\n")
 }
 
-// A host still admitting password login reads as such, not as grounded.
 test fn the_read_reports_password_login_still_admitted() -> Bool {
   verdict_of(r: read_of(l: roster_legs_with_sshd(sshd: sshd_match_user_password_readout()))) == "password-login-still-admitted"
 }
 
-// REFUSALS -- each a source of admitted keys or posture the read cannot see, so it refuses rather than
-// grounding over a partial population: an options line, a cert-authority line (a CA trusted for this
-// account, the second certificate source beside TrustedUserCAKeys), an authorized_keys2 file, a
-// non-default key file (read from the real Match User readout),
-// a failed privileged leg (privilege not proven, posture unobserved), and an ssh-keygen listing whose key
-// count differs from the parsed file.
 test fn the_read_refuses_what_it_cannot_see() -> Bool {
   let roster = keys_text(keys: admin_roster())
   let options_line = concat("no-pty ", ssh_public_key_line(k: srv3_observed_briansrls_srv1_key))
@@ -272,8 +231,6 @@ test fn the_read_refuses_what_it_cannot_see() -> Bool {
     && verdict_of(r: read_of(l: legs_with(keys: roster, fingerprints: one_fingerprint_line, listing: "authorized_keys\n", privileged_exit: 0, sshd: sshd_green_readout))) == "refused"
 }
 
-// THE PRODUCTION ROUTE, up to its first decision: a subject the anchor does not name refuses at the anchor
-// lookup, before a credential is prepared or a leg runs.
 test fn an_unanchored_subject_refuses_before_any_leg() -> Bool {
   match administrator_access_read_for_subject(host: "host-unanchored" as HostIdentity) {
     AdministratorAccessRefused { host: _, reason: why } => contains(s: why, p: "no anchored ssh target")
@@ -282,18 +239,6 @@ test fn an_unanchored_subject_refuses_before_any_leg() -> Bool {
   }
 }
 
-// ---- sshd policy fixtures (review of #17814 at ab3a989) ------------------------------------------------
-// REAL READOUTS, SUPPLIED AS VALUES. Produced by OpenSSH_9.6p1 (Ubuntu-3ubuntu13.20) `sshd -T -f <config>
-// -C user=ubuntu,host=192.0.2.10,addr=192.0.2.10,laddr=198.51.100.20,lport=22` over temporary configs that
-// share one base (PubkeyAuthentication yes, PasswordAuthentication no, KbdInteractiveAuthentication no,
-// UsePAM yes) and differ by one directive or one Match block each. The green readout is that output
-// verbatim except the `hostkey` line, which named the fixture's temporary key path and is read by nothing
-// here. Each variant is the green readout with the ONE line its own real readout changed, diffed line for
-// line against the green one: `Match User ubuntu` and `Match Address 192.0.2.0/24` blocks setting
-// PasswordAuthentication yes each change only passwordauthentication; `Match User ubuntu` setting
-// AuthorizedKeysFile changes only authorizedkeysfile; TrustedUserCAKeys, HostbasedAuthentication and
-// GSSAPIAuthentication change only their own line. The PLAIN `sshd -T -f <config>` (no -C) of every Match
-// config is byte-equal to the green readout: sshd(8) applies Match blocks only under -C.
 data sshd_green_readout: String = "port 22\naddressfamily any\nlistenaddress [::]:22\nlistenaddress 0.0.0.0:22\nusepam yes\nlogingracetime 120\nx11displayoffset 10\nmaxauthtries 6\nmaxsessions 10\nclientaliveinterval 0\nclientalivecountmax 3\nrequiredrsasize 1024\nstreamlocalbindmask 0177\nunusedconnectiontimeout none\npermitrootlogin without-password\nignorerhosts yes\nignoreuserknownhosts no\nhostbasedauthentication no\nhostbasedusesnamefrompacketonly no\npubkeyauthentication yes\nkerberosauthentication no\nkerberosorlocalpasswd yes\nkerberosticketcleanup yes\ngssapiauthentication no\ngssapicleanupcredentials yes\ngssapikeyexchange no\ngssapistrictacceptorcheck yes\ngssapistorecredentialsonrekey no\ngssapikexalgorithms gss-group14-sha256-,gss-group16-sha512-,gss-nistp256-sha256-,gss-curve25519-sha256-,gss-group14-sha1-,gss-gex-sha1-\npasswordauthentication no\nkbdinteractiveauthentication no\nprintmotd yes\nprintlastlog yes\nx11forwarding no\nx11uselocalhost yes\npermittty yes\npermituserrc yes\nstrictmodes yes\ntcpkeepalive yes\npermitemptypasswords no\ncompression yes\ngatewayports no\nusedns no\nallowtcpforwarding yes\nallowagentforwarding yes\ndisableforwarding no\nallowstreamlocalforwarding yes\nstreamlocalbindunlink no\nfingerprinthash SHA256\nexposeauthinfo no\ndebianbanner yes\npidfile none\nmodulifile /etc/ssh/moduli\nxauthlocation /usr/bin/xauth\nciphers chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com\nmacs umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1\nbanner none\nforcecommand none\nchrootdirectory none\ntrustedusercakeys none\nrevokedkeys none\nsecuritykeyprovider internal\nauthorizedprincipalsfile none\nversionaddendum none\nauthorizedkeyscommand none\nauthorizedkeyscommanduser none\nauthorizedprincipalscommand none\nauthorizedprincipalscommanduser none\nhostkeyagent none\nkexalgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256\ncasignaturealgorithms ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256\nhostbasedacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256\nhostkeyalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256\npubkeyacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256\nloglevel INFO\nsyslogfacility AUTH\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\nauthenticationmethods any\nchanneltimeout none\nmaxstartups 10:30:100\npersourcemaxstartups none\npersourcenetblocksize 32:128\npermittunnel no\nipqos lowdelay throughput\nrekeylimit 0 0\npermitopen any\npermitlisten any\npermituserenvironment no\npubkeyauthoptions none\n"
 
 fn sshd_variant(from: String, to: String) -> String {
@@ -311,10 +256,6 @@ fn roster_legs_with_sshd(sshd: String) -> AdministratorAccessLegs {
   legs(keys: keys_text(keys: admin_roster()), listing: "authorized_keys\n", privileged_exit: 0, sshd: sshd)
 }
 
-// THE MATCH CONTEXT. A policy read taken without -C -- the argv the read used before review -- refuses even
-// when its text is the green one, because a plain read is exactly that text for a host whose Match block
-// re-opens password login for this login or this source. Under -C the same two hosts read their exception,
-// and neither grounds. GREEN beside them: the same contextual read of the base config grounds.
 test fn a_policy_read_without_the_connection_context_refuses() -> Bool {
   verdict_of(r: read_of(l: legs_full(keys: keys_text(keys: admin_roster()), fingerprints: fingerprint_listing(keys: keys_text(keys: admin_roster())), listing: "authorized_keys\n", connection: fixture_connection_text, argv: ["/usr/bin/sudo", "-n", "/usr/sbin/sshd", "-T"], privileged_exit: 0, sshd: sshd_green_readout))) == "refused"
 }
@@ -331,28 +272,22 @@ test fn the_contextual_read_of_the_key_only_config_grounds() -> Bool {
   verdict_of(r: read_of(l: roster_legs_with_sshd(sshd: sshd_green_readout))) == "grounded"
 }
 
-// A connection context the read cannot establish refuses; it is never defaulted.
 test fn an_unparsed_connection_context_refuses() -> Bool {
   verdict_of(r: read_of(l: legs_full(keys: keys_text(keys: admin_roster()), fingerprints: fingerprint_listing(keys: keys_text(keys: admin_roster())), listing: "authorized_keys\n", connection: "", argv: contextual_argv(), privileged_exit: 0, sshd: sshd_green_readout))) == "refused"
     && ssh_connection_environment_of(text: fixture_connection_text) == Present { value: fixture_connection() }
     && ssh_connection_environment_of(text: "192.0.2.10 50022 198.51.100.20\n") == none
 }
 
-// The argv the route derives for the fixture connection is the very -C read the fixtures were produced by,
-// elevated non-interactively.
 test fn the_route_reads_the_policy_for_its_own_login_and_connection() -> Bool {
   join(contextual_argv(), " ") == "/usr/bin/sudo -n sshd -T -C user=ubuntu,host=192.0.2.10,addr=192.0.2.10,laddr=198.51.100.20,lport=22"
 }
 
-// The receipt states the scope: this login on this connection, every other context unexamined.
 test fn the_grounded_receipt_states_its_connection_scope() -> Bool {
   let receipt = administrator_access_receipt_text(read: read_of(l: roster_legs_with_sshd(sshd: sshd_green_readout)))
   contains(s: receipt, p: "scope user=ubuntu addr=192.0.2.10 laddr=198.51.100.20 lport=22 ")
     && contains(s: receipt, p: "other source addresses, local addresses and ports, and any Match RDomain block, are unexamined")
 }
 
-// SOURCES OF ADMISSION OUTSIDE authorized_keys (sshd_config(5)): a user CA admits certificates, host-based
-// and GSSAPI login admit without any key. Each refuses at the policy setting that opened it.
 test fn a_configured_user_ca_refuses_grounding() -> Bool {
   verdict_of(r: read_of(l: roster_legs_with_sshd(sshd: sshd_user_ca_readout()))) == "refused-policy:trustedusercakeys"
 }
@@ -365,7 +300,6 @@ test fn gssapi_login_refuses_grounding() -> Bool {
   verdict_of(r: read_of(l: roster_legs_with_sshd(sshd: sshd_gssapi_readout()))) == "refused-policy:gssapiauthentication"
 }
 
-// A setting sshd did not print is refused, not read as its default.
 test fn a_missing_policy_line_refuses_grounding() -> Bool {
   verdict_of(r: read_of(l: roster_legs_with_sshd(sshd: replace(s: sshd_green_readout, from: "trustedusercakeys none\n", to: "")))) == "refused-policy:trustedusercakeys"
 }

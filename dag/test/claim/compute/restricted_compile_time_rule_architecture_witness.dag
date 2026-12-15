@@ -21,14 +21,8 @@ import gunbc.compute.restricted_compile_time_rule {
 }
 import gunbc.fabric.fabric_executor_class { HostArchitectureUnclassified, executor_host_architecture }
 
-// THE TIME RULE PER ARCHITECTURE (gunbc.design_ruling remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12).
-// Every claim here runs the rule's own functions over the real executor class and the real clocks; the supplied value
-// is the WORK TABLE or the HOST LIST, so a measured x86_64 and an x86_64 host on the cutover row can be asked about
-// before either exists. The real table and the real rows are read by the first claim.
-
 data w_aarch64_row: RestrictedCompileArchitectureWorkRow = RestrictedCompileArchitectureWorkRow { architecture: Aarch64, work: RestrictedCompileWorkMeasured { build: restricted_compile_build_work, setup: restricted_compile_setup_work } }
 
-// A measured x86_64 read the witness supplies: 400 Gcycles of build, 500 Gcycles outside it.
 data w_x86_measured_row: RestrictedCompileArchitectureWorkRow = RestrictedCompileArchitectureWorkRow {
   architecture: X86_64,
   work: RestrictedCompileWorkMeasured {
@@ -39,9 +33,6 @@ data w_x86_measured_row: RestrictedCompileArchitectureWorkRow = RestrictedCompil
 
 data w_unclassified_host: HostIdentity = "witness-host-the-executor-class-does-not-classify"
 
-// THE REAL TABLE, BY EXECUTION: the aarch64 hosts are measured on the 2026-12-07 reads and ken is in its measuring
-// standing as X86_64, with the read obligation the table names. A host the executor class does not classify has no
-// work at all.
 test fn each_host_stands_on_its_own_architectures_work() -> Bool {
   let aarch64 = all([operator_host_srv14, operator_host_srv4, operator_host_srv3], h => match restricted_compile_host_work(host: h) {
     RestrictedCompileHostMeasured { host: _, architecture, build, setup } => architecture == Aarch64 && build.cycles == restricted_compile_build_work.cycles && setup.cycles == restricted_compile_setup_work.cycles
@@ -58,8 +49,6 @@ test fn each_host_stands_on_its_own_architectures_work() -> Bool {
   aarch64 && ken && unclassified
 }
 
-// AN ARCHITECTURE WITH NO ROW, OR TWO, IS NOT TIMED: no x86_64 row leaves ken undeclared rather than borrowing
-// aarch64's work, and two aarch64 rows refuse rather than take the first.
 test fn an_architecture_without_exactly_one_row_is_not_timed() -> Bool {
   let missing = match restricted_compile_host_work_in(table: [w_aarch64_row], host: operator_host_e2d4b7, architecture: executor_host_architecture(host: operator_host_e2d4b7)) {
     RestrictedCompileHostWorkUndeclared { host: _, reason } => string_contains(s: reason, pattern: "no work row is declared for X86_64")
@@ -76,8 +65,6 @@ test fn an_architecture_without_exactly_one_row_is_not_timed() -> Bool {
   missing && twice && once
 }
 
-// RED: AN UNMEASURED X86_64 HOST ON THE CUTOVER ROW REFUSES THE CLIENT'S CEILING, wherever it stands in the row, and
-// the refusal names the host and its architecture. GREEN: the real cutover row derives today's 2135 s.
 test fn an_unmeasured_host_on_the_cutover_row_refuses_the_client_ceiling() -> Bool {
   let last = match restricted_compile_request_seconds_over(table: restricted_compile_work_by_architecture, cutover: [operator_host_srv14, operator_host_srv4, operator_host_e2d4b7]) {
     RestrictedCompileSecondsUnmeasured { host, architecture, read_obligation: _ } => host as String == operator_host_e2d4b7 as String && architecture == X86_64
@@ -98,9 +85,6 @@ test fn an_unmeasured_host_on_the_cutover_row_refuses_the_client_ceiling() -> Bo
   last && first && said && today
 }
 
-// GREEN: AN UNMEASURED X86_64 HOST DOES NOT MOVE OR BLOCK AARCH64 SETUP. With ken on the real intended row, every
-// aarch64 host on the cutover row still derives today's 932 s and 2135 s. ken itself is in the measuring standing,
-// typed as such, with the lease-derived per-command maximum as both times.
 test fn an_unmeasured_host_leaves_aarch64_times_unchanged_and_stands_measuring() -> Bool {
   let intended = remote_build_restricted_compile_intended_hosts()
   let aarch64 = any(intended, h => h == operator_host_e2d4b7) && all(remote_build_restricted_compile_hosts(), h => match restricted_compile_times_for(table: restricted_compile_work_by_architecture, intended: intended, cutover: remote_build_restricted_compile_hosts(), host: h) {
@@ -116,9 +100,6 @@ test fn an_unmeasured_host_leaves_aarch64_times_unchanged_and_stands_measuring()
   aarch64 && ken
 }
 
-// A MEASURED X86_64 TAKES ITS OWN WORK OVER ITS OWN CLOCK and does not join the aarch64 hosts' unit time: with the
-// supplied read, ken's build time is 2 x 400 Gcycles over ken's own clock (the one the rule holds ken to), srv4's
-// stays 932 s, and a cutover row naming both takes the longer request.
 test fn a_measured_x86_64_is_timed_on_its_own_work_and_clock() -> Bool {
   let table = [w_aarch64_row, w_x86_measured_row]
   let intended = remote_build_restricted_compile_intended_hosts()

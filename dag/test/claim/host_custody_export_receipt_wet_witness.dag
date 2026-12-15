@@ -40,14 +40,6 @@ import gunbc.typed_remote_file_write { NoValidation,
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE MIGRATION CASE THE SHARED STAGING USED TO LOSE. Old Cursor layout: the directory is writable
-// by the reader, who plants `<receipt>.gunbc-staging` as a symlink to a file they control. `dd of=`
-// followed the link, `mv` published the symlink, `cmp` followed it, and the writer reported success.
-// This file FOLDS typed_remote_file_pre_compare_steps and runs each step's own argv, then
-// typed_remote_file_compare_argv the same way. Dropping unlink from typed_remote_file_fresh_staging_steps
-// reddens a_planted_staging_symlink_does_not_publish_or_touch_its_referent_by_real_execution because
-// the dest stays a symlink and the referent changes; the two ordinary-publication claims stay green.
-
 data planted_referent_body: String = "reader-owned-referent\n"
 data published_body: String = "custody-export-receipt-body\n"
 
@@ -157,11 +149,6 @@ test fn a_second_publication_over_an_existing_regular_receipt_stays_a_regular_fi
   let cleaned = shell.Remove.RecursiveForce(path: root)
   mk && prior.success && published && dest_regular && dest_bytes.success && dest_bytes.content == published_body && cleaned.success
 }
-
-// PAIRING: this claim runs the production export planner and the receipt-publication steps, then the
-// real take. It creates the fixture custody file directly and supplies placement_settled: true. It is
-// not a full remote-converge test. A fixture receipt assembled by the take's own sha256 would not
-// catch a writer/reader convention fork.
 
 fn fx_principal(flag: String) -> String {
   trim(s: shell.Exec.RunArgv(program: "id", arguments: [flag]).stdout)

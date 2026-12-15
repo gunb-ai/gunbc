@@ -62,24 +62,8 @@ import gunbc.fleet.print_request { completion_text, plate_plan_files,
 import product.printed_chassis.print_workflow { prepare_request_plates, RequestPlatePrepared, RequestPlateRefused }
 import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
 
-// ONE CONVERGENCE PASS OVER ONE PRINT REQUEST. Each pass reads the durable records and the printer
-// afresh, derives the standing (gunbc.fleet.print_request print_standing) and takes the one action
-// that standing permits, then returns. A pass that stops at a wait is re-run, never resumed; an
-// ambiguous start stops and is left to a person. Request records share the start claims' directory
-// and failure domain: if that host state is lost, a request refuses (its record or claim cannot be
-// read), and absence is never reconstructed as permission to start.
-// THE STATE ROOTS ARE CONVERGED BEFORE ANY STANDING IS READ, through the one owned-directory provider
-// (observe, decide, install elevated, independent re-stat). A refusal stops the pass: a missing or
-// foreign directory never reads as an absent record.
-// The job principal holds the fleet account's group (idempotent; a membership added here first takes
-// effect for the next job's process, so a pass that just added it refuses below on the unreadable root).
 fn ensure_printer_state_directories(tree: HostStateTree) -> String? {
   if !run_argv_transport_succeeded(outcome: run_argv_over_host_effect_transport(command: executor_privileged_operation_elevated_command(op: EnsureSupplementaryGroupMembership { login: srv1_runner_host_spec.job_user, group: printer_state_group() }), transport: LocalShell)) { return Present { value: concat("the job user could not be ensured in group ", printer_state_group() as String) } }
-  // THE PARENT'S IDENTITY IS DECIDED BEFORE ANY STATE ROOT IS TOUCHED. The provider never adopts a foreign
-  // owner, so a parent still reading the identity #15908 inherited -- its fleet account, group-writable
-  // setgid -- has no plan, and the fold below would stop on it. The one route licensed to change that
-  // identity is the declared compare-and-set in gunbc.fleet.printer_state_parent_reown: it runs here, ahead
-  // of every state-root effect and every read below, and its refusal ends this pass -- nothing prints.
   match printer_state_parent_identity_leg_on_host(tree: tree, transport: LocalShell) {
     Present { value: reason } => return Present { value: reason }
     Absent => {}
@@ -93,9 +77,6 @@ fn ensure_printer_state_directories(tree: HostStateTree) -> String? {
   })
 }
 
-// THE PREPARING PASS. The request's committed plate plans (artifacts/printing/<root>/<plate>.json), in
-// order, are the placement; the recipe is the machine and process; the request is the physical printer. It needs no
-// credential and never contacts the printer.
 fn prepare_and_record(tree: HostStateTree, requests: PrintRequestStore, request: PrintRequest, source_revision: NonEmptyStr, run_id: String) -> RecordRead {
   let output = join([print_run_directory(tree: tree) as String, "/", request_record_name(request_id: request.request_id), "-", run_id], "")
   let plates = match plate_plan_files(request: request) {
@@ -118,8 +99,6 @@ fn prepare_and_record(tree: HostStateTree, requests: PrintRequestStore, request:
   }
 }
 
-// The credential version a start uses is the registry's latest, resolved when the start is selected;
-// it is sealed into that attempt's signed subject, which the claim file holds.
 type CredentialVersionResolution
   = CredentialVersionResolved { resolved_version: NonEmptyStr }
   | CredentialVersionUnresolved { cause: String }
@@ -137,8 +116,6 @@ fn resolve_credential_version(printer: PhysicalAssetIdentity, credential_source:
   }
 }
 
-// One Google route for the version read: resolve the token from either Google arm, then read the
-// version with it. Both arms share this single body (single_authority).
 fn resolve_credential_version_from_google_source(printer: PhysicalAssetIdentity, source: GooglePrinterCredentialSource) -> CredentialVersionResolution {
   match resolve_printer_google_token(source: source) {
     MintAtUseTokenPresent { token: token } =>
@@ -150,7 +127,6 @@ fn resolve_credential_version_from_google_source(printer: PhysicalAssetIdentity,
   }
 }
 
-// The version this pass uses: the one an existing claim sealed, else the one the source resolves now.
 fn pass_credential_version(claimed: Bool, claims: PrinterStartClaims, claim_key: NonEmptyStr, printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource) -> CredentialVersionResolution {
   if claimed {
     match printer_start_claim_version(claims: claims, key: claim_key) {
@@ -162,11 +138,6 @@ fn pass_credential_version(claimed: Bool, claims: PrinterStartClaims, claim_key:
   }
 }
 
-// The single shared Secret-Manager version-resolve body for both Google arms
-// of PrinterCredentialSource. Takes the resolved Secret token directly and
-// performs only the Secret-Manager "latest" version probe. resolve_printer_google_token
-// obtains the token from either the held AccessTokenSource or the mint-at-use
-// source, so both arms share this one body (single_authority).
 fn resolve_secret_manager_credential_version(printer: PhysicalAssetIdentity, token: Secret) -> NonEmptyStr? {
   match printer_access_code_locus(printer: printer) {
     PrinterAccessCodeLocusUnknown { printer: _ } => none
@@ -184,8 +155,6 @@ fn resolve_secret_manager_credential_version(printer: PhysicalAssetIdentity, tok
   }
 }
 
-// The recorded file is copied to this pass's working path and re-hashed there; only bytes that hash
-// to the recorded digest reach the printer.
 fn copy_verified(record: PrintRequestRecord, path: String) -> Bool {
   shell.Copy.File(source: record.artifact_location as FilePath, destination: path as FilePath).success &&
   (match sha256sum_file_digest_via_shell(path: path as NonEmptyStr) {
@@ -201,11 +170,6 @@ fn session_report(printer: PhysicalAssetIdentity, version: NonEmptyStr, credenti
   }
 }
 
-// EVERY PASS OVER A RECORDED REQUEST MAY FILE THE BED-CLEAR APPROVAL AND START, AT ANY REF (operator ruling
-// 2026-11-05, gunbc.design_ruling printer_start_gate_is_the_approval_not_the_ref, superseding the 2026-10-25
-// design A that confined starts to reviewed main). The approval is the gate: it binds the printer, the
-// project bytes, the credential version, the attempt, the AMS slot and the printer state the human saw
-// (gunbc.fleet.printer_actuation print_subject). A pass with no record prepares one.
 type PrintPassRoute
   = PrintPassPrepare
   | PrintPassStartRecorded { record: PrintRequestRecord }
@@ -256,8 +220,6 @@ fn converge_print(tree: HostStateTree, request: PrintRequest, source_revision: N
     CredentialVersionResolved { resolved_version: v } => v
     CredentialVersionUnresolved { cause: c } => return exit_failure(reason: c)
   }
-  // The report that derives this pass's standing is the one any completion record retains; the
-  // record never carries a second, later observation that nothing checked.
   let observed = if completed { none } else {
     match session_report(printer: record.request.printer, version: version, credential_source: credential_source) { Present { value: t } => Present { value: t } Absent => return exit_failure(reason: "Printer observation unavailable; standing cannot be derived and nothing was sent") }
   }
@@ -270,7 +232,6 @@ fn converge_print(tree: HostStateTree, request: PrintRequest, source_revision: N
     Present { value: report } => if claimed { ClaimedObserved { job: observe_job(text: report, remote: remote as String) } } else { RecordedNotClaimed { printer_ready: report_allows_start(text: report) } }
   }
   let standing = print_standing(evidence: evidence)
-  // A busy printer's standing names what it reported, so a refused start is never a guess.
   let name = match standing {
     PrinterBusy => match observed { Present { value: t } => join([print_standing_name(s: standing), "; printer reports ", report_readiness_reading(text: t)], "") Absent => print_standing_name(s: standing) }
     _ => print_standing_name(s: standing)

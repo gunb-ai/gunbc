@@ -27,8 +27,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// Published-page URIs only. Whether those pages answer a data-path question is a receipt in
-// product.supplier.hetzner_path_reading, not an Unobserved arm on this module.
 data hetzner_technical_organizational_measures_page: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -50,32 +48,12 @@ data hetzner_cloud_servers_faq_page: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Read 2026-10-07 from hetzner_cloud_servers_faq_page: "Can I run virtual machines on cloud servers,
-// or rather is nested virtualization possible? No, this is not possible on cloud server." The page
-// states it for every cloud server type, so it is one fact about the product, not a per-type row. A
-// guest therefore exposes no usable KVM device, and any execution path that boots its own VMM inside
-// the guest (extdeps.virtualization.firecracker firecracker_requires_kvm_device) cannot run there.
 data hetzner_cloud_nested_virtualization_available: Bool = false
 
-// THE SERVER METADATA SERVICE: every cloud server reaches it at the link-local address and reads its
-// own facts there, among them `instance-id`, the server's numeric id -- the same id the Cloud API
-// names it by (docs.hetzner.cloud/reference/cloud, "Server Metadata"). It answers only the server
-// asking, so what a guest reads there is which resource it is.
 data hetzner_cloud_metadata_instance_id_url: String = "http://169.254.169.254/hetzner/v1/metadata/instance-id"
 
 type HetznerCloudServerType = Cax11 | Cax21 | Cax31 | Cax41
 
-// A PRICE WITHOUT THE DATE IT APPLIES FROM IS NOT A PRICE, IT IS A PRICE-SHAPED HOLE. This field
-// was added after the row below was found carrying the SUPERSEDED tariff - cited, correctly, to a
-// document whose entire subject is that the figure changed. The citation was to the right page and
-// to the wrong column, and nothing in the type could tell the two apart, because the row recorded
-// WHAT the vendor charged and never WHEN.
-//
-// The damage was not the stale number itself. A consumer joined this row's EUR figure to a
-// separately observed USD figure and concluded the vendor charged about a third more in dollars
-// than its own euro price converted - a currency premium that does not exist. Old EUR against new
-// USD is not a currency comparison at all. Both tariffs are internally FX-consistent to within a
-// couple of per cent.
 type TariffStanding
   = TariffEffectiveFrom { date: NonEmptyStr, citation: NonEmptyStr }
   | TariffSuperseded { superseded_on: NonEmptyStr, successor: NonEmptyStr, citation: NonEmptyStr }
@@ -117,10 +95,6 @@ data cax41_catalog_superseded: HetznerCloudServerCatalogRow = HetznerCloudServer
   cpu_architecture: Aarch64,
 }
 
-// THE CURRENT EUR TARIFF, and its USD sibling below, both read from the vendor's price-adjustment
-// document on 2026-09-06. Carrying both currencies as separate rows rather than one row plus a
-// conversion is the point: the vendor publishes each, so neither has to be derived, and a reader
-// wanting dollars is never handed an exchange-rate estimate labelled as a quote.
 data cax41_catalog: HetznerCloudServerCatalogRow = HetznerCloudServerCatalogRow {
   server_type: Cax41,
   vcpus: hardware_thread_count(16),
@@ -136,19 +110,6 @@ data cax41_catalog: HetznerCloudServerCatalogRow = HetznerCloudServerCatalogRow 
   pricing_citation: "GE-D9256 (new-price column, EUR)",
   cpu_architecture: Aarch64,
 }
-
-// CALLER CENSUS FOR THE RENAME, recorded because a rename that moves a symbol's MEANING is the
-// section 3 meaning-fork, and "I checked" is not a fact a later reader can verify. The row formerly
-// named cax41_catalog became cax41_catalog_superseded and a NEW row took the old name, so every
-// consumer of that name now reads a different tariff. Three consumers existed at the rename and all
-// three are accounted for:
-//   test.claim.hetzner_cost_quote_witness - updated in the same change; its pinned literal moved
-//     50500 -> 65700 deliberately, and it now ALSO asserts the superseded row at 50500, so a silent
-//     swap of one row for the other reds rather than passing.
-//   test.claim.hetzner_listing_witness - authored in the same change; asserts both rows by identity.
-//   strategy.node_rental (private tree) - imported the name but had already stopped reading it;
-//     the dead import and the prose naming it were removed in the same landing.
-// No consumer silently changed meaning. A future rename here owes the same census.
 
 data cax41_catalog_usd: HetznerCloudServerCatalogRow = HetznerCloudServerCatalogRow {
   server_type: Cax41,
@@ -166,32 +127,6 @@ data cax41_catalog_usd: HetznerCloudServerCatalogRow = HetznerCloudServerCatalog
   cpu_architecture: Aarch64,
 }
 
-// THE TWO CURRENCIES ARE FX-CONSISTENT, which is the finding that retired a claim this repository
-// briefly held. 40.99 EUR at the ECB reference rate of 1.1622 is about 47.64 USD against a listed
-// 48.49 - under two per cent apart, and the superseded pair is consistent to the same order. So
-// this vendor does NOT charge a currency premium, and a model may not refuse FX valuation on the
-// grounds that it would. What it must refuse is labelling an FX-derived figure as the vendor's
-// quote in that currency, and joining two tariff VERSIONS across two currencies - which is the
-// arithmetic that manufactured the premium in the first place.
-
-// ---------------------------------------------------------------------------------------------
-// THE CLOUD LISTING AS OBSERVED FROM A SIGNED-IN CONSOLE ON 2026-09-05/06, carrying three facts
-// the cax41_catalog row above does not: the REGION the rate belongs to, the CURRENCY the console
-// quoted, and whether the product could actually be ORDERED.
-//
-// WHY CURRENCY IS PART OF THE OFFER AND NOT A UNIT TO CONVERT. The row above carries EUR 31.49 per
-// month for CAX41, cited from price document GE-D9256. The console quoted USD 48.49 for the same
-// SKU. At the ECB reference rate the euro figure converts to about USD 36.60, so the vendor's
-// dollar price stands roughly a third ABOVE its own euro price converted. These are therefore two
-// DIFFERENT OFFERS made to two different markets, not one magnitude in two units, and an exchange
-// rate cannot carry a reader from one to the other. A comparison that FX-converts a vendor's list
-// price produces a figure no buyer is ever quoted - which is the specific defect this section was
-// written to close, after the model briefly did exactly that.
-//
-// The consequence for consumers: pick the row whose currency and region match the market being
-// served. Do not convert. extdeps.currency.ecb_reference_rate remains correct for euros actually
-// SPENT, and is wrong for euros merely QUOTED.
-
 type HetznerCloudRegion
   = Helsinki
   | Nuremberg
@@ -202,11 +137,6 @@ fn hetzner_cloud_region_label(r: HetznerCloudRegion) -> NonEmptyStr {
     Nuremberg => "Nuremberg (nbg1)",
   }
 }
-
-// WHETHER A ROW CAN ACTUALLY BE ORDERED IS NOT MODELLED HERE. That reading belongs to whoever
-// took it - see gunbc.procurement.hetzner_supply_observation, which joins an account's console
-// observation to these rows. gunbc.design_argument::single_authority: observations this repository produces are receipts
-// in the observing layer, never properties of the observed upstream.
 
 type HetznerCloudListedRow {
   wire_label: NonEmptyStr
@@ -222,10 +152,6 @@ type HetznerCloudListedRow {
 
 data hetzner_cloud_console_observation: NonEmptyStr = "Operator reading of the signed-in Hetzner Cloud console, 2026-09-05 and 2026-09-06, relayed into session quiet-cat-23. Prices as displayed, excl. VAT. WHAT DETERMINED THE DISPLAY CURRENCY WAS NOT RECORDED - an account billing country, a console selector, or a region default would each produce a dollar figure and they are not the same fact. The rows are therefore carried as USD-quoted-to-this-account rather than as the vendor's universal dollar price, and a consumer serving a differently-billed market must re-read rather than reuse. Memory is recorded in GIBIBYTES following cax41_catalog above, which reads this vendor's GB suffix as binary; the vendor's own suffix is not repeated here so the two rows cannot drift apart on the byte basis."
 
-// THE ROWS. Helsinki and Nuremberg quoted IDENTICAL hourly and monthly figures on every size where
-// both were read, so each row carries the list of regions it was observed in rather than being
-// duplicated per region - two rows holding one price is the fork gunbc.design_argument::single_authority forbids, and the
-// regions list keeps the observation's real breadth without inviting them to drift.
 data hetzner_regions_read: List<HetznerCloudRegion> = [Helsinki, Nuremberg]
 
 data cax11_listed: HetznerCloudListedRow = HetznerCloudListedRow {
@@ -304,24 +230,6 @@ fn hetzner_cloud_listed_catalog() -> List<HetznerCloudListedRow> {
   [ cax11_listed, cax21_listed, cax31_listed, cax41_listed,
     cx23_listed, cx33_listed, cx43_listed, cx53_listed ]
 }
-// ---------------------------------------------------------------------------------------------
-// WHAT THIS VENDOR PUBLISHES ABOUT ITS DATA PATHS, AS OPPOSED TO ITS PRICES.
-//
-// Everything above this line is catalog and tariff. A route admission asks a different question --
-// where the execution, the storage, the backups, the logs, the support and the administrators of a
-// given location actually sit -- and the answer is in a different set of the vendor's documents.
-// They are read here rather than in the product layer for the reason gunbc.design_argument::single_authority gives: an
-// independently governed upstream owns its own facts, and what we are willing to do with them is a
-// fact about us. Silences against the nine-path questions live in
-// product.supplier.hetzner_path_reading, citing the page URIs at the top of this file; they are not
-// restated as a second HetznerPublishedReading.
-//
-// EACH ROW CARRIES THE DOCUMENT, THE DATE IT WAS READ, AND THE SENTENCE IT WAS READ FOR. The
-// statement field is a TRANSCRIPTION of upstream's own words, not commentary about them: it is the
-// fact, and the authority beside it is where a later reader re-reads it. A reading is therefore
-// dated and never silently refreshed -- upstream edits a page without telling anyone, so a
-// statement that no longer appears at its URI is a NEW reading with a later date, exactly as
-// TariffStanding above keeps a superseded tariff rather than overwriting it.
 
 type HetznerPublishedReading {
   authority: ExternalAuthority
@@ -352,10 +260,6 @@ data hetzner_terms_and_conditions_reading: HetznerPublishedReading = HetznerPubl
   read_on: "2026-09-12",
   statement: "Terms and Conditions of Hetzner Online GmbH, version 2.0.0, last updated 27 October 2021. These Terms and Conditions and the contractual relationship between us and the Customer are governed by the laws of the Federal Republic of Germany, excluding the UN Convention on Contracts for the International Sale of Goods and international private law. The international and exclusive place of jurisdiction for all disputes arising from this contractual relationship is our registered office in Gunzenhausen.",
 }
-
-// THE LEGAL ENTITIES THE DOCUMENTS NAME. A route's operator slot needs a party, and a party is a
-// company with a seat and a register entry, not a brand. The German-language Appendix 3 carries the
-// supplier's own letterhead, which is where the register court and number below were read.
 
 type HetznerLegalEntity {
   legal_name: NonEmptyStr
@@ -413,13 +317,6 @@ data ntt_global_data_centers_sg1: HetznerLegalEntity = HetznerLegalEntity {
   reading: hetzner_subcontractor_appendix_reading,
 }
 
-// THE APPROVED-SUBCONTRACTOR TABLE, KEYED THE WAY UPSTREAM KEYS IT. The first column is SERVER
-// LOCATION, so this roster is per-location and not per-company, and a location with no row is a
-// location upstream lists no approved subcontractor for. What that ABSENCE means is deliberately
-// not decided here: the document says which companies are approved, and it does not say that an
-// unlisted location has none. A consumer that needs the negative reads the coverage question in its
-// own layer rather than finding it pre-answered in this one.
-
 type HetznerApprovedSubcontractor {
   server_location: NonEmptyStr
   entity: HetznerLegalEntity
@@ -476,16 +373,6 @@ fn hetzner_approved_subcontractors() -> List<HetznerApprovedSubcontractor> {
 fn hetzner_subcontractors_for_server_location(location: NonEmptyStr) -> List<HetznerApprovedSubcontractor> {
   filter(hetzner_approved_subcontractors(), s => s.server_location == location)
 }
-
-// THE LOCATION ROWS, WHICH ARE WHAT A ROUTE'S REGION AND A PATH'S JURISDICTION CITE. HetznerCloudRegion
-// above is a closed coproduct of the two regions this repository has read prices for; these rows add
-// the facts a route needs and a price list does not carry -- the wire code, the country the vendor
-// itself names, the network zone that bounds where a snapshot may be placed, and who operates the park.
-//
-// country IS THE VENDOR'S OWN WORD AND NOT A LOOKUP FROM THE CITY. The locations page writes
-// Helsinki (Finland) and Nuremberg (Germany) in the same sentence as owns and operates, so the
-// country is transcribed from upstream rather than derived from a place name -- which is the
-// difference between a citation and a guess.
 
 type HetznerServerLocationRow {
   region: HetznerCloudRegion

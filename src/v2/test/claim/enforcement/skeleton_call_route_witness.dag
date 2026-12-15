@@ -46,14 +46,6 @@ import v2.compiler.fn_index_source { FnIndexDecls, FnIndexDeclsRead, FnIndexDecl
 import v2.compiler.module_file_read { home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
-// THE ONE CALL ROUTE OVER BOTH SUBSTRATES. After the MQ-2 cutover a call is read by
-// v2.std.compilers.body_lowering application_read whether it came from a lowered body or from a
-// host fn-arrow skeleton; there is no skeleton-specific reader. That is sound only because the
-// marshal never leaves residue in an operand slot -- it wraps every argument, and an argument it
-// does not project is an empty Conj INSIDE the wrapper (count(x) => Transform[count, Conj[Conj[]]],
-// probed on the real marshal in gunbc#12202). These claims hold that route on a skeleton the real
-// marshal produced, and hold the one skeleton consumer that reads argument CONTENT to reading the
-// value through the wrapper.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 fn wall_atom(id: Symbol) -> Node {
@@ -68,7 +60,6 @@ fn wall_wrap(n: Node) -> Node {
   wall_conj(children: [Edge { label: Positional, target: n, declaration: NotADeclaration }])
 }
 
-// DISCRIMINATOR, body route: residue standing directly in an operand slot is refused, located.
 test fn body_route_refuses_an_empty_conj_operand() -> Bool {
   let site = Node {
     kind: ComputationNode { behavior: Transform },
@@ -85,37 +76,12 @@ test fn body_route_refuses_an_empty_conj_operand() -> Bool {
   }
 }
 
-// ---- THE INHABITANCE CLAIM, over a skeleton the real host marshal produced. ----
-
-// ---- THE INHABITANCE CLAIM, over a skeleton the COMPILER PRODUCED. -------------------------------
-//
-// THESE TWO IDENTITIES WERE WITHHELD AT THIS NODE (roadmap fn-arrow-skeleton-is-compiler-output) when PR
-// 7b-B deleted the interpreter marshal: they judged the call route over "a skeleton the real marshal
-// produced", and once the marshal was gone there was no producer left to hand them a real skeleton, so they
-// were withheld rather than quietly retargeted at hand-built walls. The hand-built `wall_*` fixtures below
-// still judge the READERS at their interfaces -- that is what a fixture is for -- but they cannot judge
-// whether what the compiler emits for a call is what these readers expect. With the one declared producer
-// (`v2.compiler.fn_index_source`, over the lowered tree the keyed read admitted) the real skeleton is
-// reachable again, so the two identities are restored here over the real route: the subject is the fixture
-// module, read by key, projected from its lowered body.
-//
-// WHAT THE PRODUCER CHANGED ABOUT THE VERDICT, SAID RATHER THAN HIDDEN: the deleted marshal wrapped every
-// argument and did NOT project an operand it could not classify -- a data reference is neither a parameter
-// nor a variant value -- so `count(x)` marshalled to `Transform[count, Conj[Conj[]]]` and the first argument
-// read as UNPROJECTED. The compiler's lowering has no such non-projection: it lowers the call's operand to
-// the reference the resolver settled, so the operand is present in the skeleton and `argument_value_read`
-// reads a NAME through the wrapper. The tally below is the compiler's real skeleton's tally, and the clause
-// names which side of that difference holds. A withheld identity stays true only if the assertion is the
-// compiler's fact, not the marshal's habit.
-
 data skeleton_route_subject_home: String = "v2.test.claim.enforcement.skeleton_call_route_fixture"
 
 data skeleton_route_no_terminal_callees: List<String> = []
 
 data skeleton_route_no_decls: List<FnArrowDecl> = []
 
-// THE REAL ROUTE, ONCE: the keyed read admits the fixture module, and the one producer projects its lowered
-// members. A refusal yields no declarations, which every clause below reads as red -- never as a pass.
 fn skeleton_route_source() -> FnIndexDecls {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
@@ -196,11 +162,6 @@ fn route_tally(decl: FnArrowDecl) -> RouteTally {
   )
 }
 
-// THE ROUTE, NOT ONLY THE ANSWER: exactly one application in the real skeleton, read by application_read with
-// no refusal, whose head is the declared callee `count` -- the carrier the compiler's own lowering produced
-// for a named call, which is what `application_head_read` reads. The first argument is the compiler's lowered
-// reference, so it reads through the wrapper as a NAME (see the note above for why the marshal's unprojected
-// empty Conj is no longer the fact).
 test fn the_real_skeleton_call_reads_through_application_read_with_the_declared_callee() -> Bool {
   let decls = skeleton_route_caller_decls()
   length(xs: decls) == 1
@@ -220,7 +181,6 @@ test fn the_real_skeleton_call_walk_names_the_callee_without_refusal() -> Bool {
     })
 }
 
-// The scan's argument read, at its interface: through the marshal's wrappers to the value.
 test fn argument_value_read_reads_a_wrapped_name() -> Bool {
   match argument_value_read(n: wall_wrap(n: wall_wrap(n: wall_atom(id: ^skeleton_route_x)))) {
     FirstArgName { name: nm } => nm == "skeleton_route_x"
@@ -236,10 +196,6 @@ test fn argument_value_read_refuses_a_wrapped_unprojected_value() -> Bool {
     NotSingleArgument => false
   }
 }
-
-// ---- The scan's single-argument read, over a call's operand count and each wrapper shape. ----
-// Three answers and no empty name standing for any of them: not exactly one argument (not
-// judged), a readable name, or unreadable (an empty or structured value).
 
 fn wall_call(callee: Symbol, args: List<Node>) -> Node {
   Node {
@@ -303,4 +259,3 @@ test fn one_wrapped_structured_argument_is_unreadable() -> Bool {
     FirstArgName { name: _ } => false
   }
 }
-

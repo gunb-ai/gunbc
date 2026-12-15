@@ -25,8 +25,6 @@ fn spec_row() -> RunnerHostSpec? {
   }
 }
 
-// THE ZERO-WIDTH FAMILY DEPLOYS NOTHING AND FAILS NOTHING. RED: SlotFamilyHostRefused renders `exit 1` after the
-// timer teardown and daemon-reload (a half-applied host), which this asserts the zero arm does not.
 test fn the_zero_width_family_applies_without_exit_and_counts_no_refusal() -> Bool {
   let f = SlotFamilyZeroWidth { host: operator_host_srv3 }
   slot_family_refusal_count(family: f) == 0
@@ -42,7 +40,6 @@ test fn a_refused_family_still_exits_and_counts_one_refusal() -> Bool {
     && any(slot_family_apply_lines(family: f), l => string_contains(s: l, pattern: "exit 1"))
 }
 
-// THE ROUTE: the resolution reaches the family through the real dispatch, not only the family value.
 test fn the_zero_width_resolution_reaches_the_zero_width_family() -> Bool {
   match spec_row() {
     Present { value: s } =>
@@ -59,9 +56,6 @@ test fn the_zero_width_resolution_reaches_the_zero_width_family() -> Bool {
   }
 }
 
-// THE HOST-WIDE GRANTS SURVIVE. A zero-width host's sudoers is the FULL content at count 0 (fabric cell,
-// microVM start, revision job ...), not the reduced width-refused content. RED: routing ZeroWidth through the
-// refused renderer carries the "WIDTH REFUSED" header and drops those rows.
 test fn the_zero_width_sudoers_is_the_full_content_not_the_refused_reduction() -> Bool {
   match spec_row() {
     Present { value: s } =>
@@ -79,12 +73,6 @@ test fn the_zero_width_sudoers_is_the_full_content_not_the_refused_reduction() -
 }
 
 
-// FABRIC CELLS ARE A SPEC FACT, NOT A SLOT-POPULATION FACT (review 92015). srv1 derives to width 0 once the
-// serving allowance is charged (#16058), and its fabric cells and allocation store still converge: the job user
-// comes from the spec on the ZeroWidth arm, so the apply lines carry the fabric-cell header rather than []. RED:
-// the former `ZeroWidth => []` arm renders no lines for a host whose sudoers still grants the cell operations.
-// The srv1 subject reaches the ZeroWidth arm only after #16058; on this base it reaches Found and holds the same
-// law, so the claim is correct on both sides of that change.
 test fn a_host_with_slots_or_none_still_plans_its_fabric_cell_apply_lines() -> Bool {
   match fleet_converge_host_job_user(host: "srv1" as NonEmptyStr) {
     Absent => false

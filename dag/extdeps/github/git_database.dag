@@ -9,9 +9,6 @@ import extdeps.github.errors { GitHubErrorShape }
 import std.resources { Network }
 import extdeps.transports.rest { RestResult }
 
-// GitHub's Git Database API: the object-level surface (blobs, trees, commits, references) that lets
-// a client write a commit without a working tree. Cited per resource page; the shapes below are what
-// the endpoints return, not a projection chosen for a consumer.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -31,7 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// docs.github.com/en/rest/git/refs -- the object a reference names.
 type GitRefObjectWire {
   type: String
   sha: String
@@ -44,8 +40,6 @@ type GitRefWire {
   object: GitRefObjectWire
 }
 
-// docs.github.com/en/rest/git/commits -- a commit object's tree and parents are each an object
-// carrying a sha; the API does not flatten them.
 type GitShaRefWire {
   sha: String
 }
@@ -57,8 +51,6 @@ type GitCommitWire {
   parents: List<GitShaRefWire>
 }
 
-// docs.github.com/en/rest/git/trees -- one tree entry. `size` is present for blobs and absent for
-// trees, so it is optional here because the upstream omits it, not because a consumer is lenient.
 type GitTreeItemWire {
   path: String
   mode: String
@@ -73,9 +65,6 @@ type GitTreeWire {
   truncated: Bool
 }
 
-// The request row for Create a tree. `sha` names an existing blob; the `content` alternative the
-// upstream also accepts is not modeled, because a blob this API created and returned an id for is
-// the only thing a consumer here writes into a tree.
 type GitTreeEntryInput {
   path: String
   mode: String
@@ -87,41 +76,10 @@ type GitBlobCreatedWire {
   sha: String
 }
 
-// ENCODING IS THE UPSTREAM'S TWO SPELLINGS, NAMED ONCE. Create a blob accepts `utf-8` and `base64`.
-// Tree-entry modes and object types are NOT spelled here: the API carries git's own vocabulary, whose
-// authority is extdeps.git.object_store (git_decode_tree_mode / git_encode_tree_mode).
 data git_blob_encoding_utf8: NonEmptyStr = "utf-8"
 
 data git_blob_encoding_base64: NonEmptyStr = "base64"
 
-// AN OUTPUT FIELD NAME THAT MATCHES A RESPONSE MEMBER BINDS THAT MEMBER, not the whole body, so the
-// listing's output is `tree_object` rather than `tree`: the body's own `tree` is the ENTRY ARRAY, and
-// a field named after it would decode the array where the object was declared. Measured, not
-// reasoned: the first cut bound `tree` and refused at runtime with `cannot access field 'truncated'
-// on List`.
-//
-// THREE FACTS ABOUT THE OPERATIONS BELOW THAT THEIR SHAPES DO NOT SAY.
-//
-// GetRef and UpdateRefFastForward take `ref` as `heads/<branch>`. The path parameter is substituted
-// raw, so a branch name carrying a URL metacharacter mis-addresses rather than refusing; a consumer
-// that admits arbitrary branch names owes that check before calling.
-//
-// GetTreeRecursive's `truncated` is part of the answer: a truncated listing is not the tree.
-//
-// UPDATE IS FAST-FORWARD ONLY, AND NOT BY ARGUMENT. `force` is a body literal rather than an input,
-// so no caller of UpdateRefFastForward can express a forced update; a moved branch answers 422
-// "Update is not a fast forward" and that refusal IS the compare-and-swap. A forced variant would be
-// a different operation with its own name and its own consumer.
-// CreateRef AND DeleteRef (docs.github.com/en/rest/git/refs#create-a-reference and
-// #delete-a-reference, read 2026-10-04). CreateRef takes the FULL ref name (`refs/tags/<name>`) in its
-// body and answers 201 with the reference; an existing ref answers 422 "Reference already exists",
-// so creation never moves a ref and that 422 is the create-once refusal. DeleteRef takes the
-// `tags/<name>` form in its path and answers 204 with no body; a ref already gone answers 422
-// "Reference does not exist". Their consumer is gunbc.runner.runner_qualification_ref_pin (a create-once branch per qualification attempt and its removal).
-//
-// THE BEARER IS AN INPUT WHEN ONE IS GIVEN. Every operation already took `auth_token`; the service read
-// only GITHUB_TOKEN. Declaring both lets a caller that holds an installation token present it, and a
-// caller passing "" (gunbc.heal_publication) falls through to GITHUB_TOKEN exactly as before.
 service github.GitDatabase {
   config {
     endpoint: default_api_base

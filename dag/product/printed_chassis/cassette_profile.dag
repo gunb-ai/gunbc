@@ -7,7 +7,6 @@ import extdeps.external_authority {CitedFigureStanding}
 import product.printed_chassis.board_mechanical_reference {BoardMountingReference}
 type BoardOutline = BoardOutlineKnown {width:Micrometer,depth:Micrometer,standing:CitedFigureStanding} | BoardOutlinePending
 type PowerArchitecture = RetainPlatformPowerAssembly | IndependentPowerCassette
-// Product requirements; these are not claims that the incoming hardware includes them.
 type RetainedSubsystem = ComputeAssembly | VendorPowerDistribution | PsuCageAndEarth
  | ManagementAndSequencing | CoolingAndDucting | IoAndRisers | HarnessAndFrontPanel
  | SocketBackplatesAndLoadPath
@@ -16,7 +15,6 @@ type DesignObligation = ExactAssemblyRevision | MountingCoordinates | UndersideK
  | ComponentMassAndPlacement | StructuralJointsAndCreep | EarthAndMainsEnclosure
  | PrinterSegmentation | CoolerLoadAndTransport
 type CassetteProfile {id:NonEmptyStr,requested_hardware:NonEmptyStr,outline:BoardOutline,mounting:BoardMountingReference,power:PowerArchitecture,retain:List<RetainedSubsystem>,open:List<DesignObligation>}
-// Axis-aligned board-envelope tiling only, not a printable tray or minimum arbitrary packing.
 fn board_grid_tiles(project:CassetteProfile,usable_tile_um:Micrometer) -> Int? {
  let a=AxisPrintAllowance {bed_um:usable_tile_um,brim_each_side_um:micrometer(count: 0),edge_clearance_each_side_um:micrometer(count: 0),outer_low_um:micrometer(count: 0),outer_high_um:micrometer(count: 0),internal_low_um:micrometer(count: 0),internal_high_um:micrometer(count: 0)}
  match project.outline {

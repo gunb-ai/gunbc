@@ -25,18 +25,6 @@ import product.fabric.candidate_field {
 }
 import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire }
 
-// POSTURE IS AN OPERATOR JUDGEMENT, SO IT IS AN ATTESTED ROW OR IT IS UNREAD. Whether a provider's
-// jurisdictions and data handling are acceptable for a customer's data is not derivable from a
-// rental record or an API, and no module may mint it: the compliance posture, the customer and
-// data-handling profiles, the agreement and the three dispositions (prohibited use, sanctions,
-// export) are what the operator attested, by name, on a date, relying on named provider terms.
-// A route with no attestation, or with two, has no posture and admits nothing. This is the
-// operator-attested posture row the capacity admission consumes; it is not a parallel authority
-// to CompliancePostureRevision, it is where one comes from.
-//
-// THE ATTESTING DECLARATION IS THE DECISION RECEIPT the provider-use permit records, so a permit
-// re-derives to the operator's own row. The terms relied on are a first-and-further pair so that an
-// attestation citing no provider terms has no spelling.
 type OperatorPostureAttestation {
   attestation: DeclarationRef
   route: ProviderRoute
@@ -81,14 +69,6 @@ fn rented_attestation_sanction(a: OperatorPostureAttestation) -> RouteScopeSanct
   }
 }
 
-// THE WORK'S PROVIDER-USE SCOPE IS A WORK-SIDE FACT, independent of the offer and of the attestation.
-// What the workload is -- which customer profile its data belongs to, which data handling it needs,
-// which agreement it is performed under, and whether its use is prohibited, sanctioned or export
-// controlled -- is declared by the party that owns the workload. Deriving it from the attestation
-// made the sanction/scope comparison in admit_capacity compare a value with itself and so always
-// succeed; here the attestation is what the PROVIDER was judged to offer, this is what the WORK
-// requires, and a mismatch in profile, handling or agreement refuses. Until the operator declares the
-// scope of the internal warm-session workload it is unread, and an unread scope admits nothing.
 type RentedWorkScope {
   customer_profile: DeclarationRef
   data_handling_profile: DeclarationRef
@@ -117,13 +97,6 @@ fn rented_work_scope(scope: RentedWorkScope, demand: FabricIdentity<NonEmptyStr,
   }
 }
 
-// THE RENTAL RECORD IS THE ONLY SOURCE OF A REPLICA'S OFFER, and none is read yet. A rented replica's
-// supplier offer (provider route, shape, quote, evidence) is what the provider's own API returned for
-// the rental the operator holds, bound through the provider's supplier module; a replica with no read
-// rental record has no offer, and the offer is never inferred from the replica's engine reading.
-// DECLARED FRONTIER (gunbc.design_argument::consumption): the rental-record reader that yields RentedOfferRead lands with the
-// warm-trace qualification vertical (it runs against a real rental). Until then production reads
-// RentedOfferNotRead for every replica, which is the typed refusal this seam ends in.
 type RentedOfferReading
   = RentedOfferRead { replica: RentedReplicaIdentity, request: FieldRequest<NonEmptyStr> }
   | RentedOfferNotRead { replica: RentedReplicaIdentity, obligation: NonEmptyStr }
@@ -194,12 +167,6 @@ fn rented_entry_admission(entry: FieldEntry<NonEmptyStr>) -> RentedAdmission {
   }
 }
 
-// THE ONE ADMISSION OF A RENTED OFFER INTO THE CANDIDATE FIELD. An unread rental record, an
-// unattested route and every refusal admit_capacity itself produces (route not modeled, supply
-// unobserved, route never exercised, provider-use refused, ...) end in a typed, located refusal; the
-// only admitted arm is a CandidateOffer sealed by product.fabric.selection from an admitted
-// capacity. Readiness is always RequireExercisedRoute: the exercise of a route is a scheduler's work,
-// never a customer turn's.
 fn admit_rented_offer(
   replica: RentedReplicaIdentity,
   sources: RentedAdmissionSources,

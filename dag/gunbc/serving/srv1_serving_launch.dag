@@ -29,49 +29,6 @@ import gunbc.fleet.gpu_device_observation { GpuDeviceEnumerated, GpuDeviceNotEnu
 import gunbc.serving.gpu_power_state_policy { GpuCapAdmitted, GpuCapOutsideDeviceRange, GpuCapDevicePending, InstalledGpuCapIntent, admit_gpu_cap_against, installed_gpu_cap_intents }
 import extdeps.container.nvidia_container_toolkit { nvidia_cdi_device_selector_of, nvidia_cdi_all_gpu_device }
 
-// SRV1'S SERVING LAUNCH, MODELED. srv1 (the RTX PRO 6000 Blackwell box, 100.69.18.126) serves
-// Qwen3.8-Flash-Next (NVFP4 weights) for the S1 router, and until this module its launch existed only
-// as a hand-run script on the host (/home/briansrls/strata-test/srv1_lil_serve.sh) plus a hand-maintained
-// upstream row in the router. (2) of the 2026-10-25 assignment: the launch becomes the model, and the
-// router's row, the pinned weights and the provision derivation's vLLM arm all read from HERE.
-//
-// WHAT IS OBSERVED AND WHAT IS DERIVED (gunbc.design_argument::epistemic_humility — the standings say it, not the prose):
-//  - OBSERVED (extdeps.external_authority observed_receipt, via gunbc.host.srv1_serving_startup_receipt,
-//    the receipt's single minter srv1_serving_startup_ground): the engine reported itself nvfp4/nvfp4_csf
-//    at context 262144, the image digest the running container resolves to, the nvidia driver, and the
-//    wrapper script's sha256 on the host. The lines below that restate those carry this standing.
-//  - DERIVED: the argv (lil_serve_launch_argv renders it from the rows — the witness pins the render to
-//    what `docker inspect` showed of the running container, so the derivation is checked against the
-//    reading, never trusted blind), the router upstream launch facts, the enrollment route.
-//  - POLICY: the context cap, gunbc.serving.serving_context_cap serving_fleet_context_cap (229376, one
-//    value for the whole pool, ruling gunbc.design_ruling one_serving_context_cap), passed as
-//    --max-model-len. It overrides the profile's 262144; the receipt read the 2026-10-31 relaunch
-//    reporting 229376, so the cap is observed, not only declared.
-//  - NEITHER (declared frontier, srv1_serving_unmodeled_frontier_rows): the values the launcher PROFILE
-//    supplies (6019/0.96/MTP/gdn/LMCache tiers are printed in the engine's log but are NOT in the
-//    wrapper's argv — they come from lil-serve's own profile, unread; the wrapper is modeled verbatim,
-//    so no flag this module does not carry is presented as absent), and the relaunch route (the
-//    operator-gated maintenance procedure: nothing here stops or starts the live container).
-
-// ── the wrapper: the model is the install authority, the host copy is history ─────────────────
-//
-// WHY RETAINED SHELL RATHER THAN PURE MODEL (gunbc.design_argument::conformance "kept with a stated reason", gunbc.design_argument::how_to_work's
-// RetainedShellScript home): the container's entrypoint is this script, and its non-launch lines are
-// real serving semantics no existing module models — the TLS self-mint at CN=pool-card whose pin the
-// router reads, the events.log START record, the state directory, the restart-by-operator shape, and
-// the API key read from a file at exec time so the secret never enters a row. The launch tail, by
-// contrast, IS modeled (srv1_serving_launch below). THIS body was the copy the boot unit INSTALLS for
-// the next boot until the two-replica migration retired that installer (gunbc.live_deploy.srv1_serving_engine_unit
-// now only retires the singleton unit + enable link and enables the lil-replica@ instances owned by
-// gunbc.serving.srv1_serving_replica_layout); it is retained as the model's OWN copy of the legacy
-// single-container script, guarded against invocation by srv1_legacy_launcher_guard_frontier, and its `--device` flag is the declared GPU group's per-device
-// selectors — srv1_serving_wrapper_script_for takes the rendered flag as a parameter, and srv1_serving_wrapper calls
-// it ONLY in the arm where the declared group resolved to a non-empty admitted set. A group that does not resolve
-// has no body at all (Srv1ServingWrapperRefused), so neither `all` nor a GPU-less `docker run` is writable. The host copy the
-// RUNNING container was launched from (srv1_serving_wrapper_running_body, still `all`) is retained purely
-// as OBSERVED history: gunbc.host.srv1_serving_startup_receipt pins its sha256 and the launch witness
-// re-hashes that running body against the receipt, never this installed body. Where the two differ is
-// srv1_serving_wrapper_adoption's PendingOperatorRelaunch.
 fn srv1_serving_wrapper_script_for(device_flag: NonEmptyStr) -> RetainedShellScript {
   RetainedShellScript {
   body: "#!/bin/bash\n# srv1: serve Qwen3.8-Flash-Next (NVFP4 weights, FP8 K/V) with the lil vLLM image, as the Vast \"flash-next lil v2\" template does:\n# lil-serve --profile qwen38-flash-next --hardware rtx-pro-6000-pcie, LMCache ram-disk session cache, HTTPS with a\n# self-signed key kept across restarts, an API key, restart on crash. Differences from Vast: the linux/arm64 (DGX Spark)\n# build of the image (no arm64 build of the Vast digest exists), GPU through CDI, and the container in srv1-inference.slice\n# (cores 96-127, hard cap 130 GiB, no swap; LMCache RAM tier 100 GiB, which lives in /dev/shm, so 110 GiB shm; no host IPC) so it cannot squeeze the sessions;\n# no automatic restart, so a reboot does not bring it back unattended. /cache/jit (the b12x / FlashInfer kernel\n# tuning, hours for a new batch-shape set) is on the host so a container restart keeps it.\nset -eu\n# EXTRA: more lil / vLLM options after \"--\" (e.g. \"--max-num-seqs 64 --mode off\"); they override the profile.\nEXTRA=\x24\{EXTRA:-}\nIMG=sha256:2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9  # 58d49cac + LMCache read priority + copy-ownership quarantine and recovery (gunbc-private#267 d49433f, recovery1); was: 74b35f46 + LMCache complete-checkpoint generation retention with background reconciliation (gunbc-private#266 5360cb4); 74b35f46 = 236aa2f2 + page-loss attribution (#264); 236aa2f2 = da08aaf9 + lost-retry repair (#263); da08aaf9 = base af14f1a9 + delete-accounting repair (#255)\nB=\x24HOME/lil; mkdir -p \x24B/hf \x24B/kv \x24B/serve \x24B/jit; umask 077\n[ -s \x24B/pool_key ] || head -c 24 /dev/urandom | base64 | tr -d '/+=' > \x24B/pool_key\numask 022\ndocker rm -f lil-flash-next >/dev/null 2>&1 || true\n# Removal is asynchronous; a run issued before the name frees fails with \"Conflict\".\nfor i in \x24(seq 1 60); do docker container inspect lil-flash-next >/dev/null 2>&1 || break; sleep 2; done\ndocker run -d --name lil-flash-next --restart no {device_flag} --cgroup-parent=srv1-inference.slice --memory=130g --memory-swap=130g \\\n  --shm-size 110g -p 18000:18000 -e PORT=18000 -e HF_HOME=/root/.cache/huggingface \\\n  -v \x24B/hf:/root/.cache/huggingface -v \x24B/kv:/cache/kv -v \x24B/jit:/cache/jit -v \x24B/serve:/root/serve -v \x24B/pool_key:/root/.pool_key:ro \\\n  --entrypoint bash \x24IMG -lc '\nD=/root/serve; ev(){ echo \"\x24(date -u +%FT%TZ) \x24*\" >> \x24D/events.log; }\n[ -s \x24D/tls.key ] && [ -s \x24D/tls.crt ] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \\\n  -days 3650 -subj \"/CN=pool-card\" -keyout \x24D/tls.key -out \x24D/tls.crt >> \x24D/events.log 2>&1\nev \"START srv1 (driver \x24(nvidia-smi --query-gpu=driver_version --format=csv,noheader), cache ram-disk, L1 100G, L2 160G, L2 16 workers O_DIRECT, checkpoint retention share 0.5 window 1800s, TLS)\"\nexec /usr/local/bin/lil-serve --profile qwen38-flash-next --hardware rtx-pro-6000-pcie \\\n  --env LMCACHE_MODE=ram-disk --env LMCACHE_L1_GB=100 --env LMCACHE_L2_GB=150 --env LMCACHE_L2_ROOT=/cache/kv --env LMCACHE_L2_WORKERS=16 --env LMCACHE_L2_ODIRECT=1 --env LMCACHE_CHECKPOINT_PROTECTED_SHARE=0.5 --env LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS=1800 \\\n  -- --port 18000 '\"\x24EXTRA\"' --ssl-keyfile \x24D/tls.key --ssl-certfile \x24D/tls.crt --api-key \"\x24(cat /root/.pool_key)\" --max-model-len {to_string(token_count_value(t: serving_fleet_context_cap))} >> \x24D/serve.log 2>&1'\necho started; docker ps --filter name=lil-flash-next --format \"{{.Status}}\"\n",
@@ -80,86 +37,25 @@ fn srv1_serving_wrapper_script_for(device_flag: NonEmptyStr) -> RetainedShellScr
   }
 }
 
-// The RUNNING srv1 container was launched from THIS copy of the wrapper — the pre-device-group script whose
-// `--device` still names the `all` wildcard (the host hand copy at the startup receipt's wrapper_path), whose
-// sha256 gunbc.host.srv1_serving_startup_receipt pins to b8b73d18.... It is the OBSERVED state, kept as history:
-// the reading stays even though the launch has moved on. The wrapper's body (srv1_serving_wrapper, Installable arm) carries the
-// declared group's per-device selectors, but after the two-replica migration NOTHING installs it: the
-// singleton boot installer is retired and invoking the legacy script is guarded (srv1_legacy_launcher_guard_frontier),
-// so srv1_serving_wrapper_adoption stays PendingOperatorRelaunch while the replica layout is live (only the
-// operator, deciding outside this module, could close it by a relaunch — this module never restarts the live container —
-// gunbc.recurring_failure_mode a_relaunch_from_the_retained_wrapper_reverts_an_image_applied_outside_it).
-// The launch witness re-hashes THIS body against the receipt (the_retained_running_body...).
-// It is NOT a second copy of the script (review 92246): it is the ONE template, srv1_serving_wrapper_script_for,
-// rendered with the `all` device flag the host copy carried. So the receipt hash matching it is evidence that the
-// single template reproduces the observed host script byte for byte, and any edit to the template's other lines
-// (image, LMCache flags, context cap) moves this hash too and turns the receipt witness red rather than leaving
-// the installed-vs-running comparison to report only a device-flag difference.
-// #gunbc.design_argument::minimize_redundancy
 data srv1_serving_wrapper_running_body: String =
   srv1_serving_wrapper_script_for(device_flag: join(["--device ", nvidia_cdi_all_gpu_device as String], "") as NonEmptyStr).body
 
-// THE STANDING OF EVERY SRV1 SERVING READING, under this module's name for it. The seal lives with
-// the receipt: gunbc.host.srv1_serving_startup_receipt srv1_serving_startup_ground is the name the
-// observed_receipt admit_callers roster admits; nothing here can mint a reading, only point at it.
 fn srv1_serving_ground() -> CitedFigureStanding {
   srv1_serving_startup_ground()
 }
 
-// ── the launch, as rows ──────────────────────────────────────────────────────────────────────
-//
-// THE ARGV THAT IS MODELED IS THE ARGV THE WRAPPER ACTUALLY PASSES. Every nvfp4/tier value the engine
-// reports is supplied by lil-serve's qwen38-flash-next PROFILE, not by a flag — modeling them here as
-// flags would be inventing argv the host does not run (4d). The one exception is the pool's context
-// cap, which the wrapper passes because the profile's own 262144 is wider than the pool's. The rest
-// stay Absent and the profile's existence is the read obligation on extdeps.vllm.lil_serve; the
-// engine-reported values live in the startup receipt with their observed standing. The one other thing
-// the wrapper passes verbatim — the LMCache tier environment — is carried as environment rows.
-// ── THE LAUNCHER'S OWN FACE: does this profile pass the emergency valve? ──────────────────────
-//
-// WHY A DECISION AND NOT JUST A LIST. LilServeLaunch.launcher_flags is the argv fact; the question this
-// section answers is WHO DECIDES IT. The host passes --emergency-evict-for-prefetch for GLM models and
-// NOT for qwen38-flash-next (the operator's 2026-11-24 reading, relayed in the fleet brief). An empty
-// list cannot tell those two situations apart: "declined" and "nobody ever asked" render identically,
-// which is the same shape as every other omission in this class — an undecided value reaching the
-// artifact as if it had been decided (gunbc.recurring_failure_mode
-// a_serving_tier_sized_as_a_cache_while_the_store_policy_makes_it_the_only_path_to_disk). So the
-// per-profile answer is a closed sum with THREE arms, and the third arm is what the boot render refuses:
-// an unmodelled profile cannot silently inherit qwen38-flash-next's decline.
-//
-// WHAT THE FLAG DOES IS NOT CLAIMED HERE. extdeps.vllm.lil_serve carries the spelling with its standing
-// and the obligation on the lab launcher's source. The mechanism — the valve is the thing that would
-// make room in the staging tier for a checkpoint arriving FROM disk — is named below as the reason the
-// valve could matter, which is ours to say; it is not asserted as what the flag does, and the obligation
-// on the launcher's source stays open on every arm.
 type Srv1EmergencyEvictDecision
   = EmergencyEvictPassed { why: NonEmptyStr }
   | EmergencyEvictDeclined { why: NonEmptyStr, standing: CitedFigureStanding }
   | EmergencyEvictUnstated { obligation: NonEmptyStr }
 
-// The profile this launch runs, read OUT of the extdeps profile row rather than re-spelled: a literal
-// here would be a second authority for the profile name, and the name is what the per-profile answer is
-// keyed on. Srv1LaunchConfig.profile carries the same name from the boot side; if the two ever drift,
-// the answer below falls to Unstated and the boot render refuses — which is the wanted outcome.
 data srv1_served_profile_name: NonEmptyStr =
   lil_serve_profile_name(p: lil_serve_profile_qwen38_flash_next)
 
 data srv1_emergency_evict_read_obligation: NonEmptyStr =
   "Read /opt/lil/runtime/launcher.py (the launcher behind /usr/local/bin/lil-serve), or `lil-serve --help`, in the admitted image digest this repository carries, for --emergency-evict-for-prefetch: what it makes room in, when it fires, and which profiles pass it by default — in particular whether the GLM-only asymmetry the operator observed is the launcher's own rule or a wrapper convention; then re-take srv1_emergency_evict_decision_for against that read. What the rows below hold is the operator's 2026-11-24 reading of the two running engines, relayed in the 2026-11-24 fleet brief — an observation with a standing, never a derivation from the launcher." as NonEmptyStr
 
-// THE PER-PROFILE ANSWER. qwen38-flash-next DECLINES, and the decline is legible rather than quiet: it
-// names what was observed and carries the FINDING. Under --l2-store-policy checkpoint_on_evict the RAM
-// tier is the only path to disk, and the valve is the mechanism that would make room in it for a
-// checkpoint arriving from disk, so a replica without it has no relief on exactly the half of that
-// contract the staging floor prices with its factor of two (see
-// gunbc.serving.srv1_serving_replica_layout::srv1_l1_staging_floor). The decline is deliberately NOT
-// "corrected" to Passed here: 48 GiB is what the host runs today, and a model that rendered a flag the
-// host does not pass would manufacture an adoption gap of its own — the finding, not a silent fix, is
-// what this class owes. Any other profile — INCLUDING the GLM models the operator does pass the valve
-// for — is Unstated, and the boot render refuses bytes for it until a decision is read.
 fn srv1_emergency_evict_decision_for(profile: NonEmptyStr) -> Srv1EmergencyEvictDecision {
-  // The key is compared on the profile NAME, which both sides carry as the same nominal type; nothing here
-  // re-spells qwen38-flash-next, so a rename in extdeps moves the answer rather than stranding it.
   let is_served_profile = profile == srv1_served_profile_name
   if is_served_profile {
     EmergencyEvictDeclined {
@@ -171,10 +67,6 @@ fn srv1_emergency_evict_decision_for(profile: NonEmptyStr) -> Srv1EmergencyEvict
   }
 }
 
-// The launcher-face flags for a stated answer. TOTAL on purpose: this is the argv surface, and a total
-// function on it means the refusal cannot be avoided by choosing a different caller — the refusal lives
-// once, in the boot render (srv1_emergency_valve_check in gunbc.serving.srv1_serving_replica_layout),
-// where the store policy is readable (gunbc.design_argument::fail_closed).
 fn srv1_emergency_evict_launcher_flags(d: Srv1EmergencyEvictDecision) -> List<LilServeLauncherFlag> {
   match d {
     EmergencyEvictPassed { why: _ } => [lil_serve_launcher_flag_emergency_evict_for_prefetch]
@@ -183,15 +75,10 @@ fn srv1_emergency_evict_launcher_flags(d: Srv1EmergencyEvictDecision) -> List<Li
   }
 }
 
-// The same answer as the argv tokens the launcher's own face carries. The token IS the flag name (a
-// valueless flag is one token), and it comes from extdeps.vllm.lil_serve — the only authority for the
-// spelling — so nothing here re-strings the flag.
 fn srv1_emergency_evict_launcher_tokens(d: Srv1EmergencyEvictDecision) -> List<NonEmptyStr> {
   map(xs: srv1_emergency_evict_launcher_flags(d: d), f: x => lil_serve_launcher_flag_name(f: x))
 }
 
-// Whether a profile's answer is one that was actually given. The boot render demands this before it
-// emits bytes under a store policy that reaches disk only by eviction.
 fn srv1_emergency_evict_decision_is_stated(d: Srv1EmergencyEvictDecision) -> Bool {
   match d {
     EmergencyEvictPassed { why: _ } => true
@@ -200,8 +87,6 @@ fn srv1_emergency_evict_decision_is_stated(d: Srv1EmergencyEvictDecision) -> Boo
   }
 }
 
-// The standing carried by a profile's answer, for the rows that must quote it (the layout's missing-term
-// reason says WHOSE reading the decline rests on).
 fn srv1_emergency_evict_decision_standing(d: Srv1EmergencyEvictDecision) -> Optional<CitedFigureStanding> {
   match d {
     EmergencyEvictPassed { why: _ } => Absent
@@ -215,23 +100,11 @@ data srv1_serving_launch: LilServeLaunch = LilServeLaunch {
   hardware: lil_serve_hardware_rtx_pro_6000_pcie,
   environment: [
     lil_serve_environment_entry(key: "LMCACHE_MODE" as NonEmptyStr, value: "ram-disk" as NonEmptyStr),
-    // Both tiers come from their authority rows (gunbc.serving.serving_host_memory::
-    // srv1_lmcache_l1_configured / srv1_lmcache_l2_configured, both typed Gibibyte) rather than from a literal written here.
-    // The "12" that used to sit in this slot was the 2026-11-08 reading, copied: the boot launcher had moved to
-    // 48 on 2026-11-24 and this row — which serving_provision_derivation::srv1_serving_launch_for_port copies
-    // into every provisioned container's environment — had not, so a container provisioned from the model would
-    // have come up with a quarter of the tier the eviction contract needs. The dated capture of the older
-    // reading is kept, as a capture, in gunbc.serving.srv1_serving_launch_witness::observed_cmd_tail.
     lil_serve_environment_entry(key: "LMCACHE_L1_GB" as NonEmptyStr, value: srv1_lmcache_l1_gb_value()),
     lil_serve_environment_entry(key: "LMCACHE_L2_GB" as NonEmptyStr, value: srv1_lmcache_l2_gb_value()),
     lil_serve_environment_entry(key: "LMCACHE_L2_ROOT" as NonEmptyStr, value: "/cache/kv" as NonEmptyStr),
     lil_serve_environment_entry(key: "LMCACHE_L2_WORKERS" as NonEmptyStr, value: "16" as NonEmptyStr),
     lil_serve_environment_entry(key: "LMCACHE_L2_ODIRECT" as NonEmptyStr, value: "1" as NonEmptyStr),
-    // DERIVED from the same two authorities the boot path renders, through the same boundary encodings the
-    // boot path uses (a basis point as the shortest decimal that names it, a Second as whole seconds). Until
-    // this head these were the literals "0.5" and "1800": a second copy of a knob whose other copy the boot
-    // path rendered, which is the shape class B4 removed for the L1 operand. The boot-path witness now
-    // compares the operands across the two paths by name.
     lil_serve_environment_entry(
       key: lil_serve_environment_key_checkpoint_protected_share,
       value: fixed_point_trimmed_wire(value: basis_point_count(bp: srv1_checkpoint_protected_share) as Int, decimals: 4) as NonEmptyStr
@@ -241,8 +114,6 @@ data srv1_serving_launch: LilServeLaunch = LilServeLaunch {
       value: to_string(second_count(s: srv1_checkpoint_protection_window)) as NonEmptyStr
     ),
   ],
-  // The launcher's own face, from the per-profile answer above — NOT a literal list: writing [] here
-  // would be the silence this section exists to remove.
   launcher_flags: srv1_emergency_evict_launcher_flags(d: srv1_emergency_evict_decision_for(profile: srv1_served_profile_name)),
   engine: LilServeEngineFlags {
     served_model_name: Absent,
@@ -257,14 +128,11 @@ data srv1_serving_launch: LilServeLaunch = LilServeLaunch {
   },
   ssl_keyfile: "/root/serve/tls.key" as NonEmptyStr,
   ssl_certfile: "/root/serve/tls.crt" as NonEmptyStr,
-  // The key's VALUE never enters the model; only the path it is read from at exec time does.
   api_key: LilServeApiKeyFromFile { path: "/root/.pool_key" as NonEmptyStr },
   listen_port: 18000,
   standing: srv1_serving_ground(),
 }
 
-// The same launch at another port — the route the provision derivation takes when a recipe's published
-// port differs; every other field stays the row above's, so no second copy of the launch can drift.
 fn srv1_serving_launch_for_port(port: Port) -> LilServeLaunch {
   LilServeLaunch {
     profile: srv1_serving_launch.profile,
@@ -280,52 +148,16 @@ fn srv1_serving_launch_for_port(port: Port) -> LilServeLaunch {
   }
 }
 
-// THE RENDERED ARGV, derived from the typed launch row through the launcher interface — with the
-// KEY-READ TOKEN supplied by the CALLER, never constructed here (ctrl HAND-SHELL policy; review 86807;
-// gunbc.design_argument::fail_closed: "A dissolution condition describes how admitted debt ends; it does not authorize creating
-// it"). On srv1 the exec-time key read is spelled in exactly ONE place: the retained wrapper body
-// above (srv1_serving_wrapper, whose home gunbc.retained_shell_script exists precisely to sanction
-// retained scripts) — where it belongs, because it is part of the container's actual `bash -lc` command
-// string, read back from `docker inspect`. No fn in this module builds shell syntax out of string
-// literals and passes it to something named argv: that is medium-as-string, and a Scaffold disposition
-// on such a fragment makes the debt honest without authorizing it (a temporary deviation needs
-// operator approval outside the diff, not a marker inside it). A BASH realization — srv1's — passes the
-// wrapper's own substitution token, which the witness pins token-for-token to `docker inspect`'s Cmd; a
-// direct-exec realization reads LilServeApiKeyFromFile.path at start and passes the file's contents
-// instead. The typed source on srv1_serving_launch — the path, carrying no dollar sign — is the interface
-// fact either way (gunbc.design_argument::single_authority: the interface carries no shell).
 fn srv1_serving_launch_argv(api_key_wire: NonEmptyStr) -> List<String> {
   lil_serve_launch_argv(launch: srv1_serving_launch, api_key_wire: api_key_wire)
 }
 
-// THE IMAGE srv1 RUNS IS NOT THE UPSTREAM BUILD: it is the upstream image with ONE file replaced, the
-// LMCache native L2 adapter's delete accounting (a delete caller timing out must not discard the native
-// operation's eventual completion). Built on srv1 2026-10-28 by eager-lynx-183; the Dockerfile, the
-// patch and the drain/switch receipt are retained in gunbc-private#255. This is OUR artifact, not a fact
-// of the upstream (gunbc.design_argument::external_upstreams, external upstream decomposition), so it lives here and not in
-// extdeps.vllm.local_inference_lab_build, whose row stays the base. The relation is carried as the
-// observed facts below; the build itself is not a modeled realization yet (its home is the derived-key
-// pattern of gunbc.spark.vllm_image_identity, glm53_kvplan_key: base key + patch digest), and the
-// standing says so (gunbc.design_argument::epistemic_humility).
-//
-// WHY NOT A VllmServingImage: that type is extdeps.vllm.local_inference_lab_build's sole_constructor
-// release identity, and minting one here would present our build as the upstream's release (the
-// nickname gunbc.design_argument::single_authority forbids). The derivation therefore carries its OWN identity fields and holds the
-// upstream row only as its base.
-//
-// ONE IMAGE AUTHORITY FOR THE DEPLOYMENT: gunbc.serving.serving_provision_derivation's srv1 arm takes its
-// image from srv1_serving_image below, not from the recipe build's pin, so the base is reachable from a
-// provision only as the release it derives from (`build`), never as the image it installs.
 type Srv1ServingImageDerivation {
   repository: NonEmptyStr
   tag: NonEmptyStr
   digest_sha256: NonEmptyStr
   standing: CitedFigureStanding
   base: VllmServingImage
-  // Every file the derivation changes relative to its base: a REPLACED file carries the base's digest
-  // (the build's `sha256sum -c` guard) and the replacement's (read inside the running container); an
-  // ADDED file carries its digest and the guard that it was absent from the base (`test ! -e`). Nonempty
-  // by construction: a derivation that changes nothing is the base, and has no row here.
   changes: FreeSemigroup<Srv1ImageFileChange>
 }
 
@@ -344,16 +176,6 @@ fn srv1_image_file_added(path: NonEmptyStr, added: NonEmptyStr) -> Srv1ImageFile
 data srv1_serving_image_derivation: Srv1ServingImageDerivation = Srv1ServingImageDerivation {
   repository: "local/eager-checkpoint-read-priority" as NonEmptyStr,
   tag: "recovery1" as NonEmptyStr,
-  // `docker inspect --format {{.Image}} lil-flash-next` on srv1, 2026-10-30: the container that ran 12:28:12 to
-  // 13:12:33 (ended by the host reboot) resolves to this image, local/eager-checkpoint-read-priority:recovery1,
-  // the LMCache read-priority and copy-ownership quarantine-and-recovery build (gunbc-private#267 at d49433f), built
-  // FROM 58d49cac (#266 at 5360cb4), FROM 74b35f46 (#264), FROM 236aa2f2 (#263), FROM da08aaf9 (#255), FROM the
-  // upstream base. The changes below are COMPUTED, not transcribed: every regular file under lmcache and
-  // /opt/lil/runtime in the base image and in this image was sha256'd on srv1 (2026-10-30, in throwaway
-  // --network none containers) and the two trees diffed, __pycache__ excluded as on 2026-10-29 (27 files differ:
-  // 24 replaced, 3 added, none removed). Recorded after the fact: the image was applied on the host outside this
-  // module, which is the drift gunbc.recurring_failure_mode a_relaunch_from_the_retained_wrapper_reverts_an_image_applied_outside_it
-  // names.
   digest_sha256: "2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9" as NonEmptyStr,
   standing: TranscribedUncited {
     read_obligation: "A local build with no registry manifest: this repository read the running container's image ID and diffed the full lmcache and lil-runtime file trees of this image against the upstream base on srv1 (2026-10-29 20:3x for 58d49cac; re-taken 2026-10-30 for recovery1). The build recipes (each FROM its predecessor by digest, a sha256 -c or test ! -e guard on every base file it changes, then a guarded copy and, for #266, a regenerated lil image-contract) are read from gunbc-private#255, #263, #264 and #266's Dockerfiles, not from a modeled realization; #267's (recovery1) was not read by this repository, only its image's file trees; retiring this needs the build as a keyed realization under gunbc.spark.vllm_image_identity's derived-key pattern." as NonEmptyStr,
@@ -497,8 +319,6 @@ data srv1_serving_image_derivation: Srv1ServingImageDerivation = Srv1ServingImag
   },
 }
 
-// The image and the pinned checkpoint the launch runs, exported so the router row and the witness read
-// THEM rather than restating a digest (one authority; gunbc.design_argument::single_authority).
 fn srv1_serving_image() -> Srv1ServingImageDerivation {
   srv1_serving_image_derivation
 }
@@ -507,46 +327,17 @@ fn srv1_serving_pinned_checkpoint() -> HubCheckpointManifest {
   qwen3_8_flash_next_manifest
 }
 
-// The recipe whose launch this is. A bare reference — importing the recipe row here would close a
-// module cycle, product.fabric.serving_recipe already reading this module for the download standing.
 data srv1_serving_launch_recipe: DeclarationRef = decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_flash_next_lab_vllm")
 
-// ── the router upstream's LAUNCH FACTS ───────────────────────────────────────────────────────
-//
-// The S1 router (gunbc-router, #15113) routes Qwen3.8-Flash-Next turns to srv1's endpoint; its upstream
-// row (gunbc.serving.router_dev_policy, proud-bear-756) is a router POLICY row carrying a cap the
-// OPERATOR sets and a secret reference it keeps. The parts that are launch facts — the identity the
-// router contacts, not what it may send — come from HERE, so a flag change at the launch moves the
-// router's row and cannot leave it pointing at a stale endpoint.
-//
-// COORDINATION (declared, not hidden): #15113 carries the type and a literal srv1 row today; when that
-// PR lands, its literal is replaced by srv1_router_upstream_launch_facts below. Until then this export
-// has no production consumer on main and says so as a frontier row — the honest state, not a wired
-// consumer claimed.
 type Srv1RouterUpstreamLaunchFacts {
-  // The router's name for the upstream, which is this container's served name.
   name: NonEmptyStr
-  // The scheme and address the launch's TLS server listens at: HTTPS on the loopback address the
-  // engine binds (srv1 and the router share the host). Typed, not re-invented strings (gunbc.design_argument::minimize_redundancy):
-  // the scheme is extdeps.uri's UriScheme arm (the same carrier the router's upstream URIs and
-  // gunbc.spark use), and the address is extdeps.network.ipv4's Ipv4Address — a bare NonEmptyStr
-  // here could spell "https://" or "localhost:18000" and the type would not notice. The router row
-  // composes scheme+host+port into its Uri; render_ipv4_address gives the wire form.
   scheme: UriScheme
   host: Ipv4Address
   port: Port
-  // The TLS name the router verifies. srv1's certificate is self-signed at CN=pool-card (the wrapper
-  // mints it); the card's cert carries no SAN, so the router verifies this name. Read from the live
-  // router deployment 2026-10-25; it is a launch fact because the mint is the launch's.
   tls_name: NonEmptyStr
-  // The advertised model id — the engine's own served_model_name, read from the startup receipt, not
-  // restated here as a second literal the launch could drift from.
   model: NonEmptyStr
 }
 
-// The address the engine binds: IPv4 loopback (octets 127.0.0.1 — the wrapper publishes -p
-// 18000:18000 on the host stack; srv1 and the router share the host). A typed octet record, not a
-// string: 256.0.0.1 and "127.0.0." are unwritable here (extdeps.network.ipv4 Octet range).
 data srv1_serving_listen_address: Ipv4Address = ipv4_address(octet1: 127, octet2: 0, octet3: 0, octet4: 1)
 
 data srv1_router_upstream_launch_facts: Srv1RouterUpstreamLaunchFacts = Srv1RouterUpstreamLaunchFacts {
@@ -558,44 +349,10 @@ data srv1_router_upstream_launch_facts: Srv1RouterUpstreamLaunchFacts = Srv1Rout
   model: srv1_serving_startup_reading.served_model_name,
 }
 
-// ── the DECLARED GPU GROUP the launch runs on ────────────────────────────────────────────────
-//
-// THE BYPASS THIS SECTION REMOVES. Until now the only device selection the srv1 serving path carried
-// was the retained wrapper's `--device nvidia.com/gpu=all` — a wildcard — plus the route's literal
-// `device_index: 0`. `all` means "every GPU the host enumerates at container-start time": it is correct
-// only while srv1 has exactly one powered card, and adding the second installed card (the RTX PRO 6000
-// Workstation, gpu_board_01 — installed WITHOUT power today, gunbc.fleet.gpu_device_observation) would
-// SILENTLY grow the container to two devices under a one-card engine. A wildcard cannot be reviewed and
-// cannot fail closed. So the launch's device selection is now DECLARED here as a GROUP OF BOARD
-// IDENTITIES, each resolved to the device identity the device itself reports (a GPU UUID) through
-// gunbc.fleet.gpu_device_observation and admitted through gunbc.fleet.gpu_power_state_policy. The launch
-// renders ONE `--device nvidia.com/gpu=<UUID>` per admitted member (srv1_serving_docker_device_words_of) and
-// never `all`. The per-device pin is now owned PER REPLICA on the boot path by
-// gunbc.serving.srv1_serving_replica_layout (srv1_replica_device_words renders each replica's own UUID into
-// srv1_replica_engine_argv); this module's single-container launch is superseded, its singleton boot
-// installer — the wrapper that once carried the per-device flag as install authority — is RETIRED in
-// gunbc.live_deploy.srv1_serving_engine_unit, and the legacy script is guarded against invocation by
-// srv1_legacy_launcher_guard_frontier. (Fleet hardware-fact
-// consumption #16045, deliverable 3.) Whether the RUNNING container was started from the pre-change `all`
-// body is the model-ahead-of-host case srv1_serving_wrapper_adoption types as PendingOperatorRelaunch,
-// which the operator closes by a relaunch (this module never starts or stops the live container).
-//
-// READINESS BELONGS TO THE SELECTED CONFIGURATION, NOT TO THE HOST. The one-card configuration is
-// evaluated against ITS OWN members only, so it stays evaluable while the Workstation card is pending;
-// a tensor-parallel (TP=2) configuration requires BOTH members and, when one is missing, REFUSES — it
-// never degrades to a one-device launch, which would run a tensor-parallel model on a single card. The
-// tensor-parallel degree IS the member count (one board = one device = one rank), so it can never
-// disagree with the group it counts.
-
-// The operator's declaration of which installed boards the served configuration runs on. Membership is
-// a decision with a decider and a date (DESIGN 5), not a wildcard that silently reinterprets itself.
 type Srv1ServingGpuGroup {
   decider: NonEmptyStr
   decided_on: NonEmptyStr
   basis: NonEmptyStr
-  // The board the engine serves from (device rank Zero inside the container), then any further tensor-parallel
-  // members in rank order. A group with no board is unrepresentable, so no rank is ever defaulted for one
-  // (review 92246; gunbc.design_argument::fail_closed).
   served_board: PhysicalAssetIdentity
   further_boards: List<PhysicalAssetIdentity>
 }
@@ -608,16 +365,10 @@ data srv1_serving_gpu_group: Srv1ServingGpuGroup = Srv1ServingGpuGroup {
   further_boards: [],
 }
 
-// One member's resolved place in the launch: the device UUID (from the observation authority) and its
-// rank in the group (which feeds the served route's device_index). A pending member carries the operator
-// action that would resolve it; there is no partial success.
 type Srv1ServingDeviceMember
   = Srv1ServingDeviceSelected { board: PhysicalAssetIdentity, gpu_uuid: NonEmptyStr, rank: Nat }
   | Srv1ServingDevicePending { board: PhysicalAssetIdentity, rank: Nat, pending: NonEmptyStr }
 
-// Whether a whole group resolved: all members selected, or refused listing the members that did not. There
-// is deliberately no partial arm — a group that cannot fully resolve renders NOTHING, which is exactly what
-// makes a TP=2 group refuse instead of silently launching on one card.
 type Srv1ServingDeviceSelection
   = Srv1ServingDevicesSelected { tensor_parallel: Nat, members: List<Srv1ServingDeviceMember> }
   | Srv1ServingDevicesRefused { tensor_parallel: Nat, pending: List<NonEmptyStr> }
@@ -628,11 +379,6 @@ fn srv1_serving_nat_count(xs: List<Srv1ServingDeviceMember>) -> Nat {
   fold(xs, init: Zero, f: (n, _) => Succ { prev: n })
 }
 
-// A board resolves to an admitted device only when the OBSERVATION says the device enumerated and read its
-// UUID (gunbc.fleet.gpu_device_observation — the single authority for how the device names itself) AND the
-// policy join admits the decided cap within the device's range (gunbc.fleet.gpu_power_state_policy, joined
-// against the SAME observation, read once). The UUID is taken from the observation, not from the admission's
-// copy, so the observation is the one place the device identity comes from.
 fn srv1_serving_member(board: PhysicalAssetIdentity, rank: Nat) -> Srv1ServingDeviceMember {
   let observation = current_gpu_device_observations_of(board: board).first()
   match first_where(installed_gpu_cap_intents, i => physical_asset_identity_eq(a: i.board, b: board)) {
@@ -656,7 +402,6 @@ fn srv1_serving_member(board: PhysicalAssetIdentity, rank: Nat) -> Srv1ServingDe
   }
 }
 
-// The served member: the group's served board at rank Zero. Total — every group has one.
 fn srv1_serving_served_member(group: Srv1ServingGpuGroup) -> Srv1ServingDeviceMember {
   srv1_serving_member(board: group.served_board, rank: Zero)
 }
@@ -674,7 +419,6 @@ fn srv1_serving_ranked_members(boards: List<PhysicalAssetIdentity>, from: Nat) -
   ).members
 }
 
-// Whole-group-or-nothing. (An empty group cannot be declared: Srv1ServingGpuGroup always names its served board.)
 fn srv1_serving_group_selection(group: Srv1ServingGpuGroup) -> Srv1ServingDeviceSelection {
   let members = srv1_serving_group_members(group: group)
   let pending = filter(members, m => match m {
@@ -693,11 +437,6 @@ fn srv1_serving_group_selection(group: Srv1ServingGpuGroup) -> Srv1ServingDevice
   }
 }
 
-// The docker `--device` words: two tokens per admitted device (`--device` then the CDI device selector from
-// extdeps.container.nvidia_container_toolkit). A pending member contributes NOTHING, so a TP=2 group that
-// cannot fully resolve is refused by srv1_serving_group_selection before these words are rendered, and an empty
-// render is refused by srv1_serving_wrapper_of — no body is built from zero devices, so no plausible GPU-less
-// container exists to stage (gunbc.design_argument::fail_closed: no plausible output is fabricated).
 fn srv1_serving_docker_device_words_of(members: List<Srv1ServingDeviceMember>) -> List<NonEmptyStr> {
   members.flat_map(m => match m {
     Srv1ServingDeviceSelected { board: _, gpu_uuid: u, rank: _ } => ["--device" as NonEmptyStr, nvidia_cdi_device_selector_of(uuid: u)]
@@ -705,14 +444,6 @@ fn srv1_serving_docker_device_words_of(members: List<Srv1ServingDeviceMember>) -
   })
 }
 
-// THE INSTALLED WRAPPER, OR THE REASON THERE IS NONE. The wrapper body is built ONLY inside the arm where the
-// declared group resolved to a non-empty, fully admitted device set: srv1_serving_wrapper_script_for takes the
-// rendered `--device` flag as a NonEmptyStr, and the only value that reaches it is the join of at least one
-// admitted device's words. A group that does not resolve has NO body at all — not a GPU-less `docker run`
-// that a separate check keeps out — so every reader (the deploy's install leg, the boot unit's wrapper text,
-// the adoption sha) must match this sum, and a refused group cannot be hashed, staged or installed. The
-// `nvidia.com/gpu=all` wildcard is unwritable for the same reason: no arm spells it.
-// #gunbc.design_argument::fail_closed #gunbc.design_argument::single_authority
 type Srv1ServingWrapper
   = Srv1ServingWrapperInstallable { script: RetainedShellScript, device_words: List<NonEmptyStr> }
   | Srv1ServingWrapperRefused { reason: NonEmptyStr }
@@ -739,25 +470,8 @@ fn srv1_serving_wrapper_of(selection: Srv1ServingDeviceSelection) -> Srv1Serving
   }
 }
 
-// The wrapper for the declared group. Today: Installable, with exactly `--device nvidia.com/gpu=<Max-Q UUID>`
-// (one pair); the witness pins that render to the UUID the observation reports. Read by
-// gunbc.live_deploy.apply_legs deploy_apply_srv1_serving_engine_plan (the install leg stages THIS arm's script
-// and refuses on the other) and by srv1_serving_wrapper_adoption below. (The power-limit READBACK that lets a
-// qualified device run is NOT restated here: it is owned by gunbc.fleet.gpu_power_cap_converge and enforced on the
-// real path by the engine unit's Requires=/After= on the cap unit — gunbc.live_deploy.srv1_gpu_power_cap_unit.)
 data srv1_serving_wrapper: Srv1ServingWrapper = srv1_serving_wrapper_of(selection: srv1_serving_group_selection(group: srv1_serving_gpu_group))
 
-// The state of the installed wrapper against the host the running container was launched from
-// (gunbc.host.srv1_serving_startup_receipt wrapper_sha256_hex).
-//
-//  - Refused group → Srv1ServingWrapperNotInstallable. When the declared group cannot resolve to a fully
-//    admitted set there is NOTHING to install: srv1_serving_wrapper is Srv1ServingWrapperRefused and carries no
-//    body to hash. It is the SAME value the deploy's install leg matches, so there is one condition, not a gate
-//    beside a body.
-//  - Admitted group → the model body is Adopted once its sha equals the running wrapper's, and
-//    PendingOperatorRelaunch while it is ahead of the host: a DECLARED, TYPED relaunch the OPERATOR performs —
-//    NOT a red witness and NOT an automatic restart (this module never stops or starts the live container; see
-//    gunbc.recurring_failure_mode a_relaunch_from_the_retained_wrapper_reverts_an_image_applied_outside_it).
 type Srv1ServingWrapperAdoption
   = Srv1ServingWrapperNotInstallable { reason: NonEmptyStr }
   | Srv1ServingWrapperAdopted { wrapper_sha256_hex: NonEmptyStr }
@@ -784,24 +498,8 @@ fn srv1_serving_wrapper_adoption() -> Srv1ServingWrapperAdoption {
   }
 }
 
-// THE DECLARED CLOSURE TRIGGER the wrapper frontier row dissolves into (gunbc.std.dissolution bound_dissolution):
-// the modelled condition under which the operator's relaunch obligation is DISCHARGED. It resolves to the
-// adoption condition above — the row retires when this reports Srv1ServingWrapperAdopted (a startup receipt reads
-// the running wrapper's sha equal to the installed body's). It is a real declaration, not a forward reference to
-// an unbuilt row, so the frontier row names a trigger that EXISTS (DESIGN 4b "a class below ceiling names its
-// next-rung trigger"; DESIGN 3 "a home that does not resolve is a citation defect").
 data srv1_serving_device_flag_adoption_node: Srv1ServingWrapperAdoption = srv1_serving_wrapper_adoption()
 
-// ── no enrollment row: srv1's caps have one authority ───────────────────────────────────────
-//
-// This module once declared srv1_serving_route, the single-container route of the 2026-10-24 router cutover with
-// a hand-written CeilingByDeclaredPolicy of 4. The two-replica layout of 2026-11-08 superseded that container, no
-// production path read the route, and its cap restated a figure that has an authority: each replica's cap is
-// rendered by gunbc.serving.router_dev_policy from that replica's own row in gunbc.serving.serving_replica_profile
-// (turns = the measured per-card concurrency at the policy's least stream rate). The route's device_index
-// derivation went with it, since the route was its only consumer.
-
-// ── what this module does NOT model, keyed ───────────────────────────────────────────────────
 data srv1_serving_unmodeled_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_launch"),
@@ -813,9 +511,6 @@ data srv1_serving_unmodeled_frontier_rows: List<FrontierRow> = [
     reason: "the relaunch route for a RUNNING engine is unmodeled and deliberately unexecutable from here: srv1 carries live bound sessions through the router and is the CI runner and approval/ntfy host, so stopping or relaunching a RUNNING engine happens only in an operator-granted maintenance window (router cap 0, drain, --restart no inside srv1-inference.slice, exact-flag restore with readback — relayed by merry-fox-82 2026-10-25). Nothing in this module converges the container WHILE RUNNING. The START AT BOOT is now converged by gunbc.serving.srv1_serving_replica_layout srv1_replica_unit_contract (operator 2026-11-08: lil-replica@.service, enabled @0 and @1, Restart=on-failure, docker wait lifecycle), which SUPERSEDES the boot role previously assigned to gunbc.live_deploy.srv1_serving_engine_unit (retired/masked; see srv1_serving_replica_layout's boot path guard frontier row). The gpu.sh launcher (srv1_serving_gpu_launcher in srv1_serving_replica_layout) is the manual-relaunch route: an operator invokes it with 0 or 1 in a maintenance window to converge one replica onto its card. Durability (boot and crash) is UNVERIFIED: neither a boot test nor a crash test has been run.",
     dissolution: unbound_dissolution(description: "(1) a host-convergence step executes gunbc.serving.serving_provision_derivation serving_provision_derive's vllm arm on srv1 for each replica and reads the running container's inspect and engine banner back against it; (2) the window procedure lands as a fleet procedure; (3) a boot test and a crash test pass (see srv1_serving_replica_layout's unit contract frontier for the test procedure). SUFFICIENT for deleting this row, at which point the wrapper dissolves per its dissolves_to."),
   ),
-  // One trigger row PER RETAINED EFFECT (review 86720, gunbc.design_argument::guarantee_ladder meta-obligation 3: a plural loss
-  // needs plural triggers). The wrapper row's own dissolves_to retires only the container launch;
-  // each effect below names the capability that lets its own line leave the script.
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
     reason: "the TLS self-mint (openssl req -x509, EC prime256v1, CN=pool-card, kept across restarts at /root/serve/tls.key|.crt) is performed by script shell; no effect row models minting a self-signed serving certificate, though the router's verification of CN=pool-card is a modeled launch fact.",
@@ -834,25 +529,6 @@ data srv1_serving_unmodeled_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
     reason: "the key READ at exec time is the bash command substitution inside the retained wrapper body (the cat-substitution on --api-key in the docker run argument) — shell inside the sanctioned retained script, the ONLY place this repository spells it; the model carries the typed file source only (no shell in the interface, no shell-building fn).",
-    // RE-KEYED 2026-10-27 (review 86879), twice. First pass named grammar-emitted shell as the
-    // waiting-on — false since #15230 landed it. Second pass used retires_dissolution on
-    // srv1_serving_wrapper — also wrong: a trigger pointing at the row's own subject restates the
-    // wrapper's dissolves_to instead of naming a capability (gunbc.design_argument::guarantee_ladder meta-obligation 3). STANDING,
-    // stated per 4b meta-obligation 2: CAN CLIMB NOW BUT UNBUILT. The means exist today —
-    // v2.extdeps.languages.bash_build bash_build_word_cmdsubst over
-    // bash_build_command_from_lits(["cat", <path>]), emitted through v2.workflow.bash_emit
-    // bash_emit_stmts, consumed in production by extdeps.posix.sh_invocation
-    // posix_sh_export_from_file. The trigger names the EXACT remaining step: the render fn turning
-    // LilServeApiKeyFromFile.path into that grammar-emitted --api-key word. A forward trigger on an
-    // unbuilt ref, with precedent — gunbc.serving.router_proxy_scaffold triggers on
-    // extdeps.languages.nginx_conf nginx_conf_grammar and extdeps.languages.lua.grammar
-    // lua_chunk_grammar, both unbuilt; when srv1_serving_api_key_substitution_node lands this reads
-    // DissolutionFired and the row retires. Why it did not simply land in this PR: the wrapper body is
-    // a verbatim retention of the script srv1 RUNS (sha256-pinned in
-    // gunbc.host.srv1_serving_startup_receipt); under the operator hold I may neither rewrite that
-    // observation nor relaunch the container to prove the render. The render is modelable now — the
-    // adoption against the running host is the gated half — so the trigger waits on the render, not on
-    // the wrapper's larger retirement.
     dissolution: bound_dissolution(ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_api_key_substitution_node")),
   ),
   frontier_row_decl(

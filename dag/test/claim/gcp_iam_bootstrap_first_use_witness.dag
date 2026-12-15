@@ -25,8 +25,6 @@ import gunbc.auth.gcp_iam_bootstrap {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── FIRST USE AND THE TRUST-ROOT CONTAINER (side chat on gunbc#14360, blockers 1 and 3) ────────
-
 fn bound_policy(cells: List<IamBootstrapBinding>) -> GcpPolicy {
   GcpPolicy { bindings: gcp_cells_bindings(cs: map(cells, b => b.cell)), etag: "e1", version: 3 }
 }
@@ -41,14 +39,11 @@ fn bound(r: List<IamBootstrapBinding>, s: IamBootstrapResource) -> BootstrapSubj
   } }
 }
 
-// BLOCKER 1. The readback before workflow trust covers the root population only.
 test fn the_root_readback_covers_the_root_population_only() -> Bool {
   let roster = iam_bootstrap_root_readback_roster()
   count(roster) > 0 && !any(roster, b => delta_owned(b: b)) && count(roster) == count(iam_bootstrap_root_ceremony_bindings())
 }
 
-// THE CONTROL: with every root subject bound and an ordinary target absent, the root readback admits
-// (workflow trust follows), and the delta over the whole population for that target is requestable.
 test fn an_absent_target_does_not_block_trust_and_its_delta_is_requestable() -> Bool {
   let all_cells = iam_bootstrap_capability_bindings_over(targets: gcp_iam_converge_targets, grant_set_secrets: gcp_iam_converge_grant_set_secrets())
   let root = iam_bootstrap_root_readback_roster()
@@ -63,8 +58,6 @@ test fn an_absent_target_does_not_block_trust_and_its_delta_is_requestable() -> 
     })
 }
 
-// BLOCKER 3. The ceremony creates no trust-root secret: the approval-submission MAC key, absent, is its
-// value ceremony's to create, and the refusal names that ceremony; present, the ceremony leaves it.
 fn names_mac_ceremony(st: CustodyContainerStep) -> Bool {
   match st {
     CustodyContainerRunCeremonyFirst { ceremony: c } => match c { ApprovalMacKeyProvision => true  IamBootstrapApply => false  OrgAdminAppKeyAccessConverge => false }

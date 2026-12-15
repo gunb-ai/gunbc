@@ -1,8 +1,5 @@
 module test.claim.replacement_cut_witness
 
-// Imported from the definer rather than left as bare references, per the
-// accidental-coverage class the import-strip diagnosis names: a module this
-// new is in nobody else's closure, so bare references would not bind.
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.algebra { length }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
@@ -35,8 +32,6 @@ import gunbc.replacement_cut {
 
 fn nes(s: String) -> NonEmptyStr { s as NonEmptyStr }
 
-// Fixture identities. The carrier now keys the boundary relation on consumer x consumed-authority,
-// so a fixture must name BOTH sides; a synthetic module path keeps these out of any real namespace.
 fn fixture_ref(name: String) -> DeclarationRef {
   decl_ref(module_path: "fixture.replacement_cut", decl_name: name)
 }
@@ -471,9 +466,6 @@ fn cut_answering(identity: String, answer: HigherBoundaryAnswer) -> ReplacementC
   }
 }
 
-// The honest state a real first subject lands in: not outermost, and no cut has
-// been authored at the boundary above. It admits, and it carries no identifier
-// that could be mistaken for a resolvable join.
 test fn unauthored_parent_boundary_admits_without_naming_an_id() -> Bool {
   let cut = cut_answering(
     identity: "cut-interpreter",
@@ -491,8 +483,6 @@ test fn unauthored_parent_boundary_admits_without_naming_an_id() -> Bool {
     }
 }
 
-// The new arm's self-reference: naming your own old root as the boundary above
-// you is the same incoherence SelfReferentialDescent already names.
 test fn descent_parent_unauthored_naming_its_own_root_refuses() -> Bool {
   let causes = causes_of(admission: admit_replacement_cut_plan(cut: cut_answering(
     identity: "cut-self-boundary",
@@ -505,8 +495,6 @@ test fn descent_parent_unauthored_naming_its_own_root_refuses() -> Bool {
     && causes_include(causes: causes, tag: "self-referential-descent", subject: "")
 }
 
-// POSITIVE CONTROL for the two declared-gap probes below: admission is not
-// vacuous. Without this, "it admits" carries no information.
 test fn probe_control_refuses_undecided() -> Bool {
   !is_admitted(a: admit_replacement_cut_plan(cut: cut_with(
     consumers: [undecided_consumer()],
@@ -515,10 +503,6 @@ test fn probe_control_refuses_undecided() -> Bool {
   )))
 }
 
-// DECLARED GAP, enrolled so it is counted rather than rediscovered: parent_cut
-// is an unjoined reference and a parent that exists nowhere is admitted. This
-// test asserts the gap. It goes RED when a cut registry makes the reference
-// joinable -- which is the next-rung trigger firing, not a regression.
 test fn probe_admits_nonexistent_parent() -> Bool {
   is_admitted(a: admit_replacement_cut_plan(cut: cut_answering(
     identity: "cut-b0",
@@ -529,23 +513,12 @@ test fn probe_admits_nonexistent_parent() -> Bool {
   )))
 }
 
-// SCOPE, not a gap: plan admission judges the authored plan's internal
-// coherence, never the world, so a well-formed OutermostBoundary claim admits
-// whether or not a higher boundary exists in fact.
 test fn probe_admits_outermost_claim() -> Bool {
   is_admitted(a: admit_replacement_cut_plan(cut: cut_answering(
     identity: "cut-outermost",
     answer: OutermostBoundary,
   )))
 }
-
-// ---------------------------------------------------------------------------
-// Relation-key controls. The boundary relation is consumer x consumed-authority,
-// and these two are the pair that establishes it is really a PAIR: the same
-// consumer twice under one authority is a duplicate, and the same consumer under
-// two different authorities is not. Without the second, keying on the consumer
-// alone would pass the first and let one disposition answer for two dependencies.
-// ---------------------------------------------------------------------------
 
 fn same_consumer_one_authority() -> List<BoundaryConsumer> {
   [
@@ -590,12 +563,6 @@ test fn one_consumer_under_two_authorities_is_two_relations_not_a_duplicate() ->
   )))
   !causes_include(causes: causes, tag: "consumer-duplicated", subject: "shared caller")
 }
-
-// ---------------------------------------------------------------------------
-// Registry controls. These fire the parent-existence rung that
-// replacement_cut_unjoined_parent_rung_note declared, and they discriminate the
-// three parent states rather than collapsing them into present/absent.
-// ---------------------------------------------------------------------------
 
 fn fixture_survey() -> LegacyReplacementSurvey {
   LegacyReplacementSurvey {
@@ -682,8 +649,6 @@ test fn a_registry_of_distinct_cuts_is_admitted_and_counts_both_arms() -> Bool {
   }
 }
 
-// THE RUNG THIS FIRES: before the registry, a branded string named any parent at all and the plan
-// was admitted, sealed and digest-bound. This is the discriminating RED.
 test fn a_parent_naming_no_registered_cut_refuses() -> Bool {
   let causes = registry_causes(standing: admit_cut_registry(rs: [
     registration_admitting_cut(identity: "cut-a", parent: descends_from(parent: "cut-that-exists-nowhere")),
@@ -691,9 +656,6 @@ test fn a_parent_naming_no_registered_cut_refuses() -> Bool {
   registry_includes(causes: causes, tag: "parent-absent", subject: "cut-that-exists-nowhere")
 }
 
-// AND THE STATE BETWEEN present AND absent: descent claims the parent REFUSED, which a coarse
-// survey cannot establish. Reporting this as ParentAbsent would say the boundary is unknown when it
-// is merely unmeasured, and those have different remedies.
 test fn a_parent_resolving_only_to_a_remeasurement_obligation_refuses_distinctly() -> Bool {
   let causes = registry_causes(standing: admit_cut_registry(rs: [
     registration_admitting_cut(identity: "cut-a", parent: descends_from(parent: "cut-legacy")),
@@ -722,11 +684,6 @@ test fn an_exact_and_a_remeasurement_registration_sharing_an_id_refuse() -> Bool
     && length(xs: causes) == 1
 }
 
-// THE COUNT IS THE ASSERTION HERE, and it is enrolled because it was wrong before review caught it:
-// the fold used to re-fire for every occurrence of a duplicated id, so three registrations sharing
-// one identity produced three causes for one defect. `registry_includes` passed either way, which is
-// exactly why a membership-only witness could not see it. One duplicated identity is one defect no
-// matter how many rows carry it, so N rows yield N-1 causes and never N.
 test fn a_duplicated_identity_yields_one_cause_per_extra_row_not_one_per_row() -> Bool {
   let two = registry_causes(standing: admit_cut_registry(rs: [
     registration_admitting_cut(identity: "cut-dup", parent: OutermostBoundary),
@@ -740,8 +697,6 @@ test fn a_duplicated_identity_yields_one_cause_per_extra_row_not_one_per_row() -
   length(xs: two) == 1 && length(xs: three) == 2
 }
 
-// DescentParentUnauthored stays truthful while no exact parent exists: it names a boundary and
-// carries no id, so there is nothing for the registry to resolve and nothing to refuse.
 test fn descent_parent_unauthored_needs_no_registered_parent() -> Bool {
   match admit_cut_registry(rs: [
     registration_admitting_cut(identity: "cut-a", parent: DescentParentUnauthored {
@@ -753,15 +708,6 @@ test fn descent_parent_unauthored_needs_no_registered_parent() -> Bool {
     CutRegistryRefused { causes: _ } => false
   }
 }
-
-// ---------------------------------------------------------------------------
-// The refusal must name WHICH RELATION refused, not just which consumer. The
-// carrier explicitly permits one declaration to consume two old authorities, so
-// a cause carrying only the consumer cannot say which of them is defective --
-// and a witness that checked only the consumer would certify that weaker grain.
-// Here one caller holds a valid row against authority A and a DEFECTIVE row
-// against authority B, and the cause must name B.
-// ---------------------------------------------------------------------------
 
 fn one_caller_two_authorities_only_second_defective() -> List<BoundaryConsumer> {
   [

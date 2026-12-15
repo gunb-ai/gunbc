@@ -5,45 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Retired, RetiredTypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { StructurallyGuaranteed, Mitigatable }
 
-// DECLARED 2026-10-04 beside managed-host cut 3 (#13261), under staging ruling C (eager-gull-22, relayed
-// by warm-crane-577): the current-build gate is built in shadow and production is cut over in one
-// later transition, as O1b was.
-//
-// WHAT THE RUNG IS. The invalid state is a MegaRAC operation carrier -- media attach, KVM still, SDR
-// socket naming -- minted for a controller whose CURRENT build is not the build the operation is
-// grounded at. gunbc.host.megarac_managed_host admit_megarac_host_at_current_build makes that state
-// unmintable: AdmittedMegaRacHost is sole_constructor, and the gate mints it only when the binding's
-// observed build is the controller's latest known build (gunbc.host.megarac_operation_standing
-// megarac_current_build) and the operation is grounded there by committed evidence. Its RED is enrolled
-// (test.claim.host.megarac_managed_host_witness
-// w_a_historical_observation_beside_a_known_later_build_mints_no_carrier): STRUCTURALLY GUARANTEED.
-//
-// WHAT PRODUCTION HELD UNTIL THE CUTOVER. admit_megarac_host grounded the operation at the build the
-// binding's access observation read, and mtcollins1's observation was the 2026-09-05 read of BMC 0.32
-// while the controller was reflashed to 0.45.3 on 2026-10-02. So production minted carriers "as 0.32"
-// and drove a 0.45.3 controller. What remained was mitigation, and it was real: every operation still
-// read the controller's own answers and refused an uncatalogued or unreadable one (the media readiness
-// and cd_error folds, the viewer's catalogued route and feature list, the SDR decode), so a build that
-// answered differently was refused at the wire, typed and located. MITIGATABLE.
-//
-// WHY IT WAITED. Cutting production over before a reading of the current build was committed refused
-// every mtcollins1 MegaRAC operation and so stopped its boot: no reading of the build the 2026-10-02
-// reflash moved to was on file, and fleet-converge run 37102391062's receipts (2026-10-03) were
-// receipts of a run, not of a build.
-//
-// HOW THE TRIGGER WAS ACTUALLY EARNED, AND WHAT THE CUTOVER DID NOT CLAIM. The gap closed from below,
-// not by widening a gate: the boot's own READ-ONLY pre-power phase (#14982, #15065) retained
-// `hpm check`, `mc info` and `fru print 0` verbatim per run id, and gunbc.host.bmc_release_capability_catalog
-// megarac_committed_hpm_check_identity DERIVES the build identity by walking that retained stdout -- so
-// the ledger's current-build row is a machine reading, and the vendor page label "0.45.3" stays a label
-// (#15458, #15479). Boot run 40258937016 then EXECUTED the media attach at that build and read the row
-// back; boot run 40264233543 read the build again and refused on a leftover row without writing. What
-// this row does NOT claim is a live boot at the read build: mtcollins1's next boot is still ahead of the
-// cutover, and the model's post-StartMedia cd interval is a declared hypothesis
-// (gunbc.megarac_media_model megarac_start_media_interval) that boot 7's in-interval read grounds or
-// falsifies. The row's retirement is about the GUARANTEE RUNG -- the invalid state is no longer mintable
-// in production -- not about a boot having happened.
-
 data megarac_operations_admitted_through_a_superseded_build_observation: RungDrop = RungDrop {
   identity: "megarac_operations_admitted_through_a_superseded_build_observation" as NonEmptyStr,
 

@@ -16,16 +16,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS inferred_facts_digest OVER THE GROUNDING COPRODUCT. Facts are keyed by this digest, so
-// two facts that differ ONLY in which grounding arm they carry must not share a key: a shared digest would
-// let a cache entry recorded for a node that decided it produces no value answer a query about a node that
-// is merely undecided, and the second node would inherit the first one's judgment (a keys/hashing
-// completeness defect; ruling keen-heron-809). The node and the descent witness are held EQUAL across the
-// pair, so the arm is the only difference; the arm contributes its own tag node to the preimage
-// (v2.compiler.eval eval_grounding_no_value_digest_node), which is what makes the two digests move apart.
-// The second arm is the one most at risk of collision, because both it and the no-value arm carry just a
-// node.
-
 fn ifgd_node(name: Symbol) -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: name } },

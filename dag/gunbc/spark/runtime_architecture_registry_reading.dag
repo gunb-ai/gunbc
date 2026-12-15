@@ -5,36 +5,6 @@ import std.algebra { trim }
 import std.optional { Present, Absent }
 import extdeps.deepseek.deepseek_v4_1_flash { deepseek_v4_1_flash_architecture_class }
 
-// WHICH ARCHITECTURES AN IMAGE ANSWERS FOR IS SOMETHING WE READ, NOT SOMETHING ITS PUBLISHER SAYS.
-//
-// The distinction is the whole reason this module exists rather than a field on the image rows.
-// extdeps.docker.images.* carries what the publisher declares -- repository, digest, tag, the version
-// the image reports about itself. The architecture registry is not in that set: nobody published it.
-// It is the answer a call returned on a particular host, on a particular day, through a particular
-// instrument, and if any of those three had been different the answer could have been too.
-//
-// AN EARLIER REVISION OF THIS CHANGE PUT THE LISTS IN THE IMAGE MODULES and it read as though the
-// vendor had shipped them. That is the layer inversion gunbc.design_argument::single_authority names directly: observations
-// this repository produces are receipts in the observing layer, never facts backfilled onto the
-// observed upstream. Keyed by digest, a reading can also be superseded by a later reading of the
-// same digest without editing anything the publisher owns.
-//
-// THE OBSERVED DIGEST IS FROZEN INTO THE READING, AND THAT IS THE DIFFERENCE BETWEEN A RECEIPT AND A
-// POINTER. An earlier revision of this module took each reading's image_reference from the image
-// module's `*_pinned_reference()`, which reads as tidy -- one digest, one home -- and is wrong for a
-// receipt: repinning the image module would have silently re-addressed every past reading to a digest
-// nobody ran anything inside. The subject of an observation is whatever was observed, permanently,
-// and a later desire to run something else does not reach back and change what was seen.
-//
-// THE DESIRED PIN IS STILL ONE FACT WITH ONE HOME -- it just is not this one. extdeps.docker.images
-// owns what the fleet intends to run; this module owns what was read and when. They are joined at
-// the point of use by `reading_applies_to`, and a repin makes that join FAIL rather than quietly
-// succeed, which is the only behaviour that forces a new probe instead of inheriting an old answer.
-//
-// THE INSTRUMENT IS PART OF THE READING because it is what a re-reader has to repeat, and because
-// two frameworks answer this question through different calls -- vLLM through its ModelRegistry,
-// SGLang through its own -- so a reading that named only the answer would hide which question was
-// asked.
 type ArchitectureRegistryReading {
   image_reference: NonEmptyStr
   host: NonEmptyStr
@@ -54,9 +24,6 @@ fn registry_reading_contains(r: ArchitectureRegistryReading, architecture: NonEm
     if acc { true } else { a as String == architecture as String })
 }
 
-// ONE OBSERVATION, TWO COVERAGES. A get_supported_archs() dump and a single asked architecture are
-// the same fact with different coverage. registry_reading_contains remains dump-only: a miss on
-// a dump is a measured negative.
 type ArchitectureObservation
   = RegistryDump { reading: ArchitectureRegistryReading }
   | ArchitectureAsked {
@@ -86,9 +53,6 @@ fn architecture_observation_applies_to(o: ArchitectureObservation, desired_refer
   (architecture_observation_image_reference(o: o) as String) == (desired_reference as String)
 }
 
-// THE OBSERVATION FOR ONE IMAGE, OR NOTHING. `none` is not "this image registers nothing": it is "no
-// observation of this digest exists here", and a consumer that folded those together would turn an
-// unasked question into a measured negative.
 fn architecture_observation_for(observations: List<ArchitectureObservation>, image_reference: NonEmptyStr) -> ArchitectureObservation? {
   fold(observations, init: none, f: (acc, o) =>
     if architecture_observation_applies_to(o: o, desired_reference: image_reference) { Present { value: o } } else { acc })
@@ -101,9 +65,6 @@ data spark_a3ee_host: NonEmptyStr = "spark-a3ee (NVIDIA GB10, torch.cuda.get_dev
 data srv9_gb10_host: NonEmptyStr = "srv9 (NVIDIA GB10, torch.cuda.get_device_capability(0) = (12, 1))" as NonEmptyStr
 
 
-// THE PRODUCTION SPARK RUNTIME'S REGISTRY, 361 entries. It carries thirteen GLM architectures and
-// none of them Glm5, which is the reading that refuses the GLM checkpoint on this image, and it does
-// not carry DeepseekV41ForCausalLM.
 data sparkrun_vllm_ds4_gb10_registry_reading: ArchitectureRegistryReading = ArchitectureRegistryReading {
   image_reference: "aidendle94/sparkrun-vllm-ds4-gb10@sha256:f869281d869b2a1d418cade7dcbabe65216cb8f54891d5e2e50718c3dc8b630f" as NonEmptyStr,
   host: spark_a3ee_host,
@@ -475,9 +436,6 @@ data sparkrun_vllm_ds4_gb10_registry_reading: ArchitectureRegistryReading = Arch
 }
 
 
-// THE COMMUNITY SM121 IMAGE'S REGISTRY, 377 entries, including Glm5NextForCausalLM,
-// Glm5NextForConditionalGeneration and Glm5NextMTPModel -- the three the production image lacks --
-// and not DeepseekV41ForCausalLM.
 data gitcommit90_glm_53_one_spark_registry_reading: ArchitectureRegistryReading = ArchitectureRegistryReading {
   image_reference: "ghcr.io/gitcommit90/glm-5.3-one-spark@sha256:ba6db0547b24162854948fb16cda68dd4408360e03aeba480edb8d3d876eaeef" as NonEmptyStr,
   host: spark_a3ee_host,
@@ -865,8 +823,6 @@ data gitcommit90_glm_53_one_spark_registry_reading: ArchitectureRegistryReading 
 }
 
 
-// THE NEWEST PUBLISHED GB10 vLLM IMAGE'S REGISTRY, 378 entries. It is the closest thing to a
-// current upstream build available as an image, and DeepseekV41ForCausalLM is not in it.
 data timothystewart6_vllm_gb10_registry_reading: ArchitectureRegistryReading = ArchitectureRegistryReading {
   image_reference: "timothystewart6/vllm-gb10@sha256:60994dfa59451aabde6091d0391ac89fc7843a6a66f35c9d9535ad27477357f2" as NonEmptyStr,
   host: spark_a3ee_host,
@@ -1255,9 +1211,6 @@ data timothystewart6_vllm_gb10_registry_reading: ArchitectureRegistryReading = A
 }
 
 
-// THE SGLANG BUILD'S REGISTRY, 247 entries, read through SGLang's own call. It carries
-// DeepseekV4ForCausalLM and DeepseekV4ForCausalLMDSpark and not DeepseekV41ForCausalLM, which is why
-// this one image's architecture question is answerable while its four kernel questions are not.
 data xomoxcc_dgx_spark_sglang_registry_reading: ArchitectureRegistryReading = ArchitectureRegistryReading {
   image_reference: "xomoxcc/dgx-spark-sglang@sha256:6f578ee2eaccb594891b5ff409612e27841cd72bb7237b96cf079a5ba90712c5" as NonEmptyStr,
   host: spark_a3ee_host,
@@ -1515,19 +1468,6 @@ data xomoxcc_dgx_spark_sglang_registry_reading: ArchitectureRegistryReading = Ar
 }
 
 
-// THE IMAGE THIS FLEET BUILT FROM SOURCE, READ THE SAME WAY AS THE PUBLISHED ONES. It was built on
-// spark-a3ee from vllm-project/vllm 07b75534651a0dd584c6f3be75d8c62fb8426397 by the modeled build in
-// retired gunbc.spark.vllm_runtime_image_build (deleted #13779), and the same ModelRegistry call was made inside it.
-//
-// ITS REFERENCE IS A CONFIG DIGEST WITH NO REPOSITORY PATH, because this image was never pushed: it
-// exists in one daemon's local store under the build tag gunbc-vllm-dsv41-gb10:be277a5fc9425631, and
-// what identifies the BYTES there is the image ID that daemon reported. The tag is derived from the
-// build key, so it moves when the recipe does -- which is exactly why a receipt does not take its
-// subject from it.
-//
-// WHAT THE LIST SETTLES, AND IT IS THE QUESTION THE LANE EXISTED FOR: 383 architectures, the V4.1
-// class not among them, DeepseekV4ForCausalLM among them. A build from the revision that carries the
-// V4.1 model code does not register the V4.1 architecture.
 data gunbc_vllm_dsv41_gb10_registry_reading: ArchitectureRegistryReading = ArchitectureRegistryReading {
   image_reference: "sha256:b8b4ef35b17c2dd10c73f323819996f8928f0e5bd52f8980eedd9c634162461f" as NonEmptyStr,
   host: spark_a3ee_host,
@@ -1920,11 +1860,6 @@ data gunbc_vllm_dsv41_gb10_registry_reading: ArchitectureRegistryReading = Archi
   ],
 }
 
-// THE PUBLISHED ROUTE-A IMAGE, probed on srv9 by fleet-converge 34643985099
-// (retired gunbc.spark.v41_runtime_image_probe (deleted #13779) v41_published_image_probe_ci_wet). The observation is keyed on
-// the pull pin that was inside the container, frozen here the same way every dump freezes its
-// digest: a later edit of v41_published_arm64_digest must fail the join, not inherit this answer.
-// Inspect's config id is a different hash and stays a named readback, not this field.
 data v41_published_arm64_observed_config_id: NonEmptyStr = "sha256:714a937591e162044e9142b0ba2ed18bd21734edcffb59f651db6ced941a2040" as NonEmptyStr
 
 data v41_published_arm64_architecture_asked: ArchitectureObservation = ArchitectureAsked {
@@ -1936,29 +1871,6 @@ data v41_published_arm64_architecture_asked: ArchitectureObservation = Architect
   present: true,
 }
 
-// ── THE IMAGE GROUP B SERVES, READ INSIDE ITS OWN CONFIG ID ────────────────────────────────────
-//
-// THIS IS THE LANE-BUILT DERIVED IMAGE THAT REPLACED THE NoPE ONE ON 2026-09-17, and until these two
-// rows it had no reading at all: the arm's runtime row still pinned the NoPE content id it was built
-// as on 2026-09-13, so every consumer of that row described an image that had stopped serving.
-// Found by an exact-match refusal in retired gunbc.spark.serving_fit_projection (deleted #13779), whose report was keyed by
-// this tag while the row pinned sha256:41366caf...; `docker images` on the head then showed two
-// repositories, gunbc-vllm-glm53-nope-gb10 (41366caf, 09-13) and gunbc-vllm-glm53-gb10 (c7d63d15,
-// 09-17), and the four running containers' .Image is the latter.
-//
-// KEYED BY THE CONFIG ID BECAUSE IT IS THE ONLY IDENTITY THE IMAGE HAS: RepoDigests is empty (built
-// locally, never pushed), so there is no registry manifest digest to confuse it with -- the inverse
-// of the v41 published case above.
-//
-// ONE DUMP, TAKEN INSIDE THE CONFIG ID, at the full strength the type asks for: the roster was first
-// reported as a count and a digest (378; sha256 over the sorted names joined by newline
-// 2e43451e12bd3e096af99b5c4658c428c5eadf857c644cfa67fdadb7b67802e1), which cannot answer a
-// membership question, and then dumped verbatim by the same lane. The names below are that dump,
-// sorted; re-sorting them and hashing reproduces the digest, so the dump and the digest are one
-// reading. Registration is not loading: nothing here says any of these architectures has kernels on
-// SM 121 or that a checkpoint served through this image -- GlmMoeDsaForCausalLM appearing below is a
-// registration fact, and the NVFP4 W4A4 question stays with the capability probe, where it is
-// UNREAD rather than negative.
 data glm53_group_b_head_host: NonEmptyStr = "192.168.1.236 (spark-0c75, a live Group B rank, NVIDIA GB10)" as NonEmptyStr
 
 data glm53_derived_observed_config_id: NonEmptyStr = "sha256:c7d63d153f991b9f1bd7e6419dcd1a5109746670747be90f4ff6da74f0e8fe84" as NonEmptyStr
@@ -2350,11 +2262,6 @@ data glm53_derived_registry_reading: ArchitectureRegistryReading = ArchitectureR
   ],
 }
 
-// THE KV ALLOCATION-PLAN v2 LAYER, READ INSIDE ITS OWN TAG. The layer is a file-copy over the base
-// content id above, built per Group B host, so there is no single content id and the reading is keyed by
-// the tag every host resolves locally (the runtime row's pin). Taken on the head; the dump is the same
-// 378 names as the base reading (sorted, newline-joined sha256 2e43451e...), which is what a layer that
-// copies two Python files over the base should produce -- but it is read here, not inferred from that.
 data glm53_derived_kvplan_v2_registry_reading: ArchitectureRegistryReading = ArchitectureRegistryReading {
   image_reference: "gunbc-vllm-glm53-gb10:derived-kvplan-v2-20260926" as NonEmptyStr,
   host: glm53_group_b_head_host,
@@ -2760,13 +2667,6 @@ fn architecture_observation_exists(image_reference: NonEmptyStr) -> Bool {
   }
 }
 
-// ONE IMAGE MAY HAVE SEVERAL APPLICABLE OBSERVATIONS, so a lookup for a specific architecture keys
-// on both the image and the name, and DISAGREEMENT IS ITS OWN ANSWER rather than whichever row comes
-// last: two applicable observations that answer differently for one name are a roster that has lost
-// its single-valuedness, and the remedy is to re-read, not to pick. `architecture_observation_for`
-// keeps its one-per-image meaning for dump consumers; this one answers "was THIS name asked inside
-// THIS image, and what did it say". A dump for the image is also an answer, folded through
-// registry_reading_contains, so a consumer asks once.
 type ArchitectureAskedAnswer
   = ArchitectureAnswered { present: Bool, observed_at: NonEmptyStr, host: NonEmptyStr }
   | ArchitectureUnasked
@@ -2796,24 +2696,6 @@ fn architecture_asked_answer(observations: List<ArchitectureObservation>, image_
     })
 }
 
-// ── THE DERIVED NoPE RUNTIME THIS FLEET BUILT ─────────────────────────────────────────────────
-//
-// READ INSIDE THE EXACT ARTIFACT, which is what this type exists to require. The image is the derived
-// layer built on srv9 on 2026-09-13 -- the GLM NoPE base plus the FlashInfer 0.7.0.dev20260910 wheels --
-// and the reading was taken by running the instrument in that image on that host, not copied from the
-// base it stands on. The base's own reading, had one been taken, would be a DIFFERENT reading: the layer
-// replaces FlashInfer, and this type's whole discipline is that two digests are two images.
-//
-// IT IS NAMED BY THE REFERENCE THE LAUNCH USES, WHICH TOOK A REFUSAL TO GET RIGHT. The first reading here
-// was taken by TAG while the arm's pin names the content id, and reading_applies_to demands exact string
-// equality with no near-match arm -- so the cutover refused with "the image was repinned without a new
-// registry probe, so nothing here has looked inside the image this arm would launch", and nothing was
-// started. The two references resolve to the same image on this host, which is exactly the inference the
-// check declines to accept: the reading was re-taken THROUGH the digest rather than argued to apply to it.
-//
-// THE COUNT IS 378 AND THE THREE Glm5Next ENTRIES ARE AMONG THEM, which is the fact a launch depends on:
-// Glm5NextForConditionalGeneration is the architecture zai-org/GLM-5.3-Flash declares. DeepseekV41ForCausalLM
-// is NOT present, which is a measured negative rather than an omission -- this is a GLM build.
 data glm53_nope_derived_registry_reading: ArchitectureRegistryReading = ArchitectureRegistryReading {
   image_reference: "sha256:41366caf73e4c430f44c44c4eeb7ecebd182e191f68a05e7c96975079fbeaf9d" as NonEmptyStr,
   host: "spark-0c75" as NonEmptyStr,

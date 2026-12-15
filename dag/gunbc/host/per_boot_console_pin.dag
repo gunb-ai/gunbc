@@ -9,17 +9,6 @@ import extdeps.ssh.keys { Ed25519, ssh_key_algorithm_token, ssh_key_blob_parses_
 import extdeps.linux.kernel_random { kernel_boot_id_of }
 import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, ConsolePerBoot }
 
-// THE CONSOLE FACT, policy-free: what a host's boot printed on its serial console about its own host key, and the
-// sealed per-boot pin made from it. It depends on no install receipt and no transport, so the runner medium's
-// reader and anchored_host_transport's binding both import it without importing each other (the layering that
-// keeps runner_host_medium -> anchored_host_transport -> network_install_receipt -> ... -> runner_host_medium
-// from closing). anchored_host_transport owns the trust decision over a pin; this module owns only the pin.
-
-// WHAT IS ANCHORED: a managed host, the trusted statement about the key it presents (Absent until that
-// statement is authored -- see mtcollins1's row), the read obligation the statement carries as a VALUE,
-// the Secret holding the private half (so the scan's argv check can assert the name never renders), and
-// the address the statement is stated at, built by the registry's own constructor so the anchor, the scan
-// and the registry cannot spell one endpoint twice (gunbc.design_argument::single_authority).
 type AnchoredHostRow {
   host: HostIdentity
   anchor: KnownHostKeyRow?
@@ -28,19 +17,11 @@ type AnchoredHostRow {
   address: SocketAddress
 }
 
-// THE PIN IS SEALED (sole_constructor): its only mint is per_boot_pin_from_checked_key, which builds the anchor
-// with ConsolePerBoot provenance naming the SAME boot id as the pin's own, after the line's blob and fingerprint
-// are verified. A caller-built pin (a matching outer boot id over a ScannedFirstContact anchor, or a
-// ConsolePerBoot whose embedded boot id differs) has no expression, so the binding does not re-check either
-// (gunbc.design_argument::guarantee_ladder: construction over validation).
 type PerBootHostPin sole_constructor {
   boot_id: NonEmptyStr
   anchor: KnownHostKeyRow
 }
 
-// THE CHECKED HOST KEY: the fields a boot reported about its own host key, verified. SEALED: minted only by
-// checked_host_key, which verifies the key type, the blob and that the fingerprint names the blob. There is ONE
-// mint path from a boot's key sections to a pin; no console-line grammar exists beside it (gunbc.design_argument::single_authority).
 type CheckedHostKey sole_constructor {
   boot_id: NonEmptyStr
   key_type: String
@@ -48,12 +29,6 @@ type CheckedHostKey sole_constructor {
   sha256_fingerprint: String
 }
 
-// THE CHECKED CONSTRUCTOR, used by any reader that already holds the fields: the boot id is a kernel boot id (a
-// UUID, extdeps.linux.kernel_random kernel_boot_id_of), the key type is ed25519, the blob parses as one, and the
-// fingerprint is the one derived from the blob (gunbc.design_argument::fail_closed: a line whose fields disagree is
-// no line). The boot id is held in its canonical UUID spelling, so console text around it (whitespace, a control
-// character) never reaches a pin, a receipt or a refusal diagnostic. Both readers pass through here: the boot run's
-// SOL reader (gunbc.runner.runner_host_medium) and the running-OS receipt reader (gunbc.host.running_os_receipt).
 fn checked_host_key(boot_id: NonEmptyStr, key_type: String, key_b64: String, fingerprint: String) -> CheckedHostKey? {
   match kernel_boot_id_of(text: boot_id as String) {
     Absent => none
@@ -69,8 +44,6 @@ fn checked_host_key(boot_id: NonEmptyStr, key_type: String, key_b64: String, fin
   }
 }
 
-// THE PER-BOOT POLICY over a checked key: the pin's anchor is the key, with the ConsolePerBoot provenance naming
-// the boot that reported it. The pin's only mint.
 fn per_boot_pin_from_checked_key(row: AnchoredHostRow, parsed: CheckedHostKey) -> PerBootHostPin {
   PerBootHostPin {
     boot_id: parsed.boot_id,
@@ -88,8 +61,6 @@ fn per_boot_pin_from_checked_key(row: AnchoredHostRow, parsed: CheckedHostKey) -
   }
 }
 
-// The console's fingerprint is accepted only when it IS the fingerprint of the blob beside it, derived by
-// extdeps.ssh.keys; a line whose two fields disagree is no pin (gunbc.design_argument::fail_closed), never a row whose fingerprint lies.
 fn fingerprint_names_blob(blob: String, fingerprint: String) -> Bool {
   match ssh_key_blob_sha256_fingerprint(material: blob as NonEmptyStr) {
     Absent => false

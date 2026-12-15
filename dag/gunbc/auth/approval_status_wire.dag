@@ -3,10 +3,6 @@ module gunbc.auth.approval_status_wire
 import std.types { Bool, NonEmptyStr, String, Timestamp }
 import gunbc.auth.approval_capability { utc_instant_is_canonical }
 
-// ONE kv grammar for POST /approvals filed-token and GET /approvals standing, read in both
-// directions. Keys and standing words are data; emit and parse consume those rows. A second
-// hand-joined standing= string is a fork of this wire.
-
 data standing_kv_key: String = "standing"
 data expires_at_kv_key: String = "expires_at"
 data revision_kv_key: String = "revision"
@@ -221,9 +217,6 @@ fn submission_filed_text(filed: Bool, reason: String) -> String {
   )
 }
 
-// Poll admission is the filed= token only. HTTP success is not a conjunct: a 409 already-filed
-// or a 502 after a durable write with minted links still polls. A 502/503 with no minted
-// capability is filed=no. A wrapper that AND-ed the transport Bool was a tautology.
 fn submission_body_admits_poll(body: String) -> Bool {
   match kv_line_read(body: body, key: filed_kv_key) {
     KvLinePresent { value: v } => v == filed_yes

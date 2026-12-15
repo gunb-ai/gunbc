@@ -10,14 +10,6 @@ import std.durable_exclusive_hold {
 }
 import product.fabric.identity { FabricIdentity, DemandKey }
 
-// PURE TRANSITION PROPOSALS, not execution authority or effect receipts. The
-// durable request owner must read its own slot, apply the derived CAS expectation,
-// and read back the committed value before returning a sealed execution carrier.
-// No exported fold over these values may mint such a carrier.
-//
-// One bounded responsibility per user. Immutable request history and results stay
-// outside this record. Queued, running and cleanup-pending all occupy the user
-// slot; a published result alone never proves stopped-and-cleaned settlement.
 type RevisionRequestPhase
   = RevisionRequestQueued
   | RevisionRequestRunning { worker: DurableHoldOwnerRef, claimed_generation: CasGeneration }
@@ -51,8 +43,6 @@ fn revision_request_worker_hold(phase: RevisionRequestPhase, generation: CasGene
   }
 }
 
-// Acquisition uses the existing occupancy law: even the same worker spelling
-// cannot claim twice. A process restart requires reconciliation, not takeover.
 fn revision_request_claim_transition(current: RevisionRequestResponsibility, generation: CasGeneration,
   worker: DurableHoldOwnerRef) -> Result<RevisionRequestTransition, String> {
   let observed = match revision_request_worker_hold(phase: current.phase, generation: generation) {
@@ -71,9 +61,6 @@ fn revision_request_claim_transition(current: RevisionRequestResponsibility, gen
   }
 }
 
-// The caller provides the observed slot generation for CAS; worker ownership is
-// independently compared to its retained claim generation. Neither substitutes
-// for the other. This function proposes cleanup state and releases nothing.
 fn revision_request_cleanup_transition(current: RevisionRequestResponsibility, generation: CasGeneration,
   worker: DurableHoldOwnerRef, claimed_generation: CasGeneration) -> Result<RevisionRequestTransition, String> {
   match current.phase {
@@ -87,10 +74,6 @@ fn revision_request_cleanup_transition(current: RevisionRequestResponsibility, g
   }
 }
 
-// Settlement planning requires three separate observations. These are facts for
-// this pure model, NEVER trusted inputs to a durable write API. The worker owner
-// must obtain them from revision_job_run's own terminal receipt, runtime stop
-// observation and cell-sanitation settlement before it can act on this proposal.
 type RevisionRequestSettlementStanding
   = RevisionRequestTerminalStoppedAndCleaned { receipt: NonEmptyStr }
   | RevisionRequestTerminalStillRunning
@@ -116,10 +99,3 @@ fn revision_request_settle_transition(current: RevisionRequestResponsibility, ge
     _ => Err { value: "request must enter cleanup before settlement" }
   }
 }
-
-// Frontier: production acceptance retains pending/ until the store owner wires
-// receipt and owned stop/cleanup readback to the no-replace settlement move.
-// Activation belongs to a systemd path unit installed through the operator-
-// approved install route, watching pending/ and starting the declared slot.
-// The HTTP service has no sudo/start operation; the follow-up must test that
-// boundary. No API key or pure transition value authorizes a launch.

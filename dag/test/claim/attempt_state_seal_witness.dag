@@ -5,19 +5,6 @@ import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdic
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
 import std.process { ProcessExit }
 
-// THE PER-ATTEMPT DISPATCH STATE (gunbc.roadmap.roadmap_attempt_state_store) IS MINTED FROM instance+node+attempt_key
-// AND CANNOT BE SPELLED OR MINTED FROM A PATH. AttemptState (the listed store) and AttemptStateProvision (the
-// plan-time path) are sole_constructor. Each RED hands the compiler a module outside the defining file and asserts
-// the refusal on the real acceptance path: a forged literal and a forged cast are each EXACTLY ONE
-// SoleConstructorViolation on the record's own subject; the mint handed a path, and a handle of the other record
-// returned where this one is required, each add at least one blocking diagnostic beyond a baseline importing the
-// same closure. The expecting-RED probes (a directory read out of either record) record the declared residual that a
-// sole_constructor record's field reads are not module-private (the existing specimen a_slot_store_is_built_over_a_literal_path_by_any_module,
-// route 2); they go red, and are inverted, in the change that makes sealed fields readable only by the declaring module.
-// The GREEN is the lawful route: the mint from the business key into the external-hand-off path / the provision.
-// THE DECLARATION CONTROLS name a symbol each reader module no longer declares (the path-returning family and the
-// two verification walks): importing it must add a blocking diagnostic, so a reader cannot quietly regain a raw-path route.
-
 fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
   blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
@@ -144,8 +131,6 @@ data ctl_commit_of_source: String = "module probe_attempt_state_ctl_commit_of\ni
 
 data ctl_create_entry_source: String = "module probe_attempt_state_ctl_create_entry\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_attempt_state_store { AttemptState, AttemptStateReady, AttemptStateUnready, AttemptStateProvision, AttemptStateReading, AttemptWorkerLog, AttemptLaunchIdentity, attempt_state_open, attempt_state_read, attempt_state_provision, attempt_state_external_path }\nimport gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_json }\nimport gunbc.roadmap.roadmap_verification_receipt { verification_receipt_json }\nimport gunbc.roadmap.roadmap_belt_actuate { belt_publish_attempt_receipt }\n\nimport gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_create_for_instance }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}"
 
-// THE OUTCOME-TO-SUCCESS EXPORT (lane sweep, row attempt_request_binding_commit_of) IS DELETED: importing it is a
-// MissingExport; the effect entry that now carries the decision imports clean.
 test fn attempt_request_record_no_longer_declares_the_commit_decision() -> ProcessExit {
   census_exit(census_verdict(census: blocking_subject_census(source: ctl_commit_of_source, wanted_class: "MissingExport", wanted_subject: "attempt_request_binding_commit_of"), holds: fn(n) { n == 1 }))
 }
@@ -158,8 +143,6 @@ data ctl_write_outcome_source: String = "module probe_attempt_state_write_outcom
 data ctl_current_or_empty_source: String = "module probe_attempt_state_current_or_empty\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_belt_actuate { belt_current_member_or_empty }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}"
 data ctl_publish_receipt_source: String = "module probe_attempt_state_publish_receipt\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_attempt_state_store { AttemptState, AttemptStateReady, AttemptStateUnready, AttemptStateProvision, AttemptStateReading, AttemptWorkerLog, AttemptLaunchIdentity, attempt_state_open, attempt_state_read, attempt_state_provision, attempt_state_external_path }\nimport gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_json }\nimport gunbc.roadmap.roadmap_verification_receipt { verification_receipt_json }\nimport gunbc.roadmap.roadmap_belt_actuate { belt_publish_attempt_receipt }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-// THE BOOL-TAKING PUBLISH PROJECTION AND THE EMPTY-ON-REFUSAL MEMBER READ ARE DELETED: importing either is a
-// MissingExport; the entry that performs the write and matches its typed outcome imports clean.
 test fn belt_actuate_no_longer_declares_belt_publish_write_outcome() -> ProcessExit {
   census_exit(census_verdict(census: blocking_subject_census(source: ctl_write_outcome_source, wanted_class: "MissingExport", wanted_subject: "belt_publish_write_outcome"), holds: fn(n) { n == 1 }))
 }

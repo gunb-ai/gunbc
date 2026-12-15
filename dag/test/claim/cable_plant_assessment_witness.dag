@@ -23,14 +23,8 @@ import std.goal_assessment {
 import std.algebra { non_empty_to_list, length }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-// GREEN BY EXECUTION FOR THE INSTALLED PLANT. The order gates answer "should this be bought"; this
-// answers "is what is in the racks still what we need", and on this fleet today the honest answer
-// is no. The witness holds that no, so a later change cannot quietly turn the running fabric green.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The FS QDD-400G-4QPC015 leg as read off the delivered cable on 2026-09-08 (`ethtool -m raw on`,
-// spark-a3ee and spark-ac79, identical): identifier 11h, primary extended compliance 0Bh, secondary
-// compliance 00h, encoding 8, byte 140 at the FFh escape resolving through byte 222 = 6Ah.
 data delivered_fs_leg: CableLegObservation = cable_leg_observation(
   identifier: transceiver_identifier_from_byte(code: 17),
   primary_compliance_code: 11,
@@ -39,8 +33,6 @@ data delivered_fs_leg: CableLegObservation = cable_leg_observation(
   nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
   extended_rate: ExtendedRateObserved { code: 106 })
 
-// The same copper with the coding the rail actually needs: secondary 40h is SFF-8024's
-// 50GBASE-CR / 100GBASE-CR2 / 200GBASE-CR4 row.
 data correctly_coded_leg: CableLegObservation = cable_leg_observation(
   identifier: transceiver_identifier_from_byte(code: 17),
   primary_compliance_code: 11,
@@ -76,8 +68,6 @@ data partially_read_plant: CablePlant = cable_plant(
   ],
 )
 
-// THE MIXED FIXTURE. One leg is read and is mis-coded; another was never read. The first cut
-// refused the whole observation here and discarded the proved mis-coding.
 data one_miscoded_one_unread_plant: CablePlant = cable_plant(
   plant: "spark fabric, CRS812 QSFP-DD breakout legs" as NonEmptyStr,
   required_mode: ieee_100gbase_cr2,
@@ -93,7 +83,6 @@ data empty_plant: CablePlant = cable_plant(
   readings: [],
 )
 
-// THE CENTRAL WITNESS: the fabric as it stands does not converge, and the refusal names the legs.
 test fn the_installed_plant_does_not_converge() -> Bool {
   match inspect_cable_plant(subject: installed_plant) {
     GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
@@ -107,8 +96,6 @@ test fn the_installed_plant_does_not_converge() -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL. Without it the refusal above could be produced by a plant that never
-// converges for any input, which would make the wall decoration rather than a check.
 test fn a_correctly_coded_plant_converges() -> Bool {
   match inspect_cable_plant(subject: repaired_plant) {
     GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
@@ -122,10 +109,6 @@ test fn a_correctly_coded_plant_converges() -> Bool {
   }
 }
 
-// AN UNREAD LEG IS AN UNKNOWN, NOT A FAILED READ AND NOT A LEG TO DROP. This is still the
-// discriminating input for the absorbing fallback -- a plant reported over its read subset would
-// converge here, because the leg that WAS read is correctly coded -- but the honest answer is
-// indeterminate, carrying the endpoint nobody measured.
 test fn one_unread_leg_is_an_unknown_and_not_a_failed_read() -> Bool {
   match inspect_cable_plant(subject: partially_read_plant) {
     GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
@@ -140,9 +123,6 @@ test fn one_unread_leg_is_an_unknown_and_not_a_failed_read() -> Bool {
   }
 }
 
-// THE CONTROL THAT PROVES THE FOURTH ARM DOES REAL WORK. A mis-coded leg and an unread leg must
-// both be reported: the unknown does not suppress the proved deviation. Under the shape this
-// replaces the whole observation refused and the mis-coding was never reported.
 test fn a_miscoded_leg_and_an_unread_leg_are_reported_together() -> Bool {
   match inspect_cable_plant(subject: one_miscoded_one_unread_plant) {
     GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
@@ -157,9 +137,6 @@ test fn a_miscoded_leg_and_an_unread_leg_are_reported_together() -> Bool {
   }
 }
 
-// A SUBJECT WITH NOTHING IN IT DOES NOT CONVERGE, and the reason is that there is no denominator to
-// assess against -- an ill-formed question, not a read that failed. Zero legs agree trivially, and a
-// green derived from an empty population is the vacuous pass gunbc.design_argument::fail_closed refuses.
 test fn an_empty_plant_refuses_the_assessment() -> Bool {
   match inspect_cable_plant(subject: empty_plant) {
     GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
@@ -174,9 +151,6 @@ test fn an_empty_plant_refuses_the_assessment() -> Bool {
   }
 }
 
-// THE REFUSAL CARRIES THE ENDPOINTS, not just a count: an operator reading this needs to know which
-// port to walk to. A refusal that said only "the plant diverges" would be a diagnostic without a
-// location, which is the half of fail-closed gunbc.design_argument::fail_closed asks for by name.
 test fn the_refusal_names_the_diverging_endpoints() -> Bool {
   match inspect_cable_plant(subject: installed_plant) {
     GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false

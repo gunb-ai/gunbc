@@ -19,11 +19,6 @@ import std.integer_interval {
   integer_standard_integer_type_signedness, integer_standard_integer_type_width_bits
 }
 
-// Parametric-width companion to gunbc.rust_source_type_bindings. Reuses its generic binding
-// carrier, but the target representation IS the existing primitive row, not a second integer
-// catalog or an extension of the spelling-only checkpoint table. Bounds/overflow spellings are
-// never recopied. Source arithmetic policy remains v2.std.integer's contract;
-// a primitive's machine wrap fact does not authorize implicit source wrapping.
 fn rust_integer_primitive_matches_width(primitive: RustPrimitive, width: StandardIntegerType) -> Bool {
   match primitive {
     NonIntegerPrimitive { target_name: _, algebra: _, carrier: _, is_copy: _ } => false
@@ -47,14 +42,11 @@ fn rust_integer_primitive_matches_width(primitive: RustPrimitive, width: Standar
   }
 }
 
-// Missing or competing target facts refuse; `first` alone would silently choose a realization.
 fn rust_integer_width_primitive(width: StandardIntegerType) -> RustPrimitive? {
   let matches = filter(rust_grounding_primitives, p => rust_integer_primitive_matches_width(primitive: p, width: width))
   if count(matches) == 1 { first(matches) } else { Absent }
 }
 
-// A resolved source reading supplies identity, signedness and bits. In particular,
-// alias names are not an independently maintained authority for the source type.
 fn rust_integer_width_source_binding(source: DeclarationRef, signedness: Signedness, bits: BitWidth) -> SourceTypeTargetBinding<RustPrimitive>? {
   match integer_standard_type_from_width(signedness: signedness, bits: bits) {
     Absent => Absent
@@ -65,8 +57,6 @@ fn rust_integer_width_source_binding(source: DeclarationRef, signedness: Signedn
   }
 }
 
-// Check the primitive row's actual range against the source domain as well as
-// its carrier/algebra. A row with stale bounds must not acquire a width binding.
 fn rust_integer_range_matches_width(width: StandardIntegerType, lower: String, upper: String) -> Bool {
   match integer_standard_integer_type_interval_spec(standard_integer_type: width) {
     BoundedIntegerInterval { inclusive_min: lo, inclusive_max: hi } => match integer_bound_decimal_spelling(bound: lo) {

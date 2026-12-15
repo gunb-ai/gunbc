@@ -19,53 +19,19 @@ import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_node }
 import extdeps.posix.shell_command_language { posix_name_ok }
 import extdeps.sudo.elevation { sudo_elevate_argv }
 
-// Wave A realization edge: EffectPlan<BashPlanEffect> lowers to the existing Bash
-// command/and-then grammar nodes, then emits through bash_command_fold_serialize. Each leaf's
-// operation intent is the agnostic BoundOperationInvocation (operation ref + declaration bindings
-// only); argv is derived from that declaration by shell_materialize_operation_argv. Bash-only
-// executable_position on BashBoundOperationInvocation chooses how argv[0] RENDERS in this
-// foreign-executor transport — DeclarationLiteral emits the declaration literal; HostEnvVar emits
-// bash_build_word_var for pin-rustup prelude paths such as CARGO_BIN — without fusing transport
-// policy into the generic invocation substrate (gunbc.design_argument::single_authority). FailFast is the Bash grammar's &&
-// relation. Wave B (#7363) gave it its first production consumer — the CI merge-admission gate
-// step. If, Let and Call lower through the same grammar rows (test bracket, assign, command,
-// if/if-else) for gunbc-private#60, whose shell steps are carried as strings until this transport
-// accepts them; For, While and Retry keep refusing, since nothing demands them.
-
 type BashShellExecutablePosition
   = DeclarationLiteral
   | HostEnvVar { name: String }
   | ElevatedDeclarationLiteral
-
-// ElevatedDeclarationLiteral is the third RENDERING of argv[0], not a third kind of operation. The
-// operation row is named and bound exactly as DeclarationLiteral names and binds it; what differs
-// is that this foreign-executor transport crosses a privilege boundary, so the declaration literal
-// is executed THROUGH sudo. The words are extdeps.sudo.elevation sudo_elevate's -- the module that
-// owns sudo's calling convention (which binary, which flag, in which position) -- so this arm reads
-// an authority rather than respelling "sudo" and "-n" as two literals here, which is how the
-// corpus previously carried four copies of the same two tokens.
-//
-// It cannot elevate something the caller could not otherwise name: sudo_elevate transforms an argv
-// that is still derived from the operation declaration, and this arm has no parameter through which
-// a caller could substitute a different program. Elevation is therefore visible in the emitted
-// bytes and decided at the authoring leaf, never inside argv materialization.
 
 type BashBoundOperationInvocation {
   invocation: BoundOperationInvocation
   executable_position: BashShellExecutablePosition
 }
 
-// THE CLOSED EFFECT SUM OF THIS MATERIALIZER. A plan's Do leaf is either a named extdeps operation
-// or the observed-SHA-256 env write, and effect_plan_bash_encode_step gives each case exactly one
-// arm; there is no second materializer and no open extension point.
 type BashPlanEffect
   = BashOperationEffect { bound: BashBoundOperationInvocation }
   | ObservedSha256EnvWriteEffect { write: ObservedSha256EnvWrite }
-
-// Bash realization wrapper over the agnostic BoundOperationInvocation. executable_position is
-// transport-only: it cannot change which operation row is named or which declared inputs bind; it
-// only selects whether argv[0] emits as the declaration literal or as a grammar-owned host env var
-// reference.
 
 fn bash_bind_operation_invocation(
   at: OperationRef,
@@ -100,10 +66,6 @@ fn bash_bind_operation_invocation_host_env_executable(
 
 data effect_plan_bash_refusal_label_note: String = "The refusal LABEL lives with the refusal TYPE, exactly as operation_argv_cause_label lives with ArgvRefusalCause (gunbc.design_argument::single_authority): a consumer that needs to render a refusal reads this, rather than minting a second vocabulary for the same coproduct. It renders the located triple a consumer needs to act — which step index, which operation (when one is known), and which cause — and it is TOTAL, so a new arm cannot be rendered as a blank."
 
-// UnsupportedIf / UnsupportedLet / UnsupportedCall were arms here until the If / Let / Call climb
-// (gunbc-private#60 trigger); the climb deleted them as obsoleted production machinery (
-// gunbc.design_argument::guarantee_ladder (dissolution on climb)) and their former expecting-red assertions stay enrolled in
-// effect_plan_bash_materialize_test as the permanent regression control that each arm materializes.
 type EffectPlanBashUnsupportedStep
   = UnsupportedFor
   | UnsupportedWhile
@@ -113,23 +75,10 @@ type EffectPlanBashIfBranch
   = ThenBranch
   | ElseBranch
 
-// The two Predicate arms whose operands are not values: ExitZero carries a Run whose command is a
-// raw shell string (the anemic leaf std.effect_plan names), and LogMatches realizes as a grep argv
-// whose flag policy has no argv authority yet (extdeps.tools.grep is a tool row only). Both refuse
-// with their kind; nothing demands them (gunbc-private#60 needs comparison predicates).
-
 type EffectPlanBashUnsupportedPredicate
   = ExitZeroRunPredicate
   | LogMatchesPredicate
 
-// Predicate operands are Strings, and the Pipeline string tier (05_emit_orchestration) reads them as
-// raw shell spellings -- authors there write lhs: "\"$X\"". This transport reads an operand as a
-// VALUE and single-quotes it, so the same spelling would compare the four literal characters
-// instead of expanding X: a silent meaning fork (gunbc.design_argument::single_authority). Operands carrying any of the POSIX
-// quoting or expansion characters therefore refuse with PredicateOperandCarriesShellSpelling
-// rather than being quoted. That is over-prohibition of a quotable literal, bounded to these five
-// characters and loud; it dissolves when Predicate carries Expr operands (ExprLit | ExprVarRef |
-// ExprCmdSubst) so that a variable reference is a typed arm and a literal is unambiguous.
 data effect_plan_bash_predicate_operand_shell_spelling_chars: String = "$`\"'\\"
 
 type EffectPlanBashRefusalCause
@@ -314,22 +263,6 @@ fn effect_plan_bash_encode_step(
 }
 
 
-// ---- ObservedSha256EnvWrite ---------------------------------------------------------------
-//
-// The one arm that lowers the observed-SHA-256 env write. Three statements joined by the grammar's
-// && relation, each failing CLOSED before the next:
-//   1. the observation: the canonical extdeps.tools.sha256sum DigestFile argv, run in a command
-//      substitution into a variable only this statement chain names; a nonzero read exits with
-//      ObservationFailed's status;
-//   2. the shape guard: the variable piped to grep -Eq with the pattern derived from
-//      std.content_hash' alphabet (effect_plan_bash_sha256_line_ere); no match exits with
-//      DigestShapeInvalid's status, before anything is written;
-//   3. the write: the digest's first sha256_hex_digit_count characters (what the guard admitted) as
-//      `NAME=<digest>`, piped into root-owned install at the declared mode and owner.
-// The variable is a shell-side word; the model never reads it. Statically decidable faults (env
-// name not a POSIX name, NUL in a path, an observer argv that does not materialize) refuse here,
-// with the same typed causes the other arms use.
-
 data effect_plan_bash_observed_digest_var: String = "_gunbc_observed_digest"
 data effect_plan_bash_sha256sum_operation_path: String = "dag/extdeps/tools/sha256sum.dag"
 data effect_plan_bash_sha256sum_operation_service: String = "sha256sum.Sha256"
@@ -434,17 +367,6 @@ fn effect_plan_bash_encode_observed_sha256_env_write(
   )
 }
 
-// ---- Let ----------------------------------------------------------------------------------
-//
-// Let binds a shell variable. The name renders unquoted in `name=...` and later as "$name", so it
-// must be a POSIX name (XBD 3.235: letters, digits, underscore, no leading digit); anything else
-// refuses, since a name is the one position the quoting authority cannot cover. The value goes
-// through the same word grammar the Do arm uses: ExprLit is a single-quoted lit word, ExprVarRef is
-// the grammar's "$name" var word (its name is checked the same way), ExprCmdSubst is $( command )
-// over lit words. NUL is the one byte no quoting can carry and refuses as it does for argv.
-// posix_name_ok is the POSIX name rule's one home (extdeps.posix.shell_command_language), read
-// here rather than respelled (gunbc.design_argument::single_authority).
-
 fn effect_plan_bash_shell_name_checked(
   name: String,
   step_index: Int,
@@ -532,14 +454,6 @@ fn effect_plan_bash_encode_let(
   )
 }
 
-// ---- Call ---------------------------------------------------------------------------------
-//
-// Call names a shell function (or command) by its literal name and passes each arg as one
-// single-quoted word: the same command production the Do arm emits, with the callee as argv[0]. A
-// callee is never interpreted as a command LINE -- "f x" is the two-character-named callee and
-// fails as command-not-found rather than running f. An empty callee is a plan that calls nothing
-// and refuses before the grammar sees it.
-
 fn effect_plan_bash_callee_checked(
   callee: String,
   args: List<String>,
@@ -578,16 +492,6 @@ fn effect_plan_bash_encode_call(
   )
 }
 
-// ---- If -----------------------------------------------------------------------------------
-//
-// If tests a Predicate and runs one of two nested plans. The comparison arms lower to the grammar's
-// test-bracket command with every operand a single-quoted lit word; Not / And / Or are the
-// grammar's negation / && / || over the operand statements (the serializer groups mixed operators).
-// Each branch is encoded by the same fold as the top-level plan, so FailFast inside a branch is the
-// same && relation, and a refusal inside a branch surfaces at the If step's index wrapped as
-// NestedBranchRefused with the inner refusal (its step_index is branch-relative). An empty branch
-// has no bash spelling (`then ; fi` is a syntax error) and refuses as IfBranchEmpty.
-
 fn effect_plan_bash_operand_carries_shell_spelling(operand: String) -> Bool {
   string_any_char_in(
     s: operand,
@@ -597,16 +501,8 @@ fn effect_plan_bash_operand_carries_shell_spelling(operand: String) -> Bool {
 
 data effect_plan_bash_decimal_digit_alphabet: String = "0123456789"
 
-// The sign is carried as a one-character alphabet rather than a Char literal: the substrate has no
-// Char literal spelling, and membership in a one-character alphabet is the same question.
 data effect_plan_bash_decimal_sign: String = "-"
 
-// A NON-EMPTY run of decimal digits. The emptiness test is what refuses a bare sign, which the index
-// walk expressed as an `n > 1` guard at the call site instead. `s` is host text (the kernel String
-// this module's unbound spelling binds), so the test is the host length and the alphabet fold takes
-// the declared unfold at its argument. A `match s { Empty .. Cons { head, tail } .. }` here was a
-// FreeMonoid walk over host text with no unfold: the seed admitted it and emitted `(*__fm)[0]` over
-// a Rust String (gunbc.rung_drop text_boundary_identity_wall, the match-pattern population).
 fn effect_plan_bash_decimal_digits_ok(s: String) -> Bool {
   if string_length(s: s) == 0 {
     false
@@ -615,10 +511,6 @@ fn effect_plan_bash_decimal_digits_ok(s: String) -> Bool {
   }
 }
 
-// `[ a -ne b ]` on a non-integer prints an error and takes the ELSE branch with status 2, which is
-// a wrong answer wearing a diagnostic; so an IntNe literal operand must be a decimal integer.
-// A leading `-` is dropped by host substring and the rest must be a non-empty digit run, so no
-// separate length guard carries that fact.
 fn effect_plan_bash_decimal_integer_ok(s: String) -> Bool {
   if starts_with(s: s, prefix: effect_plan_bash_decimal_sign) {
     effect_plan_bash_decimal_digits_ok(s: substring(s: s, start: 1, end: string_length(s: s)))
@@ -654,8 +546,6 @@ fn effect_plan_bash_operands_checked(
   }
 }
 
-// A predicate always yields one statement or refuses; it has no empty encoding, so it carries its
-// own result type rather than EffectPlanBashEncodeResult's EffectPlanBashEmpty arm.
 type EffectPlanBashPredicateEncoding
   = PredicateEncoded { statement: Node }
   | PredicateRefused { refusal: EffectPlanBashRefusal }

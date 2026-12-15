@@ -55,27 +55,8 @@ import gunbc.instruments.layout_migration_map {
   sorted_distinct
 }
 
-// THE LAYOUT MIGRATION GENERATOR (gunbc.plans.source_layout_authority (deleted 2026-11-08), C0/C1). It is a .dag
-// instrument, not a throwaway script: the sweep is a construction input derived from the tree it
-// runs on, so it is re-runnable on whatever base the branch is merged onto and idempotent once the
-// tree is at the rule's positions (a placed tree plans no change).
-//
-// This module owns the effects (walk, read, write); the placement and the collision refusals are
-// layout_migration_map, which is pure.
-
-// Decisions for the references the tables cannot decide, one row per distinct reference, each with
-// its reason (see RunDisposition). The census reports a reference with no row as undecided and a row
-// no reference uses as unused; the sweep refuses to run on either. A placed tree plans no change, so
-// the table is empty here: a re-run on a base that has gained a namespace which vanishes into more
-// than one parent adds a row for it, and the row leaves with the sweep that used it.
 data layout_dispositions: List<RunDisposition> = []
 
-// Values that spell a module name without referring to the module (see IdentityLiteral): wire
-// audiences and issuers a deployed peer compares byte for byte, and the markers a content hash or a
-// signature is derived from, whose rename would change every derived value with no version bump.
-// Each is pinned in its file by the path the file has after the sweep and the exact text it keeps.
-// The texts are built from their segments so that this table spells no module name: the sweep
-// reads this file too, and a table the sweep could rewrite would pin the wrong text on the next run.
 fn spelled(segments: List<String>) -> String {
   join(segments, ".")
 }
@@ -157,21 +138,13 @@ data layout_identity_literals: List<IdentityLiteral> = [
   }
 ]
 
-// The namespaces the operator ruled name-wins: a module there keeps its name and its file moves to
-// the name's path, where everywhere else the path's name wins.
 data name_wins_namespaces: List<String> = ["product"]
 
-// The modules the retired test-file suffix cannot simply be dropped from, because the shortened
-// name is another module's (see SuffixDecision). A placed tree has none, so the table is empty
-// here: a module that gains the retired suffix on a later base and collides with an existing name
-// is refused until an operator decision adds its row.
 data suffix_decisions: List<SuffixDecision> = []
 
-// The instrument namespace and the folder R10 places every member of it in.
 data instrument_namespace: String = "tools"
 data instrument_folder: String = "dag/gunbc/instruments"
 
-// ---- reading the inventory -----------------------------------------------------------------------
 type TextRead
   = TextObserved { text: String }
   | TextUnread { cause: String }
@@ -186,8 +159,6 @@ fn read_text(path: String) -> TextRead {
   }
 }
 
-// The name a `module` line declares: the first line that is neither blank nor an annotation line.
-// Anything else first is a file with no module line, which is reported rather than skipped.
 fn declared_module_name(text: String) -> Optional<String> {
   let lines = split(s: text, delimiter: "\n") |> map(line => line.trim()) |> filter(line => string_length(s: line) > 0 && !line.starts_with(prefix: "//"))
   match lines |> first {
@@ -255,12 +226,6 @@ fn collect_inventory() -> Inventory {
   }
 }
 
-// ---- the namespace rows ---------------------------------------------------------------------------
-// gunbc.source_layout_namespaces is the repository policy's list of namespaces that DIRECTLY contain
-// modules (parents derived, no per-module rows). It is derived from the module lines of the governed
-// trees and emitted at the position its own name gives it, so a re-run on an unchanged tree writes the
-// same bytes. A namespace added later is a new row the layout check demands (UndeclaredNamespace), and
-// a row whose namespace lost its last module is refused the other way (NamespaceRowWithoutModules).
 data namespaces_module_path: String = "dag/gunbc/layout_namespace_row/gunbc_tree.dag"
 
 fn namespaces_of_sites(sites: List<MigrationSite>) -> List<String> {
@@ -278,10 +243,6 @@ fn namespaces_module_text(namespaces: List<String>) -> String {
       "",
       "import gunbc.layout_namespace_row { LayoutNamespaceRow }",
       "",
-      "// THE NAMESPACES GUNBC'S OWN TREE OCCUPIES: every namespace that directly contains a module of this",
-      "// repository, in byte order. Emitted by gunbc.instruments.layout_migration layout_namespaces_emit;",
-      "// the layout check joins the union of every tree's row against the governed files in both",
-      "// directions, so a namespace gained or lost here is a module gained or lost in this tree.",
       "data gunbc_tree: LayoutNamespaceRow = LayoutNamespaceRow {",
       "  repository: \"gunb-ai/gunbc\",",
       "  namespaces: [",
@@ -294,9 +255,6 @@ fn namespaces_module_text(namespaces: List<String>) -> String {
   )
 }
 
-// THE NAMESPACE ROWS EMISSION. Writes gunbc's own row (gunbc.layout_namespace_row.gunbc_tree) from the
-// module lines of the governed trees; a tree whose inventory cannot be read emits nothing. It walks the
-// checkout it runs in, so it is run in gunbc's own tree, never in a composed one.
 fn layout_namespaces_emit(report: String) -> ProcessExit {
   match collect_inventory() {
     InventoryRefused { reasons: reasons } =>
@@ -313,7 +271,6 @@ fn layout_namespaces_emit(report: String) -> ProcessExit {
   }
 }
 
-// ---- writing reports -----------------------------------------------------------------------------
 fn write_report(path: String, content: String) -> ProcessExit {
   let w = Filesystem.Write(path: path, content: content)
   if w.success { ExitSuccess }
@@ -338,8 +295,6 @@ fn plan_count_text(n: Int) -> String {
   int_to_decimal_string(value: n)
 }
 
-// THE PLAN REPORT. Writes the summary and one digest line per change to `report`, or the refusals
-// that withhold the plan; a refused plan is a failed run, never a report of a partial one.
 fn layout_plan_report(report: String) -> ProcessExit {
   match collect_inventory() {
     InventoryRefused { reasons: reasons } =>
@@ -362,11 +317,6 @@ fn layout_plan_report(report: String) -> ProcessExit {
   }
 }
 
-// ---- the files a reference can live in ------------------------------------------------------------
-// Every regular tracked file is a place a reference can live, and the sweep rewrites all of them
-// except three declared classes. A recording of something that happened is evidence of that time and
-// keeps the names it recorded; a binary has no text to rewrite; a symlink or submodule is not a file
-// of its own. The classes are rows, not a silent skip: the census counts each one.
 data evidence_prefixes: List<String> = ["artifacts/", "docs/recovered/"]
 data evidence_suffixes: List<String> = [".diff", ".patch", ".recovered", ".poisoned", ".log"]
 data binary_suffixes: List<String> = [".png", ".jpg"]
@@ -379,7 +329,6 @@ fn nul() -> String {
   "\u{0}"
 }
 
-// One `git ls-files -z --stage` record: `<mode> <object> <stage>\t<path>`.
 type TrackedRecord
   = RecordRegular { path: String }
   | RecordLink
@@ -461,7 +410,6 @@ fn is_rewrite_path(path: String) -> Bool {
   !is_evidence_path(path: path) && !is_binary_path(path: path)
 }
 
-// ---- the plan, as the tables the rewrite engine reads -----------------------------------------------
 fn new_module_index(changes: List<ModuleMove>) -> Map<String, String> {
   fold(changes, init: empty_map(), f: (index, change) => map_insert(m: index, key: change.old_module, value: change.new_module))
 }
@@ -525,9 +473,6 @@ fn read_plan() -> PlanRead {
   }
 }
 
-// ---- the census of references ---------------------------------------------------------------------
-// What the rewrite would do to one file, without doing it: how many references it would change and
-// every occurrence it cannot decide. A file it cannot read is a refusal, never a skip.
 type FileCensus {
   path: String
   edits: Int
@@ -568,7 +513,6 @@ fn noted_index(censuses: List<FileCensus>) -> Map<String, Bool> {
   })
 }
 
-// The dispositions no reference of the population uses: stale rows, which the sweep refuses.
 fn unused_dispositions(censuses: List<FileCensus>) -> List<RunDisposition> {
   let noted = noted_index(censuses: censuses)
   layout_dispositions |> filter(d => disposition_unnoted(noted: noted, disposition: d))
@@ -619,8 +563,6 @@ fn census_report_lines(tables: RewriteTables, files: List<String>, links: Int, c
   )
 }
 
-// THE REFERENCE CENSUS. Reads every file of the rewrite population against the tables of the plan
-// and writes what the sweep would do and what it cannot decide. It changes nothing.
 fn layout_census(report: String) -> ProcessExit {
   match read_plan() {
     PlanUnavailable { reason: reason } => exit_failure(reason: concat("layout migration: ", reason))
@@ -629,11 +571,6 @@ fn layout_census(report: String) -> ProcessExit {
   }
 }
 
-// ---- applying the sweep --------------------------------------------------------------------------
-// The sweep is two motions in a fixed order: the files move to the positions the rule gives them,
-// then every file of the rewrite population is read at its new path and rewritten. A step that
-// fails stops the run with the cause; the tree is then partly swept and `git checkout` restores it,
-// since nothing is committed by the instrument itself.
 type StepFold {
   done: Int
   failure: String
@@ -692,9 +629,6 @@ fn apply_summary_lines(moved: StepFold, rewritten: StepFold) -> List<String> {
   ]
 }
 
-// THE SWEEP. Refuses unless the census is clean: an unreadable file or an undecided reference
-// stops the line before anything moves. A tree already at the rule's positions plans no change, so
-// a second run reports nothing to do.
 fn layout_apply(report: String) -> ProcessExit {
   match read_plan() {
     PlanUnavailable { reason: reason } => exit_failure(reason: concat("layout migration: ", reason))
@@ -722,8 +656,6 @@ fn layout_apply(report: String) -> ProcessExit {
   }
 }
 
-// THE FIXED-POINT CHECK. Exits success exactly when the plan is empty: every module is at the
-// position and under the name the rule gives it.
 fn layout_verify(report: String) -> ProcessExit {
   match read_plan() {
     PlanUnavailable { reason: reason } => exit_failure(reason: concat("layout migration: ", reason))

@@ -24,28 +24,6 @@ import gunbc.review_sheet_identity {
   LegacyExtentUnsettled,
 }
 
-// THE CREATE DECISION, TAKEN OVER A STANDING RATHER THAN OVER ONE SEARCH. Until this module the
-// spreadsheet converge decided from a single observation of the CURRENT marker field, and
-// gunbc.review_sheet_identity exists because that observation cannot carry the decision: an empty
-// current-marker search says nothing about a file carrying only the superseded one, and an empty
-// SUPERSEDED-marker search says nothing at all, because appProperties are private to the requesting
-// OAuth application and nothing in this corpus observes the application identity of its own token.
-//
-// WHY THIS IS A THIRD MODULE AND NOT AN EDIT TO EITHER NEIGHBOUR. gunbc.review_sheet_identity
-// imports gunbc.review_sheet_drive_converge for the observation shape, so the converge cannot
-// import the kernel back (gunbc.design_argument::single_authority: the import graph's one structural law is acyclicity).
-// The decision needs both, so it is its own fact with its own home rather than a copy of either.
-//
-// AND IT DECIDES NOTHING THE KERNEL DECIDES. Every arm below reads a disposition the kernel already
-// derived and answers only the question this layer owns -- may a file be created, adopted, or
-// neither. Re-deriving "is the extent settled" here would be the three-sites-one-fact failure the
-// kernel's own annotation records, moved out of the kernel and into its caller.
-
-// THE SUBJECT IS ASSEMBLED FROM THE DECLARED MARKER ROWS, NOT SPELLED AT THE CALL SITE. The kernel
-// refuses evidence whose subject differs from the intended one, which is only a wall if both sides
-// are derived from the same declarations: two hand-written subjects that happen to agree today
-// agree by coincidence, and the day the marker is relocated again they stop agreeing silently on
-// whichever side was edited.
 fn review_sheet_identity_subject(
   drive_id: NonEmptyStr,
   marker_value: NonEmptyStr,
@@ -59,26 +37,6 @@ fn review_sheet_identity_subject(
   }
 }
 
-// CREATE IS AUTHORIZED BY EXACTLY ONE DISPOSITION, and every other arm refuses. That is the whole
-// repair: the replaced fold authorized a create from SheetAbsent -- an empty CURRENT-marker search
-// -- which is silent about the superseded generation, and creating on that silence is how the
-// duplicate was minted.
-//
-// CurrentMarkerObservedLegacyExtentUnresolved REFUSES RATHER THAN ADOPTING, and that is the arm
-// worth defending because it changes a path that works today. A current-marked file was found, so
-// adopting it writes nothing and loses nothing directly -- but reporting it as CONVERGED asserts a
-// single lineage that was not established, and the kernel's own annotation names collapsing this
-// arm into ReviewSheetSingleLineage as what "reported success over a drive that held two". The
-// refusal is loud, names the discharge, and is retired by an operator declaration for this exact
-// subject; adopting quietly would be the absorbing fallback gunbc.design_argument::fail_closed refuses, since the
-// deficit -- nothing observes this token's OAuth application identity -- would stop being visible.
-//
-// ReviewSheetLegacyOnlyLineage ALSO REFUSES, and not because the file is wrong. It IS the review
-// sheet; it carries only the superseded marker. Adopting it would report a converged current
-// generation over a file no current-marker query can reach, and creating beside it is the original
-// incident. Stamping the current marker onto it is a WRITE, and the write and its id-bound readback
-// are the separately roadmapped properties-write cut -- so this arm refuses with the file named,
-// which is exactly the input that cut consumes.
 fn ensure_review_spreadsheet_on_identity(
   policy: EnsurePolicy,
   disposition: ReviewSheetIdentityDisposition,
@@ -159,10 +117,6 @@ fn ensure_review_spreadsheet_on_identity(
   }
 }
 
-// THE OPERATOR TEXT FOR A VERDICT, AND IT KEEPS THE DISTINCTION THE KERNEL BUILT THE VERDICT TO
-// KEEP. "no superseded-marked file exists" and "the superseded extent could not be read" are
-// different sentences here for the same reason they are different arms there: an operator sent to
-// adjudicate a conflict needs to know whether the old generation was ruled out or merely unread.
 fn legacy_extent_verdict_text(v: LegacyExtentVerdict) -> String {
   match v {
     LegacyExtentSettledEmpty => "settled empty"

@@ -1,27 +1,5 @@
 module test.claim.fleet.cpu_freq_cap_boot_state_witness
 
-// WITNESSES ON THE CPU FREQUENCY CEILINGS THE OPERATOR APPLIED ON 2026-11-24 AND 2026-12-07, read on five hosts.
-//
-// What could go wrong with this record, and what each test below refuses:
-//   - a standing being written that no read supports: the rows were once CeilingStandingUnsaid on the strength of
-//     two conflicting relays, and the operator's final-state pass of 22:03-22:05 UTC read each host directly --
-//     is-enabled, is-active, and scaling_max_freq on every policy. THIS file holds the line in both directions:
-//     a ceiling may not be called current on a relay, and an applied figure may not be written off on one either;
-//     what moves a row is a read, and the reads that landed are pinned by digest and instrument here;
-//   - the figure standing now being invented in either direction -- the one place in this change where a
-//     plausible number would do more damage than an unread one;
-//   - a ceiling recorded as a "cap" that is not actually below the clock the installed part is catalogued to
-//     sustain, or a read-back that quietly stopped matching the part's core count -- or an outside read wearing
-//     the script's own read-back like a coat;
-//   - a file hash quoted with its middle elided being promoted to a read value, and a RENDER drifting from what
-//     the hosts hashed: the unit is emitted by extdeps.systemd.unit_file and the script is transcribed, and the
-//     digest folds below are what make both claims checkable rather than claimed.
-// The applied figures come from the operator's own hand read on 2026-11-24 (their words are
-// gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24), the digests and current figure
-// from their final-state ssh pass of 22:03-22:05 UTC, and the part's numbers from extdeps.cpu.ampere; nothing in
-// this file was read from a host -- every host value below is a read CARRIED by a row, tested against the bytes
-// this model emits.
-
 import std.types { Bool, NonEmptyStr, String }
 import std.algebra { string_contains }
 import std.optional { Absent, Present, optional_is_absent }
@@ -48,12 +26,6 @@ import gunbc.fleet.cpu_freq_cap_boot_state {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// FIVE HOSTS, THREE CEILINGS, ALL READ HOLDING. The operator applied 2.0 GHz on srv1-srv4 on 2026-11-24 and their
-// final-state pass found it in force; on 2026-12-07 they applied the fan tier policy's selected caps by hand --
-// srv3 and srv4 lowered to 1.5 GHz, butch (srv14) capped for the first time at 1.6 GHz -- and each was read
-// holding (enabled, active, scaling_max_freq on every policy). srv1 and srv2 keep 2.0 GHz. Every row is
-// CeilingStands, dated by the application it records, and the discharge fn answers Absent on every row. A row
-// that kept the 2.0 GHz figure for srv3 after the lowering, or a butch row missing, reds here.
 fn ceiling_applied_as(m: CpuFreqCapMechanism, hz: Int, on: String) -> Bool {
   hertz_count(h: m.ceiling) == hz
     && (cpu_freq_cap_applied_on(m: m) as String) == on
@@ -78,10 +50,6 @@ test fn every_recorded_host_is_read_holding_under_its_applied_ceiling() -> Bool 
     && host_identity_eq(a: srv14_cpu_freq_cap.host, b: operator_host_srv14)
 }
 
-// THE UNSAID ARM STILL REFUSES BOTH DIRECTIONS, tested where it can still be reached: a fixture. The roster no
-// longer needs the arm, and a machine nobody can reach is a machine nobody can trust -- so a row that withholds
-// an answer still has to refuse to answer, carry the relays, and name the one read that closes it. If someone
-// "fixes" the arm by writing a figure into it, these fixtures go red.
 test fn the_unsaid_arm_still_refuses_to_say_and_names_its_discharge() -> Bool {
   let unsaid_fixture = fixture_mechanism(
     host: operator_host_srv3,
@@ -122,13 +90,6 @@ test fn the_unsaid_arm_still_refuses_to_say_and_names_its_discharge() -> Bool {
     && optional_is_absent(opt: cpu_freq_cap_standing_discharge_read(m: stated_replacement_fixture))
 }
 
-// THE RELAYS SURVIVE AS HISTORY, AND NEVER BECOME HOST FACTS. The two 2026-11-24 relays -- the operator raising
-// the srv3/srv4 ceiling after heal's build lane timed out with cores held there, and their own words "we slowed
-// the cores on all computers" -- decided the standing while no host had been read; the final-state pass then read
-// the hosts and the rows moved. They stay spelled out for what they are -- relays, with dates and routes -- and
-// two defects stay refused: writing a row for a host no read reached (the reach "all computers" is NOT adopted;
-// the roster is exactly the hosts read -- five since butch's 2026-12-07 read), and letting the raising relay stand
-// as a supersession the read contradicted.
 test fn the_relays_are_history_and_no_host_is_inferred_from_them() -> Bool {
   cpu_freq_cap_relay_history().length() == 2
     && cpu_freq_cap_standing_reports.length() == 2
@@ -144,15 +105,6 @@ test fn the_relays_are_history_and_no_host_is_inferred_from_them() -> Bool {
       })
 }
 
-// THE RENDER IS THE HOST'S FILE AND THE TRANSCRIPTION IS THE HOST'S FILE, on all five hosts, and nothing that is
-// still a marking is allowed to read as a value. Each row renders its own unit (its Description through
-// extdeps.systemd.unit_file) and its own script (its comment header, then CAP_KHZ rendered from the row's ceiling,
-// then the shared body), and each render is pinned to the sha256sum its host printed: three scripts and two units.
-// The sharing is stated as read -- srv1/srv2 one script, srv3/srv4 another, srv1-4 one unit, butch its own.
-// DISCRIMINATING: srv3's 2026-12-07 header rendered at the old 2.0 GHz is a different file from the one the host
-// hashed, so a row that kept 2.0 GHz beside the new script reds -- the ceiling on the row and the CAP_KHZ on the
-// host are one fact. The marking fixture keeps the other direction honest: a digest recorded as head-and-tail
-// still carries the one discharge read.
 fn script_renders_to(m: CpuFreqCapMechanism, hex: String) -> Bool {
   match cpu_freq_cap_script_sha256(m: m) {
     Absent => false
@@ -193,13 +145,6 @@ test fn the_bytes_this_model_emits_are_the_bytes_the_hosts_hashed() -> Bool {
     }
 }
 
-// THE APPLIED FIGURE IS A CEILING AGAINST THE PART IN THE HOST, and every read-back counted the policies that part
-// has. Both sides of each comparison come from elsewhere: the figures from the operator's reads, the part's nominal
-// sustained clock and core count from its extdeps.cpu.ampere catalog row -- the M128-30 (128 cores) on srv1-srv4,
-// the Q80-30 (80 cores) on butch. srv1 and srv2 were read by the 2026-11-24 outside pass, srv3, srv4 and butch by
-// the 2026-12-07 one; none of the current rows carries the script's own graded read-back, and a row may not claim
-// that stronger form: the outside arm carries its instrument. A butch row counting 128 policies, or checked against
-// the M128-30, reds.
 fn read_back_counts(m: CpuFreqCapMechanism, cores: Int) -> Bool {
   match m.read_back {
     EveryPolicySeenAtCeilingByOutsideRead { policies_read, instrument } =>
@@ -224,10 +169,6 @@ test fn the_applied_ceiling_sits_below_the_installed_parts_own_catalogued_clock(
     && q80.cores == 80
 }
 
-// A fixture builder: the files, the applied figure and the read-back are the recorded ones, because the tests are
-// about the standing and the digest machinery, not about re-deciding what was applied. The digests here are the
-// MARKING form on purpose -- it is the only way the marking arm stays reachable now that every real row carries
-// a read value.
 fn fixture_mechanism(host: HostIdentity, standing: CpuFreqCapStanding) -> CpuFreqCapMechanism {
   CpuFreqCapMechanism {
     host: host,
@@ -244,8 +185,6 @@ fn fixture_mechanism(host: HostIdentity, standing: CpuFreqCapStanding) -> CpuFre
       what_would_discharge_it: declared_path_host_hash_read,
     },
     unit_description: cpu_freq_cap_unit_description_2026_11_24,
-    // srv3's 2026-12-07 header at the 2026-11-24 figure: a file no host carries, which is the point of the
-    // discriminating render above.
     script_header: cpu_freq_cap_script_header_lowered_2026_12_07,
     ceiling: hertz(count: 2000000000),
     read_back: EveryCoreSeenAtCeiling { cores_read_back: 128 },

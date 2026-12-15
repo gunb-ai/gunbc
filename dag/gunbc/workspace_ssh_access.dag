@@ -8,9 +8,6 @@ import gunbc.workspace_gateway { WorkspaceGateway }
 import gunbc.workspace_gateway_admission { WorkspaceGatewayEvidence, workspace_gateway_refusal }
 import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
 
-// Administrator-owned enrollment chooses where the SSH client runs. A host-local client needs
-// no forwarding permission or agent on a relay. Its identity file is local to that selected host;
-// only the matching PUBLIC key is carried by the guest enrollment.
 type WorkspaceSshAccess
   = WorkspaceSshFromHost { identity_file: NonEmptyStr }
   | WorkspaceSshThroughGateway
@@ -43,8 +40,6 @@ fn workspace_access_receipt(evidence: WorkspaceAccessEvidence) -> NonEmptyStr {
   serialize_content_hash(hash: content_hash_of_value(value: to_string(evidence) as NonEmptyStr)) as NonEmptyStr
 }
 
-// The connection carries the route it actually verified, so a host-local observation cannot
-// accidentally be rendered as a ProxyJump instruction.
 type WorkspaceConnectionRoute
   = WorkspaceDirectSsh { slot: RunnerSlotIdentity, identity_file: NonEmptyStr }
   | WorkspaceGatewaySsh { gateway: WorkspaceGateway, known_host: NonEmptyStr }

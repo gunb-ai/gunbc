@@ -25,19 +25,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE gunbc-browser-ready LABEL IS GRANTED BY A READY BROWSER-TOOLCHAIN CONVERGE AND NOTHING ELSE.
-// Each claim supplies its subject at one interface: the plan's typed steps, the conformance
-// relation, the converge verdict. The wet write is the converge's own and is not re-run here.
-// EXECUTION STANDING: the converge's REAL executions are the wet receipts
-// (test.claim.runner.browser_ready_label_real_path_witness) -- the production converge over
-// LocalShell, the unprivileged posture, against a mktemp scratch destination. The production FLEET
-// route is the declared stall gunbc.guarantee_stall.browser_ready_labels_fleet_route_stall: both shared host-effect runners admit FleetSsh but no run has traversed it,
-// so the converge has no executing fleet receipt yet.
-// The plan is typed argv steps (the retained-shell text is gone), so these claims read the STEPS:
-// the elevated write's words, the drop-in bytes on stdin, the reload, the removal -- pure over the
-// rendered plan, no transport. The revoke's no-write property is now TYPED: a RevokeReady carries
-// no write leg at all, so a revoke that rewrites rather than removes cannot even be constructed.
-
 fn plan_write_words(p: BrowserReadyLabelsPlan) -> List<String> {
   match p {
     BrowserReadyLabelsGrantReady { write: w, content: _, reload: _ } => argv_words(command: w)
@@ -69,10 +56,6 @@ fn plan_reload_words(p: BrowserReadyLabelsPlan) -> List<String> {
   }
 }
 
-// THE POSTURE IS PART OF THE PLAN'S PAIRING, NOT A FLAG THE CALLER FORGETS: the production target
-// elevates every leg and runs the reload; the unprivileged target runs the SAME programs bare and
-// SKIPS the reload with a typed cause -- skipping is an arm, not a fabricated success. The
-// scratch path here is an inert string: the plans are pure, no host effect is reached.
 fn browser_ready_labels_unprivileged_target() -> BrowserReadyLabelsTarget {
   BrowserReadyLabelsTarget { dropin: "/tmp/hermetic-scratch/85-browser-ready-labels.conf" as NonEmptyStr, posture: ReadyLabelsUnprivileged }
 }
@@ -100,8 +83,6 @@ fn grant_reload_is_posture_skipped(p: BrowserReadyLabelsPlan) -> Bool {
   }
 }
 
-// Discriminating: a sudo word under the unprivileged posture, or a reload command where the
-// posture says skip, reds.
 test fn unprivileged_posture_runs_bare_and_skips_the_reload() -> Bool {
   let grant = browser_ready_labels_grant_plan(host: operator_host_srv3, target: browser_ready_labels_unprivileged_target(), receipt: ReceiptAbsent)
   let revoke = browser_ready_labels_revoke_plan(target: browser_ready_labels_unprivileged_target())
@@ -117,11 +98,6 @@ fn plan_remove_words(p: BrowserReadyLabelsPlan) -> List<String> {
   }
 }
 
-// GRANT writes the template drop-in carrying the label (bytes on stdin to dd of=PATH status=none
-// at the drop-in path — dd over tee because tee would echo the payload into the command log) and
-// reloads; REVOKE removes the same path and carries no write step.
-// Discriminating: a grant without the label, a revoke whose removal misses the path, or a revoke
-// that carries a write leg, reds.
 test fn grant_writes_the_label_and_revoke_removes_it() -> Bool {
   let grant = browser_ready_labels_grant_plan(host: operator_host_srv3, target: browser_ready_labels_production_target, receipt: ReceiptAbsent)
   let revoke = browser_ready_labels_revoke_plan(target: browser_ready_labels_production_target)
@@ -141,8 +117,6 @@ test fn grant_writes_the_label_and_revoke_removes_it() -> Bool {
     && join(plan_write_words(p: revoke), " ") == ""
 }
 
-// THE CONVERGE VERDICT: only a grant on a ready toolchain leaves the host floor-ready; a revoke is
-// the right label action and still a failed converge.
 test fn only_a_ready_grant_holds() -> Bool {
   browser_ready_labels_outcome_holds(o: BrowserReadyLabelsGranted, ready: true)
     && !browser_ready_labels_outcome_holds(o: BrowserReadyLabelsGranted, ready: false)
@@ -170,9 +144,6 @@ fn host_set(host: HostIdentity) -> List<String> {
   }
 }
 
-// A SLOT CONFORMS WITH OR WITHOUT THE GRANTED LABEL, AND WITH NOTHING ELSE. Before its host's
-// converge a runner carries the host set and is healthy; after, the host set plus the label. A
-// stray extra label, or a missing host label, is a divergence.
 test fn a_slot_conforms_with_or_without_the_granted_label_and_nothing_else() -> Bool {
   let base = host_set(host: operator_host_srv3)
   conforms(slot: srv3_slot(index: 2), observed: base)

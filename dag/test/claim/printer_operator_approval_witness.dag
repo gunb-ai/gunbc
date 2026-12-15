@@ -57,21 +57,15 @@ test fn partial_telemetry_does_not_count_as_a_complete_observation() -> Bool {
   report_has_state_and_error(text: "{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":83902511}}")
 }
 
-// Path ownership is independent of the request's cryptographic construction.
-// Supplied approval identities must stay in the fixed durable claim directory.
 test fn durable_claim_is_bound_to_approval_identity() -> Bool {
  printer_start_claim_path(tree:host_state_tree())=="/var/lib/gunbc/printer-starts/claims" &&
  attempt_claim_key(attempt:"printer-start-a")!=attempt_claim_key(attempt:"printer-start-b")
 }
 
-// A FINISH report as an A1 mini sends it in LAN mode (shape of a saved report on the printer host):
-// gcode_file is empty and the job's name survives only in subtask_name.
 fn finish_report(name: String) -> String {
   join(["{\"print\":{\"gcode_state\":\"FINISH\",\"gcode_file\":\"\",\"subtask_name\":\"", name, "\",\"print_type\":\"idle\",\"print_error\":0,\"task_id\":\"0\"}}"], "")
 }
 
-// The human acknowledges one printer state: any other job in between changes the state the
-// approval's subject carries, so the old approval no longer matches at start.
 test fn the_approval_subject_carries_the_printer_state() -> Bool {
   match (printer_state_generation(text: finish_report(name: "gunbc-a.3mf"))) {
     Present { value: a } => match printer_state_generation(text: finish_report(name: "manual.3mf")) {
@@ -84,19 +78,15 @@ test fn the_approval_subject_carries_the_printer_state() -> Bool {
   } && (match printer_state_generation(text: "{\"print\":{\"gcode_state\":\"IDLE\"}}") { Present { value: _ } => false Absent => true })
 }
 
-// A finished job is recognized by its subtask_name when gcode_file is empty, and only for its own name.
 test fn a_finished_job_is_found_by_subtask_name() -> Bool {
   (match observe_job(text: finish_report(name: "gunbc-a.3mf"), remote: "gunbc-a.3mf") { JobCompletedAwaitingInspection => true _ => false }) &&
   (match observe_job(text: finish_report(name: "gunbc-a.3mf"), remote: "gunbc-b.3mf") { JobUnresolved => true _ => false })
 }
 
-// One start claim per attempt, whatever approval is filed for it.
 test fn the_start_claim_is_keyed_by_attempt() -> Bool {
   attempt_claim_key(attempt: "a") == attempt_claim_key(attempt: "a") && attempt_claim_key(attempt: "a") != attempt_claim_key(attempt: "b")
 }
 
-// The subject names the tray the start uses, not a constant (was hard-coded ams-slot-1 while the start
-// used the slot select_ams_tray chose, PETG = 4): red if the subject goes back to slot 1.
 test fn approval_subject_names_the_selected_ams_slot() -> Bool {
   let d = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   string_contains(s: print_subject(printer: printer_01, digest: d, version: "1", attempt: "a", printer_state: "s", ams_slot: 4), pattern: "ams-slot-4") &&

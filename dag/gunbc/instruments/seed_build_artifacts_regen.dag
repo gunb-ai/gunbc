@@ -7,12 +7,6 @@ import gunbc.generated_artifact { artifact_path }
 import gunbc.seed_build_artifact_emit { seed_build_productions }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
 
-// WRITE THE SEED-BUILD ARTIFACTS AND READ EACH BACK, WITHOUT THE REGISTRY'S CLOSURE.
-// gunbc.generated_artifact_gate main_wet folds the whole registry and so loads every producer; this
-// entry folds gunbc.seed_build_artifact_emit seed_build_productions, whose producers need none of that.
-// The first artifact that refuses, fails to write, or reads back different bytes stops the fold with
-// its path; nothing after it is written, and the caller (the regeneration job) pushes nothing on a
-// non-zero exit.
 fn main_wet() -> ProcessExit {
   fold_list(
     xs: seed_build_productions(),

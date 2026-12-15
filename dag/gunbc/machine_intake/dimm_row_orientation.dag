@@ -22,44 +22,23 @@ import gunbc.host.baseboard_dimm_figure {
   BaseboardDimmFigure, MtCollinsGettingStartedGuideFigures, figure_chassis_orientation,
 }
 
-// THE PHYSICAL ORIENTATION OF A DIMM ROW, AS LOGIC OVER A BOARD FIGURE: the vocabulary a unit's
-// placement readings are written in, and the folds that resolve which way the row is read. Every fold
-// takes the figure it reads as a parameter. Which figure a HOST has is not decided here:
-// gunbc.machine_intake.dimm_physical_orientation selects it from the baseboard its bound controller
-// reported. This module imports no managed-host seam and names no unit, so a unit's receipt module can
-// write its readings in this vocabulary without depending on the roster that lists the unit. The
-// vendor's figure facts stay in their extdeps authorities and nothing here edits them.
-//
-// ONE CANONICAL FRAME. Every hypothesis, and the resolved order, is the row as seen from the
-// front. Each anchor carries the end its operator faced and is normalised into this frame
-// before it tests anything, so a rear-observed anchor can never be read as a front one.
-
-// Three standings kept apart by type (gunbc.design_argument::epistemic_humility): a vendor figure, an operator's by-eye report, and
-// what firmware trained. On 2026-09-23 they were conflated on Mt. Collins unit 1: the operator
-// placed DIMMs by a drawing derived from Figure 9, and the firmware trained connectors the drawing
-// did not name.
 type DimmPhysicalFactStanding
   = VendorFigureFact { figure: MtCollinsDimmFigure, standing: CitedFigureStanding }
   | OperatorByEyeReport { observed_on: SpecificationDocumentDate, relay: NonEmptyStr, method: NonEmptyStr }
   | FirmwareTrainedFact { run_id: Nat, artifact: NonEmptyStr, roster_lines: List<NonEmptyStr> }
 
-// WHICH END THE OPERATOR FACED. "Left" and "right" name nothing without it, so every count or
-// placement carries its own frame; none borrows another report's.
 type ChassisEnd = FrontEnd | RearEnd
 
 type ChassisViewpoint
   = ViewpointReported { end: ChassisEnd, report: DimmPhysicalFactStanding }
   | ViewpointNotYetReported { asked: NonEmptyStr }
 
-// A firmware roster line reduced to its identity: socket, memory controller, slot.
 type DimmTrainedSlot {
   socket: Nat
   controller: Nat
   slot: Nat
 }
 
-// What the operator meant to install, in the words they used. Only drawing labels are an
-// input to the orientation join; a described intent is kept as said and joins nothing.
 type DimmIntendedPlacement
   = IntendedAsDescribed { description: NonEmptyStr }
   | IntendedAtDrawingLabels { labels: List<Nat> }
@@ -67,11 +46,6 @@ type DimmIntendedPlacement
 
 data dimm_canonical_end: ChassisEnd = FrontEnd
 
-// Candidate readings of the operator's left-to-right view against the figure's bank order.
-// Each is a hypothesis; only firmware anchors eliminate one. FullMirror is what a rigid board
-// looks like from the end opposite the figure's; SocketHalvesSwapped keeps each bank's order
-// and exchanges the two sockets' sides, which no rigid viewpoint produces but which a single
-// anchor may not exclude.
 type DimmViewHypothesis
   = FigureOrder
   | FullMirror
@@ -83,8 +57,6 @@ fn banks_connectors(banks: List<MtCollinsDimmFigureBank>) -> List<Nat> {
   fold(banks, init: [], f: (acc, bank) => concat(acc, bank.connectors_left_to_right))
 }
 
-// The operator's left-to-right connector order under a hypothesis, derived from the figure
-// banks, never authored: a second literal slot list would be a parallel authority.
 fn view_order(hypothesis: DimmViewHypothesis, banks: List<MtCollinsDimmFigureBank>) -> List<Nat> {
   let figure = banks_connectors(banks: banks)
   match hypothesis {
@@ -135,9 +107,6 @@ fn trained_sets_equal(a: List<DimmTrainedSlot>, b: List<DimmTrainedSlot>) -> Boo
     && fold(b, init: true, f: (acc, x) => acc && trained_slot_member(xs: a, x: x))
 }
 
-// One boot read as a placement test: where the operator put DIMMs, named in the drawing's labels
-// (which is how they named them), and what the firmware trained. live_sockets is the firmware fact
-// of which sockets are present; a DIMM on an absent socket trains nothing.
 type DimmPlacementAnchor {
   evidence: DimmPhysicalFactStanding
   frame: ChassisViewpoint
@@ -165,9 +134,6 @@ type DimmReadbackPrediction {
   unresolved: List<Nat>
 }
 
-// The firmware readback a set of physical connectors must produce: each connector's channel and
-// slot role through the figure's channel join, with absent sockets training nothing. The install
-// plan's expected readback and the anchor prediction are this one function.
 fn expected_firmware_readback(connectors: List<Nat>, live_sockets: List<Nat>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmReadbackPrediction {
   fold(connectors, init: DimmReadbackPrediction { predicted: [], unresolved: [] }, f: (acc, c) => match resolve_dimm_diagram_identity(connector: c, banks: banks, pairs: pairs) {
     DimmDiagramIdentityRefused { connector: _, cause: _ } => DimmReadbackPrediction { predicted: acc.predicted, unresolved: concat(acc.unresolved, [c]) }
@@ -188,14 +154,10 @@ fn frame_end(frame: ChassisViewpoint) -> ChassisEnd? {
   }
 }
 
-// The row as seen from `end`, given the canonical-frame row.
 fn row_seen_from(end: ChassisEnd, canonical: List<Nat>) -> List<Nat> {
   if end == dimm_canonical_end { canonical } else { reverse(canonical) }
 }
 
-// Predict the roster a placement would produce under a hypothesis: drawing label -> drawing
-// position -> the connector the operator's view has there -> expected_firmware_readback. A label
-// that does not resolve makes the anchor unevaluable; it never silently drops out.
 fn predict_trained(anchor: DimmPlacementAnchor, anchor_end: ChassisEnd, hypothesis: DimmViewHypothesis, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmReadbackPrediction {
   let drawing = view_order(hypothesis: FigureOrder, banks: banks)
   let view = row_seen_from(end: anchor_end, canonical: view_order(hypothesis: hypothesis, banks: banks))
@@ -262,12 +224,6 @@ fn anchor_run_id(anchor: DimmPlacementAnchor) -> Nat {
   }
 }
 
-// An unframed anchor refuses the whole resolution before any hypothesis is tested: without its
-// end, its left and right cannot be normalised, and an unnormalised anchor would be read in
-// whatever frame the resolver happened to assume. Anchors from different ends refuse too:
-// normalisation is only as good as each anchor's reported end, and one mis-reported end among
-// the anchors does not contradict anything -- it can silently resolve SocketHalvesSwapped.
-// One shared end is the join that makes the anchors' frames checkable against each other.
 fn resolve_orientation(anchors: List<DimmPlacementAnchor>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmOrientationOutcome {
   match filter(anchors, a => match frame_end(frame: a.frame) { Present { value: _ } => false  Absent => true }).first() {
     Present { value: unframed } => OrientationAnchorFrameUnreported { run_id: anchor_run_id(anchor: unframed) }
@@ -285,8 +241,6 @@ fn resolve_orientation(anchors: List<DimmPlacementAnchor>, banks: List<MtCollins
   }
 }
 
-// An unevaluable anchor refuses before survival is counted: an anchor that cannot be read
-// must not be allowed to eliminate, or preserve, a hypothesis.
 fn resolve_framed_orientation(anchors: List<DimmPlacementAnchor>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmOrientationOutcome {
   match first_unevaluable(anchors: anchors, hypotheses: dimm_view_hypotheses, banks: banks, pairs: pairs) {
     Present { value: refusal } => refusal
@@ -305,16 +259,11 @@ fn resolve_framed_orientation(anchors: List<DimmPlacementAnchor>, banks: List<Mt
   }
 }
 
-// THE DAMAGED CONNECTOR, recorded by the position the operator actually counted, not by a
-// J number: the J number is derived per surviving hypothesis, so it is a candidate set until
-// the orientation resolves, and a single connector after.
 type DimmRowEdge = OperatorLeftEdge | OperatorRightEdge
 
 type DimmSupersessionCause
   = LabelReadFromUnanchoredDrawing { basis: NonEmptyStr }
 
-// History is kept, not deleted. The earlier report's own words are the record; its location
-// is not known to this repository, so none is invented.
 type DimmSupersededDamageReport {
   quote: NonEmptyStr
   stated_label: Nat
@@ -322,8 +271,6 @@ type DimmSupersededDamageReport {
   cause: DimmSupersessionCause
 }
 
-// The edge is only meaningful in a frame: the report carries the chassis end the operator
-// faced when counting, and an unreported frame refuses rather than borrowing another report's.
 type DimmDamagedConnectorReport {
   frame: ChassisViewpoint
   counted_from: DimmRowEdge
@@ -333,7 +280,6 @@ type DimmDamagedConnectorReport {
   supersedes: DimmSupersededDamageReport
 }
 
-// Ordinals are 1-based and counted without subtraction: the right edge is the reversed row.
 fn connector_counted_from(order: List<Nat>, edge: DimmRowEdge, ordinal: Nat) -> Nat? {
   let row = match edge { OperatorLeftEdge => order  OperatorRightEdge => reverse(order) }
   map(filter(positions(order: row), p => p.from_left + 1 == ordinal), p => p.connector).first()
@@ -344,8 +290,6 @@ type DimmDamagedCandidates
   | DamagedCandidatesRefused { orientation: DimmOrientationOutcome }
   | DamageFrameUnreported
 
-// The orientation's order is the canonical-frame row; a report counted from the other end reads
-// the reversed row, and a report with no frame names no connector.
 fn damaged_connector_candidates(report: DimmDamagedConnectorReport, orientation: DimmOrientationOutcome, banks: List<MtCollinsDimmFigureBank>) -> DimmDamagedCandidates {
   match frame_end(frame: report.frame) {
     Absent => DamageFrameUnreported
@@ -373,8 +317,6 @@ fn damaged_candidates_in_frame(report: DimmDamagedConnectorReport, orientation: 
   }
 }
 
-// CONSEQUENCE FOR POPULATION CHOICE. Every candidate is excluded, not only the likeliest: a
-// candidate set is an unresolved fact, and excluding all of it is refusal, not widening.
 type DimmPopulationDamageStanding
   = PopulationAvoidsDamage { population: MtCollinsDimmPopulationRow }
   | PopulationUsesDamaged { population: MtCollinsDimmPopulationRow, connectors: List<Nat> }
@@ -398,11 +340,6 @@ fn chassis_end_landmark(end: ChassisEnd, figure: BaseboardDimmFigure) -> NonEmpt
   }
 }
 
-// A bet, typed as one (gunbc.design_argument::epistemic_humility), per figure. Mt. Collins: IF Figure 9 is drawn from the same viewpoint as
-// Figure 10 (seen from above, front at the top), then a reader at the rear sees FigureOrder and a
-// reader at the front sees FullMirror, and nobody sees SocketHalvesSwapped. The guide does not state
-// that Figure 9 shares Figure 10's viewpoint. It is a non-gating cross-check against the canonical
-// frame the anchors resolved in; the anchors, not this bet, decide the J numbers.
 fn figure_viewpoint_bet(figure: BaseboardDimmFigure) -> DimmPhysicalFactStanding {
   match figure {
     MtCollinsGettingStartedGuideFigures { guide: _ } => VendorFigureFact {
@@ -424,8 +361,6 @@ fn figure_bet_agreement(hypothesis: DimmViewHypothesis, figure: BaseboardDimmFig
   if expected == hypothesis { ViewpointAgreesWithFigureBet { bet: bet } } else { ViewpointDisagreesWithFigureBet { expected: expected, bet: bet } }
 }
 
-// The physical connectors a placement populated, under the resolved orientation; Absent for a
-// placement that was only described, or when the orientation is unresolved.
 fn placement_physical_population(intended: DimmIntendedPlacement, frame: ChassisViewpoint, orientation: DimmOrientationOutcome, banks: List<MtCollinsDimmFigureBank>) -> List<Nat>? {
   match intended {
     IntendedAtPhysicalConnectors { connectors: cs } => Present { value: cs }
@@ -454,10 +389,6 @@ fn drawing_physical_population(intended: DimmIntendedPlacement, frame: ChassisVi
   filter([connectors], _ => complete).first()
 }
 
-// A placement made by physical J number is not an orientation anchor (it was placed using the
-// resolved orientation, so it cannot test it without circularity). It is a readback check: the
-// firmware must train exactly what a correct install on this board reads back, every socket
-// included, so a silent socket is a PlacementReadbackDiffers, never a match.
 type DimmPlacementReadback
   = PlacementReadbackMatches { run_id: Nat }
   | PlacementReadbackDiffers { run_id: Nat, expected: List<DimmTrainedSlot> }
@@ -478,10 +409,6 @@ fn board_sockets(banks: List<MtCollinsDimmFigureBank>) -> List<Nat> {
   fold(banks, init: [], f: (acc, b) => if nat_member(xs: acc, x: b.processor_socket) { acc } else { concat(acc, [b.processor_socket]) })
 }
 
-// THE TECH-FACING SLOT MAP. A projection, regenerated from the bound host's orientation, the damage
-// report and the population: nothing in its text is authored except the frame words. Consumes
-// gunbc.mt_collins_dimm_physical_identity population_diagram_identity through the figure's arm,
-// discharging its operator_projection_frontier.
 type DimmSlotState = SlotPopulated | SlotEmpty | SlotDamaged
 
 type DimmSlotMapLine {
@@ -504,13 +431,10 @@ type DimmSlotMap
   = SlotMapRendered { end: ChassisEnd, readback: List<DimmTrainedSlot>, lines: List<DimmSlotMapLine>, damage: DimmPopulationDamageStanding, agreement: DimmViewpointAgreement, text: String }
   | SlotMapRefused { refusal: DimmSlotMapRefusal }
 
-// The diagram identity of a population on the figure's own board model.
 fn figure_population_identity(figure: BaseboardDimmFigure, population: MtCollinsDimmPopulationRow) -> MtCollinsDimmPopulationIdentity {
   match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => population_diagram_identity(population: population) }
 }
 
-// Colour comes from the unit's own operator observation, supplied as the connectors it reported
-// blue; connectors outside that set are reported as not blue, never assigned a colour nobody reported.
 fn slot_colour(blue_connectors: List<Nat>, connector: Nat) -> NonEmptyStr {
   if nat_member(xs: blue_connectors, x: connector) { "blue" } else { "not blue" }
 }
@@ -519,8 +443,6 @@ fn slot_state_text(state: DimmSlotState) -> String {
   match state { SlotPopulated => "populated"  SlotEmpty => "empty"  SlotDamaged => "DAMAGED - do not use" }
 }
 
-// The cross-check is rendered with the bet's standing: it corroborates, it does not decide.
-// The J numbers come from the firmware anchors in the reported frame alone.
 fn agreement_text(agreement: DimmViewpointAgreement) -> String {
   match agreement {
     ViewpointAgreesWithFigureBet { bet: b } => concat("Cross-check: the firmware-resolved front view agrees with reading Figure 9 in Figure 10's frame. That reading is uncited: ", bet_obligation(bet: b))
@@ -572,4 +494,3 @@ fn gap_text(gap: MtCollinsPhysicalIdentificationGap) -> String {
 fn readback_unresolved(population: MtCollinsDimmPopulationRow, live_sockets: List<Nat>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> List<Nat> {
   expected_firmware_readback(connectors: population.connectors, live_sockets: live_sockets, banks: banks, pairs: pairs).unresolved
 }
-

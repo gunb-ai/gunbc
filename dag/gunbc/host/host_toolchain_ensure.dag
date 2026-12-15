@@ -34,18 +34,6 @@ import std.realization_reconcile { Converged, NotConverged }
 
 type HostToolchainKind = BuildCache | CodexRuntime | OsInstallActuator | CompilePool
 
-// Compatibility specialization, not the Ensure abstraction: HostToolchainKind is the closed
-// selector for the existing HostEffect adapters reachable from this entrypoint. Generic convergence
-// semantics live in gunbc.ensure; dispatch requirements in gunbc.roadmap.roadmap_execution_contract. Cargo,
-// rustc, provider auth, and future task dependencies must not join this enum merely because their
-// callers say ensure; they need their own typed observation/plan/readback adapters and may then
-// reuse generic Ensure.
-//
-// CompilePool was admitted against that bar, and the three parts are nameable: observation
-// gunbc.compile_pool_observe observe_compile_pool_slice, plan gunbc.compile_pool_ensure
-// admit_ensure_compile_pool_slice, read-back that same admission re-derived from a fresh
-// observation after the install. Listed because the bar was met, not because its caller says
-// ensure.
 data host_toolchain_ensure_srv3_fork_scaffold: Disposition = Terminal {
   reason: "srv3_os_install_actuator_toolchain_ensure thinned to host_toolchain_ensure(host: srv3, kind: OsInstallActuator) — no behavioral fork remains."
 }
@@ -59,31 +47,11 @@ data host_toolchain_ensure_apply_dispatch_scaffold: Disposition = Scaffold {
   }
 }
 
-// Access is DERIVED FROM THE TARGET HOST, never looked up independently from the requested host.
-// Before 2026-07-24 these were two parallel decisions: host_toolchain_target_host_under was
-// kind-aware (srv3 + OsInstallActuator resolves to the SELECTED actuator host) while the access
-// lookup keyed on the requested host alone and pinned srv3 to ci_deploy_srv1_operator_access. Two
-// silent defects followed. (1) A BuildCache request for srv3 targeted srv3 but authenticated to
-// srv1, so the provisioning effect would have landed on the WRONG MACHINE and reported success — a
-// gunbc.design_argument::fail_closed fail-open, the exact kind this lane adds. (2) The srv1 pin is correct only in the actuator
-// selector's UNSATISFIABLE FALLBACK arm; whenever ActuatorSelected names a different host the
-// access still pointed at srv1. Pairing target and access in one return value makes the
-// disagreement unwritable (gunbc.design_argument::fail_closed construction over validation) rather than flagged afterwards.
-// Consequence: this module no longer consumes ci_deploy_srv1_operator_access, which is
-// construction-identical to host_identity_srv1_access (same principal, host, transport, privileged
-// commands — witnessed by host_toolchain_srv1_access_rows_are_one_concept); that gunbc.design_argument::single_authority nickname still
-// has consumers elsewhere and its corpus-wide dissolution is a separate lane, not smuggled in here.
-
 type HostToolchainReach = ResolvedHostToolchainReach {
   target: ComputeHost,
   access: DeployAccess,
 }
 
-// The toolchain's direct-access concern, keyed by the host's stable handle rather than dispatched by
-// an arm per machine. Each row is one justified fact about one host's DeployAccess -- the same
-// host_identity_srvN_access facts that the arm-per-host form read -- so adding a host is a row here
-// and never a new arm. A handle with no row is a typed access-absent (the caller's ReachAccessAbsent
-// arm), never a borrowed default from another host.
 type HostToolchainDirectAccessRow {
   host: HostIdentity
   access: DeployAccess
@@ -111,12 +79,6 @@ type HostToolchainReachOutcome
   | ReachAccessAbsent { target_identity: HostIdentity }
   | ReachActuatorUnsatisfiable { reason: String }
 
-// WHY THIS IS NOT AN Optional<ComputeHost>. "The host is absent from the compute inventory" and
-// "the actuator selection satisfied no candidate" are different facts with different remedies, and
-// collapsing them into Absent made the second report the first -- an invented inventory-absence
-// cause for a selection refusal, which is a fabricated location for a real failure (
-// gunbc.design_argument::fail_closed: a typed, LOCATED diagnostic). The refusal reason produced by
-// select_os_install_actuator_host is carried through to the exit rather than discarded.
 type HostToolchainTargetHost
   = TargetHostResolved { host: ComputeHost }
   | TargetHostAbsentFromInventory

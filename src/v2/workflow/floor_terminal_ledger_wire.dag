@@ -66,96 +66,14 @@ import v2.workflow.floor_terminal_ledger {
   ReachabilityUnobserved
 }
 
-// ONE GRAMMAR, READ IN BOTH DIRECTIONS, FOR THE ARTIFACT THE SCHEMA ALREADY DESCRIBES.
-//
-// `v2.workflow.floor_terminal_ledger` says a ledger "is published atomically under its final
-// name" and carries "a footer with the row count and a digest over the rows". Until this module
-// there was no such artifact: the rows were consumed in-process and the sentence described an
-// intention. This is the wire form, and it is authored ONCE and read in both directions per
-// gunbc.design_argument::closed_grounded_substrate -- `render_*` selects a production forward, `parse_*` selects from the same
-// productions backward. A second, separately-authored reader would be the N x M adapter pair that
-// section exists to refuse, and it would also be undetectable: two hand-written halves of one
-// grammar agree until the day they do not.
-//
-// THE SEED DOES NOT RE-IMPLEMENT ANY OF THIS. It holds the rows and performs the host write; the
-// bytes are produced by calling into this module, the way `cli_run` already calls
-// `wire_fnv1a64_content_hash_hex` rather than hashing in Rust beside it. That is what keeps the
-// artifact from becoming a THIRD representation beside the schema and the seed's mirror -- the
-// mirror is declared debt already, and answering it by minting another copy would be the fix
-// that deepens the defect.
-//
-// WHAT THAT COUPLES, DECLARED RATHER THAN DISCOVERED: once the bytes come from EVALUATING this
-// module, the evidence path depends on the interpreter. An interpreter defect makes the ledger
-// unwritable, and by this schema's own admission rule unwritable evidence is not green -- so a
-// run whose witnesses ALL PASSED still reds. That is the intended direction and not an oversight:
-// the alternative is a run that goes green while its evidence is silently missing, which is the
-// instrumentation being optional exactly when it fails. It is written here because the first
-// person to hit it will otherwise read it as the ledger being fragile rather than as a trade
-// somebody made on purpose.
-//
-// The failure is also not silent in the other direction: an interpreter defect that produced
-// WRONG bytes rather than none is caught by the round trip -- the digest is recomputed from the
-// rows a reader parses and compared to the footer the writer emitted.
-
-// THE FORMAT VERSION IS PART OF THE CONTRACT, SO A CHANGED VOCABULARY CHANGES THE NAME.
-//
-// This was `/1` while the route-gap tag widened from one spelling to three. Nothing published today
-// carries the old tag -- the publish target lives under `target/`, no tracked file holds it in field
-// position, and no consumer reads a ledger back -- but an EMPTY POPULATION DOES NOT MAKE THE NAME
-// HONEST. gunbc.design_argument::single_authority: within one naming surface and one declared effective version, holding
-// the name constant may not silently change the obligations; a materially different contract needs a
-// materially different name. A `/1` ledger written before this change and read after it would be
-// FORMAT-ADMITTED and then refused at its rows, which reports the wrong defect.
-//
-// THE ALTERNATIVE WAS REFUSED. Retaining `route-gap` as a legacy read arm alongside the three would
-// re-open the exact fail-closed property the refusing readback exists to provide: it would make one
-// terminal readable under two vocabularies, which is the meaning fork this widening removes. The
-// version bump instead sends an old ledger to `a_ledger_in_an_unrecognized_format_is_unreadable_not_empty`
-// -- a typed, located refusal naming the real cause, which is that the reader is newer than the file.
 data ledger_wire_format: String = "gunbc-terminal-ledger/2"
 
 data ledger_wire_footer_tag: String = "#end"
 
-// A REFUSED LEDGER STILL LEAVES ITS ROWS, UNDER A NAME THAT CANNOT BE MISTAKEN FOR EVIDENCE.
-//
-// An earlier revision returned only a reason and an offending identity, and the seed then wrote
-// nothing at all. That is the instrumentation-optional shape one turn up: the diagnosis
-// disappears on precisely the run where something went wrong, so an operator holding a refusal
-// that names ONE identity has no way to tell whether the defect is isolated to that row or spans
-// every row of a whole terminal shape -- the other ten thousand rows, which are the only thing
-// that answers it, are gone with the file.
-//
-// So a refusal carries a DIAGNOSIS: every row the seed sent, in the seed's own words, plus the
-// refusal. It is not a degraded ledger and cannot be read as one -- its first field is a
-// different format token, so `parse_ledger` refuses it as `ledger-format-unrecognized` rather
-// than parsing it as a short run. That is the naming convention made structural: a partial file
-// being cited as a ledger has no spelling, instead of being forbidden by a rule someone must
-// remember. The floor still goes non-green; nothing here mints a receipt.
-// THE DIAGNOSIS FORMAT MOVES WITH IT, because a refused ledger keeps every row and therefore carries
-// the same tag vocabulary. Leaving it at `/1` would version one half of a contract whose two halves
-// spell terminals identically.
 data ledger_partial_format: String = "gunbc-terminal-ledger-partial/2"
 
-// THE UNPUBLISHED TOKEN IS DECLARED HERE, and an unrecognised snapshot field REFUSES rather than
-// being read as unpublished. "anything I could not decode is a local run" would be the absorbing
-// fallback: a typo'd commit id would silently downgrade a candidate-bound ledger to an unbound
-// one, which is the direction that loses evidence quietly.
 data ledger_unpublished_snapshot_wire: String = "unpublished"
 
-// THE SNAPSHOT IS RENDERED AS BARE LOWERCASE HEX, decoded back through git's own untagged
-// decoder, and this is a deliberate departure from a sentence in the cited authority.
-//
-// `git_object_id_untagged_hex_note` says our own wires "stay family-prefixed
-// (<family>:<hex>, render/parse_git_object_id_wire)". Those two functions exist -- in
-// `gunbc.merge_admission_subject`, a PRODUCT-layer module -- and that is the reason not to use
-// them here: a `v2.workflow` module would be taking a dependency on merge admission in order to
-// render a git object id, which is a worse coupling than using the extdeps authority the type
-// already belongs to. So this wire reuses that authority in both directions instead:
-// `git_object_id_wire_hex` forward and `git_object_id_from_untagged_hex` backward, the latter
-// being the module's own decoder for text git itself produced -- which is exactly what
-// `GITHUB_SHA` is. Nothing is re-derived locally: the width-to-family inference stays inside the
-// authority that owns it, and this wire's own format token already discriminates it, so the
-// family prefix would be carrying a distinction the header line makes anyway.
 fn render_repository_snapshot(snapshot: RepositorySnapshot) -> String {
   match snapshot {
     UnpublishedWorkingTree => ledger_unpublished_snapshot_wire
@@ -183,23 +101,11 @@ fn ledger_wire_separator() -> String {
   "\t"
 }
 
-// A FIELD THAT COULD CONTAIN THE SEPARATOR IS REFUSED, NEVER SANITIZED.
-//
-// The neighbouring `required_floor_disposition` writer does `.replace(['\t','\n'], " ")`, which
-// silently rewrites the fact it is recording: a route name containing a tab is published as a
-// different route name and nothing anywhere reports that it happened. That is the fabricated
-// plausible output at the serialization boundary. Here a field carrying a separator makes the
-// ledger UNRENDERABLE, with a typed reason, because a ledger whose fields were quietly rewritten
-// is not evidence about the run that produced it.
 fn ledger_wire_field_is_clean(field: String) -> Bool {
   field.split(delimiter: "\t").length() == 1
     && field.split(delimiter: "\n").length() == 1
 }
 
-// A DELIMITER JOIN WRITTEN LOCALLY, which is the corpus idiom rather than a nickname: there is no
-// single `join` authority in `std` to reuse -- `extdeps/github/expressions`, the TypeScript and
-// JSON emitters and several witnesses each carry their own. Minting the shared one is a real gunbc.design_argument::minimize_redundancy
-// consolidation and it is not this change's subject, so this stays local and stays small.
 fn ledger_wire_join(fields: List<String>) -> String {
   match fields.first() {
     Absent => ""
@@ -231,22 +137,6 @@ fn parse_expectation(wire: String) -> ClaimExpectation? {
   }
 }
 
-// THE TERMINAL IS RENDERED AS TAG PLUS DETAIL, one field each, so the arms stay distinguishable
-// after a round trip. Collapsing the detail into the tag would make `RouteGap { route: "shell" }`
-// and `HostToolUnresolved { name: "shell" }` render alike, and the reader would have to guess --
-// which is the state-space conflation the disposition projection was built to avoid, arriving one
-// layer down at the wire.
-// THE TAG DESCENDS INTO THE SAFETY OUTCOME, and the `BudgetRefused` arm below is where that was
-// missing. Wildcarding `safety` gave ONE tag to an interruption (no verdict, elapsed is a LOWER
-// BOUND) and to a claim that reached its verdict and was reclassified on an EXACT cost -- two
-// facts with opposite remedies, told apart by the model that arm already carries and then thrown
-// away on the way to the wire. This is the erasure that outlasts the others: the tag is what a
-// reader of the PUBLISHED LEDGER FILE joins on, so it was durable in the artifact rather than
-// transient in a log line.
-//
-// A BUDGET TERMINAL CARRYING "WITHIN LIMITS" IS A CONTRADICTORY PAIRING, not a third reading of
-// the cost. It gets its own tag rather than being folded into either real arm: folding it would
-// publish a refusal or a completion that no measurement supports.
 fn render_terminal_tag(terminal: ClaimAttemptTerminal) -> String {
   match terminal {
     Returned { observation: o } =>
@@ -271,17 +161,6 @@ fn render_terminal_tag(terminal: ClaimAttemptTerminal) -> String {
   }
 }
 
-// THE TAG DESCENDS INTO THE GROUND, EXACTLY AS IT ALREADY DESCENDS INTO THE SAFETY OUTCOME. That
-// precedent is three arms above this one and it was set for the same reason: a closed sub-coproduct
-// that changes the REMEDY belongs in the field a reader of the published ledger joins on, while the
-// free-form String belongs in the detail. So the ground picks the tag and the operation is the
-// detail, and no new wire column is needed -- the row stays four fields and every other arm renders
-// byte-identically.
-//
-// EVERY ONE OF THESE THREE TAGS READS BACK TO `RouteGapBeforeVerdict`, which is what keeps this a
-// WIDENING rather than a behaviour change: the disposition every existing consumer decides on is
-// unchanged, and what becomes newly representable is only the distinction between three grounds
-// with three different remedies.
 fn render_route_gap_ground_tag(ground: FloorRouteGapGround) -> String {
   match ground {
     UnpublishedMockCase => "route-gap-unpublished-mock-case"
@@ -329,11 +208,6 @@ fn render_row(row: ClaimTerminalRow) -> String {
   ])
 }
 
-// THE DIGEST IS COMPUTED OVER THE RENDERED ROWS, NOT OVER THE TYPED ONES, because the artifact is
-// what a later reader holds: a digest over values the reader cannot see could not be recomputed
-// by anyone, and an unrecomputable digest is decoration. Every hashed line is prefixed, so no
-// input to `content_hash_atom` can be empty -- the `NonEmptyStr` refinement then has no reachable
-// refusal here rather than a runtime one nobody would expect at a serialization boundary.
 fn ledger_rows_digest(rows: List<ClaimTerminalRow>) -> Fnv1a64Structural {
   fold(
     rows,
@@ -375,7 +249,6 @@ fn render_footer(rows: List<ClaimTerminalRow>) -> String {
   ])
 }
 
-// RENDER IS TOTAL OR IT REFUSES; IT NEVER PRODUCES A DAMAGED LEDGER.
 type LedgerRender
   = LedgerRendered { text: String }
   | LedgerUnrenderable { reason: Symbol, offending: String, diagnosis: String }
@@ -390,11 +263,6 @@ fn ledger_unclean_fields(rows: List<ClaimTerminalRow>) -> List<String> {
   )
 }
 
-// THE DIAGNOSIS IS RENDERED FROM WHAT THE SENDER SENT, DELIBERATELY WITHOUT REPAIR. Fields are
-// written raw -- including the separator-carrying field that may have caused the refusal --
-// because a diagnostician needs to see the byte that broke the grammar, and a sanitized
-// diagnosis of a sanitization defect would be useless. It carries no footer: nothing about it
-// can look finalized.
 data ledger_partial_refusal_tag: String = "#refused"
 
 fn render_partial_header(repository_snapshot: String, prepared_subject: String, roster_identity: String) -> String {
@@ -406,20 +274,6 @@ fn render_partial_header(repository_snapshot: String, prepared_subject: String, 
   ])
 }
 
-// THE REFUSAL LINE STATES HOW MANY ROWS FOLLOW IT, and that number is the diagnosis's own
-// self-check.
-//
-// A raw TAB breaks a field, which is exactly what a diagnostician must see. A raw NEWLINE is a
-// different risk: it breaks the LINE STRUCTURE the human reader is relying on. One row carrying
-// a newline appears as two, and a row carrying `#refused …` after a newline would show a reader
-// a refusal reason the sender never wrote. Nothing parses this file, so the victim is a person
-// rather than a program -- and a person is precisely who it is for.
-//
-// Escaping the newline would sanitize the evidence and make this a second representation of the
-// row. Stating the count does not: a reader comparing the stated count against the lines they
-// observe detects the forgery, the same construction as `rows recovered vs lines read` in the
-// parser -- a self-check that cannot disagree with itself, because the number is written by the
-// same fold that writes the rows.
 fn render_partial_refusal_line(reason: Symbol, offending: String, row_count: Int) -> String {
   ledger_wire_join(fields: [
     ledger_partial_refusal_tag,
@@ -511,21 +365,6 @@ fn render_ledger(binding: LedgerBinding, rows: List<ClaimTerminalRow>) -> Ledger
   }
 }
 
-// READING THE ARTIFACT BACK, AND THE FIDELITY BOUNDARY STATED RATHER THAN ASSUMED.
-//
-// A reader holding the published file needs exactly what the obligation names: WHICH identities
-// terminated, what each was expected to do, and what each actually reached. The wire preserves
-// those three exactly. It does NOT preserve the numeric payload inside `SafetyInterrupted`
-// (`elapsed_cpu_at_least`, `elapsed_wall_at_least`) or the `probed` list inside
-// `HostToolUnresolved` -- those are cost and infrastructure telemetry, not per-identity evidence,
-// and they have their own receipts.
-//
-// So the readback row is a DIFFERENT TYPE from `ClaimTerminalRow` rather than a partially-filled
-// one. A `ClaimTerminalRow` reconstructed with zeros where the file carried nothing would be a
-// fabricated plausible value: the reader could not tell an interruption at 0ms from one whose
-// timing the wire never held. The law this module proves is therefore stated at the grain the
-// wire is lossless on, and the type makes the boundary visible instead of leaving a reader to
-// discover it from a zero.
 type LedgerReadbackRow {
   qualified: String
   expectation: ClaimExpectation
@@ -564,13 +403,6 @@ fn readback_rows_digest(rows: List<LedgerReadbackRow>) -> Fnv1a64Structural {
   )
 }
 
-// EVERY FIELD IS EXTRACTED BY MATCHING, NEVER BY CASTING AN OPTIONAL.
-//
-// `fields.first() as String` type-checks and renders the WRAPPER -- a field would silently become
-// the text `Present { value: … }` in the parsed row, with no diagnostic anywhere. That is the
-// fabricated plausible output at its quietest: the parse succeeds, the row looks populated, and
-// the identity it carries is not the identity the file holds. So each field is taken through a
-// match whose absent arm refuses the whole line.
 fn ledger_wire_field_at(fields: List<String>, index: Int) -> String? {
   fields.skip(n: index).first()
 }
@@ -611,14 +443,6 @@ fn parse_readback_row(line: String) -> LedgerReadbackRow? {
   }
 }
 
-// THE READBACK REFUSES THE WHOLE FILE ON ANY DEFECT, and this is the arm most tempting to widen.
-//
-// The available shortcut is to skip lines that do not parse and return the ones that do. That is
-// the empty-observation narrow: a truncated ledger would read back as a SHORTER but well-formed
-// population, the reconciliation would name the dropped identities as never having terminated,
-// and the run would be blamed for losing claims it in fact executed. One unreadable line means
-// the reader does not know what the file says, and "I could not read it" is not "these rows are
-// what happened".
 fn parse_ledger(text: String) -> LedgerReadback {
   let lines = text.split(delimiter: "\n")
   if lines.length() < 2 {
@@ -655,14 +479,6 @@ fn ledger_wire_field_or_empty(fields: List<String>, index: Int) -> String {
   }
 }
 
-// PARSING THE BODY: EACH LINE YIELDS EXACTLY ONE ROW OR NONE, so a shortfall between the lines read and the rows
-// recovered IS the count of lines that would otherwise have been dropped. This is written as a
-// length comparison rather than by searching the mapped list for an absent element because the
-// search was WRONG and shipped green: `filter(parsed, r => match r { Absent => true ... })`
-// found nothing while `flat_map` over the same list dropped a row, so the damaged file parsed
-// as a shorter well-formed ledger -- the empty-observation narrow, committed inside the very
-// function this annotation describes. Measured, not reasoned: a ledger with one damaged
-// line read back as `read:1`.
 fn parse_ledger_body(lines: List<String>, header_fields: List<String>) -> LedgerReadback {
   let body = lines.skip(n: 1)
   let footer_index = body.length() - 1
@@ -695,17 +511,6 @@ fn parse_ledger_body(lines: List<String>, header_fields: List<String>) -> Ledger
   }
 }
 
-// THE FOOTER COUNT IS COMPARED IN ITS WIRE FORM, and that is a construction choice rather than
-// laziness. The host `parse_int` answers `Value::Null` for any text it cannot read, so a footer
-// reading `twelve` -- or one truncated mid-digit -- would arrive as an absent Int that some arm
-// then has to interpret, and every available interpretation is a fabrication: zero rows, the
-// parsed row count, or a silent skip. Rendering the expected count and comparing text has no such
-// arm. It is total, it needs no failure branch, and a footer that does not say what the planned
-// population says fails the comparison whatever it says instead.
-//
-// The referent is the PLANNED count the caller already holds, never the rows this reader parsed:
-// comparing the footer to the rows read is an identity, and a truncation that also rewrote the
-// footer would agree with itself.
 fn readback_footer_count_agrees(readback: LedgerReadback, planned_rows: Int) -> Bool {
   match readback {
     LedgerUnreadable { reason: _, at: _ } => false
@@ -720,9 +525,6 @@ fn readback_footer_count_agrees(readback: LedgerReadback, planned_rows: Int) -> 
   }
 }
 
-// THE DIGEST IS RECOMPUTED FROM THE ROWS THE READER PARSED AND COMPARED TO THE ONE THE FILE
-// CARRIES. This is the only check in the module that can catch a file whose rows were edited
-// while its count was left alone -- the count says how many, the digest says which.
 fn readback_digest_agrees(readback: LedgerReadback) -> Bool {
   match readback {
     LedgerUnreadable { reason: _, at: _ } => false
@@ -737,23 +539,6 @@ fn readback_digest_agrees(readback: LedgerReadback) -> Bool {
   }
 }
 
-// THE DISPOSITION SURVIVES THE ROUND TRIP, AND THIS IS THE PROPERTY THE ARTIFACT EXISTS FOR.
-//
-// A file that preserved identities but lost what happened to them would satisfy every structural
-// check in this module and answer none of the obligation's question. So the wire's tag is chosen
-// to determine the disposition exactly, and the test beside this asserts agreement with
-// `claim_disposition` over EVERY terminal shape -- not a sample -- because a tag collision would
-// show up in exactly one arm and nowhere else.
-//
-// An unrecognised tag refuses. It does not fall through to a default disposition: a ledger
-// written by a newer format and read by this one must say "I cannot read this", never "everything
-// I could not parse passed".
-//
-// THE TYPED-REFUSAL TAG, mirroring `cli_run.rs claim_terminal_tag`'s `ExitFailure` arm. It reads
-// back to the SAME dispositions as "returned-false" — a typed `ProcessExit::ExitFailure` is a
-// failing verdict, and the refusal reason it carries is the detail field's payload, not a
-// different disposition. The seed's vocabulary distinguishes the return shape; this arm keeps
-// that distinction readable here instead of refusing a ledger the seed can now produce.
 fn readback_disposition(row: LedgerReadbackRow) -> ClaimDisposition? {
   if row.terminal_tag == "runtime-errored" {
     Present { value: RuntimeErroredBeforeVerdict }
@@ -816,29 +601,6 @@ fn readback_disposition(row: LedgerReadbackRow) -> ClaimDisposition? {
   }}}}}}}}}}}}}}}
 }
 
-// ── THE SEED-FACING SURFACE, AND THE MIRROR COMPARATOR THAT COMES WITH IT ──────────────────
-//
-// The seed holds the rows and performs the host write; the BYTES are produced here. Something
-// must still cross the boundary, because two type systems have to meet somewhere: the seed says
-// which terminal arm a claim reached, and it says it in this module's vocabulary rather than its
-// own. That crossing is the irreducible part. What is NOT irreducible is it being unchecked.
-//
-// `cli_run.rs` computes a disposition for every row from `ClaimOutcome` and `expected_red`. This
-// module computes one from the wire tag and the expectation. They are INDEPENDENT derivations of
-// the same fact over the same row, so the seed sends both its tag and its disposition, and a row
-// whose two answers disagree makes the whole ledger UNRENDERABLE with a typed reason.
-//
-// This is the production half of `TerminalDispositionWireAgreement`, whose rung, guarantee, stated
-// non-claim and coverage bound are declared once in `v2.workflow.floor_terminal_ledger`'s schema
-// note. They are NOT restated here: two accounts of one standing drift apart, and the one a reader
-// finds first wins rather than the one that is right.
-//
-// What belongs here is only what this code does. The comparator runs in production on every row
-// rather than as an offline audit, so a divergence between the two mappings stops the line instead
-// of being discovered later. It catches divergence in the MAPPINGS; the type DECLARATIONS are the
-// separate `SeedDagTerminalSchemaDeclarationLockstep` class and this does not touch them. An
-// unknown tag or an unknown disposition label refuses on the same arm, so a seed built against a
-// newer vocabulary cannot publish a ledger this module would read differently.
 type SeedLedgerRow {
   qualified: String
   expectation_wire: String
@@ -893,12 +655,6 @@ fn admit_seed_row(row: SeedLedgerRow) -> SeedRowAdmission {
   }
 }
 
-// THE ROSTER IDENTITY IS DERIVED HERE, NOT SUPPLIED, and that removes the last thing the seed
-// could have fabricated. It is a fold over the identities actually being published, so it cannot
-// disagree with the population it names -- a supplied roster identity could, and a binding whose
-// roster identity described a different roster than the rows is worse than no roster identity at
-// all. The seed has no such value to hand over anyway: nothing in `run_required_floor` computes
-// one, and inventing a parameter for a fact that does not exist is how hollow carriers start.
 fn seed_roster_identity(rows: List<SeedLedgerRow>) -> Fnv1a64Structural {
   fold(
     rows,
@@ -1013,25 +769,6 @@ fn render_ledger_from_seed(
   }
 }
 
-// ── THE OUTCOME-FACING SURFACE: THE SEED NAMES THE OUTCOME KIND, THIS MODULE OWNS WHAT IT MEANS ──
-//
-// `render_ledger_from_seed` asks the seed for a tag, a detail and a disposition per row, which
-// makes the seed author a second outcome-to-tag mapping beside `render_terminal_tag`. This surface
-// removes that mapping: the seed sends the NAME of the `ClaimOutcome` variant it reached and the
-// facts that variant carries as strings, and the tag, the detail and the disposition are all
-// derived here, once. The seed's disposition field is therefore derived from the same tag it is
-// compared with, so the `seed-disposition-disagrees` refusal cannot fire on this path: its check
-// guarded a second mapping and this surface has none.
-//
-// A ROW IS THE DECLARED RECORD `OutcomeRow` (qualified name, expectation wire, outcome kind, detail,
-// exit code, ground), so a row of the wrong shape has no constructor. A field a kind does not carry
-// is the empty string. An unknown kind refuses with its own typed reason; there is no
-// default tag, because a default is the plausible output that reads as a verdict nobody reached.
-// THE OUTCOME KIND AND THE HERMETIC GROUND ARE CLOSED SUMS, DECLARED HERE. The seed's `ClaimOutcome`
-// has exactly these variants; every arm below matches the type, so a variant added here without an
-// arm fails to compile, and an illegal kind has no constructor. A name crosses the host boundary
-// as a String at ONE parse step (`parse_outcome_kind`, `parse_outcome_ground`), which is where an
-// unrecognized name refuses; nothing after it handles a string kind.
 type OutcomeKind
   = OutcomeKindPass
   | OutcomeKindFail
@@ -1067,11 +804,6 @@ fn parse_route_gap_ground(name: String) -> FloorRouteGapGround? {
   }}
 }
 
-// THE SEED'S REACHABILITY OBSERVATION CROSSES AS A NAME PLUS THE OPERATIONS IT NAMES, parsed once
-// into the existing `ClaimPreemptionReachability`. `unobserved` is the seed's `SurfaceUnarmed`: no
-// reachability surface was armed, which lands in `ReachabilityUnobserved` and is never read as
-// `CooperativelyPollable`. Several operations travel comma-joined in the one `operation` field the
-// existing arm carries.
 fn parse_preemption_reach(name: String, operations: String) -> ClaimPreemptionReachability? {
   if name == "unobserved" { Present { value: ReachabilityUnobserved } } else {
   if name == "cooperatively-pollable" { Present { value: CooperativelyPollable } } else {
@@ -1085,12 +817,6 @@ type OutcomeRowDerivation
   = OutcomeRowDerived { row: SeedLedgerRow }
   | OutcomeRowRefused { reason: Symbol, offending: String }
 
-// `cpu_ms` / `wall_ms` are the measured claim cost the seed's receipt carries, as Ints because the
-// sum fields they fill (`ClaimSafetyOutcome` observed_cpu / observed_wall / elapsed_*_at_least) are
-// Int today: the declared gap `required_floor` `flat_scalar_millisecond_fields_dissolve_on` (no
-// verified Int/Nat bridge to `std.measure` Millisecond). They convert together with those fields
-// when that condition is met; converting only here would add an unverified bridge (review 85268). `reach` and
-// `reach_operations` are the receipt's reachability observation (see `parse_preemption_reach`).
 type OutcomeRow {
   qualified: String
   expectation_wire: String
@@ -1109,11 +835,6 @@ type OutcomeRefusal {
   offending: String
 }
 
-// THE ROW BECOMES A `ClaimAttemptTerminal`, the one terminal sum, and tag and detail are then
-// rendered by `render_terminal_tag` / `render_terminal_detail` -- no second outcome-to-tag mapping
-// lives here (gunbc.design_argument::single_authority, review 85191 on gunbc#14933). `ExitFailure` maps by its code: 1 is
-// the process's own "did not hold" (verdict false), 2 is the harness's no-observation exit
-// (unrepresentable), and any other code has no arm in the sum and refuses typed.
 type OutcomeTerminalDerivation
   = OutcomeTerminalDerived { terminal: ClaimAttemptTerminal }
   | OutcomeTerminalRefused { reason: Symbol, offending: String }
@@ -1198,8 +919,6 @@ fn derive_outcome_row(row: OutcomeRow) -> OutcomeRowDerivation {
   }
 }
 
-// A LEDGER OVER NO ROWS IS NOT A LEDGER: nothing was observed, and an empty file would read as a
-// run that observed and held. It refuses, located at the subject it was asked to speak for.
 fn render_ledger_from_outcomes(
   repository_snapshot: String,
   prepared_subject: String,

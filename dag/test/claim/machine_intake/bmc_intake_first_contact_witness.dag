@@ -36,12 +36,6 @@ test fn w_intake_probe_404_is_a_captured_surface_not_a_failed_login() -> Bool {
     }
 }
 
-// BOTH FIXTURES ARE THE SHAPES THE TRANSPORT REALLY PRODUCES ON AN UNREACHABLE HOST: stdout is
-// the write-out alone ("\n000", because -sS sends curl's message to stderr) and stderr carries
-// the connect text. The earlier form of this claim supplied curl's prose as the STDOUT blob — a
-// shape the operation never emits — so it stayed green while the production refusal printed
-// "\n000". The discriminating REDs are both conjuncts: refusing with the stdout blob again makes
-// the first false, and dropping the stderr binding makes the second false.
 test fn w_intake_probe_unreachable_host_is_not_a_surface() -> Bool {
   match classify_intake_probe(
     reached_host: false,
@@ -63,27 +57,6 @@ test fn w_intake_probe_success_without_write_out_line_is_unreadable() -> Bool {
   }
 }
 
-// THE PROMOTION THIS BRANCH'S TRIGGERS DEPEND ON IS UNCONSTRUCTIBLE, NOT CHECKED, and saying so
-// is the whole correction. IntakeRedfishSurface carries no BmcFirmwareFamily in any arm --
-// RedfishHttpSurface holds an HttpStatus and a blob, HostUnreachable a cause and stderr,
-// WriteOutUnreadable a blob and a cause -- so no total fold from it can reach FamilyObserved
-// without inventing a family from nothing. That is gunbc.design_argument::guarantee_ladder rung 4: the invalid state
-// has no constructor in the canonical model, and validation is unnecessary because the bad state
-// cannot be written.
-//
-// AN EARLIER REVISION OF THIS FILE "PROVED" IT INSTEAD, AND THE PROOF WAS A DECORATION (review
-// 68252). It defined a fold from surface to standing that discarded its argument and returned the
-// same constant in every arm, so a 200 and a 404 answered unobserved for any input whatsoever;
-// the promotion it claimed to forbid lived in this test file and no production path could redden
-// it. The operator asked for that RED and I built something that could not go red, then cited it
-// in two frontier triggers as the property they rest on -- the exact shape ten earlier commits on
-// this branch deleted elsewhere, surviving in the one file whose prose defended it.
-//
-// THE RECORDED-CAPTURE DECODE, OVER SUPPLIED DOCUMENTS (gunbc.design_argument::single_authority: the committed file's real read
-// runs once, in test.claim.machine_intake.mtjade1_recorded_manager_capture_witness). Each control states the one
-// gap it must land in, so a decoder that refused for a DIFFERENT reason would red it. The supplied
-// documents carry their own digest, computed here, because the subject of these claims is the
-// decode and binding, not the recorded digest -- that is the live witness's subject.
 fn ami_manager(board_extra: String, model_member: String) -> String {
   join(["\{\"Id\": \"Self\", \"FirmwareVersion\": \"2.11.104000\", ", model_member, "\"Oem\": \{\"Ami\": \{}, \"Amp\": \{\"FruInformation\": \{\"BoardExtra\": \"", board_extra, "\"}}}}"], "")
 }
@@ -107,8 +80,6 @@ fn refused_as_another_link(board_extra: String) -> Bool {
   }
 }
 
-// The second conjunct is the same address in another spelling: it refuses too, because the
-// binding compares what the capture said, not a normalization of it.
 test fn w_a_valid_ami_manager_with_another_mac_does_not_classify_mtjade1() -> Bool {
   refused_as_another_link(board_extra: "70:E2:84:95:33:6C") && refused_as_another_link(board_extra: "70:e2:84:95:33:6b")
 }

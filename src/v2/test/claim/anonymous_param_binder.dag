@@ -22,19 +22,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: anonymous parameter slots (`_`) as minted, unwritable binders -- v2.std.anonymous_binder
-// anonymous_binder_mint_parameter_list, reached through v2.compiler.body_lowering_fold
-// body_lower_domain_from_param_list, and the refusal v2.compiler.resolve raises for a `_` in value
-// position. BOUNDARY: source text in, assembled (normalized + resolved) program out through
-// assemble_program_from_ingest -- the production route, so the lowering, the mint and the resolve
-// frame are all executed by every row. Each specimen is nullary and pure over an inline source and
-// is enrolled in v2.workflow.floor_pure_producer_share, the v2.test.claim.type_param_binder_frame
-// precedent.
-//
-// RED BEFORE THE MINT, MEASURED: (1) refused -- the domain carried two Named `_` edges, which
-// v2.std.node all_names_distinct rejects -- and (3) was ACCEPTED, the body's `_` binding to the slot.
-// MUTATION RECEIPT: anonymous_param_label ignoring its slot (every slot one label) reds (1) and (2).
-
 data apb_artifact: Artifact = Artifact {
   kind: SourceFile,
   id: ^anonymous_param_binder_artifact,
@@ -73,7 +60,6 @@ fn apb_mixed() -> Outcome<ResolvedTree> {
   apb_assemble(src: "module p\n\nfn h(x: Int, _: Int) -> Int { x }\n")
 }
 
-// The domain labels of every Arrow in the resolved tree, in walk order.
 fn apb_domain_label_lists(o: Outcome<ResolvedTree>) -> List<List<Symbol>> {
   match o {
     Rejected { diagnostics: _ } => []
@@ -126,8 +112,6 @@ fn apb_domain_hashes(o: Outcome<ResolvedTree>) -> List<Hash> {
   }
 }
 
-// (1) TWO ANONYMOUS SLOTS ARE ACCEPTED, each under its own minted binder, in slot order, and the
-// program is well formed. RED BEFORE: refused, two `_` labels in one name-keyed Conj.
 test fn apb_two_anonymous_slots_are_accepted_as_distinct_binders() -> Bool {
   match apb_two_anonymous() {
     Rejected { diagnostics: _ } => false
@@ -138,9 +122,6 @@ test fn apb_two_anonymous_slots_are_accepted_as_distinct_binders() -> Bool {
   }
 }
 
-// (2) N IS THE POSITION WITHIN THE SLOT'S OWN BINDER LIST: the same signature at two sites carries
-// the same labels and its domain has the same content hash, and a named neighbour keeps its name
-// while the `_` beside it is slot 2, not slot 1 -- no walk-order or module-wide counter.
 test fn apb_slot_label_is_the_position_in_its_own_binder_list() -> Bool {
   let hashes = apb_domain_hashes(o: apb_two_sites())
   count(hashes) == 2
@@ -153,10 +134,6 @@ test fn apb_slot_label_is_the_position_in_its_own_binder_list() -> Bool {
     && apb_domain_label_lists(o: apb_mixed()) == [[^x, anonymous_param_label(slot: 2)]]
 }
 
-// (3) AN ANONYMOUS SLOT IS NEVER REFERENCEABLE: a `_` in the body refuses
-// resolve_reason_anonymous_parameter_referenced, located at the mention's own authored occurrence
-// (an atom spelled `_` whose occurrence is not synthetic), never at the slot's label.
-// RED BEFORE: accepted, the `_` bound to the slot.
 test fn apb_body_reference_to_an_anonymous_slot_refuses_located() -> Bool {
   match apb_body_reference() {
     Accepted { value: _, diagnostics: _ } => false
@@ -188,8 +165,6 @@ fn apb_diag_at_authored_wildcard(d: Diagnostic) -> Bool {
     }
 }
 
-// (4) THE MARKER IS NOT AUTHORED SPELLING: the recogniser admits every minted label and refuses the
-// authored `_` and an ordinary name, so no reader keyed on it can mistake one for the other.
 test fn apb_recogniser_separates_minted_from_authored() -> Bool {
   is_anonymous_param_label(sym: anonymous_param_label(slot: 1))
     && is_anonymous_param_label(sym: anonymous_param_label(slot: 12))

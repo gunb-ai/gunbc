@@ -27,27 +27,12 @@ import extdeps.bmc.pid_control_decode {
 }
 import extdeps.external_authority { ExternalAuthority }
 
-// THE ANCHOR IS A BINDING, NOT A SECOND URI -- the gate is over programs whose authority
-// extdeps.bmc.pid_control_program declares.
 data extdeps_external_authority_anchor: ExternalAuthority = phosphor_pid_control_external_authority_anchor
 
-// THE GATE THAT STOPS A PARTIAL OBSERVATION FROM BEING CITED AS A COMPLETE PROGRAM. A decode can
-// succeed while leaving members it does not model, and such a program is a perfectly good
-// OBSERVATION and an unusable BASIS FOR POLICY: the residue is exactly the part nobody has decided
-// about, so an intent derived from the represented part would silently drop it on the next write.
-//
-// This is why the gate exists as its own step rather than as a flag on the decode. There must be
-// no interval in which a consumer can hold a decoded program and not know whether it is whole --
-// which is also why it lands in the same change as the decode rather than after it.
 type RepresentabilityRefusal
   = ResidueUnmodeled { identity: JsonOccurrenceIdentity, key: String, residue_count: Int }
   | KnownFieldDefective { identity: JsonOccurrenceIdentity, key: String, cause: NonEmptyStr }
 
-// THE TWO REFUSALS ARE NOT THE SAME FINDING AT DIFFERENT SEVERITIES. Unmodelled residue means this
-// repository is behind the document -- the fix is a model change here. A defective known field
-// means the DOCUMENT is wrong against a field we do model -- the fix is on the host. Collapsing
-// them would send half the work to the wrong place, and the residue case is the one that must not
-// read as an error in the fleet's configuration.
 type ProgramRepresentability
   = FanProgramFullyRepresentable { program: BmcFanControlProgram, semantic_digest: ContentHash }
   | FanProgramNotRepresentable { refusal: RepresentabilityRefusal }
@@ -96,9 +81,6 @@ fn residue_refusal(dispositions: List<MemberDisposition>, total: Int) -> List<Re
     })
 }
 
-// THE DEFECTIVE POPULATION IS REPORTED BEFORE THE RESIDUE, because a document that is wrong about
-// a field we DO understand is the more urgent of the two and the one an operator can act on
-// without waiting for this repository to model anything.
 fn representability_of_partitions(
   partitions: List<ObjectMemberPartition>,
 ) -> List<RepresentabilityRefusal> {

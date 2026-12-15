@@ -36,34 +36,6 @@ import v2.std.symbol_index {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// MEASURED RECEIPTS ABOUT THE LOADED CARRIER, authored as executing rows rather
-// than prose because every one of them was established by running the compiler
-// and every one is the kind of fact that gets rediscovered expensively.
-//
-// EVERY ROW HERE NAMES ITS TREE AND ITS CONDITIONS, and that is not housekeeping.
-// The subject is INLINE, IMPORT-FREE source assembled through
-// module_roots_from_source_root_ingest, with resolution asked of the SYMBOL INDEX
-// ALONE. That is deliberately NOT how an ordinary main-tree compilation answers a
-// name: resolve_atom consults lookup_chain -- scope frames, then the module
-// bindings build_program_namespace populates from the assembled tree's atoms --
-// and reaches the index ONLY on Absent. So a receipt below that reads as a
-// statement about main would be false, and the first draft of receipt 2 was
-// written that way. A measurement whose tree and conditions are unstated is not a
-// fact about anything.
-//
-// These rows describe the carrier the cross-file-provenance lane has to consume.
-// They are deliberately INDEPENDENT of where resolution provenance ends up being
-// emitted: each states a property of an ordinary loaded compilation, so none of
-// them is invalidated by that decision.
-//
-// TWO OF THE THREE RECORD A DEFECT, AND THEY ARE WRITTEN TO GO RED WHEN IT IS
-// FIXED. They assert the state as measured today, which means the row FAILS on
-// the day the underlying repair lands. That is intended and it is the whole
-// value: the repair's author gets a located, named row telling them what changed
-// instead of the fact silently ceasing to be true. What becomes of the evidence
-// at that point is gunbc.design_argument::guarantee_ladder (dissolution on climb)'s to say, not this file's. They are ordinary
-// greens today, so no expected-red admission is involved.
-
 data lcr_producer_text: String = "module lcr.producer\ntype CrossFileMarker { x: Int }\nfn producer_anchor() -> Int {\n  1\n}\n"
 
 data lcr_consumer_text: String = "module lcr.consumer\nimport lcr.producer { CrossFileMarker, producer_anchor }\nfn use_it(m: CrossFileMarker) -> Int {\n  producer_anchor()\n}\n"
@@ -108,11 +80,6 @@ fn lcr_root_nodes() -> FreeMonoid<Node> {
   )
 }
 
-// THE INDEX ALONE, WITHOUT IMPORT ROWS, AND WITH ITS RECORDS. The receipts below ask what the index
-// answers on import-free resolution -- the namespace cut's target, where the index is the only path
-// -- so the import rows the carrier also holds are left out on purpose, by name. The record
-// declarations are not: they are the declared-payload half of what the index answers, and a source
-// that dropped them would answer Absent for a record (adhoc-68dc5afb-a90).
 fn lcr_declaration_source_step(
   acc: FreeMonoid<ModuleBindingSource>,
   tree: NormalizedTree
@@ -170,11 +137,6 @@ fn lcr_globally_bound(name: Symbol) -> Bool {
   }
 }
 
-// Tree readers expressed as NodeFold algebras over the canonical catamorphism.
-// They do NOT recurse themselves: fold_node owns the traversal, and these supply
-// only the per-node seed and the combining step. A bespoke walker here would be a
-// second traversal authority over the shared Node carrier, which being test-local
-// does not excuse -- the substrate has one fold and every consumer consumes it.
 fn lcr_atom_seed(self: Node, wanted: Symbol) -> Int {
   match self.kind {
     TypeNode { connective: Atom { identity: sym } } =>
@@ -233,28 +195,10 @@ fn lcr_atoms_in(module_qn: QualifiedName, wanted: Symbol) -> Int {
   )
 }
 
-// RECEIPT 1 -- A CAPABILITY, and the only row here that is not a defect record.
-// An ordinary loaded compilation is reachable from a SubstrateInputsOnly witness:
-// source TEXT handed to the ordinary front end comes back as real parsed,
-// normalized and grafted module roots, with NO live-tree read anywhere. That
-// matters because the other route to real roots -- the host source-root manifest
-// -- is ReadsLiveTree and is therefore declined by the floor, so a witness that
-// needs a genuine compilation had no executing route before this one.
 test fn a_real_loaded_compilation_is_reachable_without_reading_the_live_tree_holds() -> Bool {
   length(xs: lcr_root_nodes()) == 2
 }
 
-// RECEIPT 2 -- REGRESSION CONTROL, FLIPPED FROM A DEFECT RECORD (gunbc.design_argument::guarantee_ladder (dissolution on climb)). This row was
-// enrolled (#9597) as an expecting-red probe: on the INDEX path -- inline, import-free source,
-// resolution asked of the index alone -- a record TYPE declaration never reached the symbol index
-// while a fn in the same module did, because the type name appeared as a Named edge zero times in
-// the loaded producer root (the partial-drop case namespace_graft named as out of scope). The row
-// said it would go red when that repair landed, and it did: first-parent bisect places the flip at
-// 10e01b1169 (#12033, Pkg11c: variant and record fields lower into declared field identities on the
-// native route), whose lowering keeps the record declaration on the carrier. An expecting-red probe
-// that greens becomes a permanent regression control rather than retiring, so this row now asserts
-// the repaired state -- the type and the fn both reach the index, each named once on the loaded
-// root -- and goes red if record declarations are dropped before indexing again.
 test fn a_record_type_declaration_reaches_the_index_as_a_fn_does_holds() -> Bool {
   let fn_is_indexed = lcr_indexed(dotted: "lcr.producer.producer_anchor")
   let type_is_indexed = lcr_indexed(dotted: "lcr.producer.CrossFileMarker")
@@ -263,16 +207,6 @@ test fn a_record_type_declaration_reaches_the_index_as_a_fn_does_holds() -> Bool
   fn_is_indexed && type_is_indexed && fn_is_named_once && type_is_named_once
 }
 
-// RECEIPT 3 -- REGRESSION CONTROL, FLIPPED FROM A CARRIER-SHAPE RECORD (gunbc.design_argument::guarantee_ladder (dissolution on climb)). Enrolled
-// (#9597) as the measurement that function bodies were still TOKEN-LEVEL in the normalized tree: a
-// raw `{` token atom present in the loaded consumer root while the callee its body names was absent
-// from that root, though globally bound. The row said it would go red when body lowering moved ahead
-// of this carrier, and it did: first-parent bisect places the flip at 0203f8e418 (#11595, v2 lowering
-// stops dropping a call in a brace-bodied fn). The control now asserts the lowered state -- no raw
-// brace token survives in the consumer root, the callee its body names IS a node there, and that
-// callee is globally bound in the index built from these very roots -- so a walk over this carrier
-// that derives a module's body references is admissible, and the row goes red if bodies regress to
-// token level.
 test fn function_bodies_are_lowered_in_the_normalized_carrier_holds() -> Bool {
   let no_raw_token_survives = lcr_atoms_in(module_qn: lcr_consumer_qn, wanted: ^dag_token_lbrace) == 0
   let the_callee_is_a_node = lcr_atoms_in(module_qn: lcr_consumer_qn, wanted: ^producer_anchor) > 0
@@ -280,15 +214,6 @@ test fn function_bodies_are_lowered_in_the_normalized_carrier_holds() -> Bool {
   no_raw_token_survives && the_callee_is_a_node && the_callee_is_indexed
 }
 
-// A RECORD BUILT THROUGH EITHER FORMERLY RECORD-LESS DOOR IS A DECLARED PAYLOAD (adhoc-68dc5afb-a90,
-// from review 70544 on gunbc#12082). Before this change v2.compiler.symbol_index_fill
-// symbol_index_fill_module_root and the deleted symbol_index_fill_module_root_nodes filled
-// declarations with no record carrier, so an index built through them answered Absent from
-// symbol_index_declared_payload_at for `CrossFileMarker` -- the record a resolve-style reader
-// would then take for a binder. Both claims are red on the parent of that change and green on it.
-// The index is asked by PATH, and `CrossFileMarker` is indexed on this load (receipt 2 above), but asked through the
-// declared-payload door, so the answer comes from the carrier captured at normalize and not from any
-// shape the grafted root still shows -- which is the route the claim exists to exercise.
 fn lcr_is_record_payload(index: SymbolIndex) -> Bool {
   match symbol_index_declared_payload_at(
     index: index,
@@ -303,23 +228,10 @@ fn lcr_is_record_payload(index: SymbolIndex) -> Bool {
   }
 }
 
-// The single-root door, called DIRECTLY over the located roots of a real ingest. It used to be
-// reached through its production consumer -- the reference-derived pool of v2.lens.module_graph filled
-// each located root with symbol_index_fill_module_root -- and that consumer is gone: no consumer in
-// the edge fold reads an index out of the pool, so the pool stopped carrying one. The door itself is
-// unchanged; its remaining threaded consumer, v2.compiler.body_lowering_fold, terminates in a parity
-// CLAIM, not in production (stern-ant-257 nit on 1a3c284af4), so it is not the door's claim to
-// production. What keeps this a door rather than a test-only helper is its contract position in the
-// fill family: production fills the same declaration records through the multi-root step
-// symbol_index_fill_module_roots when it builds the resolver context the pool retains.
-// NULLARY AND PURE so the floor prepares it once (v2.workflow.floor_pure_producer_share), as
-// lcr_loaded_roots is: the ingest is the whole cost and neither claim is about it.
 fn lcr_located_roots() -> Outcome<List<LocatedModuleRoot>> {
   located_roots_from_source_root_ingest(ingest: lcr_ingest)
 }
 
-// The fill the lens producer no longer performs, applied here as the door's own input contract: the
-// same roots, the same record/resource declarations the located roots carry.
 fn lcr_single_root_fill_index(items: List<LocatedModuleRoot>) -> SymbolIndex {
   fold_list(
     xs: items,
@@ -343,7 +255,6 @@ test fn a_record_through_the_single_root_fill_is_a_declared_payload_holds() -> B
   }
 }
 
-// The multi-root door this file used to fill through, now the corpus builder over the real carriers.
 test fn a_record_through_the_loaded_corpus_index_is_a_declared_payload_holds() -> Bool {
   lcr_is_record_payload(index: lcr_index())
 }

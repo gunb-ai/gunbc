@@ -39,18 +39,6 @@ import gunbc.gcp_service_enablement {
   ServiceEnablementStateForeign,
 }
 
-// THE BOOTSTRAP I PERFORMED BY HAND, MODELLED SO IT NEVER HAS TO BE PERFORMED BY HAND AGAIN.
-//
-// On 2026-09-16 the gunbai-sheets project, the Sheets and Drive API enablements, and the
-// review-sheet-writer service account were created with curl against an operator token. That
-// worked and left no trace any program can read: the repository's only record of it was a
-// conversation. This module is the repair, and the test of the repair is that running it now
-// answers already-converged for all three rather than creating anything.
-//
-// EVERY STEP IS KEYED ON A NAME THE CALLER SUPPLIES, which is what makes re-running safe: a
-// project id, a service id and a service-account email are all chosen before the call, so the
-// observation that answers "does it exist" is available before and after every write.
-
 type ProjectConvergeObservation
   = ProjectObservedActive { project_id: GcpProjectId }
   | ProjectObservedOtherState { project_id: GcpProjectId, state: GcpProjectLifecycleState }
@@ -63,16 +51,6 @@ type ProjectConvergeOutcome
   | ProjectCreateAccepted { operation_name: String }
   | ProjectConvergeRefused { cause: NonEmptyStr }
 
-// A project in DELETE_REQUESTED is not absent and not usable, and it is the one state where
-// creating would silently do the wrong thing: the id is taken, so the create refuses, and the
-// converge would report a failure whose real cause is a pending deletion nobody mentioned.
-//
-// THE STATE IS DECODED THROUGH THE UPSTREAM'S OWN CLOSED SUM rather than compared as a string. An
-// earlier revision matched the raw value against one literal "ACTIVE" and carried everything else
-// forward verbatim, which put DELETE_REQUESTED, STATE_UNSPECIFIED and a spelling this model has
-// never seen into one arm. A value the upstream does not publish is now its own refusal: it is not
-// "some other state", it is a response this model could not read, and the difference decides
-// whether an operator looks at the project or at the model.
 fn project_observation_from_state(project_id: GcpProjectId, state: String) -> ProjectConvergeObservation {
   match gcp_project_lifecycle_state_from_wire(raw: state) {
     Absent => ProjectStateUnreadable { project_id: project_id, raw: state }
@@ -109,9 +87,6 @@ fn read_project(
   }
 }
 
-// A 404 IS AN ANSWER AND A 403 IS NOT. Resource Manager answers 403 for a project that exists but
-// is not visible to this caller, and folding that to absence would authorize a create whose only
-// possible outcome is a 409 -- reporting a permission problem as a naming collision.
 fn project_refusal_is_absence(status: Int, body: String) -> ProjectConvergeObservation {
   if status == 404 {
     ProjectAbsent
@@ -166,10 +141,6 @@ fn converge_absent_project(
   }
 }
 
-// ProjectCreateAccepted is NOT ProjectAlreadyPresent, and the distance between them is the whole
-// honesty of this arm. projects.create returns a long-running Operation: the project is being made,
-// and only a later projects.get establishes that it was. A converge that reported success here
-// would be reporting an accepted request as a resource.
 fn perform_project_create(
   token: Secret,
   project_id: GcpProjectId,
@@ -204,11 +175,6 @@ fn perform_project_create(
       }
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// API ENABLEMENT. The DECISION already exists in gunbc.gcp_service_enablement; this reads the
-// observation it consumes and performs the plan it produces.
-// ---------------------------------------------------------------------------------------------
 
 type ServiceEnableOutcome
   = ServiceAlreadyEnabled { service_id: NonEmptyStr }
@@ -269,15 +235,6 @@ fn read_service_enablement(
   }
 }
 
-// THE WIRE DECODER ALREADY EXISTS AND THIS MODULE WAS RE-DECIDING IT. gcp_service_enablement
-// service_enablement_from_state_wire folds the serviceusage state through
-// extdeps.cloud.gcp.serviceusage's own closed sum, so spelling "ENABLED" and "DISABLED" here was a
-// second authority for one wire vocabulary -- and a narrower one, since it knew nothing of
-// STATE_UNSPECIFIED beyond falling through. Consuming the existing fold is the whole repair.
-
-// THE PERFORMING HALF OF ENABLEMENT. Reading a state and classifying it establishes nothing about
-// the API being on; until this existed the enablement step observed without ever acting, which is
-// a converge in name only.
 fn converge_service_enablement(
   token: Secret,
   project_id: GcpProjectId,
@@ -320,8 +277,6 @@ fn converge_disabled_service(
   }
 }
 
-// services.enable is a long-running operation like projects.create, so this answers Accepted and
-// never Enabled. The next pass's GetService is what establishes the API is on.
 fn perform_service_enable(
   token: Secret,
   project_id: GcpProjectId,
@@ -398,8 +353,6 @@ fn read_service_account(
   }
 }
 
-// Same discrimination as the project read: only a 404 is an observation of absence, because IAM
-// answers 403 for an account that exists outside this caller's visibility.
 fn service_account_refusal_is_absence(status: Int, body: String) -> ServiceAccountObservation {
   if status == 404 {
     ServiceAccountAbsent
@@ -493,13 +446,6 @@ fn verify_created_service_account(
   }
 }
 
-// THESE DECLARATIONS ARE DANGLING AND THIS IS THE TYPED CARRIER THAT SAYS SO. They were
-// classified in a leading annotation before, which gunbc.design_argument::source_annotations rules out as evidence:
-// no Accepted program can read a comment, so a prose classification is invisible to every
-// consumption check this corpus runs. The rest of this change already uses typed carriers for
-// the same state, and this row makes the two agree. The set below is the exact unreachable
-// closure from this module's entry points, not a sample of it: a frontier that names less than
-// it covers is the defect it was meant to declare.
 data sheets_bootstrap_project_consumer_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.sheets_bootstrap_converge", decl_name: "ProjectConvergeOutcome"),

@@ -52,19 +52,6 @@ import gunbc.live_deploy.apply_legs { deploy_apply_git_worker_subtree_group, Dep
 
 import gunbc.roadmap.roadmap_dashboard_instance { dashboard_git_worker_subtree_path, HostDashboardInstance }
 
-// THE ROUTE, NOT ONLY THE ANSWER. For a consumer the production route used to leave without a creator,
-// each claim joins four facts on srv1_live: the path the consumer WRITES (its runtime layout) is its
-// declared demand's path; that demand is in the live_deploy srv1 transaction's directory list; the
-// transaction's emitter RENDERS the provider's install text for it (owned_directory_apply_steps over
-// a plan that makes no claim about it); and it is ENROLLED in the roster the post-apply readback
-// re-derives over. Enrolment is membership, not an execution of the readback; the protected-tree
-// claims below execute the observation projection and the plan derivation. RED CONTROL: deleting the
-// consumer's row from
-// gunbc.roadmap.dashboard_instance_directories dashboard_instance_directory_demands removes the path
-// from deployment_directory_demands, so the membership, the roster member and the emitted install all
-// go false through the live_deploy route; pointing the layout anywhere but the demand reds the first
-// equality. The keep plan emitting nothing is the inhabited negative: emission follows the decision.
-
 fn demands_contain(spec: DeploymentSpec, path: String) -> Bool {
   any(deployment_directory_demands(spec: spec), t => (owned_directory_path(t: t) as String) == path)
 }
@@ -73,7 +60,6 @@ fn roster_enrols_it_for_readback(spec: DeploymentSpec, path: String) -> Bool {
   any(deployment_member_roster(spec: spec), m => converged_member_eq(a: m, b: DirectoryRoot { path: path as NonEmptyStr }))
 }
 
-// THE DEMAND IS THE INSTANCE'S: the lab's carrier worktree is not in production's transaction.
 test fn another_instances_demand_is_not_in_the_srv1_transaction() -> Bool {
   !demands_contain(
     spec: deployment_spec_srv1(),
@@ -81,17 +67,6 @@ test fn another_instances_demand_is_not_in_the_srv1_transaction() -> Bool {
   )
 }
 
-// ── P1 CONTROL: A PROTECTED FABRIC TREE IS CONVERGED THROUGH THE DEPLOY PRINCIPAL'S PINNED READS ─────
-//
-// The fabric store's root admits only its owner, so its children are invisible to the job user's own
-// listing and stat. The deploy observes through two pinned read-only grants per bound directory
-// (gunbc.executor_privileged_operation ListDirectoryEntries, ReadDirectoryIdentity), which see the tree
-// as it is. These claims supply exactly those reads -- each parent listing naming its child, and the
-// line stat prints for each directory at its REAL derived owner, group and mode -- to the production
-// observation contract (gunbc.owned_directory owned_directory_observe), the production projection
-// (owned_directory_member_of_decision) and the production plan derivation, and require: every member
-// converged, a plan that keeps them all, and a second deployment that emits no install. RED: the same
-// child read the way the unprivileged job user reads it (its parent's listing refused) is unobservable.
 fn derived_stat_line(t: OwnedDirectoryTarget) -> String {
   match owned_directory_mode(t: t) {
     OwnedDirectoryModeRefused { reason: _ } => ""
@@ -104,8 +79,6 @@ fn fabric_tree() -> List<OwnedDirectoryTarget> {
   fabric_storage_directory_demands(realization: prod_role_actuated_realization(), instance: srv1_live_dashboard_instance())
 }
 
-// The privileged reads of a host holding exactly the fabric tree at its derived identities: a listing
-// of a directory names the tree's children of it; a stat of a tree member prints its identity line.
 fn privileged_listing_of_the_tree(dir: FilePath) -> ObserverRead {
   ObserverReadOut {
     stdout: join(map(filter(xs: fabric_tree(), predicate: t => (owned_directory_parent(path: owned_directory_path(t: t)) as String) == (dir as String)), t => owned_directory_basename(path: owned_directory_path(t: t))), "\n"),
@@ -129,8 +102,6 @@ fn fabric_member_as_privileged_reads_see_it(t: OwnedDirectoryTarget) -> Observed
   )
 }
 
-// RED: the child read as the unprivileged job user reads it -- the owner-only parent's listing refused
-// -- is unobservable, so planning refuses rather than installing over it.
 test fn an_unprivileged_read_of_a_protected_child_refuses_the_derivation() -> Bool {
   match first(filter(xs: fabric_tree(), predicate: t => string_contains(s: owned_directory_path(t: t) as String, pattern: "/objects"))) {
     Absent => false
@@ -153,9 +124,6 @@ test fn an_unprivileged_read_of_a_protected_child_refuses_the_derivation() -> Bo
   }
 }
 
-// THE PRINCIPAL HOLDS EXACTLY THE READS THE PLAN SPENDS: srv1's runner-host sudoers grants the job
-// user a pinned stat of every demanded directory and a pinned listing of each demanded directory's
-// parent -- read-only operations on named paths, no path-unrestricted grant.
 test fn the_deploy_principal_is_granted_the_pinned_reads_the_plan_observes_through() -> Bool {
   match runner_host_deploy_for(host: operator_host_srv1) {
     RunnerHostDeployFound { deploy } => {
@@ -167,20 +135,6 @@ test fn the_deploy_principal_is_granted_the_pinned_reads_the_plan_observes_throu
     _ => false
   }
 }
-// ═══════════════════════════════════════════════════════════════════════════════════════════════
-// THE LAB EXISTING-HOST SUBTREE, AND THE PROD/DEDICATED-WORKER SPLIT (WORKER-ROOT-EQUIVALENT-3,
-// typed-effects port of #14246/#14270). The pre-#14660 bash apply rendered these two claims through
-// owned_directory_apply_steps / install_directory_owned_command; #14660 (c11aa231) deleted that
-// substrate and the two claims with it. bright-moth-475's re-point (msg_b23cc40b): the three .git
-// targets (objects/refs/logs) must now be ApplyLegEnsureDirectory legs INSIDE the typed subtree plan
-// naming the declared group, and the other three worker-writable directories stay in the standing
-// deploy_apply_directories_plan -- the SAME partition deploy_apply_directories_plan now enforces by
-// excluding git_worker_subtree_demand_claimed targets. The honest guards (a real derive_member_plan
-// over a supplied briansrls:briansrls observation must PRODUCE the plan, never adopt; an out-of-set
-// directory observed the same way must refuse; a set member under a foreign USER must refuse) are the
-// pure half and are UNCHANGED from the bash version -- only the per-target regroup check, which read
-// the deleted emitter, is re-pointed at the typed legs.
-// ═══════════════════════════════════════════════════════════════════════════════════════════════
 
 fn worker_dir_host_mode_text(t: OwnedDirectoryTarget) -> String {
   match owned_directory_mode(t: t) {
@@ -221,13 +175,6 @@ fn worker_dirs_derivation(dirs: List<OwnedDirectoryTarget>, host_user: NonEmptyS
   )
 }
 
-// THE TYPED PARTITION CHECK. For a target inside the declared worker set, its EnsureDirectory leg must
-// live in the plan its route owns: the three .git children inside the subtree plan, the other three in
-// the standing directories plan -- and it must appear in the OTHER plan not at all (the partition the
-// typed apply enforces by excluding git_worker_subtree_demand_claimed targets from the standing plan).
-// The leg names the TARGET'S DECLARED group (the shared attempt group), never the group found on the
-// host -- which is the difference between a regroup and an adoption. The legs come from the same
-// full-install plan the deploy runs (the subtree group is gated on the plan publishing the tree).
 fn worker_dir_legs_in_the_right_plan(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec, host_group: NonEmptyStr) -> Bool {
   let plan = deploy_witness_full_install_plan(spec: lab_spec)
   let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
@@ -249,11 +196,6 @@ fn worker_dir_legs_in_the_right_plan(t: OwnedDirectoryTarget, lab_spec: Deployme
     && (owner.group as String) != (host_group as String)
 }
 
-// THE DEDICATED ROUTE, SUPPLIED BY THE DECLARED DEDICATED ROW (deployment-stage-ladder L3). With L1's
-// admitted interim change every rostered row answers the service-user arm, so these helpers drive the
-// route's own builders with the dedicated_worker_probe row (DeclaredWorkerAccount { WorkerDedicatedAccount },
-// sharing the lab's repo root). The dedicated members ride full_install_plan as an ARGUMENT; roster
-// MEMBERSHIP is untouched.
 fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
 
 fn dedicated_git_worker_dirs() -> List<OwnedDirectoryTarget> {
@@ -271,11 +213,6 @@ fn dedicated_posture_member() -> List<ConvergedMember> {
   [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }]
 }
 
-// THE SPEC THE DEDICATED GROUP RECEIVES: the base (lab) spec's demands PLUS the declared dedicated
-// row's three git-worker demands. The group's claim filter reads the plan's install decisions, and
-// those mint from the DEMANDS the roster carries -- minting the roster from the bare spec would hide
-// the .git-child demands from the plan and the group would render no ensure legs (the same rule the
-// dedicated_group_legs roster follows in live_deploy_apply_plan_witness).
 fn dedicated_dir_spec_local(base: DeploymentSpec) -> DeploymentSpec {
   DeploymentSpec {
     role_singletons: base.role_singletons,
@@ -308,12 +245,6 @@ fn existing_subtree_derives_the_regroup(lab_spec: DeploymentSpec, dirs: List<Own
   match worker_dirs_derivation(dirs: dirs, host_user: host_user, host_group: host_group) {
     EffectsRefused { refusals: _ } => false
     EffectsDerived { plan } =>
-      // THE INTERIM SHAPE ANSWERS THROUGH THE REAL CONSUMERS. The provider's own three dirs are planned
-      // standing and the host already holds them EXACTLY as that plan demands -- the derivation owes
-      // them NO mutation. The only three mutations are the declared dedicated row's .git children,
-      // regrouped to the shared attempt group. That the count is 3 and not 6 is the interim itself:
-      // when lab-workers-validate-on-the-remote-compile-route cuts the lab onto the dedicated arm, the
-      // lab's own three dirs re-enter the debt and this becomes 6 again.
       count(dirs) == 6
         && plan_mutation_count(plan: plan) == 3
         && all(dirs, t => if is_dashboard_git_worker_directory_demand(t: t)
@@ -324,14 +255,6 @@ fn existing_subtree_derives_the_regroup(lab_spec: DeploymentSpec, dirs: List<Own
   }
 }
 
-// THE SERVICE-USER LAB'S OWN DIRECTORIES ARE PLANNED BY THE PROVIDER (the pre-L1 polarity, which the
-// interim does not change): each carries its EnsureDirectory leg in the lab's STANDING plan -- the
-// provider creates and holds them -- and the interim's only removal is the .git-child family, which
-// left with its declarer (the service-user arm mints no subtree member, so the lab's subtree plan is
-// EMPTY and none of these dirs is claimed by it). The regroup the worker identity does owe runs
-// entirely on the declared dedicated row's children, asserted from the other side by
-// dedicated_git_dir_leg_in_the_right_plan; the host already holds the provider's own dirs as the
-// standing plan demands, so the derivation owes them no mutation -- that is what the count of 3 says.
 fn lab_worker_dir_planned_by_the_provider(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec) -> Bool {
   let plan = deploy_witness_full_install_plan(spec: lab_spec)
   let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
@@ -346,16 +269,6 @@ fn lab_worker_dir_planned_by_the_provider(t: OwnedDirectoryTarget, lab_spec: Dep
     && !any(subtree_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
 }
 
-// THE PROVIDER-STATE ROOT IS THE ONE MEMBER OF THE SET THE DEPLOY CREATES NOTHING FOR -- and that is
-// not drift, it is the modeled division of labor: the root is the provider's CODEX_HOME, and its
-// creator is the FIRST PROVIDER LOGIN, not an install. The readiness route says so through its real
-// consumer: classify_dashboard_provider_readiness, shown an absent state root, answers
-// Pending { ProviderStateRootAbsent } carrying the login remediation for exactly this path (the
-// pre-existing main red this witness now names: a stale expectation that the standing plan owed the
-// leg; the standing plan does not mint it, and the readiness Pending is the live creator arm). The
-// deploy therefore carries NO leg for it in either plan -- asserting that, plus the readiness answer,
-// is the arm staying loud: if the deploy ever starts minting the leg, or readiness stops answering
-// Pending for its absence, this is red.
 fn lab_provider_state_root_favors_the_login_remediation(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec) -> Bool {
   let plan = deploy_witness_full_install_plan(spec: lab_spec)
   let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
@@ -385,11 +298,6 @@ fn lab_provider_state_root_favors_the_login_remediation(t: OwnedDirectoryTarget,
     }
 }
 
-// THE .git CHILD DEMANDS RIDE THE DEDICATED ROUTE (deployment-stage-ladder L3). With every rostered row
-// answering the service-user arm, the ONLY plan that renders their EnsureDirectory legs is the subtree
-// group decided WITH the declared dedicated row's members. Each child demand must appear there, named
-// with the shared attempt group -- its DECLARED group, never the host's -- and must appear nowhere in
-// the lab's standing plan: the dedicated row mints them, nothing else may adopt them.
 fn dedicated_git_dir_leg_in_the_right_plan(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec, host_group: NonEmptyStr) -> Bool {
   let own_plan = match dedicated_group_plan(spec: lab_spec) {
     ApplyPlanReady { legs } => legs
@@ -422,9 +330,6 @@ test fn the_existing_lab_subtree_is_planned_by_the_provider_and_nothing_outside_
     dashboard_instance_dispatch_worktree_directory(instance: lab),
     dashboard_instance_dispatch_attempt_state_directory(instance: lab),
     dashboard_instance_provider_state_directory(instance: lab),
-  // THE THREE GIT-WORKER DEMANDS ARE MINTED BY THE DECLARED DEDICATED ROW (L3): the interim lab row
-  // answers the service-user arm and mints none, so the six-member existing subtree is the lab's three
-  // dispatch/provider directories beside the probe's three (the probe shares the lab's repo root).
   ], dedicated_git_worker_dirs())
   let out_of_set = credential_acquisition_slots_directory(instance: lab)
   let intruder_user = "someone-else" as NonEmptyStr
@@ -432,9 +337,6 @@ test fn the_existing_lab_subtree_is_planned_by_the_provider_and_nothing_outside_
     && refuses_all(dirs: [out_of_set], host_user: host.user, host_group: intruder_user, expected: 1)
 }
 
-// FLATTEN A TYPED PLAN TO THE TEXT the bash fragment used to render: every step name, every argv word,
-// and each install payload -- so a substring check that once ran over pipeline_steps_text now runs over
-// the typed legs' own content. Empty for a refused or empty plan.
 fn source_bytes_text(src: FileSource) -> String {
   match src {
     Payload { bytes: p } => p
@@ -455,14 +357,6 @@ fn deploy_apply_legs_text(legs: List<DeployApplyLeg>) -> String {
   )
 }
 
-// THE OTHER SIDE OF THE SAME FACT (bright-moth-475, amendment 3). The git-subtree members and the
-// maintenance unit belong to the DEDICATED-WORKER route and to NOTHING else: a WorkerIsServiceUser host
-// gains not one leg from the typed subtree plan, while the lab's plan carries the whole set -- premise,
-// the three .git installs, the regroup sweep naming the shared attempt group, the posture keys AND the
-// maintenance unit + timer. The claim runs the route's own builders (the roster builders, the full-install
-// plan, and the typed subtree plan) rather than a hand-written list, so a roster gate widened to prod
-// reddens the FIRST leg before any apply is reached. RED CONTROL: hand prod a WorkerDedicatedAccount
-// worker and the prod-empty legs go false through the same builders.
 test fn the_dedicated_worker_move_touches_the_lab_and_leaves_prod_untouched() -> Bool {
   let prod_spec = deployment_spec_srv1()
   let lab_spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
@@ -480,12 +374,6 @@ test fn the_dedicated_worker_move_touches_the_lab_and_leaves_prod_untouched() ->
     ApplyPlanReady { legs } => legs
     ApplyPlanRefused { step: _, reason: _ } => []
   })
-  // THE INTERIM TRUTH (deployment-stage-ladder L3): the lab row, like every rostered row, answers the
-  // service-user arm (the admitted interim change), so the roster mints it NO subtree or posture member
-  // and the subtree plan renders nothing -- the pre-L1 witness asserted this in reverse, when the lab
-  // was the dedicated row. THE DEDICATED ROUTE now rides the declared row: the probe mints the set, the
-  // release plan decided WITH those members REGROUPs/ASSERTs them, and the group builder renders the
-  // sweep naming the shared attempt group, the posture keys and the maintenance unit pair.
   let probe_subtree_members = dedicated_subtree_members()
   let probe_posture_members = dedicated_posture_member()
   let probe_plan = dedicated_full_plan(spec: lab_spec)
@@ -493,29 +381,19 @@ test fn the_dedicated_worker_move_touches_the_lab_and_leaves_prod_untouched() ->
     ApplyPlanReady { legs } => legs
     ApplyPlanRefused { step: _, reason: _ } => []
   })
-  // prod gains nothing: no subtree member, no posture member in the roster ...
   count(prod_subtrees) == 0
     && count(prod_posture) == 0
-    // ... nor one regroup/assert mutation for the lab's OWN members in prod's plan ...
     && all(probe_subtree_members, m => !plan_mutation_is(plan: prod_plan, member: m, expected: RegroupGitWorkerSubtree))
     && all(probe_posture_members, m => !plan_mutation_is(plan: prod_plan, member: m, expected: AssertRepositorySharedPosture))
-    // ... and the typed subtree plan renders NOTHING for prod (premise, installs, sweep, posture, units all gone) ...
     && prod_subtree_text == ""
-    // the interim lab row carries NOTHING (service-user arm: no members, no legs) ...
     && count(lab_subtrees) == 0
     && count(lab_posture) == 0
     && lab_subtree_text == ""
-    // ... while the declared dedicated row mints the whole set: the three subtree children and the posture member ...
     && count(probe_subtree_members) == count(dashboard_git_worker_directory_children)
     && count(probe_posture_members) == 1
-    // ... each subtree member is planned to REGROUP and the posture member to ASSERT ...
     && all(probe_subtree_members, m => plan_mutation_is(plan: probe_plan, member: m, expected: RegroupGitWorkerSubtree))
     && all(probe_posture_members, m => plan_mutation_is(plan: probe_plan, member: m, expected: AssertRepositorySharedPosture))
-    // ... the group actually carries the sweep naming the shared attempt group ...
     && string_contains(s: probe_subtree_text, pattern: fleet_posix_worker_shared_group_name as String)
-    // ... and the posture legs carry BOTH deferral keys AND the maintenance unit + timer (the keys and
-    // the unit are one member: a posture that switches off the repo's only repack without installing its
-    // replacement is the degradation the amendment refused, so they must appear together or this leg is red).
     && string_contains(s: probe_subtree_text, pattern: "core.sharedRepository")
     && string_contains(s: probe_subtree_text, pattern: "gc.auto")
     && string_contains(s: probe_subtree_text, pattern: "maintenance.auto")

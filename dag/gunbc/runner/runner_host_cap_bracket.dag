@@ -58,10 +58,6 @@ import extdeps.filesystem.filesystem_io { Filesystem, FilesystemFileObservation,
 import gunbc.filesystem_file_observe { filesystem_file_observation_of_path }
 
 import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent }
-// THE HOLDER IDENTIFICATION'S LOCAL READ: the job's own cgroup membership (/proc/self/cgroup), read with
-// the sanctioned effect (the same production idiom as the dispatch belt's producer identity,
-// gunbc.dispatch_credential_acquisition) -- not an exec over ssh, because the holder is THIS process's
-// host and the read is of this process itself.
 import extdeps.linux.procfs { ProcSelfCgroup, procfs_path_literal }
 import extdeps.linux.proc_self_cgroup { read_unified_cgroup_membership, ProcPidCgroupMembershipRecord, CurrentCgroupObserved, MembershipMissing, MembershipAmbiguous, MembershipMalformed, ProcSelfCgroupLineMissingColon, ProcSelfCgroupLineMissingSecondColon, ProcSelfCgroupLineEmptyHierarchy, ProcSelfCgroupLineEmptyPath }
 import gunbc.runner.runner_unit { NotARunnerUnit, RunnerUnitInstanceMalformed, RunnerUnitInstance, read_runner_unit_name, runner_unit_name_of_registration }
@@ -69,72 +65,16 @@ import extdeps.github.actions_environment { github_runner_name_variable_name }
 import gunbc.runner.runner_fleet_job_timeout_census { fleet_targeted_wait_bound }
 import gunbc.runner.runner_slot_cap_converge { HolderDeferralLedger, LedgerFresh, LedgerCount, LedgerUnwritable, SlotCapOutcome, SlotCapsSelfAtDesired, SlotCapsSelfDeferred, SlotCapsHolderLedgerRefused }
 
-// THE DRAIN BRACKET OVER ONE HOST, AS A PURE STEP MACHINE PLUS THE THREE EFFECTS IT SEQUENCES.
-//
-// WHY IT EXISTS (chain re-derivation, gunbc.design_argument::earliest_unjustified_boundary). The cap drop-ins are template-level, so write +
-// daemon-reload re-applies the caps to every running slot and can OOM-kill a busy slot's live job. The
-// route used to read idleness FIRST, with admission still open, and refuse on any busy slot. "Idle" read
-// with admission open is a point-in-time fact that decays, and about half of a loaded host's slots are
-// busy at any instant, so that refusal never cleared. The earliest unjustified boundary is the gate:
-// idleness is only a stable predicate over an interval in which no new job is admitted. This module makes
-// that interval an explicit, declared state: admission is closed FIRST, the live jobs are waited out
-// inside a DECLARED bound, idleness is judged UNDER the closure, the write is made, and admission is
-// re-opened on every exit path.
-//
-// ORDER: mask what the mask leg can take -> wait, bounded, for every slot to be drained, stopping the
-// idle listeners the host's drain row authorizes once the readings certify them (the stop leg) -> (the
-// reloads, activates, reads back from the cgroup files) -> re-admit (activate + read back).
-//
-// COULD-NOT-TELL IS NOT IDLE (gunbc.design_argument::fail_closed). An unreadable process listing or unit reading, and a slot that is
-// not masked, are UNPROVEN: they hold the wait and, at the bound, refuse the host. They never authorize
-// the write.
-//
-// THE ADMISSION CLOSURE IS A DECLARED FACT, NOT A HOPE. Masking stops successors only. An idle listener
-// that is already running keeps polling for work, and stopping it races a job assignment whose loss
-// cancels a real CI job on another PR's author. Two closures are declared:
-//   AdmissionMaskOnly: a running idle listener is not stopped and nothing is written; the bracket refuses
-//     AdmissionNotClosed naming the units. It stays a declared arm so the refusal it was has a control.
-//   AdmissionMaskRosterAndNoWorker (gunbc.design_ruling runner_listener_admission_is_mask_roster_and_no_worker): a running idle listener is
-//     ADMITTED to the write and to its stop/start only when THREE independent readings agree: its unit is
-//     masked, the organization roster says its registration is busy=false, and its cgroup holds no
-//     Runner.Worker. All three are re-read immediately before the stop. A reading that is unread or
-//     disagrees refuses AdmissionNotClosed with its cause and never restarts. A busy listener (a live
-//     Runner.Worker) is waited out as before. THERE IS NO DEREGISTER: nothing re-registers a long-lived
-//     slot, so removing the registration would take the slot out of service for good.
-//
-// THE READ-TO-STOP WINDOW IS A TYPED RESIDUAL, NOT A CLOSURE (listener_restart_residual): GitHub can
-// assign a job to the still-registered listener after the last reading and before the stop lands, and the
-// stop then cancels that job. The bracket narrows that window to the readings' own latency and says so; it
-// does not claim to close it. RE-REGISTRATION IS A DECLARED FRONTIER (listener_reregistration_frontier):
-// the closing leg that would remove the residual needs an upstream atomic busy-refusing admission close.
-//
-// DIVERGES FROM std.temporal_effect HeldLease AND std.durable_exclusive_hold, WITH REASON. "This host is
-// drained by this run" is a lease whose release is the re-admit readback (HostLeftState), but both
-// carriers rest on a LeaseEpoch and a compare-and-set over a durable store; the host path has no durable
-// store and its single writer is the dispatching workflow's concurrency group. A durable store for the
-// hold is the trigger to inhabit them; no vocabulary is borrowed meanwhile, since a borrowed name with no
-// epoch behind it would be a meaning fork.
-
 type AdmissionClosure
   = AdmissionMaskOnly
   | AdmissionMaskRosterAndNoWorker
 
 data runner_host_cap_admission_closure: AdmissionClosure = AdmissionMaskRosterAndNoWorker
 
-// THE RESIDUAL IS THE WINDOW BETWEEN THE LAST READING AND THE STOP (rendered by the wire below), AND ITS
-// FRONTIER IS TYPED: a fold can read which capabilities would restore the closure, and the wire renders
-// FROM these rows. The closure is restored only when ALL listed capabilities have landed.
-// the capabilities whose landing restores the closure; each is a consumed arm of AdmissionClosure when it lands
 type ReregistrationTrigger
   = UpstreamAtomicBusyRefusingAdmissionClose
   | LongLivedSlotReregistrationRoute
 
-// the readings after the last of which the window opens; the wire renders them, so the residual's population is data
-// CurrentRegistrationReading is the fourth decay: #14877 joined the roster on the slot's CURRENT JIT identity
-// (read from the host's .runner file), and that reading decays like the other three -- between its read and the
-// stop the slot's registration identity can change (a re-registration replaces .runner), which makes the roster
-// evidence pertain to an identity the host no longer carries. It is taken inside the same pass and re-read with
-// it immediately before the stop, so it narrows, never closes -- exactly the residual's shape.
 type ResidualReading
   = MaskReading
   | RosterBusyFalseReading
@@ -157,34 +97,6 @@ type ListenerReregistrationFrontier {
 
 data listener_reregistration_frontier: ListenerReregistrationFrontier = ListenerReregistrationFrontier { triggers: [UpstreamAtomicBusyRefusingAdmissionClose, LongLivedSlotReregistrationRoute] }
 
-// WHAT WOULD HAVE TO EXIST, AND WHY THE OBVIOUS CANDIDATE IS NOT IT (measured 2026-11-18 against the
-// upstream document this module's extdeps.github.actions_self_hosted_runners row already cites). The
-// registration API's delete is the primitive one would reach for -- remove the idle listener's
-// registration and it can take no job -- but upstream spells that operation "Forces the removal of a
-// self-hosted runner from an organization" and lists its status codes as 204, 401, 403, 404 and 422: there
-// is no busy refusal, so the delete over a busy runner is the harm, not the guard. The two endpoints that
-// DO carry a 409 are the JIT config creation (a runner of that name is already registered) and the
-// repository/installation disable (the runner is still ONLINE) -- neither refuses on being busy, so neither
-// closes this window either. UpstreamAtomicBusyRefusingAdmissionClose therefore stays open as a trigger,
-// and the window is CARRIED rather than closed: the operator's ruling of 2026-11-18 is that draining these
-// hosts is authorized, a job caught in the window included.
-//
-// WHY THE STOP LEG NEEDS NO RESTART INHIBITION, AND WHY WRITING ONE WOULD HAVE BEEN WRONG. Measured
-// 2026-11-18 against upstream source rather than man pages: systemd's D-Bus setter
-// (src/core/dbus-service.c, bus_service_set_property) applies cgroup and resource-control properties to any
-// unit -- which is why this fleet's per-slice MemoryMax lines work over the same socket -- but every other
-// property, Restart= among them, is written only inside `if (u->transient && u->load_state == UNIT_STUB)`.
-// So `systemctl set-property actions-runner@<slot>.service Restart=no` is refused on a persistent unit, and
-// the route roadmap_authority node fleet-no-route-masks-a-running-unit first suggested -- a runtime
-// Restart=no override -- does not exist per unit at runtime. The other form of the same idea, a Restart=
-// drop-in plus daemon-reload, is what
-// gunbc.recurring_failure_mode::a_running_unit_masked_loses_its_drop_ins_at_the_next_reload refuses: a
-// reload is host-wide and this bracket masks units inside the same run. What the bracket relies on instead
-// is stated by systemd.service(5) for Restart=simple: "When the death of the process is a result of systemd
-// operation (e.g. service stop or restart), the service will not be restarted." A stop issued through
-// systemctl is therefore not fought by the unit that started it, no override is written, and the unit's own
-// Restart policy stays authoritative on the host -- which is also what the release path wants to read back.
-
 fn reregistration_trigger_wire(t: ReregistrationTrigger) -> String {
   match t {
     UpstreamAtomicBusyRefusingAdmissionClose => "an upstream-documented atomic busy-refusing admission close"
@@ -200,33 +112,6 @@ fn listener_restart_residual_wire() -> String {
   ], "")
 }
 
-// THE WAIT BOUND IS DERIVED, NOT RATIFIED AS A NUMBER (operator ruling, 2026-10-23, relayed by
-// sleek-owl-397). It must exceed the longest expected job on a runner slot, so a drain does not
-// refuse on normal work — and the population of 'expected jobs' HAS an authority: the declared
-// job-level timeouts of the fleet-targeted generated workflows. wait_bound is that fold — the
-// maximum declared timeout over the jobs whose runner selects the fleet pool AND whose workflow
-// carries an autonomous trigger (gunbc.runner.runner_fleet_job_timeout_census
-// fleet_targeted_wait_bound), plus one poll interval (the wait is quantized to ticks; the last tick
-// can sample up to a full interval early). It REPLACES the 2700s literal, whose row rested on the
-// premise 'no source declares the longest job' — a premise falsified by
-// gunbc.witness.compiler_gate_workflow compiler_gate_emit_build_timeout (minute(90)), which is why
-// srv3 cap converge run 39961292233 withheld every cap: a v2-bootstrap job runs ~55 minutes under a
-// 90-minute declaration, and a 2700s drain bound refused it mid-flight. Today the fold yields
-// 60 min (v2-bootstrap, lowered from 90 by gunbc.design_ruling::heal_and_v2_bootstrap_ci_timeouts_lowered_2026_11_22),
-// so the bound is 60*60 + poll, and the cost of a cap change is that long of
-// a host's slots out of admission — a rare event bounded by the fleet's own declared worst job.
-//
-// THE DISPATCH-ONLY RESIDUAL IS DECLARED, NOT IMPLIED (ruled by clever-crane-830, 2026-10-23): jobs
-// whose workflows are workflow_dispatch-only — instrument-dispatch's census job
-// (gunbc.instruments.instrument_dispatch_workflow instrument_dispatch_timeout_minutes) and
-// fleet-converge's build job (gunbc.fleet.fleet_converge_workflow
-// gunbc_fleet_converge_build_job_backstop_timeout_minutes) — are outside the population: GitHub
-// cannot park them on a slot unprompted. If one is running when a drain starts it can exceed the
-// bound (both are long census/release builds by design); the bracket then refuses TYPED (caps
-// withheld, drain_bound_exceeded). That is fail-closed, and the operator who dispatches both owns
-// the sequencing. The control test.claim.runner.runner_fleet_job_timeout_bound_witness goes red if
-// any population member's declared timeout exceeds the bound, so a new autonomous fleet job cannot
-// silently outlive the drain; the bound grows with the declaration by derivation.
 type HostCapDrainPolicy {
   wait_bound: Second
   poll_interval: Second
@@ -236,30 +121,8 @@ type HostCapDrainPolicy {
   release_startup_allowance: Second
 }
 
-// THE OPERATIONS AND RELEASE ALLOWANCES ARE POLICY CHOICES TOO, each bounding what the wait bound does
-// not: the write, daemon-reload, activation and cgroup readback after a drain (operations), and the
-// re-admission with its readback (release). They are generous against a handful of ssh round trips per
-// slot over 19 slots. The enclosing workflow step's timeout is a fold over exactly these three figures
-// (host_cap_bracket_budget), so no second literal can disagree with the bracket.
-// THE POLL INTERVAL IS THE POLICY'S, AND THE BOUND FOLDS OVER IT (see fleet_targeted_wait_bound):
-// it is defined first so the derived wait bound reads the same field the drain loop ticks on, and no
-// second literal can disagree with the bracket.
 data runner_host_cap_drain_poll_interval: Second = second(count: 15)
 
-// THE STARTUP OF A RUNNER-HOST STEP IS THE RESOLVE OF ITS CLOSURE, and that closure is not the generic one.
-// Every runner-host step (the converge, the withdraw, and this bracket's release) is a `gunbc run` of an entry
-// whose closure is the runner-host-file-converge closure (about 2870 files, effectively the corpus), resolved
-// in full before the first effect. The generic gunbc.fleet.fleet_workflow_steps
-// gunbc_ci_gunbc_run_resolve_step_timeout_minutes (15) is below what that resolve measures on the fleet, so a
-// release step was killed before its first effect on every run, and a converge step whose bracket used its full
-// drain bound would have been killed after masking (gunbc.recurring_failure_mode
-// runner_host_cap_release_lost_to_cancellation).
-// MEASURED by the instrument the step already runs: its own `[pre-entry] phase=resolve_entry_graph_inclusive`
-// line, on srv4 (contended: process CPU about half of wall): 1544252 ms in run 40882448080 and 1780404 ms in
-// run 40922121143. POLICY: 1.5x the larger reading, rounded up to whole minutes (2671s -> 45 min). The
-// withdraw entry imports the converge module, so its closure contains this one; its own resolve is not
-// separately measured. A step that reads its resolve above this budget is the trigger to re-measure, not
-// to raise the generic figure.
 data runner_host_closure_resolve_budget: Second = second(count: 2700)
 
 data runner_host_cap_drain_policy: HostCapDrainPolicy = HostCapDrainPolicy {
@@ -271,29 +134,16 @@ data runner_host_cap_drain_policy: HostCapDrainPolicy = HostCapDrainPolicy {
   release_startup_allowance: runner_host_closure_resolve_budget,
 }
 
-// THE ENVIRONMENT VARIABLE THROUGH WHICH THE ENCLOSING STEP TELLS THE BRACKET ITS OWN DECLARED BUDGET, in
-// seconds. The workflow derives the step timeout and this value from the same policy row.
 data runner_host_cap_step_budget_env_name: String = "RUNNER_HOST_CAP_STEP_BUDGET_SECONDS"
 
-// WHAT A STEP MUST HOLD FOR THE WHOLE BRACKET: drain, operations and release, in seconds.
 fn host_cap_bracket_budget(policy: HostCapDrainPolicy) -> Second {
   second(count: second_count(s: policy.wait_bound) + second_count(s: policy.operations_allowance) + second_count(s: policy.release_allowance))
 }
 
-// REFUSE BEFORE MASKING when the budget the bracket was given cannot cover it: a step killed mid-wait
-// leaves its masks, so a bracket that cannot finish must not begin.
 type BracketBudgetVerdict
   = BudgetCovers
   | BudgetCannotCover { needed: Second, given: Second }
 
-// THE RELEASE IS NOT GUARANTEED TO FIT THE CANCELLATION ENVELOPE, AND SAYS SO. GitHub gives a cancelled job's
-// always() steps a 5-minute cancellation timeout and then force-cancels (docs.github.com/en/actions/reference/
-// workflows-and-actions/expressions, status check functions; the figure is extdeps.github.actions cancelled_job_always_step_timeout). The release
-// step is a gunbc run step: its startup is its closure's declared resolve budget (one authority,
-// runner_host_closure_resolve_budget), and the measured resolve of this closure is tens of minutes, so
-// the declared release does not fit. The standing is a typed residual, not a refusal and not a claim:
-// refusing every bracket would make the cap unconvergeable, and claiming coverage would be false. The harm
-// and the climb are the recurring_failure_mode row runner_host_cap_release_lost_to_cancellation.
 type ReleaseEnvelopeStanding
   = ReleaseFitsEnvelope
   | ReleaseMayOutliveCancellation { needed: Second, envelope: Second }
@@ -319,26 +169,10 @@ fn host_cap_drain_ticks(policy: HostCapDrainPolicy) -> Int {
   second_count(s: policy.wait_bound) / second_count(s: policy.poll_interval)
 }
 
-// ONE SLOT, AS READ AFTER ADMISSION WAS CLOSED: two independent facts, each a declared sum, so no
-// combination the unit cannot be in is writable (a unit is not both stopping and a running listener).
-// `admission` comes from the unit reading, `run` from the unit's state and its own process listing.
 type SlotAdmissionState
   = AdmissionClosedByMask
   | AdmissionOpen
 
-// WHAT THE ORGANIZATION ROSTER SAYS OF ONE LISTENER'S REGISTRATION, a reading of its own: a registration
-// absent from the roster, a partial or unavailable roster, or two registrations of one name disagreeing on
-// busy are never read as not-busy (could-not-tell is not idle).
-// EVERY ROSTER READING NAMES THE REGISTRATION IT WAS JOINED ON. The join key is a JIT-minted suffixed
-// identity, so a verdict that says only "the roster says busy" is not yet a located diagnostic (gunbc.design_argument::fail_closed): an
-// operator looking at a withheld cap cannot tell which of the slot's mints the bracket examined, and a
-// slot re-mints per job. The name is carried forward from the one place it is read
-// (listener_roster_reading_of, where the host's answer is in scope), not re-derived here -- it is the same
-// value the join used, so the verdict cannot name an identity the join did not use.
-//
-// `joined` is a NonEmptyStr, not a String: it arrives from ListenerRegistrationObserved.name, which is
-// already established non-empty by the decoder that produced it. Widening it to String here would discard
-// a fact the source had already proven (gunbc.design_argument::conformance's preservation of facts from source through typing).
 type ListenerRosterReading
   = RosterNotBusy { joined: NonEmptyStr }
   | RosterBusy { joined: NonEmptyStr }
@@ -358,9 +192,6 @@ type SlotDrainReading {
   run: SlotRunState
 }
 
-// THE ONE FOLD of a reading into what the bracket decides on. A running idle listener is the one the mask
-// did not close; a stopping unit is unproven until it is stopped (its cgroup may still hold a listener);
-// an unobserved run is never idle.
 type SlotDrainClass
   = ClassDrained
   | ClassBusy
@@ -377,9 +208,6 @@ fn listener_class(closure: AdmissionClosure, r: SlotDrainReading, roster: Listen
         AdmissionOpen => ClassAdmissionOpen
         AdmissionClosedByMask =>
           match roster {
-            // BOTH verdicts name the identity. NotBusy is the one that ADMITS a cap write, so the
-            // drained verdict has to say which registration it certified; Busy is the one that WITHHOLDS
-            // it, so the refusal has to say which registration was found working.
             RosterNotBusy { joined: j } => ClassListenerAdmitted { joined: j }
             RosterBusy { joined: j } => ClassIdleListenerOpen { cause: join(["the roster says the registration ", j as String, " is busy while its cgroup holds no Runner.Worker: the readings disagree"], "") }
             RosterUnread { cause: c } => ClassIdleListenerOpen { cause: concat("the roster did not say whether the registration is busy: ", c) }
@@ -405,22 +233,9 @@ fn drain_class_is_busy(c: SlotDrainClass) -> Bool { match c { ClassBusy => true 
 fn drain_class_is_unproven(c: SlotDrainClass) -> Bool { match c { ClassAdmissionOpen => true ClassUnproven { cause: _ } => true _ => false } }
 
 type BracketWaitStep
-  // `certified` IS the drained set: one typed record per admitted listener, pairing the unit with the
-  // JIT-minted registration the roster was joined on. There is deliberately no separate `listeners` list --
-  // the units are read out of these records, so the two cannot be computed by different routes and drift
-  // apart while agreeing by luck (gunbc.design_argument::single_authority). Typed rather than a positional pairing, and rather than a
-  // "unit=registration" String: the unit travels INSIDE the record, so no ordering can misattribute an
-  // identity to the wrong unit, and neither part has to be recovered by parsing (gunbc.design_argument::minimize_redundancy: a String leaf hiding
-  // named parts is anemic modeling). It travels with the verdict instead of being re-read, so the cap phase
-  // and the receipt can say what was certified without asking the host again -- and in apply mode this is
-  // the ONLY place that identity can reach an operator.
   = BracketDrained { certified: List<CertifiedListener> }
   | BracketWaiting { ticks_left: Int }
   | BracketAdmissionNotClosed { listeners: List<NonEmptyStr>, causes: List<String> }
-  // stop_causes carries what the STOP LEG last reported on this host, newest pass winning. A bound that
-  // expires with a refused stop inside it is a different finding from one that expires on idle listeners
-  // alone, and unit names alone cannot tell them apart: srv4 run 44232633417 arrived as 13 unproven units
-  // with no cause attached (gunbc.design_argument::fail_closed: every degradation typed, located, countable).
   | BracketBoundExceeded { busy: List<NonEmptyStr>, unproven: List<NonEmptyStr>, stop_causes: List<String> }
 
 type ClassedReading {
@@ -434,10 +249,6 @@ fn bracket_wait_step(closure: AdmissionClosure, readings: List<SlotDrainReading>
   if length(refused) > 0 {
     BracketAdmissionNotClosed { listeners: map(refused, c => c.unit), causes: list_flat_map(classed, c => match c.class { ClassIdleListenerOpen { cause: x } => [concat(c.unit as String, ": ", x)] _ => [] }) }
   } else if all(classed, c => drain_class_is_drained(c: c.class)) {
-    // One record per admitted reading, from a single flat-map: the unit and the identity it was joined on
-    // are bound at the source, so there is no positional pairing to drift and no default value fabricated
-    // for a case the match excludes (a class that is not an admission contributes nothing, which is the
-    // list monoid's identity rather than a made-up row).
     BracketDrained {
       certified: list_flat_map(classed, c => match c.class {
         ClassListenerAdmitted { joined: j } => [CertifiedListener { unit: c.unit, registration: j }]
@@ -448,8 +259,6 @@ fn bracket_wait_step(closure: AdmissionClosure, readings: List<SlotDrainReading>
     BracketBoundExceeded {
       busy: map(filter(classed, c => drain_class_is_busy(c: c.class)), c => c.unit),
       unproven: map(filter(classed, c => drain_class_is_unproven(c: c.class)), c => c.unit),
-      // The judge reads unit readings only, so it cannot know that a stop was issued and refused; the wait
-      // loop that issued it attaches those causes to whatever terminal verdict its last pass returns.
       stop_causes: [],
     }
   } else {
@@ -457,7 +266,6 @@ fn bracket_wait_step(closure: AdmissionClosure, readings: List<SlotDrainReading>
   }
 }
 
-// WHAT THE HOST IS LEFT IN, stated on every result.
 type HostLeftState
   = HostAdmitting
   | HostLeftDrained { units: List<NonEmptyStr> }
@@ -491,18 +299,10 @@ fn readmit_unsettled(outcomes: List<SlotActuationOutcome>) -> List<NonEmptyStr> 
     SlotActuationRefused { unit: u, step: _, reason: _ } => u
     SlotActuationNoop { unit: u, state: _ } => u
     SlotActivated { unit: u } => u
-    // AN ACTIVATION HELD BY THE WITHDRAWN RECORD IS NOT A COMPLETED ACTIVATION EITHER. The unit stays out of
-    // admission -- which is what the record asked for -- and the readback has not settled it, so it belongs
-    // among the units the host is left without.
     SlotActivationHeldByWithdrawal { unit: u, cause: _ } => u
     SlotNotInstalled { unit: u } => u
     SlotDrainedAndMasked { unit: u } => u
     SlotDrainPending { unit: u, cause: _ } => u
-    // A RETIREMENT THE GATE DID NOT AUTHORIZE IS NOT A COMPLETED ACTUATION: the unit is still in service and
-    // the readback has not settled it, so it is named among the stuck ones. The withheld and undecided arms
-    // reach here because gunbc.runner.runner_slot_actuation::slot_actuation_settled refuses them; the hand
-    // notice is settled -- a report about a unit this plan never intended to touch cannot leave the host stuck
-    // -- so its arm keeps the match total and the filter above is what keeps it unreachable.
     SlotRetirementWithheld { unit: u, cause: _ } => u
     SlotRetirementRefused { unit: u, cause: _ } => u
     SlotRetirementUndecided { unit: u, cause: _ } => u
@@ -510,19 +310,11 @@ fn readmit_unsettled(outcomes: List<SlotActuationOutcome>) -> List<NonEmptyStr> 
   })
 }
 
-// WHAT THE HOST IS LEFT IN, from the re-admission readback alone: every unit needs exactly one settled
-// outcome, so a refused, pending or missing one leaves the host DRAINED and names the units.
 fn host_left_of_readmit(units: List<NonEmptyStr>, outcomes: List<SlotActuationOutcome>) -> HostLeftState {
   let stuck = readmit_unsettled(outcomes: outcomes)
   if length(stuck) == 0 && length(outcomes) == length(units) { HostAdmitting } else { HostLeftDrained { units: if length(stuck) == 0 { units } else { stuck } } }
 }
 
-// ── The effects ─────────────────────────────────────────────────────────────────────────────────
-
-// A SLOT IS IDLE ONLY WHEN ITS UNIT IS STOPPED OR ITS CGROUP HOLDS NO RUNNER.WORKER. "Not running" is not
-// "no worker": a deactivating unit is a stop in progress and its job process may still be alive, so every
-// state but a stopped one demands the cgroup reading. A refused or unparsed show reading is unobserved,
-// never idle.
 fn slot_drain_needs_worker(read: SlotReadOutcome) -> Bool {
   match read {
     SlotReadRefused { reason: _ } => false
@@ -530,21 +322,8 @@ fn slot_drain_needs_worker(read: SlotReadOutcome) -> Bool {
   }
 }
 
-// THE CURRENT REGISTRATION IDENTITY OF ONE SLOT'S LISTENER, read from the host before the roster is
-// joined. This exists because a fleet listener does NOT register under the slot's name: it registers
-// through a JIT mint (gunbc.runner.runner_jit_mint) whose name carries a per-job suffix, so the roster
-// carries srv3-02-1792728034-201414 and never srv3-02. See gunbc.runner.runner_slot_actuation for the
-// file that holds the answer and for why no prefix of the slot's name may stand in for it.
-//
-// NOT NEEDED IS ITS OWN CASE, not a placeholder for "unknown". The roster is read only for a slot that
-// is a running idle listener, and so is this reading; a slot that never called for the roster has a
-// reading that says exactly that, and if anything ever asked it for a verdict it would be refused rather
-// than silently admitted on an identity nobody read.
-// THE UNIT AND THE REGISTRATION IT REGISTERED UNDER, as one typed fact. Both parts are named and both
-// keep the non-emptiness the host reading established; the receipt renders this, it does not parse it.
 type CertifiedListener { unit: NonEmptyStr, registration: NonEmptyStr }
 
-// THE ONE RENDERING of that pair, so no consumer invents its own separator or its own parsing.
 fn certified_listener_line(c: CertifiedListener) -> String { join([c.unit as String, "=", c.registration as String], "") }
 
 type ListenerRegistrationReading
@@ -552,11 +331,6 @@ type ListenerRegistrationReading
   | ListenerRegistrationUnreadable { unit: NonEmptyStr, cause: String }
   | ListenerRegistrationNotNeeded { unit: NonEmptyStr }
 
-// THE ONE AUTHORITY FOR THE NAME THIS SLOT'S CURRENT LISTENER REGISTERED UNDER, asked of the host over
-// the route every other slot reading uses. The slot is named through its UNIT: the unit is what the
-// bracket and every refusal speak in, and the instance inside it is what addresses the registration
-// file. An unparseable unit yields no identity to join on rather than a guess at one — and no file is
-// read, because there is no slot whose tree to open.
 fn slot_registration_reading_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> ListenerRegistrationReading
 {
   match slot_current_registration_over_unit(target: target, context: context, unit: unit) {
@@ -565,20 +339,6 @@ fn slot_registration_reading_over(target: SshTarget, context: FleetSshExecutionC
   }
 }
 
-// THE JOIN, AND ONLY THE JOIN MAY SAY IDLE. The roster is joined on the CURRENT registration identity by
-// EXACT equality — never on a prefix, and never on the slot's bare name. A prefix is a second, weaker
-// key: every mint this slot has ever run shares it, so a prefix join can declare "idle" about a
-// registration this host already replaced while the registration that is actually answering jobs goes
-// unexamined, and the bracket would then write a drop-in and restart the unit out from under a job
-// another PR's author is waiting on. Exact identity is what makes "not on the roster" mean something:
-// it can then only mean that THIS name, this mint, is not there.
-//
-// NO READABLE IDENTITY IS A REFUSAL THAT NAMES THE SLOT, never a fallback to the bare name. The three
-// roster-level causes (not read, partial, reader unavailable) keep priority: they say the roster itself
-// is unseen, which is a different failure than the roster having been seen and this slot's registration
-// missing from it. Each carries the slot and, where the host yielded one, the suffixed identity — so a
-// withheld cap can be diagnosed from the log line alone, and "between jobs" is distinguishable from
-// "the roster was never read".
 fn listener_roster_reading_of(reading: ListenerRegistrationReading, evidence: OrganizationRunnerRosterEvidence?) -> ListenerRosterReading {
   match evidence {
     Absent => RosterUnread { cause: "the roster was not read" }
@@ -595,7 +355,6 @@ fn listener_roster_reading_of(reading: ListenerRegistrationReading, evidence: Or
           if length(hits) == 0 {
             RosterUnread { cause: join([u as String, ": the registration ", n as String, " that ", i as String, " is running under now is ABSENT from the roster, which is not an idle slot but a registration between mints, and the roster cannot exclude a re-mint landing a job on it"], "") }
           }
-          // The two admitting readings keep the TYPED identity, not the string rendering of it.
           else if all(hits, g => !g.busy) { RosterNotBusy { joined: n } }
           else if all(hits, g => g.busy) { RosterBusy { joined: n } }
           else { RosterDisagrees { cause: concat("registrations of the name ", n as String, " disagree on busy") } }
@@ -626,8 +385,6 @@ fn slot_run_state_of(stopped: Bool, stopping: Bool, worker: SlotActivityObservat
   }
 }
 
-// ONE SLOT AS THE UNIT AND ITS PROCESS LISTING SHOW IT, before the roster is consulted: the roster is read
-// only when some slot is a running idle listener, because it is the one reading that costs an API call.
 type SlotShape {
   unit: NonEmptyStr
   read: SlotReadOutcome
@@ -651,13 +408,6 @@ fn slot_shape_is_idle_listener(sh: SlotShape) -> Bool {
   }
 }
 
-// EVERY READING OF A PASS, THE ROSTER AND THE CURRENT REGISTRATIONS INCLUDED: the unit reads first, then
-// (only if a slot is a running idle listener) that slot's current registration identity from the host, then
-// — once, if any slot asked for it — one organization roster read through the production reader, then the
-// fold. The mask, the registrations and the process listing are therefore read within one pass, back to
-// back, which is what makes the join mean something: a registration read an hour before the roster would
-// describe a mint the host may have replaced. A slot that is not an idle listener gets a reading of
-// NotNeeded and costs no leg, exactly as it costs no roster call.
 type SlotPass {
   shape: SlotShape
   registration: ListenerRegistrationReading
@@ -679,29 +429,12 @@ fn read_slot_drain_pass_over(target: SshTarget, context: FleetSshExecutionContex
   map(pass, p => slot_drain_reading_of(unit: p.shape.unit, read: p.shape.read, worker: p.shape.worker, roster: listener_roster_reading_of(reading: p.registration, evidence: evidence)))
 }
 
-// THE OWNERSHIP READ needs mask and liveness only, so it consults no roster.
 fn read_slot_drain_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotDrainReading
 {
   let sh = read_slot_shape_over(target: target, context: context, unit: unit)
   slot_drain_reading_of(unit: unit, read: sh.read, worker: sh.worker, roster: RosterUnread { cause: "the roster is not consulted for ownership" })
 }
 
-// NEVER MASK A RUNNING UNIT. The mask inhibits successors, but "safe at any time" is FALSE: masking a unit
-// that is STILL ACTIVE is the invalid state named by recurring_failure_mode
-// ::a_running_unit_masked_loses_its_drop_ins_at_the_next_reload -- systemctl mask's implicit daemon-reload
-// drops a live unit's drop-ins (its cap override, its Slice=), and this bracket's mask-then-wait would hold
-// that invalid state for the whole wait (srv4-01/02/08/12/15). Unlike DrainSteps in the shared drain actuator,
-// this route masks ONLY a unit PROVEN stopped (Inactive or Failed) -- exactly runner_slot_actuation's
-// NeverMaskARunningUnit. A unit that is active, activating, reloading or deactivating is left UNMASKED by
-// THIS leg: masking such a unit is the invalid state above. What brings such a unit down is the STOP leg
-// below (drain_action_of, then stop_listener_over), which stops a listener the readings say is idle and
-// never a unit whose cgroup shows a Runner.Worker. That is the mechanism roadmap node
-// fleet-no-route-masks-a-running-unit exists for, and it lands here: a busy slot is waited on, an idle
-// listener is stopped, and either is masked only once the next reading shows it stopped -- a stop, unlike a
-// process exit, is not undone by the unit's own Restart= path. A slot that leg cannot certify -- a live
-// worker, or a roster the operator's drain row does not reach -- stays open and the cap write is withheld:
-// fail-closed, ending in BracketAdmissionNotClosed, or BracketBoundExceeded once the wait bound is spent. A failed mask is not reported here: the next reading
-// shows the slot unmasked, and an unmasked slot is never drained.
 fn mask_slot_only_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> String?
 {
   match read_slot_over(target: target, context: context, unit: unit) {
@@ -717,16 +450,6 @@ fn mask_slot_only_over(target: SshTarget, context: FleetSshExecutionContext, uni
   }
 }
 
-// TWO POPULATIONS, NEVER ONE: `observed` is every desired unit, because a cap written under a unit that
-// still runs a Runner.Worker (or a running idle listener) is the hazard whoever masked it, so every one
-// is read and judged; `owned` is the units THIS attempt masks, and only those are ever masked or released,
-// so a mask someone else holds is neither taken over nor lifted.
-// CLOSE ADMISSION, THEN WAIT. The first pass only READS: under a mask-only closure a running idle
-// listener refuses the host before anything is changed, because stopping it races a job assignment.
-// Later passes mask what is proven stopped, and STOP what that host's drain row authorizes stopping (the
-// stop leg below), so a slot leaves service when its own job ends or when the bracket is permitted to end
-// it. Each pass is judged by bracket_wait_step, and whatever the host refused to stop rides into the verdict
-// rather than dissolving into a unit name.
 fn drain_until_quiescent_over(target: SshTarget, context: FleetSshExecutionContext, host: String, observed: List<NonEmptyStr>, owned: List<NonEmptyStr>, policy: HostCapDrainPolicy, ticks_left: Int, started: EpochMs) -> BracketWaitStep
 {
   let closure = runner_host_cap_admission_closure
@@ -739,11 +462,6 @@ fn drain_until_quiescent_over(target: SshTarget, context: FleetSshExecutionConte
   }
 }
 
-// WHAT A REFUSED STOP DOES TO THE VERDICT. Kept as its own function so the rule is checkable without a
-// host: the reading-derived causes in BracketAdmissionNotClosed say what the readings SHOW, the stop causes
-// say what the host refused to DO about it, and a verdict that settled (drained) is not decorated with a
-// refusal it did not have. The unit names alone are what made run 44232633417 unreadable, so this is the
-// leg that keeps a refused stop countable and located (gunbc.design_argument::fail_closed).
 fn carry_stop_causes(step: BracketWaitStep, causes: List<String>) -> BracketWaitStep {
   if length(causes) == 0 {
     step
@@ -756,9 +474,6 @@ fn carry_stop_causes(step: BracketWaitStep, causes: List<String>) -> BracketWait
   }
 }
 
-// THE TOTAL ELAPSED TIME IS BOUNDED, NOT ONLY THE POLL COUNT: reads and masks take time of their own, so
-// a count of 15s sleeps undercounts. The deadline is the wait bound from the instant the bracket began; an
-// unreadable clock counts as past it (could-not-tell is not still-inside-the-bound).
 fn drain_time_up_over(policy: HostCapDrainPolicy, started: EpochMs) -> Bool
 {
   match observer_clock_read() {
@@ -769,14 +484,8 @@ fn drain_time_up_over(policy: HostCapDrainPolicy, started: EpochMs) -> Bool
 
 fn drain_pass_over(target: SshTarget, context: FleetSshExecutionContext, host: String, observed: List<NonEmptyStr>, owned: List<NonEmptyStr>, policy: HostCapDrainPolicy, ticks_left: Int, started: EpochMs, stop_causes: List<String>) -> BracketWaitStep
 {
-  // ACT ON WHAT THIS PASS READ, THEN MASK, THEN JUDGE. The order matters: a listener the stop leg is
-  // permitted to stop reads stopped to mask_slot_only in the same pass, so a slot reaches certified in the
-  // fewest passes the readings allow, and no step runs out of order. A stop the host REFUSED is not left to
-  // surface only as an unproven name at the end: its cause is carried pass to pass and onto the verdict.
   let readings = read_slot_drain_pass_over(target: target, context: context, units: observed)
   let causes = drain_actions_apply_over(target: target, context: context, host: host, readings: readings, owned: owned)
-  // The NEWEST report for a unit is the one worth reading, so a pass that produced causes replaces what the
-  // earlier passes said rather than stacking repeats of the same refusal.
   let carried = if length(causes) > 0 { causes } else { stop_causes }
   let _masked = map(owned, u => mask_slot_only_over(target: target, context: context, unit: u))
   let after = read_slot_drain_pass_over(target: target, context: context, units: observed)
@@ -789,7 +498,6 @@ fn drain_pass_over(target: SshTarget, context: FleetSshExecutionContext, host: S
   }
 }
 
-// THE START OF THE BRACKET, or the refusal that stops it before anything is masked.
 type BracketStart
   = BracketStartAt { started: EpochMs }
   | BracketStartRefused { refusal: HostCapBracketRefusal }
@@ -806,39 +514,11 @@ fn bracket_start_over(policy: HostCapDrainPolicy, given: Second) -> BracketStart
   }
 }
 
-// ── The stop leg ───────────────────────────────────────────────────────────────────────────────
-// THE DRAIN HAD NO STOP LEG, AND ON A LIVE HOST THAT IS THE WHOLE DEADLOCK. mask_slot_only masks only a
-// unit PROVEN stopped, and a runner's listener never stops by itself: it exits when its own job ends, and
-// the unit brings it back (runner_unit_file authors Restart=always with runner_unit_restart_delay). So the
-// bound always expired -- srv4 run 44232633417 named 13 open slots after 5415s, 0 of them busy, and the
-// masks it tried were refused because the units under them were running.
-//
-// A STOP ENDS THE CYCLE, AND IT NEEDS NO CHANGE TO THE UNIT. systemd.service(5), on Restart=: "When the
-// death of the process is a result of systemd operation (e.g. service stop or restart), the service will
-// not be restarted." The restart path answers the process's OWN exit; a stop is a requested
-// deactivation and systemd schedules no restart for one. The mask still does the rest -- it is what keeps
-// any later start from running the unit and what survives a reboot -- but no Restart= override is needed
-// to make a stop hold.
-//
-// AN OVERRIDE WAS TRIED HERE FIRST AND IT DOES NOT EXIST, SO IT IS RECORDED RATHER THAN KEPT.
-// `systemctl set-property <unit> Restart=no` is refused for any unit that is not transient: systemd's
-// bus_service_set_property routes every non-cgroup property, Restart among them, through
-// bus_service_set_transient_property, inside `if (u->transient && u->load_state == UNIT_STUB)`. The
-// writable properties on a persistent unit are the cgroup ones -- which is exactly what
-// gunbc.runner.runner_host_grants sets on the fabric-cell slices. A drop-in WOULD work, and would cost a
-// host-wide daemon-reload; that reload is the trigger of
-// gunbc.recurring_failure_mode::a_running_unit_masked_loses_its_drop_ins_at_the_next_reload, so it is not
-// free. Leaving the restart path as authored is what the cap and the mask are for.
 type DrainAction
   = ActionAwaitLiveJob { unit: NonEmptyStr }
   | ActionStopListener { unit: NonEmptyStr }
   | ActionHold { unit: NonEmptyStr }
 
-// A stop of a listener whose idleness NO READING corroborates interrupts a job that may be running, and
-// only an operator row naming that unit says that is permitted on this host. Corroboration here means the
-// org roster join said THIS registration is not busy; absent, unread, partial and disagreeing readings are
-// all uncorroborated, and on a JIT host like srv4 every slot is uncorroborated, because a JIT registration
-// never appears in the org roster.
 fn drain_authorization_names(drain: HostDrainAuthorization, unit: NonEmptyStr) -> Bool {
   match drain {
     HostDrainNamed { authorization: a } => interruption_authorization_covers(auth: a, unit: unit as String)
@@ -850,43 +530,25 @@ fn drain_action_of(r: SlotDrainReading, drain: HostDrainAuthorization) -> DrainA
 {
   let unit = r.unit
   match r.run {
-    // A live Runner.Worker is somebody's build. The drain never stops it and never masks the unit under
-    // it: the mask that lands on a running unit is the invalid state this module's own row names.
     RunWorkerLive => ActionAwaitLiveJob { unit: unit }
-    // The roster says a job is on this registration even though no worker shows in its cgroup. Same: the
-    // reading that says a job is running outranks the reading that says none is.
     RunListenerIdle { roster: RosterBusy { joined: _ } } => ActionAwaitLiveJob { unit: unit }
-    // An idle listener the roster AGREES is not busy is taken out of service by a stop, and the mask lands
-    // on it once the next reading proves it stopped.
     RunListenerIdle { roster: RosterNotBusy { joined: _ } } => ActionStopListener { unit: unit }
-    // RosterUnread and RosterDisagrees: the unit is up, something in its cgroup is not a Runner.Worker, and
-    // no reading says whether a job is on it. Stopped only where an enumerated operator decision permits
-    // the interruption; otherwise it is held, the bound refuses, and nothing is masked.
     RunListenerIdle { roster: _ } =>
       if drain_authorization_names(drain: drain, unit: unit) {
         ActionStopListener { unit: unit }
       } else {
         ActionHold { unit: unit }
       }
-    // A stopped unit is masked by mask_slot_only in the same pass, which still only masks a unit PROVEN
-    // stopped; a stopping unit's cgroup may still hold the listener, and an unobserved run is never idle.
     RunStopped => ActionHold { unit: unit }
     RunStopping => ActionHold { unit: unit }
     RunUnobserved { cause: _ } => ActionHold { unit: unit }
   }
 }
 
-// THE STOP RE-TAKES ITS OWN READING. The reading this pass acted on was taken before the pass ran, and
-// between it and this command a job can land on the slot -- that window is the declared residual of
-// listener_reregistration_frontier, and re-reading here is what keeps it a window rather than a habit. A
-// job that has landed by the time the stop is issued is not stopped: the fresh reading decides, through
-// the same decision point, and the refusal is carried into the next pass's readings.
 fn stop_listener_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr, drain: HostDrainAuthorization) -> String?
 {
   let fresh = read_slot_drain_over(target: target, context: context, unit: unit)
   match drain_action_of(r: fresh, drain: drain) {
-    // run_slot_steps_over answers the FIRST failing step, or absent when every step succeeded -- so an
-    // absent here is a stop the host accepted, not a stop that went unanswered.
     ActionStopListener { unit: _ } =>
       match run_slot_steps_over(target: target, context: context, kind: ActuationLeg, steps: [systemctl_stop_argv(unit: unit)]) {
         Present { value: first } => Present { value: join(["stop failed on ", unit as String, ": ", first], "") }
@@ -913,8 +575,6 @@ fn reading_for_unit(readings: List<SlotDrainReading>, unit: NonEmptyStr) -> Slot
 
 fn drain_actions_apply_over(target: SshTarget, context: FleetSshExecutionContext, host: String, readings: List<SlotDrainReading>, owned: List<NonEmptyStr>) -> List<String>
 {
-  // THE HOST'S DRAIN PERMISSION IS READ ONCE PER PASS, from the row minted for that host -- not from the
-  // width decision, and not from anything the host itself reports.
   let drain = host_drain_interruption_authorization(host: host as HostIdentity)
   list_flat_map(owned, unit => match reading_for_unit(readings: readings, unit: unit) {
     Absent => []
@@ -928,14 +588,6 @@ fn drain_actions_apply_over(target: SshTarget, context: FleetSshExecutionContext
 }
 
 
-// ── The listener restart ───────────────────────────────────────────────────────────────────────
-
-// THE STOP OF AN ADMITTED IDLE LISTENER, GATED BY A FRESH READING OF ALL THREE FACTS. The drain judged the
-// listener admitted before the write; this reads the mask, the roster and the process listing again
-// immediately before the stop, because the earlier reading decays. Only a listener still admitted is
-// stopped (the activation that follows starts it, which is what applies the caps). A listener that is no
-// longer admitted, or whose reading is unread or disagreeing, is NOT stopped: the refusal names the cause
-// and the residual. A listener that is no longer running needs no stop.
 type ListenerRestart
   = ListenerStopped { unit: NonEmptyStr }
   | ListenerNoLongerRunning { unit: NonEmptyStr }
@@ -952,8 +604,6 @@ fn listener_stop_cause(c: SlotDrainClass) -> String {
   }
 }
 
-// What the re-read before the stop DECIDES, kept apart from what the stop DID (ListenerRestart): nothing has been
-// stopped when a stop is only admitted.
 type ListenerStopDecision
   = ListenerStopAdmitted
   | ListenerAlreadyNotRunning
@@ -995,11 +645,6 @@ fn listener_restart_refusal(r: ListenerRestart) -> String? {
   }
 }
 
-// THE GATE ON THE FIRST CAP-APPLYING EFFECT. A cap write and the manager reload after it apply a cap to a
-// RUNNING unit, so the ruling-B reading is taken again for every observed unit immediately before the write.
-// An owned unit must still read as an admitted idle listener or as drained. A unit someone else masked is
-// not ours to stop or start, so a foreign unit that is a live listener is refused: the reload would give it a cap
-// this run can neither restart it under nor prove. A foreign unit that is not running is not refused.
 type CapWriteGate
   = CapWriteAdmitted
   | CapWriteRefused { causes: List<String> }
@@ -1023,14 +668,6 @@ fn cap_write_gate_of(closure: AdmissionClosure, observed: List<NonEmptyStr>, own
   if length(causes) == 0 { CapWriteAdmitted } else { CapWriteRefused { causes: causes } }
 }
 
-// ── The release obligation ──────────────────────────────────────────────────────────────────────
-
-// WHAT THIS ATTEMPT OWES THE HOST, ESTABLISHED AFTER ADMISSION AND BEFORE THE FIRST MASK. The owned set is
-// the units read as unmasked at that instant, so a unit this attempt never masked, a unit someone else
-// masked, and a fabric member are all outside it by construction. The obligation is a file under the
-// runner's temp dir keyed to the run, the attempt and the host: a step output would be published only at
-// step end and so lost to a step killed mid-mask. A stale file (another run or attempt) is never trusted,
-// and a refusal before acquisition leaves no file, so the release then starts no activation and no reload.
 type BracketObligation {
   key: String
   units: List<NonEmptyStr>
@@ -1043,9 +680,6 @@ fn bracket_obligation_key(run_id: String, attempt: String, host: String) -> Stri
   join(["run=", run_id, " attempt=", attempt, " host=", host], "")
 }
 
-// ONE CODEC: the obligation file is a JSON object with exactly the members key, discharged and units. The
-// writer and the reader are the two directions of this one declaration (extdeps.languages.json), and the
-// reader refuses a document that is not exactly this shape.
 fn bracket_obligation_text(o: BracketObligation, discharged: Bool) -> String {
   serialize_json(v: json_object(members: [json_kv(key: "key", value: json_string(s: o.key)), json_kv(key: "discharged", value: json_bool(b: discharged)), json_kv(key: "units", value: json_array(elements: map(o.units, u => json_string(s: u as String))))]))
 }
@@ -1109,8 +743,6 @@ fn obligation_reading_of(observation: FilesystemFileObservation, expected_key: S
   }
 }
 
-// THE RELEASE DECISION. Only a held obligation owes anything; absent owes nothing and starts nothing; a
-// stale or unreadable file is a failure that names itself (could-not-tell is not "nothing owed").
 type ReleaseDecision
   = ReleaseNothingOwed
   | ReleaseOwes { units: List<NonEmptyStr> }
@@ -1127,8 +759,6 @@ fn release_decision_of(reading: ObligationReading) -> ReleaseDecision {
   }
 }
 
-// WHICH UNITS ARE OWNED: unmasked and read. A unit whose reading is refused is unproven and refuses the
-// acquisition (could-not-tell is not owned-by-nobody); a unit already masked belongs to someone else.
 type OwnedSetVerdict
   = OwnedSet { units: List<NonEmptyStr> }
   | OwnedSetUnproven { units: List<NonEmptyStr> }
@@ -1143,13 +773,6 @@ fn owned_set_of(readings: List<SlotDrainReading>) -> OwnedSetVerdict {
   }
 }
 
-// THE ONE RELEASE POLICY, used by every exit path (the finalizer, a refusal, a failed write): a unit this
-// attempt masked is activated (unmask, enable, start) and read back; a unit that is NOT masked gets no argv,
-// but its admission is still JUDGED from the reading, because "not masked" is not "admitting": a unit that
-// was unmasked and then failed to start, or is disabled, or is not loaded, is a named refusal that leaves
-// the host drained. The judgment is the activation readback authority (slot_activation_read_back_holds),
-// not a second definition of admitting. An unreadable show is not "not masked": it falls to activation,
-// which reads again and refuses with the read cause.
 fn release_slot_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotActuationOutcome
 {
   match read_slot_over(target: target, context: context, unit: unit) {
@@ -1169,8 +792,6 @@ fn release_owned_slots_over(target: SshTarget, context: FleetSshExecutionContext
   map(units, u => release_slot_over(target: target, context: context, unit: u))
 }
 
-// THE RELEASE RESULT, PURE: what the finalizer exits with and what its receipt says, from the decision and
-// the per-unit outcomes alone. Only a held obligation issues anything; a stale or unreadable one fails.
 type ReleaseVerdict
   = ReleaseVerdictSettled { summary: String }
   | ReleaseVerdictFailed { summary: String }
@@ -1201,8 +822,6 @@ fn release_decision_wire(d: ReleaseDecision) -> String {
   }
 }
 
-// THE RELEASE RECEIPT TEXT: the attempt it belongs to, the host, the decision, each unit's outcome, the
-// verdict, and the residual the bracket accepted (cancellation may outlive the release).
 fn release_receipt_text(attempt: String, host: String, decision: ReleaseDecision, outcomes: List<SlotActuationOutcome>, verdict: ReleaseVerdict) -> String {
   join([
     "runner_host_cap_release attempt=", attempt, " host=", host, "\n",
@@ -1212,8 +831,6 @@ fn release_receipt_text(attempt: String, host: String, decision: ReleaseDecision
     release_envelope_wire(policy: runner_host_cap_drain_policy), "\n",
   ], "")
 }
-
-// ── Wet: the obligation file ────────────────────────────────────────────────────────────────────
 
 fn runner_host_cap_obligation_identity(host: String) -> String?
 {
@@ -1235,8 +852,6 @@ fn runner_host_cap_obligation_path() -> String?
   }
 }
 
-// AN EMPTY OWNED SET OWES NOTHING AND WRITES NOTHING: the decoder rejects an empty held list, so a writer
-// that emitted one would refuse its own inverse. Absent then means nothing owed, which is true.
 fn write_bracket_obligation(host: String, units: List<NonEmptyStr>, discharged: Bool) -> String?
 {
   if length(units) == 0 { none } else {
@@ -1266,57 +881,19 @@ fn read_bracket_obligation(host: String) -> ObligationReading
   }
 }
 
-// ACQUIRE: read every slot, judge the owned set, and record the obligation BEFORE the first mask. A
-// refusal here has masked nothing and written nothing.
 type BracketAcquisition
   = BracketAcquired { owned: List<NonEmptyStr> }
   | BracketNotAcquired { refusal: HostCapBracketRefusal }
 
-// WHICH SLOT DOES THE BRACKET ITSELF RUN ON? The fleet converge job is host-pinned: it executes inside a
-// slot OF THE HOST IT CONVERGES (fleet_ssh_locus: the subject host's slot attests to its own state). The
-// bracket therefore cannot drain, stop or restart one of its own units -- a slot is permanently busy with
-// its own Runner.Worker, and stopping it would kill this very run. Before #holder-exclusion the bracket
-// tried anyway: run 40085967610 drained its own slot srv3-13 until the 5415s bound, withheld caps for the
-// WHOLE host, and every srv3/srv4 PR that landed there reds at the memory envelope as a result. Excluding
-// the holder is safe only if the exclusion names the RIGHT unit, so identification joins three
-// independent facts and fails closed, LOUDLY, if any is missing, unread or disagreeing:
-//   1. the cgroup leaf this process lives in (Filesystem.Read of /proc/self/cgroup -- the sanctioned
-//      production idiom, gunbc.dispatch_credential_acquisition's producer identity), parsed by the ONE
-//      runner-unit parser so a non-runner cgroup can never name a runner unit;
-//   2. the runner name this Actions job carries in its own environment (RUNNER_NAME); and
-//   3. what that unit's CURRENT registration file says on the host (the same reading the drain certifies
-//      listeners with), so a stale environment cannot point the exclusion at somebody else's slot.
-// A slot added after the last converge, or one whose registration moved under the job, fails leg 3 and
-// withholds: an unverifiable holder is an unverifiable exclusion, and a wrong exclusion lets the bracket
-// unmask or restart a slot it never drained -- the accident class this whole module is built to refuse.
-// WHO THE BRACKET MUST LEAVE ALONE, as three arms (review 86600; gunbc.design_argument::fail_closed: every path succeeds fully or
-// fails with a typed, located diagnostic -- a case whose answer is DECIDABLE is not a failure):
-//  - HolderIdentified: the job provably runs on this named desired slot of the subject host, so THAT unit
-//    is excluded from the bracket and judged by its live cgroup read-back.
-//  - HolderNotOnSubject: the job provably runs nowhere this pass manages (its cgroup leaf is not a runner
-//    unit at all, or names a slot this pass does not manage). The exclusion set is then EMPTY -- bracket
-//    every desired unit, exactly as before the holder work existed. Refusing this case would narrow the
-//    target (a host could only ever be converged from its own slots) with no safety to show for it.
-//  - HolderUnidentified: the job looks like it runs inside a runner slot of this host but the facts will
-//    not join (unreadable cgroup, ambiguous/malformed membership, missing RUNNER_NAME, unreadable or
-//    disagreeing registration). An unverifiable holder means an unverifiable EXCLUSION, and a wrong
-//    exclusion stops the job mid-run -- so only THIS arm refuses.
 type BracketHolder
   = HolderIdentified { unit: NonEmptyStr }
   | HolderNotOnSubject { why: String }
   | HolderUnidentified { cause: String }
 
-// THE ONE EXPRESSION OF THE EXCLUSION SET (review 86600, gunbc.design_argument::single_authority): which units the bracket may touch. An
-// identified holder removes exactly its own unit; a job not on the subject host removes nothing, so the
-// remote converge keeps bracketing EVERY desired unit. Nothing else in the route may re-derive this list.
 fn bracket_units_to_bracket(units: List<NonEmptyStr>, holder: BracketHolder) -> List<NonEmptyStr>
 {
   match holder {
     HolderIdentified { unit: h } => filter(units, u => u != h)
-    // Both other arms remove NOTHING, for two different reasons that the wire keeps distinct: an
-    // off-subject job occupies no unit this pass manages, and an unidentified holder never reaches this
-    // function at all (the entry withholds first). Spelled out rather than a catch-all so a future arm on
-    // BracketHolder cannot inherit "exclude nothing" by accident.
     HolderNotOnSubject { why: _ } => units
     HolderUnidentified { cause: _ } => units
   }
@@ -1326,17 +903,8 @@ fn bracket_holder_leaf(relative_path: String) -> String {
   fold(split(s: relative_path, delimiter: "/"), init: "", f: (acc, part) => if trim(s: part) == "" { acc } else { trim(s: part) })
 }
 
-// THE LEAF-TO-UNIT STEP, PURE. The cgroup leaf of a runner job is the unit name itself
-// (systemd.slice/actions-runner@<instance>.service); the ONE parser in gunbc.runner.runner_unit decides
-// whether the leaf is a runner unit at all, and the unit string is rebuilt from the parser's own
-// instance, so what comes out is exactly the name the bracket speaks in its argv and refusals.
 fn bracket_holder_unit_of_leaf(leaf: String) -> BracketHolder
 {
-  // An empty leaf is a job whose unified line carries nothing but slashes: it sits in the root cgroup and
-  // occupies no unit this pass manages, exactly like a dispatcher job. Named here rather than cast to a
-  // non-empty string and handed to the parser, which would turn a decidable case into a cast with nothing
-  // to name. (A job in a SLICE root is not this case: the leaf fold keeps the slice's own name, and the
-  // parser calls it not-a-runner-unit.)
   if leaf == "" {
     HolderNotOnSubject { why: "the job's own cgroup has no leaf unit: it runs at the root cgroup, not in a runner slot" }
   } else {
@@ -1348,13 +916,6 @@ fn bracket_holder_unit_of_leaf(leaf: String) -> BracketHolder
   }
 }
 
-// THE FULL IDENTIFICATION. Each refusal names the leg that failed, because an operator reading a withheld
-// converge has to be able to tell "this job was not dispatched from a slot" apart from "the slot's
-// registration moved underneath the job" -- the first is a dispatch-shape bug and the second is a race.
-// A job that cannot say who it is answers HolderUnidentified and the driver withholds on it:
-// identification is what makes the holder's exclusion safe, so an ambiguous holder converges nobody.
-// A job that positively says "I am not on a slot of this host" answers HolderNotOnSubject instead, which
-// is a decidable outcome, not a failure -- see bracket_units_to_bracket.
 fn bracket_holder_identify(target: SshTarget, context: FleetSshExecutionContext, units: List<NonEmptyStr>) -> BracketHolder
 {
   let self_read = Filesystem.Read(path: procfs_path_literal(p: ProcSelfCgroup) as String)
@@ -1363,15 +924,9 @@ fn bracket_holder_identify(target: SshTarget, context: FleetSshExecutionContext,
       CurrentCgroupObserved { relative_path: rel } =>
         match bracket_holder_unit_of_leaf(leaf: bracket_holder_leaf(relative_path: rel as String)) {
           HolderUnidentified { cause: c } => HolderUnidentified { cause: c }
-          // The leaf names something that is not a runner unit: the job occupies no slot this pass manages.
           HolderNotOnSubject { why: w } => HolderNotOnSubject { why: w }
           HolderIdentified { unit: unit } =>
-            // THE UNIT MUST BE ONE THIS PASS MANAGES. If the job runs on a slot the desired shape does not
-            // list (a slot mid-decommission, or a dispatch landed on a leftover runner), excluding it from
-            // the bracket is meaningless -- withhold instead of converging a host around a slot nobody owns.
             if length(filter(units, u => u == unit)) == 0 {
-              // The bracket only ever touches DESIRED units, so a job sitting on a leftover or
-              // mid-decommission slot has nothing of this pass's to drain -- the exclusion set is empty.
               HolderNotOnSubject { why: join(["the job's own unit '", unit as String, "' is not a desired slot of this host: this pass manages no unit the job occupies"], "") }
             } else {
               match actions_variable_read(name: github_runner_name_variable_name) {
@@ -1389,9 +944,6 @@ fn bracket_holder_identify(target: SshTarget, context: FleetSshExecutionContext,
               }
             }
         }
-      // EVERY non-observed arm answers who-is-this with its own located cause (review 86323, finding 2:
-      // no fabricated "unreachable" diagnostic -- these arms match the FAILURE cases by name, and the
-      // observed case is the happy path above, so the type system keeps the impossible case out).
       MembershipMissing => HolderUnidentified { cause: "the job's own cgroup has no unified (v2) membership line: this is not a cgroupv2 host, and caps have no meaning here" }
       MembershipAmbiguous { first: f, second: s } => HolderUnidentified { cause: join(["the job's own cgroup reports two unified memberships ('", f as String, "' and '", s as String, "'): the holder could be either"], "") }
       MembershipMalformed { cause: ProcSelfCgroupLineMissingColon } => HolderUnidentified { cause: "the job's own /proc/self/cgroup carries a line with no hierarchy separator" }
@@ -1416,21 +968,6 @@ fn acquire_bracket_over(target: SshTarget, context: FleetSshExecutionContext, ho
   }
 }
 
-// ── The holder deferral ledger ─────────────────────────────────────────────────────────────────
-
-// THE COUNT THAT BOUNDS THE HOLDER'S DEFERRAL (review 86146, finding 2; gunbc.design_argument::guarantee_ladder meta-obligation 2: a
-// class below ceiling names its next-rung trigger; gunbc.design_argument::fail_closed: a degradation is countable, never quietly success).
-// A DEFERRED-SELF holder is owed a bracket from a pass dispatched on ANOTHER slot; if placement keeps
-// landing every pass on this same slot, the deferral must not be a permanent green. The count lives on
-// the HOST, in the holder's own slot directory (see holder_deferral_ledger_path: a per-run file could
-// not carry state across passes, and that is exactly the state this ledger exists to carry). It is
-// keyed to the HOST AND THE UNIT: slot 02's debt is not slot 03's. A pass that finds the holder at
-// desired DELETES the file (convergence clears the debt); a pass that finds it owed increments the
-// count; past the fleet bound the cap module turns the same reading into a REFUSAL, and an unreadable
-// or stale-key ledger ALSO refuses -- this pass then resets it behind that loud red step (see
-// holder_ledger_after_verdict, review 86323). A slot converged as an OWNED unit by another slot's pass
-// keeps its old count: a stale count makes the bound fire EARLY -- a red run, fail-closed -- never late,
-// so the bound's safety property (no permanent green) survives even when only holder passes clear.
 type HolderDeferralLedgerFile {
   key: String
   deferred_passes: Int
@@ -1442,11 +979,6 @@ fn holder_deferral_ledger_key(host: String, unit: String) -> String {
   join(["host=", host, " unit=", unit], "")
 }
 
-// THE LEDGER LIVES IN THE HOLDER'S OWN SLOT DIRECTORY (/opt/actions-runner/<instance>/), NOT RUNNER_TEMP.
-// RUNNER_TEMP is per-run and cleaned between runs, so a count kept there resets on every pass and the
-// bound below could never fire -- the very hole the bound exists to close. The slot directory is durable,
-// per-unit, and is the same tree the pass already reads (.runner_path) and the same account owns. An
-// instance the unit does not name has no directory and no ledger: that is unwritable, not fresh.
 fn holder_deferral_ledger_path(unit: NonEmptyStr) -> String?
 {
   match read_runner_unit_name(observed: unit) {
@@ -1507,10 +1039,6 @@ fn holder_deferral_ledger_reading_of(observation: FilesystemFileObservation, exp
   }
 }
 
-// THE LEDGER READING, FOLDED TO THE CAP MODULE'S INPUT. Stale and unreadable both become UNWRITABLE
-// (with the cause named), never Fresh: a file that exists but cannot be trusted says the host HAS
-// deferral state this pass cannot see, and pretending freshness would restart the bound for free --
-// the fold on this reading REFUSES red, and the bracket pass resets the file behind that loud step.
 fn holder_deferral_ledger_read(host: String, unit: NonEmptyStr) -> HolderDeferralLedger
 {
   let key = holder_deferral_ledger_key(host: host, unit: unit as String)
@@ -1526,9 +1054,6 @@ fn holder_deferral_ledger_read(host: String, unit: NonEmptyStr) -> HolderDeferra
   }
 }
 
-// RECORDING ONE MORE DEFERRED PASS, OR CLEARING THE DEBT. Both return a cause instead of raising: a
-// ledger that cannot be written makes the NEXT pass's reading uncounted, which the wire already names;
-// it must never itself be the reason a cap phase withholds.
 fn holder_deferral_ledger_record(host: String, unit: NonEmptyStr, passes: Int) -> String?
 {
   match holder_deferral_ledger_path(unit: unit) {
@@ -1545,41 +1070,21 @@ fn holder_deferral_ledger_clear(host: String, unit: NonEmptyStr) -> String?
   match holder_deferral_ledger_path(unit: unit) {
     Absent => none
     Present { value: path } => {
-      // An effect result, read like every other delete in the repo (the idiom in
-      // gunbc.github_effect_perform.remove_staged_controller_key): success covers both deleted and
-      // already-absent, and a refusal carries its error -- the typed variant arms are the kernel's,
-      // not route vocabulary.
       let removed = Filesystem.Delete(path: path)
       if removed.success { none } else { Present { value: join(["delete of ", path, " refused: ", removed.error], "") } }
     }
   }
 }
 
-// THE LEDGER STEP THE DRIVER RUNS AROUND THE HOLDER'S VERDICT. One place decides what the host's count
-// does for each verdict shape: converged clears the debt; deferred counts one more pass (from whatever
-// the read said, fresh = 1); ANY refusal -- unread cgroup, or the bound having blown -- leaves the count
-// exactly as it was: a refusal is not a pass where progress was possible, and a blown bound must stay red
-// until something actually changes. Returns a cause when the bookkeeping itself could not land; the
-// driver reports it on the wire but never lets it change the verdict.
 fn holder_ledger_after_verdict(host: String, unit: NonEmptyStr, verdict: SlotCapOutcome, ledger: HolderDeferralLedger) -> String?
 {
   match verdict {
     SlotCapsSelfAtDesired { unit: _ } => holder_deferral_ledger_clear(host: host, unit: unit)
     SlotCapsSelfDeferred { unit: _, detail: _ } =>
-      // A deferral means the fold READ a ledger (an unreadable one refuses, see
-      // slot_cap_holder_deferral_outcome); the Unwritable arm here is defensive recovery: if a pass
-      // ever defers on an unreadable count, restart the count at 1 -- never leave it uncounted.
       match ledger {
         LedgerCount { prior: p } => holder_deferral_ledger_record(host: host, unit: unit, passes: p + 1)
         _ => holder_deferral_ledger_record(host: host, unit: unit, passes: 1)
       }
-    // THE RESET AFTER THE LOUD RED STEP (review 86323, finding 1): the ledger refused the run. This
-    // pass is the counted, loud step that earns the overwrite. Rewrite it at pass 1 so the NEXT pass
-    // reads a real count and can defer normally, with the bound live again. A stale-key or corrupted
-    // file costs one red run -- not a permanent green, and not a silent widen either: the overwrite
-    // only happens behind a refusal the operator sees on the wire. Matched BY CONSTRUCTOR (review
-    // 86500): a step-name string compared here could drift from its producers and silently disable
-    // the self-heal; the type system now carries that fact.
     SlotCapsHolderLedgerRefused { unit: _, cause: _ } =>
       match ledger {
         LedgerUnwritable { cause: _ } => holder_deferral_ledger_record(host: host, unit: unit, passes: 1)

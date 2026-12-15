@@ -32,17 +32,10 @@ type LiveDeployReadback {
   port: Int
 }
 
-// THE LOOPBACK URL OF THE ONE LISTENER THE SERVE UNIT OWNS, at whichever route the caller is asking
-// about. The path is a parameter defaulted to /healthz because that is the question every existing
-// probe asks; the typed readiness probe (gunbc.roadmap.roadmap_serve_readiness) asks the same question
-// of the same listener at /readyz, and spelling "http://127.0.0.1:" and the port again there would be
-// a second authority over where the serve listens.
 fn live_deploy_health_url_for_port(port: Int, path: NonEmptyStr = roadmap_site_health_path) -> NonEmptyStr {
   concat(concat("http://127.0.0.1:", to_string(port)), path) as NonEmptyStr
 }
 
-// The health route as a request over a unix socket: the authority is nominal, the socket is where
-// the connection goes.
 fn live_deploy_health_url_over_socket() -> NonEmptyStr {
   concat("http://localhost", roadmap_site_health_path) as NonEmptyStr
 }
@@ -73,16 +66,6 @@ fn live_deploy_readback_for_spec(spec: DeploymentSpec) -> LiveDeployReadback {
 
 data live_deploy_unit_diagnosis_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolves-on: unit-diagnosis modeled as a typed systemd.Systemctl.Status observation (exit code recorded as data in UnitStatusCapture, never masked by '| tail' or trailing 'exit 0'); delete live_deploy_unit_status_tail_command concat.")
 
-// WHY THIS IS MARKED AT ALL: live_deploy_unit_status_tail_command was an unmarked WORKAROUND — a
-// justification with no dissolution trigger — and `| tail -n 40` with a trailing `exit 0` is
-// exactly the shape that turns a failed diagnosis into a successful-looking empty one. Poll-bound
-// readiness capture now routes through gunbc.systemctl_status_read instead, where the exit code is
-// data in UnitStatusCapture rather than something a pipeline swallowed.
-//
-// Emit-only residue: tree_sync_restart_step_with_diagnosis (gunbc.live_deploy.emit) still shells
-// this concat into foreign-executor bash, which is why the scaffold below is still standing rather
-// than deleted. Its trigger is the carrier above; this paragraph is the reason, not the condition.
-
 data live_deploy_unit_status_tail_scaffold: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
   bind: DeclarationRef {
@@ -98,14 +81,6 @@ fn live_deploy_unit_status_tail_command(unit: NonEmptyStr) -> String {
     " 2>&1 | tail -n 40"
   )
 }
-// THE DEPLOY PARAMETER (prod gap 1, DeploymentIntent plan, S1). One live_deploy convergence
-// parameterized by intent is the operator-endorsed target: environments differ by data and policy
-// only, and a revision is an exact binding, never a branch name read at act time.
-//
-// FIELD DISCIPLINE: environment, entry, targets, configuration and rollout policy join this record
-// exactly when a slice reads them -- S1 consumes the instance and the revision, so S1 declares the
-// instance and the revision. An unreader field is a dangling declaration wearing a load-bearing
-// name, and the seed's refusal is the least of its problems.
 
 type DeploymentIntent {
   instance_id: String,

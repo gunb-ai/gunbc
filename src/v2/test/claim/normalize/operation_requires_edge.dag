@@ -22,26 +22,12 @@ import v2.std.node { Arrow, Atom, Conj, Edge, Found, Node, Positional, Symbol, T
 import v2.std.integer { Int }
 import v2.std.text { String }
 
-// AN OPERATION'S DECLARED RESOURCE REQUIREMENTS (D13 step a; v2.std.node
-// CoreEdgeLabel ArrowResourceRequirementsEdge). `requires R, ..` lowers onto the operation Arrow
-// (v2.compiler.body_lowering_fold body_lower_operation_requires) and v2.compiler.resolve
-// resolve_arrow_resource_requirements checks, in the Arrow's type scope, that every member names a
-// declared resource (v2.std.symbol_index symbol_index_declares_resource_at) at most once. These claims
-// are that check's production route; the resource fixtures are the module's own declarations, which the
-// single-module resolve marks from its normalize-captured resource names.
-//
-// SUPPLIED TOKEN STREAMS, each paired with a fidelity claim that the real tokenizer produces it
-// (gunbc.design_argument::witness_one_interface pairing obligation), as v2.test.claim.normalize.resource_declaration_lowering does.
-
-// An operation requiring a resource the module declares: the positive control.
 data requires_resource_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\nservice S {\n  operation Op {\n    requires N\n  }\n}\n"
 
 
-// RED: one spelling written twice is an ill-formed requirements Conj, refused at lowering.
 data requires_spelled_twice_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\nservice S {\n  operation Op {\n    requires N, N\n  }\n}\n"
 
 
-// An operation with no requires clause: its Arrow carries no requirements edge.
 data no_requires_source: String = "module m\nservice S {\n  operation Op {}\n}\n"
 
 
@@ -61,17 +47,6 @@ fn carries_requirements_edge(root: Node) -> Bool {
 }
 
 
-// THE REAL ROUTE, AT A MOVED BOUNDARY. Whole-module normalize-and-resolve claims sat at the new-witness
-// eval-step budget (72,309, then 72,394 of 72,300 on composed revisions): their cost is the fixed
-// overhead of lowering and resolving a module, which no smaller fixture removes. The route is therefore
-// split at its own seam, and each half runs for real: LOWERING of a `requires` clause onto the operation
-// Arrow is held on source text by a_requires_clause_lowers_onto_the_operation_arrow_holds; RESOLUTION of
-// that edge -- v2.compiler.resolve resolve_node into resolve_arrow_node_in, its requirements arm, and the
-// requirement decision -- is held by the pair below over an operation Arrow of exactly that shape and a
-// symbol index filled by v2.compiler.symbol_index_fill from a module root that declares T. The pair
-// differs in one fact (whether T is marked a declared resource), so neither verdict can come from
-// anything but the requirement check.
-// The positive fixture's Arrow does carry the edge, so the absence below is a discriminating control.
 test fn a_requires_clause_lowers_onto_the_operation_arrow_holds() -> Bool {
   match census_of_stream(tokens: requires_resource_stream()) {
     Rejected { diagnostics: _ } => false
@@ -79,9 +54,6 @@ test fn a_requires_clause_lowers_onto_the_operation_arrow_holds() -> Bool {
   }
 }
 
-// A REQUIREMENT-FREE OPERATION KEEPS ITS IDENTITY: no requires clause, no edge, so its Arrow is the
-// three signature edges it was before this change (v2.compiler.body_lowering_fold
-// body_lower_operation_arrow_children).
 test fn an_operation_without_requires_carries_no_requirements_edge_holds() -> Bool {
   match census_of_stream(tokens: no_requires_stream()) {
     Rejected { diagnostics: _ } => false
@@ -183,14 +155,6 @@ test fn no_requires_stream_is_what_tokenize_produces_holds() -> Bool {
   supplied_stream_matches_tokenize(text: no_requires_source, file: ^requires_edge_probe, supplied: no_requires_stream())
 }
 
-// ONE RESOURCE NAMED TWICE, AT THE DECISION'S OWN INTERFACE (gunbc.design_argument::single_authority: a witness supplies the
-// inputs of the one interface it discriminates). v2.compiler.resolve resolve_requirement_member_refusal_optional
-// decides over resolved members and the index; the members here are supplied as the declaration
-// references resolve produces for `N` and `m.N` -- one path under two labels -- and the index is the
-// census index of a module that declares N. The real route through normalize and resolve stays
-// exercised by a_requirement_naming_a_declared_resource_resolves_at_resolve_holds (a member resolving to a marked
-// resource path) and a_requirement_naming_a_non_resource_refuses_at_resolve_RED, so supplying the members here
-// removes no execution of it.
 data resource_only_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\n"
 
 test fn one_resource_named_twice_is_refused_by_the_requirement_decision_RED() -> Bool {
@@ -210,8 +174,6 @@ test fn one_resource_named_twice_is_refused_by_the_requirement_decision_RED() ->
   }
 }
 
-// The same decision admits the resource named once, so the refusal above is the repetition and not the
-// member: a discriminating control at the same interface.
 test fn one_resource_named_once_is_admitted_by_the_requirement_decision_holds() -> Bool {
   match census_of_stream(tokens: resource_only_stream()) {
     Rejected { diagnostics: _ } => false
@@ -246,8 +208,6 @@ test fn resource_only_stream_is_what_tokenize_produces_holds() -> Bool {
   supplied_stream_matches_tokenize(text: resource_only_source, file: ^requires_edge_probe, supplied: resource_only_stream())
 }
 
-// THE TWO WHOLE-CLAUSE WORDS (D13 ruling B) lower onto the SAME edge as childless Atoms, so the one
-// carrier has three declared states and an operation with no clause carries none of them.
 data requires_words_source: String = "module m\nservice S {\n  operation Q {\n    requires none\n  }\n  operation X {\n    requires opaque\n  }\n}\n"
 
 data requires_none_with_member_source: String = "module m\nservice S {\n  operation Q {\n    requires none, N\n  }\n}\n"
@@ -334,10 +294,6 @@ test fn requires_none_with_member_stream_is_what_tokenize_produces_holds() -> Bo
   supplied_stream_matches_tokenize(text: requires_none_with_member_source, file: ^requires_edge_probe, supplied: requires_none_with_member_stream())
 }
 
-// THE RESOLVE HALF OF THE ROUTE. A module m declaring T, its header naming m through the qualified-name
-// spine a parsed header carries (fold_list_node, as v2.test.claim.resolve.qualified_module_projection_resolve
-// builds it), so the index fill reads the module's own path; an operation Arrow whose requirements edge names
-// T, as body_lower_operation_requires builds it. Resolved at m through the real resolve_node.
 fn req_module_root() -> Node {
   Node {
     kind: TypeNode { connective: Conj },

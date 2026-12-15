@@ -22,16 +22,6 @@ import v2.std.integer { Int }
 import v2.std.node { Symbol }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-// FAST-LANE supplied-carrier controls for the mandatory-tag gate's lowered-member path (gunbc.design_argument::single_authority: a
-// witness discriminates at ONE interface, its inputs supplied rather than derived). No tokenize, parse or
-// normalize runs: the candidate Arrow, the grafted module and the member-kind channel are built values, so each
-// control costs a few hundred to ~2k eval steps and is selected by the required floor. The real route
-// (normalize -> captured member channel -> member_kind_channel_of_tree -> mandatory_tag_compile_gate_with_provenance)
-// is the pairing inhabitance claim in v2.test.claim.long.mandatory_tag_gate_witness
-// (mandatory_tag_normalized_grain_clean_accepts); NOT executed by any claim: resolve_in_context ->
-// ResolvedTree.member_kinds -> validate_then_compile rebinding (gunbc.guarantee_stall
-// member_kind_door_binding_executed_by_no_claim_stall).
-
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 type GateProbe { root: Node  channel: MemberKindChannel }
@@ -55,13 +45,6 @@ fn gate_rejects_tree_with(probe: GateProbe, reason: Symbol) -> Bool {
   }
 }
 
-// SUPPLIED-CARRIER CONTROLS at the lens's own interface (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface): the candidate Arrow and the member-kind channel are supplied values, so no frontend runs. The
-// real route is executed only as far as: normalize -> captured member channel -> member_kind_channel_of_tree ->
-// mandatory_tag_compile_gate_with_provenance (mandatory_tag_normalized_grain_clean_accepts above; deleting that
-// integration makes it fail). NOT executed by any claim: resolve_in_context -> ResolvedTree.member_kinds ->
-// validate_then_compile rebinding; that link is the standing GuaranteeStall
-// gunbc.guarantee_stall member_kind_door_binding_executed_by_no_claim_stall.
 fn mt_atom(s: Symbol) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
 }
@@ -156,9 +139,6 @@ fn mt_only(candidate: Node, channel: MemberKindChannel, reason: Symbol) -> Bool 
   }
 }
 
-// TOP-LEVEL SELECTOR, SUPPLIED-CARRIER GRAIN: the grafted module is built directly (no parse, no normalize) by the
-// graft's own constructors. Its one DIRECT member is unrelated; the required name appears only NESTED inside that
-// member's Arrow as a valid Arrow, and the channel would admit that name as a data member. Must refuse as missing.
 fn mt_unrelated_member_nesting_anchor() -> Node {
   Node {
     kind: TypeNode { connective: Arrow },

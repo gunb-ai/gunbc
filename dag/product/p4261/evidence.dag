@@ -113,42 +113,6 @@ import product.p4261.readings {
 import product.p4261.e1_b { p4261_e1_layout }
 import product.p4261.k1_a { p4261_k1_layout }
 
-// WHAT OUR RECORDS SUPPORT OF NVIDIA'S P4261 FACTS. A fact about the board -- which assembly part
-// number, revision code and PCB code a revision carries -- is NVIDIA's, and lives upstream
-// (extdeps.nvidia.p4261). What this repository did -- photograph a board's label and PCB print -- is
-// ours, and lives with the specimen that was read (product.p4261.e1_b, product.p4261.k1_a). This
-// module joins the two: for one upstream proposition and the specimen records bound to it, does the
-// evidence support it? Placing the assessment here does not move the fact downstream; it answers a
-// different question, what currently supports the fact, from which specimen.
-//
-// THE STANDING IS MINTED BY A FOLD, NEVER AUTHORED ONTO THE FACT. extdeps.external_authority
-// ObservedByReceipt is sealed: each nullary fold below is admitted by name to observed_receipt, reads
-// committed specimen records, and mints only when its own check passes; otherwise the upstream row's
-// authored standing (TranscribedUncited, with what would ground it) stands.
-//
-// A RECEIPT IS BOUND TO ITS PROPOSITION. The check asks that the specimen be recorded against this
-// very revision AND that its own label and PCB print both read it (product.p4261.findings
-// assembly_revision_standing): a board of the other revision, or one whose label alone was read,
-// supports nothing here, however authentic its photographs.
-//
-// WHAT THE SUPPORT DOES NOT SAY. One received board whose markings agree supports the revision row's
-// identifiers as read on that unit; it is not a claim that every board of the revision is built
-// alike, and no NVIDIA source names the P4261 (extdeps.nvidia.p4261).
-//
-// RUNG OF THE BINDING, STATED: the markings are transcribed from photographs into the corpus, so the
-// fold executes on authored data -- a boundary transcription (gunbc.design_argument::guarantee_ladder, outside the modeled
-// guarantee). THE RUNG CLIMBED (2026-11-03): product.electrical.photograph gives a photograph a content
-// identity and a store, product.p4261.e1_photographs holds the E1 atlas's 201 rows by digest (192 captured
-// frames and 9 views we drew), and EvidenceRef.OperatorPhotograph now cites a stored frame (with the box
-// inside it) or names the gap --
-// see "WHAT A MARKING ROW IS CHECKABLE AGAINST" below. What that does NOT buy: a frame whose bytes never
-// reached the store, which is every frame the 2026-10-15 to 11-01 bench sessions sent into the chat, is
-// still unverifiable by anyone but the person who saw it. Those rows say so by name and keep their
-// obligation; the standing above still folds on a receipt whose label photograph nobody can re-open, which
-// is the honest state of that receipt and not a stronger claim than it warrants.
-
-// Whether a specimen's own records support a revision row: recorded against it, and its label and PCB
-// print both read and agree with it.
 fn revision_supported(revision: P4261AssemblyRevision, specimen: CarrierLayoutObservation) -> Bool {
   p4261_revision_eq(a: specimen.revision, b: revision) && match assembly_revision_standing(layout: specimen) {
     RevisionReadOnBoard { revision: _ } => true
@@ -172,13 +136,6 @@ fn p4261_k1_revision_standing() -> CitedFigureStanding {
   }
 }
 
-// ── WHICH REVISION A HELD BOARD WAS BUILT TO ──────────────────────────────────────────────────
-
-// THE RECEIVED BOARD IS NAMED BY ITS OWN LABEL. A label in a listing photograph names what was sold,
-// possibly a sibling unit; only the operator's photograph of the board in hand names this one, so every
-// consumer that labels the carrier reads it here rather than restating it. (Moved from
-// product.p4261.findings in Stage B4: it judges what a board's markings support of NVIDIA's revision
-// row, which is this layer's work, and findings now builds on this module.)
 fn is_operator_photograph(e: EvidenceRef) -> Bool {
   match e {
     OperatorPhotograph { citation: _ } => true
@@ -197,13 +154,6 @@ fn received_labels(layout: CarrierLayoutObservation) -> List<BoardMarking> {
   filter(layout.markings, m => is_received_label(m: m))
 }
 
-// WHICH REVISION A BOARD WAS BUILT TO IS READ OFF ITS OWN LABEL AND PCB PRINT. The record names the
-// NVIDIA revision it claims (layout.revision, extdeps.nvidia.p4261). Any received-board marking that
-// disagrees with the row wins, whatever else was read, so a board recorded against the wrong revision
-// says so instead of inheriting another revision's identity. Agreement is reported only for what was
-// read: the assembly label (part number and revision code) and the PCB print (PCB code) are separate
-// evidence, and one agreeing does not stand for the other. A label only in a seller's listing is not
-// the received board's (is_received_label).
 type AssemblyRevisionStanding
   = RevisionReadOnBoard { revision: P4261AssemblyRevision }
   | RevisionLabelReadPcbUnread { revision: P4261AssemblyRevision }
@@ -245,41 +195,6 @@ fn assembly_revision_standing(layout: CarrierLayoutObservation) -> AssemblyRevis
   }
 }
 
-// ── POPULATION: WHAT ONE BOARD'S OWN READINGS SAY OF A RECONSTRUCTED POPULATION CLAIM ─────────────
-//
-// A claim is NVIDIA's (extdeps.nvidia.p4261.population); what one held board's readings say of it is
-// this assessment, scoped to that board and to one historical context of the position. Nothing is
-// inferred from a designator's spelling, a revision's name, or another board.
-//
-// ATTRIBUTION FIRST. The board must be established as the claim's revision by its own label and PCB
-// print (revision_supported, the Stage A judgment): a board merely recorded against a revision supplies
-// nothing to that revision's claims. Then its admitted correspondence (product.p4261.carrier
-// admit_correspondence) names which of our components sit at the claim's position.
-//
-// SCOPE: THE POSITION AS RECEIVED. A population claim is about what the position was built with, so the
-// assessment reads the position before any recorded removal of a component admitted there. Each
-// observation is placed against those removals (product.electrical.bench_session place_against): before
-// all of them it is in scope; after one it belongs to a later context and is set aside; its order
-// unstated, or an event reference unresolved, it is unplaced. A part seen before a removal later
-// recorded as refitted stays in scope: the refit makes the states after it indistinguishable, not the
-// state before it. Whether the observation saw a part at all is its own reading
-// (product.electrical.identification observed_presence): present, absent, or unobserved.
-//
-// WITHIN SCOPE, READINGS MUST AGREE BEFORE THEY BEAR ON THE CLAIM. A part seen present and the footprint
-// seen empty in the same context, or two markings establishing disjoint row sets, are the board's own
-// conflict: returned as such, never resolved by picking one. So are two printed ratings reading one
-// field differently; a field one leaves unread conflicts with nothing. An absence in scope contradicts the claim
-// as the board was received; it does not show NVIDIA designed the position empty. An absence whose place
-// is unknown blocks support, since it may be either.
-//
-// EACH PRESENT READING BEARS BY WHAT IT ESTABLISHES. A matched marking establishes one row, a code shared
-// by makers the set of its rows; the claim names a row or a set. The reading supports the claim when its
-// set lies within the claim's, contradicts it when the two are disjoint, and is otherwise undecided;
-// candidates, unresolved markings and resistance codes establish no row. A rating claim is judged on
-// the fields it asserts: a current read differently contradicts; an interrupt voltage the claim states
-// and the body does not print is missing, not contradicted. A marking read only off the seller's
-// listing photograph can contradict but never supports: the photograph is not ours. Any contradiction
-// decides, whatever the order, and is returned beside the support it overrides.
 type ObservationBearing
   = Supports
   | Undecided
@@ -290,8 +205,6 @@ type ObservationVerdict {
   bearing: ObservationBearing
 }
 
-// The one context assessed: the position as received, before every recorded removal (named) of a
-// component admitted there.
 type AssessmentScope = PositionAsReceived { before_removals: List<NonEmptyStr> }
 
 type ScopedObservations {
@@ -329,7 +242,6 @@ fn row_in(rows: List<ElectronicComponentRow>, r: ElectronicComponentRow) -> Bool
   any(rows, x => electronic_component_row_eq(a: x, b: r))
 }
 
-// Sets of rows, as sets: order and repetition never matter, and an empty set is never "disjoint".
 fn rows_within(a: List<ElectronicComponentRow>, b: List<ElectronicComponentRow>) -> Bool {
   count(a) > 0 && all(a, x => row_in(rows: b, r: x))
 }
@@ -346,7 +258,6 @@ fn no_rows() -> List<ElectronicComponentRow> {
   []
 }
 
-// The row set a reading establishes: one matched row, or a shared code's rows; nothing else.
 fn established_rows(i: ComponentIdentification) -> List<ElectronicComponentRow> {
   match i {
     IdentifiedByMarking { row, observation: _ } => [row]
@@ -356,7 +267,6 @@ fn established_rows(i: ComponentIdentification) -> List<ElectronicComponentRow> 
     ResistanceCodeRead { milliohms: _, marking: _ } => no_rows()
     MarkingUnresolved { marking: _, discriminator: _ } => no_rows()
     FootprintUnpopulated { evidence: _ } => no_rows()
-    // A body seen in a frame establishes no row: it says something is fitted, not what is fitted.
     BodySeenMarkingUnread { evidence: _ } => no_rows()
   }
 }
@@ -380,7 +290,6 @@ fn printed_rating_of(i: ComponentIdentification) -> PrintedRating? {
   }
 }
 
-// A rating claim judged on the fields it asserts.
 fn rating_bearing(claim: PrintedRating, seen: PrintedRating) -> ObservationBearing {
   match claim {
     PrintedFuseRating { current: cc, interrupt_voltage: cv } => match seen {
@@ -422,7 +331,6 @@ fn identification_evidence(i: ComponentIdentification) -> EvidenceRef? {
   }
 }
 
-// Evidence of ours: a photograph or statement made at our bench, not the seller's listing.
 fn evidence_is_ours(e: EvidenceRef) -> Bool {
   match e {
     OperatorPhotograph { citation: _ } => true
@@ -431,7 +339,6 @@ fn evidence_is_ours(e: EvidenceRef) -> Bool {
   }
 }
 
-// Read on a photograph or in a statement of ours, not only off the seller's listing.
 fn read_on_our_board(i: ComponentIdentification) -> Bool {
   match identification_evidence(i: i) {
     Absent => false
@@ -455,7 +362,6 @@ fn layout_record(layout: CarrierLayoutObservation) -> BenchRecord {
   }
 }
 
-// The keys of every recorded removal of a component admitted at the position.
 fn position_removals(layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>) -> List<NonEmptyStr> {
   flat_map(bindings, s => map(removals_of(r: layout_record(layout: layout), asset: layout.asset, c: s.specimen), a => a.key))
 }
@@ -495,13 +401,10 @@ fn scoped_observations(layout: CarrierLayoutObservation, bindings: List<Specimen
   }
 }
 
-// The rows every set admits: the constraint a group of readings agrees on.
 fn common_rows(sets: List<List<ElectronicComponentRow>>, first: List<ElectronicComponentRow>) -> List<ElectronicComponentRow> {
   filter(first, r => all(sets, s => row_in(rows: s, r: r)))
 }
 
-// In-scope readings of the position whose established row sets admit no row in common: pairwise overlap
-// is not enough ({A,B}, {B,C}, {A,C} share none).
 fn rows_conflict(os: List<InstalledComponent>) -> Bool {
   let sets = filter(map(os, o => established_rows(i: o.identification)), s => count(s) > 0)
   match sets.first() {
@@ -510,8 +413,6 @@ fn rows_conflict(os: List<InstalledComponent>) -> Bool {
   }
 }
 
-// Two printed ratings disagree when they read a field differently; a field one of them leaves unread is
-// compatible with any value the other reads.
 fn ratings_disagree(a: PrintedRating, b: PrintedRating) -> Bool {
   match a {
     PrintedFuseRating { current: ca, interrupt_voltage: va } => match b {
@@ -533,8 +434,6 @@ fn no_ratings() -> List<PrintedRating> {
   []
 }
 
-// In-scope readings of one position that cannot all be true of one part: row sets with no row in
-// common, or printed ratings reading one field differently.
 fn readings_conflict(os: List<InstalledComponent>) -> Bool {
   rows_conflict(os: os) || ratings_conflict(os: os)
 }
@@ -576,8 +475,6 @@ fn unattributed_at(position: P4261Position, layout: CarrierLayoutObservation, bi
   else { Absent }
 }
 
-// One board's assessment of one position, over the board's admitted correspondence (computed once per
-// board by the caller, admit_correspondence).
 fn assess_population(position: P4261DesignPosition, layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>) -> PopulationAssessment {
   let bindings = filter(admitted, s => same_position(a: s.position, b: position))
   let scoped = scoped_observations(layout: layout, bindings: bindings)
@@ -598,9 +495,6 @@ fn is_supported(o: PopulationOutcome) -> Bool {
   }
 }
 
-// One claimed position's assessment on its board, and the standing the claim then carries: a receipt
-// naming the board's record only where the board's own readings support it, the claim's authored
-// standing otherwise -- beside, never instead of, the outcome that says why.
 type PositionStanding {
   assessment: PopulationAssessment
   standing: CitedFigureStanding
@@ -633,26 +527,6 @@ fn p4261_k1_population_standings() -> List<PositionStanding> {
   })
 }
 
-// ── CONTACT INVENTORY: WHAT ONE BOARD'S OWN CENSUS SAYS OF A RECONSTRUCTED INVENTORY ─────────────
-//
-// A claim is NVIDIA's (extdeps.nvidia.p4261.connectors): so many positions in each housing row at one
-// revision's position. What one held board's census says of it is this assessment, on that board.
-// The board must be established as the claim's revision (as for population); the census must
-// describe the very component admitted at the claim's position, so another connector's count bears
-// on nothing; and the census is read once, as its observed inventory (product.p4261.carrier
-// observed_inventory), from the board's own records -- never generated from the claim.
-//
-// Against the claim's counts:
-//   both rows counted, both equal          supported -- if the whole chain (the designator reading and
-//                                          the census) is ours; read off the seller's listing, missing
-//   both rows counted, either different    contradicted
-//   a total only (no row split)            contradicted if different, otherwise missing the split
-//   every position, some sides unread      contradicted if a known row already exceeds the claim or the
-//                                          total differs, otherwise missing the split
-//   a partial mapping                      contradicted if a row already holds more than claimed, or the
-//                                          positions read exceed the claim's total; otherwise missing
-//   a refused mapping                      missing, with the defect kept
-// An unread side is never a zero, and an unmapped position never an absent one.
 type InventoryGap
   = RowSplitUnread
   | CoverageIncomplete
@@ -700,7 +574,6 @@ fn inventory_bearing(claim: P4261ContactInventory, observed: ObservedInventory, 
   }
 }
 
-// One board's assessment of one inventory claim, over the board's admitted correspondence.
 fn assess_contact_inventory(claim: P4261ContactInventory, layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>) -> InventoryAssessment {
   let bindings = filter(admitted, s => same_p4261_position(a: s.position.position, b: claim.position))
   let subject = census_component(census: layout.j20)
@@ -714,7 +587,6 @@ fn assess_contact_inventory(claim: P4261ContactInventory, layout: CarrierLayoutO
   InventoryAssessment { claim: claim, asset: layout.asset, bindings: bindings, observed: observed, outcome: outcome }
 }
 
-// The board's revision's J20 inventory claim, if any, assessed on this board's own records.
 fn j20_inventory_assessment(layout: CarrierLayoutObservation) -> InventoryAssessment? {
   match (filter(p4261_contact_inventories, c => p4261_revision_eq(a: c.position.revision, b: layout.revision) && designator_eq(a: c.position.designator, b: designator_of(verbatim: "J20")))).first() {
     Absent => Absent
@@ -722,14 +594,6 @@ fn j20_inventory_assessment(layout: CarrierLayoutObservation) -> InventoryAssess
   }
 }
 
-// ── THE RECORDED J20 INVENTORY: WHAT THE RECOUNT ESTABLISHES ON THIS BOARD ───────────────────────
-//
-// Independent of any revision claim, and of whether one agrees: a recount establishes this board's J20
-// inventory when its census is a mapping of the component admitted at this board's J20, read on our
-// own board (the mapping's sides and the designator reading alike), complete, consistent, and with
-// every position's row read against the latch. A count without rows, a partial or refused mapping, an
-// unread side, another connector's census, or one read only off the seller's listing does not -- each
-// kept as its reason, beside whatever the census did observe.
 type RecountGap
   = RecountNotAMapping
   | RecountNotAtAdmittedJ20
@@ -765,39 +629,6 @@ fn j20_recount(layout: CarrierLayoutObservation) -> RecountStanding {
   }
 }
 
-// ── WIRING PROPOSITIONS: WHAT ONE BOARD'S READINGS SAY OF A RECONSTRUCTED NET RELATION ───────────
-//
-// A proposition is NVIDIA's (extdeps.nvidia.p4261.netlist); what one held board's readings say of it is
-// this assessment, scoped to that board AND TO EACH OF ITS PHYSICAL STATES. The board's connectivity
-// states are the distinct (dividing events, module configuration) pairs its unpowered continuity
-// readings place into (product.electrical.bench_session reading_placement); each is minted through the
-// board's own record (product.p4261.readings board_after) and assessed on its own unpowered graph
-// (board_graph). Readings whose order is uncovered or unresolved, and pairs that refuse to mint, select
-// no state; they are counted, never dropped.
-//
-// WHERE THE EVIDENCE APPLIES IS KEPT APART FROM WHAT IT ESTABLISHES. Each state assessment carries its
-// SpecimenState and an outcome. Only the RECEIVED state (after no dividing event) speaks for the
-// revision: the board as built. A state after a short, a lift or a wire is real evidence about that
-// board, kept and labelled, never factory topology; it can neither establish nor erase the received
-// state's result.
-//
-// ATTRIBUTION FIRST, as for population: the board established as the proposition's revision, and
-// every position the proposition names admitted on this board (B1 correspondence). The occupant at a
-// position is resolved per state from the position's scoped observations: the part present as
-// received, unless a removal of it precedes the state (then no part); several present parts are the
-// board's own conflict, never the first one.
-//
-// THE OUTCOMES, per relation:
-//   RowReachesPosition  supported when some terminal of the occupant is reached by EVERY position of
-//                       the (wholly mapped) row; every such terminal is kept. A contradicted
-//                       reachability class among those pairs is an evidence conflict. There is no
-//                       counterevidence: silence proves no open, so no reading here refutes it.
-//   SpansInput          the input must be the board's own input connector, bound through its admitted
-//                       position; its two row classes come from that state's polarity, which requires
-//                       an isolation reading between them. One terminal in each class supports; both
-//                       terminals in ONE class while the classes are established distinct is
-//                       counterevidence; contradicted readings are a conflict; anything missing is
-//                       unresolved.
 type NetGap
   = OccupantNotPresentInState
   | ConnectorNotMappedWhole
@@ -901,8 +732,6 @@ fn received(s: SpecimenState) -> Bool {
   count(s.after) == 0
 }
 
-// The part present at a position in one state: the parts the position's scope saw present, unless a
-// recorded removal of a part admitted there precedes the state.
 fn occupants_in(layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>, s: SpecimenState) -> List<InstalledComponent> {
   let removed = position_removals(layout: layout, bindings: bindings)
   if any(removed, k => any(s.after, a => (a as String) == (k as String))) { no_components() } else {
@@ -975,8 +804,6 @@ fn spans_in(g: ReachabilityGraph, input: InputConnector, o: InstalledComponent) 
   }
 }
 
-// Both terminals in ONE established class (the classes being distinct, as an established polarity
-// requires): the component does not span the input on this board in this state.
 fn same_class(g: ReachabilityGraph, p: TerminalPair, f0: ElectricalTerminalRef, r0: ElectricalTerminalRef) -> NetStateOutcome {
   let af = reach(g: g, a: p.a, b: f0)
   let bf = reach(g: g, a: p.b, b: f0)
@@ -1057,8 +884,6 @@ fn revision_from(states: List<NetStateAssessment>) -> NetRevisionOutcome {
   else { NetRevisionUnresolved }
 }
 
-// One received configuration in conflict, or received configurations that disagree (one supports,
-// another refutes), is a conflict; refutation alone is counterevidence; support alone is support.
 fn outcome_rank(o: NetStateOutcome) -> Nat {
   match o {
     NetEvidenceConflict { readings: _, occupants: _ } => 3
@@ -1076,7 +901,6 @@ fn no_gaps() -> NetPlacementGaps {
   NetPlacementGaps { uncovered: 0, unresolved: 0, unmintable: 0 }
 }
 
-// One board's assessment of one wiring proposition, computed from the board's own records.
 fn assess_net_proposition(prop: P4261NetProposition, layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>) -> NetPropositionAssessment {
   let input_gap = match prop.relation {
     SpansInput { component: _, input } => match bound_input(layout: layout, admitted: admitted, input: input) { Absent => match layout.input { Present { value: _ } => true, Absent => false }, Present { value: _ } => false }
@@ -1096,49 +920,12 @@ fn assess_net_proposition(prop: P4261NetProposition, layout: CarrierLayoutObserv
   }
 }
 
-// The board's revision's wiring proposition named by key, if any, assessed on this board's records.
 fn net_assessment(layout: CarrierLayoutObservation, key: NonEmptyStr) -> NetPropositionAssessment? {
   match (filter(p4261_net_propositions, x => (x.key as String) == (key as String))).first() {
     Absent => Absent
     Present { value: prop } => Present { value: assess_net_proposition(prop: prop, layout: layout, admitted: admit_correspondence(layout: layout).admitted) }
   }
 }
-// ── PHOTO GROUNDING: WHAT EACH IMAGE-READING IS CHECKABLE AGAINST ────────────
-// gunbc.design_argument::single_authority, gunbc.design_argument::conformance, gunbc.design_argument::epistemic_humility. This is the rung the comment above `revision_supported` named as this module's next
-// trigger: "a photograph store whose content identity the specimen records cite, so a marking row is
-// checkable against the image it was read from." The vocabulary is product.electrical.photograph, the
-// frames we hold are product.p4261.photograph_store's, and the citations are the `PhotographCitation` each
-// `MarkingReading` and each `DesignatorReading` now carries.
-//
-// WHY RESOLUTION IS A CHECK HERE AND NOT A FIELD ON THE ROW. A citation nobody resolves is decoration: the
-// module that holds the store is the only one that can say whether a reading rests on bytes that exist, and
-// a report that prints "photographed" without asking has moved the unverified claim from the image to the
-// record (gunbc.design_argument::epistemic_humility: a receipt nobody re-checks is a story).
-//
-// WHY THE STORE IS A PARAMETER AT THIS LEVEL ONLY. `reading_groundings(store:, layout:)` and
-// `judge_image_readings(store:, layout:)` take the set of frames, which is what lets the same board be
-// judged against a set that does not hold its frames and FAIL -- the control that makes this a check rather
-// than a restatement of the record. It is a control on the judgement, not a way to author a verdict: a
-// finding, a report or a strategy must not carry a frame list, because whoever holds the list then holds
-// the verdict. Those consumers call `judge_board_image_readings`, which asks
-// product.p4261.photograph_store which frames we hold for the board. One fact, one home (gunbc.design_argument::single_authority).
-//
-// FOUR STANDINGS, DISTINCT IN THE TYPE, BECAUSE THEY NEED DIFFERENT WORK. `CheckableAgainstStoredBytes` is
-// re-readable now. `BytesNeverStored` is a declared gap with the obligation that closes it (every
-// 2026-10-15..11-01 chat frame is here: the operator must re-supply the uploads, and a guessed digest would
-// turn a known gap into a permanent lie). `DigestNotInStore` is a BROKEN record -- it claims bytes the store
-// does not have, so either the store is missing a row or the record is wrong. `FrameIsOurOwnDrawing` refuses
-// the atlas's own trap: its `derived/` overviews are stitched from the readings they would corroborate, and
-// the type says so rather than leaving it to a reviewer's memory. WHICH SPECIMEN A FRAME PICTURES is not a
-// fifth standing here: a digest identifies bytes, not what they depict, and that question is settled once, on
-// the store row that holds the frame, by product.p4261.photograph_store's `store_row_judgment` -- see
-// `StoreHoldsAnotherBoardsFrames` below. The filters below match EVERY standing with no `_`, so a fifth
-// cannot fall into none of them and leave a board of unread rows looking grounded; establishment is derived
-// as `checkable == read`, never as "not in the other lists".
-//
-// WHY A ROW WITH NO PHOTOGRAPH IS NOT COUNTED AS A GAP. An `OperatorStatement` or a seller's listing is a
-// different kind of claim, and `evidence_is_ours` / `observation_is_falsifiable` already carry those.
-// Counting a statement as a missing photograph would inflate the shortfall and bury the real one.
 type BoardImageReading {
   read_of: NonEmptyStr
   citation: PhotographCitation
@@ -1149,7 +936,6 @@ type ReadingGrounding {
   standing: CitationStanding
 }
 
-// The image a board row was read from, if it was read off an image at all.
 fn row_image_reading(read_of: NonEmptyStr, evidence: EvidenceRef) -> BoardImageReading? {
   match evidence {
     OperatorPhotograph { citation } => Present { value: BoardImageReading { read_of: read_of, citation: citation } }
@@ -1157,8 +943,6 @@ fn row_image_reading(read_of: NonEmptyStr, evidence: EvidenceRef) -> BoardImageR
   }
 }
 
-// Every image-reading on a board: designator rows and marking rows both, because a designator read off an
-// image is as checkable -- and as falsifiable -- as the marking printed beside it.
 fn board_image_readings(layout: CarrierLayoutObservation) -> List<BoardImageReading> {
   flat_map(
     concat(
@@ -1175,42 +959,22 @@ fn board_image_readings(layout: CarrierLayoutObservation) -> List<BoardImageRead
   )
 }
 
-// Judge every image-reading on a board against a set of frames. `read_of` names the part the row belongs
-// to, so a broken digest or an unhashed locator is a work item with a designator on it and not an
-// anonymous count.
 fn reading_groundings(store: List<Photograph>, layout: CarrierLayoutObservation) -> List<ReadingGrounding> {
   map(board_image_readings(layout), r => ReadingGrounding { read_of: r.read_of, standing: cite(store: store, citation: r.citation) })
 }
 
-// THE THREE PARTITIONS. Each selects on the ONE fold, product.electrical.photograph's
-// `citation_verdict` -- which is an exhaustive match over the standings with no `_`, so a fifth
-// standing forces a decision there rather than slipping between these filters uncounted. There is no
-// second copy of "can this citation carry a reading" anywhere: not here, and not in a predicate a
-// witness tests on its own.
 fn checkable_groundings(gs: List<ReadingGrounding>) -> List<ReadingGrounding> {
   filter(gs, g => citation_verdict(standing: g.standing) == Checkable)
 }
 
-// Rows whose record is BROKEN rather than thin: a digest the store does not hold, or a citation to an
-// image we generated ourselves. Neither is evidence of anything until it is fixed, and a board report
-// that lumped them into "no photo yet" would be reporting a coverage gap where there is a defect.
 fn broken_groundings(gs: List<ReadingGrounding>) -> List<ReadingGrounding> {
   filter(gs, g => citation_verdict(standing: g.standing) == Broken)
 }
 
-// Rows honestly declared as gaps: the bytes were never in the store, and the standing carries the
-// locator and the obligation that closes them.
 fn gap_groundings(gs: List<ReadingGrounding>) -> List<ReadingGrounding> {
   filter(gs, g => citation_verdict(standing: g.standing) == Gap)
 }
 
-// THE PER-BOARD JUDGEMENT. `checkable == read` is how it is derived -- never "broken is empty and gaps are
-// empty", which is a list of enumerations that a new standing could slip between. `read > 0` is the
-// anti-vacuity guard: a board with no image-readings has no un-checkable reading, but recording that as
-// coverage would be vacuity dressed as a receipt.
-//
-// `NoPhotographStore` is a different absence from an empty `frames`: "we never photographed this board" and
-// "we photographed it and hold nothing" are different work, and the K1 is in the first state today.
 type ImageReadingGrounding
   = FromStore {
       read: Nat
@@ -1219,10 +983,6 @@ type ImageReadingGrounding
       gaps: List<ReadingGrounding>
     }
   | NoPhotographStore { board: PhysicalAssetIdentity, obligation: NonEmptyStr }
-  // THE STORE IS WRONG ABOUT WHICH BOARD IT PICTURES, so nothing in it can ground a reading about this one.
-  // Named rather than filtered: the digest says which bytes, not what they depict, and `Photograph.board` is
-  // the specimen. Establishing coverage off another board's photographs would be the model certifying a
-  // reading from a picture of a different object; the foreign rows are carried out so the fix is visible.
   | StoreHoldsAnotherBoardsFrames { board: PhysicalAssetIdentity, foreign: List<Photograph> }
 
 fn image_readings_rest_on_stored_bytes(grounding: ImageReadingGrounding) -> Bool {
@@ -1233,27 +993,15 @@ fn image_readings_rest_on_stored_bytes(grounding: ImageReadingGrounding) -> Bool
   }
 }
 
-// The judgement against a set of frames the caller names. For checks and controls; a consumer that is
-// REPORTING coverage uses `board_image_reading_grounding` below, which cannot be handed a list.
 fn judge_image_readings(store: List<Photograph>, layout: CarrierLayoutObservation) -> ImageReadingGrounding {
   let gs = reading_groundings(store: store, layout: layout)
   FromStore { read: count(gs), checkable: count(checkable_groundings(gs)), broken: broken_groundings(gs), gaps: gap_groundings(gs) }
 }
 
-// The judgement on this board's OWN store, from the one module that knows which frames we hold. This is
-// what product.p4261.findings consumes: no consumer carries a frame list, so none can establish coverage
-// by naming one. Nor does any consumer re-test whose pictures they are: `photograph_store_for` is keyed on
-// the board, and `store_row_judgment` refuses a store row that holds a frame of another specimen, so a
-// digest can only resolve among frames attributed to the board being judged. That is the single place the
-// specimen is decided (gunbc.design_argument::single_authority); an earlier cut tested it here and in `cite` as well, and those second
-// copies could not fire.
 fn board_image_reading_grounding(layout: CarrierLayoutObservation) -> ImageReadingGrounding {
   match photograph_store_for(board: layout.asset) {
     StoreHeld { store } => judge_image_readings(store: store.frames, layout: layout)
     NoStoreForBoard { board, obligation } => NoPhotographStore { board: board, obligation: obligation }
-    // A store row that is wrong about the specimen: judged against the board we are actually looking at,
-    // so what surfaces names THIS board and the frames in it that are somebody else's. This is the only
-    // route to that standing -- no consumer re-tests the frames.
     StoreRowHoldsForeignFrames { board: _, foreign: foreign } =>
       StoreHoldsAnotherBoardsFrames { board: layout.asset, foreign: foreign }
   }

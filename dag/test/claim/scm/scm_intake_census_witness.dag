@@ -1,24 +1,5 @@
 module test.claim.scm.scm_intake_census_witness
 
-// THE v9 DECODER RE-ESTABLISHES WHAT THE MINTS ENFORCE (the NO-LAND ruling on gunbc#13402, blockers 2
-// and 5). Each claim builds a repository through the production verbs, encodes it with the production
-// v9 writer, edits the serialized bytes the way a damaged or hand-edited document would differ, and
-// requires the decoder to refuse by the law the edit breaks (the edit is one member of one commit
-// record, made on the encoded JSON value):
-//   * two advances leaving one revision (a forked intake line);
-//   * an advance whose parent's line does not stand at its `from`;
-//   * one revision placed twice;
-//   * a corrective commit carrying the stale integration's UNCHANGED root;
-//   * a corrective commit naming a fresh but UNRELATED source;
-//   * a second supersession of one integration.
-//   * WORK ON A ROW THAT IS NOT A CAPTURE: the recaptured work's identity attached to an intake base,
-//     an intake advance, an ordinary integration and a correction (the second NO-LAND ruling) -- a
-//     label on the wrong role is not a capture;
-//   * A DELIMITER COLLISION: the stale capture's work rewritten to (n, "x ay") and the recapture's to
-//     ("n ax", y) -- one string under the old rendering, two identities under the record.
-// The unedited documents decode -- the positive control that the reds are the edits and not the
-// scenes. The decode is the whole-store route, so the corrected-root equality is answered outright.
-
 import std.types { Bool, String, List, Int, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, json_object, json_kv, json_string, json_int }
@@ -115,11 +96,6 @@ fn rev(hex: String) -> IntakeRevision? {
   }
 }
 
-// THE ONE EDIT A CLAIM MAKES: one member of one commit record, located by the record's own id, in the
-// document the production v9 writer produced. The edit is made on the decoded JSON value rather than
-// on its text, so a claim pays for the writer and the decoder it is about, not for a parse of its own
-// fixture. An edit that finds no record of that id yields no document, so the claim fails rather than
-// passing on an unedited one.
 fn commit_record_is(v: JsonValue, ordinal: Int) -> Bool {
   match read_member_value(v: v, key: "id") {
     MemberLookupFailed { cause: _ } => false
@@ -267,7 +243,6 @@ fn intake_law(outcome: CensusDecode) -> String {
   }
 }
 
-// c0 base R0, c1 advance R0..R1, c2 advance R1..R2, c3 an ordinary commit on c0.
 fn line_scene() -> RepositoryEnvelope? {
   match rev(hex: census_r0) {
     Absent => none
@@ -321,23 +296,18 @@ test fn the_unedited_intake_line_decodes() -> Bool {
   }
 }
 
-// c3, an ordinary commit on c0, forged into a second advance leaving R0 (c1 already leaves it).
 test fn a_forged_second_advance_from_one_revision_is_a_forked_line() -> Bool {
   line_law(ordinal: 3, intake: advance_intake(from: census_r0, to: census_r3)) == "line_forks"
 }
 
-// c2 (on c1's line, at R1) forged to advance from R3.
 test fn a_forged_advance_off_its_parents_line_is_discontinuous() -> Bool {
   line_law(ordinal: 2, intake: advance_intake(from: census_r3, to: census_r2)) == "discontinuous"
 }
 
-// c2 forged to place R0, which the base c0 already places.
 test fn a_forged_second_placement_of_one_revision_refuses() -> Bool {
   line_law(ordinal: 2, intake: advance_intake(from: census_r1, to: census_r0)) == "placed_twice"
 }
 
-// THE CORRECTIVE SCENE: c7 supersedes head 2 with the recapture c5; c8 plainly integrates the
-// unrelated capture c6 on top of c7.
 fn superseding_integration(source: Int, supersedes: Int) -> JsonValue {
   json_object(members: [json_kv(key: "source", value: json_int(n: source)), json_kv(key: "supersedes", value: json_int(n: supersedes))])
 }
@@ -400,8 +370,6 @@ test fn the_unedited_corrected_line_decodes() -> Bool {
   corrected_law(with_later_integration: true, ordinal: 7, key: "root", value: none) == "decoded"
 }
 
-// FORGED METADATA ON AN UNCHANGED STALE TREE: c7 claims the correction but carries c2's root, which
-// lacks R1's src/up.dag change -- the tree the correction exists to replace.
 test fn a_forged_correction_on_the_unchanged_stale_root_refuses() -> Bool {
   match corrected_scene(with_later_integration: false) {
     Absent => false
@@ -435,8 +403,6 @@ fn capture_work_json(unit: String, attempt: String) -> JsonValue {
   ])
 }
 
-// THE RECAPTURED WORK'S IDENTITY, (n, 1), ATTACHED TO ROWS WHOSE ROLE IS NOT A CAPTURE: c0 the intake
-// base, c4 the intake advance, c2 the ordinary (stale) integration, c7 the correction.
 test fn work_on_an_intake_base_or_advance_refuses() -> Bool {
   corrected_law(with_later_integration: false, ordinal: 0, key: "work", value: Present { value: capture_work_json(unit: "n", attempt: "1") }) == "work_on_non_capture"
     && corrected_law(with_later_integration: false, ordinal: 4, key: "work", value: Present { value: capture_work_json(unit: "n", attempt: "1") }) == "work_on_non_capture"
@@ -447,9 +413,6 @@ test fn work_on_an_integration_or_a_correction_refuses() -> Bool {
     && corrected_law(with_later_integration: false, ordinal: 7, key: "work", value: Present { value: capture_work_json(unit: "n", attempt: "1") }) == "work_on_non_capture"
 }
 
-// THE DELIMITER COLLISION: the two identities render to one string under `<node> a<attempt>`; as
-// records they differ, so the forged correction is a work mismatch. Restoring a rendered-string
-// equality makes this claim red.
 test fn a_delimiter_collision_is_two_identities() -> Bool {
   match corrected_scene(with_later_integration: false) {
     Absent => false

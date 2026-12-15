@@ -25,10 +25,6 @@ import gunbc.auth.approval_store_receipt {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE MINT AND THE STORE'S CHECK OVER SUPPLIED READINGS (gunbc.design_argument::witness_one_interface: one interface, supplied values). The
-// real readings -- the decision store slot, its generation-1 filing, the keys -- are the handler's;
-// every arm here is decided by what the fold does with them.
-
 data sr_receipt_key_hex: String = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 data sr_submission_key_hex: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 data sr_revision: NonEmptyStr = "sha256:abababababababababababababababababababababababababababababababab" as NonEmptyStr
@@ -74,10 +70,6 @@ fn sr_mint(slot: EscalationSlot, attempt: String) -> StoreReceiptIssuance {
   issue_store_receipt_over(slot: slot, filing: sr_filing(), attempt: sr_attempt(s: attempt), keyring: ApprovalKeyLoaded { key: sr_receipt_key() })
 }
 
-// THE MINT'S CLAIMS, over the real filing path (the slot and its generation-1 JSON record): an
-// approved escalation over a filing that agrees mints a receipt whose claims are the filing's and the
-// decision's, addressed to the store. Verification is a separate interface and has its own claims
-// below, over a receipt built directly from the same claim constructor (gunbc.design_argument::witness_one_interface: one interface per claim).
 test fn an_approved_matching_filing_mints_a_receipt_addressed_to_the_store() -> Bool {
   match sr_mint(slot: sr_approved(revision: sr_revision), attempt: "tx-d0") {
     StoreReceiptRefused { refusal: _ } => false
@@ -90,10 +82,6 @@ test fn an_approved_matching_filing_mints_a_receipt_addressed_to_the_store() -> 
   }
 }
 
-// THE RECEIPT THE MINT MUST SIGN, PINNED: store_receipt_claims over the witness filing and decision,
-// with the tag HMAC-SHA256 under sr_receipt_key_hex over exactly those claims' signing input (computed
-// outside the substrate, independently of issue_capability). The store's verification of it lands
-// with the door that verifies receipts (the store-operation wall (gunbc.fabric.fabric_store_operation_admission) PR 4).
 fn sr_claims() -> ApprovalCapabilityClaims {
   store_receipt_claims(filed: sr_filed(), revision: sr_revision, decided_at: "2026-09-28T00:10:00Z", execute_by: "2026-09-28T01:00:00Z")
 }
@@ -102,8 +90,6 @@ fn sr_receipt() -> ApprovalCapability {
   ApprovalCapability { claims: sr_claims(), tag_b64url: "GnaJuO1EqKIUGrpRdgDdvzA7ybJIJ14WoHcC5bzK7MI=" as NonEmptyStr }
 }
 
-// THE PINNED RECEIPT IS WHAT ISSUANCE PRODUCES: the envelope's own issuance over the mint's claims
-// and the receipt key yields exactly the pinned tag.
 test fn issuance_over_the_receipt_claims_yields_the_pinned_tag() -> Bool {
   match issue_capability(claims: sr_claims(), key: sr_receipt_key()) {
     CapabilityIssued { capability: c } => (c.tag_b64url as String) == (sr_receipt().tag_b64url as String)
@@ -111,8 +97,6 @@ test fn issuance_over_the_receipt_claims_yields_the_pinned_tag() -> Bool {
   }
 }
 
-// THE MINT REFUSES, one arm per remedy: nothing decided yet, a denial, another attempt, a filing
-// whose revision is not the decided one, no filing beneath the decision, and no receipt key.
 test fn the_mint_refuses_each_standing_that_is_not_a_matching_approval() -> Bool {
   (match sr_mint(slot: EscalationNotFiled, attempt: "tx-d0") { StoreReceiptRefused { refusal: ReceiptEscalationNotFiled } => true  _ => false })
     && (match sr_mint(slot: EscalationPending { request: sr_filed() }, attempt: "tx-d0") { StoreReceiptRefused { refusal: ReceiptStillPending } => true  _ => false })
@@ -123,10 +107,6 @@ test fn the_mint_refuses_each_standing_that_is_not_a_matching_approval() -> Bool
     && (match issue_store_receipt_over(slot: sr_approved(revision: sr_revision), filing: sr_filing(), attempt: sr_attempt(s: "tx-d0"), keyring: ApprovalKeyringRefused { cause: ApprovalKeyFileAbsent { path: approval_store_receipt_mac_key_path } }) { StoreReceiptRefused { refusal: ReceiptKeyUnavailable { cause: _ } } => true  _ => false })
 }
 
-// THE ROUTE'S ANSWER: an asker holding the submission key is authenticated for the attempt it
-// presents and the mint over its readings answers the receipt wire; an asker without it is refused
-// 403 by the authentication alone, which takes no escalation reading (the readings below would mint
-// for anyone), and a malformed body is 400.
 fn sr_answer(body: String) -> Int {
   match authenticate_store_receipt_asker(escalation_id: "esc-d0-1" as NonEmptyStr, body: body, submission_keyring: ApprovalKeyLoaded { key: sr_submission_key() }) {
     StoreReceiptAskerRefused { answer: refused } => refused.status
@@ -150,11 +130,6 @@ test fn only_a_submission_key_holder_is_answered_with_a_receipt() -> Bool {
     && sr_answer(body: "tag=00\n") == 400
 }
 
-// THE SECURITY ORDER, executed on the route. The mint claims above supply slot/filing/keyring and
-// cannot see a hoist of those reads above authentication. This claim runs store_receipt_answer
-// against a fixture root whose Filesystem.Read has no hermetic mock: if any store or receipt-key
-// read ran before the asker was refused, evaluation would refuse rather than answer 403. THE RED:
-// observe_escalation, cas_read_generation or read_store_receipt_keyring moved above the match.
 data sr_order_fixture_root: NonEmptyStr = "/gunbc-store-receipt-order-witness/never-read" as NonEmptyStr
 
 fn sr_unauthenticated_body() -> String {
@@ -171,9 +146,6 @@ test fn an_unauthenticated_asker_is_refused_before_any_decision_store_read() -> 
   answer.status == 403 && string_contains(s: answer.body, pattern: "not authenticated")
 }
 
-// THE PAIRING OBLIGATION: one inhabitance of the production root on the same route. Supplying a
-// fixture must not be the last execution that names approval_decision_store_root. Unauthenticated,
-// so the real path still must not read.
 test fn store_receipt_answer_on_the_production_root_refuses_before_any_store_read() -> Bool {
   let answer = store_receipt_answer(
     escalation_id: "esc-d0-1" as NonEmptyStr,

@@ -44,40 +44,14 @@ service xorriso.Iso {
 
 }
 
-// ONE ISO MEMBER COPIED OUT TO ONE DESTINATION PATH, read-only on the ISO: `xorriso -osirrox on
-// -indev ISO -extract MEMBER DEST`. xorriso exits nonzero when the member is absent or the
-// destination cannot be written. This is the one spelling of the invocation: its only consumer runs
-// it over a remote typed-argv transport (gunbc.machine_intake.mtcollins1_census_member_readback), and
-// the local ExtractPathBestEffort operation that restated the same argv had no caller and was deleted
-// rather than kept as a second copy (gunbc.design_argument::single_authority). A local consumer binds this builder to its local
-// transport; it does not re-author the word list.
 fn xorriso_extract_command(iso_path: NonEmptyStr, iso_internal_path: NonEmptyStr, destination: NonEmptyStr) -> ArgvCommand {
   argv_command(program: xorriso_program(), arguments: ["-osirrox", "on", "-indev", iso_path as String, "-extract", iso_internal_path as String, destination as String])
 }
 
-// THE WHOLE TREE COPIED OUT: `xorriso -osirrox on -indev ISO -extract / DEST`.
 fn xorriso_extract_tree_command(iso_path: NonEmptyStr, destination: NonEmptyStr) -> ArgvCommand {
   argv_command(program: xorriso_program(), arguments: ["-osirrox", "on", "-indev", iso_path as String, "-extract", "/", destination as String])
 }
 
-// THE PINNED-DATES REPLAY BUILD. ORDER IS LOAD-BEARING: xorriso executes left to right and
-// -volume_date all_file_dates applies to the files then in the image, so both date commands follow
-// the -map commands -- issued before them, the freshly mapped files would keep the build instant.
-// -volume_date uuid fixes the volume dates and the medium's UUID. `-boot_image any replay` keeps the
-// stock medium's El Torito / ESP boot structure. These two builders are the ONLY spelling of the
-// extract-tree and replay invocations: the local ExtractTree and ReplayBuildPinnedDates operations
-// were deleted when their one consumer (extdeps.provisioning.ubuntu_seeded_install_media_remaster)
-// moved to a host binding that runs these argvs locally or over fleet SSH.
-// XORRISO'S PATH-LIST COMMANDS, TYPED SO THE TERMINATOR CANNOT BE FORGOTTEN. -chown_r, -chgrp_r and
-// -chmod take `iso_rr_path [***]`: a LIST of paths ended by the word `--` (xorriso(1) "Manipulating
-// ISO files"). Without the terminator the list runs on and swallows every following argument --
-// -volume_date, even -commit -- as a path, and xorriso does nothing and says nothing: the image is
-// never written (measured 2026-09-29, session zesty-newt-134, a replay whose pin commands lacked `--`
-// produced no output file). So a path-list command is not spelled as loose words anywhere; it is this
-// type, and xorriso_path_list_words always closes it. The mode is OCTAL and non-recursive: xorriso
-// 1.5.6's mode parser refuses chmod(1)'s symbolic `X` and comma forms ("Unrecognizable or faulty
-// permission mode 'u=rwX,go=rX'", a SORRY that returns 32), and one octal applied recursively would
-// give directories a file's mode. So each path is named with the mode it gets.
 type XorrisoPathListVerb
   = XorrisoChownRecursive { uid: Int }
   | XorrisoChgrpRecursive { gid: Int }
@@ -102,13 +76,6 @@ fn xorriso_path_list_words(command: XorrisoPathListCommand) -> List<String> {
   )
 }
 
-// THE PINNED-DATES REPLAY BUILD, now also pinning the Rock Ridge attributes of what it maps.
-// ORDER IS LOAD-BEARING: xorriso executes left to right. The -map commands add the members; the
-// attribute pins then set owner, group and mode on exactly those members (before them they would
-// name paths not yet in the image); the date commands follow so -volume_date all_file_dates applies
-// to files then in the image, freshly mapped ones included; -commit is last. -volume_date uuid fixes
-// the volume dates and the medium's UUID. `-boot_image any replay` keeps the stock medium's El Torito
-// / ESP boot structure.
 fn xorriso_replay_build_pinned_dates_command(
   stock_iso_path: NonEmptyStr,
   output_path: NonEmptyStr,
@@ -139,9 +106,6 @@ fn xorriso_replay_build_pinned_dates_command(
   ))
 }
 
-// READ-ONLY LONG LISTING of ISO paths with their Rock Ridge owner, group and mode: `xorriso -indev ISO
-// -lsl PATH... --`. -lsl is a path-list command like the pins above, so it is closed by the same
-// terminator by construction.
 fn xorriso_list_long_command(iso_path: NonEmptyStr, first_path: NonEmptyStr, more_paths: List<NonEmptyStr>) -> ArgvCommand {
   argv_command(program: xorriso_program(), arguments: concat(
     ["-indev", iso_path as String, "-lsl", first_path as String],

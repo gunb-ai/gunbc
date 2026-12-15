@@ -6,18 +6,8 @@ import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.exec.command { ArgvCommand, argv_command }
 import extdeps.uri { Uri, Https }
 
-// THE PROGRAM, as one identity. The invocation is absolute because the consumer that reads a fleet host's block
-// layout runs this over ssh (gunbc.host.network_install_host_reader), where the remote PATH is the remote
-// administrator's PATH and not the fleet's; a bare "lsblk" there would be a lookup, and a lookup that resolves to
-// a different binary is a different program.
 fn lsblk_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/lsblk")
 
-// lsblk(8), util-linux: "lsblk lists information about all available or the specified block devices". Its TYPE
-// column is the device type; the man page names the column but not its values, which lsblk computes in
-// misc-utils/lsblk.c (get_type): "part" for a partition; for device-mapper "lvm" (LVM- uuid prefix), "crypt"
-// (CRYPT- prefix), "mpath" or "dm"; "loop" for a loop device; and for a SCSI-class device the sysfs type name,
-// "disk" for a direct-access disk and "rom" for a CD/DVD. --inverse (-s) prints a device's dependencies from the
-// device to the whole disk under it, which is the order a root filesystem's backing chain is read in.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -32,8 +22,6 @@ data lsblk_manual_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// The TYPE values a consumer distinguishes, and every other value carried as read: a type lsblk reports that is
-// not one of these (raid levels, tape, mpath, dm) stays its own word, never folded into a named arm.
 type LsblkDeviceType
   = LsblkDisk
   | LsblkPart
@@ -43,10 +31,6 @@ type LsblkDeviceType
   | LsblkRom
   | LsblkOtherType { word: NonEmptyStr }
 
-// ONE REPORT OF THE NAMED COLUMNS, as lsblk(8) defines its output options: -P prints each device as
-// KEY="value" pairs ("--pairs"), so an empty column stays an empty value rather than shifting the next one;
-// -p prints full device paths; -b prints SIZE in bytes rather than a rounded human unit. Which columns to ask
-// for is the consumer's question, so the list is a parameter.
 fn lsblk_pairs_command(columns: NonEmptyStr) -> ArgvCommand {
   argv_command(program: lsblk_program(), arguments: ["-b", "-p", "-P", "-o", columns as String])
 }

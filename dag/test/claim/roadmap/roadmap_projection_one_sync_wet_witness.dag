@@ -1,67 +1,5 @@
 module test.claim.roadmap.roadmap_projection_one_sync_wet_witness
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  THE PRODUCER BOUNDARY OF ONE SERVED ACCOUNT: THE PROJECTION READ SYNCHRONIZES ONCE, AND ITS THREE
-//  MEMBERS COME FROM THE REVISION THAT SINGLE SYNCHRONIZATION LEFT THE WORKTREE AT.
-//
-//  THE DEFECT THIS GOES RED UNDER (the second side-chat finding on gunb-ai/gunbc#17910). The served
-//  account -- the record the index keeps beside the bytes, the standings the page renders and the
-//  envelopes the projection folds -- is built from ONE value,
-//  gunbc.roadmap.roadmap_event_carrier roadmap_projection_read_one_snapshot. That read used to obtain
-//  its standings through roadmap_standings_at_head_read_private and its envelopes through
-//  roadmap_events_read_all_private, and EACH of those synchronizes the private repository for itself
-//  (`roadmap_event_carrier_sync`: fetch, then `reset --hard FETCH_HEAD`). A publisher landing between the
-//  two synchronizations left the head and the standings at H1 while the envelopes came from H2: three
-//  facts about three heads, glued into one row and then stamped onto the served bytes. The repair is
-//  roadmap_projection_read_synced: ensure, sync ONCE, then both members through the readers that do not
-//  synchronize again.
-//
-//  WHY THIS CLAIM SITS AT THE PRODUCER, NOT AT THE ACCOUNT. The account-level control in
-//  test.claim.roadmap.roadmap_served_provenance_witness
-//  two_disagreeing_reads_never_leave_a_surface_carrying_the_others_account miswires an ALREADY-BUILT read
-//  and so tests the wiring that carries a read to its surfaces; it can hold while the carrier itself
-//  builds the mixed-head value. Only a claim that drives this function against a real carrier can
-//  constrain the two synchronizations. (gunbc.design_argument::witness_one_interface: the control sits at
-//  the interface that produces the fact.)
-//
-//  HOW THE UPSTREAM HEAD IS ADVANCED BETWEEN THE COMPONENT READS, WITHOUT A RACE. The window is one
-//  instruction wide and the claim runs single-threaded, so no sleep-and-push writer would prove anything:
-//  whether the advance landed inside the window would be a measurement, and the red would pass or fail by
-//  luck. git offers no fetch hook (checked against git 2.47 on this host: `post-fetch` is never run; the
-//  hooks it does run are listed in githooks(5), and none of them is a fetch hook), so the advance rides
-//  the mechanism the synchronization ITSELF invokes: `fetch` and `reset` commit reference transactions,
-//  and git runs the `reference-transaction` hook for them. The claim installs that hook -- in a directory
-//  the claim owns inside the scratch, discovered by the private snapshot through the shared repository's
-//  `core.hooksPath`, which the snapshot includes (roadmap_event_snapshot_repository_init) -- and the hook
-//  advances the origin's events branch EXACTLY ONCE, on the first transaction it sees, guarded by a marker
-//  file. So the advance lands after the fetch that already negotiated H1 and before any later
-//  synchronization could negotiate. The account this claim demands is the account the pinned read must
-//  give whatever the window does:
-//    · the head the read names IS the revision it synchronized to (H1), not the one that appeared mid-read;
-//    · its standings rows are the nodes of THAT revision (alpha alone);
-//    · its envelopes are the nodes of THAT revision too -- beta must not appear at all, because the read
-//      that synchronized to H1 has no window through which to see it;
-//    · and the two members' node sets are equal, which is the invariant a torn read breaks.
-//  RED, with the second synchronization restored (roadmap_projection_read_synced handing its events member
-//  to roadmap_events_read_all_private, which re-synchronizes): the first hook advances the origin to H2,
-//  the second fetch negotiates H2, the reset moves the worktree under the fold that is still holding H1's
-//  rows, and the envelopes answer with beta beside alpha's rows -- the equality and the "beta absent"
-//  assertions both fail. GREEN as the code stands: one synchronization, one revision, one account.
-//
-//  NO REAL HOST IS TOUCHED. The carrier is the fixture's own: a minted /tmp scratch, the instance root
-//  under it, the bare origin under it, the shared repository under it, and every snapshot the carrier
-//  mints attributable to that path. Provisioning is admitted only against a scratch this fixture minted,
-//  and the sweep reclaims it whatever the claim answers. No /opt path, no instance of a real host, no
-//  unit, and no readiness or allocation store. The only host programs are git and chmod, both run over
-//  paths inside the scratch (git through the sanctioned workdir-free route, which walls argv that names no
-//  repository).
-//
-//  WET, AND NOT ENROLLED. Execs git, writes a hook, chmods it. Run by hand at the exact head, one label
-//  per claim:
-//    gunbc test //test/claim/roadmap/roadmap_projection_one_sync_wet_witness:the_projection_read_pins_every_member_to_the_one_revision_it_synchronized_to --wet
-//  It is a manual receipt; it is deliberately absent from every CI roster.
-// ─────────────────────────────────────────────────────────────────────────────
-
 import std.types { Bool, String, NonEmptyStr }
 import std.optional { Present, Absent }
 import extdeps.shell
@@ -89,7 +27,6 @@ import test.claim.roadmap.roadmap_event_carrier_fixture {
 }
 import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
-// The witness voice: a named assertion, checked by its own line.
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn alpha_node() -> RoadmapNodeId { "pinned-account-alpha" as NonEmptyStr as RoadmapNodeId }
@@ -111,10 +48,6 @@ fn claimed_event(node: RoadmapNodeId, recorded_at: String) -> RoadmapEvent {
   }
 }
 
-// ONE git COMMAND, through the sanctioned workdir-free route, with what it printed kept: this claim has to
-// READ the origin's branch tip, not just run a step, so it takes the route's own verdict (the fixture's
-// step runner throws the stdout away, and a claim that guessed the sha would be asserting a number it
-// made up).
 type WitnessGitRun { ok: Bool, exit_code: Int, out: String }
 
 fn git_run(argv: List<String>) -> WitnessGitRun {
@@ -133,13 +66,8 @@ fn origin_tip(origin: String) -> String {
   git(argv: ["--git-dir", origin, "rev-parse", roadmap_events_branch as String])
 }
 
-// THE HOOK, WRITTEN AND MADE EXECUTABLE. It advances the origin ONCE -- the marker is its own guard, so
-// every later reference transaction (the reset's, and every fetch of a red that synchronizes twice) is a
-// no-op. `git` and `chmod` run only over paths under the scratch.
 fn install_advance_hook(hooks_dir: String, origin: String, target: String) -> Bool {
   let hook_path = concat(hooks_dir, "/reference-transaction")
-  // join, not concat: the list form of concat renders each member with its quotes and commas, and the
-  // "hook" it writes is a list literal that sh cannot parse.
   let body = join([
     "#!/bin/sh\n",
     "if [ -e \"", hooks_dir, "/advanced\" ]; then exit 0; fi\n",
@@ -152,9 +80,6 @@ fn install_advance_hook(hooks_dir: String, origin: String, target: String) -> Bo
     && shell.Exec.RunArgv(program: "chmod" as NonEmptyStr, arguments: ["+x", hook_path]).exit_code == 0
 }
 
-// THE NODES THE TWO MEMBERS NAME. Each member answers for itself, and the claim compares the two lists --
-// a read that synchronized once names one set of nodes twice, and a read torn across two revisions names
-// beta on one side only.
 fn envelope_nodes(events: RoadmapAllEventsRead) -> List<String> {
   match events {
     AllEventsRead { envelopes } => map(envelopes, e => e.event.node as String)
@@ -187,10 +112,6 @@ fn snapshot_closed(close: CarrierSnapshotClose) -> Bool {
   }
 }
 
-// THE JUDGEMENT OVER ONE PROVISIONED CARRIER, in the order the facts have to be arranged: publish alpha,
-// record where the branch stood, publish beta, record the new tip, REWIND the origin to alpha's commit
-// (beta's objects stay in the repository, unreachable, which is what lets the hook fast-forward to it),
-// install the hook, and only then read.
 fn one_sync_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout) -> Bool {
   let origin = instance.local_origin_root as String
   let alpha = roadmap_event_append(layout: layout, event: claimed_event(node: alpha_node(), recorded_at: "2026-12-13T01:00:00Z"))
@@ -208,9 +129,6 @@ fn one_sync_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarri
           let h2 = origin_tip(origin: origin)
           let rewound = git_run(argv: ["--git-dir", origin, "update-ref", join(["refs/heads/", roadmap_events_branch as String], ""), h1])
           let hooks_dir = concat(instance.instance_root as String, "/hooks")
-          // core.hooksPath goes into the SHARED repository's config: the private snapshot includes that
-          // config (roadmap_event_snapshot_repository_init), which is how the hook reaches the git the
-          // synchronization runs, without this claim writing anything inside the snapshot itself.
           let configured = git_run(argv: ["-C", instance.repo_root as String, "config", "core.hooksPath", hooks_dir])
           let hooks_readback = git_run(argv: ["-C", instance.repo_root as String, "config", "--get", "core.hooksPath"])
           let common_dir = git_run(argv: ["-C", instance.repo_root as String, "rev-parse", "--path-format=absolute", "--git-common-dir"])
@@ -239,8 +157,6 @@ fn one_sync_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarri
   }
 }
 
-// THE CLAIM. Scoped run: the fixture mints the scratch, admits provisioning against it, and sweeps it
-// whatever the body answers; the claim holds only if the body held AND the scratch tore down.
 test fn the_projection_read_pins_every_member_to_the_one_revision_it_synchronized_to() -> Bool {
   match roadmap_event_carrier_run_scoped(
     template: "/tmp/gunbc_projection_one_sync_wet.XXXXXX" as NonEmptyStr,
