@@ -92,6 +92,8 @@ use crate::v1_std_core::InferredNode::{Resolved, TypeVariable};
 use crate::v1_std_core::MethodSemantics::{
     AlgebraMethodSemantics, PlainMethodSemantics, ServiceMethodSemantics,
 };
+pub use crate::v1_std_core::ParsedModuleItemKind;
+use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::ResolvedFormal;
 pub use crate::v1_std_core::{
     authored_name_at, error_type, find_child_named, has_child_named,
@@ -295,13 +297,14 @@ pub fn census_data_item_decl(
         match (*borrowed_census_decl(type_env.clone(), func_name.clone())).clone() {
             BorrowedCensusDeclLookup::BorrowedCensusDeclFound {
                 declaration: bd, ..
-            } => match crate::v1_compiler_infer_items::item_kind(bd.node.clone()) {
-                ItemKind::TypeItem => std::option::Option::None,
-                ItemKind::ServiceItem => std::option::Option::None,
-                ItemKind::ResourceItem => std::option::Option::None,
-                ItemKind::DataItem => Some(bd.clone()),
-                ItemKind::FnItem => std::option::Option::None,
-                ItemKind::OtherItem => std::option::Option::None,
+            } => match bd.node.module_item_kind.clone() {
+                ParsedModuleItemKind::ModuleItemDataValue => Some(bd.clone()),
+                ParsedModuleItemKind::ModuleItemTypeDeclaration => std::option::Option::None,
+                ParsedModuleItemKind::ModuleItemFunction => std::option::Option::None,
+                ParsedModuleItemKind::ModuleItemService => std::option::Option::None,
+                ParsedModuleItemKind::ModuleItemResource => std::option::Option::None,
+                ParsedModuleItemKind::ModuleItemUnrecognized => std::option::Option::None,
+                ParsedModuleItemKind::NotAModuleItem => std::option::Option::None,
             },
             BorrowedCensusDeclLookup::BorrowedCensusDeclAmbiguous { candidates: _, .. } => {
                 std::option::Option::None
@@ -929,13 +932,14 @@ pub fn declaring_module_for_local_binding(type_env: Rc<TypeEnv>, name: String) -
 }
 
 pub fn func_sig_data_item_veto(node: Rc<Node>) -> bool {
-    match crate::v1_compiler_infer_items::item_kind(node) {
-        ItemKind::DataItem => true,
-        ItemKind::FnItem => false,
-        ItemKind::TypeItem => false,
-        ItemKind::ServiceItem => false,
-        ItemKind::ResourceItem => false,
-        ItemKind::OtherItem => false,
+    match node.module_item_kind.clone() {
+        ParsedModuleItemKind::ModuleItemDataValue => true,
+        ParsedModuleItemKind::ModuleItemTypeDeclaration => false,
+        ParsedModuleItemKind::ModuleItemFunction => false,
+        ParsedModuleItemKind::ModuleItemService => false,
+        ParsedModuleItemKind::ModuleItemResource => false,
+        ParsedModuleItemKind::ModuleItemUnrecognized => false,
+        ParsedModuleItemKind::NotAModuleItem => false,
     }
 }
 

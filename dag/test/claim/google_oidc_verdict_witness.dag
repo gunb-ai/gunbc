@@ -473,14 +473,14 @@ test fn the_wire_decode_reads_header_claims_and_signing_input() -> Bool {
           Present { value: v } => v
           Absent => false
         }
-        && si == concat(concat(witness_fixture_header_segment(), "."), witness_fixture_payload_segment())
+        && si == concat(concat(witness_fixture_header_segment, "."), witness_fixture_payload_segment)
   }
 }
 
 // A FRACTIONAL NUMERICDATE KEEPS ITS DIGITS, and a missing required-core member refuses with
 // the member named: the decode describes the RFC without rounding or normalizing anything away.
 test fn the_wire_decode_keeps_fractional_digits_and_refuses_missing_core() -> Bool {
-  match oidc_id_token_wire_decode(token: join([witness_fixture_header_segment(), ".", witness_fixture_fractional_payload_segment(), ".c2ln"], "") as JwtCompactSerialization) {
+  match oidc_id_token_wire_decode(token: join([witness_fixture_header_segment, ".", witness_fixture_fractional_payload_segment, ".c2ln"], "") as JwtCompactSerialization) {
     OidcIdTokenWireRefused { reason: _ } => false
     OidcIdTokenWireDecoded { claims: c, header: _, signing_input: _ } =>
       match c.expires_at {
@@ -489,11 +489,11 @@ test fn the_wire_decode_keeps_fractional_digits_and_refuses_missing_core() -> Bo
         NumericDateWholeSeconds { seconds: _ } => false
       }
   }
-    && match oidc_id_token_wire_decode(token: join([witness_fixture_header_segment(), ".", witness_fixture_noexp_payload_segment(), ".c2ln"], "") as JwtCompactSerialization) {
+    && match oidc_id_token_wire_decode(token: join([witness_fixture_header_segment, ".", witness_fixture_noexp_payload_segment, ".c2ln"], "") as JwtCompactSerialization) {
       OidcIdTokenWireRefused { reason: r } => string_contains(s: r, pattern: "exp")
       OidcIdTokenWireDecoded { claims: _, header: _, signing_input: _ } => false
     }
-    && match oidc_id_token_wire_decode(token: join([witness_fixture_badalg_header_segment(), ".", witness_fixture_payload_segment(), ".c2ln"], "") as JwtCompactSerialization) {
+    && match oidc_id_token_wire_decode(token: join([witness_fixture_badalg_header_segment, ".", witness_fixture_payload_segment, ".c2ln"], "") as JwtCompactSerialization) {
       OidcIdTokenWireRefused { reason: r } => string_contains(s: r, pattern: "RS256")
       OidcIdTokenWireDecoded { claims: _, header: _, signing_input: _ } => false
     }
@@ -537,7 +537,7 @@ fn supplied_decoded_wire() -> OidcIdTokenWire {
   OidcIdTokenWireDecoded {
     claims: control_claims(),
     header: OidcIdTokenHeader { algorithm: JwksAlgRs256, key_id: witness_fixture_key_id },
-    signing_input: concat(concat(witness_fixture_header_segment(), "."), witness_fixture_payload_segment()),
+    signing_input: concat(concat(witness_fixture_header_segment, "."), witness_fixture_payload_segment),
   }
 }
 
