@@ -381,11 +381,19 @@ test fn census_fleet_converge_uses_are_modeled_and_executed_exactly() -> Bool {
   census_holds(c: census_file(name: "fleet-converge.yml"))
 }
 
-// The heal workflow carries the upload-artifact step the floor's receipts are published through.
+// What heal.yml actually carries is checkout and the pinned toolchain setup, per the emitted
+// .github/workflows/heal.yml and its authority dag/gunbc/heal_workflow.dag (which agree: neither
+// contains an upload-artifact step). The expected set used to name upload-artifact -- "the step the
+// floor's receipts are published through" -- a step the heal workflow has never emitted; the claim
+// could not say so while the module could not execute. It now checks the two uses that ARE there,
+// and keeps the discriminating shape: a use missing from the admission set still reds this claim,
+// exactly as upload_artifact_action would have before its release left this file's population.
 test fn census_heal_uses_are_modeled_and_executed_exactly() -> Bool {
   let c = census_file(name: "heal.yml")
   census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: upload_artifact_action))
+    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: checkout_action))
+    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: setup_rust_action))
+    && !any(c.admitted_texts, t => t == action_release_uses_text(action_release: upload_artifact_action))
 }
 
 // The instrument-dispatch workflow: its checkout, setup-rust-toolchain and upload-artifact steps are
