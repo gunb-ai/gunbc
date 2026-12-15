@@ -3,7 +3,7 @@ module v2.std.compilers.lexing
 import std.coercion { unicode_scalar_unfold }
 import std.types { List, Map }
 import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Empty, list_append, list_snoc_item, fold_list, length, skip, empty_map, list_at_optional, map_insert, map_lookup, collection_concat_shape }
+import std.algebra { Empty, list_append, list_snoc_item, fold_list, length, list_head, skip, empty_map, list_at_optional, map_insert, map_lookup, collection_concat_shape }
 import std.source_annotation { AnnotationPlacement, LeadingAfterLineIndent, TrailingAfterSemanticToken }
 
 import std.optional {
@@ -13,6 +13,7 @@ import std.optional {
   optional_absent,
   optional_present
 }
+import v2.std.diagnostic { ByteRange, Locus, Textual }
 import v2.std.node { Atom, Conj, Node, Symbol, TypeNode }
 import v2.std.node_shape { stamp_node_shape_synthetic, type_shape }
 import v2.std.text { Char, String }
@@ -257,19 +258,20 @@ type TokenStream {
   all: List<Token>
   pos: Int
   layout: Optional<StreamLayout>
+  first_comment_at: Optional<Locus>
 }
 
 fn token_stream_new(all: List<Token>) -> TokenStream {
-  TokenStream { all: all, pos: 0, layout: optional_absent() }
+  TokenStream { all: all, pos: 0, layout: optional_absent(), first_comment_at: optional_absent() }
 }
 
 // The tokenizer's constructor: the tokens together with the layout recorded while they were lexed.
 fn token_stream_lexed(all: List<Token>, layout: StreamLayout) -> TokenStream {
-  TokenStream { all: all, pos: 0, layout: optional_present(value: layout) }
+  TokenStream { all: all, pos: 0, layout: optional_present(value: layout), first_comment_at: optional_absent() }
 }
 
 fn token_stream_empty() -> TokenStream {
-  TokenStream { all: Empty, pos: 0, layout: optional_absent() }
+  token_stream_new(all: Empty)
 }
 
 fn token_stream_layout(stream: TokenStream) -> Optional<StreamLayout> {
@@ -337,7 +339,7 @@ fn token_stream_get(stream: TokenStream, offset: Int) -> Optional<Token> {
 }
 
 fn token_stream_advance(stream: TokenStream, n: Int) -> TokenStream {
-  TokenStream { all: stream.all, pos: stream.pos + n, layout: stream.layout }
+  TokenStream { all: stream.all, pos: stream.pos + n, layout: stream.layout, first_comment_at: stream.first_comment_at }
 }
 
 // AnnotationPlacement is NOT declared here. It is the language-agnostic concept and its authority
@@ -372,7 +374,17 @@ fn lex_artifact_annotations(artifact: LexArtifact) -> List<UnboundSourceAnnotati
 }
 
 fn lex_artifact_new(tokens: TokenStream, annotations: List<UnboundSourceAnnotation>) -> LexArtifact {
-  LexArtifact { tokens: tokens, annotations: annotations }
+  let first_comment_at = match list_head(xs: annotations) {
+    Absent => optional_absent()
+    Present { value: comment } => optional_present(value: Textual {
+      file: comment.file,
+      extent: ByteRange { start: comment.start, end: comment.end }
+    })
+  }
+  LexArtifact {
+    tokens: TokenStream { all: tokens.all, pos: tokens.pos, layout: tokens.layout, first_comment_at: first_comment_at },
+    annotations: annotations
+  }
 }
 
 fn lex_rule_set_insert_token_classes(

@@ -71,6 +71,17 @@ test fn staged_front_end_accepts_a_well_formed_module() -> Bool {
   }
 }
 
+test fn roadmap_comments_refuse_at_parse() -> Bool {
+  let run = run_front_end(source: "module gunbc.roadmap.probe\n// comment\n", file: ^candidate_module)
+  match stage_of_first_rejection(run: run) {
+    Present { value: FrontEndParse } => match front_end_run_outcome(run: run) {
+      Rejected { diagnostics: d } => d.head.reason == ^source_comment_forbidden
+      Accepted { value: _, diagnostics: _ } => false
+    }
+    _ => false
+  }
+}
+
 test fn staged_front_end_parse_and_resolve_deaths_land_on_different_stages() -> Bool {
   rejected_at_index(source: candidate_dies_at_parse_source, index: 2)
     && rejected_at_index(source: candidate_dies_at_resolve_source, index: 4)
