@@ -106,9 +106,13 @@ fn gc_identity_child_is_the_resolvers_carrier_v() -> Bool {
   match v2.std.data_initializer_identity.declaration_identity_qualified_name_optional(node: ident) {
     Present { value: held } =>
       held == p1
-        && match v2.std.qualified_name.declaration_reference_path_optional(node: ident) {
+        && match v2.std.data_initializer_identity.projection_named_child_optional(node: ident, label: "qualified_name") {
           // the child itself is the marked reference: the reader keys on the marker, not the shape
-          Present { value: direct } => direct == p1
+          Present { value: child } =>
+            match v2.std.qualified_name.declaration_reference_path_optional(node: child) {
+              Present { value: direct } => direct == p1
+              Absent => false
+            }
           Absent => false
         }
     Absent => false
@@ -121,8 +125,12 @@ fn gc_identity_child_is_the_resolvers_carrier_v() -> Bool {
 fn gc_producer_mints_the_carrier_v() -> Bool {
   let p1 = gc_path(["probe", "a", "b", "c"])
   let produced = v2.compiler.data_initializer_projection.dip_declaration_identity(path: p1)
-  match v2.std.qualified_name.declaration_reference_path_optional(node: produced) {
-    Present { value: held } => held == p1
+  match v2.std.data_initializer_identity.projection_named_child_optional(node: produced, label: "qualified_name") {
+    Present { value: child } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: child) {
+        Present { value: held } => held == p1
+        Absent => false
+      }
     Absent => false
   }
 }
