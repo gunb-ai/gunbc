@@ -26,6 +26,7 @@ type GeneratedArtifact
   | GithooksPreCommitArtifact
   | ReleaseBinsConsumerCheckScriptArtifact
   | GeneratedArtifactMergeDriverArtifact
+  | SeedBootstrapEntryScriptArtifact
   | RunnerDeployArtifact
   | Stage0CrateLayoutGeneratedDagArtifact
   | Stage0CratePartitionGeneratedDagArtifact
@@ -167,6 +168,7 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     ReleaseBinsConsumerCheckScriptArtifact =>
       ArtifactLocation { directory: release_bins_consumer_check_script_directory, name: release_bins_consumer_check_script_name }
     GeneratedArtifactMergeDriverArtifact => ArtifactLocation { directory: ".githooks", name: "generated-artifact-merge" }
+    SeedBootstrapEntryScriptArtifact => ArtifactLocation { directory: "scripts", name: "seed-bootstrap.sh" }
     RunnerDeployArtifact => ArtifactLocation { directory: ".github", name: "fleet-runner-deploy.manifest" }
     CouponCadQueryProgramArtifact =>
       ArtifactLocation { directory: "manufacturing", name: "hole_diameter_ladder_r1.py" }
@@ -247,6 +249,7 @@ fn artifact_commit_policy(a: GeneratedArtifact) -> CommitPolicy {
     GithooksPreCommitArtifact => CommitRequired { consumer: GitProtocol }
     ReleaseBinsConsumerCheckScriptArtifact => CommitRequired { consumer: GithubActionsWorkflow }
     GeneratedArtifactMergeDriverArtifact => CommitRequired { consumer: GitProtocol }
+    SeedBootstrapEntryScriptArtifact => CommitRequired { consumer: GithubActionsWorkflow }
     WitnessFloorYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
     FleetConvergeYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
     MicrovmShakedownYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
@@ -321,6 +324,7 @@ fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
     GithooksPreCommitArtifact => false
     ReleaseBinsConsumerCheckScriptArtifact => false
     GeneratedArtifactMergeDriverArtifact => false
+    SeedBootstrapEntryScriptArtifact => false
     RunnerDeployArtifact => false
     Stage0CrateLayoutGeneratedDagArtifact => false
     Stage0CratePartitionGeneratedDagArtifact => false

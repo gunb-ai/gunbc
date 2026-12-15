@@ -70,7 +70,7 @@ fn pin_preflight(checkout: &Path) -> Result<PathBuf, String> {
             pin.display()
         ));
     }
-    for required in ["Cargo.toml", "Cargo.lock", "pin-manifest.txt"] {
+    for required in ["Cargo.toml", "Cargo.lock"] {
         if !pin.join(required).is_file() {
             return Err(format!(
                 "pin directory {} is missing {}",
@@ -533,8 +533,6 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
         return refused(format!("create {}: {e}", pin_src.display()));
     }
     let mut installed = 0usize;
-    let mut roster_names: Vec<String> = Vec::new();
-    let mut divergence_names: Vec<String> = Vec::new();
     for entry in match fs::read_dir(&normalized) {
         Ok(entries) => entries,
         Err(e) => return refused(format!("read normalized dir: {e}")),
@@ -554,14 +552,12 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
         // pin; installing emitted bytes over it would silently delete authored code. Mirrors
         // (emitted, untracked) are what the pin carries as emitted output.
         if tracked.iter().any(|t| t == &relative) {
-            divergence_names.push(name.to_string_lossy().into_owned());
             continue;
         }
         let destination = pin_src.join(name);
         match fs::copy(&path, &destination) {
             Ok(_) => {
                 installed += 1;
-                roster_names.push(name.to_string_lossy().into_owned());
             }
             Err(e) => {
                 return refused(format!("install mirror {}: {e}", destination.display()));
@@ -624,26 +620,6 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
             differences.len(),
             differences.join(", ")
         ));
-    }
-    // THE MANIFEST is written by the advance itself: it is the declaration of what the pin is
-    // (commit, mirror roster, divergences), derived mechanically from this run.
-    roster_names.sort();
-    divergence_names.sort();
-    let mut manifest = format!(
-        "PIN MANIFEST (written by 'seed advance'; only seed advance rewrites a pin)\npinned source commit: {head}\nidentity: git tree hash of this directory (git rev-parse HEAD:{}) -- tracked files only;\n  the pin's target/ is ignored and is NEVER part of the identity or the advance-only control.\nmirrors = the emitted population minus registered divergences (v2.compiler.self_host.stage0_crate_layout\n  emitter_produced_divergent_registrations); divergent names are carried here as their TRACKED host bytes.\n--- mirror roster (emitted files installed under src/v1/stage0/src; from the emit of the pinned commit) ---\n",
-        seed_pin_relative_path()
-    );
-    for name in &roster_names {
-        manifest.push_str(name);
-        manifest.push('\n');
-    }
-    manifest.push_str("--- divergences (emitted AND tracked; carried as host bytes) ---\n");
-    for name in &divergence_names {
-        manifest.push_str(name);
-        manifest.push('\n');
-    }
-    if let Err(e) = fs::write(pin.join("pin-manifest.txt"), manifest.as_bytes()) {
-        return refused(format!("write pin-manifest.txt: {e}"));
     }
     SeedOutcome::Done(format!(
         "seed advance: pinned {head}; {copied} tracked file(s), {installed} mirrors, fixed point confirmed"
