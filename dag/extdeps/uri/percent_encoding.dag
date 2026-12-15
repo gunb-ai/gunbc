@@ -12,25 +12,12 @@ import extdeps.uri { Uri, Https }
 import std.host_text { chars }
 import std.algebra { concat_roster_signature, map_roster_signature, collection_join_shape, list_push }
 
-// RFC 3986 (STD 66, January 2005), section 2.1 Percent-Encoding.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
     locator: "www.rfc-editor.org/rfc/rfc3986#section-2.1"
   }
 }
-
-// This module is NOT imported by extdeps.uri: that root carries the Uri anchor type every extdeps
-// authority cites, so std.encoding reaches it, and this module imports std.encoding. extdeps.uri
-// importing this module would close the cycle.
-
-// RFC 3986 section 2.1 percent-encoding (https://www.rfc-editor.org/rfc/rfc3986#section-2.1)
-// realized by extdeps.uri.percent_encoding uri_percent_encode_* over UriUnicodeScalar / UriUtf8Octet. RFC 3986
-// section 3.3 path grammar is cited at extdeps.uri_path extdeps_external_authority_anchor — same
-// specification, distinct section facts, no parallel section module. UriUnicodeScalar { cp } is the
-// raw carrier; UriValidatedScalar is sole_constructor with admitted_cp: Int and is minted only by
-// uri_validated_scalar_construction (scalar-range and surrogate checks live in that constructor).
-// uri_percent_encode_admitted_scalar_wire accepts UriValidatedScalar only.
 
 type UriHexNibble
   = UriNibble0
@@ -162,9 +149,6 @@ fn uri_hex_nibble_wire(nibble: UriHexNibble) -> String {
   }
 }
 
-// THE SCALAR PREDICATE IS std.unicode.scalar's, NOT RESTATED HERE: a second range test would be a
-// second authority for the Unicode scalar values (section 3.9, D76), so the two refusals below map
-// that one authority's NotUnicodeScalar arms.
 fn uri_validated_scalar_construction(cp: Int) -> UriValidatedScalarConstruction {
   match scalar_of_code_point(cp: cp) {
     Ok { value: c } => UriValidatedScalarConstructed(UriValidatedScalar { admitted_cp: c })
@@ -206,8 +190,6 @@ fn uri_percent_octet_wire(octet: UriUtf8Octet) -> UriPercentOctetWire {
   }
 }
 
-// One octet of a scalar's UTF-8 form (from the one UTF-8 encoder, std.bytes utf8_encode_bytes) appended
-// to the accumulated wire as "%" HEXDIG HEXDIG; a refused state stays refused.
 fn uri_percent_encode_octet_step(state: UriPercentEncodeFoldState, o: Int) -> UriPercentEncodeFoldState {
   match state {
     UriPercentEncodeRefused { cause: k } => UriPercentEncodeRefused { cause: k }
@@ -349,16 +331,6 @@ fn uri_percent_encode_code_points(code_points: List<Int>) -> UriPercentEncodeCom
   }
 }
 
-// PERCENT-DECODE (RFC 3986 section 2.1), the inverse of uri_percent_encode_code_points. Every
-// "%" HEXDIG HEXDIG triplet decodes to one octet -- either hex case, since RFC 3986 section 2.1 makes
-// the digits case-insensitive -- and a literal character contributes its own UTF-8 octets. The
-// octet sequence is then decoded by THE ONE UTF-8 decoder, std.encoding utf8_decode_octets (RFC
-// 3629: shortest form, no surrogate, at most U+10FFFF). There is no second UTF-8 fold here: it was
-// local only because extdeps.uri, which std.encoding reaches through its authority anchors, carried
-// this codec, and this module is not reachable from std.encoding. A "%" not followed by two hex
-// digits, or octets that are not UTF-8, REFUSE with their cause; a value that still carries an
-// escape is never returned as decoded. Which characters a consumer admits in the decoded value is
-// that consumer's policy, not this one.
 type UriPercentDecodeRefusalCause
   = UriPercentDecodeTruncatedEscape
   | UriPercentDecodeNonHexDigit { cp: Int }
@@ -369,8 +341,6 @@ type UriPercentDecodeComponent
   = UriPercentComponentDecoded { value: String }
   | UriPercentComponentDecodeRefused { cause: UriPercentDecodeRefusalCause }
 
-// Octets are accumulated in REVERSE (one cons each, one reverse at the end), so decoding is linear
-// in the input rather than copying the accumulator per character.
 type UriPercentDecodeFold
   = UriDecodeText { octets_rev: List<Int> }
   | UriDecodeAfterPercent { octets_rev: List<Int> }
@@ -384,8 +354,6 @@ fn uri_hex_digit_value(cp: Int) -> Int? {
   else { none } } }
 }
 
-// A literal character's UTF-8 octets, from the one UTF-8 encoder (std.bytes utf8_encode_bytes),
-// prepended in reverse.
 fn uri_decode_literal(octets_rev: List<Int>, cp: Int) -> UriPercentDecodeFold {
   match from_code_point(cp: cp) {
     Err { value: n } => UriDecodeRefused { cause: UriPercentDecodeNotUnicodeScalar { cp: not_unicode_scalar_code_point(n: n) } }
@@ -421,8 +389,6 @@ fn uri_percent_decode_component(value: String) -> UriPercentDecodeComponent {
     UriDecodeText { octets_rev: out } =>
       match utf8_decode_octets(octets: reverse(out)) {
         Absent => UriPercentComponentDecodeRefused { cause: UriPercentDecodeNotUtf8 }
-        // utf8_decode_octets yields List<Char> that passed its own admission, so the total
-        // unfold spells them; no refusal exists to route here (review 79132).
         Present { value: scalars } => UriPercentComponentDecoded { value: unicode_scalar_fold(xs: scalars) }
       }
   }

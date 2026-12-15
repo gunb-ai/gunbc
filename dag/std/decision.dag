@@ -64,26 +64,6 @@ import std.pareto {
   reading_for,
 }
 
-// Named for the FRAMEWORK (choose-under-objectives), not for std.realization. Nothing in this
-// module's types or functions references Materialization, Recompute/Memoize/Share, or
-// goal assessment (std.goal_assessment): convergence's selection is a consumer, not the namesake. A fleet operating point
-// is not a realization in the Materialization sense. Fence: std.disposition is Terminal | Scaffold
-// — a triage outcome, not choice-under-objectives. The thing that would reverse this name: if
-// decision VARIABLES were typed to materialization choices, the general name would overclaim.
-//
-// REALIZATION SELECTION (policy-bound choose-one) lives in this same module as the consumer path
-// over Pareto assessment. std.pareto computes the frontier; a front of two is not a winner.
-//
-// Completeness remains a closed subject (gunbc.design_argument::selection_precedes_convergence): scalarization, Pareto assessment, feasibility
-// and enumeration do not mint the subject and may not silently drop a term, variable, constraint or
-// candidate the subject still owns. Completeness is a bidirectional identity join over required
-// (objective-term × decision-variable) cells, derived from named authorities — never from the
-// disposition list that carries answers for those cells.
-//
-// std.pareto.SelectionAxis stays a criterion for ordering candidate readings. It is not widened
-// here: DecisionVariable / ContextParameter / DecisionConstraint / ObjectiveTerm are the split
-// that prevents that meaning fork (gunbc.design_argument::single_authority).
-
 type DecisionVariable {
   identity: DeclarationRef
 }
@@ -101,17 +81,12 @@ type ObjectiveTerm {
   ground: CitedFigureStanding
 }
 
-// ONE explicitly chosen measure. Throughput-per-watt, cores-per-watt, max throughput under a hard
-// cap, and min energy per job are DIFFERENT objectives: each is its own identity. Switching among
-// them without changing this row is a silent objective fork.
 type ObjectiveMeasure {
   identity: DeclarationRef
   goal: AxisGoal
   terms: List<ObjectiveTerm>
 }
 
-// The authoritative choice population — candidates the subject admits — named apart from any
-// method's explored set. Closing one variable's axis does not close this population.
 type ChoiceDomain {
   identity: DeclarationRef
   variables: List<DecisionVariable>
@@ -126,11 +101,6 @@ type DecisionSubject {
   choice_domain: ChoiceDomain
 }
 
-// THREE WARRANTS, NOT TWO LISTS THE SAME AUTHOR WROTE. Terms close against the cited physical
-// model (external/versioned authority — CitedFigureStanding, the same coproduct 2DPC ceilings use).
-// Variables close against the declared decision (stated intent; the compiler does not invent it).
-// Coupling closes against the declared causal model: vendor-documented coupling is an extdeps fact;
-// coupling this fleet observed is a gunbc-layer receipt and is never authored back into upstream.
 type PhysicalModelPopulation
   = PhysicalModelEstablished { terms: List<DeclarationRef> }
   | PhysicalModelUnestablished { subject: DeclarationRef, read_obligation: NonEmptyStr }
@@ -202,14 +172,6 @@ fn physical_model_read_obligations(physical: PhysicalModelPopulation) -> List<No
   }
 }
 
-// A RECEIPT GRADES BY CONSTRUCTION FOR THE REASON A FLEET-OBSERVED COUPLING IS ADMITTED BESIDE A
-// VENDOR-DOCUMENTED ONE IN CausalCoupling: the reading was executed, and its acquiring declaration holds
-// it. The arm can only be minted by a fold over that reading: extdeps.external_authority ObservedReceipt
-// is sole_constructor and observed_receipt admits only zero-argument folds (for example
-// gunbc.cloudflare.r2_conditional_put_race_probe r2_conditional_put_linearizability_ground), so the grade
-// rests on an executed judgement of committed data.
-// It is not ranked ABOVE a citation, because LifecycleGrade is two-valued and a cell needs only
-// "grounded"; what it adds over a citation (the figure was read, not asserted) is carried by the arm.
 fn cited_figure_lifecycle(standing: CitedFigureStanding) -> LifecycleGrade {
   match standing {
     CitedToAuthority { authority: _ } => LifecycleByConstruction
@@ -276,8 +238,6 @@ type TermVariableRelation
   | NonMonotone
   | RelationOtherwiseEstablished { note: NonEmptyStr }
 
-// Invariance is a RELATION over (term, variable, region), never a property of an axis alone.
-// Region and evidence are required fields: omitting them is unwritable at construction.
 type ObjectiveTermSensitivity
   = VariesAlong {
       term: DeclarationRef
@@ -336,10 +296,6 @@ fn sensitivity_obligation(row: ObjectiveTermSensitivity) -> NonEmptyStr? {
   }
 }
 
-// Required (term, variable) cells are the cartesian product of the objective's term population and
-// the choice-domain variables. Derived from the subject authorities — never from the sensitivity
-// disposition list. A method that varies only one domain variable while the domain still includes
-// another cannot close this join (ObservationMissingExpected) and therefore cannot mint Settled.
 fn required_sensitivity_cells(subject: DecisionSubject) -> List<SensitivityCell> {
   flat_map(subject.objective.terms, term =>
     map(subject.choice_domain.variables, variable =>
@@ -417,8 +373,6 @@ fn parameter_closure(
   )
 }
 
-// A method may drop an objective term only with an order-preservation derivation against the
-// actual objective composition. Absent that authority, scalarization that eliminates a term refuses.
 type OrderPreservationAuthority
   = OrderPreservationEstablished {
       authority: DeclarationRef
@@ -512,9 +466,6 @@ fn collect_convention_grade_obligations(
   )
 }
 
-// ConstraintViolated is refused by first_constraint_violation as ConstraintViolatedCause.
-// This collector only gathers Deferred obligations; putting a violation here would mint Deferred
-// instead of a loud refusal.
 fn collect_constraint_obligations(rows: List<ConstraintDisposition>) -> List<NonEmptyStr> {
   flat_map(rows, row =>
     match row {
@@ -582,9 +533,6 @@ fn structural_join_refuses(
   }
 }
 
-// THE ORDINARY CONSUMER PATH. Settlement is minted only here. An incomplete closure cannot produce
-// Settled — that invalid state is unwritable because SettledPolicy is sole_constructor and this
-// mint is the only admitted constructor, and it refuses incomplete structure.
 fn decision_closure(assessment: DecisionAssessment) -> DecisionClosure {
   match first_constraint_violation(rows: assessment.constraints) {
     Present { value: violated } => DecisionClosureRefused { cause: violated }
@@ -676,9 +624,6 @@ fn decision_closure(assessment: DecisionAssessment) -> DecisionClosure {
   }
 }
 
-// Settled is reachable only through mint_settled_policy. Deferred and Refused stay ordinary —
-// unresolved evidence is honest standing, not the invalid state. The invalid state is Settled
-// carrying an incomplete closure, and sole_constructor + this mint make that unwritable.
 type SettledPolicy sole_constructor {
   subject: DeclarationRef
   selected_candidate: DeclarationRef
@@ -707,7 +652,6 @@ fn mint_settled_policy(assessment: DecisionAssessment) -> DecisionStanding {
   }
 }
 
-// Consumer wall: convergence / actuation accepts only Settled. Deferred and Refused cannot pass.
 type SettledPolicyAcceptance
   = SettledPolicyAccepted { policy: SettledPolicy }
   | SettledPolicyRejectedDeferred { obligations: List<NonEmptyStr>, reopen_trigger: NonEmptyStr }
@@ -722,8 +666,6 @@ fn accept_settled_policy(standing: DecisionStanding) -> SettledPolicyAcceptance 
   }
 }
 
-// Candidate comparison reuses std.pareto's vocabulary: Incomparable is a proved trade-off;
-// UndecidedOnEvidence / DominanceUndecided means the evidence is too coarse. Opposite remedies.
 type CandidateComparisonStanding
   = CandidatesComparable { verdict: DominanceVerdict }
   | CandidatesIncomparableTradeoff
@@ -744,49 +686,19 @@ type CandidateFieldStanding
   = CandidateFieldEstablished { identities: List<DeclarationRef> }
   | CandidateFieldUnestablishedStanding { causes: List<NonEmptyStr> }
 
-// One row per declared objective term the caller supplies. Completeness against the
-// assessment terms (membership, uniqueness, orientation vs funded Pareto axes) is
-// admit_term_valuations, not a closed record of one domain's units. A zero scale is
-// present, never dropped. scale_micro is MoneyAmountMicro so a negative scale is
-// unwritable; orientation lives on goal. CONSUMERS: ValuedObjective; product.fabric.demand
-// interpret_demand_objective.
 type TermValuation {
   term: DeclarationRef
   scale_micro: MoneyAmountMicro
   goal: AxisGoal
 }
 
-// NetValue is the signed sum (LowerIsBetter adds, HigherIsBetter subtracts).
-// CostPerAcceptedUnit divides the non-unit cost by the unit *reading* (not by
-// scale times reading). The unit row must be HigherIsBetter with scale_micro 1,
-// so an unused or inverted scale cannot disagree with the denominator. Zero or
-// negative accepted units are unbounded, never a zero cost.
-// CONSUMERS: apply_policy; product.fabric.demand profiles.
 type ValuedObjectiveMeasure
   = NetValue
   | CostPerAcceptedUnit { unit: DeclarationRef }
 
-// ValuedObjective applies AFTER hard constraints and Pareto. It never scalarizes before the
-// frontier, so a dominated candidate cannot win by a weighted sum. Unread evidence on a valued
-// term is SelectionNeedsEvidence, never a zero. Equal scores fall through to identity order.
-// CONSUMERS: apply_policy (this module); product.fabric.demand valued_objective_policy;
-// test.claim.fabric.valued_objective_witness.
 type SelectionPolicy
   = UniqueSurvivorRequired { identity: DeclarationRef }
   | PreferSurvivor { identity: DeclarationRef, preferred: DeclarationRef }
-  // UniqueSurvivorElsePrefer resolves a single survivor on its own merit, and only falls to the
-  // preferred identity when SEVERAL nondominated alternatives survive. A single survivor that is NOT
-  // the preferred one is still selected — a dominating candidate must win, which PreferSurvivor cannot
-  // express (it refuses a dominating non-preferred candidate). Several survivors that exclude the
-  // preferred identity stay SelectionNeedsPolicy rather than refusing, so an unresolved field is never
-  // silently decided. Selecting the preferred among several survivors is an explicit preference among
-  // established nondominated ALTERNATIVES — a tradeoff, not an equality: it does not assert the
-  // survivors are equal on any axis. Interval readings that leave dominance undecided are not
-  // survivors (they are SelectionNeedsEvidence), so this arm never resolves an unmeasured tradeoff.
-  // CONSUMER (declared frontier): gunbc.serving.serving_relocation.decide_relocation — the relocation
-  // decision, where a move wins when it strictly dominates, stay wins only among surviving
-  // alternatives by the declared preference, and an undecided field defers. That consumer lands in the
-  // relocation change, which depends on this one; until it merges the arm has no caller in the tree.
   | UniqueSurvivorElsePrefer { identity: DeclarationRef, preferred: DeclarationRef }
   | ValuedObjective {
       identity: DeclarationRef
@@ -795,8 +707,6 @@ type SelectionPolicy
       currency: CurrencyCode
     }
 
-// NonMoneyConstraint is the arm that does not require currency agreement; it does
-// not claim the bound is dimensionless.
 type BoundDenomination
   = NonMoneyConstraint
   | MoneyConstraint { currency: CurrencyCode }
@@ -808,24 +718,6 @@ type HardConstraint {
   denomination: BoundDenomination
 }
 
-// ── WHAT WAS ASKED, SEPARATED FROM WHAT CAME OF IT ─────────────────────────────────────────────
-//
-// A DECISION SCOPE IDENTIFIES THE QUESTION. Section 3d states the law this record implements: a
-// different candidate field, constraint set, evidence snapshot or funded-axis set is A DIFFERENT
-// DECISION, so a stale choice is mechanically detectable. Every one of those discriminators lives here,
-// and none of them depends on how the decision turned out.
-//
-// IT IS SEPARATE FROM THE RECEIPT BECAUSE A REFUSAL HAS A SCOPE AND NO OUTCOME. `SelectionReceipt` used
-// to carry both halves in one record, which made it unusable for the arm that most needs it: a refusal
-// could not be minted without naming a selected identity that does not exist, Pareto survivors from a
-// fold that may never have run, and a policy authority that may never have been consulted. Three fields
-// with no referent, in the carrier whose whole purpose is making a claim's scope checkable.
-//
-// THE WORST OF THE THREE WAS `pareto_survivors`, AND IT IS WHY THIS IS A DECOMPOSITION RATHER THAN A
-// CONVENIENCE. `select_realization` reaches `FeasibilityNone` BEFORE Pareto runs. An empty survivor list
-// there does not mean "the front was computed and nothing survived" -- it means the question was never
-// asked. Two different facts with one spelling, which is exactly the conflation this record exists to
-// prevent, and shipping it INTO the scope carrier would have put the defect inside the instrument.
 type DecisionScope {
   decision_subject: DeclarationRef
   candidate_field_identity: DeclarationRef
@@ -835,17 +727,6 @@ type DecisionScope {
   evidence_snapshot: DeclarationRef
 }
 
-// THE RECEIPT IS THE SCOPE PLUS THE OUTCOME, and it is still the only thing a SELECTION produces. It
-// loses nothing: every field it carried is still carried, and the six that describe the question now
-// have a name of their own so the refusal arm can carry them too.
-//
-// `applied_policy` records the SEMANTIC policy that was applied — its arm and its behavior-affecting
-// parameters. It REPLACES the old `policy_authority` field: the authority reference (WHO defines the
-// policy) is now projected from the policy itself via policy_identity_of, so the same fact lives in
-// exactly one place and cannot be stored in two disagreeing copies. Without the applied policy,
-// UniqueSurvivorRequired { P } and UniqueSurvivorElsePrefer { P, preferred: B } over the same field
-// produced byte-identical receipts; the applied policy is the caller's own SelectionPolicy value, so it
-// cannot drift from what was actually applied, and policy_equality compares it structurally.
 type SelectionReceipt {
   scope: DecisionScope
   pareto_survivors: List<DeclarationRef>
@@ -853,8 +734,6 @@ type SelectionReceipt {
   selected_identity: DeclarationRef
 }
 
-// AxisGap.axis is an axis identity (std.pareto). Candidate standing and subject-closure
-// obligations are different scopes; stuffing those identities into AxisGap.axis is a meaning fork.
 type SelectionEvidenceNeed
   = UnfundedAxis { gap: AxisGap }
   | CandidateStandingIncomplete { candidate: DeclarationRef, cause: NonEmptyStr }
@@ -868,10 +747,6 @@ type RealizationSelectionResult<C>
   | SelectionNeedsPolicy { survivors: List<DeclarationRef> }
   | RealizationSelectionRefused { defects: List<NonEmptyStr> }
 
-// THE NEED, RENDERED FOR A CONSUMER THAT CARRIES IT ONTO ITS OWN AXIS. A caller that consumes one
-// selection's result as evidence for another decision needs the cause as text, and deriving it here
-// keeps the three arms' distinctions visible instead of letting each consumer flatten them its own
-// way.
 fn selection_evidence_need_cause(n: SelectionEvidenceNeed) -> NonEmptyStr {
   match n {
     UnfundedAxis { gap: g } =>
@@ -1179,10 +1054,6 @@ fn candidate_field_standing_eq(a: CandidateFieldStanding, b: CandidateFieldStand
   }
 }
 
-// SCOPE EQUALITY IS THE OPERATIVE TEST FOR SECTION 3d, and separating it is what makes the law checkable
-// on a refusal. Two refusals of the same field under the same constraints, axes and evidence are the same
-// refusal; change any one of those and they are answers to different questions, whatever their cause text
-// says. A consumer that quotes a refusal outside its scope is now making a claim a machine can contradict.
 fn scopes_eq(a: DecisionScope, b: DecisionScope) -> Bool {
   declaration_ref_eq(a: a.decision_subject, b: b.decision_subject)
     && declaration_ref_eq(a: a.candidate_field_identity, b: b.candidate_field_identity)
@@ -1200,10 +1071,6 @@ fn valued_measure_eq(a: ValuedObjectiveMeasure, b: ValuedObjectiveMeasure) -> Bo
   }
 }
 
-// The TermValuation total order is the SINGLE source for both ordering and equality of a valuation: the
-// structural DeclarationRef order, then scale_micro (nat_compare), then the AxisGoal order (which lives
-// in std.pareto, beside the type). term_valuation_eq is defined from it, so order-equality and equality
-// are one fact (gunbc.design_argument::single_authority) and the multiset comparison below is correct by construction, not by a comment.
 fn term_valuation_compare(a: TermValuation, b: TermValuation) -> Ordering {
   let t = declaration_ref_compare(a: a.term, b: b.term)
   match t {
@@ -1226,15 +1093,6 @@ fn term_valuation_eq(a: TermValuation, b: TermValuation) -> Bool {
   match term_valuation_compare(a: a, b: b) { Equal => true _ => false }
 }
 
-// Occurrence-sensitive, order-independent comparison of two valuation lists: equal as a MULTISET, so
-// multiplicity is preserved and nothing is deduped. A raw SelectionPolicy may carry repeated terms
-// (admission refuses duplicates, but this comparator must be lawful over SelectionPolicy as declared),
-// so membership plus cardinality is not enough: [A,A] and [A,B] have the same membership and the same
-// count yet are different policies, and [A,A,B] and [A,B,B] have the same membership in both directions
-// yet different multiplicities. Sorting both lists under the lawful total order above and comparing
-// elementwise (zip_eq also enforces equal length) decides multiset equality in O(n log n), replacing the
-// quadratic filter-and-count. Because the order's Equal agrees exactly with term_valuation_eq, two equal
-// multisets sort to elementwise-equal lists and vice versa.
 fn valuations_multiset_eq(a: List<TermValuation>, b: List<TermValuation>) -> Bool {
   zip_eq(
     a: list_sort_by_key(xs: a, key: fn(v) { v }, order: term_valuation_total_order()),
@@ -1243,10 +1101,6 @@ fn valuations_multiset_eq(a: List<TermValuation>, b: List<TermValuation>) -> Boo
   )
 }
 
-// Structural equality of two SelectionPolicy values: same arm, same identity, and same
-// behavior-affecting parameters. This is what lets a receipt distinguish a change of arm, or of the
-// preferred parameter, while every other input is held fixed — the decision authority records WHICH
-// policy ran, not only who authorized it.
 fn policy_equality(a: SelectionPolicy, b: SelectionPolicy) -> Bool {
   match a {
     UniqueSurvivorRequired { identity: ia } =>
@@ -1282,9 +1136,6 @@ fn receipts_eq(a: SelectionReceipt, b: SelectionReceipt) -> Bool {
     && declaration_ref_eq(a: a.selected_identity, b: b.selected_identity)
 }
 
-// ONE PLACE BUILDS A SCOPE, so the six discriminators cannot drift apart between the arm that refuses
-// and the arm that selects. Both callers of this are inside this module: nothing outside std.decision
-// mints either a scope or a receipt.
 fn mint_scope(
   decision_subject: DeclarationRef,
   candidate_field_identity: DeclarationRef,
@@ -1321,9 +1172,6 @@ fn identity_ref_before(a: DeclarationRef, b: DeclarationRef) -> Bool {
   declaration_ref_display_key(ref: a) < declaration_ref_display_key(ref: b)
 }
 
-// CONSUMER: apply_policy ValuedObjective equal-sum arm, and the valuation-blind RED in
-// test.claim.fabric.valued_objective_witness that shows a selector ignoring valuations cannot
-// discriminate a real tradeoff.
 fn identity_order_pick(survivors: List<DeclarationRef>) -> DeclarationRef? {
   fold(survivors, init: none, f: (acc, id) =>
     match acc {
@@ -1343,7 +1191,6 @@ type ValuedContribution
   | ValuedContributionNeeds { need: SelectionEvidenceNeed }
   | ValuedContributionRefused { defect: NonEmptyStr }
 
-// CONSUMER: valued_sum / cost_sum.
 fn valued_scale_contribution(entry: ParetoEntry, term: DeclarationRef, scale: MoneyAmountMicro) -> ValuedContribution {
   match reading_for(e: entry, wanted: term) {
     ReadingDuplicated { duplicated_axis: ax } =>
@@ -1688,8 +1535,6 @@ fn admit_term_valuations(valuations: List<TermValuation>, terms: List<ObjectiveT
   )
 }
 
-// The authority reference is derived from the policy itself, never passed separately, so it cannot
-// disagree with the policy that was applied.
 fn policy_identity_of(policy: SelectionPolicy) -> DeclarationRef {
   match policy {
     UniqueSurvivorRequired { identity: i } => i
@@ -1699,10 +1544,6 @@ fn policy_identity_of(policy: SelectionPolicy) -> DeclarationRef {
   }
 }
 
-// The ONE "look the chosen identity up in the remaining field and mint its receipt" rule, shared by
-// every SelectionPolicy arm so the rule lives once instead of being copied per arm. The defect string
-// names which selection the arm was attempting, so it is passed in; the lookup and the receipt are
-// identical across arms.
 fn select_survivor_receipt(
   remaining: List<ParetoEntry>,
   survivors: List<DeclarationRef>,
@@ -1790,7 +1631,6 @@ fn apply_policy(
       }
     UniqueSurvivorElsePrefer { identity: _, preferred: pref } =>
       if (survivors |> count) == 1 {
-        // A single survivor wins on its own merit, whether or not it is the preferred identity.
         match survivors.first() {
           Absent => NoFeasibleRealization {
             causes: ["unique-survivor-else-prefer policy over empty survivor set" as NonEmptyStr],
@@ -1813,10 +1653,6 @@ fn apply_policy(
             scope: scope,
           }
         } else {
-          // Several established nondominated alternatives — a tradeoff, not an equality. The preferred
-          // identity wins only if it is among them; if it is not, the field stays unresolved (needs
-          // policy), never a silent refusal or a fallthrough. Selecting the preferred here records a
-          // preference among incomparable alternatives; it does NOT establish that they are equal.
           if any(survivors, s => declaration_ref_eq(a: s, b: pref)) {
             select_survivor_receipt(
               remaining: remaining,
@@ -1909,11 +1745,6 @@ fn bind_pick_to_subject_closure(
   }
 }
 
-// THE SCOPE IS BUILT ONCE, BEFORE THE OUTCOME IS KNOWN, which is the point of separating it from the
-// receipt: the feasibility scan can refuse the whole field before Pareto runs, and that refusal is
-// still ABOUT a named field under named constraints, axes and evidence. Building it up front rather
-// than inside the refusing arm also means a refusal and any later selection cite the identical scope
-// by construction rather than by two call sites agreeing.
 fn select_realization(
   assessment: DecisionAssessment,
   candidate_field_identity: DeclarationRef,
@@ -1967,4 +1798,3 @@ fn select_realization(
   }
   bind_pick_to_subject_closure(assessment: assessment, pick: pick)
 }
-

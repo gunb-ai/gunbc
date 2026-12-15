@@ -88,21 +88,6 @@ type SccacheBinaryRelease {
   digest_x86_64: Digest
 }
 
-// For multi-artifact releases the pin SUBJECT is the ARTIFACT (release x platform), not the release
-// row alone (review 44662, feature:pin-artifact-grain). SccacheBinaryRelease carries two cited
-// digests because one GitHub release publishes two musl tarballs; Pin.expected_identity is one
-// ContentHash, so Pin<SccacheBinaryRelease> was ambiguous about which tarball it pinned.
-// SccacheBinaryArtifact is the release x published-musl-arch product: one cited digest per row,
-// projected from the release's named digest_aarch64 / digest_x86_64 fields — never re-minted.
-// SccachePublishedMuslArch is a CLOSED two-arm coproduct (SccacheMuslAarch64 | SccacheMuslX86_64)
-// so unsupported extdeps.toolchain.types.Architecture variants are UNWRITABLE on the carrier rather
-// than admitted and refused later (review 44866, gunbc.design_argument::fail_closed construction). Distinct variant
-// names avoid the typechecker fork where reusing Aarch64 | X86_64 as a separate coproduct collided
-// with Architecture; sccache_published_musl_arch_of is the Architecture→SccachePublishedMuslArch
-// projection (Present only for published musl arches) used by sccache_binary_artifact_for_arch and
-// sccache_release_digest consumers. CpuArchitecture and TargetArchitecture in std are
-// byte-identical forks (gunbc.design_argument::single_authority) and are deliberately NOT imported here.
-
 type SccachePublishedMuslArch = SccacheMuslAarch64 | SccacheMuslX86_64
 
 fn sccache_published_musl_arch_key_of(arch: SccachePublishedMuslArch) -> NonEmptyStr {
@@ -175,48 +160,11 @@ data sccache_toolchain_capability: ToolchainCapability = ToolchainCapability {
   linked_cache_interface: Present { value: sccache_local_id },
 }
 
-// THE RETIREMENT OBLIGATION IS DISCHARGED, NOT CARRIED. The installer this module used to expose
-// (`sccache_install_script`) is deleted from this tree, and its trigger went with the declaration --
-// a retirement obligation whose declaration no longer exists is complete, and a trigger citing an
-// absent declaration is exactly the dead vocabulary this repository removes (same disposition as
-// `configfs_op_render_dissolution_trigger` in e52f9d20e3f). The effect the trigger named is now
-// what runs: gunbc.host.verified_binary_install performs FetchAndVerify (extdeps.tools.curl
-// `curl_download_command`, then the digest observation `sha256sum_file_command` gated by
-// `verified_binary_install_admission`) and only then InstallBinary (extdeps.tools.tar
-// `tar_extract_command`, the move and mode through extdeps.tools.gnu_coreutils /
-// extdeps.tools.chmod, elevated by extdeps.sudo.elevation's non-interactive sudo, then
-// extdeps.tools.gnu_coreutils `rm_recursive_force_command` cleanup), with the binary-presence
-// precondition kept as a `test -x` OBSERVATION (extdeps.posix.test_utility). Sccache's url, digest,
-// archive member, destination, mode and privilege are PARAMETERS supplied by
-// gunbc.host.sccache_verified_install, which composes them from the `SccacheBinaryRelease` row and
-// `sccache_installed_binary_path` below -- so this module still owns sccache's values and now owns
-// no shell text. The discharge is recorded in
-// dag/test/claim/dissolution_census_mechanism_witness.dag rather than silently dropped.
-
-// Single authority for WHERE the cited release lands on a host. The verified download-plus-install
-// effect writes it (via its `dest_path` parameter, supplied by gunbc.host.sccache_verified_install);
-// and every downstream consumer (the host-standup P1b systemd unit ExecStart, the PATH-shadow
-// read-back check) reads it — so 'which sccache is the modeled one' has exactly one answer. Before
-// this row the P1b provisioning path hand-rolled `apt-get install -y sccache` and a unit with
-// ExecStart=/usr/bin/sccache while this module installed the pinned v0.15.0 tarball to
-// /usr/local/bin: a gunbc.design_argument::single_authority fork of one concept across two authorities, disagreeing on source, version,
-// digest verification AND path, both firing on the same host (P1:runner-deploy-slot then
-// P1b:build-cache-provision).
-
 data sccache_installed_binary_path: String = "/usr/local/bin/sccache"
 
-// These names are part of sccache's cited configuration interface, not facts invented by the
-// systemd renderer or by the readiness observer. Keeping the names here lets both consumers compose
-// assignments and reads from one authority.
 data sccache_cache_dir_env_var: NonEmptyStr = "SCCACHE_DIR" as NonEmptyStr
 data sccache_cache_size_env_var: NonEmptyStr = "SCCACHE_CACHE_SIZE" as NonEmptyStr
 data sccache_server_uds_env_var: NonEmptyStr = "SCCACHE_SERVER_UDS" as NonEmptyStr
-
-// The release row carries per-arch digests as two named fields, so selecting one by hand is how a
-// caller pins an arch (runner_host_sccache_provision_aarch64). These two selectors make the choice
-// a total function of the modeled Architecture coproduct instead: every arch the cited release does
-// NOT publish a musl tarball for returns Absent, so an unsupported host REFUSES rather than
-// silently receiving an aarch64 binary. Fail-closed by construction (gunbc.design_argument::fail_closed) — there is no default arm.
 
 fn sccache_release_arch_token(arch: Architecture) -> NonEmptyStr? {
   match arch {
@@ -250,27 +198,6 @@ fn sccache_release_digest(rel: SccacheBinaryRelease, arch: Architecture) -> Dige
   }
 }
 
-// sccache is a client/server tool: the client auto-spawns a server on first use if none is
-// listening, the server survives the client that spawned it, and CACHE MISSES ARE COMPILED BY THE
-// SERVER — rustc runs as a CHILD OF THE SERVER PROCESS, not of the invoking client. Consequence
-// (load-bearing for host budgeting): the server's cgroup IS the cgroup every cache-miss compile on
-// the host executes in, so a server that was lazily spawned inside some job's cgroup makes that
-// job's memory caps bound EVERY subsequent compile on the host, including compiles issued by other
-// jobs. SCCACHE_IDLE_TIMEOUT=0 disables the idle shutdown, so such a mis-placed server survives
-// indefinitely.
-
-// The SERVER is identified positively as the process HOLDING THE LISTEN on the configured endpoint
-// — never by process name. The sccache binary is both client and server, so under RUSTC_WRAPPER
-// every in-flight compile also runs a process named 'sccache'; selecting by name samples a
-// transient client and reads the WRONG cgroup. Upstream exposes two mutually exclusive endpoint
-// realizations: SCCACHE_SERVER_PORT (loopback TCP, default 4226) and SCCACHE_SERVER_UDS (a
-// Unix-domain socket path). Modeling only the port would be a nickname for one realization (
-// gunbc.design_argument::single_authority): the gunbc fleet configures the UDS form, so a port-only probe finds no listener at
-// all. Observed live on srv1 2026-08-01: no TCP 4226 listener exists, while
-// /var/lib/ctrl/sccache-ci/server.sock is held LISTEN by the CI server and
-// /var/lib/ctrl/sccache/server.sock by the session server — endpoint ownership is what
-// distinguished them.
-
 data sccache_server_default_tcp_port: Int = 4226
 
 type SccacheServerEndpoint
@@ -283,21 +210,6 @@ type SccacheServerSpawn
 
 data sccache_stats_query_does_not_spawn_note: String = "MEASURED CORRECTION, 2026-08-01: `--show-stats` does NOT auto-start a server, and the widely-repeated claim that 'any sccache invocation auto-starts a server, so --show-stats manufactures the evidence it reports' is FALSE for sccache 0.15.0. Two controls on srv2, each with a PRIVATE cache dir AND a private endpoint so the falsifier could not touch production: with SCCACHE_SERVER_UDS the socket did not exist before or after the call; with a private SCCACHE_SERVER_PORT the listener count was 0 before and 0 after. In both the call returned rc=0 and printed a fully-formed table of ZEROES. A third control isolated what DOES spawn: one real compile (`sccache /usr/bin/gcc -c t.c`) through the same private port took the listener count 0 -> 1, and the new server inherited the INVOKING process's cgroup (observed: the caller's own session scope). THE DEFECT IS REAL BUT DIFFERENTLY SHAPED, and the difference changes the remedy's justification rather than the remedy: --show-stats answers plausibly WITHOUT a server existing at all, so a read-back that converges on it greens over a host with no durable daemon — a fabricated plausible output (gunbc.design_argument::fail_closed), which is exactly what srv3 exhibited on 2026-07-25 (a full stats table while the unit had been inactive six hours). The observation there was right; the inference drawn from it — that the call had created a server — was wrong. Consequence for the observer: stats is supplemental data gathered AFTER ownership is independently established, never the thing that establishes it; and the auto-spawn wall belongs on the COMPILE path, which is where a client actually creates a server in its own cgroup."
 
-// THE STATS QUERY AS ONE TYPED ARGV, for the host-effect realizer's build-cache ensure
-// (gunbc.host.build_cache_daemon_ensure), which until now could only ask the question by running the
-// five-line bash body build_cache_provision_shell_script concatenated. ONE argv, no shell: `test -x`
-// and `--show-stats` are the two commands the script's observe phase ran, and both were reachable only
-// through `$(...)` capture plus a `printf` receipt that a LATER phase grepped back out of its own
-// stdout. That middleman is what put the observation in the shell; the operations themselves never
-// needed it.
-//
-// THE FLAG'S MEANING AND ITS MEASURED BEHAVIOUR ARE DIFFERENT CLAIMS AND ARE CITED SEPARATELY. The
-// vendor doc says what the flag is for; what rc it returns and what it prints when NO SERVER EXISTS AT
-// ALL is recorded by sccache_stats_query_does_not_spawn_note (RunnerObserved, srv2 2026-08-01, 0.15.0,
-// two private-endpoint controls) and by sccache_server_process_facts.stats_query_spawns_server: false.
-// The builder deliberately does NOT encode rc semantics: a command builder that returns "success" would
-// be asserting a fact the measured note says is unreliable, and it is the CALLER's classification that
-// interprets the exit status (and, per the note, must not treat a zero here as ownership).
 fn sccache_stats_query_command(binary: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: uncataloged_program(invocation: binary),
@@ -305,8 +217,6 @@ fn sccache_stats_query_command(binary: NonEmptyStr) -> ArgvCommand {
   )
 }
 
-// THE FLAG, HOISTED so the three sites that need the same spelling (this builder, the script it
-// replaces, and the witness that pins the argv) cannot drift apart by spelling it twice.
 data sccache_stats_query_flag: NonEmptyStr = "--show-stats" as NonEmptyStr
 
 type SccacheServerProcessFacts {
@@ -363,80 +273,23 @@ data sccache_server_process_facts: SccacheServerProcessFacts = {
   ]
 }
 
-// THE ROSTER IS NON-EMPTY BY CONSTRUCTION, AND THAT IS THE POINT OF THE TYPE. Each fragment is a
-// NON-EMPTY STRING, so an empty fragment is a COMPILE ERROR rather than a state some validator has to
-// catch at claim time: `data probe: NonEmptyStr = ""` and `List<NonEmptyStr> = ["ok", ""]` are both
-// refused by the strict compile (measured, not assumed -- and the flows this depends on were measured
-// too: a NonEmptyStr satisfies a String parameter, a String? field, a String-returning match arm, a
-// join list, and `String == NonEmptyStr`). WHY THIS MATTERS HERE: the classifier is a fold whose
-// accumulator is `Optional`, and a fragment that matched everything would make a host with nothing
-// interesting in its output read as MISCONFIGURED -- a wrong verdict, not a crash. The empty fragment
-// was the only way to write that, and it is no longer writable.
-//
-// THIS REPLACES A VALIDATOR THAT COULD NOT FAIL. gunbc.host.host_effect_realize used to carry
-// `build_cache_fragment_words_are_shell_safe`, whose name promised a shell check; review 82053 found
-// its body had been repurposed to an emptiness check whose second conjunct (`string_contains(join
-// ["prefix", frag, "suffix"], frag)`) is true of every string, i.e. green by construction and cited as
-// coverage (gunbc.design_argument::single_authority's name/obligation rule, gunbc.design_argument::guarantee_ladder's decoration rule). Deleting the check WITHOUT
-// typing the row would leave the invariant unenforced; typing the row is what makes the deletion safe
-// (gunbc.design_argument::fail_closed: unwritable beats validated). The shell-era reason the check existed -- fragments were
-// single-quoted into a word list -- died with the script this PR retired.
 data sccache_fatal_error_log_fragment: NonEmptyStr = "sccache: encountered fatal error"
 
 data sccache_rustc_wrapper_exit_254_log_fragment: NonEmptyStr = "(exit status: 254)"
 
 data sccache_failed_to_execute_compile_log_fragment: NonEmptyStr = "sccache: error: failed to execute compile"
 
-// The cited roster of stdout/stderr fragments that mean 'the daemon answered, but it is
-// misconfigured' — as a LIST, so a consumer classifying an observation folds over it. The three
-// rows above were previously read one-by-one by a hand-unrolled if/elif chain in the host-standup
-// provisioning emitter, which meant citing a fourth fragment here required an edit there too (the
-// emitter naming a concept it does not own). Consumers iterate this roster; adding a row costs zero
-// emitter edits. ORDER IS PRECEDENCE: the fold keeps the first hit, so this list's order is the
-// classifier's priority -- test.claim pins it, and a reordering is a behaviour change.
 data sccache_misconfigured_log_fragments: List<NonEmptyStr> = [
   sccache_fatal_error_log_fragment,
   sccache_rustc_wrapper_exit_254_log_fragment,
   sccache_failed_to_execute_compile_log_fragment,
 ]
 
-// sccache's server EXITS ON ITS OWN. Three environment knobs, all documented by the module's cited
-// authority extdeps_external_authority_anchor
-// (github.com/mozilla/sccache/blob/main/docs/Configuration.md), decide the process lifetime a
-// supervisor sees, and they are modeled here because they are facts about SCCACHE — not about
-// systemd, and not about gunbc. Before 2026-07-25 the P1b unit emitter spelled
-// SCCACHE_START_SERVER=1 / SCCACHE_NO_DAEMON=1 as bare literals of its own, which made
-// gunbc.host_build_cache_provision_script a SECOND authority for sccache's environment vocabulary
-// (gunbc.design_argument::single_authority) — and the knob that was missing from that second authority is exactly the one that broke:
-// SCCACHE_IDLE_TIMEOUT. Cited text: 'how long the local daemon process waits for more client
-// requests before exiting, in seconds. Set to 0 to run sccache permanently.' The default is 600
-// seconds, confirmed by execution rather than read off the doc: on srv3 2026-07-25 the
-// foreground-supervised unit started at 06:28:47 UTC, served no compile request, and EXITED 0 after
-// `Duration: 10min 8.215s`, leaving `inactive (dead)` — Restart=on-failure could not fire because
-// the exit was a success. Consequence for any supervisor: a Type=simple unit whose ExecStart is
-// sccache is only durable when the idle timeout is disabled; otherwise it dies on the first quiet
-// ten minutes and the host reverts to sccache's own unsupervised per-invocation auto-start (the
-// very no-op state the foreground form was introduced to remove). Whether the srv1/srv2 production
-// ctrl-sccache.service sets this knob is UNVERIFIED — neither host is reachable from a session
-// container today, and the only in-tree description of that unit (#7206's note) lists
-// SCCACHE_START_SERVER and SCCACHE_NO_DAEMON and no idle-timeout line, which is an absence in a
-// summary, not evidence of absence in the file. What its month-plus uptime does NOT establish is
-// that the unit is durable: those hosts run CI continuously, so traffic keeps the daemon below the
-// idle threshold whether or not the timer is disabled — the uptime is consistent with both. This
-// row therefore stands on the cited doc plus the srv3 receipt as a DEDUCTION; it is explicitly NOT
-// claimed as a swap toward a production form nobody has read.
-
 data sccache_start_server_env_var: String = "SCCACHE_START_SERVER"
 
 data sccache_no_daemon_env_var: String = "SCCACHE_NO_DAEMON"
 
 data sccache_idle_timeout_env_var: String = "SCCACHE_IDLE_TIMEOUT"
-
-// The value whose MEANING is 'never exit', which is why it is a named row rather than a literal
-// inside the assignment: '0' is not an ordinary duration on this axis (a zero-second idle timeout
-// would mean the opposite), it is the cited doc's sentinel for running permanently. A future
-// consumer that wants a bounded lifetime supplies its own seconds value; a consumer that wants a
-// supervised daemon reads THIS row.
 
 data sccache_idle_timeout_never_value: String = "0"
 
@@ -526,12 +379,6 @@ data sccache_local_facts: CacheInterfaceCatalogFacts = {
   ]
 }
 
-// WHAT ENTERS sccache's RUST COMPILE KEY, at the pinned v0.15.0. Upstream: src/compiler/rust.rs
-// generate_hash_key, step 8 ("Environment variables"), hashes every environment variable whose name
-// starts with CARGO_ into the key, except CARGO_MAKEFLAGS, CARGO_REGISTRIES_*, CARGO_BUILD_JOBS and
-// CARGO_ENCODED_RUSTFLAGS. Cargo itself sets CARGO_MANIFEST_DIR per package, so a package under a
-// checkout carries that checkout's absolute path into its key; any CARGO_* the launcher exports
-// (CARGO_TARGET_DIR, CARGO_BUILD_TARGET_DIR) is hashed with its value.
 type SccacheRustKeyFacts {
   cargo_prefixed_env_enters_key: Bool
   cargo_env_names_excluded_from_key: List<NonEmptyStr>

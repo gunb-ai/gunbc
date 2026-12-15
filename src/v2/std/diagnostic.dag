@@ -14,20 +14,6 @@ type LocusAnchor<T> {
   at: T
 }
 
-// A DIAGNOSTIC IS LOCATED WHERE ITS SUBJECT LIVES, AND A DECLARATION LIVES IN THE NAMESPACE. The
-// first four arms locate in text, at a node, or at a port; none of them can name a declaration by
-// the identity the containment tree already gives it. The gap was papered over: a module the
-// resolver could not find was reported on a Textual whole-file locus with the module's dotted
-// name standing where a FILE belongs -- a qualified name wearing a filename's clothes, and a
-// consumer joining that locus to a real path would join on a name no file has. DESIGN section
-// 3's standing rule is the opposite: cite the SYMBOL, and add a position only where no symbol
-// exists to name. DeclarationLocus is that citation form. It carries the qualified path
-// structurally (the segments are the identity; the dotted string is display), so a consumer
-// that needs the module, the leaf, or a join against a symbol index reads segments rather than
-// re-parsing a rendering. It deliberately carries NO node: a declaration's node is its whole
-// body, and a locus that dragged the body along would make every persisted row that names a
-// competing binder the size of the binder. First consumer: v2.compiler.resolve names each
-// competing declaration of an ambiguous reference here, one diagnostic per binder.
 type Locus
   = Textual { file: Symbol, extent: Extent }
   | NodeLocus { anchor: LocusAnchor<NodeOccurrence> }
@@ -40,20 +26,7 @@ type NoCorrectionReason
   | AmbiguousIntent
   | ExternalContractUnknown
   | CorrectionNotModeled
-  // THE FIX LIVES IN ANOTHER DECLARATION: the refused declarer this diagnostic's subject depends on.
-  // The identity is the declarer's qualified path as segments, exactly as DeclarationLocus carries
-  // one, so a census joins on it rather than reading the refusal's reason text.
   | DeclarerRefused { declarer: FreeMonoid<Symbol> }
-  // THE NAME THE REFUSAL IS ABOUT, carried where a caller cannot overwrite it. `at` is a POSITION and a
-  // located caller legitimately owns it: `admit_imported_module_existence` re-stamps a requester's refusal
-  // with the import's own authored locus -- that is the only position the requester can be pointed at, and
-  // the census reads it -- and in doing so drops whatever `at` cited. A refusal naming its subject only in
-  // `at` would lose the name on exactly that route, and a reader wanting it back had to re-derive it.
-  // This arm holds the SAME value the mint writes into `at`, from the mint's single argument, so the two
-  // cannot disagree: one producer, two projections of it. It is the diagnostic projection of
-  // `v2.compiler.name_resolve`'s `ModuleRootLookup::ModuleRootMissing { requested }`; the names differ only
-  // because the roles differ (a lookup outcome vs. a correction on a refusal), and both are the projection
-  // of the same requested QualifiedName.
   | RequestedModuleMissing { requested: FreeMonoid<Symbol> }
 
 type Correction
@@ -69,16 +42,8 @@ type NonEmptyDiagnostics {
   tail: List<Diagnostic>
 }
 
-// FROZEN (cardinality-carrier-consolidation cohort 2 / Manager 1): no independent semantic
-// distinction — this is FreeSemigroup<Diagnostic> by shape. Retained only because
-// v1.compiler.emit_rust render_rust_diagnostics_carrier_applied keys the host Option inner on
-// the type NAME "NonEmptyDiagnostics" (a spelling, not a declaration identity). No new
-// consumers, no growth. Dissolution is the emitter naming FreeSemigroup by declaration
-// identity (clever-crane-830).
 data non_empty_diagnostics_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "clever-crane-830_emit_names_free_semigroup_by_declaration_identity — NonEmptyDiagnostics is FreeSemigroup<Diagnostic> by shape. It is frozen, not semantically distinct: host-emit render_rust_diagnostics_carrier_applied hardcodes the type name NonEmptyDiagnostics as the Option inner (Diagnostics -> Option<NonEmptyDiagnostics>). Dissolve into std.algebra FreeSemigroup<Diagnostic> when that renderer keys on declaration identity and names FreeSemigroup rather than this monomorph.")
 
-// A refusal's reasons by name, in order. A producer whose consumer seam is String-typed cannot hand
-// the refusal on as data, so the text it hands on instead must still name what refused and why.
 fn diagnostics_reason_lexemes(diagnostics: NonEmptyDiagnostics) -> String {
   join(map(concat([diagnostics.head], diagnostics.tail), d => symbol_lexeme(sym: d.reason)), ", ")
 }
@@ -116,12 +81,6 @@ fn declaration_locus(declaration: FreeMonoid<Symbol>) -> Locus {
   DeclarationLocus { declaration: declaration }
 }
 
-// A generic operation may receive its locus before it knows which refusal will fire. The
-// operation owns that classification: textual evidence becomes a source-bearing port locus;
-// every source-independent seed, including a structural node, becomes the exact invariant that
-// actually failed. A port refusal never silently sheds its port identity merely because an
-// upstream stage supplied a node. Callers therefore cannot use another locus arm as an escape
-// from naming the invariant.
 fn port_refusal_locus(at: Locus, port: Symbol, invariant: Symbol) -> Locus {
   match at {
     Textual { file: file, extent: extent } =>
@@ -166,12 +125,6 @@ fn outcome_rejected<T>(d: Diagnostic) -> Outcome<T> {
   Rejected { diagnostics: diagnostics_singleton(d: d) }
 }
 
-// PROJECT an Outcome onto its accepted value as an Optional: Accepted -> Present, Rejected -> Absent.
-// This is a PROJECTION, not a total accessor -- the refusal stays VISIBLE as Absent (no default value is
-// fabricated), so a consumer that requires the value must still handle Absent and cannot mistake a refusal
-// for an accepted result. It is the canonical way to hand an accepted value to a consumer that only wants
-// the value-or-nothing, and the refusal must never be silently dropped; a caller that must surface WHY it
-// refused matches on Outcome directly (Rejected carries the NonEmptyDiagnostics), not through this.
 fn outcome_accepted_value<T>(o: Outcome<T>) -> Optional<T> {
   match o {
     Accepted { value: v, diagnostics: _ } => Present { value: v }
@@ -179,10 +132,6 @@ fn outcome_accepted_value<T>(o: Outcome<T>) -> Optional<T> {
   }
 }
 
-// The LIST analogue of outcome_accepted_value: sequence a List<Outcome<T>> (short-circuit) and project
-// onto the accepted List<T> as an Optional. Generic over T -- one projection for every element type, not a
-// type-specific copy -- and still a projection, not a total accessor: a refused element yields Absent, so a
-// consumer must handle Absent and cannot mistake a refusal for a fully-accepted list.
 fn outcome_accepted_values<T>(xs: List<Outcome<T>>) -> Optional<List<T>> {
   outcome_accepted_value(o: sequence_outcome(xs: xs, policy: StageDiagnosticPolicy { accumulation: ShortCircuit }))
 }
@@ -199,16 +148,6 @@ fn extent_eq(a: Extent, b: Extent) -> Bool {
     }
   }
 }
-// LOCUS'S OWN EQUALITY, NOW THE ROUTE. This is the function the equality
-// wall routes Locus to (v1.compiler.infer::equality_route_declarations), so `==` on a Locus lowers
-// here rather than to a derived PartialEq it can never earn (its NodeLocus arm embeds
-// LocusAnchor<NodeOccurrence>, a routed argument). IT RESTATES LOCUS'S VARIANT SHAPE: adding or
-// removing a Locus variant means editing every arm here, which is validation where construction was
-// available. It is DISSOLVED BY the (a')-emit+admit rung named on
-// gunbc.recurring_failure_mode::an_applied_generic_argument_reaching_a_routed_carrier_refuses_derived_equality:
-// once a routed declaration emits a PartialEq backed by its own route fn and the argument rule
-// admits a routed argument that has a route, Locus derives `==` compositionally and this hand-written
-// comparison is deleted. Until then it is the single authority for comparing a Locus.
 fn locus_eq(a: Locus, b: Locus) -> Bool {
   match a {
     Textual { file: fa, extent: ea } => match b {
@@ -312,12 +251,6 @@ fn rejected_with_pending(
   }
 }
 
-// THE FATAL DIAGNOSTIC IS THE LAST ONE, AND THIS IS THE ONE PLACE THAT SAYS SO. rejected_with_pending
-// PREPENDS the advisories that rode along in front of the refusal that fired, so the cause a
-// consumer should fold to is the tail, never the head -- the head is whatever advisory happened to
-// be pending first. Two consumers had each spelled this fold for themselves (the native CLI's fatal
-// pick and the native test route's fatal reason), which is the fork gunbc.design_argument::single_authority forbids: the
-// ordering is created here, so the reading of it lives here.
 fn diagnostics_fatal(d: NonEmptyDiagnostics) -> Diagnostic {
   fold_list(xs: d.tail, empty: d.head, cons: fn(_acc, diag) { diag })
 }
@@ -392,15 +325,6 @@ fn bind_outcome_accepted<U>(od: Diagnostics, inner: Outcome<U>) -> Outcome<U> {
       Rejected { diagnostics: rejected_with_pending(pending: od, rejected: r) }
   }
 }
-// THE DIAGNOSTICS AN OUTCOME CARRIES, as a reader. bind_outcome hands a continuation the VALUE and
-// merges the diagnostics itself, which is right for a pipeline and wrong for a caller that must
-// FORWARD them to a producer expecting them as an argument -- v2.compiler.parse parse_module_prepared
-// takes the grammar's validation residue that way. Without this, such a caller has to destructure the
-// outcome itself, which re-spells the arms bind_outcome already owns.
-//
-// A REJECTED OUTCOME'S DIAGNOSTICS ARE ITS NON-EMPTY ONES, returned as the same Diagnostics the
-// accepted arm answers with, so a consumer forwarding them does not have to know which arm produced
-// them.
 fn outcome_diagnostics<T>(o: Outcome<T>) -> Diagnostics {
   match o {
     Accepted { value: _, diagnostics: d } => d

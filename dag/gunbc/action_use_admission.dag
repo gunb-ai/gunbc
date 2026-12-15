@@ -35,38 +35,6 @@ import std.roster_frontier { FrontierRow, PathSubject }
 import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 import std.algebra { concat_roster_signature, length_roster_signature, map_roster_signature, collection_join_shape, list_push }
 
-// NO PROVIDER-SUBSTITUTED ACTION RUNTIMES.
-//
-// An action use joins three facts with three owners. The PRODUCER declares an execution mechanism
-// in the action.yml of the release that runs (extdeps.github.action_release, one module per action
-// under extdeps.github.action). The PLATFORM decides whether to execute that declaration as written,
-// execute something else in its place, or refuse (extdeps.github.action_runtime_policy). This module
-// is the third: whether this repository may depend on the result. The rule is that an action use is
-// admissible only when the platform executes the declared mechanism EXACTLY.
-//
-// The case that made the rule necessary: GitHub began running actions that declare node20 under
-// node24. The jobs kept passing and a warning annotation was the only sign that the mechanism
-// that ran was not the one declared. A substitution the platform performs on our behalf is a
-// compatibility fallback we did not choose, and "the job still passed" is not evidence that it
-// behaves as the producer shipped it. So it refuses even though execution succeeds. The warning
-// was only the observation that exposed the fallback, and making it disappear establishes nothing.
-//
-// Two routes reach the rule, and both must pass it:
-//   - every modeled workflow, before it is emitted (admit_workflow_action_uses, called by each
-//     generator), and
-//   - every realized workflow file in .github/workflows, whether generated or hand-authored, read
-//     by the modeled YAML reader (realized_workflow_reading) and admitted per distinct use
-//     (realized_distinct_uses, admit_realized_action_use). The census over the live tree lives in
-//     test.claim.action_use_admission_witness, one claim per file.
-// The second route closes what the first cannot see: a file nobody emitted.
-
-// ---------------------------------------------------------------------------------------------
-// THE READINGS THIS REPOSITORY HOLDS, and the releases it selects.
-// ---------------------------------------------------------------------------------------------
-
-// Every producer manifest reading, so a release, whether named in a workflow model or spelled in a
-// YAML file, is joined to its producer's declaration by identity. A release with no reading here
-// has no known declaration, and it refuses.
 data action_manifest_readings: List<ActionManifestReading> = concat(
   upload_artifact_manifest_readings,
   concat(download_artifact_manifest_readings,
@@ -79,9 +47,6 @@ data action_manifest_readings: List<ActionManifestReading> = concat(
   concat(tailscale_github_action_manifest_readings,
   concat(upload_pages_artifact_manifest_readings, deploy_pages_manifest_readings))))))))))
 
-// WHICH RELEASE THIS REPOSITORY USES FOR EACH ACTION. Choosing a release is repository policy, not
-// a fact about the upstream, so the choice lives here and each upstream module only records the
-// releases it has read.
 data checkout_action: ActionRelease = checkout_v5_1_0
 data setup_rust_action: ActionRelease = setup_rust_toolchain_v1_16_0
 data cache_action: ActionRelease = cache_v5_1_0
@@ -93,9 +58,6 @@ data download_artifact_action: ActionRelease = download_artifact_v7_0_0
 data upload_pages_artifact_action: ActionRelease = upload_pages_artifact_v5_0_0
 data deploy_pages_action: ActionRelease = deploy_pages_v5_0_1
 
-// THE SELECTIONS AS ONE ROSTER, so the realized-file census can require every `uses:` in
-// .github/workflows to BE a selected release, not merely an admitted one. Without that, a
-// hand-authored file could pin any admitted commit and drift from the row that claims to choose it.
 data repository_action_selections: List<ActionRelease> = [
   checkout_action,
   setup_rust_action,
@@ -117,18 +79,8 @@ fn realized_use_is_a_repository_selection(uses_text: String) -> Bool {
   map_contains_key(repository_action_selection_texts, uses_text)
 }
 
-// WHICH PLATFORM EPOCH THIS REPOSITORY'S RUNNERS ARE IN. Choosing it is a repository fact: every
-// runner this repository registers runs actions/runner 2.337.0 (gunbc.runner_first_job_receipt),
-// past the epoch's 2.328.0 minimum. When GitHub moves to a new epoch this row moves to its new cited
-// row, and every release that epoch no longer executes exactly refuses at once, by name.
 data repository_node_runtime_epoch: NodeRuntimePolicyEpoch = node24_default_epoch
 
-// ---------------------------------------------------------------------------------------------
-// ADMISSION
-// ---------------------------------------------------------------------------------------------
-
-// Where a use sits in a workflow. A job-level `uses:` calls a reusable workflow and a step-level one
-// runs an action; they are different things to GitHub, so they are different sites here.
 type ActionUseSite
   = StepActionUse
   | JobReusableWorkflowUse
@@ -171,8 +123,6 @@ fn readings_for_release(readings: List<ActionManifestReading>, action_release: A
   })
 }
 
-// A composite action is exact only if every release its steps use is exact too: the runner
-// executes those nested actions as part of this one, under the same policy.
 fn admit_nested_action_uses(readings: List<ActionManifestReading>, action_release: ActionRelease, declared: ActionExecutionMechanism, nested: List<ActionRelease>) -> ActionUseAdmission {
   fold(nested, init: AdmittedExact { action_release: action_release, declared: declared }, f: fn(acc, n) {
     if action_use_admitted(a: acc) {
@@ -201,16 +151,10 @@ fn admit_declared_mechanism(readings: List<ActionManifestReading>, action_releas
   }
 }
 
-// The readings are a parameter so the refusal arms can be driven by a supplied roster; production
-// always passes action_manifest_readings (admit_action_release).
 fn admit_action_release_against(readings: List<ActionManifestReading>, action_release: ActionRelease) -> ActionUseAdmission {
   admit_action_release_found(readings: readings, action_release: action_release, found: readings_for_release(readings: readings, action_release: action_release))
 }
 
-// THE REPOSITORY'S READINGS, KEYED BY THE PRODUCER IDENTITY THEY JOIN ON. action_release_uses_text
-// spells owner/repo@commit, exactly what action_release_same_producer compares, so a lookup here
-// finds what readings_for_release finds over action_manifest_readings, read once per claim instead
-// of once per admission.
 data action_manifest_readings_by_producer: Map<String, List<ActionManifestReading>> = fold(action_manifest_readings, init: empty_map(), f: fn(m, r) {
   let key = action_release_uses_text(action_release: r.action_release)
   map_insert(m, key, concat(match map_get(m, key) { Present { value: rs } => rs  Absent => [] }, [r]))
@@ -240,9 +184,6 @@ fn admit_action_release(action_release: ActionRelease) -> ActionUseAdmission {
   admit_action_release_found(readings: action_manifest_readings, action_release: action_release, found: manifest_readings_for_producer(uses_text: action_release_uses_text(action_release: action_release)))
 }
 
-// THE ONE ADMISSION BOTH ROUTES USE FOR A WORKFLOW'S OWN `uses:`: executed exactly AND a repository
-// selection. Nested releases inside a composite are admitted on runtime alone -- the composite's
-// producer chose them, not this repository.
 fn admit_selected_action_use(action_release: ActionRelease) -> ActionUseAdmission {
   let uses_text = action_release_uses_text(action_release: action_release)
   let a = admit_action_release_found(readings: action_manifest_readings, action_release: action_release, found: manifest_readings_for_producer(uses_text: uses_text))
@@ -252,10 +193,6 @@ fn admit_selected_action_use(action_release: ActionRelease) -> ActionUseAdmissio
     a
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// ROUTE 1: A MODELED WORKFLOW, BEFORE IT IS EMITTED
-// ---------------------------------------------------------------------------------------------
 
 type WorkflowActionUseRefusal {
   job_id: String
@@ -315,58 +252,13 @@ fn workflow_action_uses_refusal_reason(workflow_module: String, refusals: List<W
   ], "")
 }
 
-// A CHECKOUT NAMES A COMMIT, NEVER A MOVING REF. A job that checks out `github.ref` gets whatever the
-// branch points at WHEN ITS RUNNER PICKS IT UP, so two jobs of one run can build two trees; the
-// release-bins ConsumerSourceTreeMismatch refusal caught exactly that on fleet-converge (runs
-// 36764203649, 36766990321). The ref is an extdeps.github.expressions Expression, so the rule is a
-// fold over the upstream grammar's own tree, not a second reading of its text:
-//   LogicalOr      -- either operand may be the value: both are read. The left falls through on an
-//                     empty result, so it is read as having a fallback.
-//   LogicalAnd     -- the left is a CONDITION; the value is the right. A falsy condition yields a
-//                     non-commit value, so an And is admitted only where an enclosing Or falls
-//                     through past it.
-//   ContextAccess  -- an ALLOWLIST: a commit context (github.sha, github.event.pull_request.head.sha)
-//                     or a dispatch input declared as a revision.
-//   anything else  -- refused: a literal, a function call, a comparison as a value, any other path.
-// So a branch-valued operand in front of a sha tail (`github.head_ref || github.sha`) refuses,
-// because `||` picks the first non-empty operand.
-// Residue, outside the model: a revision input is caller-supplied text, and a caller who types a
-// branch name into it gets that branch.
 data checkout_revision_inputs: List<String> = ["expected_revision", "head_sha", "expected_healed_sha"]
 
-// A JOB OUTPUT THAT NAMES A COMMIT, by construction of the job that assigns it. This is an ALLOWLIST, so
-// its authority is the question: a hand-maintained list of `needs.X.outputs.Y` strings is a second place
-// to decide which job may name a commit, and an emitter that adds a producer job can be made to work by
-// editing the list instead of the job -- which is how a checkout ref gets its value from a job that never
-// proved anything. So the list is a FOLD over producer records, and each record is the one fact "job J
-// declares output O, and the text O can take is a commit" -- the emitter that builds the step and the
-// admission that admits the consumer read the SAME record.
-//
-// Producers today, with what makes each one's output a commit:
-// - `plan-revision` writes only a revision that gunbc.fleet.fleet_converge_plan_revision admitted from
-//   GitHub's record of the plan run; `build` re-exports either that or the event sha. Both sit behind
-//   `|| github.sha` in fleet-converge, so an empty output falls to a commit.
-// - the SEED-PIN VERIFIER is one record, model-owned (below): its step fetches the pinned commit into an
-//   isolated object store from the intended repository and writes the output only after `git cat-file -t`
-//   says commit and the fetched object's own id equals the pin. Because the record names the step that
-//   earns the output, the workflow under admission is checked for carrying it.
-//
-// A record is the only thing that can admit a `needs.` ref. Whether the job behind it is honest is not a
-// matter of a caller vouching for it, and never was a matter of the job declaring SOMETHING: see
-// `workflow_carries_producer`, and review 90155 on why "any job that plumbs a step output to job level"
-// was refused -- that widen would admit `ref: needs.X.outputs.Y` carrying `main`.
 type CommitOutputProducer {
   job_id: NonEmptyStr
   output_name: NonEmptyStr
   earns_it_by: NonEmptyStr
 
-  // The step whose `$GITHUB_OUTPUT` write the job re-exports, WHEN THE PRODUCER IS EMITTED FROM THIS MODEL.
-  // Present makes the record checkable against the workflow under admission: a job with this id must exist,
-  // must declare this output, the declared value must be the rendering of `steps.<that step>.outputs.<name>`,
-  // and a step with that id must be present in that job. Absent is the pre-existing shape of the two
-  // fleet-converge records, which were admitted on the record alone before the seed verifier existed and are
-  // admitted on the record alone still -- their jobs' honesty is decided by the fleet planner and the
-  // plan-revision admission, not here.
   declaration_step: String?
 }
 
@@ -385,26 +277,10 @@ data commit_output_producers: List<CommitOutputProducer> = [
   },
 ]
 
-// THE OUTPUT PATH A CONSUMER MAY READ, derived from the producer rather than spelled beside it. One
-// spelling of "job J's output O" exists, and it is this -- the emitter puts it in the checkout's ref
-// expression, the profile row carries the record, and this module admits the consumer's text because the
-// same record produced it. It is the CONTEXT PATH under `needs`, without the `needs.` the YAML renderer
-// prefixes, because that is what an Expression's path folds to (`join(path, ".")`) and a mismatch here is
-// silently an empty allowlist: the fold compares the two, so a prefix on one side and not the other means
-// no job output ever names a commit and every Needs-based ref is refused.
 fn commit_output_producer_path(producer: CommitOutputProducer) -> String {
   join([producer.job_id, ".outputs.", producer.output_name], "")
 }
 
-// WHAT A JOB DECLARES AS ITS OUTPUT, AND WHAT MAKES A PRODUCER CARRIED. GitHub's job-level `outputs:` map is
-// where a job says "consumers may read this"; a `run:` step writing to $GITHUB_OUTPUT is not something the
-// wall can see, so a declaration counts only when its value is the rendering of
-// `steps.<X>.outputs.<name>` for a step X that EXISTS IN THAT SAME JOB, spelled with `interpolate` -- the
-// same renderer the consumer's ref is built with -- rather than a `${{ ... }}` this file re-types and lets
-// drift. That decides only that a job plumbs some step's write through to job level; WHICH jobs may name a
-// COMMIT is decided by the producer records, and a record naming its earning step is checked against the
-// workflow by the predicate below. A ref that no record names is never admitted, whatever the workflow
-// contains -- admitting any honestly-declared job output is the widen that would let `ref:` carry `main`.
 fn job_output_declaration_text(step_id: String, output_name: String) -> String {
   interpolate(
     expression: ContextAccess { context: Steps, path: [step_id, "outputs", output_name] }
@@ -422,13 +298,6 @@ fn job_step_ids(job: Job) -> List<String> {
   })
 }
 
-// THE PRODUCER MUST BE CARRIED BY THE WORKFLOW, in the strong sense: the job the record names exists, the
-// step the record names exists IN THAT JOB, and the job's declared output for that name is the rendering of
-// that step's write. A job that declares the output from some other step, or declares it from a step it does
-// not contain, or carries a step with the right id and no such declaration, earns nothing. A record that
-// declares no earning step -- fleet-converge's two, whose earning is decided by the fleet planner and the
-// plan-revision admission rather than by a step emitted from this model -- is carried by existing in the
-// fold, exactly as it was before the seed verifier existed.
 fn workflow_carries_producer(jobs: List<Job>, producer: CommitOutputProducer) -> Bool {
   match producer.declaration_step {
     Absent {  } => true
@@ -473,9 +342,6 @@ fn checkout_context_names_a_commit(context: ExpressionContext, path: List<String
       dotted == "sha" || dotted == "event.pull_request.head.sha"
         || fold(checkout_revision_inputs, init: false, f: fn(acc, n) { acc || dotted == concat("event.inputs.", n) })
     Inputs => checkout_names_a_revision_input(name: dotted)
-    // The fold over the producer records is the only answer. A `needs.` ref names a commit when a record
-    // says a job earns it and -- where the record names the step that earns it -- when the workflow being
-    // admitted carries that job and that step. `jobs` is never consulted for a ref no record names.
     Needs =>
       fold(
         commit_output_producers,
@@ -500,7 +366,6 @@ fn checkout_context_names_a_commit(context: ExpressionContext, path: List<String
   }
 }
 
-// The value terms of `ref` that do not name a commit, each rendered for the refusal reason.
 fn checkout_ref_value_refusals_in_jobs(
   ref_expression: Expression,
   falls_through: Bool,
@@ -534,10 +399,6 @@ fn checkout_ref_value_refusals_in_jobs(
   }
 }
 
-// THE JOB-FREE PROJECTION, for a caller with no workflow to consult (a realized-file check, a claim
-// about the corpus-declared producers alone). It is the same fold with an empty job list, not a second
-// implementation, so nothing escapes the allowlist by taking this path -- and a Needs ref is refused here
-// precisely because there is no workflow in front of the wall to carry its producer.
 fn checkout_ref_value_refusals(ref_expression: Expression, falls_through: Bool) -> List<String> {
   checkout_ref_value_refusals_in_jobs(ref_expression: ref_expression, falls_through: falls_through, jobs: [])
 }
@@ -550,8 +411,6 @@ fn checkout_ref_admitted(ref_expression: Expression) -> Bool {
   checkout_ref_admitted_in_jobs(ref_expression: ref_expression, jobs: [])
 }
 
-// THE ONE SPELLING OF A CHECKOUT's `ref`. Emitters build the with-entry here from their Expression,
-// so the text in the workflow is the Expression's rendering and nothing else.
 fn checkout_ref_entry(ref_expression: Expression) -> YamlKeyValue {
   YamlKeyValue { key: "ref", value: YamlString { value: interpolate(expression: ref_expression) } }
 }
@@ -593,9 +452,6 @@ fn step_checkout_ref_refusals(job_id: String, step: Step, declared: List<Express
   }
 }
 
-// Two walls, one admission: every declared ref Expression names a commit (the fold above), and every
-// checkout `ref` in the workflow is the rendering of a declared one (an identity join on the rendered
-// text -- no text is parsed). A checkout with no `ref` fetches the event sha and is admitted.
 fn admit_workflow_checkout_refs(
   workflow: Workflow,
   declared: List<Expression>
@@ -619,10 +475,6 @@ fn workflow_checkout_refs_refusal_reason(workflow_module: String, refusals: List
   ], "")
 }
 
-// ---------------------------------------------------------------------------------------------
-// ROUTE 2: A REALIZED WORKFLOW FILE, whoever wrote it
-// ---------------------------------------------------------------------------------------------
-
 type RealizedActionUse {
   workflow_path: String
   job_id: String
@@ -634,16 +486,6 @@ type RealizedWorkflowReading
   = RealizedWorkflowUses { workflow_path: String, uses: List<RealizedActionUse> }
   | RealizedWorkflowUnreadable { workflow_path: String, reason: String }
 
-// THE REALIZED FILE IS READ BY THE MODELED READER. Every file GitHub executes goes through
-// extdeps.languages.yaml.ingest ingest_yaml_source, and its uses are taken from the decoded
-// structure, where GitHub takes them: `jobs.<id>.uses` is a job-level use, which GitHub resolves only
-// as a reusable workflow, and `jobs.<id>.steps[<i>].uses` is a step-level one. A `uses` key anywhere
-// else is not one GitHub executes, and a script line that spells `uses:` is script content. A
-// document the reader refuses is unreadable with the reader's located reason, never read as "no
-// uses"; so is a `jobs` that is not a mapping, a job or step that is not a mapping, a `steps` that
-// is not a sequence, and a `uses` that is not a string. The runner override that makes GitHub
-// execute node20 as declared (repository_node_runtime_epoch override_variable) is refused wherever
-// the file spells it, script bodies included, because a script can export it.
 fn realized_workflow_reading(path: String, source: String) -> RealizedWorkflowReading {
   if string_contains(s: source, pattern: repository_node_runtime_epoch.override_variable as String) {
     RealizedWorkflowUnreadable { workflow_path: path, reason: join(["`", repository_node_runtime_epoch.override_variable as String, "` makes the runner execute node20 as declared; a workflow may not set it, in any scope or script"], "") }
@@ -678,10 +520,6 @@ fn realized_workflow_reading(path: String, source: String) -> RealizedWorkflowRe
   }
 }
 
-// ONE READING PER USE SITE, IN DOCUMENT ORDER: a use, or the refusal that site produces. The job-level
-// `uses:` comes before the job's steps, and jobs and steps keep their order, so the first refusal in
-// the flattened readings is the one a scan that stopped at it would have reported -- and the scan no
-// longer carries a stop flag through every step, or copies its accumulated uses at every use.
 type RealizedUseRead
   = RealizedUseFound { found: RealizedActionUse }
   | RealizedUseRefused { reason: String }
@@ -758,38 +596,6 @@ fn realized_job_reads(path: String, job_id: String, job: YamlValue) -> List<Real
   }
 }
 
-// THE CENSUS OVER THE LARGEST WORKFLOW IS JUDGED AGAINST A LINE, NOT A POINT. Its subject,
-// .github/workflows/fleet-converge.yml, is a projection of authorities other lanes edit, and it grows
-// without anyone touching this module; a flat eval-step budget therefore turns this REQUIRED claim red
-// on someone else's change. Since 2026-09-23 the claim is rostered in v2.workflow.required_floor
-// corpus_census_roster and judged against corpus_census_eval_step_allowance: a declared base plus a
-// declared per-entry rate times the entry count the census's own parse reads from that file. That
-// model was admitted by a ruling (stern-carp-604, 2026-09-23, an operator DEFAULT-approval on a
-// fifteen-minute timeout, not a deliberated ruling). It is not a raised budget: the rate is the line,
-// and a claim whose steps per entry exceed it is red exactly as before, so growth cannot hide a
-// cost-shape regression.
-//
-// WHAT WAS CUT BEFORE THAT MODEL WAS ADMITTED, AND WHY BOTH ARE NEEDED. The work removed is real: the
-// reader's accepted-path block walk decides each shape once from the text that decides it, and the
-// census traversal reads each use site once with no copied accumulator. Measured that way the claim
-// reached a floor over the flat budget, where what remains is per distinct line and per block and
-// near its node floor; the allowance exists because the subject outgrows any constant, not because
-// the cutting stopped early.
-//
-// HOW THE NEXT CUT IS CHOSEN, if the rate is ever approached: by measurement, not by reading (
-// gunbc.design_argument::how_to_work). Add a claim over a document of ONE repeated shape with DISTINCT content per
-// repetition -- identical repetitions are memoized by the evaluator and read as nearly free, which
-// makes a naive repeated-shape probe say nothing -- read eval_steps from its [witness] line at two
-// sizes, and the slope names the path that shape spends in. No standing probe is committed: this is a
-// method, not an instrument (review 69135).
-//
-// A RAISED BUDGET, A SECOND READER BESIDE THE MODELED ONE, AND A DECLARED COST DROP ARE STILL NOT
-// REMEDIES: the first moves the line rather than the work -- and the per-entry allowance is not one,
-// because its rate is a declared policy constant with its own reason, never a number fitted to this
-// claim -- and the other two are the scaffold this change deleted and the debt row DESIGN section
-// gunbc.design_argument::guarantee_ladder (no silent regression) keeps for capability losses.
-//
-// The numbers are not transcribed here (gunbc.design_argument::how_to_work: name the instrument).
 type RealizedCensusCostStanding {
   subject: NonEmptyStr
   instrument: NonEmptyStr
@@ -810,10 +616,6 @@ data realized_census_cost_standing: RealizedCensusCostStanding = RealizedCensusC
   ],
 }
 
-// EACH DISTINCT USE IS ADMITTED ONCE. Admission is a function of a use's site and text alone, and
-// a workflow repeats the same few releases across its jobs, so admitting every occurrence asked one
-// question many times over (gunbc.design_argument::demand_before_materialization: a repeated demand is removed, not cached). The first
-// occurrence of each (site, text) stands for the rest, and a refusal names its job.
 type RealizedUseSet {
   seen: Map<String, Bool>
   uses: List<RealizedActionUse>
@@ -847,11 +649,6 @@ fn realized_release_candidates(owner: String, repo: String, commit: String) -> L
   manifest_readings_for_producer(uses_text: join([owner, "/", repo, "@", commit], ""))
 }
 
-// Every spelling GitHub accepts in a step `uses:` is classified, and only one reaches admission:
-// `owner/repo@<40-hex commit>` or `owner/repo/path@<40-hex commit>` that joins to a manifest reading.
-// A local action (`./path`), a Docker image (`docker://`), a deeper path, and a reusable workflow
-// are each refused as unmodeled until a release shape for them exists. A tag or branch ref is
-// refused as unresolved, because what it names can change after it is read.
 fn admit_realized_action_use(u: RealizedActionUse) -> ActionUseAdmission {
   match u.site {
     JobReusableWorkflowUse =>

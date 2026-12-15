@@ -14,18 +14,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.std.text { String }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WITNESSES FOR THE ACQUIRER'S EXACTNESS VERDICT (gunbc.plans.source_layout_authority (deleted 2026-11-08) R9: the read set
-// of a compile is checked against the requested closure, exactly). The verdict is a pure fold over a
-// completed acquisition's receipt -- the entries, the members with the requests each one's own text made,
-// and the keys of the files that were read -- so every control here states the receipt a host would hand
-// the fold and asserts the verdict; nothing reads a file. The pairing obligation (gunbc.design_argument::witness_one_interface, a
-// witness discriminates at one interface) is carried by the native layout and compile verbs, which run
-// the same acquirer over the real repository: deleting that integration would not fail THIS file, which is
-// why it names no repository path.
-//
-// Every refusal control pins the KIND and the located subject of the one refusal it expects, because a
-// verdict that said "not exact" for the wrong reason would pass a boolean.
-
 fn exactness_kind(verdict: AcquisitionExactness) -> String {
   match verdict {
     AcquisitionExact => "exact"
@@ -58,7 +46,6 @@ fn key_of(member: AcquiredModule) -> String {
   module_file_key(file: member.file)
 }
 
-// The subject imports the logic module; the outsider is a module no request names.
 fn subject_importing(spelling: String) -> AcquiredModule {
   a_member(
     name: "v2.test.subject",
@@ -95,9 +82,6 @@ test fn a_read_set_that_is_the_requested_closure_is_exact() -> Bool {
   ) == "exact"
 }
 
-// THE DISCRIMINATING RED FOR "A MODULE OUTSIDE THE CLOSURE CHANGES NOTHING": the outsider was read, and
-// no entry and no member's own text asked for it, so the closure the run holds is wider than the one it
-// requested and the verdict names the module -- never a smaller set, never a silently wider one.
 test fn a_module_nothing_requested_is_refused_as_unrequested() -> Bool {
   verdict_over(
     entries: closure_entries(),
@@ -130,8 +114,6 @@ test fn a_read_that_belongs_to_no_member_is_refused() -> Bool {
   ) == "read-without-member:v2:std/ghost.dag"
 }
 
-// An import is an EXACT request: it names a module whole, so a closure that holds no such member is
-// short of what its own text asked for, and the refusal carries the module that asked.
 test fn an_import_whose_module_was_never_acquired_is_refused() -> Bool {
   verdict_over(
     entries: closure_entries(),
@@ -148,9 +130,6 @@ test fn an_entry_no_member_covers_is_refused() -> Bool {
   ) == "requested-not-read:v2.test.absent@"
 }
 
-// A QUALIFIED REFERENCE IS NOT AN EXACT REQUEST. It names every dotted prefix of its spelling because the
-// lookup splits a reference by probing prefixes, so the module that owns `v2.std.logic.and` is requested
-// by it; and a reference whose prefixes name no module was never owed a read.
 test fn a_qualified_reference_requests_the_module_that_owns_it() -> Bool {
   verdict_over(
     entries: closure_entries(),
@@ -180,8 +159,6 @@ test fn a_qualified_reference_that_names_no_module_is_not_owed_a_read() -> Bool 
   ) == "exact"
 }
 
-// ---- the acquired members as the ingest later stages read ---------------------------------------------
-
 test fn the_ingest_holds_exactly_the_acquired_modules() -> Bool {
   length(xs: acquisition_ingest(modules: [subject_member(), logic_member()])) == 2
 }
@@ -189,23 +166,6 @@ test fn the_ingest_holds_exactly_the_acquired_modules() -> Bool {
 test fn a_member_is_named_by_the_host_path_it_was_read_from() -> Bool {
   acquisition_module_path(module: subject_member()) == "src/v2/test/subject.dag"
 }
-
-// ---- the member's own text, read by the front end -------------------------------------------------------
-
-// WHAT A MEMBER ASKS FOR IS READ BY THE FRONT END AND BY NOTHING ELSE. The acquirer is the only reader of
-// a member's import lines now, so an import line that names no module must REFUSE the member rather than
-// be skipped: a skipped import is a NARROWED CLOSURE -- the module the line meant to name is never read,
-// its declarations never reach the universe, and the run ends green over a smaller population than the
-// source asked for. gunbc.design_argument::fail_closed forbids exactly that arm, and narrowing is the worse direction
-// because it terminates in a pass rather than in a visible over-scan. (Review 64474 item 5; the controls
-// of 2026-09-12 were written against the text scan that this reading replaced.)
-//
-// THE SUBJECT IS acquisition_member_requests, NOT A LINE PREDICATE: a test that stopped at a predicate
-// would prove the malformed line is recognised and nothing about whether recognition reaches the
-// verdict. The two malformed spellings differ in the shape a prefix test cannot see -- `import` with only
-// spaces after it trims to `import`, so a predicate keyed on the prefix `import ` is false for it -- and
-// the well-formed control differs from them in the import line alone, so the refusal is attributable to
-// it and a reader that refused everything is told apart.
 
 fn member_read_text(read: AcquisitionMemberRead) -> String {
   match read {
@@ -257,50 +217,24 @@ test fn a_bare_import_line_refuses_the_member_it_sits_in() -> Bool {
   )
 }
 
-// The positive control, and the member's marked declarations ride the same read.
 test fn a_well_formed_import_is_requested_and_its_marked_declaration_is_captured() -> Bool {
   member_read_of(
     content: "module v2.test.subject\nimport v2.std.optional { Present }\ntest fn a_claim() -> Bool { true }\n"
   ) == "read|v2.std.optional|a_claim"
 }
 
-// THE IDENTITY ASSERTED AT ADMIT. The lookup admitted a file because its header agreed with the requested
-// module (v2.compiler.source_authority reference_present); the member the acquirer then parses must declare
-// that same module, and the two reads are different readings of one fact, so a member whose parse declares
-// another module is refused at admit rather than acquired under the name it was asked for. The control is
-// the well-formed member above, which differs from the RED in the module line alone.
 test fn a_member_that_parses_as_another_module_than_the_one_requested_is_refused_at_admit() -> Bool {
   member_read_of(content: "module v2.test.other\nfn subject() -> Bool { true }\n")
     == "module v2.test.subject at v2:test/subject.dag parses as module v2.test.other"
     && member_read_of(content: "module v2.test.subject\nfn subject() -> Bool { true }\n") == "read||"
 }
 
-// A longer or shorter name is another module: agreement is equality of the parsed identity, not a prefix.
 test fn a_member_whose_parsed_module_extends_or_truncates_the_requested_one_is_refused_at_admit() -> Bool {
   member_read_of(content: "module v2.test.subject.more\nfn subject() -> Bool { true }\n")
     == "module v2.test.subject at v2:test/subject.dag parses as module v2.test.subject.more"
     && member_read_of(content: "module v2.test\nfn subject() -> Bool { true }\n")
       == "module v2.test.subject at v2:test/subject.dag parses as module v2.test"
 }
-
-// ---- which qualified spellings a member requests -------------------------------------------------------------
-//
-// THE SUBJECT IS THE REQUEST LIST acquisition_member_requests HANDS THE ACQUIRER, because the acquirer reads
-// exactly the files those requests name (every probe is a request's, source layout authority R9): a spelling
-// that is absent from `references` is a file that is never read for it. A dotted spelling whose head an
-// enclosing binder or a module-level value binds is a projection off that binder and names no module, so it
-// is absent; one whose head nothing visible binds is a candidate module reference and is present. The
-// requests are a function of the member's own text and the lexical frames at each site, and NOT of which
-// modules exist -- the acquirer's input carries no tree at all -- so a same-named module, present, absent
-// or malformed, cannot change what a projection requests.
-//
-// EACH CLAIM ASKS ABOUT ONE SPELLING. The request list also carries spellings the front end introduces
-// beside the authored ones, so a claim reads whether the named spelling is requested and never asserts the
-// whole list. The paired execution is the native emit verb's walked controls over a real source root
-// (src/v1/stage0/src/cli_run/native_lane_runner.rs walk_native_acquisition_projection_controls): the same
-// entry emits the same bytes over a tree without the same-named module, with a malformed one, and with a
-// well-formed one, while the qualified spelling refuses over the malformed one, which is the read witness the
-// verb exposes.
 
 fn requested_text(read: AcquisitionMemberRead, spelling: String) -> String {
   match read {
@@ -323,8 +257,6 @@ fn member_read_under(env: AcquisitionEnv, content: String) -> AcquisitionMemberR
   )
 }
 
-// `bound` selects the acquirer's environment: no root bound, or the repository's v2 root bound, which is the
-// storage a lookup would search.
 fn env_for(prepared: PreparedGrammar, bound: Bool) -> AcquisitionEnv {
   if bound {
     acquisition_env_over(
@@ -354,8 +286,6 @@ fn subject_body(body: String) -> String {
   concat("module v2.test.subject\n\nfn subject(x: Bool) -> Bool {\n  ", body, "\n}\n")
 }
 
-// The dag-tree member's body: dag_member_read_under requests module test.subject, and the acquirer asserts
-// that the member declares the module it was asked for, so the text must declare that module too.
 fn dag_subject_body(body: String) -> String {
   concat("module test.subject\n\nfn subject(x: Bool) -> Bool {\n  ", body, "\n}\n")
 }
@@ -372,21 +302,10 @@ test fn a_module_level_value_projection_does_not_read_a_same_named_module() -> B
   request_verdict_of(content: "module v2.test.subject\n\ndata x: Bool = true\n\nfn subject() -> Bool {\n  x.y\n}\n", spelling: "x.y") == "not-requested"
 }
 
-// The paired positive control, differing from the first claim in the head alone: a head no visible binder
-// binds is requested, so a request-free result above is attributable to the binder and not to a reader that
-// requests nothing.
 test fn qualified_module_reference_does_read_named_module() -> Bool {
   request_verdict_of(content: subject_body(body: "v2.std.logic.and(a: true, b: true)"), spelling: "v2.std.logic.and") == "requested"
 }
 
-// `T?` is sugar declared by std.optional: a member that writes it mentions that declaration, so acquisition
-// requests it exactly as for an authored qualified reference. The paired negative differs in the `?` alone.
-// THE ACQUISITION HALF OF THE SAME POSITION FACT. A head the collector reads as NOT A VALUE POSITION is still a
-// candidate module, and here still the only thing that can own it: `x.T` sits in a sibling parameter's binder
-// type, names a module, and is requested -- exactly as the same spelling would if the classifier had called it
-// unbound. So the classifier's new arm costs the acquirer no read (it lost none: this claim is green with the
-// fix reverted too) while the roster stops treating the name as free. The two consumers ask different questions
-// of one position fact; neither re-decides it (gunbc.design_argument::single_authority).
 test fn a_binder_type_head_still_requests_its_module() -> Bool {
   request_verdict_of(
     content: "module v2.test.subject\n\nfn subject(x: Bool, w: x.T) -> Bool {\n  true\n}\n",
@@ -394,8 +313,6 @@ test fn a_binder_type_head_still_requests_its_module() -> Bool {
   ) == "requested"
 }
 
-// The paired positive for a type annotation, whose collector reading also changed: the acquirer's request set
-// is unchanged, which is what makes the classifier change safe on this side.
 test fn an_annotated_head_still_requests_its_module() -> Bool {
   request_verdict_of(
     content: "module v2.test.subject\n\nfn subject(x: Bool) -> Bool {\n  let y: x.T = true\n  y\n}\n",
@@ -411,13 +328,6 @@ test fn a_type_without_optional_sugar_does_not_request_the_std_optional_declarat
   request_verdict_of(content: "module v2.test.subject\n\nfn subject(x: Bool) -> Bool {\n  true\n}\n", spelling: "std.optional.Optional") == "not-requested"
 }
 
-// A DECLARED SIGNATURE'S ORDER EDGE IS COMPILER ENCODING, NOT A MENTION. Every Arrow carries the parameter
-// labels as a FreeMonoid introduction under ^arrow_signature_order_edge, which resolve carries through
-// unchanged (v2.compiler.lexical_scope arrow_slot ArrowCarriedSlot), so a member that writes no list owes
-// no read of std.algebra. RED before the collector skipped that edge: every fn or data member requested
-// std.algebra.FreeMonoid, an ambient closure edge (gunbc.recurring_failure_mode
-// an_ambient_closure_edge_from_compiler_encoding_references). The paired positive differs in an authored
-// list literal alone, whose head resolve answers by declaring path and so still needs the module.
 test fn a_fn_signature_requests_no_free_monoid_declaration() -> Bool {
   request_verdict_of(content: "module v2.test.subject\n\nfn subject(x: Bool) -> Bool {\n  true\n}\n", spelling: "std.algebra.FreeMonoid") == "not-requested"
 }
@@ -445,9 +355,6 @@ fn sugar_owed(content: String) -> Bool {
   }
 }
 
-// `T?` OWES its declaration: the site is an imported member, whose unknown module refuses, not a qualified
-// reference, whose unknown module requests nothing. Without this a source root lacking std.optional would
-// compile `T?` against no declaration.
 test fn an_optional_sugar_type_owes_the_std_optional_declaration() -> Bool {
   sugar_owed(content: "module v2.test.subject\n\nfn subject(x: Bool?) -> Bool {\n  true\n}\n")
 }
@@ -475,8 +382,6 @@ test fn an_unsatisfied_std_optional_member_request_refuses() -> Bool {
   sugar_step_refused(kind: AcquireImportedMember {})
 }
 
-// A String literal is one interned atom. Flattening it and splitting on `.` used to request the
-// module the lexeme named (floor_route_gap identity strings; DeclarationRef.module_path data).
 test fn a_string_literal_naming_a_module_is_not_requested() -> Bool {
   request_verdict_of(
     content: "module v2.test.subject\n\ndata identity: String = \"test.claim.spark.spark_fabric_switch_witness.foo\"\n",
@@ -492,33 +397,20 @@ test fn a_head_no_visible_binder_binds_is_requested_even_when_a_parameter_has_an
   request_verdict_of(content: subject_body(body: "z.y"), spelling: "z.y") == "requested"
 }
 
-// A `let` binder is visible in its body and nowhere else, so the same spelling in the binder's own value is
-// not a projection: the slot tables of v2.compiler.lexical_scope are what the collector reads.
 test fn a_let_binder_is_not_visible_in_its_own_value() -> Bool {
   request_verdict_of(content: "module v2.test.subject\n\nfn subject() -> Bool {\n  let x = x.y\n  x\n}\n", spelling: "x.y") == "requested"
 }
 
-// A parameter is visible in the body and not in a sibling parameter's type: a type position resolves in the
-// type scope, which holds no value binder.
 test fn a_parameter_is_not_visible_in_a_sibling_parameter_type() -> Bool {
   request_verdict_of(content: "module v2.test.subject\n\nfn subject(x: Bool, w: x.T) -> Bool {\n  true\n}\n", spelling: "x.T") == "requested"
 }
 
-// A projection's receipt is a function of the member's text and frames alone: the acquirer's environment
-// binds the roots a lookup would search, and varying them (none bound, the repository's v2 root bound)
-// leaves the verdict on a projection unchanged while the qualified reference stays requested. A request
-// producer that consulted storage to classify a head could not hold this, since the bound roots are exactly
-// what it would have read.
 test fn adding_same_named_module_does_not_change_lexical_projection_receipt() -> Bool {
   request_verdict_bound(content: subject_body(body: "x.y"), spelling: "x.y", bound: false) == "not-requested"
     && request_verdict_bound(content: subject_body(body: "x.y"), spelling: "x.y", bound: true) == "not-requested"
     && request_verdict_bound(content: subject_body(body: "v2.std.logic.and(a: true, b: true)"), spelling: "v2.std.logic.and", bound: true) == "requested"
 }
 
-// The refusal arm: the projection requests nothing, so a receipt that nevertheless read a same-named module
-// (a malformed one is the case that matters, since reading it is what would change a verdict) is not the
-// requested closure and the exactness verdict refuses it, naming that module. The end-to-end half, a tree
-// that holds the malformed module, is the walked control named above.
 fn same_named_member() -> AcquiredModule {
   a_member(name: "x", path: "x.dag", requests: [])
 }
@@ -542,21 +434,6 @@ test fn malformed_same_named_module_does_not_change_projection_verdict() -> Bool
     ) == "read-not-requested:x"
 }
 
-// ---- a head only a construct the walk cannot classify binds is neither probed nor denied -----------------
-//
-// THE SUBJECT IS WHAT A MEMBER ASKS THE STORAGE LOOKUP FOR, composed with what the lookup then does with
-// the ask: the member's own requests (acquisition_member_requests, the real front end) and, for each, the
-// storage verdict for the member's tree (resolve_reference_over, the verdict the acquirer's lookup takes
-// before any read). The composition is the claim because the harm is in it. A head that a match arm's pattern
-// atom or an import MAY bind used to read as unbound, so `v2.member` in a DAG-tree module became a request,
-// the request reached a cross-tree denial (the dag tree may not import the v2 tree), and a valid program was
-// refused for a file it never mentioned. The classification alone ("not-requested") would hold with the
-// denial deleted, and the denial alone is held in v2.test.claim.source_layout_lookup; neither says the
-// combination, so each control below states both halves.
-//
-// THE PAIRED EXECUTION. The in-corpus specimen is gunbc.compute.attempt_lifecycle, whose
-// `CasReadablePresent { version: v2 } => ... v2.generation` is the fixture's shape; the built door over the
-// repository root compiles it on the required witnesses job.
 fn dag_member_read_under(env: AcquisitionEnv, content: String) -> AcquisitionMemberRead {
   acquisition_member_requests(
     env: env,
@@ -566,10 +443,6 @@ fn dag_member_read_under(env: AcquisitionEnv, content: String) -> AcquisitionMem
   )
 }
 
-// What the lookup does first with one spelling a dag-tree member requests: the verdict it takes from the
-// candidate's name and tree alone, before any file is read (v2.compiler.source_authority reference_next_read,
-// the function the acquirer's lookup calls). "denied" is a refused program; "reads <module>" is the lookup
-// going on to read that module's file.
 fn dag_storage_verdict(spelling: String) -> String {
   match reference_next_read(
     layout: repository_storage_layout(),
@@ -584,7 +457,6 @@ fn dag_storage_verdict(spelling: String) -> String {
   }
 }
 
-// One spelling, as the composition sees it: "not-requested", or "requested" with the lookup's first verdict.
 fn dag_request_verdict(content: String, spelling: String) -> String {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => "grammar-unprepared"
@@ -601,9 +473,6 @@ fn dag_request_verdict(content: String, spelling: String) -> String {
   }
 }
 
-// Every qualified reference the member requests that the lookup denies, comma-joined; empty when none. It is
-// the property the harm is stated in (the program is refused), asked of the whole request list so that a
-// spelling the front end introduced beside the authored ones cannot hide a denial.
 fn dag_denied_requests(content: String) -> String {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => "grammar-unprepared"
@@ -620,30 +489,20 @@ fn dag_subject_matching(arm: String) -> String {
   concat("module test.subject\n\ntype Slot = SlotHeld { version: Bool } | SlotEmpty\n\nfn subject(o: Slot) -> Bool {\n  match o {\n    ", arm, "\n    SlotEmpty => false\n  }\n}\n")
 }
 
-// The counterexample: a pattern atom spelled like a layout root, projected in its own arm. The arm's result
-// is the only place the spelling appears, so any request it makes is a probe the program did not ask for.
 test fn a_dag_member_whose_match_arm_binds_a_root_name_is_neither_probed_nor_denied() -> Bool {
   dag_request_verdict(content: dag_subject_matching(arm: "SlotHeld { version: v2 } => v2.member"), spelling: "v2.member") == "not-requested"
     && dag_denied_requests(content: dag_subject_matching(arm: "SlotHeld { version: v2 } => v2.member")) == ""
 }
 
-// The real specimen's shape, `... => ... v2.generation` under a match on the slot read.
 test fn a_dag_member_projecting_a_match_bound_generation_is_neither_probed_nor_denied() -> Bool {
   dag_request_verdict(content: dag_subject_matching(arm: "SlotHeld { version: v2 } => v2.generation"), spelling: "v2.generation") == "not-requested"
     && dag_denied_requests(content: dag_subject_matching(arm: "SlotHeld { version: v2 } => v2.generation")) == ""
 }
 
-// The positive control the first claim is attributed to: differing in the pattern alone (the atom is not
-// spelled like the head), the same arm body names a module, is requested, and the lookup goes on to read it
-// (test and v2 are both declared namespaces, so the crossing is admitted). A walk that requested nothing
-// inside a match would pass the first claim and fail this one.
 test fn a_dag_member_naming_a_v2_module_inside_a_match_arm_is_requested_and_read() -> Bool {
   dag_request_verdict(content: dag_subject_matching(arm: "SlotHeld { version: held } => v2.member"), spelling: "v2.member") == "requested, reads v2.member"
 }
 
-// The scrutinee is not in any arm's scope: the same spelling there is not bound by the pattern beside it, so
-// it is a qualified reference and the lookup reads it. Without this the pair above is satisfied by a
-// collector that treated every spelling inside a match as bound.
 test fn a_dag_member_naming_a_v2_module_in_a_match_scrutinee_is_requested_and_read() -> Bool {
   dag_request_verdict(
     content: "module test.subject\n\nfn subject(o: Bool) -> Bool {\n  match v2.member(a: o) {\n    true => true\n    false => false\n  }\n}\n",
@@ -651,10 +510,6 @@ test fn a_dag_member_naming_a_v2_module_in_a_match_scrutinee_is_requested_and_re
   ) == "requested, reads v2.member"
 }
 
-// Genuine qualified references still reach the lookup: a dag-tree member naming a dag-tree module is
-// requested and the lookup goes on to read it, and so is naming a v2-tree module: the longest candidate,
-// v2.std.logic.and, lies in no declared namespace and is skipped, and v2.std.logic is read. A reader that
-// classified everything undecided requests nothing and fails both.
 test fn a_dag_member_naming_a_dag_module_is_requested_and_not_denied() -> Bool {
   dag_request_verdict(content: dag_subject_body(body: "std.logic.and(a: true, b: true)"), spelling: "std.logic.and") == "requested, reads std.logic.and"
     && dag_denied_requests(content: dag_subject_body(body: "std.logic.and(a: true, b: true)")) == ""
@@ -664,9 +519,6 @@ test fn a_dag_member_naming_a_v2_module_is_requested_and_read() -> Bool {
   dag_request_verdict(content: dag_subject_body(body: "v2.std.logic.and(a: true, b: true)"), spelling: "v2.std.logic.and") == "requested, reads v2.std.logic"
 }
 
-// An imported name is undecided too: whether it names a type, a namespace or a value is for the module that
-// exports it to say, and the symbol index that holds it does not exist while this member is being read. The
-// head `v2` is bound by the import and requests nothing; the control is the same body without the import.
 test fn a_dag_member_whose_import_binds_a_root_name_is_neither_probed_nor_denied() -> Bool {
   dag_request_verdict(content: "module test.subject\nimport std.thing { v2 }\n\nfn subject() -> Bool {\n  v2.member\n}\n", spelling: "v2.member") == "not-requested"
     && dag_denied_requests(content: "module test.subject\nimport std.thing { v2 }\n\nfn subject() -> Bool {\n  v2.member\n}\n") == ""
@@ -676,46 +528,27 @@ test fn a_dag_member_without_that_import_requests_the_head_as_a_module() -> Bool
   dag_request_verdict(content: dag_subject_body(body: "v2.member"), spelling: "v2.member") == "requested, reads v2.member"
 }
 
-// A loop carrier and an arrow parameter are decided binders, not undecided: they stay a projection, so a
-// head they bind requests nothing exactly as before.
 test fn a_dag_member_whose_parameter_is_spelled_like_a_root_requests_nothing() -> Bool {
   dag_request_verdict(content: "module test.subject\n\nfn subject(v2: Bool) -> Bool {\n  v2.member\n}\n", spelling: "v2.member") == "not-requested"
 }
-
-// ---- the names a match arm binds end at the rest of its let-match --------------------------------------------
-//
-// THE SUBJECT IS THE SAME COMPOSITION, over the form whose rest the pattern's names do not reach. `let x =
-// match o { P => v  Q => return .. }` lowers its rest UNDER the binding arm's `let` (v2.std.node
-// MatchArmScopeExitEdge), and resolution reads that rest in the scope enclosing the match. A head the pattern
-// MAY bind is therefore a candidate module reference there, and a walk that kept the arm's names for the rest
-// would request nothing for it: nothing would be acquired, and resolution would refuse a valid program naming
-// the module. Each claim states the boundary's two sides in one source, the in-arm projection (requested
-// nothing) and the rest of the function (requested, read or denied by the lookup).
 
 fn dag_let_match_subject(arm: String, tail: String) -> String {
   concat("module test.subject\n\ntype Slot = SlotHeld { version: Bool } | SlotEmpty\n\nfn subject(o: Slot) -> Bool {\n  let x = match o {\n    ", arm, "\n    SlotEmpty => return false\n  }\n  ", tail, "\n}\n")
 }
 
-// The counterexample: `std` is the arm's atom, and the rest of the function names the module std.logic.and.
 test fn a_dag_member_naming_a_dag_module_in_the_rest_of_a_let_match_is_requested_and_read() -> Bool {
   dag_request_verdict(content: dag_let_match_subject(arm: "SlotHeld { version: std } => std", tail: "std.logic.and(a: x, b: true)"), spelling: "std.logic.and") == "requested, reads std.logic.and"
     && dag_denied_requests(content: dag_let_match_subject(arm: "SlotHeld { version: std } => std", tail: "std.logic.and(a: x, b: true)")) == ""
 }
 
-// The in-arm control the request above is attributed to: the same atom projected inside its own arm requests
-// nothing, in the very source whose rest requests std.logic.and.
 test fn a_dag_member_projecting_a_match_bound_name_in_a_returning_let_match_requests_nothing() -> Bool {
   dag_request_verdict(content: dag_let_match_subject(arm: "SlotHeld { version: std } => std.y", tail: "std.logic.and(a: x, b: true)"), spelling: "std.y") == "not-requested"
 }
 
-// The cross-tree half: the rest names a v2-tree module from a dag-tree member, so the lookup reads it, where a
-// walk that hid it would have let the spelling through unread.
 test fn a_dag_member_naming_a_v2_module_in_the_rest_of_a_let_match_is_requested_and_read() -> Bool {
   dag_request_verdict(content: dag_let_match_subject(arm: "SlotHeld { version: v2 } => v2.member", tail: "v2.member"), spelling: "v2.member") == "requested, reads v2.member"
 }
 
-// The arm AROUND the match still encloses its rest: the outer atom `v2` may bind there, so `v2.member` requests
-// nothing, while the inner arm's `std` has ended and the rest's `std.logic.and` is requested and read.
 test fn a_dag_member_keeps_the_enclosing_arms_names_in_the_rest_of_a_nested_let_match() -> Bool {
   dag_request_verdict(content: dag_nested_let_match_subject(), spelling: "v2.member") == "not-requested"
     && dag_request_verdict(content: dag_nested_let_match_subject(), spelling: "std.logic.and") == "requested, reads std.logic.and"
@@ -725,16 +558,6 @@ test fn a_dag_member_keeps_the_enclosing_arms_names_in_the_rest_of_a_nested_let_
 fn dag_nested_let_match_subject() -> String {
   "module test.subject\n\ntype Slot = SlotHeld { version: Bool } | SlotEmpty\n\nfn subject(o: Slot, p: Slot) -> Bool {\n  match o {\n    SlotHeld { version: v2 } => {\n      let x = match p {\n        SlotHeld { version: std } => std.y\n        SlotEmpty => return false\n      }\n      std.logic.and(a: x, b: v2.member)\n    }\n    SlotEmpty => false\n  }\n}\n"
 }
-
-// ---- the marker channel, read off the parse tree alone -----------------------------------------------------
-//
-// THE SUBJECT IS acquisition_test_markers: which declarations of one member carry the authored `test`
-// marker, asked of a member whether or not it can be lowered. The paired control is the member read above:
-// a type declaring one variant twice refuses ordinary normalization, so the same text
-// that member_read_of refuses is the text whose markers are still read here -- the route is asserted, not
-// only the answer. And the refusal arm is the other half: a file that does not parse is a refusal, never
-// an empty list, because an unread file read as unmarked is the absent-reads-as-false class the channel
-// exists to close.
 
 fn markers_text(read: AcquisitionMarkerRead) -> String {
   match read {
@@ -759,7 +582,6 @@ fn marker_read_of(content: String) -> AcquisitionMarkerRead {
   }
 }
 
-// The authored content of the named marked declaration: "" when the member is refused or marks no declaration of that name.
 fn marked_content_of(content: String, name: String) -> String {
   match marker_read_of(content: content) {
     AcquisitionMarkersRefused { cause: _ } => ""
@@ -798,15 +620,6 @@ test fn a_member_ordinary_normalization_refuses_still_has_its_markers_read() -> 
     && markers_of(content: unnormalizable_with_a_marked_claim()) == "read|a_claim"
 }
 
-// ---- the marked declaration's content, paired beside its name ----------------------------------------------
-//
-// THE SUBJECT IS WHAT acquisition_test_markers HANDS A JOB THAT COMPARES TWO READINGS OF A FILE: the content of a marked
-// declaration, the structural identity of its parse (v2.std.node content_hash), not its name. A job that
-// pairs only names reads a claim whose body was rewritten as preserved. The content is the declaration's
-// structure and nothing else: moving it, respacing it or annotating it does not change it (annotations ride
-// beside the tree, gunbc.design_argument::source_annotations), and changing what it says does. The paired route is markers_of above: the names
-// and the content are one read of one parse.
-
 fn claim_with(body: String) -> String {
   concat(concat("module v2.test.subject\nfn plain() -> Bool { true }\ntest fn a_claim() -> Bool { ", body), " }\n")
 }
@@ -824,9 +637,9 @@ test fn a_declaration_moved_and_respaced_has_the_same_content() -> Bool {
     == marked_content_of(content: "module v2.test.subject\n\n\ntest fn a_claim()   ->   Bool {\n  true\n}\nfn plain() -> Bool { true }\n", name: "a_claim")
 }
 
-test fn a_declaration_annotated_has_the_same_content() -> Bool {
-  marked_content_of(content: claim_with(body: "true"), name: "a_claim")
-    == marked_content_of(content: "module v2.test.subject\nfn plain() -> Bool { true }\n// why this claim holds\ntest fn a_claim() -> Bool { true }\n", name: "a_claim")
+test fn a_comment_refuses_before_content_is_credited() -> Bool {
+  marked_content_of(content: claim_with(body: "true"), name: "a_claim") != "" &&
+    "" == marked_content_of(content: "module v2.test.subject\nfn plain() -> Bool { true }\n// why this claim holds\ntest fn a_claim() -> Bool { true }\n", name: "a_claim")
 }
 
 test fn a_declaration_renamed_has_a_different_content() -> Bool {
@@ -841,20 +654,10 @@ test fn a_member_that_does_not_parse_has_no_content_to_pair() -> Bool {
   marked_content_of(content: "module v2.test.subject\ntest fn a_claim( -> Bool { true }\n", name: "a_claim") == ""
 }
 
-// ---- enumerating the declared namespaces ----------------------------------------------------------------
-//
-// THE SUBJECT IS THE PURE HALF OF THE ENUMERATION: which directories a declared namespace list puts a
-// walk under, and which module name a walked path denotes. The walk itself reads a host directory, so
-// the claim that it lists the files a tree really holds is carried by the native lane's census over a
-// real root, which is the route deleting the integration would fail; these controls state the values
-// the walk is handed and the names it hands back.
-
 fn joined(names: List<String>) -> String {
   join(names, ",")
 }
 
-// A declared namespace is walked from its top-level segment once, so a nested row adds nothing to the
-// walks and the first row to name a top-level namespace fixes its place.
 test fn nested_rows_collapse_to_their_distinct_top_level_namespaces_in_first_named_order() -> Bool {
   joined(top_level_namespaces(namespaces: ["gunbc", "gunbc.auth", "std", "v2.compiler", "v2.std", "std.algebra"])) == "gunbc,std,v2"
 }
@@ -871,8 +674,6 @@ test fn a_dotted_namespace_names_its_first_segment() -> Bool {
   namespace_top_level(namespace: "gunbc.auth.access") == "gunbc"
 }
 
-// The directory a namespace occupies is the directory of a probe module placed directly in it, less
-// the probe's own file name; a namespace the rule stores at the tree's root occupies the root itself.
 test fn a_namespace_stored_at_the_tree_root_occupies_the_root() -> Bool {
   namespace_relative_directory(probe_relative_path: "x.dag") == ""
 }
@@ -885,8 +686,6 @@ test fn a_nested_namespace_occupies_a_nested_directory() -> Bool {
   namespace_relative_directory(probe_relative_path: "gunbc/auth/x.dag") == "gunbc/auth"
 }
 
-// A walked path denotes the module the rule would store there: the namespace the walk started from,
-// then the path below the walked directory with its separators read as segment dots.
 test fn a_walked_path_below_the_namespace_directory_names_its_module() -> Bool {
   namespace_module_name(namespace: "gunbc", directory: "dag/gunbc", path: "dag/gunbc/auth/access.dag") == "gunbc.auth.access"
 }
@@ -895,19 +694,10 @@ test fn a_walked_path_directly_in_the_namespace_directory_names_a_direct_member(
   namespace_module_name(namespace: "std", directory: "dag/std", path: "dag/std/logic.dag") == "std.logic"
 }
 
-// A listing is added in its own order ahead of what earlier namespaces already listed, so the
-// enumeration the callers see is one flat list of module names with none repeated and none dropped.
 test fn a_listing_is_added_ahead_of_the_names_already_listed() -> Bool {
   joined(bound_modules_prepended(listed: ["a.x", "a.y"], acc: ["b.z"])) == "a.x,a.y,b.z"
 }
 
-// ---- the population route admits only modules of declared namespaces ----------------------------------------
-//
-// The population route reads by path and never through the storage lookup, so it asks the same membership
-// judgment itself, of every listed module, against the repository's own rows. The listing is the walk's own
-// name derivation (namespace_module_name) over the path a file would sit at, then the admission the
-// enumeration applies to every walk's listing (bound_modules_admitted), so the controls compose the route's
-// two steps rather than supplying a name the walk could not produce.
 fn population_admission_of(paths: List<String>) -> BoundModules {
   bound_modules_admitted(
     layout: repository_storage_layout(),
@@ -915,8 +705,6 @@ fn population_admission_of(paths: List<String>) -> BoundModules {
   )
 }
 
-// THE RED: dag/test/zzz/m.dag lies in namespace test.zzz, which has no row, so the population refuses,
-// located at that module, even though its top-level namespace `test` is declared and is the one walked.
 test fn a_population_member_in_an_undeclared_sub_namespace_refuses_at_the_module() -> Bool {
   match population_admission_of(paths: ["dag/test/claim/ok.dag", "dag/test/zzz/m.dag"]) {
     BoundModulesRefused { subject: subject, cause: cause } =>
@@ -925,21 +713,12 @@ test fn a_population_member_in_an_undeclared_sub_namespace_refuses_at_the_module
   }
 }
 
-// The positive control, differing in the second path alone: every member's namespace has a row, so the
-// listing is admitted whole and in its order.
 test fn a_population_of_declared_namespaces_is_admitted_whole() -> Bool {
   match population_admission_of(paths: ["dag/test/claim/ok.dag", "dag/test/fixture/m.dag"]) {
     BoundModulesListed { modules: modules } => joined(modules) == "test.claim.ok,test.fixture.m"
     BoundModulesRefused { subject: _, cause: _ } => false
   }
 }
-
-// ---- when a refused walk is the namespace directory itself being absent --------------------------------
-//
-// Only the namespace directory missing answers "no module of this namespace is stored here"; the same
-// failure kind one level down, or another kind on the directory, is a listing that failed and stays a
-// refusal. The four controls differ from the one positive in exactly one input each, so a predicate
-// that read only the kind, only the path, or accepted any kind it could not name is told apart.
 
 test fn the_namespace_directory_not_being_found_is_the_absent_path() -> Bool {
   namespace_directory_is_the_absent_path(path: "dag/std", directory: "dag/std", kind: "not_found")
@@ -957,18 +736,10 @@ test fn a_failure_kind_the_filesystem_authority_does_not_name_is_not_the_absent_
   namespace_directory_is_the_absent_path(path: "dag/std", directory: "dag/std", kind: "no_such_kind") == false
 }
 
-// ---- whether one member parses, and what is kept of it -------------------------------------------------
-//
-// THE SUBJECT IS THE VERDICT THE STREAMING POPULATION PARSE FOLDS: parses, or refused with the cause.
-// The well-formed control differs from the malformed one in one token, so a verdict that refused every
-// member, or accepted every member, is told apart.
-
 fn member_parse_text(content: String) -> String {
   member_parse_at(file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" }, content: content)
 }
 
-// THE VERDICT WITH ITS CAUSE, over a caller-chosen file, so a claim can hold the bytes fixed and vary
-// only the file key that acquisition_parsed interns into tokenization.
 fn member_parse_at(file: ModuleFileRef, content: String) -> String {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => "grammar-unprepared"
@@ -993,15 +764,35 @@ test fn a_well_formed_member_parses() -> Bool {
   member_parse_text(content: "module v2.test.subject\nfn subject() -> Bool { true }\n") == "parses"
 }
 
+test fn roadmap_comment_positions_are_refused() -> Bool {
+  let header = "module gunbc.roadmap.probe"
+  let body = "fn probe() -> Bool { true }"
+  member_parse_text(content: concat("// lead\n", header, "\n", body)) == "refused:source_comment_forbidden@1:1" &&
+    member_parse_text(content: concat(header, "\n", body, " // tail")) == "refused:source_comment_forbidden@2:29" &&
+    member_parse_text(content: concat(header, "\nfn probe() -> Bool {\n  // body\n  true\n}")) == "refused:source_comment_forbidden@3:3"
+}
+
+test fn roadmap_literal_slashes_parse() -> Bool {
+  member_parse_text(content: "module gunbc.roadmap.probe\nfn url() -> String { \"https://example.test\" }\n") == "parses"
+}
+
+test fn authored_sources_refuse_comments() -> Bool {
+  member_parse_text(content: "module gunbc.planning.probe\n// plan\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module test.claim.planning.probe\n// plan\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module test.claim.roadmap.probe\n// plan\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module gunbc.roadmap.roadmap_authority\n// legacy\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module std.probe\n// body\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module v1.compiler.probe\n// body\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module v2.compiler.probe\n// body\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module plans.probe\n// body\n") == "refused:source_comment_forbidden@2:1" &&
+    member_parse_text(content: "module gunbc.roadmap_extra.probe\n// legacy\n") == "refused:source_comment_forbidden@2:1"
+}
+
 test fn a_member_with_an_unclosed_body_is_refused() -> Bool {
   let verdict = member_parse_text(content: "module v2.test.subject\nfn subject() -> Bool { true\n")
   (verdict != "parses") && (verdict != "grammar-unprepared")
 }
 
-// PATH-INDEPENDENCE OF THE VERDICT (the key a parse-verdict receipt is served under is bytes plus parser
-// identity and carries no file key): the same bytes under two different file keys, in different trees,
-// give the same verdict AND the same cause. A well-formed and a malformed subject, so a verdict that
-// agrees only because it never reads the content is told apart.
 fn parse_at_two_paths_agree(content: String) -> Bool {
   member_parse_at(file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" }, content: content)
     == member_parse_at(file: ModuleFileRef { tree: DagTree {}, relative_path: "other/deeper/place.dag" }, content: content)
@@ -1019,9 +810,6 @@ test fn a_refused_member_is_refused_the_same_at_two_paths() -> Bool {
     && (member_parse_text(content: malformed) != "grammar-unprepared")
 }
 
-// THE REFUSAL CARRIES ITS POSITION. `data x: Int =` with no value is DataValueMissingAfterEq, located at the `=`
-// token the expectation follows: line 3, byte column 13 of the text below. The clean control differs by the
-// value alone, so a verdict that located every member, or none, is told apart.
 test fn a_data_decl_missing_its_value_reports_the_line_and_column_of_the_equals_sign() -> Bool {
   let verdict = member_parse_text(content: "module v2.test.subject\n\ndata x: Int =\n")
   string_contains(verdict, "parse_data_value_missing_after_eq") && string_contains(verdict, "@3:13")
@@ -1043,8 +831,6 @@ fn idle_acquisition_state(known: Map<String, Bool>) -> AcquisitionState {
   }
 }
 
-// A dag-tree importer in a namespace gunbc.source_layout_namespaces has no row for: the crossing is
-// CrossTreeNamespaceUndeclared and refuses fail-closed.
 fn undeclared_dag_import_of_v2_kind() -> AcquisitionRequest {
   AcquisitionRequest {
     from_module: "undeclared_namespace_probe.importer",
@@ -1054,7 +840,6 @@ fn undeclared_dag_import_of_v2_kind() -> AcquisitionRequest {
   }
 }
 
-// A test-namespace importer of a v2 module: both namespaces are rows, so the crossing is admitted.
 fn test_import_of_v2_kind() -> AcquisitionRequest {
   AcquisitionRequest {
     from_module: "test.claim.importer",
@@ -1073,10 +858,6 @@ fn v2_import_of_v2_kind() -> AcquisitionRequest {
   }
 }
 
-// FORMATTING ONLY: the ACQUISITION-REFUSED sentence native_lane_acquire prints. It constructs
-// AcquisitionLookupRefused; it does not submit a request. The production-path pair is
-// an_undeclared_namespace_dag_to_v2_acquisition_refuses_without_reading the target, a_test_to_v2_acquisition_advances and
-// a_permitted_v2_to_v2_acquisition_advances.
 test fn acquisition_lookup_refusal_text_formats_an_undeclared_namespace_crossing_denial() -> Bool {
   acquisition_refusal_text(
     refusal: AcquisitionLookupRefused {
@@ -1095,10 +876,6 @@ test fn acquisition_lookup_refusal_text_formats_an_undeclared_namespace_crossing
   ) == "v2.std.cardinality (requested by undeclared_namespace_probe.importer): module v2.std.cardinality at v2:std/cardinality.dag is across a tree crossing from or to a namespace with no row in the declared layout"
 }
 
-// Discriminator recorded 2026-10-13: rewriting acquisition_verdict_step's CandidateRefusedBy arm
-// to AcquisitionAdvanced kept the refusal-text control and the storage lookup's denial control green,
-// and redded this control. THE RED OF NAMESPACE MEMBERSHIP on the production path: the importer's namespace
-// has no row, so the crossing is CrossTreeNamespaceUndeclared and refuses before the target is read.
 test fn an_undeclared_namespace_dag_to_v2_acquisition_refuses_without_reading() -> Bool {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => false
@@ -1145,10 +922,6 @@ test fn an_undeclared_namespace_dag_to_v2_acquisition_refuses_without_reading() 
   }
 }
 
-// THE POSITIVE CONTROL OF NAMESPACE MEMBERSHIP, differing from the red above in the importer's namespace alone:
-// a test-namespace module importing a v2 module crosses between two declared namespaces and advances. The
-// target is already acquired so no read is needed, and the cross-tree verdict precedes that shortcut, so a
-// denial would still refuse here.
 test fn a_test_to_v2_acquisition_advances() -> Bool {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => false
@@ -1183,16 +956,11 @@ test fn a_permitted_v2_to_v2_acquisition_advances() -> Bool {
   }
 }
 
-// THE IMPORT-DEPTH READ (AcquireImportClosure, the sweep's cycle verdict). It demands only the import graph, so it must
-// request exactly the imports the full read requests and none of the member or reference requests -- and it must refuse
-// what the full read refuses, never answer for a text the front end would have refused. Each control varies the depth alone.
-
 fn import_depth_env(prepared: PreparedGrammar) -> AcquisitionEnv {
   let full = member_env(prepared: prepared)
   AcquisitionEnv { layout: full.layout, bindings: full.bindings, lex: full.lex, grammar: full.grammar, header_tail: full.header_tail, depth: AcquireImportClosure {} }
 }
 
-// The imports a read requested, and whether it requested anything beside them.
 fn depth_read_text(read: AcquisitionMemberRead) -> String {
   match read {
     AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
@@ -1259,9 +1027,6 @@ test fn an_entry_in_an_undeclared_namespace_refuses_before_any_request() -> Bool
   }
 }
 
-// THE CONTROL OF ENTRY-SIDE MEMBERSHIP, differing from the red above in the entry's namespace alone:
-// `gunbc` is a row, so `gunbc.native_cli_door_probe` - the entry the native-lane CLI-door control passes -
-// still enters the acquisition as one entry request on the tree the layout stores it in.
 test fn an_entry_in_a_declared_namespace_still_enters_the_acquisition() -> Bool {
   match acquisition_entry_requests(
     layout: repository_storage_layout(),
@@ -1285,22 +1050,12 @@ test fn an_entry_in_a_declared_namespace_still_enters_the_acquisition() -> Bool 
   }
 }
 
-// The refusal sentence an undeclared entry produces, pinned so a change to it is visible: this is the text
-// the native lane prints when a fixture entry is no longer admissible.
 test fn the_undeclared_entry_refusal_names_the_namespace() -> Bool {
   acquisition_refusal_text(
     refusal: AcquisitionEntryNamespaceUndeclared { entry: "fixture.native_ingest.copied_dag", namespace: "fixture.native_ingest" }
   ) == "entry fixture.native_ingest.copied_dag lies in namespace fixture.native_ingest, which has no row in the declared layout, so no module of it is a compilable entry"
 }
 
-// DISCRIMINATING CONTROL (declaration-provider-outcomes graft lead): a member whose own front end
-// refused LOCATED must stay located after acquisition flattens the refusal to a verified-acquisition
-// verdict. The acquirer's rewrap once reduced the member chain to its fatal-reason TEXT, collapsing a
-// located refusal onto an InvariantPortLocus (a fail-closed defect: a refusal that WAS located
-// upstream reported no location). This control feeds a member refusal whose fatal diagnostic carries a
-// DeclarationLocus and asserts acquisition_verified carries that SAME located diagnostic through on
-// AcquisitionNotVerified.carried. If the rewrap replaced the locus with InvariantPortLocus (or dropped
-// it), carried is empty or non-located and this test goes red.
 fn ma_control_located_diagnostic() -> Diagnostic {
   Diagnostic {
     reason: ^ma_member_refusal_control,

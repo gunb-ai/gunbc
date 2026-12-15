@@ -46,8 +46,6 @@ fn known_hosts_anchor_hermetic_witness_fixture(
   )
 }
 
-// A rented host's anchor: a registry that is NOT the fleet's, which is the only fact the session
-// derivation reads from it.
 fn rental_known_hosts_anchor_hermetic_witness_fixture(
   attempt: FleetSshAttemptIdentity,
 ) -> KnownHostsAnchor {
@@ -66,10 +64,6 @@ fn fleet_openssh_trust_policy_hermetic_witness_fixture(
   fleet_openssh_trust_policy_seal(anchor: anchor)
 }
 
-// The hermetic credential fixture goes THROUGH the real classifier rather than around it. There is
-// no other mint, so the fixture cannot assert a binding into existence; it must present a synthetic
-// derivation that matches, which is the same wall production traverses. `fixture_identity_file` is
-// never opened -- classification is pure, so no key exists on disk in a witness run.
 data fixture_identity_file: NonEmptyStr = "/tmp/gunbc-trfw-witness-key"
 
 data fixture_public_key: SshPublicKey = SshPublicKey {
@@ -78,7 +72,6 @@ data fixture_public_key: SshPublicKey = SshPublicKey {
   comment: "typed-remote-file-write-witness",
 }
 
-// A derivation whose stdout IS the expected line, so the match arm is reached honestly.
 fn fixture_credential_verification() -> FleetSshCredentialVerification {
   classify_derived_public_key_line_any(
     identity_file: fixture_identity_file,
@@ -98,37 +91,22 @@ fn fleet_ssh_execution_context_hermetic_witness_fixture() -> FleetSshExecutionCo
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "w_key_argv"),
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "w_password_argv"),
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "w_renders_over"),
-    // The recorded pin carries two digest-valued spans (the anchor-path registry digest and the multiplex
-    // socket name) that any correct fleet enrollment renumbers. They are carried forward by the authorities
-    // that mint them, which needs the same hermetic context the render itself runs over -- so the pin's
-    // carrier reads this context exactly as w_renders_over does, and no other caller gains it.
     decl_ref(module_path: "test.claim.fleet.fleet_ssh_target_address_witness", decl_name: "w_pin_upon_the_live_digests"),
     decl_ref(module_path: "test.claim.host.verified_archive_install_transport_witness", decl_name: "fleet_ssh_transport"),
     decl_ref(module_path: "test.claim.host.verified_archive_install_transport_witness", decl_name: "over_fleet_ssh_an_npm_pin_is_unverifiable_and_installs_nothing"),
     decl_ref(module_path: "test.claim.host.verified_archive_install_transport_witness", decl_name: "over_fleet_ssh_a_sha256_transport_mock_is_unverifiable_not_a_mismatch"),
     decl_ref(module_path: "test.claim.host.verified_archive_install_transport_witness", decl_name: "a_non_portable_fetch_word_refuses_over_fleet_ssh_before_any_local_leg"),
     decl_ref(module_path: "test.claim.host.verified_archive_install_transport_witness", decl_name: "fleet_ssh_argv_goes_through_the_host_effect_dispatcher"),
-    // Phase-B preamble (gunbc.host.host_effect_realize.live_deploy_apply_preamble_on_host): its
-    // real-route inhabitation claim runs the ordered typed legs over a REAL DeployAccess, and the only
-    // hermetic transport that fails closed before any exec is this context's FleetSsh arm. No privileged
-    // spawn in CI.
     decl_ref(module_path: "test.claim.live_deploy.live_deploy_apply_preamble_witness", decl_name: "the_typed_preamble_refuses_a_fleet_ssh_transport_before_running_any_command"),
     decl_ref(module_path: "test.claim.live_deploy.ensure_dependency_witness", decl_name: "both_subject_arms_reach_the_transport_as_argv_not_as_a_script_body"),
     decl_ref(module_path: "test.claim.runner.runner_host_cap_bracket_witness", decl_name: "bracket_context"),
-    // The withdraw/restore witness seals the same sealed context for its runs rather than resealing it.
     decl_ref(module_path: "test.claim.runner.runner_host_withdraw_witness", decl_name: "withdraw_run"),
-    // P4: the cap-route witness reads the sealed fleet context through this one fixture rather than
-    // resealing it -- one way to seal a fleet context, one home (gunbc.design_argument::how_to_work).
     decl_ref(module_path: "test.claim.runner.runner_slot_cap_observe_route_witness", decl_name: "cap_context"),
-    // The host-bound transport witness builds its FleetSsh transports to srv2 and mtcollins1 over this context.
     decl_ref(module_path: "test.claim.host.host_bound_transport_witness", decl_name: "fleet_transport_to"),
-    // The anchored host transport witness builds its mtcollins1 and srv2 FleetSsh transports the same way.
     decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "fleet_transport_to"),
     decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "mtcollins1_bound_transport"),
     decl_ref(module_path: "test.claim.host.initialized_host_witness", decl_name: "mtcollins1_fleet_transport"),
     decl_ref(module_path: "test.claim.host.host_bound_transport_witness", decl_name: "an_address_no_managed_host_answers_at_or_a_non_host_transport_binds_nothing"),
-    // The remote-build re-attach loop control carries a context through the window-expired (no-contact) exit;
-    // it reads the one sealed context through this helper rather than resealing it (one way to seal, one home).
     decl_ref(module_path: "test.claim.compute.remote_build_client_witness", decl_name: "w_reattach_hermetic_context"),
   ]
 {
@@ -153,9 +131,6 @@ fn fleet_ssh_execution_context_hermetic_witness_fixture() -> FleetSshExecutionCo
   }
 }
 
-// THE SAME CONTEXT WITH ONE FACT VARIED AT A TIME, for the multiplexing witness: the control
-// socket must differ whenever the attempt, the registry, the anchor's content identity or the
-// credential differs, so the witness needs contexts that differ in exactly one of them.
 fn fleet_ssh_execution_context_at_witness_fixture(
   attempt_raw: String,
   rental: Bool,
@@ -206,8 +181,6 @@ fn fleet_ssh_execution_context_at_witness_fixture(
   }
 }
 
-// A supplied job-owned directory: the shaper only reads its path, and the creation-and-readback
-// decision that mints it in production is witnessed separately over supplied facts.
 data fixture_multiplex_directory_path: NonEmptyStr = "/home/runner/work/_temp/fleet-ssh-mux"
 
 fn fleet_ssh_multiplex_directory_witness_fixture() -> FleetSshMultiplexDirectory {

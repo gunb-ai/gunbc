@@ -23,8 +23,6 @@ fn refusal_says(c: RouterCapability, pattern: String) -> Bool {
   }
 }
 
-// THE REALIZATION'S FORBIDDEN CAPABILITIES ARE ENUMERATED, and each names why. Every forbidden one
-// is something the router does today, which is what makes this a migration and not a description.
 test fn the_router_may_not_select_a_host_or_fabricate_a_placement() -> Bool {
   fold([NormaliseRequestToDemand, AskPlacementAuthority, ProjectEndpointFromGrant, ProxyBytes, ReleaseSeatOnCompletion], init: true, f: (acc, c) => acc && is_permitted(c: c))
     && fold([ComputeOwnLoadScore, SelectHostDirectly, MaintainAuthoritativeBindingLedger, FabricatePlacementWhenUnreadable, ForwardWithoutPermit], init: true, f: (acc, c) => acc && !is_permitted(c: c))
@@ -34,9 +32,6 @@ test fn the_router_may_not_select_a_host_or_fabricate_a_placement() -> Bool {
     && refusal_says(c: ForwardWithoutPermit, pattern: "second door")
 }
 
-// THE ROSTER IS THE CONTRACT, AND IT IS COMPLETE IN THE SENSE THAT MATTERS: every capability the
-// module can spell appears in the emitted contract, so a capability added later cannot be quietly
-// left out of what the ctrl-side change is measured against.
 test fn every_capability_reaches_the_emitted_contract() -> Bool {
   let contract = router_realization_contract()
   length(router_capabilities) == 10

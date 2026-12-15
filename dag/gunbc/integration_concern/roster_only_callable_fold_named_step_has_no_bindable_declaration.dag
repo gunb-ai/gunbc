@@ -1,24 +1,5 @@
 module gunbc.integration_concern.roster_only_callable_fold_named_step_has_no_bindable_declaration
 
-// ROSTER-ONLY CALLABLE BUILTINS REFUSE A NAMED STEP AT THEIR CALLABLE PORT. Seven callable
-// builtins (fold, all, any, filter, flat_map, map, sort_by) have NO .dag declaration anywhere;
-// their only home is a compiled-in seed roster row (stage0 std_*.rs AlgebraFieldTemplate rows with
-// callback_element_position set). Where such a call passes a closure LITERAL at the callable port,
-// fold_call_lowering desugars it (v2.compiler.fold_lowering :: fold_call_lowering / fold_recurrence_encoding)
-// and asks nothing of the callee; where the port carries a NAMED top-level fn, resolve must bind a
-// callee identity, and a roster row is not a declaration, so it refuses resolve_reason_unbound_symbol
-// at the head token. Filed on operator/manager direction (2026-12-04); the interim (binding-preserving
-// fn-literal wraps) landed on #17401 at 1e587e9a832; the general repair is routed to the kernel-names
-// semantic owner, not landed in the names-homed lane (it would create a second authority over a
-// roster-owned name; the ruling forbids a declaration merely to match a spelling). A DISTINCT roster-only
-// builtin, `first`, has NO .dag declaration and std.algebra does NOT export a `first`, so it cannot be
-// imported (p4 proved a wrong-home `first` import is a hard emit error) — but it has a declared equivalent
-// std.algebra :: list_head<T>(xs) -> Optional<T> (algebra.dag:1342, Empty=>Absent / Cons => Present head)
-// with identical signature+meaning; the interim (this follow-up) rewrote the five in-closure bare
-// `first(list)` call sites to list_head(xs: ...), and `first`'s general repair is the SAME kernel-names
-// one-.dag-authority boundary as the seven. All fold sites at
-// origin/main lineage 9e075395160 / interim 1e587e9a832; the general fix is measured by the operator.
-
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }

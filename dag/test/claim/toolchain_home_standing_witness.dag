@@ -28,11 +28,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// EVERY FIXTURE BELOW IS BUILT FROM THE PRODUCTION CONSTRUCTORS, NOT FROM TRANSCRIBED SHELL. A
-// fixture that spelled its own isolation script would be testing that this file agrees with itself:
-// the predicate reads the authority's command rows, so a hand-typed copy would either pass for the
-// wrong reason or diverge silently the first time a row is edited.
-
 fn fixture_checkout_step() -> Step {
   UsesStep {
     name: Present { value: "Checkout" },
@@ -88,8 +83,6 @@ fn classification_is(c: ToolchainHomeClassification, standing_is_private: Bool) 
   }
 }
 
-// ═══ THE RED. This is the shape that took the fleet down: a self-hosted job that installs a
-// toolchain with no isolation ahead of it. It must not classify.
 test fn a_self_hosted_install_into_the_shared_home_is_unclassified() -> Bool {
   match classify_job_toolchain_home(job: fixture_job(
     job_id: "admit",
@@ -105,8 +98,6 @@ test fn a_self_hosted_install_into_the_shared_home_is_unclassified() -> Bool {
   }
 }
 
-// ═══ THE POSITIVE CONTROL, and without it the red above is worthless: a classifier that refused
-// every job would pass it. The same job with the isolation step ahead of the install is admitted.
 test fn a_self_hosted_install_behind_isolation_is_private_mutable_home() -> Bool {
   match toolchain_home_isolation_step() {
     Accepted { value: iso, diagnostics: _ } => classification_is(
@@ -120,9 +111,6 @@ test fn a_self_hosted_install_behind_isolation_is_private_mutable_home() -> Bool
   }
 }
 
-// ═══ THE ORDERING DISCRIMINATOR. A check asking only "does this job contain an isolation step
-// anywhere" passes this job, and this job is broken exactly as the unisolated one is: the install
-// wrote into the shared home before anything rebound it. Order is the content of the claim.
 test fn isolation_after_the_install_does_not_classify() -> Bool {
   match toolchain_home_isolation_step() {
     Rejected { diagnostics: _ } => false
@@ -141,9 +129,6 @@ test fn isolation_after_the_install_does_not_classify() -> Bool {
   }
 }
 
-// ═══ THE OTHER STANDING. A job that installs nothing mutates no toolchain, so it inherits the
-// host's and needs no isolation. Without this witness the classifier could be "refuse unless
-// isolated" and every arm above would still pass.
 test fn a_job_that_installs_nothing_is_immutable_toolchain() -> Bool {
   classification_is(
     c: classify_job_toolchain_home(job: fixture_job(
@@ -154,10 +139,6 @@ test fn a_job_that_installs_nothing_is_immutable_toolchain() -> Bool {
   )
 }
 
-// ═══ ISOLATION WITHOUT AN INSTALL IS A REFUSAL, NOT A COURTESY. The step wipes and rebinds three
-// homes for a job that puts nothing in them; either the install was dropped and the job is about to
-// resolve a toolchain out of an empty directory, or the step is dead. Both are worth stopping for,
-// and they are not the same repair as the outage above -- hence a separate cause.
 test fn isolation_without_an_install_is_unclassified() -> Bool {
   match toolchain_home_isolation_step() {
     Rejected { diagnostics: _ } => false
@@ -176,8 +157,6 @@ test fn isolation_without_an_install_is_unclassified() -> Bool {
   }
 }
 
-// ═══ AN EXPRESSION RUNNER FAILS CLOSED. Its labels resolve at dispatch, so this layer cannot know
-// whether the home persists between runs; unknown is refused rather than assumed ephemeral.
 test fn an_expression_runner_installing_unisolated_fails_closed() -> Bool {
   match classify_job_toolchain_home(job: Job {
     id: "fleet-converge",
@@ -204,9 +183,6 @@ test fn an_expression_runner_installing_unisolated_fails_closed() -> Bool {
   }
 }
 
-// ═══ A HOSTED RUNNER NEEDS NO STEP. GitHub destroys the machine after the run, so the home is
-// private by construction of the runner. Demanding an isolation step there would be ceremony, and
-// this witness is what keeps someone from "tightening" the rule into one.
 test fn a_hosted_runner_install_is_private_by_construction() -> Bool {
   classification_is(
     c: classify_job_toolchain_home(job: Job {
@@ -228,17 +204,6 @@ test fn a_hosted_runner_install_is_private_by_construction() -> Bool {
   )
 }
 
-// ═══ THE LIVE CONSUMERS, not fixtures. Every job of every workflow this repository generates must
-// carry a standing. These three are the whole population of generated workflows -- .github/workflows
-// holds exactly witnesses.yml, fleet-converge.yml and fleet-desired.yml -- and each is joined here
-// by its own emitted Workflow value rather than by a roster naming its jobs, so a job added to any
-// of them enters this check by construction rather than by someone remembering to enrol it.
-//
-// THE ASSERTION MATCHES THE TYPED VERDICT rather than a Bool the production module hands over. A
-// `*_holds` predicate on the production side would have been a second representation of the
-// coproduct existing only so a witness could read it (review 56168); a witness necessarily returns
-// Bool, so the collapse belongs HERE, at the assertion, where the discarded job_id and refusal have
-// no remaining consumer.
 fn workflow_is_admitted(workflow: Workflow) -> Bool {
   match admit_workflow_toolchain_homes(workflow: workflow) {
     WorkflowToolchainHomesAdmitted => true
@@ -247,9 +212,6 @@ fn workflow_is_admitted(workflow: Workflow) -> Bool {
 }
 
 test fn every_witnesses_yml_job_carries_a_toolchain_home_standing() -> Bool {
-  // witness_floor_workflow is now Outcome<Workflow> after the orch-emitter cutover; a Rejected is a
-  // refusal, so nothing was emitted, so nothing carries a standing, so this claim goes red (which is
-  // what gunbc.integration_concern::orch_emit_refusal_reaches_committed_bytes_unobserved needs).
   match witness_floor_workflow {
     Accepted { value: wf, diagnostics: _ } => workflow_is_admitted(workflow: wf)
     Rejected { diagnostics: _ } => false
@@ -262,4 +224,3 @@ test fn every_fleet_converge_yml_job_carries_a_toolchain_home_standing() -> Bool
     Accepted { value: wf } => workflow_is_admitted(workflow: wf)
   }
 }
-

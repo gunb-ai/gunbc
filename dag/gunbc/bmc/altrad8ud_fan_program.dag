@@ -67,57 +67,6 @@ import gunbc.host.host_cli_dependency {
 }
 import gunbc.host.host_layout { bmc_known_hosts_path }
 
-// THE FLEET FAN PROGRAM FOR THE ASROCK ALTRAD8UD-1L2T, declared once and generated per host.
-//
-// The board's OpenBMC runs swampd (phosphor-pid-control) from /usr/share/swampd/config.json. At every
-// BMC boot ASRock's platform_asrr.sh re-runs `ln -sf config-asrr.json config.json` (chassis ID "ASRR"),
-// so a program written to any other file is undone on the next boot, and the only file whose content
-// survives is config-asrr.json itself (it lives in the jffs2 overlay). This module therefore writes the
-// program INTO config-asrr.json and treats a config.json that resolves anywhere else as drift. A
-// firmware update or factory reset that wipes the overlay brings the stock program back; `check`
-// reports that as drift and `apply` restores it.
-//
-// THE PROGRAM (operator 2026-12-06, superseding the 2026-12-05 "CPU fan 35 %, chassis 100 %, full at SoC 100 C /
-// DIMM 85 C"): every fan group runs at ONE FIXED DUTY, the ceiling gunbc.fleet.fleet_fan_tier_policy derives for
-// that host so the machine stays quiet across the room, and heat is bounded by holding the processor's clock
-// (the same policy's clock cap), not by ramping fans. There is no quiet-to-loud curve any more.
-// Since 2026-12-08 srv1, srv3 and srv4 run the operator's interim holds above those ceilings instead
-// (gunbc.fleet.fleet_fan_tier_policy operator_interim_fan_duty_holds, declared as
-// gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties); this module reads the held duty through the same
-// host_fan_group_duties and has no second source for it.
-//
-// FULL DUTY SURVIVES ONLY AS A BACKSTOP, and its firing is an INCIDENT, not a mode: the duty search and the clock
-// cap were supposed to keep the processor and the memory below these temperatures, so reaching one means a link
-// in that chain was wrong and the chain is re-derived before the backstop is trusted again. The likeliest wrong
-// link is named in advance: the policy selects the clock cap on the EXPECTED power law (operator 2026-12-06), so
-// a SoC backstop firing is first the calibration signal that the expected law ran low on that host. Two triggers, each
-// taking every group to full:
-//   - TEMP_SOC at the processor's own thermal-throttle temperature (TM1), read from its catalog row's limits
-//     (extdeps.cpu.ampere ampere_altra_thermal_limits_for_catalog: 105 C on the M128-30). The SoC throttles itself
-//     there, so the fans join the throttle rather than pre-empt it. butch's Q80-30 has no cited limits, so its
-//     trigger stays the operator's 100 C and says so (SocBackstopOperatorThreshold).
-//   - any populated DIMM at 85 C, the top of DDR4's normal operating range (srv3 logged a memory-failure storm
-//     with DIMMs at 82-95 C on 2026-11-15). The chassis fans, not the CPU fan, cool the DIMMs, which is why the
-//     backstop ramps the chassis group too: each group's passthrough is clamped between its fixed duty and full,
-//     and the zone's demand sits at the lower of the two duties until a trigger lifts it.
-//     A HOST WHOSE CHASSIS GROUP ALREADY RUNS AT FULL GETS NO DIMM BACKSTOP. The chassis fans are the ones that cool
-//     the DIMMs, and at full they have nothing left to give, so the backstop's only remaining effect in this one
-//     zone would be to take the CPU fan to full on a memory temperature, which the operator's words in
-//     gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07 rule out ("i wouldn't tie the CPU fan to memory
-//     temperature"), and which on srv3 and srv4 is the W1's screech for no memory benefit. The TEMP_DIMM sensors
-//     stay listed. What this gives up -- any fan response at all to a DIMM at 85 C on those hosts -- is stated in
-//     gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties, the only rows that run the chassis at full.
-// A host whose policy is unresolved (a group with no ceiling: butch's chassis fans are unread) has no program;
-// check reports it, and apply refuses rather than writing a default.
-//
-// FAILSAFE IS THE LOWER GROUP DUTY, deliberately. swampd puts the whole zone in failsafe when any input
-// fails, and a slow fan's tach reading 0 counts as failed: on 2026-12-05 srv1's FAN4/FAN5 (about 800
-// RPM at 50 %) read 0 often enough to put srv1 in failsafe 120 times in five minutes, each one a burst
-// to the failsafe duty. The per-controller failsafePercent is not honoured by this swampd (its log
-// reports 0 for every pid), so the zone value is the only one. The cost is stated: a lost temperature
-// sensor leaves each group at its fixed duty; the SoC still throttles itself at TM1 and shuts down
-// at TM2.
-
 type FanProgram {
   full_duty: Percent
   dimm_full_at: Celsius
@@ -134,7 +83,6 @@ data altrad8ud_fleet_fan_program: FanProgram = FanProgram {
   slew_per_second: 3,
 }
 
-// THE SoC BACKSTOP'S TEMPERATURE, and where it came from.
 type SocBackstop
   = SocBackstopAtThrottle { at: Celsius }
   | SocBackstopOperatorThreshold { at: Celsius, read_obligation: NonEmptyStr }
@@ -166,10 +114,6 @@ fn soc_backstop_temperature(backstop: SocBackstop) -> Celsius {
   }
 }
 
-// ONE ROW PER BOARD. The BMC address comes from the host's baseboard row and dimms names the populated DIMM slots;
-// which headers carry which fan group is the tier policy's (gunbc.fleet.fleet_fan_tier_policy fleet_fan_shapes),
-// read with the duties. A header or sensor the program names that the board does not report holds the zone in
-// failsafe, so each list is exactly what the board reports.
 type FanHost {
   host: ComputeHost
   bmc_host: NonEmptyStr
@@ -192,9 +136,6 @@ data swampd_board_config: NonEmptyStr = "/usr/share/swampd/config-asrr.json"
 data swampd_staged_config: NonEmptyStr = "/usr/share/swampd/config-asrr.json.new"
 data swampd_service: NonEmptyStr = "phosphor-pid-control.service"
 
-// THE SENSOR ENTRIES ARE ASROCK'S OWN, kept as shipped: FAN1-FAN5 on the AST2500 PWM/tach controller
-// and TEMP_SOC from D-Bus. FAN4 ships without ignoreDbusMinMax on every firmware read (2.07 and 3.22),
-// and the program keeps that rather than change a behaviour nobody has asked to change.
 data altrad8ud_pwm_path_prefix: String = "/sys/devices/platform/ahb/ahb:apb/1e786000.pwm-tacho-controller/hwmon/**/pwm"
 
 fn fan_sensor_json(header: Int) -> JsonValue {
@@ -228,8 +169,6 @@ fn dimm_sensor_name(slot: NonEmptyStr) -> String {
   concat("TEMP_DIMM_", slot as String)
 }
 
-// A swampd "fan" controller with zero gains passes the zone's demand through as
-// clamp(demand * feedFwdGain + feedFwdOffset, outLim_min, outLim_max), slewed.
 fn passthrough_controller_json(
   name: String,
   inputs: List<NonEmptyStr>,
@@ -267,7 +206,6 @@ fn indexed_json_map(values: List<Int>) -> JsonValue {
   ))
 }
 
-// A backstop trigger: the zone's resting demand below full_at, full duty at or above it, over the hottest input.
 fn emergency_stepwise_json(name: String, inputs: List<String>, full_at: Celsius, resting: Percent, program: FanProgram) -> JsonValue {
   json_object(members: [
     json_kv(key: "name", value: json_string(s: name)),
@@ -288,9 +226,6 @@ fn emergency_stepwise_json(name: String, inputs: List<String>, full_at: Celsius,
   ])
 }
 
-// THE GENERATED config-asrr.json for one host: the bytes `apply` writes and `check` hashes. The zone rests at the
-// lower of the two group duties (its minThermalOutput and failsafe), and each group's passthrough lifts that to the
-// group's own fixed duty; a backstop raises the demand to full and both groups follow.
 fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGroupDuties, soc_full_at: Celsius) -> String {
   let resting = if percent_count(duties.cpu) < percent_count(duties.chassis) { duties.cpu } else { duties.chassis }
   let dimm_names = host.dimms |> map(d => dimm_sensor_name(slot: d))
@@ -331,7 +266,6 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGro
   concat(serialize_json(v: doc), "\n")
 }
 
-// THE PROGRAM FOR ONE HOST, or none while its tier policy is unresolved.
 fn fan_host_program(host: FanHost) -> String? {
   match host_fan_group_duties(host: host.host.identity) {
     Absent => Absent
@@ -349,10 +283,6 @@ data fan_policy_unresolved_reason: String = "the tier policy has no duty for eve
 fn fan_host_label(host: FanHost) -> String {
   concat(host.host.identity as String, concat(" (BMC ", concat(host.bmc_host as String, ")")))
 }
-
-// ---------------------------------------------------------------------------------------------
-// The BMC session: root password from Secret Manager (bmc-<name>-admin), host key pinned by
-// /etc/gunbc/bmc-known-hosts/<name>, password on sshpass fd 0.
 
 type FanSession
   = FanSessionOpen { session: PasswordSshSession }
@@ -402,9 +332,6 @@ fn fan_session(host: FanHost) -> FanSession {
       }
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// check: does the BMC run the generated program, and will it still after a reboot?
 
 type FanCheck
   = FanProgramCurrent
@@ -461,7 +388,6 @@ fn fan_check_line(host: FanHost) -> String? {
   }
 }
 
-// Checks every board; exits 0 only when all run the generated program from config-asrr.json.
 fn altrad8ud_fan_check() -> ProcessExit {
   let problems = altrad8ud_fan_hosts |> flat_map(h => match fan_check_line(host: h) {
     Absent => []
@@ -473,10 +399,6 @@ fn altrad8ud_fan_check() -> ProcessExit {
     exit_failure(reason: join(problems, "\n"))
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// apply: stage the generated bytes beside config-asrr.json, rename over it, sync, restart swampd,
-// then re-run check. Any failed step stops the run with its stderr.
 
 fn fan_step(label: String, ok: Bool, stderr: String) -> String? {
   if ok { Absent } else { Present { value: concat(label, concat(": ", trim(stderr))) } }

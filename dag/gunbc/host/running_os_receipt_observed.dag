@@ -20,9 +20,6 @@ import gunbc.host.running_os_receipt {
 
 data running_os_receipt_download_root: String = "target/running-os-receipt-read"
 
-// WHAT ANOTHER JOB OBTAINS FROM A BOOT RUN: the running-OS reading and the checked host key of the boot it
-// observed (gunbc.host.running_os_receipt), or the located reason it obtained neither. A host-directed leg that
-// authenticates the host by its per-boot pin needs both from ONE admitted receipt, so they are not two reads.
 type RunningOsReceiptObservation
   = RunningOsReceiptRead { reading: RunningOsReading, host_key: CheckedHostKey }
   | RunningOsReceiptUnread { cause: String }
@@ -31,15 +28,6 @@ fn running_os_receipt_unobserved(step: String, cause: String) -> RunningOsReceip
   RunningOsReceiptUnread { cause: join(["running-OS receipt read, ", step, ": ", cause], "") }
 }
 
-// THE LIVE READ, and the only route by which another job obtains a host's running-OS reading: SELECT the newest
-// successful run of the source's mode for the host (gunbc.fleet.fleet_converge_producer_run), DOWNLOAD the
-// source's artifact FROM THAT RUN, read the file, and read it with the receipt's own reader GIVEN THAT RUN, so a
-// document naming another run or not digesting to its stated digest refuses (gunbc.host.running_os_receipt). No
-// value is accepted from a dispatch input or a working-tree path. Every failure is RunningOsUnobserved with the
-// step located, so the host is not initialized.
-// THE PRODUCER IS SELECTED BY ITS DISPATCH HOST, never by the subject: the run title carries the `host` input the
-// boot run was dispatched with (gunbc.host.running_os_receipt RunningOsReceiptSource). The pure selection over a
-// listing is the same rule the live walk applies to each window, so a witness drives it with a supplied run.
 fn running_os_receipt_producer_title_host(source: RunningOsReceiptSource) -> String {
   source.producer_dispatch_host as String
 }
@@ -60,8 +48,6 @@ fn running_os_receipt_observed(source: RunningOsReceiptSource, token: Secret) ->
   }
 }
 
-// A DOWNLOAD DIRECTORY PER READ (run id plus the read instant), because gh run download refuses to overwrite a file
-// an earlier read left; two reads in one second collide and the second refuses, never reads the first's file as its own.
 fn running_os_receipt_download_dir(run: GitHubWorkflowRunId, read_at: Timestamp) -> String {
   join([running_os_receipt_download_root, github_workflow_run_id_wire_text(id: run), read_at], "/")
 }

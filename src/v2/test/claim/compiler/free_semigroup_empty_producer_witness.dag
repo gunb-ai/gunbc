@@ -46,12 +46,6 @@ import v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// FIXTURES DECLARE THE FreeMonoid/FreeSemigroup SHAPE LOCALLY (FsList/FsNonEmpty): a fixture source string
-// cannot import std.algebra on this route. The relation judged is shape-general, not FreeSemigroup-specific.
-// AN EMPTY PRODUCER AT A FreeSemigroup POSITION (gunbc.recurring_failure_mode
-// a_possibly_empty_producer_enters_a_nonempty_consumer). FreeSemigroup is the product
-// { head, tail }: its required `head` has no source in an empty producer, so the existing
-// structural relation (v2.std.inhabitance declared_type_inhabitance) must refuse it.
 data fse_return_empty_source: String = "module v2.test.fse_return_empty\n\ntype FsList<T> = FsEmpty | FsCons { head: T, tail: FsList<T> }\n\ntype FsNonEmpty<T> {\n  head: T\n  tail: FsList<T>\n}\n\nfn fse_probe() -> FsNonEmpty<Int> { FsEmpty }\n"
 
 data fse_built_ok_source: String = "module v2.test.fse_built_ok\n\ntype FsIntList = FsIntEmpty | FsIntCons { head: Int, tail: FsIntList }\n\ntype FsIntNonEmpty {\n  head: Int\n  tail: FsIntList\n}\n\nfn fse_ok() -> FsIntNonEmpty { FsIntNonEmpty { head: 1, tail: FsIntEmpty } }\n"
@@ -105,19 +99,14 @@ fn fse_accepted_plain(resolved: Outcome<ResolvedTree>) -> Bool {
   }
 }
 
-// THE RED, declared return: `Empty` at FreeSemigroup<Int> refuses.
 test fn fse_empty_at_a_declared_free_semigroup_return_refuses_holds() -> Bool {
   rcf_refuses_with(resolved: fse_resolve(subject: "v2.test.fse_return_empty"), reason: ^arrow_body_does_not_inhabit_declared_return)
 }
 
-// THE RED, argument: a nullary variant of the FreeMonoid-shaped coproduct at a nonempty-product formal
-// refuses. The `[]` LITERAL spelling is NOT exercised here: a list literal does not resolve in this
-// in-memory fixture closure (no std root), so that shape stays unexecuted on the native route.
 test fn fse_empty_variant_at_a_nonempty_product_formal_refuses_holds() -> Bool {
   rcf_refuses_with(resolved: fse_resolve(subject: "v2.test.fse_formal_variant"), reason: ^application_argument_does_not_inhabit)
 }
 
-// THE POSITIVE CONTROL: a constructed nonempty value is accepted.
 test fn fse_a_constructed_nonempty_value_is_accepted_holds() -> Bool {
   fse_accepted_plain(resolved: fse_resolve(subject: "v2.test.fse_built_ok"))
 }
@@ -135,17 +124,14 @@ fn fse_applied(dotted: String) -> Node {
   )
 }
 
-// IDENTITY, NOT SPELLING: one declaration written bare and applied has one head, so it is not decided as a mismatch.
 test fn fse_one_declaration_bare_and_applied_has_one_head_holds() -> Bool {
   !inhabitance_declaration_heads_differ(declared: fse_applied(dotted: "p.Box"), produced: fse_ref(dotted: "p.Box"))
 }
 
-// The same last segment under two declarations is two heads.
 test fn fse_one_spelling_over_two_declarations_differs_holds() -> Bool {
   inhabitance_declaration_heads_differ(declared: fse_ref(dotted: "p.Box"), produced: fse_applied(dotted: "q.Box"))
 }
 
-// RED: a bare generic declaration produced at its own applied position REFUSES (no widening to undecided).
 test fn fse_bare_generic_at_its_applied_self_refuses_holds() -> Bool {
   match declared_type_inhabitance(obligation: DeclaredTypeObligation {
     position: position_declared_return(),
@@ -161,30 +147,18 @@ test fn fse_bare_generic_at_its_applied_self_refuses_holds() -> Bool {
   }
 }
 
-// ALIAS POSITIVE CONTROL on the real path: a value of the declaration inhabits a transparent alias of it (return position).
 test fn fse_a_transparent_alias_and_its_declaration_inhabit_each_other_holds() -> Bool {
   fse_accepted_plain(resolved: fse_resolve(subject: "v2.test.fse_alias_ok"))
 }
 
-// POSITIVE CONTROL, generic: a constructed value of the generic nonempty product, its tail the generic empty variant.
 test fn fse_a_constructed_generic_nonempty_value_is_accepted_holds() -> Bool {
   fse_accepted_plain(resolved: fse_resolve(subject: "v2.test.fse_generic_ok"))
 }
 
-// BINDING AND OPERATION SEAMS, executed on the real route. The let RED is NON-DISCRIMINATING until
-// the declared-return / let-position solve of an open nullary-arm binder lands (routed to royal-raven-317, the
-// one instantiation route of #13964): `fn make() -> FsList<Int> { FsEmpty }` is itself refused today
-// (arrow_body_does_not_inhabit_declared_return, identical before and after #13910/#13964), so a call-result fixture cannot be
-// built yet and the let RED may refuse for that reason instead of the argument seam (a call-result RED was
-// authored, FAILED on main after #13974, and is removed until that solve lands). The PARAMETER seam below is the discriminating one: its
-// positive control (a nonempty parameter) is accepted and its RED refuses at the argument, and it needs the
-// parameter-path index of #13974 (on main a bare parameter argument is refused at resolve), so this witness
-// is ordered after #13974.
 test fn fse_empty_through_a_let_binding_at_a_nonempty_formal_refuses_holds() -> Bool {
   rcf_refuses_with(resolved: fse_resolve(subject: "v2.test.fse_let_empty"), reason: ^application_argument_does_not_inhabit)
 }
 
-// THE NATURAL-COUNT DOMAIN (v2.std.cardinality CardinalityConstraint): transfer functions per declared operation.
 fn fse_one() -> Nat { Succ { prev: Zero } }
 fn fse_two() -> Nat { Succ { prev: fse_one() } }
 
@@ -207,7 +181,6 @@ test fn fse_map_preserves_the_lower_bound_holds() -> Bool {
   cardinality_proves_nonempty(c: cardinality_map(c: cardinality_exact(count: fse_one())))
 }
 
-// RED: filter floors the lower bound, so filter-then-require-nonempty is not proved.
 test fn fse_filter_floors_a_nonempty_lower_bound_to_zero_holds() -> Bool {
   !cardinality_proves_nonempty(c: cardinality_filter(c: cardinality_exact(count: fse_two())))
 }
@@ -220,7 +193,6 @@ test fn fse_concat_of_two_possibly_empty_is_not_proved_holds() -> Bool {
   !cardinality_proves_nonempty(c: cardinality_concat(a: CardinalityAtLeast { lower: Zero }, b: cardinality_between(low: Zero, high: fse_one())))
 }
 
-// Branch join is the hull: one empty arm makes the join possibly empty; Impossible is the bottom.
 test fn fse_join_with_an_empty_arm_is_possibly_empty_holds() -> Bool {
   !cardinality_proves_nonempty(c: cardinality_join(a: cardinality_exact(count: fse_two()), b: cardinality_exact(count: Zero)))
 }
@@ -229,7 +201,6 @@ test fn fse_join_with_impossible_is_the_other_side_holds() -> Bool {
   fse_lower_is(c: cardinality_join(a: CardinalityImpossible, b: cardinality_exact(count: fse_two())), want: fse_two())
 }
 
-// A reversed range is no count at all, never a swapped range.
 test fn fse_a_reversed_range_is_impossible_holds() -> Bool {
   match cardinality_between(low: fse_two(), high: fse_one()) {
     CardinalityImpossible => true
@@ -237,8 +208,6 @@ test fn fse_a_reversed_range_is_impossible_holds() -> Bool {
   }
 }
 
-// PARAMETER-SOURCED SEAM (discriminating): a possibly-empty parameter reaches a nonempty formal through a bare
-// parameter reference. Positive control and RED differ ONLY in the parameter's declared type.
 test fn fse_a_nonempty_parameter_at_a_nonempty_formal_is_accepted_holds() -> Bool {
   fse_accepted_plain(resolved: fse_resolve(subject: "v2.test.fse_param_nonempty_ok"))
 }
@@ -247,8 +216,6 @@ test fn fse_a_possibly_empty_parameter_at_a_nonempty_formal_refuses_holds() -> B
   rcf_refuses_with(resolved: fse_resolve(subject: "v2.test.fse_param_list"), reason: ^application_argument_does_not_inhabit)
 }
 
-// COUNT LAWS KEYED BY OPERATION IDENTITY: an operation with a row has its law; one without has NONE (Absent,
-// typed undecidable), never a guessed bound.
 fn fse_law_proves_nonempty(operation: Symbol, operands: List<CardinalityConstraint>) -> Bool {
   match cardinality_law_for(operation: operation) {
     Absent => false

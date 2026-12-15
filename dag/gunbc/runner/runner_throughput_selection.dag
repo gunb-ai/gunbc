@@ -17,34 +17,11 @@ import gunbc.runner.runner_throughput_qualification {
   SlotQuotaThreads, FloorWorkloadPin, SelectedRunnerRuntime, WorkspaceBacking, SamplingPolicy,
 }
 
-// THE SELECTION IS THE FLEET'S ACT, AND THIS IS WHERE THE FLEET'S AUTHORITIES ARE CONSUMED.
-//
-// gunbc.runner.runner_throughput_qualification assesses a selection it never mints. This module makes
-// the selection from the authorities that own each part -- the fleet slot shape
-// (gunbc.runner.runner_slot_allocation), the host plan and its conservation verdict
-// (gunbc.fleet.fleet_host_budget), the fleet-side sanction (gunbc.fabric.fabric_executor_class) -- and projects
-// them into the carriers the assessment reads. It is a separate module for a measured reason
-// recorded on the leaf: an import edge from the fabric's closure to gunbc.build_cache.build_cache_instance
-// breaks bare-name resolution in gunbc.harness.harness_backend on the current seed, so the fleet
-// authorities (all of which reach build_cache_instance) are consumed here, one module above the
-// leaf product.fabric.node_qualification imports. The defect is dashboard work item
-// adhoc-3bd6c9ef-59c (eager-owl-205); this module's separate existence is the declared departure
-// that item retires.
-//
-// THE SANCTION TRAVELS BESIDE THE SELECTION, NOT INSIDE THE ASSESSMENT. The assessment reads no
-// class-specific fact, so the sanction is not an input to it; it is the input the fabric's
-// admission (gunbc.fabric.fabric_executor_class admit_executor_capacity) joins on. Carrying it here keeps
-// the operator hold's shape -- selected sanction, offer and requirements exist before the
-// assessment -- without letting the assessment mint or read it.
 type RunnerQualificationInputs<P> {
   executor_sanction: ExecutorSanction
   selection: SelectedRunnerQualification<P>
 }
 
-// THE CPU QUOTA PROJECTION: a declared ceiling becomes its thread count; the fleet's affirmative
-// no-ceiling (SlotCpuQuotaUnbounded) becomes absent. Both sides of the subject join carry the same
-// projection, so an observed unit with an unbounded quota joins a selection that declared one and
-// refuses a selection that declared a ceiling.
 fn slot_quota_threads(quota: RunnerSlotCpuQuota) -> SlotQuotaThreads {
   match quota {
     SlotCpuQuotaUnbounded => none
@@ -63,9 +40,6 @@ fn selected_slot(desired: RunnerSlotDesired, unit: NonEmptyStr) -> SelectedSlot 
   }
 }
 
-// THE ALLOCATION IS ADMITTED ONLY WHEN THE PLAN DERIVED AND THE ALLOCATION CONSERVES; every other
-// combination carries the fleet's own reason forward, so a width refusal downstream names what the
-// fleet refused rather than a fact this module invented.
 fn selected_host_allocation(plan: FleetHostPlan, allocation: HostAllocationVerdict) -> SelectedHostAllocation {
   match allocation {
     HostAllocationOversubscribed =>

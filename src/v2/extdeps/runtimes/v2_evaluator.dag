@@ -108,12 +108,6 @@ type V4EvaluatorRuntime {
   boundary: ResourceEffectBoundary
 }
 
-// XL-0E ruling (2026-08-30): '==' on V4EvaluatorRuntime has no denotation -- values and execution
-// carry raw function slots with no declared slot identities. Runtime-model equality is therefore
-// the declared runtime_identity plus the structural boundary slot (the discriminator the bootstrap
-// footprint anchor relies on). Next-rung trigger: declared slot identities on
-// ValueRepresentationModel / ExecutionSemantics / ModelCore, at which point this comparator widens
-// to the full slot-identity conjunction (the InterpretationAlgebra precedent).
 fn boundary_allowance_equal(a: BoundaryAllowance, b: BoundaryAllowance) -> Bool {
   node_equal_ignoring_provenance(a: a.operation.operation, b: b.operation.operation)
     && node_equal_ignoring_provenance(a: a.operation.effect_signature.signature, b: b.operation.effect_signature.signature)
@@ -142,10 +136,6 @@ fn v2_eval_unit_type_node() -> Node {
 }
 }
 
-// A Bool runtime value's TYPE is v2.std.logic bool_node, the node infer derives for a Bool literal and
-// for a Bool-returning application; eval's resolved-type acceptance compares the two, so a runtime-only
-// Bool type would refuse every derived Bool result (docs/plans/arrow-elimination-model.md). This pin
-// is no longer that type: it is only an evaluator literal-shaped node that represents `true`.
 data v2_eval_bool_literal_pin: Node = Node {
   kind: TypeNode { connective: Atom { identity: ^v2_eval_bool_literal_symbol } },
   children: [],
@@ -154,10 +144,6 @@ data v2_eval_bool_literal_pin: Node = Node {
 
 data v2_eval_unit_literal_pin: Node = v2_eval_unit_type_node()
 
-// ONE ENCODING OF `true`. This used to be its own one-bit byte while v2_eval_bool_runtime_value, the
-// constructor every evaluated Bool takes, wrote eight bits -- two runtime values for one truth, so
-// v2.compiler.refinement_discharge, which compares against this, read an evaluated `true` as a
-// violated predicate. It is now that constructor's value, not a second encoding of it.
 fn v2_eval_bool_true_primitive() -> RuntimeValue {
   v2_eval_bool_runtime_value(is_true: true)
 }
@@ -233,23 +219,6 @@ fn v2_eval_bool_runtime_value(is_true: Bool) -> RuntimeValue {
   }
 }
 
-// THE HOST-TEXT LITERAL VALUE, THROUGH ONE CONSTRUCTOR. Its type is the one v2.compiler.infer types the
-// literal to (infer_literal_payload_member_type -> host_text_type_node): the kernel HOST TEXT (std.host_text
-// HostText), NOT the structural v2.std.text String (FreeMonoid<Char>). The formal is therefore a HostText and
-// its octets are the UTF-8 bytes of the DECODED text the operand reader kept, read off the literal payload by
-// the SAME reader admission uses (dag_string_literal_value_symbol_optional -> symbol_lexeme), never a rendering
-// of the class tag. The octets are produced by a STATIC .dag call to the kernel text/bytes seams
-// (std.bytes.utf8_encode_bytes then bytes_octets, both HostRealizedSeams whose bridge the emitter already emits
-// -- see #extdeps.languages.rust.emit::rust_host_bridge_shapes for the bridge row and
-// #extdeps.languages.rust.emit::rust_host_seam_bridge_decision for the identity-keyed selection that emits it,
-// plus the v1_interpreter static arms). This module is
-// COMPILED into the evaluator, so those two calls are bridge calls at build time, not a dynamic primitive
-// dispatch and not a hand-written op list: the seam's host binding is addressed from the declaration the
-// emitter already keys, exactly as v2_eval_int_runtime_value reads its magnitude through
-// integer_int_to_signed_i32_le_bytes and exactly as v2_eval_symbol_runtime_value reads the caret's lexeme
-// through symbol_lexeme. Admitting the shape without this value would fabricate one (the defect eval.dag's
-// binding arm forbids), which is why admission (dag.dag dag_node_carries_literal_value_payload) and construction
-// (here) both gate on the decoded payload being Present.
 fn v2_eval_host_text_runtime_value(text: HostText) -> RuntimeValue {
   RuntimePrimitive {
     value: RuntimePrimitiveValue {
@@ -260,13 +229,6 @@ fn v2_eval_host_text_runtime_value(text: HostText) -> RuntimeValue {
   }
 }
 
-// THE SYMBOL LITERAL VALUE, THROUGH ONE CONSTRUCTOR. Its type is the one v2.compiler.infer types the caret's
-// payload to (InferSymbolNamePayload -> symbol_type_node); its octets are the UTF-8 bytes of the symbol's
-// interned lexeme, read off the caret's symbol_literal_name_field payload (dag.dag
-// dag_symbol_literal_value_symbol_optional), never a name the resolver looks up. Same static-seam octet path
-// as the host-text value above; one constructor per value-bearing literal class (the manager's root rule:
-// every payload-bearing literal atom maps to exactly one value constructor, and a bare caret / valueless
-// atom has no payload so it is never admitted here and refuses at the binding lookup).
 fn v2_eval_symbol_runtime_value(sym: Symbol) -> RuntimeValue {
   RuntimePrimitive {
     value: RuntimePrimitiveValue {
@@ -277,7 +239,6 @@ fn v2_eval_symbol_runtime_value(sym: Symbol) -> RuntimeValue {
   }
 }
 
-// 🟢 Terminal (FLAG D): v2_eval_is_literal_shaped_node is the sole admission predicate for eval_type_node_atom Atom literal-vs-binding dispatch; v2_eval_represent_literal routes through it before allocate dispatch — one surface, not a parallel entry guard. Atom rows project dag_node_is_eval_literal_atom (dag.dag single authority); magnitudes are supplied by the interpretation algebra allocate_literal hook, not by this runtime. Non-Atom TypeNodes (Conj record/variant constructs) route to allocate_literal in eval_type_node_atom directly.
 fn v2_eval_is_literal_shaped_node(node: Node) -> Bool {
   if node_equal_ignoring_provenance(a: node, b: v2_eval_bool_literal_pin) {
     true
@@ -360,13 +321,6 @@ fn v2_eval_runtime_value_as_int(value: RuntimeValue) -> Outcome<Int> {
   }
 }
 
-// 🟡 dissolve-on: v2_eval_runtime_bool_is_true and v2_eval_runtime_bool_is_false are coproduct
-// RuntimeValue→Bool predicates (RuntimePrimitive bool-literal pin, one arm true / others false) —
-// parallel to lazy_arm_runtime_bool_true/false in branch_lazy_arm_eval_acceptance.dag; NFR
-// roster listing alone is not a predicate-dissolution receipt. DISSOLVES WHEN std/runtime carries
-// canonical RuntimeValue bool decode/eq (single authority for branch condition discrimination) and
-// v2_evaluator branch dispatch routes through it instead of hand-rolled byte probes.
-
 fn v2_eval_runtime_bool_is_true(value: RuntimeValue) -> Bool {
   match value {
     RuntimePrimitive { value: p } =>
@@ -420,10 +374,6 @@ fn v2_eval_transform_is_coerce(node: Node) -> Bool {
   }
 }
 
-// A CAST REALIZES AS ITS OPERAND'S VALUE. The coercion operation is grounded by exact structural
-// equality (v2.std.compilers.target_model canonical_operation_op_coerce), and infer admits the
-// crossing only when v2.std.coercion finds that homomorphism, so the value carries over unchanged.
-// Any other arity refuses.
 fn v2_eval_coerce(node: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
   if count(args) == 1 {
     match list_at_optional(xs: args, index: 0) {
@@ -475,11 +425,6 @@ fn v2_eval_call_primitive(
   }
 }
 
-// The Branch shape and its arms are read at the v2.std.node slot table, not by counting children and taking
-// the nth child beside it: one place answers which Branch this runtime can choose between at all, and which
-// arm a slot holds. This runtime's diagnostics carry no reason, so the else-less and the malformed refusal
-// share one diagnostic here -- the reason split lives in the typed routes (v2.program, v2.compiler.infer,
-// the target model).
 fn v2_eval_choose_branch(
   node: Node,
   condition: RuntimeValue,

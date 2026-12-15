@@ -19,7 +19,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Reading: RFC 3339 owns the date-time grammar including the 'Z' UTC designator; data rfc3339_utc_designator is that designator's rule, so the datum is the surface this citation owns.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef { declaration: DeclarationRef {
     module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_utc_designator", field: WholeDeclaration
@@ -28,49 +27,12 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// RFC 3339 is the interchange form for a timestamp — 2026-07-30T03:10:31Z — and it is an IETF concept rather than any vendor's. std.types.Timestamp is a bare String alias, which is enough to move a value around and not enough to say what is in it: a Timestamp holding an epoch integer, a locale-formatted date and an RFC 3339 instant are all equally valid Strings.\n\nSTRING ORDERING IS NOT SAFE AT THE SAME OFFSET, and an earlier revision of this row said it was. Two conditions are needed, not one. The offset condition is real — the format permits a numeric offset in place of Z, and 03:10:31+01:00 sorts before 03:10:31Z while being an hour later — but SUB-SECOND PRECISION breaks ordering on its own, at a single offset, with no timezone involved. The fractional part is introduced by a dot, and dot sorts below every digit and below Z: so 03:10:31.1Z compares LESS THAN 03:10:31Z while being a tenth of a second later. Any producer that omits a fractional component when it happens to be zero — which is common, and which RFC 3339 permits — emits a stream that lexical comparison orders wrongly at exactly those instants.\n\nThat contradiction was visible inside this row's own evidence. It asserted same-offset lexical ordering and then recorded that the codex auth file carries THREE different timestamp lengths — 25, 30 and 32 characters — across fields written by one tool at one offset. Those are precisely the mixed-precision values the ordering claim cannot survive, so the row refuted itself two paragraphs apart.\n\nWhat actually holds: lexical comparison is sound only when the offset AND the number of fractional digits are identical across the values compared, which is a property of a single producer's output format rather than of RFC 3339. Anything ordering instants across producers needs a real parse. Equality is worse and was already stated: it can never be string equality across producers, because the same instant has several conforming spellings.\n\nDeliberately NOT modeled: parsing, arithmetic, conversion to epoch seconds. This exists so a field can declare WHAT IT HOLDS instead of that it is textual; the operations land with the consumer that needs them.
 type Rfc3339Timestamp = NonEmptyStr where brand("Rfc3339Timestamp")
 
 data rfc3339_utc_designator: String = "Z"
 
-// RFC 3339 PERMITS LOWERCASE, AND LOWERCASE REVERSES LEXICAL ORDER. The grammar's own note says the
-// "T" and "Z" characters may alternatively be lower case "t" or "z". So 2026-09-04t16:04:06Z and
-// 2026-09-04T16:04:06Z are the SAME INSTANT spelled two admissible ways - and 't' is code point
-// 0x74 against 'T' at 0x54, so lexical comparison puts the lowercase one AFTER every uppercase one
-// regardless of its date.
-//
-// That is not a rounding error, it is a reversal: an older lowercase stamp sorts as newer. A
-// consumer using this to decide whether a snapshot pre-dates an observation would flip a coverage
-// obligation into a finding about somebody else's repository - precisely the confusion the
-// three-valued standing in gunbc.runner.runner_label_resolution exists to prevent.
-//
-// SECTION 5.1's PRECONDITION IS "expressed using the same string", AND CASE IS PART OF THE STRING.
-// The comparator requires the canonical uppercase spelling of BOTH designators and refuses anything
-// else - including a pair that is internally consistent but lowercase, because admitting that would
-// mean admitting the mixed pair.
 data rfc3339_date_time_separator: String = "T"
 
-// THE COMPARATOR THE ROW ABOVE ALREADY DESCRIBES, WITH ITS PRECONDITIONS CHECKED RATHER THAN
-// ASSUMED. RFC 3339 section 5.1 states the property and its conditions in one sentence:
-// "Assuming that the time zones of the dates and times are the same (e.g., all in UTC),
-// expressed using the same string (e.g., all "Z" or all "+00:00"), and all times have the same
-// number of fractional second digits, then the date and time strings may be sorted as strings
-// (e.g., using the strcmp() function in C) and a time-ordered sequence will result."
-//
-// So lexical comparison is not a trick and it is not general: it is a CONDITIONAL property, and
-// the conditions are the whole content. This function answers the ordering question only where
-// they hold and refuses where they do not, which is the difference between using the RFC's
-// property and using the coincidence that strings compare.
-//
-// The two conditions are checked as: both values carry the "Z" designator, and both are the same
-// length. Equal length is a sufficient stand-in for "the same number of fractional second
-// digits" among Z-designated values, because the fixed part of the format is fixed-width and the
-// fractional part is the only thing that can vary it. It is deliberately sufficient rather than
-// exact: a stricter reading refuses more, and every refusal here is a caller who must supply a
-// real parse rather than a caller who gets a wrong answer.
-//
-// THE ORDER IS NOT A Bool, because "not before" fuses two facts a caller acts on differently:
-// the instants are ordered the other way, and the comparison could not be made at all.
 type Rfc3339Comparison
   = Rfc3339Precedes
   | Rfc3339Follows
@@ -104,26 +66,6 @@ fn rfc3339_compare(left: Rfc3339Timestamp, right: Rfc3339Timestamp) -> Rfc3339Co
   }
 }
 
-// ── PARSING AN INSTANT (RFC 3339 section 5.6) ─────────────────────────────────────────────────
-// THE REAL PARSE THE COMPARATOR ABOVE TELLS ITS CALLERS TO SUPPLY. A provider that issues a credential
-// states its expiry in this format, and a consumer must order that expiry against its own clock, so
-// lexical comparison is unavailable: Google's IAM Credentials generateAccessToken documents expireTime
-// as a protobuf Timestamp, which "uses RFC 3339, where generated output will always be Z-normalized and
-// use 0, 3, 6 or 9 fractional digits" and whose input "offsets other than Z are also accepted". So the
-// spelling varies with the value, and only the instant is stable.
-//
-// THE INSTANT AND THE SPELLING ARE RETURNED SEPARATELY, because some consumers need the second. A
-// protocol may prescribe one spelling (gunbc.auth.approval_capability signs the original text and
-// accepts only whole-second uppercase-Z instants); that is a fact of that protocol, not of RFC 3339,
-// so it is read off Rfc3339Spelling by its owner rather than built into this parse.
-//
-// THE CALENDAR IS NOT RE-DERIVED HERE: extdeps.units.iso8601_calendar owns the proleptic Gregorian day
-// count and the month-length rule, and this parse consumes both.
-//
-// THE DOMAIN IS (unix seconds, nanoseconds within the second), NOT EPOCH NANOSECONDS. A four-digit year
-// spans 0000..9999, and nanoseconds since 1970 overflow a 64-bit integer after 2262; seconds do not, so
-// every instant this grammar can spell is representable and no caller loses range. Spans between two
-// instants are computed with checked arithmetic and refuse rather than wrap.
 type Rfc3339Instant sole_constructor {
   unix_seconds: Int
   nanos: Int
@@ -140,11 +82,6 @@ type Rfc3339Spelling {
   width: Int
 }
 
-// One arm per distinct way the text fails, located by what was wrong, so a refusal never has to be
-// re-read from a message. Leap seconds are refused rather than accepted: RFC 3339 admits :60 only in a
-// positive leap second, and an instant that cannot be ordered against its neighbours has no place in a
-// comparison contract; a fraction finer than a nanosecond is refused rather than truncated, because
-// truncation would move a deadline earlier or later than the provider stated.
 type Rfc3339ParseRefusal
   = Rfc3339TooShort { width: Int }
   | Rfc3339PunctuationRefused { position: Int }
@@ -177,7 +114,6 @@ fn rfc3339_number_in(t: String, start: Int, end: Int, acc: Int) -> Int {
   else { rfc3339_number_in(t: t, start: start + 1, end: end, acc: acc * 10 + rfc3339_digit_value(c: char_at(s: t, pos: start))) }
 }
 
-// The index one past the last consecutive digit from start.
 fn rfc3339_digit_run_end(t: String, start: Int) -> Int {
   if start >= string_length(s: t) { start }
   else if decimal_digit_char(ch: char_at(s: t, pos: start)) { rfc3339_digit_run_end(t: t, start: start + 1) }
@@ -188,13 +124,6 @@ fn rfc3339_pow10(n: Int) -> Int {
   if n <= 0 { 1 } else { 10 * rfc3339_pow10(n: n - 1) }
 }
 
-// THE STAGED PARSE IS CONFINED. Each stage after the first takes already-decoded fields, so an
-// unrestricted stage would construct an Rfc3339Instant (and trustworthy-looking spelling facts) from
-// caller-supplied values; every stage admits only the stage before it, and the only entry is
-// rfc3339_parse_instant over text.
-//
-// The fixed 19-character prefix date-fullyear "-" date-month "-" date-mday T time-hour ":" time-minute
-// ":" time-second, with the separator in either case (section 5.6 NOTE).
 data rfc3339_fixed_prefix_width: Int = 19
 
 fn rfc3339_prefix_punctuation_refusal(t: String) -> Int? {
@@ -289,8 +218,6 @@ fn rfc3339_parse_fraction(text: String, width: Int, local_seconds: Int, separato
   }
 }
 
-// time-offset = "Z" / time-numoffset ; time-numoffset = ("+" / "-") time-hour ":" time-minute. The
-// local time minus the offset is UTC (section 4.2).
 fn rfc3339_parse_offset(text: String, width: Int, at: Int, local_seconds: Int, nanos: Int, fraction_digits: Int, separator_uppercase: Bool) -> Rfc3339InstantParse
   admit_callers: [
     decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_fraction"),
@@ -333,8 +260,6 @@ fn rfc3339_parse_offset(text: String, width: Int, at: Int, local_seconds: Int, n
 fn rfc3339_instant_unix_seconds(i: Rfc3339Instant) -> Int { i.unix_seconds }
 fn rfc3339_instant_nanos(i: Rfc3339Instant) -> Int { i.nanos }
 
-// TOTAL, because both operands are parsed instants: there is no undecidable arm here, unlike the
-// lexical comparator above.
 fn rfc3339_instant_compare(left: Rfc3339Instant, right: Rfc3339Instant) -> Rfc3339Comparison {
   if left.unix_seconds < right.unix_seconds { Rfc3339Precedes }
   else if left.unix_seconds > right.unix_seconds { Rfc3339Follows }
@@ -343,8 +268,6 @@ fn rfc3339_instant_compare(left: Rfc3339Instant, right: Rfc3339Instant) -> Rfc33
   else { Rfc3339Simultaneous }
 }
 
-// The signed span later - earlier in nanoseconds, CHECKED: a span wider than a 64-bit nanosecond count
-// (about 292 years) refuses rather than wraps.
 fn rfc3339_instant_nanoseconds_after(later: Rfc3339Instant, earlier: Rfc3339Instant) -> CheckedInt {
   match checked_int_subtract(a: later.unix_seconds, b: earlier.unix_seconds) {
     CheckedIntOverflow { cause: c } => CheckedIntOverflow { cause: c }
@@ -356,8 +279,6 @@ fn rfc3339_instant_nanoseconds_after(later: Rfc3339Instant, earlier: Rfc3339Inst
   }
 }
 
-// An instant at unix seconds plus nanoseconds, for a reading this repository took itself (a wall clock
-// read as epoch milliseconds). A nanos value outside one second is not an instant and refuses.
 fn rfc3339_instant_of_unix(unix_seconds: Int, nanos: Int) -> Rfc3339Instant? {
   if nanos < 0 || nanos > 999999999 { none }
   else { Present { value: Rfc3339Instant { unix_seconds: unix_seconds, nanos: nanos } } }

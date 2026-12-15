@@ -3,31 +3,11 @@ module gunbc.systemd_unit_names
 import std.types { String, NonEmptyStr }
 import extdeps.systemd { SystemdUnitNameAdmission, SystemdUnitNameStemEmpty, SystemdUnitNameDisallowedCharacter, SystemdUnitNameOverlong, systemd_service_unit_name }
 
-// ONE HOME FOR THE NAMES GUNBC GIVES ITS OWN TRANSIENT UNITS. Every route that launches work mints a unit
-// name from the identity it holds, and every route that later reads that unit's fate -- the exit spool, the
-// placement settlement, the compute door -- has to arrive at the SAME name, so the naming rule may not be
-// spelled where only one route can see it. It sat in three places (the worker stem under the worker
-// CONFINEMENT module, the reviewer/auditor/supervisor names under the dispatch actuator, the obligation name
-// under the belt obligation module, the compute name under the compute provider), and that placement was the
-// cycle: the actuator and the belt modules import the exit spool, so the spool could not import them back to
-// name the unit an exit record is about. A name is not confinement and it is not a launch plan, so it now
-// lives below all of them, importing only std.types and the systemd unit-name admission.
-//
-// Each builder is a pure function of the parts the CALLER already holds, which is what lets a decoder
-// reconstruct a unit name from an exit entry that carries only those parts. A name that no builder here
-// produces is not a gunbc unit, and the caller says so with a carrier rather than guessing.
-//
-// belt_instance_obligation_unit_name stays in gunbc.roadmap.roadmap_belt_obligation on purpose: it is named
-// from an INSTANCE and an obligation KIND, not from an attempt subject, and it never writes an attempt exit
-// record. Moving it here would put a name in this module that no exit record can resolve.
-
 fn dispatch_attempt_unit_stem(node_id: String, attempt_key: String) -> String {
   join(["gunbc-attempt-", node_id, "-", attempt_key], "")
 }
 
 fn dispatch_attempt_unit_name(node_id: String, attempt_key: String) -> SystemdUnitNameAdmission {
-  // The empty node id is refused HERE, before any stem is built: a unit name with an empty field
-  // would collide across attempts and reach a manager call.
   if node_id == "" {
     SystemdUnitNameStemEmpty
   } else {
@@ -35,30 +15,10 @@ fn dispatch_attempt_unit_name(node_id: String, attempt_key: String) -> SystemdUn
   }
 }
 
-// THE WORKER UNIT OF A RESUMED INVOCATION OF AN ATTEMPT (gunbc.plans.harness_session_lifecycle S3;
-// gunbc#15804's continuation model). A RESUME continues the SAME attempt's session, but its worker is a
-// NEW transient unit -- a NEW placement -- so it needs a unit name the FIRST invocation's released slot
-// and released seat leave free. The name is the base stem plus one more field: the role segment the
-// attempt's exit authority ALREADY spells for a resumed worker (roadmap_attempt_exit_spool
-// attempt_unit_role_token = "worker-resumed-<ordinal>"), passed IN by a caller that holds the role -- the
-// ordinal is never re-spelled here and no caller invents a suffix.
-//
-// The ordinal is the resume number the continuation decision already knows (roadmap_attempt_continuation
-// ContinuationPlan::Resume { ordinal }), routed through DispatchWorkerRun::DispatchWorkerResumed { ordinal }
-// and dispatch_worker_run_role (roadmap_dispatch_actuator) into the placement, the launch and the exit
-// record, so all four key on ONE name. The double-placement guard is untouched: two placements at the SAME
-// ordinal derive the SAME name, and the seat ledger's DuplicateReference refuses the second; a resume at a
-// NEW ordinal derives a NEW name and is placed afresh.
-//
-// A first invocation (ordinal 0) is NOT a resume: it is named by dispatch_attempt_unit_stem, byte-for-byte
-// as it has always been, so every record an OLD build wrote is still read by that exact name (this is the
-// name both reboot-dead nodes' old records carry -- see the RED in the witness).
 fn dispatch_attempt_unit_stem_resumed(node_id: String, attempt_key: String, resume_segment: String) -> String {
   join([dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key), "-", resume_segment], "")
 }
 
-// THE RESUMED WORKER UNIT'S admission, exactly the base arm's shape: the empty node id is refused before
-// any stem is built, so a name with an empty field never reaches a manager call.
 fn dispatch_attempt_unit_name_resumed(node_id: String, attempt_key: String, resume_segment: String) -> SystemdUnitNameAdmission {
   if node_id == "" {
     SystemdUnitNameStemEmpty
@@ -67,10 +27,6 @@ fn dispatch_attempt_unit_name_resumed(node_id: String, attempt_key: String, resu
   }
 }
 
-// THE REVIEWER AND AUDITOR UNIT-NAME PREFIXES, ONE AUTHORITY EACH. The names below are minted FROM these
-// literals, and the belt's slice-population census MATCHES on them (roadmap_belt_actuate
-// belt_user_work_review_population): which units a review-role launch owns and which units the census counts
-// must never disagree, so neither spells the prefix separately.
 data dispatch_review_unit_prefix: String = "gunbc-review-"
 data dispatch_audit_unit_prefix: String = "gunbc-audit-"
 
@@ -86,11 +42,6 @@ fn belt_attempt_obligation_unit_name(node_id: String, attempt_key: String) -> No
   join(["gunbc-obligation-attempt-", node_id, "-", attempt_key, ".service"], "") as NonEmptyStr
 }
 
-// THE COMPUTE SEAT'S UNIT. The launcher passes the STEM (no suffix) to systemd-run, which is the name
-// the door later asks the manager about, so the stem is spelled ONCE here and the exit-record decoder
-// derives the very same string rather than reconstructing it. compute_unit_name_admission is the
-// admissibility test over that same stem: an identity an entry carries that cannot name a unit is
-// refused typed, never repaired into a name.
 data compute_unit_prefix: String = "gunbc-compute-"
 
 fn compute_unit_stem(identity_hex: String) -> String {
@@ -105,12 +56,6 @@ fn compute_unit_name_admission(identity_hex: String) -> SystemdUnitNameAdmission
   systemd_service_unit_name(stem: compute_unit_stem(identity_hex: identity_hex))
 }
 
-// THE IDENTITY A SEAT UNIT NAME CARRIES BACK, minted by THIS authority's own stem. The exit-spool
-// subject a seat's stop hook files under is the identity_hex that compute_unit_stem spelled into the
-// unit name, so the only honest extraction strips THIS prefix and re-admits the remainder through
-// compute_unit_name_admission: a name that does not round-trip (not minted here, or whose remainder
-// carries what the manager would refuse) yields absent, and the caller keeps the manager-only
-// reading rather than naming a spool partition no hook could have authored for it.
 fn compute_unit_identity_from_name(unit: String) -> String? {
   let prefix = compute_unit_stem(identity_hex: "")
   if !starts_with(s: unit, prefix: prefix) {

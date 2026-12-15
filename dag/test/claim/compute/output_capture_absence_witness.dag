@@ -1,52 +1,5 @@
 module test.claim.compute.output_capture_absence_witness
 
-// THE CAPTURE REFUSAL OF AN ABSENT BUILD OUTPUT HAS AN EXECUTING CONTROL.
-//
-// The build-output capture -- compute_return_outputs in gunbc.compute.work_provider_local -- is
-// what turns a declared output that is NOT THERE into a refusal (OutputsMismatch) rather than a
-// success with a hole. Before this witness no control executed that refusal by reaching the capture
-// through production: the capture runs inside compute_spawn_and_collect, whose neighbours reach the
-// host transport, and the hermetic claim run refuses a route that reaches an effect the hermetic
-// route has no arm for (it names the operation; the ground it reports for the wet twin's identities
-// is recorded row by row in v2.workflow.floor_route_gap). No mock arm is added to that transport to change it: gunbc.hermetic_mock_fidelity `fabricated_fact_next_trigger` requires an arm to answer as a function of the operation's declared inputs, `eval_mock_response` binds no inputs, and the unconditional alternative is the arm class that module filed as a defect and had deleted on 2026-08-23. The
-// population this witness was written against is read from the instrument, not transcribed here: the
-// inhabittance rows below walk the static call graph from production's own roots.
-//
-// WHAT MAKES THE REFUSAL CONTROLLABLE. For one declared output the capture runs two executions --
-// `git hash-object <output>`, then the install that stages it -- and their outcomes are the sum
-// ComputeOutputCaptureReadings: NotHashed (the absent-output case; exit code and stderr as the
-// execution reported them), NotStored, Stored (git's content identity). The three arms are the
-// only outcomes the effectful producer can build -- the install runs only after a successful hash
-// -- so there is no impossible state to fabricate and no arm that checks for one (gunbc.design_argument::fail_closed:
-// correctness by construction, not validation; gunbc.design_argument::guarantee_ladder rung 4: no constructor for the invalid
-// state; and an unknown is never an absent -- a refusal names the cause its execution reported). A reading is data, so a control SUPPLIES the one an absent output
-// produces, and the real step -- not a copy -- refuses it.
-//
-// THE RULE HAS ONE COPY. compute_output_capture_step decides one output's verdict;
-// compute_capture_verdict_continue is the one list rule (a refusal propagates unchanged and never
-// asks for readings -- which is what stops production's effects; a success asks the readings
-// supplier and lets the step append). Production's route (compute_return_outputs) runs the
-// continuation once per declared output, handing it the effectful producer;
-// compute_return_outputs_over_readings folds THE SAME continuation over a supplied list, which is
-// what these rows drive. No fold beside the continuation matches the verdict sum to decide
-// anything (gunbc.design_argument::single_authority, gunbc.design_argument::guarantee_ladder).
-//
-// WHAT THIS FILE CANNOT DO, said plainly: the capture's EFFECTS cannot run here -- compute_exec
-// reaches gunbc.WitnessBin.Run, which the hermetic envelope refuses, and no mock arm may be added.
-// So these rows control the capture's DECISIONS on supplied readings, and pin the ROUTE's shape
-// with the compiler-reflected call walk at the bottom. No row here runs systemd-run or git.
-//
-// THE REDs THIS FILE KILLS, each of which must FAIL when planted (see the PR witness output):
-//  - replacing the step's NotHashed arm with `OutputsReturned` -- capture ACCEPTING an absent
-//    output -- turns the three absence rows red while every other row, both positive controls
-//    included, stays green;
-//  - forking the verdict inside the continuation (deciding it there instead of asking the step)
-//    turns the inhabittance rows red while every behavior row stays green: behavior-identical code
-//    that no longer flows through the tested authority is caught by inhabittance, not by output;
-//  - making the continuation call its readings supplier on a REFUSAL (effects running after a
-//    refusal) turns the propagation row red: the supplier it is handed carries a pair that would
-//    turn the refusal into a success, so asking for it after a refusal is visible.
-
 import std.types { Bool, Int, String, List }
 import std.algebra { fold_list, string_contains, length, list_map, list_append, list_flat_map, list_head, list_snoc_item }
 import gunbc.compute.work_request { DeclaredOutput, WorkOutput, CheckoutRoot, TargetRoot }
@@ -72,18 +25,6 @@ import v2.std.node {
 }
 import std.optional { Absent, Optional, Present }
 
-// ── supplied readings ──────────────────────────────────────────────────────────────────────────
-//
-// These are SUPPLIED INPUTS in the shape the effectful producer builds (work_provider_local.dag
-// compute_capture_readings_of_output constructs exactly these from its two compute_exec calls).
-// Nothing below relabels them: the refusal detail must carry the exit code and stderr the reading
-// actually holds, and the reading never claims a cause the execution did not report.
-
-// The readings `git hash-object <path>` produces when <path> cannot be opened -- exit 128 and
-// git's own stderr. Built from the path so a row can assert WHICH output was refused and that no
-// other output's name leaked into the detail. This is the absence case: NOT the word "absent",
-// which the reading has no authority to assert (permission and not-a-repo failures look the same
-// to hash-object), only the real refusal with the real cause.
 fn not_hashed_for(rel: String) -> ComputeOutputCaptureReadings {
   NotHashed { exit_code: 128, stderr: join(["fatal: could not read '", rel, "': No such file or directory"], "") }
 }
@@ -93,8 +34,6 @@ data absent_output_readings: ComputeOutputCaptureReadings = NotHashed {
   stderr: "fatal: could not read 'target/out/plan.json': No such file or directory"
 }
 
-// A permission failure: the same arm, its own stderr -- what makes the refusal honest rather than
-// a guessed cause.
 data unreadable_output_readings: ComputeOutputCaptureReadings = NotHashed {
   exit_code: 128,
   stderr: "fatal: could not read 'target/out/plan.json': Permission denied"
@@ -135,18 +74,11 @@ fn returned_outputs(r: OutputsReturn) -> List<WorkOutput> {
   }
 }
 
-// What the capture returned, rendered as "declared=blob" cells joined by '|'. Rendering rather
-// than indexing keeps the rows off the resolver's weak spot (a value bound from a recursive tail
-// field) and states the ORDER in one equality.
 fn returned_shape(outputs: List<WorkOutput>) -> String {
   let cells = list_map(xs: outputs, f: fn(o) { join([o.declared, "=", o.blob], "") })
   join(cells, "|")
 }
 
-// ── the refusal, driven on the real step with a supplied absent reading ─────────────────────────
-
-// REFUSAL + THE REAL CAUSE, NOT THE WORD "ABSENT". Fails if the step accepts the refused reading,
-// drops the exit code, or drops the execution's own stderr.
 test fn an_absent_declared_output_is_refused_with_the_executions_real_exit_and_stderr() -> Bool {
   let verdict = step_of(plan_output(), absent_output_readings)
   let detail = mismatch_detail(r: verdict)
@@ -160,9 +92,6 @@ test fn an_absent_declared_output_is_refused_with_the_executions_real_exit_and_s
   }
 }
 
-// AN UNREADABLE OUTPUT REFUSES THROUGH THE SAME ARM AND READS DIFFERENTLY: same code, a permission
-// failure's stderr. Fails if the refusal is keyed to the absence text instead of carrying the
-// cause the execution reported -- an unknown must not be flattened into "absent" (gunbc.design_argument::fail_closed).
 test fn an_unreadable_declared_output_refuses_through_the_same_step_naming_its_own_cause() -> Bool {
   let detail = mismatch_detail(r: step_of(plan_output(), unreadable_output_readings))
   string_contains(s: detail, pattern: "Permission denied")
@@ -176,8 +105,6 @@ test fn an_install_that_refused_is_refused_with_its_real_exit_and_stderr() -> Bo
     && string_contains(s: detail, pattern: "Read-only file system")
 }
 
-// THE POSITIVE CONTROL. Without it, a step that refused every reading would pass every refusal row
-// above -- a refusal that cannot be told apart from a working capture is no capture (gunbc.design_argument::fail_closed).
 test fn a_staged_output_is_returned_with_its_trimmed_blob() -> Bool {
   match step_of(plan_output(), staged_output_readings) {
     OutputsReturned { outputs } =>
@@ -187,8 +114,6 @@ test fn a_staged_output_is_returned_with_its_trimmed_blob() -> Bool {
   }
 }
 
-// ── the ONE continuation: what production's fold calls between its effects ──────────────────────
-
 test fn the_continuation_appends_a_staged_output_to_the_verdict_so_far() -> Bool {
   let first = compute_capture_verdict_continue(verdict: capture_verdict_over_no_outputs, readings_of: fn() { pair_with(plan_output(), staged_output_readings) })
   let second = compute_capture_verdict_continue(verdict: first, readings_of: fn() { pair_with(model_output(), staged_output_readings) })
@@ -196,10 +121,6 @@ test fn the_continuation_appends_a_staged_output_to_the_verdict_so_far() -> Bool
     && returned_shape(outputs: returned_outputs(r: second)) == join(["target/out/plan.json=", returned_blob_hex, "|target/out/model.bin=", returned_blob_hex], "")
 }
 
-// FAILS IF THE CONTINUATION IGNORES AN EARLIER REFUSAL, OR ASKS FOR READINGS AFTER ONE. The second
-// supplier carries a pair that would turn the verdict into a SUCCESS: if the continuation called
-// it after the refusal -- which is what production's effects hanging off the wrong arm would mean
-// -- the result would be OutputsReturned and this row goes red. That is the effect-stop, tested.
 test fn the_continuation_propagates_an_earlier_refusal_asks_for_nothing_after_it() -> Bool {
   let refused = compute_capture_verdict_continue(verdict: capture_verdict_over_no_outputs, readings_of: fn() { pair_with(plan_output(), not_hashed_for(rel: "target/out/plan.json")) })
   let after = compute_capture_verdict_continue(verdict: refused, readings_of: fn() { pair_with(model_output(), staged_output_readings) })
@@ -211,8 +132,6 @@ test fn the_continuation_propagates_an_earlier_refusal_asks_for_nothing_after_it
   }
 }
 
-// ── the readings fold: THE SAME continuation, folded over a supplied list ───────────────────────
-
 test fn the_fold_returns_every_staged_output_in_declaration_order() -> Bool {
   let returned = returned_outputs(r: compute_return_outputs_over_readings(pairs: [
     pair_with(plan_output(), staged_output_readings),
@@ -222,9 +141,6 @@ test fn the_fold_returns_every_staged_output_in_declaration_order() -> Bool {
     && returned_shape(outputs: returned) == join(["target/out/plan.json=", returned_blob_hex, "|target/out/model.bin=", returned_blob_hex], "")
 }
 
-// FAILS IF THE CAPTURE IGNORES A REFUSAL: the absent second output must stop the fold and nothing
-// collected for a LATER output may survive (no flattening to a partial success). Same continuation
-// production runs, so this IS the stop rule -- there is no second copy to test.
 test fn the_fold_refuses_at_the_first_absent_output_and_keeps_nothing_after_it() -> Bool {
   let verdict = compute_return_outputs_over_readings(pairs: [
     pair_with(plan_output(), staged_output_readings),
@@ -239,9 +155,6 @@ test fn the_fold_refuses_at_the_first_absent_output_and_keeps_nothing_after_it()
   }
 }
 
-// AN EMPTY DECLARED-OUTPUT LIST RETURNS THE EMPTY LIST AND ONLY THE EMPTY LIST -- it is not the
-// shape a refusal takes, and a refusal is never the shape an empty list takes (gunbc.design_argument::fail_closed). Drives
-// THE SEED, which is also the init of production's capture fold: every capture begins here.
 test fn no_declared_outputs_is_the_empty_return_never_a_refusal() -> Bool {
   match compute_return_outputs_over_readings(pairs: []) {
     OutputsReturned { outputs } => length(xs: outputs) == 0
@@ -249,72 +162,11 @@ test fn no_declared_outputs_is_the_empty_return_never_a_refusal() -> Bool {
   }
 }
 
-// ── inhabittance: production CALLS the tested code, per the parser's own call edges ────────────
-//
-// What these rows are, precisely (they do NOT "execute the capture" -- nothing hermetic can; see the
-// header): each asks, of the REAL parsed source of gunbc.compute.work_provider_local read through
-// v2.compiler.module_file_read, whether the named production caller DECLARATION contains a call to the
-// named callee, as the SHARED call-head reader v2.std.fn_index::callee_texts_in_decl reads one -- the
-// same reader the closure walk uses, so the observation is the reader's, not a local classifier's, and
-// an unreadable call head REFUSES (returns a Diagnostic) rather than answering "no such call here".
-// Not text matching: a call absent from the AST is absent from the reader's answer. It is a STATIC
-// fact about call edges, not an execution of a route whose tail is the refused transport.
-//
-// What they establish: the moment production stops routing through the tested code -- an inlined
-// verdict, a private stop-test, a route that skips the capture -- the edge disappears and the row
-// goes red. What they do NOT establish: that a caller which calls the tested code does nothing else
-// to decide; call edges see calls, not extra state. That half is closed by the shapes (the only
-// match of OutputsReturn that decides anything is the continuation's; the readings sum has no
-// impossible state to check) and by the REDs listed in the header.
-//
-// WHY HOPS AND NOT A CLOSURE, WITH THE MEASUREMENT. The deleted rows asked the transitive question
-// (`call_reachable_decls_from_root` from each entry). The first port ran exactly that over the keyed
-// read's population and DID NOT FINISH its verdict: 459,253,140 steps / 973 s on the inhabitance
-// claim, DID-NOT-HOLD at the interpreter's current throughput. That cost shape is already documented:
-// dag/gunbc/rung_drop/determinism_transitive_reachability.dag records the walk as O(reached x pool) for
-// this same family, records that gunbc#10753 built the indexed callee lookup it once prescribed and
-// measured it HARMFUL, and retires its own row on a cost-shape trigger rather than a mechanism. This
-// port does not re-litigate that: it takes the demand down to what the route claim actually asserts --
-// each DIRECT call of the supplied route path, read by the shared call-head reader over the real parse
-// of the whole home (the SUBJECT is not narrowed: every declaration of the module is read and the
-// reader sees the real call sites) -- and the composition of those hops is the route. The
-// transitive-closure form over this 221-declaration home is recorded as a cost FRONTIER, not dropped:
-// it becomes available when the walk's cost is proportional to what it reaches, the trigger
-// dag/gunbc/rung_drop/determinism_transitive_reachability.dag states.
-//
-// A positive control comes first: the reader must see a call at all, so no empty reading passes any
-// of this.
-
 data provider_module: String = "gunbc.compute.work_provider_local"
 
 
-// THE ONE HOME the deleted rows closed over. The rows resolved every callee inside
-// `gunbc.compute.work_provider_local` (`closure_modules: [provider_module]`), so the walk could only
-// ever answer with a declaration of this module; the population it was handed
-// (`fn_arrow_decl_facts_live(pool_roots: ["dag/gunbc/compute"], pool_files: [])`, a directory census)
-// could only ever be *enriched* by files the walk then ignored. Reading the one home is therefore not a
-// narrowing of the observation -- the other declarations could not change any answer.
-
 type OutputCaptureReachGroup { from: String, tos: List<String> }
 
-// THE WHOLE ROUTE the five deleted rows asserted, grouped by the declaration a hop is READ FROM -- one
-// reading per caller declaration, not one per edge: the calls made from `compute_spawn_and_collect`
-// answer every edge that starts there, so five readings carry the whole route instead of nine. The route
-// is: route -> continuation -> step, the readings producer under the route, and the hermetic fold
-// sharing that same continuation. The withheld inhabittance row (the frontier note above) asserts all
-// of it against the real home; each named row keeps its own hops as a supplied-input control, so the
-// row that named an edge is the row that goes red when that edge stops being checked.
-// The hop list is the ROUTE AS PRODUCTION SPELLS IT, read off
-// `dag/gunbc/compute/work_provider_local.dag`: `compute_spawn_and_collect` calls
-// `compute_return_outputs` (that file, line 4391), `compute_return_outputs` calls
-// `compute_capture_verdict_continue` (line 2303, and the readings producer from inside the closure it
-// passes), `compute_capture_verdict_continue` calls `compute_output_capture_step` (line 2256). NEITHER
-// route declaration calls the step directly -- the route reaches it transitively THROUGH the shared
-// continuation -- so this list asserts the three direct edges the source holds and never a
-// `compute_spawn_and_collect -> compute_output_capture_step` or `compute_return_outputs ->
-// compute_output_capture_step` edge, which do not exist. The composition of these three direct edges
-// IS the transitive hop; `output_capture_group_reached` additionally refuses any hop whose callee is
-// not a declaration of the population, so a spelled call to an absent declaration earns no edge.
 data output_capture_route_groups: List<OutputCaptureReachGroup> = [
   OutputCaptureReachGroup {
     from: "compute_spawn_and_collect",
@@ -357,35 +209,6 @@ fn output_capture_unread_cause(home: String, file: Optional<String>, cause: Stri
 }
 
 
-// THE HOME READ IS AN OPEN FRONTIER, NOT A RETIRED OBSERVATION. The ported inhabittance row for this
-// home -- ONE keyed read of `gunbc.compute.work_provider_local` through
-// `v2.compiler.module_file_read.home_module_read`, asserting the whole route against the real parse --
-// does not finish its verdict at this head's ceilings, so it is neither shipped red nor passed off as
-// green: it is withheld, WITH ITS MEASUREMENTS, until the roadmap node
-// `keyed-read-of-a-large-module-parses-in-proportion-to-its-size` (filed on main by #17610) makes the
-// keyed read of a large module finish in proportion to its size. MEASURED AT HEAD 63c2f51295e: the read
-// alone terminated at the claim ceiling -- 459,011,431 eval steps / 1,016,618 ms thread-CPU,
-// DID-NOT-HOLD outcome=Fail -- and every arm of a one-shot discriminator family over the read's outcome
-// (both `HomeModuleParsed` arms and five `module_file_read` refusal-cause arms) terminated at the same
-// ceiling without reaching its match, so the read's ANSWER is UNOBSERVED. Per the standing ruling an
-// unread or unfinished read is never counted as an observed absence, and no row here claims one; the
-// four remaining discriminator arms (the scratch read path's own grammar-unprepared arm, the two header
-// arms, cause-length) were stopped before verdict and are reported UNOBSERVED, not answered. The
-// closure form of the same demand measured 459,253,140 steps / 973 s (rung-drop note above). What lands
-// here instead: the five deleted route rows as supplied-input controls through the ONE verdict, over
-// populations shaped exactly like the read's output. The inhabittance row, its executed red control
-// (the forked-authority probe -- a second copy of the step's rule decided inside the continuation,
-// behaviour-identical by construction -- is built and kept for that PR, where it will be pushed to
-// red-control/layer-zero-bounded-checks-are-ported-to-the-keyed-read-capture-fork and executed)
-// and the vacuity rows that pair with it return with this home's frontier, in PR 3.
-
-// ONE HOP, READ BY THE SHARED CALL-HEAD READER over the real parse. Three ways this REFUSES rather
-// than answering: the named caller is not declared exactly once in the home (the route has no such
-// caller to check -- the conclusion is withheld, never granted); the caller's body holds a call head
-// the shared reader cannot read (`CalleeScan.refusals` non-empty -- an unreadable head has not
-// established that the call is absent, so it withholds the conclusion, exactly the fail-closed rule
-// `gunbc.design_ruling::executed_red_control_names_its_failing_commit` enforces elsewhere); or one
-// named callee of the group is not among the calls the reader reported.
 fn output_capture_group_reached(
   home: String,
   group: OutputCaptureReachGroup,
@@ -393,9 +216,6 @@ fn output_capture_group_reached(
 ) -> Bool {
   let callers = decl_named_in_module(decls: decls, mod_path: home, fn_name: group.from)
   length(xs: callers) == 1
-    // A hop is only an edge if the declaration it points AT is in the population: a spelled call to an
-    // absent declaration is a name, not a route, and crediting it is exactly how a route claim goes
-    // green over a route that does not exist.
     && all(
       xs: group.tos,
       predicate: fn(to) {
@@ -418,11 +238,6 @@ fn output_capture_group_reached(
     )
 }
 
-// THE ONE INTERFACE: an unread home REFUSES, an empty population REFUSES (a reading over nothing
-// reports no calls, so its absences prove nothing -- the vacuity the keyed read exists to remove), an
-// empty route list REFUSES, and EVERY hop must be read in the walk over the SAME population. Every
-// claim in this section -- the supplied-input controls -- is decided here,
-// so a control that flips this verdict flips the live row.
 fn output_capture_reach_verdict(read: OutputCaptureReach, groups: List<OutputCaptureReachGroup>) -> Bool {
   match read {
     OutputCaptureReachUnread { cause: _ } => false
@@ -437,9 +252,6 @@ fn output_capture_reach_verdict(read: OutputCaptureReach, groups: List<OutputCap
   }
 }
 
-// A call node as v2.std.fn_index recognises one: a Transform whose first positional child is a callee
-// reference. Copied from the shape enforcement/determinism_transitive_witness.dag documents, because a
-// control's fixture must be the shape the READER admits or the control proves nothing.
 fn output_capture_atom_node(lexeme: String) -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
@@ -458,13 +270,6 @@ fn output_capture_call_node(callee: String) -> Node {
   }
 }
 
-// A body that makes SEVERAL calls, as v2.std.fn_index recognises them. The reader folds the body and
-// asks `application_head_read` of every node, keeping the atom-headed ones (v2.std.fn_index
-// callee_texts_in_decl: "EXTRACTED DURING TRAVERSAL, NOT FILTERED OUT OF A MATERIALIZED SUBTREE"), and
-// a Transform whose head is not an atom REFUSES. So a body with several calls is a call site whose
-// OPERANDS are themselves call sites -- the shape `f(g(x), h(y))` lowers to -- not one Transform with
-// several atoms hanging off it (that is ONE call with several operands: only the head atom is a callee,
-// and the rest are arguments). The first named callee is the head; each later one is a nested call site.
 fn output_capture_calls_node(callees: List<String>) -> Node {
   match list_head(xs: callees) {
     Present { value: first } =>
@@ -496,10 +301,6 @@ fn output_capture_calls_node(callees: List<String>) -> Node {
 }
 
 
-// ONE supplied declaration whose body is a call to `to`, so a control can hand the verdict a
-// population shaped exactly like the read's output without touching the corpus.
-// A declaration that calls nothing: the walk ENTERS it and stops. A population needs these for a
-// callee to be reachable at all.
 fn output_capture_leaf_decl(qualified_name: String, name: String) -> FnArrowDecl {
   FnArrowDecl {
     test_marked: false,
@@ -524,20 +325,10 @@ fn output_capture_qualified(name: String) -> String {
   concat(provider_module, ".", name)
 }
 
-// ONE HOP of a route, named by a behaviour row whose red control deletes exactly that call.
 type OutputCaptureDrop { from: String, to: String }
 
 data output_capture_no_drop: Optional<OutputCaptureDrop> = Absent
 
-// THE POPULATION A CONTROL HANDS THE VERDICT, shaped exactly like the keyed read's output (that
-// read returns with its frontier above): one declaration per named caller whose body is a call to
-// each named callee, plus ONE leaf declaration for every named callee that is not itself a named
-// caller (a route needs its leaves present, exactly as the real home carries them). Names are
-// unique, because `decl_named_in_module` answers by name: a population that carried two
-// declarations of one name would be a population the real home could not be -- and the verdict
-// would withhold on a fixture artefact rather than on production. `drop` is the mutation the RED
-// control asks for: the one call named by the drop is replaced by a call to a SIBLING step, which
-// changes production's route without deleting anything else.
 data output_capture_empty_strings: List<String> = []
 
 fn output_capture_distinct(xs: List<String>) -> List<String> {
@@ -620,15 +411,6 @@ fn output_capture_hop_carried(from: String, to: String) -> Bool {
   )
 }
 
-// THE PER-ROW CONTROL, decided by THE ONE VERDICT over a population shaped like the read's output.
-// Three conjuncts, each covering something a reader would otherwise have to trust:
-//   1. every hop the row names is carried by the LIVE route data -- the route data is exactly what the
-//      withheld inhabittance row will assert against the real home, so a row cannot drift from it;
-//   2. the population in which each named caller DOES make each named call is ACCEPTED (the reader can
-//      see the calls, so the live green is not an artefact of a reader that sees nothing);
-//   3. for EVERY hop, the same population with that ONE call replaced by a sibling call is REFUSED --
-//      the call is what carries the row, so the row goes red when that edge stops being taken.
-// No second keyed read: the population is SUPPLIED (gunbc.design_argument::witness_one_interface).
 fn output_capture_route_control(hops: List<OutputCaptureReachGroup>) -> Bool {
   let carried = all(
     xs: hops,
@@ -655,14 +437,7 @@ fn output_capture_route_control(hops: List<OutputCaptureReachGroup>) -> Bool {
   carried && accepted && each_hop_is_load_bearing
 }
 
-// CONTROL, OVER SUPPLIED INPUT, THROUGH THE ONE VERDICT: the walk must be able to reach a leaf at all,
-// so no row above can be green because the walk reached nothing. A one-edge population whose caller
-// does call its callee is ACCEPTED; one whose caller calls something else is REFUSED.
 test fn the_walk_reaches_a_called_callee_and_not_an_uncalled_one() -> Bool {
-  // THE POPULATION A HOP IS READ AGAINST has to carry the CALLEE as a declaration too: the verdict
-  // names the caller and the callee as members of the home (`decl_named_in_module` resolves both by
-  // qualified name), and a fixture that hands the verdict a caller alone proves nothing about the
-  // reader -- it proves only that the caller was named.
   let caller = output_capture_calling_decl(
     qualified_name: "gunbc.compute.work_provider_local.route_caller",
     name: "route_caller",
@@ -705,9 +480,6 @@ test fn the_walk_reaches_a_called_callee_and_not_an_uncalled_one() -> Bool {
     }, groups: edge) == false
 }
 
-// CONTROL: an EMPTY population must REFUSE. Without this row the inhabittance row -- once its frontier
-// closes -- could be green because the home parsed to nothing and every "not reached" conjunct was
-// vacuous.
 test fn an_empty_population_is_refused_not_vacuously_reached() -> Bool {
   output_capture_reach_verdict(read: OutputCaptureReachRead {
     home: provider_module,
@@ -716,9 +488,6 @@ test fn an_empty_population_is_refused_not_vacuously_reached() -> Bool {
   }, groups: output_capture_route_groups) == false
 }
 
-// CONTROL: an UNREAD home must REFUSE rather than answer "no edge is reached" -- the vacuity gunbc
-// #17623 removed from design_ruling_roster_witness, asserted here on the same verdict the live row
-// runs on. An empty edge list must also REFUSE, so the live row can never be green on no edges.
 test fn an_unread_home_and_an_empty_edge_list_are_refused() -> Bool {
   output_capture_reach_verdict(read: OutputCaptureReachUnread { cause: "unread" }, groups: output_capture_route_groups) == false
     && output_capture_reach_verdict(read: OutputCaptureReachRead {
@@ -732,23 +501,6 @@ test fn an_unread_home_and_an_empty_edge_list_are_refused() -> Bool {
     }, groups: output_capture_empty_groups) == false
 }
 
-// ── the four behaviour rows layer 0 deleted, restored with their identities ────────────────────
-//
-// Each is the row `gunbc #17517` (squash 3839fd3e9b7) deleted for using a directory census, under its
-// original name, so the before/after comparison is by claim IDENTITY and the row that named an edge is
-// the row that goes red when that edge stops being taken. None of them reads the home: the keyed read,
-// when the frontier lets it finish, makes the one read in the one claim; each row here runs THE ONE
-// VERDICT over a population shaped like that read's output (gunbc.design_argument::witness_one_interface).
-
-// POSITIVE CONTROL (identity restored: `the_capture_route_reaches_the_capture_step_through_production`).
-// The deleted row asked, transitively, that the walk from the route reaches the capture step at all -- so
-// that every row below excludes a REACHABLE thing from a non-empty walk rather than from a walk that
-// never went anywhere. No direct edge exists from the route to the step; the source reaches it through
-// the two hops the header records (`compute_spawn_and_collect` -> `compute_return_outputs` at line 4391,
-// `compute_return_outputs` -> `compute_capture_verdict_continue` at line 2303,
-// `compute_capture_verdict_continue` -> `compute_output_capture_step` at line 2256), so the positive
-// control asserts that whole composition. It is the row that goes red if the reader stops seeing calls
-// at all, or if the route stops going through the fold.
 test fn the_capture_route_reaches_the_capture_step_through_production() -> Bool {
   output_capture_route_control([
     OutputCaptureReachGroup { from: "compute_spawn_and_collect", tos: ["compute_return_outputs"] },
@@ -757,14 +509,6 @@ test fn the_capture_route_reaches_the_capture_step_through_production() -> Bool 
   ])
 }
 
-// ONE ANSWER, FROM THE STEP: `compute_return_outputs` -- the one capture name, called by every capture
-// call site including `compute_spawn_and_collect` -- reaches the capture step. The deleted row asked this
-// TRANSITIVELY (`reached_contains(entry: "compute_return_outputs", fn_name:
-// "compute_output_capture_step")`), and the source has no direct edge there: `compute_return_outputs`
-// calls the shared continuation (that file, line 2303) and the continuation calls the step (line 2256).
-// So the row asserts the COMPOSITION of those two direct edges -- the same hop, spelled the way the hop
-// model can observe it. RED if production forks its own copy of the decision, or answers without asking
-// the step: either change deletes one of these two calls.
 test fn production_reaches_the_same_capture_fold() -> Bool {
   output_capture_route_control([
     OutputCaptureReachGroup { from: "compute_return_outputs", tos: ["compute_capture_verdict_continue"] },
@@ -772,10 +516,6 @@ test fn production_reaches_the_same_capture_fold() -> Bool {
   ])
 }
 
-// PRODUCTION RUNS THE TESTED CONTINUATION, NOT A COPY OF IT: the route calls the fold, the fold calls
-// the shared continuation, and the continuation calls the step. If production ever inlines its own
-// verdict, one of these three calls disappears and this row goes red -- and every behaviour row above
-// stops describing production.
 test fn the_capture_runs_through_the_shared_continuation() -> Bool {
   output_capture_route_control([
     OutputCaptureReachGroup { from: "compute_spawn_and_collect", tos: ["compute_return_outputs"] },
@@ -784,10 +524,6 @@ test fn the_capture_runs_through_the_shared_continuation() -> Bool {
   ])
 }
 
-// THE EFFECTS ARE REACHED ONLY FROM THE CONTINUATION'S SUCCESS ARM: production calls the effectful
-// readings producer, and that producer is what runs the executions. If a fold-side stop-test reappeared
-// beside the continuation, the producer would hang off it instead, and the shape these rows pin (route
-// -> continuation -> step, with the producer under the route) breaks.
 test fn the_producer_of_readings_is_what_production_runs() -> Bool {
   output_capture_route_control([
     OutputCaptureReachGroup { from: "compute_return_outputs", tos: ["compute_capture_readings_of_output"] },
@@ -795,11 +531,6 @@ test fn the_producer_of_readings_is_what_production_runs() -> Bool {
   ])
 }
 
-// THE FOLD IS THE CONTINUATION, NOT A SECOND RULE: the hermetic fold calls the shared continuation,
-// and through the continuation it reaches the capture step -- BOTH hops are asserted, as the deleted row
-// asserted them. If the fold grew its own stop-test beside the continuation, or its own copy of the
-// step's rule, the second hop is the one that breaks: the route the list rule takes would no longer be
-// the route production takes.
 test fn the_readings_fold_shares_the_continuation_with_production() -> Bool {
   output_capture_route_control([
     OutputCaptureReachGroup {
@@ -813,12 +544,6 @@ test fn the_readings_fold_shares_the_continuation_with_production() -> Bool {
   ])
 }
 
-// CONTROL: A SPELLED CALL TO AN ABSENT DECLARATION IS NOT AN EDGE. The population keeps the caller's
-// call to `capture_step` EXACTLY as authored and deletes only the callee's DECLARATION; the verdict must
-// REFUSE. The sibling hop in the same population is asserted still carried, so the refusal is known to
-// come from the missing callee and not from the population collapsing -- which is what makes this a
-// control of the callee-existence conjunct in `output_capture_group_reached` rather than of the caller
-// read. Delete that conjunct and this row goes green over a route whose target does not exist.
 test fn a_spelled_call_to_an_absent_callee_is_not_credited_as_an_edge() -> Bool {
   let caller = output_capture_calling_decl(
     qualified_name: "gunbc.compute.work_provider_local.route_caller",
@@ -844,20 +569,16 @@ test fn a_spelled_call_to_an_absent_callee_is_not_credited_as_an_edge() -> Bool 
     OutputCaptureReachGroup { from: "route_caller", tos: ["capture_step", "sibling_step"] }
   ]
   let sibling_edge_only = [OutputCaptureReachGroup { from: "route_caller", tos: ["sibling_step"] }]
-  // the same caller, both callees declared: carried.
   output_capture_reach_verdict(read: OutputCaptureReachRead {
     home: provider_module,
     file: "dag/gunbc/compute/work_provider_local.dag",
     decls: [caller_also_calls_sibling, capture_step, sibling_step]
   }, groups: both_edges)
-    // the caller's call to `capture_step` is still spelled; its declaration is gone: refused.
     && output_capture_reach_verdict(read: OutputCaptureReachRead {
       home: provider_module,
       file: "dag/gunbc/compute/work_provider_local.dag",
       decls: [caller_also_calls_sibling, sibling_step]
     }, groups: both_edges) == false
-    // and in that SAME population the hop that does have a callee is still carried: the refusal above is
-    // the missing declaration, not a broken caller or an empty read.
     && output_capture_reach_verdict(read: OutputCaptureReachRead {
       home: provider_module,
       file: "dag/gunbc/compute/work_provider_local.dag",

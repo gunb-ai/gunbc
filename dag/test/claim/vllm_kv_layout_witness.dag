@@ -40,9 +40,6 @@ import extdeps.vllm.kv_layout {
 }
 import std.algebra { length }
 
-// The group A head's own two startup lines, 2026-09-05T20:43:56Z. A refused admission is a red
-// fixture, not a second guess: the nested token_count(0) substitute and the unguarded self-call
-// both violated gunbc.design_argument::fail_closed (refuse, never widen) and section 4 (bounded, forward).
 fn w_pool_admission() -> VllmKvPoolAdmission {
   vllm_observed_kv_pool_from_reading(
     tokens: token_count(count: 11767856),
@@ -76,7 +73,6 @@ fn w_reported(pool: VllmObservedKvPool) -> VllmReportedCapacity? {
   }
 }
 
-// The allocator inventory read off the same engine's cache_config_info.
 fn w_layout(groups: List<KvGroupLayout>) -> ResolvedKvLayout {
   resolved_kv_layout(
     allocator_blocks: allocator_block_count(count: 54475),
@@ -89,10 +85,6 @@ fn w_layout(groups: List<KvGroupLayout>) -> ResolvedKvLayout {
   )
 }
 
-// THE ENGINE'S OWN GROUP-AWARE COST, READ BACK OUT OF ITS TWO PRINTED LINES: 54,475 blocks x
-// 1,048,576 context / 11,767,856 tokens = 4,854 blocks for one full-context request. That figure is
-// the engine's own group-aware arithmetic recovered, not re-derived from fields whose reductions
-// differ, and it is the only per-request cost today's evidence yields.
 test fn the_engines_per_request_block_cost_is_recoverable_from_its_printed_lines() -> Bool {
   match w_admitted_pool() {
     Absent => false
@@ -108,15 +100,6 @@ test fn the_engines_per_request_block_cost_is_recoverable_from_its_printed_lines
   }
 }
 
-// THE LIMIT OF TODAY'S EVIDENCE, ASSERTED RATHER THAN ASSUMED. The printed-line check tests the pool
-// line against the concurrency line, and the inventory CANCELS OUT of it -- so swapping in a
-// different engine's inventory leaves it green. This row exists to keep that stated: it is the
-// reason the layout receipt is still required, and the reason no wall here may be described as
-// checking the inventory.
-//
-// The recovered per-request cost DOES move with the inventory (4,854 against group A's 54,475
-// blocks, 4,930 against group B's 55,328), which is what makes the cost a function of the launch
-// while the agreement check is not.
 test fn the_printed_line_check_does_not_see_the_inventory_which_is_why_a_receipt_is_still_needed() -> Bool {
   match w_admitted_pool() {
     Absent => false
@@ -144,8 +127,6 @@ test fn the_printed_line_check_does_not_see_the_inventory_which_is_why_a_receipt
   }
 }
 
-// AND THE CHECK IS NOT VACUOUS: a mistranscribed concurrency line breaks it. Without this row the
-// one above could be satisfied by a function that returns Agree unconditionally.
 test fn a_mistranscribed_concurrency_line_breaks_the_printed_line_check() -> Bool {
   match w_admitted_pool() {
     Absent => false
@@ -161,8 +142,6 @@ test fn a_mistranscribed_concurrency_line_breaks_the_printed_line_check() -> Boo
   }
 }
 
-// THE ENGINE ROUNDS THE PRINTED Nx; INTEGER TRUNCATION OF pool*100/context IS NOT THE PRINT.
-// 4,429 tokens / 1,000 context truncates to 442 hundredths; the engine would print 4.43x.
 test fn a_printed_concurrency_rounded_up_one_hundredth_still_agrees() -> Bool {
   match vllm_observed_kv_pool_from_reading(
     tokens: token_count(count: 4429),
@@ -222,9 +201,6 @@ test fn a_concurrency_figure_bound_to_the_pool_line_is_refused() -> Bool {
   }
 }
 
-// A CONCURRENCY READING FROM ANOTHER BUILD IS NOT THE POOL LINE'S REVISION. Stamping the pool's
-// revision onto the capacity discarded the reading's own observation, so layout_reproduces_reported
-// gated on a revision that never described the concurrency line.
 test fn a_concurrency_reading_from_another_revision_is_refused() -> Bool {
   match w_admitted_pool() {
     Absent => false
@@ -257,11 +233,6 @@ fn w_window(layers: Nat, block: Nat, window: Int) -> KvGroupLayout {
   KvGroupLayout { kind: SlidingWindowAttention { window: token_count(count: window) }, layer_count: attention_layer_count(count: layers), block_size: token_count(count: block), page_size_bytes: w_page_bytes }
 }
 
-// THE DISCRIMINATING ROW FOR THE WHOLE MODULE: two layouts with the SAME allocator inventory and the
-// SAME global block size admit different costs, because the windows and group sizes differ. Any
-// model that reduces capacity to those two fields answers identically for both and is wrong for at
-// least one. The windowed group stops growing at 128 tokens while the full-attention group grows
-// with the sequence, which is exactly the asymmetry `num_gpu_blocks * block_size` erases.
 test fn one_inventory_and_one_block_size_do_not_determine_the_admission_cost() -> Bool {
   let mostly_full = w_layout(groups: [w_full(layers: 40, block: 16), w_window(layers: 21, block: 16, window: 128)])
   let mostly_windowed = w_layout(groups: [w_full(layers: 4, block: 16), w_window(layers: 57, block: 16, window: 128)])
@@ -279,9 +250,6 @@ test fn one_inventory_and_one_block_size_do_not_determine_the_admission_cost() -
   }
 }
 
-// AND WITH NO GROUPS OBSERVED THERE IS NO COST, WHICH IS TODAY'S REAL STATE. Every incarnation this
-// repository can currently observe lands here: the engine does not emit layer count or page size, so
-// the layout is inventory-only and the admission cost refuses rather than guessing one.
 test fn an_unobserved_group_layout_refuses_the_admission_cost() -> Bool {
   (match cold_admission_blocks(layout: w_layout(groups: []), sequence_budget: token_count(count: 500000)) {
      AdmissionCostUnestablished { cause: c } => string_contains(s: c as String, pattern: "unobserved")
@@ -293,10 +261,6 @@ test fn an_unobserved_group_layout_refuses_the_admission_cost() -> Bool {
         })
 }
 
-// THE TWO FORBIDDEN RECONSTRUCTIONS STAY FORBIDDEN, and this module offers no function that performs
-// either. The usage gauge is likewise not occupancy: it counts retained prefix-cache blocks, which
-// is why the group B head read a majority-used pool with nothing running. There is no occupancy
-// predicate to cite; the conversion's absence is the coverage.
 test fn neither_reconstruction_is_authoritative_and_usage_is_not_occupancy() -> Bool {
   !vllm_pool_reconstruction_is_authoritative(r: BlockCountTimesBlockSize)
     && !vllm_pool_reconstruction_is_authoritative(r: UtilizationTimesTotalMemory)
@@ -306,10 +270,6 @@ test fn neither_reconstruction_is_authoritative_and_usage_is_not_occupancy() -> 
         })
 }
 
-// A FREE COUNT LARGER THAN THE INVENTORY REFUSES. It was clamped to zero-free, which is the most
-// alarming answer available and reached by fabrication -- an impossible reading rendered as a
-// saturated engine, indistinguishable from a real one. The two numbers came from different launches
-// and the only honest output says so.
 test fn a_free_count_exceeding_the_inventory_refuses_rather_than_reading_as_saturated() -> Bool {
   match allocator_usage(layout: w_layout(groups: []), free_blocks: allocator_block_count(count: 99999)) {
     FreeCountImpossible { free_blocks: f, allocator_blocks: a } =>
@@ -318,10 +278,6 @@ test fn a_free_count_exceeding_the_inventory_refuses_rather_than_reading_as_satu
   }
 }
 
-// A WINDOWED GROUP WITH NO WINDOW IS NOT WRITABLE. The window used to sit beside the kind as an
-// optional field, so that state typechecked and the cost function charged it as full attention --
-// a malformed layout yielding a plausible number instead of a refusal. The constructor below is the
-// only way to build a windowed group, and it demands the window.
 test fn a_windowed_group_carries_its_window_by_construction() -> Bool {
   let g = w_window(layers: 1, block: 16, window: 128)
   (match g.kind { SlidingWindowAttention { window: w } => token_count_value(t: w) == 128  _ => false })
@@ -343,15 +299,6 @@ test fn a_zero_layer_group_refuses_rather_than_looking_free() -> Bool {
   }
 }
 
-// ── THE BYTE-LEVEL TWIN: page_size_bytes RETURNS WITH ITS CONSUMER ──────────────────────────────
-//
-// cold_admission_bytes is the byte projection the unified-memory admission prices against, and it
-// carries the block fold's own walls: a group is its block cost times ITS OWN page size, the
-// windowed group caps at its window, the mamba group is one state per sequence regardless of
-// length, and the refusal arms are the same arms the block fold refuses -- an unobserved group
-// population, an empty budget, a budget past the cap, a zero block size. page_size_bytes was
-// removed while nothing read it; it returns here WITH this fold, which is the only shape a
-// restored field should return in.
 test fn a_groups_byte_cost_is_its_block_cost_times_its_page() -> Bool {
   match cold_admission_bytes(layout: w_layout(groups: [w_full(layers: 40, block: 16)]), sequence_budget: token_count(count: 500000)) {
     AdmissionByteCostBytes { bytes: b } => byte_size_count(b: b) == 81920000000
@@ -409,18 +356,6 @@ test fn the_byte_fold_refuses_where_the_block_fold_refuses() -> Bool {
     })
 }
 
-// ── THE RESOLVED ALLOCATION PLAN: THE EMISSION THAT CLOSES THE GROUP-METADATA GAP ────────────────
-//
-// THE PLAN'S CONTRACT, witnessed end to end on designed captures: a complete capture mints, and
-// the plan reproduces the engine's printed capacity as an independent control -- the sum of the
-// per-group blocks the EMISSION vouched for at its requested length, against the printed
-// concurrency line, neither side knowing the other. THE DISCRIMINATING ARMS: an incomplete
-// capture refuses naming the unvouched fields; a foreign revision refuses; a wrong printed line
-// contradicts with the predicted figure carried; a revision split between plan and printed lines
-// refuses as one-engine evidence; the consumer fold re-derives blocks at ANOTHER length from the
-// growth parameters; and the layout projection feeds the arm-side folds without a second
-// taxonomy. THE EMISSION ITSELF IS A FOLLOW-UP: no claim here asserts a live engine emitted one.
-
 fn wp_group(identity: NonEmptyStr, kind: KvGroupKind, layers: Nat, block: Nat, page: Nat, tokens_per_state: Nat, max_use: Nat, blocks_at: Nat) -> KvAllocationPlanCaptureGroup {
   KvAllocationPlanCaptureGroup {
     identity: Present { value: identity },
@@ -460,7 +395,6 @@ fn wp_plan(capture: KvAllocationPlanCapture) -> ResolvedKvAllocationPlan? {
   }
 }
 
-// A REPORTED CAPACITY AT A GIVEN HUNDREDTHS FIGURE, bound to its MaximumConcurrency line.
 fn wp_reported(tokens: Nat, hundredths: Nat) -> VllmReportedCapacity? {
   match vllm_observed_kv_pool_from_reading(
     tokens: token_count(count: tokens),
@@ -487,10 +421,6 @@ fn wp_reported(tokens: Nat, hundredths: Nat) -> VllmReportedCapacity? {
   }
 }
 
-// THE CLEAN CONTROL: one full-attention group admitting 65,536 blocks for the full-context
-// request, an inventory of 65,536 blocks, and a printed 1.00x -- the plan reproduces the printed
-// capacity from the emission's own figures, and the grouping/padding decision travels with the
-// plan as a vouched field, not an inference.
 test fn a_complete_plan_reproduces_the_printed_capacity_as_the_independent_control() -> Bool {
   let capture = wp_capture(groups: [
     wp_group(identity: "sparse-mla" as NonEmptyStr, kind: FullAttention, layers: 1, block: 16, page: 65536, tokens_per_state: 16, max_use: 4294967296, blocks_at: 65536),
@@ -521,9 +451,6 @@ test fn a_complete_plan_reproduces_the_printed_capacity_as_the_independent_contr
     })
 }
 
-// THE MISSING-FIELD WALLS: a group row missing its page bytes refuses naming page_size_bytes; a
-// capture missing the grouping/padding decision refuses naming it; the refusal is the mint's, not
-// a downstream parse.
 test fn an_incomplete_capture_refuses_naming_the_unvouched_fields() -> Bool {
   let no_page = wp_capture(groups: [
     KvAllocationPlanCaptureGroup {
@@ -559,8 +486,6 @@ test fn an_incomplete_capture_refuses_naming_the_unvouched_fields() -> Bool {
     })
 }
 
-// THE REVISION WALL: the capture's field set is a property of the upstream revision that emitted
-// it; an unread revision is not trusted.
 test fn a_capture_from_an_unread_revision_refuses_instead_of_being_trusted() -> Bool {
   let foreign = vllm_source_revision(
     repository: "github.com/vllm-project/vllm" as NonEmptyStr,
@@ -583,17 +508,6 @@ test fn a_capture_from_an_unread_revision_refuses_instead_of_being_trusted() -> 
   }
 }
 
-// THE CONTROL'S DISCRIMINATING ARMS: a printed line that does not match the plan's own figures
-// contradicts with the PREDICTED figure carried (the plan says 1.00x; a garbled 11.22x print
-// contradicts, predicted 100 hundredths against reported 1122); and a plan from another revision
-// cannot control this revision's printed lines -- the control refuses at the revision wall, and
-// the mint refuses such a capture even earlier, so a revision split has no green path. THE
-// FOREIGN REVISION IS 1967a5627 — the corpus' previously-modeled revision, still cited by
-// runtime_defaults and now unread at the plan mint since the 2026-09-25 advance to the patched
-// 8d09804 source: a live-plan-shaped record claiming the pre-patch tree is precisely the split
-// this arm exists to refuse. THE REVISION-SPLIT PLAN IS CONSTRUCTED DIRECTLY because the mint
-// refuses foreign revisions by design: the only way to hold such a plan is to build it, which is
-// the supplied value this claim discriminates against.
 test fn the_control_contradicts_a_wrong_printed_line_and_refuses_a_revision_split() -> Bool {
   let capture = wp_capture(groups: [
     wp_group(identity: "sparse-mla" as NonEmptyStr, kind: FullAttention, layers: 1, block: 16, page: 65536, tokens_per_state: 16, max_use: 4294967296, blocks_at: 65536),
@@ -649,10 +563,6 @@ fn wp_pre_patch_revision_plan() -> ResolvedKvAllocationPlan {
   }
 }
 
-// THE CONSUMER FOLD AT ANOTHER LENGTH: the plan's growth parameters re-derive the admission cost
-// at 500,000 tokens -- the full group at 16-token blocks, the mamba states at their tokens-per-
-// state width regardless of length, and the KPool group at one entry per four tokens with blocks
-// counted in entries.
 test fn the_consumer_fold_rederives_blocks_at_another_length_from_the_growth_parameters() -> Bool {
   let capture = wp_capture(groups: [
     wp_group(identity: "sparse-mla" as NonEmptyStr, kind: FullAttention, layers: 11, block: 16, page: 8192, tokens_per_state: 16, max_use: 5905580032, blocks_at: 720896),
@@ -669,9 +579,6 @@ test fn the_consumer_fold_rederives_blocks_at_another_length_from_the_growth_par
   }
 }
 
-// THE LAYOUT PROJECTION: the arm-side folds consume ResolvedKvLayout, and the plan projects onto
-// it by construction -- the groups carry the same growth taxonomy, the layer counts come from the
-// emission's own layer identities, and the layout's revision is the plan's runtime.
 test fn the_layout_projection_feeds_the_arm_side_folds_without_a_second_taxonomy() -> Bool {
   let capture = wp_capture(groups: [
     wp_group(identity: "sparse-mla" as NonEmptyStr, kind: FullAttention, layers: 11, block: 16, page: 8192, tokens_per_state: 16, max_use: 5905580032, blocks_at: 720896),
@@ -690,8 +597,6 @@ test fn the_layout_projection_feeds_the_arm_side_folds_without_a_second_taxonomy
   }
 }
 
-// THE ZERO WALLS TRAVEL WITH THE PLAN: a complete capture of a group with a zero-byte page is a
-// complete capture of a broken engine, and the mint refuses rather than pricing it.
 test fn a_zero_wall_in_a_group_refuses_the_plan() -> Bool {
   match resolved_kv_allocation_plan_from_capture(capture: wp_capture(groups: [
     wp_group(identity: "sparse-mla" as NonEmptyStr, kind: FullAttention, layers: 1, block: 16, page: 0, tokens_per_state: 16, max_use: 0, blocks_at: 65536),

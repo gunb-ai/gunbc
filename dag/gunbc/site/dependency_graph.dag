@@ -54,8 +54,6 @@ fn dependency_graph_row(item: DependencyGraphItem, role: String, selected: Bool)
     el_class("span", "issue-dag-status", [status_badge(label: item.status)]),
   ])
 }
-// A one-hop directed graph: each emitted path has exactly one authored dependency.
-// Membership is deliberately supplied by the caller outside this graph, never as an edge.
 fn dependency_graph(current: DependencyGraphItem, prerequisites: List<DependencyGraphItem>, dependents: List<DependencyGraphItem>) -> Fragment {
   let g = dependency_graph_geometry
   let selected_index = count(prerequisites)
@@ -68,7 +66,6 @@ fn dependency_graph(current: DependencyGraphItem, prerequisites: List<Dependency
   ])
 }
 
-// Aggregate nodes retain their relation to the selected issue while branches expand independently.
 fn dependency_graph_branch(item: DependencyGraphItem, current: DependencyGraphItem, upstream: Bool) -> Fragment {
   el_attrs("div", [attr(name: "class", value: "issue-dag-branch-node"), attr(name: "data-state", value: dependency_graph_state(item: item, selected: false)), attr(name: "data-from", value: if upstream { item.id } else { current.id }), attr(name: "data-to", value: if upstream { current.id } else { item.id })], [dependency_graph_row(item: item, role: if upstream { "Prerequisite" } else { "Depends on this issue" }, selected: false)])
 }

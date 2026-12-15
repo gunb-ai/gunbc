@@ -86,9 +86,6 @@ fn leader_is_absent(spawned_pid: Int) -> Bool {
   }
 }
 
-// kill(2): -1 signals every process the caller may signal, 0 the caller's own group. Only a pid the
-// spawn lifecycle could have minted as a group leader (above 1) becomes a ProcessGroupLeader; the
-// group signal takes that type, so the unsafe pids have no route to the argv.
 test fn a_group_signal_has_no_route_from_pid_1_0_or_a_negative_pid() -> Bool {
   leader_is_absent(spawned_pid: 1)
     && leader_is_absent(spawned_pid: 0)
@@ -105,9 +102,6 @@ fn finished_124(lower: Second?, upper: Second?) -> HarnessShellJob {
   )
 }
 
-// The standing of a FINISHED job is read from the interval [last_seen_running, elapsed_at_reap] bracketing
-// its exit instant, never the clock at render (the fixture's started_at is 1970) and never the reap
-// instant alone: reaping late bounds the exit from above only.
 test fn a_finished_jobs_standing_is_the_stored_interval_not_the_clock_at_render() -> Bool {
   (match harness_job_backstop_standing(job: finished_124(lower: Present { value: second(count: 5) }, upper: Present { value: second(count: 10) }), code: 124) {
     JobOwnExit => true
@@ -158,10 +152,6 @@ test fn a_124_seen_running_a_second_past_the_backstop_is_the_backstop_and_a_code
     })
 }
 
-// Elapsed time is a difference of whole-second floors: a reading B may be a real 0.01 s short of B, so a
-// lower bound proves the backstop only at B + 1 s, and an upper bound proves an own exit only below B - 1 s.
-// Backstop 20 s. Each claim below is the boundary reading on one side; the neighbour on the proven side is
-// asserted beside it.
 test fn a_lower_bound_at_the_backstop_is_undecided_not_the_backstop() -> Bool {
   (match harness_backstop_standing(code: 124, lower: Present { value: second(count: 20) }, upper: Present { value: second(count: 25) }, backstop: second(count: 20)) {
     JobBackstopHit => false
@@ -196,11 +186,6 @@ test fn an_upper_bound_two_seconds_under_the_backstop_is_an_own_exit() -> Bool {
   })
 }
 
-// THE SINGLE-PROCESS SIGNAL GETS THE SAME CONSTRUCTION. posix.Signal.TerminateProcess takes an
-// extdeps.posix.process SignalTargetPid, so `kill -TERM -1` (every process the caller may signal), `kill -TERM 0`
-// (the caller's own group) and `kill -TERM 1` (init) have no route to the argv; neither does a decimal beyond
-// pid_t, which a realization narrowing it to 32 bits could wrap negative. The text form admits only the exact
-// decimal, so padding, a sign or a newline is refused rather than normalized into some other pid.
 fn signal_target_is_absent(pid: Int) -> Bool {
   match signal_target_pid(pid: pid) {
     Absent => true

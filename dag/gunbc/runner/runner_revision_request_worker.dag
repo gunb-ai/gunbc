@@ -16,8 +16,6 @@ import gunbc.runner.runner_revision_job_spec { RevisionJobSpec, decode_revision_
 import gunbc.runner.runner_revision_job_main { revision_job_slot }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 
-// A worker invocation plan, with no start privilege. An operator-installed
-// systemd path unit activates the declared slot when pending/ is nonempty.
 type RevisionRequestWorkerPlan {
   request: HostAcceptedRequest
   spec: RevisionJobSpec
@@ -25,9 +23,6 @@ type RevisionRequestWorkerPlan {
   executor: DeclarationRef
 }
 
-// The API key selects the accepted request's principal, not a root operation.
-// The worker consumes that existing durable acceptance and its exact payload;
-// it cannot substitute a new body when selecting the revision-job executor.
 fn revision_request_worker_plan(context: RevisionRequestContext,
   request: HostAcceptedRequest, slot_instance: String) -> Result<RevisionRequestWorkerPlan, String> {
   if (request.root != context.request_root) {
@@ -45,16 +40,6 @@ fn revision_request_worker_plan(context: RevisionRequestContext,
   }
 }
 
-// Execution frontier: an operator-approved install must converge the systemd
-// path unit watching pending/, activating the declared slot. The HTTP service
-// has no sudo/start operation. Controls must reject adding such an operation.
-// The drain binds the full observed invocation in its first request claim and
-// reconciles unfinished bindings before fresh work. Receipt plus owned stop and
-// cleanup readback is required before settlement can free the user slot.
-
-// The execution claim is create-once for the accepted identity, in the same
-// request store. It does not release or replace the per-user responsibility.
-// Restart never reclaims it by worker-name equality; recovery must reconcile.
 type RevisionRequestClaim sole_constructor {
   request: HostAcceptedRequest
   worker: DurableHoldOwnerRef
@@ -100,9 +85,6 @@ fn revision_request_claim_wire(request: HostAcceptedRequest, worker: DurableHold
   ])) as NonEmptyStr
 }
 
-// A sealed acquisition is historical evidence, not a permanently fresh reading.
-// The launch/settlement owner must call this under its execution interlock. This
-// observer does not authorize or start anything, and does not release the slot.
 fn revision_request_claim_is_current(context: RevisionRequestContext,
   claim: RevisionRequestClaim) -> Result<Bool, String> {
   if (context.request_root != claim.request.root) { return Err { value: "request claim belongs to another store" } }

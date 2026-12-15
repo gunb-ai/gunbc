@@ -26,11 +26,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [extdeps.languages.rust.compiler_phases.rustc_error_index_authority]
 }
 
-// Rust 1.93 / rustc-dev-guide names, in compilation order. Cargo check requests metadata and
-// therefore observes Parse through Borrowck; MIR optimization, Codegen and Linking are modeled as
-// real later rustc phases but are outside that instrument's reach. Expansion and resolution are
-// interleaved internally; this order is the user-visible progress order documented by the guide,
-// not a claim that rustc offers a stable stop-after-expand or stop-after-resolve switch.
 type RustcPhase
   = Parse
   | Expand
@@ -97,11 +92,6 @@ fn rustc_error_code_authority(code: String) -> ExternalAuthority {
   }
 }
 
-// The error index entries describe the judgment that issues each code. These are exactly the
-// coded diagnostics observed in the XL-0 emitted-00_compile history: name lookup codes are Resolve,
-// type/inference/trait/pattern codes are Typeck, and move/borrow codes are Borrowck. A code absent
-// from this cited population is not guessed from its number; rustc_error_code_phase returns the
-// explicit Unplaced arm.
 data rustc_error_code_phase_rows: List<RustcErrorCodePhaseRow> = [
   RustcErrorCodePhaseRow { code: "E0422", phase: Resolve, authority: rustc_error_code_authority(code: "E0422") },
   RustcErrorCodePhaseRow { code: "E0425", phase: Resolve, authority: rustc_error_code_authority(code: "E0425") },

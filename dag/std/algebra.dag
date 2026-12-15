@@ -68,9 +68,6 @@ type Ring<T> {
   one: T
 }
 
-// A total order on T: `compare` is total, antisymmetric and transitive, its result the one
-// three-valued carrier `Ordering`. Ordered algebras compose it (OrderedRing.order, Field.order)
-// instead of restating compare beside their operations; lt/le/gt/ge are derived from it.
 type TotalOrder<T> {
   compare: fn(T, T) -> Ordering
 }
@@ -122,25 +119,6 @@ type PointwisePower<T> {
   member: fn(T) -> Bool
 }
 
-// THE FINITE POWER SET -- Pfin, the set of FINITE subsets -- is the enumerable counterpart of
-// `PointwisePower` above, which presents the full power set as a characteristic function. The two
-// sit on the SUPPORT axis exactly as `PartialFunction` and `FinitelySupportedFunction` do below:
-// one answers membership and nothing else, the other can be walked.
-//
-// AUTHORED HERE BECAUSE THE CONCEPT WAS ALREADY IN TREE UNDER A BORROWED NAME. Every language that
-// carries an algebra inhabitant row files the finite-set realization under `"BooleanAlgebra"`:
-//
-//   rust        BTreeSet<{0}>            go          map[{0}]struct{}
-//   python      set[{0}]                 typescript  Set<{0}>
-//
-// Four independent realizations, four finite-set containers, not one lattice among them -- while
-// the TYPE `BooleanAlgebra<T>` is `{ meet, join, complement, top, bottom }` and its only
-// construction in the corpus is `v2.std.logic` `bool_boolean_algebra`, a genuine Boolean algebra
-// over `Bool`. The realization roster and the type disagreed about what the name meant, and the
-// rust roster carried the tell outright: the `"BooleanAlgebra"` and `"PointwisePower"` rows were
-// BYTE-IDENTICAL, two algebra names resolving to one realization with nothing saying which was
-// which. This declaration takes the finite-set concept out from under the lattice's name; the
-// lattice keeps its name, its type and its one construction site unchanged.
 type FinitePowerSet<T> {
   member: fn(T) -> Bool
   union: fn(FinitePowerSet<T>) -> FinitePowerSet<T>
@@ -159,30 +137,10 @@ fn freemonoid_empty<T>() -> FreeMonoid<T> {
   Empty
 }
 
-// THE COST IS CHARGED IN THE RIGHT OPERAND, AND THE RIGHT-FOLD THIS REPLACED CHARGED THE LEFT.
-// `concat` is the primitive two-list append; `std.primitives` `concat_contract` declares its
-// persistent carrier cost as `log(n + m)`. The `fold_list_right` form that stood here walked
-// its LEFT operand instead, one `Cons` per element, so an accumulate-on-the-left fold paid the
-// whole accumulator at every step and came out quadratic in the accumulated length --
-// `list_snoc_item` below is exactly that shape, which is why it inherited the defect, and it is
-// the shape the corpus uses wherever it builds a list by appending. Routing to the primitive
-// makes the singleton case constant and the general case linear in the appended side only.
-// gunbc.design_argument::how_to_work fixes a proven cost-shape defect at the root rather than per callsite.
 fn list_append<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> {
   concat(left, right)
 }
 
-// `list_push` is the primitive single-item append (amortized O(log n) on the persistent
-// carrier); routing through list_append paid a full O(n) right-fold per snoc, which made
-// every build-by-appending accumulator quadratic — measured on the first-set union fold in
-// the self-hosted parser (2026-09-09, required-v2-native lane work).
-// `list_push` is FreeMonoid's own snoc: the one declared home of the primitive single-item append.
-// Its template row is `free_monoid_collection_templates` list_push; this fn is the importable
-// callable for it, so a caller reaches it by `import std.algebra { list_push }` and not through the
-// ambient primitive tier; the std.primitives list_push_contract row that admitted the bare name is
-// retired. std.algebra imports neither std.primitives nor std.types (a cycle). Realization:
-// HostRealizedSeam self-call (`rust_host_bridge_shapes` list_push row), selected by this
-// declaration's projection row.
 fn list_push<T>(xs: FreeMonoid<T>, item: T) -> FreeMonoid<T> {
   list_push(xs: xs, item: item)
 }
@@ -196,49 +154,10 @@ type FreeSemigroup<T> {
   tail: FreeMonoid<T>
 }
 
-// FreeSemigroup is the free SEMIGROUP over T exactly as FreeMonoid is the free MONOID over T.
-// The head field is the construction wall: an empty inhabitant has no representation.
-
-// TWO AXES, THREE INHABITED CORNERS. The family below is a 2x2 space and the corpus lives in
-// three of its corners, so three carriers are authored and the fourth is named rather than
-// silently omitted.
-//
-// TOTALITY -- does the function answer at every point (`fn(K) -> V`) or may it decline
-// (`fn(K) -> V?`) -- is independent of SUPPORT -- does it differ from the absent value at
-// finitely many points, so that it can be enumerated, or at arbitrarily many, so that it cannot.
-//
-//                   arbitrary support           finite support
-//   total           TotalMap                    (uninhabited)
-//   partial         PartialFunction             FinitelySupportedFunction
-//
-// The uninhabited corner is REPRESENTABLE, not impossible: a total function taking a non-default
-// value at finitely many points is a perfectly good object. It is unauthored because no corpus
-// site needs one. The condition that fills it is a site that must both answer everywhere and be
-// enumerated; author it then, and not before.
-//
-// The predicate family sits on the same support axis one row up: `PointwisePower` is the full
-// power set presented as a characteristic function, and its finite counterpart has no carrier
-// yet -- see the `Set` alias in `std.types` for that open half and its trigger.
 type PartialFunction<K, V> {
   lookup: fn(K) -> V?
 }
 
-// FINITE SUPPORT IS WHAT MAKES THE ENUMERATION SURFACE HONEST. Everything below `lookup` here --
-// keys, values, size, and the insert/merge that must preserve them -- is answerable only because
-// the support is finite. That is exactly why these rows may not sit on `PartialFunction`: an open
-// partial function cannot produce `map_keys` at all, and until this split every one of the 145
-// `Map { lookup: .. }` literals in the corpus named a carrier promising ten operations it
-// supplied one of. Measured before the split: 0 of those 145 supplied any field beyond `lookup`.
-//
-// `lookup` appears on BOTH carriers rather than being inherited, because the substrate has no
-// subtyping: a finite map really does answer lookup, and saying so twice is the honest encoding
-// of "this one can do everything that one can, and more".
-//
-// `lookup` and `get` remain two template spellings of the keyed read. The named fn
-// `collection_map_get_shape` (free-call / import identity) is deleted; `map_lookup` is the
-// surviving free fn. `map_get` remains an inline METHOD template on these carriers so a
-// receiver call binds by inhabitance, not by import. That is the same operation as
-// `map_lookup`, held twice, until v1 method uses migrate or a dedicated rename.
 type FinitelySupportedFunction<K, V> {
   lookup: fn(K) -> V?
   empty: FinitelySupportedFunction<K, V>
@@ -252,22 +171,6 @@ type FinitelySupportedFunction<K, V> {
   size: fn() -> Int
 }
 
-// THE MAP-LITERAL INTRODUCTION: the declaration a map literal `{ "k": v, .. }` elaborates to, as
-// `FreeMonoid` is the one a list literal elaborates to (v2.std.map_introduction carries its head
-// path and constructor). It is NOT a second
-// constructor of the carrier: it is the carrier's own insert (the `map_insert` row of
-// `finitely_supported_function_templates`) folded over the kernel empty-collection constructor
-// `empty_map` (not a template row), in
-// authored order. It lives HERE, below `std.types`, because `std.types`' own map literals elaborate
-// to it; a home that imports `std.types` (v2.std.collection) would close an import cycle.
-//
-// The fold's last-write-wins is unobservable on every accepted program: the one writer that builds
-// this call (v2.compiler.resolve, the map arm) refuses a repeated key BEFORE it builds it
-// (v2.std.map_introduction map_introduction_duplicate_key). A caller that bypasses that writer and
-// calls this directly with a repeated key gets insert's semantics, which is what it asked for.
-// The result is spelled `FinitelySupportedFunction<K, V>`, this module's own declaration: std.types Map is
-// an alias of it and std.algebra cannot import std.types (it would close an import cycle). The seed types
-// `empty_map()` only under a keyed-collection expectation, which that spelling satisfies.
 type MapIntroductionEntry<K, V> {
   key: K
   value: V
@@ -282,17 +185,6 @@ fn map_entry_insert<K, V>(acc: FinitelySupportedFunction<K, V>, entry: MapIntrod
   map_insert(acc, entry.key, entry.value)
 }
 
-// MOVED HERE from `v2.std.collection` by the change that split `PartialFunction`. They are the
-// total corner of the family above, and leaving them in a different module from their own axis is
-// where a fork starts. `TotalPolicy` travels with `TotalMap` rather than staying behind: it is the
-// same total lookup carrying a context argument, and splitting a pair across two modules is the
-// thing this change exists to stop doing.
-//
-// Both had ZERO code consumers at the time of the move -- one declaration each and two prose cells
-// in `gunbc.plans.self_applying_lenses (deleted 2026-11-08)`, which marks `table_decision_tree` as an Unrealized
-// scaffold and names these as its target substrate rows. So they are carriers authored ahead of a
-// consumer that a plan does declare, which is weaker than an untracked scaffold and stronger than
-// healthy. The home is the cheap part of the answer; the consumer is that plan's to land.
 type TotalMap<K, V> {
   lookup: fn(K) -> V
 }
@@ -344,22 +236,6 @@ type ContainerSource
   = SameAsReceiver
   | Named { name: String }
 
-// RECEIVERELEMENTORSELF is the dual-form argument of a free-monoid operation: the value that lands
-// in this position is EITHER an element (the snoc form) OR the free monoid itself (the concat form),
-// and WHICH it is is answered by the value's own shape, never by its name. It exists because
-// `append`'s row claimed `ReceiverElement` and nothing honoured the claim: the model's interpreter
-// routes `append` through the `method_call.concat` arm, which merges `value_to_list_carrier(arg)`
-// when the argument is a list and pushes the argument as ONE item otherwise (the same arm serves
-// `concat` and `push`), and the Rust realization lowers a list-shaped appended argument to
-// `v1_rt::rc_list_concat` (list ++ list) and only a non-list one to the `rc_vec_push` snoc bridge
-// (v1.compiler.emit_rust `rust_append_call_is_concat_form`). Read as a plain `ReceiverElement`, a
-// call `append(acc, [v])` claimed the appended LIST was an element, so an open accumulator
-// (a fold's `init: []`, whose element type the seed has not pinned) was typed `List<List<T>>` and
-// the emitted closure was refused by rustc with E0308 -- the seed reported the claim, the model and
-// the realization both refused it. The single-item form is NOT this position: `list_push` is
-// FreeMonoid's declared home for a snoc and keeps `ReceiverElement` (see the row census in
-// v1.compiler.infer_types `type_is_ordered_element_run`). Which way a call goes is judged by ONE predicate,
-// shared with the emitter, so infer and the realization cannot answer the same question apart.
 type AlgebraTypeTemplate
   = ReceiverSelf
   | ReceiverElement
@@ -385,26 +261,6 @@ type CostShape
   | ShapeIterateBody
   | ShapeSortBody
 
-// THE STRUCTURED FORM OF THIS FACT IS NOT DECLARED HERE, AND THE FIRST REVISION OF THIS WORK
-// DECLARED IT ANYWAY. CostShape names a growth RANK and nothing else, so it cannot distinguish an
-// operation whose work is linear in BOTH operands from one linear in only the right operand -- both
-// are "linear" -- and that distinction is the whole of the concat specimen in
-// gunbc.recurring_failure_mode lens_prices_the_authority_while_the_lane_runs_the_realization. The
-// repair needs a cost expression over NAMED operands, and this module minted one: a sum-of-products
-// grammar of constant, log, linear and linearithmic factors.
-//
-// THAT WAS A FAILED DECOMPOSITION (gunbc.design_argument::minimize_redundancy): std.induction CostBound ALREADY owns exactly
-// that grammar -- AtomicCost PolyCost/LogCost over a named param, ProductBound for a product,
-// SumOfProductsBound for a sum of products -- and owns it more completely, with fractional and
-// log-based exponents this corpus already uses. cost_nlogn IS linearithmic and cost_graph_linear IS
-// the concat specimen, both already written. Minting a second grammar here would have put two names
-// on one concept (section 3) in the same change that argued against exactly that one field over, in
-// the module whose subject is a cost authority disagreeing with itself.
-//
-// So the structured cost of an operation is a std.induction CostBound, and CostShape remains what
-// it always was: a coarse rank for the sites that only need one. The projection between them lives
-// with the growth derivation in std.induction, beside the carrier it reads.
-
 type AlgebraFieldTemplate {
   name: String
   param_types: FreeMonoid<AlgebraTypeTemplate>
@@ -415,32 +271,14 @@ type AlgebraFieldTemplate {
   callback_element_position: Int?
 }
 
-// THE FILTER OPERATION, declared at its own path: `std.algebra.filter` IS the operation, so a fully
-// qualified path resolves to it (gunbc.rung_drop collection_roster_bare_heads_admitted_until_named_identities_are_qualified's
-// restoration trigger) and v2.compiler.fold_lowering derives the roster's filter row from THIS declaration rather than
-// restating it. It is this one template, not a second encoding of its fields and not the spelling of
-// `name`. Roster rows and emission membership both consume it; a rename of the method token must not
-// disarm the wall. The callable at the operation path is std.algebra.filter below; a call whose head
-// resolves to that declaration is admitted by the resolved declaration path, never by a spelling,
-// and it lowers to the same Loop the admitted bare head lowers to.
 data filter_roster_signature: AlgebraFieldTemplate = {
   name: "filter", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: NamedTemplate { name: "Bool" } }], return_type: ReceiverSelf, size_effect: Present { value: IdentityEffect }, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 }
 }
 
-// Collection fold is this one template, declared once for both collection profiles that carry it,
-// and its param_types IS the free-call signature, receiver first, the same convention as `map` and
-// `filter` (and the one v1.compiler.method pair_declared_names reads when it pairs `names: ["xs", ..]`
-// with a row). The receiver slot was missing here while every sibling carried it, so the row did not
-// say where the step sits in `fold(xs, init, step)`; v2.compiler.fold_lowering reads that position
-// from this row through template_step_position rather than from a literal index.
 data fold_roster_signature: AlgebraFieldTemplate = {
   name: "fold", param_types: [ReceiverSelf, AlgebraTypeVariable { id: "FoldAccumulator" }, CallableOf { params: [AlgebraTypeVariable { id: "FoldAccumulator" }, ReceiverElement], return_type: AlgebraTypeVariable { id: "FoldAccumulator" } }], return_type: AlgebraTypeVariable { id: "FoldAccumulator" }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 1 }
 }
 
-// The collection callback operations, each ONE template declared once and referenced from every profile
-// list that carries it, as filter and fold are. A named row is what a realized call head binds to
-// (v2.compiler.fold_lowering fold_family_realization), and one row per operation removes the copy each
-// list used to hold.
 
 data map_roster_signature: AlgebraFieldTemplate = {
   name: "map", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: AlgebraTypeVariable { id: "MappedElement" } }], return_type: ContainerOf { source: SameAsReceiver, element: AlgebraTypeVariable { id: "MappedElement" } }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 }
@@ -458,72 +296,27 @@ data all_roster_signature: AlgebraFieldTemplate = {
   name: "all", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: NamedTemplate { name: "Bool" } }], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 }
 }
 
-// THE FREE-MONOID CONCATENATION, NAMED so a v2 call head binds to it: v2.compiler.fold_lowering
-// collection_roster_rows carries it as a RosterFreeMonoidPrimitiveCall row, and v2.compiler.infer types the call by
-// this row's param_types/return_type with ReceiverSelf instantiated at the free monoid. The realization is
-// the declared primitive (std.primitives concat_contract), whose persistent-carrier cost log(n + m) is the
-// cost authority; this row's ShapeLinearScan disagrees with it, and that is
-// gunbc.recurring_failure_mode primitive_operation_carries_two_cost_authorities, not resolved here.
 data concat_roster_signature: AlgebraFieldTemplate = {
   name: "concat", param_types: [ReceiverSelf, ReceiverSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none
 }
 
-// THE SIZE ROW'S SIGNATURE, stated beside the authority it signs and NOT a second name for the operation:
-// the size operation is `length` (std.algebra::length, the one size authority -- import-cut ruling
-// gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06, decision A1), and v2.compiler.fold_lowering
-// collection_roster_rows derives the roster's size row's DECLARING IDENTITY from that declaration while typing the
-// call by THIS row. Nothing calls this row; a call at the size operation is std.algebra.length(xs). Its `name` field
-// is the legacy bare-head spelling the seven-head rung still admits (gunbc.rung_drop
-// collection_roster_bare_heads_admitted_until_named_identities_are_qualified), which the site-qualification PR rewrites
-// to std.algebra.length(. ITS RESULT IS A STATED Int, A DECLARED DEPARTURE from the Nat the other size rows carry --
-// the declared drop gunbc.rung_drop collection_count_result_stated_int_until_declared_results_are_judged, whose
-// restoration trigger moves with the row unchanged.
 data length_roster_signature: AlgebraFieldTemplate = {
   name: "count", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "Int" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none
 }
 
-// THE SEVEN ROSTER OPERATIONS, EACH AT ITS OWN PATH AS A CALLABLE DECLARATION. A fully qualified
-// path (std.algebra.fold, std.algebra.map, std.algebra.all, std.algebra.filter, std.algebra.any,
-// std.algebra.concat; the size operation is std.algebra.length above) resolves to the operation the
-// roster row admits, which is the restoration trigger of gunbc.rung_drop
-// collection_roster_bare_heads_admitted_until_named_identities_are_qualified. Each fn below states
-// its relationship: it is the operation's CALLABLE IDENTITY, delegating to the ONE established
-// authority for its computation (fold_list, list_map, for_all, list_snoc_item over list_push,
-// list_append) -- no second implementation is written here. A call whose head RESOLVES to one of
-// these paths (qualified, or bare through the declared roster rung) is lowered by v2.compiler
-// .body_lowering_fold at the roster row keyed on the RESOLVED DECLARATION IDENTITY -- the same Loop
-// the admitted bare head lowers to -- so the body below is the operation's stated computation,
-// compiled and read by every consumer that treats the declaration as code, never a fork of the
-// desugaring (gunbc.design_argument::single_authority). The signature the call is TYPED by is the
-// matching *_roster_signature template above; a wrong-arity call refuses located. These fns carry
-// no new binder, import or exception (gunbc.design_ruling
-// ::import_cut_series_exceptions_retired_by_series_end_2026_12_06).
 
-// THE FOLD OPERATION'S CALLABLE IDENTITY at std.algebra.fold. Delegates to the one fold authority
-// std.algebra.fold_list; the roster row RosterAuthoredStep desugars a resolved call at this path to
-// the same Bind+Loop the bare admitted head lowers to (v2.compiler.fold_lowering fold_recurrence_encoding).
 fn fold<T, A>(xs: FreeMonoid<T>, init: A, f: fn(A, T) -> A) -> A {
   fold_list(xs: xs, empty: init, cons: f)
 }
 
-// THE MAP OPERATION'S CALLABLE IDENTITY at std.algebra.map. Delegates to the one map authority
-// std.algebra.list_map; a resolved call desugars at the CallbackMapsToCons row to the same Loop the
-// bare admitted head lowers to.
 fn map<T, U>(xs: FreeMonoid<T>, f: fn(T) -> U) -> FreeMonoid<U> {
   list_map(xs: xs, f: f)
 }
 
-// THE ALL OPERATION'S CALLABLE IDENTITY at std.algebra.all. Delegates to the one universal-quantifier
-// authority std.algebra.for_all; a resolved call desugars at the CallbackAllByAnd row to the same
-// Loop the bare admitted head lowers to.
 fn all<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool {
   for_all(xs: xs, predicate: predicate)
 }
 
-// THE ANY OPERATION'S CALLABLE IDENTITY at std.algebra.any. Delegates to the one fold authority
-// std.algebra.fold_list in the existential polarity (the exact dual of for_all's body, stated once
-// here); a resolved call desugars at the CallbackAnyByOr row to the same Loop the bare admitted head
-// lowers to.
 fn any<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool {
   fold_list(xs: xs, empty: false, cons: fn(acc, item) {
     match acc {
@@ -533,9 +326,6 @@ fn any<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool {
   })
 }
 
-// THE FILTER OPERATION'S CALLABLE IDENTITY at std.algebra.filter. Delegates to the one fold authority
-// std.algebra.fold_list with the one snoc authority std.algebra.list_snoc_item; a resolved call
-// desugars at the CallbackFiltersByCondition row to the same Loop the bare admitted head lowers to.
 fn filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> {
   fold_list(xs: xs, empty: [], cons: fn(acc, item) {
     if predicate(item) { list_snoc_item(xs: acc, item: item) } else { acc }
@@ -544,37 +334,14 @@ fn filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> {
 
 
 
-// THE FREE-MONOID CONCATENATION OPERATION'S CALLABLE IDENTITY at std.algebra.concat, and THE ONE
-// AUTHORITY for the primitive two-list append: this declaration carries the realization the roster
-// row RosterFreeMonoidPrimitiveCall admits the bare `concat` head to -- it does NOT delegate to
-// list_append. The body is the DEAD SELF-CALL idiom (map_insert_primitive_delegate, this file;
-// list_push above): the realization is the HostRealizedSeam selected by THIS declaration's
-// projection row (dag/std/primitive_projection.dag primitive_projection_roster,
-// primitive_list_concat keyed by declaration identity), reusing the existing interpreter arm
-// free_call.list_concat (dag/gunbc/v1/v1_interpreter_primitive_surface.dag) and the existing emit
-// bridge row list_concat -> v1_rt::rc_list_concat (dag/extdeps/languages/rust/emit.dag
-// rust_host_bridge_shapes). Population note for the collection-family migration: concat joins
-// list_push's Layer-3 population (primitives-are-one-emitter-literal); it is not a new form.
-// DO NOT route this body through list_append: fn list_append's own body (`left |> concat(right)`)
-// binds its bare `concat` head HERE -- a module-level declaration shadows the collection roster
-// rung for same-module bodies (gunbc.recurring_failure_mode::
-// a_new_module_level_fn_silently_rebinds_a_roster_admitted_bare_head) -- so delegating to
-// list_append closes a descent-proof-less mutual recursion (gunbc.recurring_failure_mode::
-// a_mutual_recursion_pair_is_emitted_without_descent_proof).
 fn concat<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> {
   concat(left: left, right: right)
 }
 
-// THE FREE-CALL FIRST ELEMENT, NAMED so a v2 call head can bind to one declaration (the same
-// discipline as `concat`). Kernel spelling `first` has no separate fn; this row is
-// the home. Import is explicit (operator ruling B, 2026-10-14); the ambient last-tier roster bind
-// is not this declaration.
 fn collection_first_shape() -> AlgebraFieldTemplate {
   { name: "first", param_types: [ReceiverSelf], return_type: OptionalOf { inner: ReceiverElement }, size_effect: Present { value: ProjectionEffect }, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none }
 }
 
-// THE COLLECTION JOIN WITH A STRING SEPARATOR, NAMED. Distinct from the scalar free-monoid join
-// (separator after a list of self). Kernel spelling `join` binds here when imported.
 fn collection_join_shape() -> AlgebraFieldTemplate {
   { name: "join", param_types: [ReceiverSelf, NamedTemplate { name: "String" }], return_type: NamedTemplate { name: "String" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none }
 }
@@ -588,8 +355,6 @@ type StepPositionScan {
   found: Int?
 }
 
-// The position of the first parameter the predicate admits, in the free-call signature the row
-// declares. Absent when no parameter is admitted. Every slot position below is this one scan.
 fn template_param_position(t: AlgebraFieldTemplate, admits: fn(AlgebraTypeTemplate) -> Bool) -> Int? {
   let scan = fold(xs: t.param_types, init: StepPositionScan { next: 0, found: none }, f: fn(acc, p) {
     match acc.found {
@@ -605,8 +370,6 @@ fn template_param_position(t: AlgebraFieldTemplate, admits: fn(AlgebraTypeTempla
   scan.found
 }
 
-// The position of a template's step -- its first callable parameter -- in the free-call signature
-// the row declares. Absent when the row takes no callable.
 fn template_step_position(t: AlgebraFieldTemplate) -> Int? {
   template_param_position(t: t, admits: fn(p) {
     match p {
@@ -626,14 +389,10 @@ fn template_step_position(t: AlgebraFieldTemplate) -> Int? {
   })
 }
 
-// The position of the collection a template iterates: its receiver slot.
 fn template_receiver_position(t: AlgebraFieldTemplate) -> Int? {
   template_param_position(t: t, admits: fn(p) { p == ReceiverSelf })
 }
 
-// The position of a recurrence's initial accumulator: the plain (non-callable) parameter whose type
-// is the type the step returns. A row whose step returns the receiver, or that has no step, has no
-// accumulator slot and answers Absent.
 fn template_accumulator_position(t: AlgebraFieldTemplate) -> Int? {
   let step_return = fold(xs: t.param_types, init: none, f: fn(acc, p) {
     match acc {
@@ -666,10 +425,6 @@ fn template_accumulator_position(t: AlgebraFieldTemplate) -> Int? {
             CallableOf { params: _, return_type: _ } => false
             ReceiverSelf => p == acc_type
             ReceiverElement => p == acc_type
-            // A closed variant answers every match over it, reachable or not (gunbc.design_argument::guarantee_ladder). The rule
-            // is the one this predicate states: the plain parameter whose type IS the type the step
-            // returns. A dual-form position is that parameter exactly when the step returns the dual
-            // form; literal equality, the same test its siblings get, with no guess about which side.
             ReceiverElementOrSelf => p == acc_type
             ReceiverKey => p == acc_type
             ReceiverValue => p == acc_type
@@ -685,42 +440,10 @@ fn template_accumulator_position(t: AlgebraFieldTemplate) -> Int? {
   }
 }
 
-// ONE ROSTER, DECLARED ONCE, AND EVERY SPELLING-KEYED MAP BELOW IS A FOLD OVER IT.
-//
-// What stood here was `kernel_algebra_profile` written out as a nest of ten `map_insert` calls
-// keyed on type-name strings, beside four further hand-authored spelling maps in `std.types`
-// (`container_template_algebra_rows`, `container_template_alias_rows`, `container_type_arity`,
-// `canonical_container_names`). Five maps, one subject: which carrier a spelling names and what
-// that carrier answers for. Nothing joined them, so a carrier existed in a map exactly insofar as
-// an author remembered to write it there -- and the failure mode is not hypothetical, it is what
-// the deleted note above this row recorded: `PartialFunction` had a carrier, a template set and a
-// profile, and no `kernel_algebra_profile` key, so `tree.facts.lookup(node)` refused on a
-// `PartialFunction` receiver while the byte-identical call on `Map` resolved. That repair was
-// three inserted rows. The eleventh carrier forks the same way, in whichever of the five maps its
-// author does not think of.
-//
-// The move is gunbc.design_argument::minimize_redundancy-horizontal: model the carrier once, derive every use. `AlgebraCarrier`
-// carries `profile` as a required field, so a carrier row cannot be authored without one --
-// the invalid state (a carrier with no algebra) has no spelling, which is section 4b structural
-// impossibility for that class rather than a check. Each spelling then DECLARES its membership in
-// every derived map, and `RowAbsent` carries a reason, so an omission is an authored answer
-// someone had to write rather than a row nobody wrote. That is the property the five literals
-// could not have: adding a carrier now means answering five questions in one place, and leaving
-// one unanswered is a missing field, not a silent hole.
-//
-// RUNG, honestly: this is *structurally guaranteed* for "a carrier without a profile" and
-// "a carrier absent from a map by oversight", and NOT a wall on the memberships themselves --
-// an author can still declare `RowAbsent` with a bad reason and get exactly the old behaviour.
-// The next-rung trigger is each membership becoming derivable from a property the carrier already
-// has (arity from `algebra_type_param_names`, roster membership from whether the profile is a
-// collection), which needs the two remaining `std.types` literals this change does not reach --
-// `ordered_element_collections` and the non-carrier `Witness` row -- to be grounded first.
 type CarrierRowMembership
   = RowPresent
   | RowAbsent { reason: String }
 
-// The five derived maps, one field each. A new membership question means a new field here, and
-// every existing carrier then fails to compile until it answers it -- which is the point.
 type CarrierSpelling {
   text: String
 
@@ -780,10 +503,6 @@ fn snake_algebra_spelling(text: String) -> CarrierSpelling {
   }
 }
 
-// THE ALIAS SPELLING IS THE ONE WRITTEN IN DECLARATION POSITION -- `List`, `Set`, `Map` -- so it
-// is the one that carries every row: the profile that decides whether a receiver has a method
-// surface, the algebra it names, its own alias row, the container roster, and the arity checked
-// against an authored type expression.
 fn pascal_alias_spelling(text: String) -> CarrierSpelling {
   CarrierSpelling {
     text: text,
@@ -795,24 +514,6 @@ fn pascal_alias_spelling(text: String) -> CarrierSpelling {
   }
 }
 
-// TWO ROWS BELOW ARE NOT MECHANICAL, and both are stated here rather than beside the row because
-// a section 4c annotation attaches to a module-scope declaration, not to a line inside a body.
-//
-// `PartialFunction` carries its own alias row, unlike every other carrier name: no alias competes
-// for that algebra, so the carrier name IS the declaration spelling -- which is why
-// `resolve_method_receiver_type` returns a `PartialFunction` receiver as authored, type arguments
-// intact. Every other canonical name declines the alias row because
-// `container_alias_canonical_spelling` returns the first sorted key for an algebra, so
-// `"FinitelySupportedFunction"` would sort ahead of `"Map"` and silently become the emitted
-// canonical spelling.
-//
-// `PointwisePower` declares `method_surface` ABSENT, and the reason is a measurement not taken
-// rather than a property of the carrier. Its 80 declaration positions predate the carrier split,
-// its templates are a different set from `FinitePowerSet`'s, and `RowPresent` would flip the
-// method-existence wall from UNDECIDED to DECIDED for all 80 at once -- turning any method absent
-// from `pointwise_power_collection_templates` into a hard `MethodNotFound`. Under the five
-// literals this was an omission indistinguishable from forgetting; here it is an authored row
-// with a reason, which is the whole difference this change buys.
 fn algebra_carriers() -> FreeMonoid<AlgebraCarrier> {
   [
     AlgebraCarrier {
@@ -986,9 +687,6 @@ fn carrier_container_roster_map() -> FinitelySupportedFunction<String, Bool> {
       }))
 }
 
-// The arity is DERIVED from the profile's own type parameters rather than restated as a number:
-// `FinitePowerSet` is unary because `algebra_type_param_names` says `["T"]`, so a carrier cannot
-// declare an arity that disagrees with its algebra.
 fn carrier_container_arity_rows() -> FinitelySupportedFunction<String, Int> {
   let carrier_seed: FinitelySupportedFunction<String, Int> = empty_map()
   fold(xs: algebra_carriers(), init: carrier_seed, f: (acc, carrier) =>
@@ -1000,14 +698,6 @@ fn carrier_container_arity_rows() -> FinitelySupportedFunction<String, Int> {
       }))
 }
 
-// EQUALITY ADMISSIBILITY IS A CONSEQUENCE OF THE SUPPORT AXIS, declared beside the profiles it
-// follows from rather than re-derived by any consumer. A carrier with finite support (or a scalar
-// carrier) has decidable extensional equality: two values agree exactly when they agree on the
-// finitely many points that exist, so equality LIFTS over the carrier's type arguments and the
-// admission question recurses into them. An open-support carrier (PartialFunction, the pointwise
-// power) cannot answer extensional equality at all -- the agreement set is not enumerable -- so
-// generic equality on it is refused, never approximated. The rows are per-profile because the
-// support axis is a fact about the algebra, not about any spelling that resolves to it.
 type AlgebraSupportAxis
   = FiniteSupport
   | OpenSupport
@@ -1027,15 +717,6 @@ fn algebra_profile_support(profile: AlgebraProfile) -> AlgebraSupportAxis {
   }
 }
 
-// WHICH CARRIERS A NUMERAL DENOTES AN ELEMENT OF. A numeral names the image of an integer under the
-// unique ring homomorphism out of the integers, so it has a denotation exactly in a profile that
-// carries ring structure: the ordered ring and the (approximate) field. The ordered semiring is the
-// same reading one step down: a non-negative numeral names the image of a natural under the unique
-// semiring homomorphism out of the naturals, so it too has a denotation there. A Boolean algebra, a free
-// monoid and every collection or function profile carry no such map, so a numeral at one of them
-// is a different value, never a spelling of one of theirs (gunbc.design_argument::closed_grounded_substrate: a Bool literal is not
-// an Int literal, and no implicit route exists). Every arm is spelled, so a new profile is a
-// decision here and never a silent admission.
 fn algebra_profile_admits_numeral(profile: AlgebraProfile) -> Bool {
   match profile {
     OrderedRingProfile => true
@@ -1051,8 +732,6 @@ fn algebra_profile_admits_numeral(profile: AlgebraProfile) -> Bool {
   }
 }
 
-// The kernel-carrier reading of the same fact: a kernel scalar admits a numeral exactly when the
-// carrier roster assigns it a numeral-admitting profile. A name with no carrier row answers false.
 fn kernel_carrier_admits_numeral(name: String) -> Bool {
   any(xs: algebra_carriers(), predicate: carrier =>
     algebra_profile_admits_numeral(profile: carrier.profile)
@@ -1060,10 +739,6 @@ fn kernel_carrier_admits_numeral(name: String) -> Bool {
         spelling.text == name && carrier_spelling_row_present(m: spelling.method_surface))))
 }
 
-// Whether distinct keys of a finite map are decidably distinct: consumed by the map-literal
-// duplicate-key check. The admission is
-// instantiation-blind at this rung -- an opaque brand or a type parameter admits unjudged -- and its
-// next-rung trigger is instantiation-grain admission (v1 infer equality_admission_wall_note).
 fn algebra_profile_equality_extensional(profile: AlgebraProfile) -> Bool {
   match algebra_profile_support(profile: profile) {
     FiniteSupport => true
@@ -1084,32 +759,12 @@ fn carrier_container_equality_rows() -> FinitelySupportedFunction<String, Bool> 
 
 data kernel_algebra_profile: FinitelySupportedFunction<String, AlgebraProfile> = kernel_algebra_profile_value()
 
-// A total order is one law with one row. OrderedRing and ApproximateField COMPOSE it rather than
-// restating `compare`: a ring that is ordered, and a field that is ordered, are each a ring/field
-// operation set PLUS this order -- one compare concept, not one per profile (gunbc.design_argument::single_authority).
-// The canonical content order over value content (kind rank, IEEE 754-2019 totalOrder for floats,
-// spelling then payload for records and variants) inhabits this law, but it is NOT yet a .dag
-// declaration: its only realization is the seed's hand-written comparator, v1_interpreter
-// canonical_content_cmp, seed-retained under gunbc.portable_value_canonical_order_seed_growth,
-// whose trigger is the .dag model that would make it a fold.
 fn total_order_templates() -> FreeMonoid<AlgebraFieldTemplate> {
   [
     { name: "compare", param_types: [ReceiverSelf, ReceiverSelf], return_type: NamedTemplate { name: "Ordering" }, size_effect: none, cost_shape: none, callback_element_position: none }
   ]
 }
 
-// THE NATURALS INHABIT AN ORDERED COMMUTATIVE SEMIRING, AND THIS IS WHERE THAT IS SAID (operator
-// ruling A, 2026-09-30). std.nat Nat used to carry its algebra in its BODY -- `type Nat =
-// CommutativeSemiring<Magnitude>` -- so the structure was the carrier and an opaque Magnitude stood
-// where the naturals' definition should have been. The carrier is now the inductive definition and
-// the algebra is something it inhabits: this row set, reached through the Nat carrier row in
-// algebra_carriers exactly as Int reaches the ordered ring.
-//
-// IT IS THE ORDERED RING'S SURFACE WITHOUT `negate`, and the omission is the content. A semiring
-// has no additive inverse: the naturals are closed under add and mul and not under subtraction
-// (std.coercion select_arithmetic_carrier types a difference of naturals as an Int). So `negate`
-// derives for Int and does not derive for Nat, from the two profiles rather than from a special
-// case -- which is what makes the inhabitance a claim that can be wrong.
 fn ordered_semiring_templates() -> FreeMonoid<AlgebraFieldTemplate> {
   concat([
     { name: "add", param_types: [ReceiverSelf, ReceiverSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: none, callback_element_position: none },
@@ -1157,15 +812,6 @@ fn boolean_algebra_templates() -> FreeMonoid<AlgebraFieldTemplate> {
   ]
 }
 
-// A CARDINALITY IS A NATURAL, AND IT NAMES ITS DECLARER. count and length (here, in the function
-// profile, and length in the free-monoid profile below) return std.nat.Nat -- EXCEPT the free monoid's
-// count, length_roster_signature, which states Int: a declared departure whose authority is
-// gunbc.rung_drop collection_count_result_stated_int_until_declared_results_are_judged. Nat is
-// qualified rather than spelled
-// "Nat": a bare template name resolves at the CALL SITE, and a src/v2 module resolves it to
-// v2.std.nat.Nat, a Peano Zero | Succ coproduct whose Rust carrier is Rc<Nat>, not the i64 that
-// len() produces. The spelling then decided the emission -- `count(xs) >= 1` lowered to
-// nat_compare over Rc<Nat> -- and the self-host build failed with E0308 in v2_compiler_resolve.
 fn finite_power_set_templates() -> FreeMonoid<AlgebraFieldTemplate> {
   [
     { name: "union", param_types: [ReceiverSelf, ReceiverSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: none, callback_element_position: none },
@@ -1190,9 +836,6 @@ fn pointwise_power_collection_templates() -> FreeMonoid<AlgebraFieldTemplate> {
   ]
 }
 
-// The size spellings also disagree on TYPE: length_roster_signature states Int, the other count/length rows state Nat,
-// and std.algebra length declares Int. That departure is the declared drop gunbc.rung_drop
-// collection_count_result_stated_int_until_declared_results_are_judged, which carries its rungs, population and trigger.
 data algebra_count_length_name_fork_note: String = "count and length sit on the same template rows as the SAME operation, and that is a section 3 nicknaming fork being RECORDED rather than introduced (review 45499 raised it, correctly, as a smell). The fork's authority is the interpreter, which dispatches length, count and size to one native arm -- three names, one concept, and that arm predates this change. What was inconsistent was the declared surface: the templates listed only length, so a String receiver piped into count resolved at runtime while having no declared row, which the method-existence wall exposed the moment it began proving absence from the template roster. Reconciling the declaration to the runtime is the honest direction, because the runtime is what programs actually meet; inventing a distinct meaning for count to justify two rows would be the fabrication, and dropping the row would have left a working call refused. So the row is added and the fork is named here rather than silently propagated. Dissolve-on: feature:collection-size-single-spelling -- one name for this operation across the interpreter arm, the templates, and the corpus, a corpus-wide rename touching every call site, which belongs on its own lane rather than inside a P0 live-system fix. THE TRIGGER IS NAMED RATHER THAN DESCRIBED because a deferral whose condition is only prose cannot be looked up, counted, or closed by anyone but its author -- the asymmetry review 45759 caught beside unresolved_method_frontier, which cites feature:primitive-realization-single-authority and is therefore findable. The closing condition is decidable and stated: the interpreter's length/count/size arm dispatches one spelling, these two template rows carry that spelling only, and no other spelling resolves. Until then the count is the measure: three accepted spellings in the interpreter arm, two on these rows, one concept."
 
 fn free_monoid_scalar_templates() -> FreeMonoid<AlgebraFieldTemplate> {
@@ -1234,11 +877,6 @@ fn free_monoid_collection_templates() -> FreeMonoid<AlgebraFieldTemplate> {
     { name: "skip", param_types: [ReceiverSelf, NamedTemplate { name: "Int" }], return_type: ReceiverSelf, size_effect: Present { value: ShrinkEffect }, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: none },
     { name: "take", param_types: [ReceiverSelf, NamedTemplate { name: "Int" }], return_type: ReceiverSelf, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: none },
     collection_sort_by_shape(),
-    // `append` is the dual-form append: an element lands here (snoc) or the whole run does (concat),
-    // and the argument's own shape answers which -- the claim the interpreter's `method_call.concat`
-    // arm and the emitter's `rust_append_call_is_concat_form` both honour, and which the bare
-    // `ReceiverElement` did not (it mistyped `append(acc, [v])` as a list OF lists). See
-    // `AlgebraTypeTemplate`'s ReceiverElementOrSelf. `list_push` keeps the plain element row.
     { name: "append", param_types: [ReceiverSelf, ReceiverElementOrSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: Present { value: ShapeConstant }, callback_element_position: none },
     { name: "contains", param_types: [ReceiverSelf, ReceiverElement], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: none, callback_element_position: none },
     { name: "enumerate", param_types: [ReceiverSelf], return_type: ContainerOf { source: SameAsReceiver, element: TupleOf { first: NamedTemplate { name: "Int" }, second: ReceiverElement } }, size_effect: Present { value: IdentityEffect }, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: none },
@@ -1337,35 +975,10 @@ fn all_algebra_template_names() -> FreeMonoid<String> {
   map(xs: all_algebra_field_templates(), f: template => template.name)
 }
 
-// trim is the importable free-function authority for whitespace trim on String. The declared
-// substrate body is a pure-dag seam (1 / 0); semantic execution routes through free_call.trim
-// (v1_rt::trim). Host realization authority: std.primitives trim_contract. Emitted host-native
-// std.algebra::trim delegates to v1_rt::trim via rust_host_string_op_fn_emit. The scalar template
-// row trim on FreeMonoid<String> is the method spelling on the same carrier. Free-call trim(s)
-// requires explicit import std.algebra { trim } -- bare trim refuses via
-// v1.compiler.infer_env bare_free_call_requires_listed_import registry even when std.algebra is
-// already in the compilation pool (#6985 Class B pool coincidence closed on trim by #8062).
-
-// Host realization routes to free_call.trim / v1_rt::trim. The declared body is the named
-// String seam, so if the host arm is absent the call refuses by that identity rather than
-// self-recursing. `s` is read so wiring-liveness holds.
 fn trim(s: String) -> String {
   if s == s { pure_dag_seam_unreachable_string() } else { pure_dag_seam_unreachable_string() }
 }
 
-// Substring search on kernel host text (`std.types` String / v1 `&str`), not on
-// `v2.std.text` `String` = `FreeMonoid<Char>`. Both arguments are already host text, so there is
-// no UnicodeScalarSequenceUnfold crossing. Distinct from FreeMonoid collection `contains` (element
-// membership of one Char). The scalar profile already lists this operation as `contains`
-// [ReceiverSelf, ReceiverSelf] beside `trim` / `starts_with`; this free fn is the importable
-// authority for that row, same placement as `trim`. It is not `std.types string_non_empty`: that
-// is a where-predicate for NonEmptyStr inhabitance, not a text operation, and `std.types` already
-// refuses to share `non_empty` with algebra. HostRealizedSeam is not an algebra-only class
-// (`map_insert` lives on `v2.std.collection`). Contract: std.primitives string_contains_contract.
-// Runtime bridge exists (the `rust_host_bridge_shapes` string_contains row → v1_rt::string_contains), so this
-// is a HostRealizedSeam self-call. Native emit: rust_host_string_op_fn_emit, selected by this
-// declaration's projection row (not by the bare name `string_contains`). Import
-// std.algebra { string_contains }; bare string_contains is the same Class B pool coincidence as trim.
 fn string_contains(s: String, pattern: String) -> Bool {
   string_contains(s: s, pattern: pattern)
 }
@@ -1410,9 +1023,6 @@ fn list_reverse<T>(xs: FreeMonoid<T>) -> FreeMonoid<T> {
   })
 }
 
-// LEFT FOLD, ONE PUSH PER ELEMENT. The right fold this replaced rebuilt the accumulator with a
-// head insertion per element and recursed at list depth, a cost-shape defect (gunbc.design_argument::how_to_work); fold_list
-// emits as a cursor loop and list_push appends in place, so map is one linear pass.
 fn list_map<T, U>(xs: FreeMonoid<T>, f: fn(T) -> U) -> FreeMonoid<U> {
   fold_list(xs: xs, empty: Empty, cons: fn(acc, item) {
     list_push(xs: acc, item: f(item))
@@ -1441,12 +1051,10 @@ fn list_head<T>(xs: FreeMonoid<T>) -> Optional<T> {
   }
 }
 
-// list_head's mirror at the other end: the left fold keeps the item it last saw, so Empty => Absent (never a host null).
 fn list_last<T>(xs: FreeMonoid<T>) -> Optional<T> {
   fold_list(xs: xs, empty: Absent, cons: fn(acc, item) { Present { value: item } })
 }
 
-// Delegates to the persistent List's O(log n) skip, not a Cons walk (a walk costs n peels per call).
 fn skip<T>(xs: FreeMonoid<T>, n: Int) -> FreeMonoid<T> {
   if n <= 0 {
     xs
@@ -1455,7 +1063,6 @@ fn skip<T>(xs: FreeMonoid<T>, n: Int) -> FreeMonoid<T> {
   }
 }
 
-// The first `n` members, in order; delegates to the persistent List's O(log n) take.
 fn take_prefix<T>(xs: FreeMonoid<T>, n: Int) -> FreeMonoid<T> {
   if n <= 0 {
     Empty
@@ -1464,18 +1071,11 @@ fn take_prefix<T>(xs: FreeMonoid<T>, n: Int) -> FreeMonoid<T> {
   }
 }
 
-// An item beside the key computed for it once, so the sort pays key_work n times and not per comparison
-// (std.primitives sort_by_contract: n * (key_work + log n)).
 type SortKeyed<T, K> {
   key: K
   item: T
 }
 
-// STABLE: on an equal key the left run's member is emitted first, so equal keys keep input order, as
-// the host sort_by (a stable sort over canonical_content_cmp) does. A TAIL-RECURSIVE merge into an
-// accumulator, one list_push per member and one list_append for the run left over: the head-building
-// recursion it replaced constructed a Cons per member at merge depth, a clone and a head insertion
-// each on the persistent carrier (gunbc.design_argument::how_to_work, a cost-shape defect fixed regardless of n).
 fn sort_merge_runs<T, K>(
   left: FreeMonoid<SortKeyed<T, K>>,
   right: FreeMonoid<SortKeyed<T, K>>,
@@ -1484,11 +1084,6 @@ fn sort_merge_runs<T, K>(
   sort_merge_cursor(left: left, right: right, i: 0, j: 0, order: order, acc: Empty)
 }
 
-// The merge walks two POSITIONS, not two peeled lists: the read at a position is `list_at_optional`, the
-// `get` primitive (log n on the persistent carrier this List is), so a step costs one read per run and
-// one list_push, and no Cons peel (a tail list per step) on either run. An `Absent` read means that run is
-// exhausted, so the rest of the other run, `skip`ped from its position, follows the accumulator. The
-// split above uses the same persistent `take`/`skip`.
 fn sort_merge_cursor<T, K>(
   left: FreeMonoid<SortKeyed<T, K>>,
   right: FreeMonoid<SortKeyed<T, K>>,
@@ -1510,8 +1105,6 @@ fn sort_merge_cursor<T, K>(
   }
 }
 
-// Descent: `n` halves toward 1 on both branches (std.induction mergesort_bound, two branches,
-// ProportionalShrink DivideByTwo, work_exponent 1).
 fn sort_keyed_runs<T, K>(xs: FreeMonoid<SortKeyed<T, K>>, n: Int, order: TotalOrder<K>) -> FreeMonoid<SortKeyed<T, K>> {
   if n <= 1 {
     xs
@@ -1528,7 +1121,6 @@ fn int_compare_canonical(a: Int, b: Int) -> Ordering {
   if a < b { Less } else { if a > b { Greater } else { Equal } }
 }
 
-// The canonical content order on Int keys, the order the host sort_by applies to them.
 fn int_total_order() -> TotalOrder<Int> {
   TotalOrder { compare: int_compare_canonical }
 }
@@ -1537,16 +1129,10 @@ fn string_compare_canonical(a: String, b: String) -> Ordering {
   if a < b { Less } else { if a > b { Greater } else { Equal } }
 }
 
-// The canonical content order on String keys, the order the host sort_by applies to them (declared, not derived: the
-// order a String key sorts under is this record's compare, which the migration's rows name explicitly).
 fn string_total_order() -> TotalOrder<String> {
   TotalOrder { compare: string_compare_canonical }
 }
 
-// std.primitives sort_by_contract inhabited by a MODELED merge sort (named apart from the `sort_by` method
-// spelling, which is a primitive with the host realization): no host seam, so the realization
-// is this body. The key order is the caller's TotalOrder (the host admits String, Int and Bool keys
-// under CanonicalOrdKey; those are the carriers whose TotalOrder is the canonical content order).
 fn list_sort_by_key<T, K>(xs: FreeMonoid<T>, key: fn(T) -> K, order: TotalOrder<K>) -> FreeMonoid<T> {
   list_map(
     xs: sort_keyed_runs(
@@ -1571,15 +1157,6 @@ fn map_insert<K, V>(m: FinitelySupportedFunction<K, V>, key: K, value: V) -> Fin
   map_insert_primitive_delegate(m: m, key: key, value: value)
 }
 
-// LOOKUP IS TOTAL. A map either holds the key or does not, and both are answers — there is no
-// third state in which the map fails to say. So the total form is the primitive and the
-// Outcome-wrapped form below is a projection of it, not the other way round.
-//
-// The direction matters at the consumer. A caller reaching for `map_get_checked` must match a
-// `Rejected` arm that no producer can construct, and the only arms available to it are the
-// caller's own domain answers — so the unreachable arm gets bound to whichever domain answer is
-// nearest, and a substrate failure would report as a domain fact. Exposing the total lookup
-// removes the arm rather than asking every caller to dispose of it honestly.
 fn map_lookup_primitive_delegate<K, V>(m: FinitelySupportedFunction<K, V>, key: K) -> Optional<V> {
   map_lookup_primitive_delegate(m: m, key: key)
 }
@@ -1587,22 +1164,12 @@ fn map_lookup<K, V>(m: FinitelySupportedFunction<K, V>, key: K) -> Optional<V> {
   map_lookup_primitive_delegate(m: m, key: key)
 }
 
-// KEY MEMBERSHIP, the one presence predicate over a map: whether `key` has an entry, without its value.
-// Callers that store a marker value (a map used as a set of paths) read membership here rather than
-// each matching map_lookup's Optional to a Bool.
 fn map_contains_key<K, V>(m: FinitelySupportedFunction<K, V>, key: K) -> Bool {
   match map_lookup(m: m, key: key) {
     Present { value: _ } => true
     Absent => false
   }
 }
-
-// THE INDEXED READ IS THE `get` PRIMITIVE, PROJECTED TOTAL. `std.primitives` `get_contract` already
-// declares its cost -- constant work on an ephemeral carrier, `log n` on the persistent one this List
-// is -- so the read inhabits that contract rather than minting a second indexed read. The projection
-// is total in the same way `map_lookup` is: an index outside the list is an answer (`Absent`), never a
-// sentinel. The body was a fold from the head, O(index) per read, so a caller walking positions paid
-// the quadratic the lexer cursor exists to remove.
 
 fn list_at_primitive_delegate<T>(xs: FreeMonoid<T>, index: Int) -> Optional<T> {
   list_at_primitive_delegate(xs: xs, index: index)
@@ -1611,10 +1178,6 @@ fn list_at_optional<T>(xs: FreeMonoid<T>, index: Int) -> Optional<T> {
   list_at_primitive_delegate(xs: xs, index: index)
 }
 
-// THE MODELED REFERENCE FOR THE NATIVE KERNEL, and its only consumer is the equivalence witness
-// `gunbc.primitive_egress` owes the `get` row: the same fixture through this fold and through the
-// realized `list_at_optional`, equal answers in and out of range. It is not a second indexed read
-// for callers -- it is O(index) and nothing in production reaches it.
 type ListAtLookup<T>
   = ListAtMissing { remaining: Int }
   | ListAtFound { value: T }
@@ -1640,8 +1203,6 @@ fn list_at_reference<T>(xs: FreeMonoid<T>, index: Int) -> Optional<T> {
   }
 }
 
-// The key set of a map: the support of its FinitelySupportedFunction. A method call to the `map_keys`
-// primitive (std.primitives map_keys_contract), so the realization is the one the method already has.
 fn map_support_keys<K, V>(m: FinitelySupportedFunction<K, V>) -> FreeMonoid<K> {
   m |> map_keys
 }
@@ -1660,10 +1221,6 @@ fn non_empty<T>(xs: FreeMonoid<T>) -> Bool {
   }
 }
 
-// `count` is the primitive authority for carrier size (O(1) on the persistent-vector
-// realization); the fold this replaced was O(n) per call, and the parse repeat loop calls
-// length on the remaining-token list twice per element — an O(elements x tokens) quadratic
-// measured at 40% of self-hosted parse self-time (2026-09-09, required-v2-native lane work).
 fn length<T>(xs: FreeMonoid<T>) -> Int {
   xs |> count
 }
@@ -1709,19 +1266,6 @@ fn unique<T>(xs: FreeMonoid<T>, eq: fn(T, T) -> Bool) -> Bool {
 
 
 
-// FIRST MATCH, WITH THE EARLY EXIT. The closed vocabulary has any/filter/contains -- Bool, or the
-// whole filtered list -- and none of them answers "the first element satisfying p, or nothing"
-// without walking the rest. Expressing that as a fold over Optional is the shape this function
-// exists to stop: the accumulator is already Present and the fold keeps walking, so every hit
-// still pays the full length. Recursion on the cons cell RETURNS at the first hit.
-//
-// PROMOTED HERE FROM v2.workflow.compile_door_cause_ownership (review 64135). It was homed beside
-// its single consumer under the facts-before-abstraction discipline, with the promotion rule
-// written on it: "promote to std.algebra when a second consumer inhabits it, not before". The
-// required-v2-native route's per-module file-refusal lookup is that second consumer, and it had
-// re-expressed the shape as a non-short-circuiting fold -- net concepts growing by re-invention
-// (gunbc.design_argument::minimize_redundancy) in a per-module x per-refusal position (section 6, bare minimum cost, which
-// is fixed regardless of the realized n because n is not time-stable).
 fn list_find_first<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Optional<T> {
   match xs {
     Empty => optional_absent()
@@ -1752,27 +1296,6 @@ fn non_empty_to_list<T>(xs: FreeSemigroup<T>) -> FreeMonoid<T> {
   Cons { head: xs.head, tail: xs.tail }
 }
 
-// ALL BUT THE LAST, IN ORDER. The recursion this replaced (Cons { head: h, tail: list_init(t) }) made the
-// CALL DEPTH the list's length: under the seed interpreter every caller inherited an overflow at ~10^5
-// members. gunbc.design_argument::how_to_work names the producer, not the reading: the RED claim
-// v2.test.claim.execution.dag_emit_interface dag_string_scalar_body_read_by_slice_reaches_the_decode_lane,
-// run through `claim_batch --claim-run`, re-derives that overflow on the replaced shape (it dies by stack
-// overflow, not by a wrong answer), and v2.test.claim.derived_roster_seed_agreement
-// rung_drop_standing_acquires_with_its_derived_roster reached the same depth through this combinator.
-// gunbc.design_argument::how_to_work: a fixed cost, regardless of n. One native fold_list pass carries a lag pair — the element
-// read one step ago is only committed to the kept list when its successor arrives — so the last element is
-// what never gets committed, and the interpreter's stack never grows with n (fold_list is a seed native
-// intercept, and the emitter lowers it to a cursor loop). The pass is linear because the accumulator grows
-// by one list_push per step and BOTH realizations of that push share the spine instead of copying the
-// members: the dry-lane rc_list_push (v1_rt.rs) is Rc::make_mut(..).push_back(..), and the clone make_mut
-// takes when the handle is shared is im::Vector's structural-sharing clone -- O(1) per im-15.1.0
-// vector/mod.rs "Clone for Vector", O(n) only up to the bounded inline threshold, never per member -- and
-// the wet-lane list_push arm reads the receiver as a Value::List (value_to_list_carrier, copied = 0) and
-// pushes on a clone of that same tree. What re-derives it is the interpreter's own MutationCounters
-// list_push row (calls / entries copied / average per call; MutationCounters::fmt in
-// src/v1/stage0/src/v1_interpreter.rs, printed as the [interp-stats] block by print_interp_stats in
-// src/v1/stage0/src/bin/claim_batch.rs): a push that copied members would drive that average up with n
-// instead of holding at one entry per call. A Cons-prepend fold would have rebuilt the accumulator per step.
 type ListInitLag<T> {
   kept: FreeMonoid<T>
   pending: Optional<T>
@@ -1802,9 +1325,6 @@ fn bag_eq<T>(xs: FreeMonoid<T>, ys: FreeMonoid<T>, eq: fn(T, T) -> Bool) -> Bool
   }
 }
 
-// A FINITELY SUPPORTED FUNCTION'S EQUALITY UNDER A CALLER-NAMED VALUE QUESTION: the same keys (compared by
-// the key type's own equality) and, at each, equal values by `eq`. The map counterpart of zip_eq and
-// std.optional optional_eq, used where a map's values reach a routed equality (v1.compiler.infer equality_route_declarations).
 fn map_values_eq<K, V>(a: FinitelySupportedFunction<K, V>, b: FinitelySupportedFunction<K, V>, eq: fn(V, V) -> Bool) -> Bool {
   (length(map_support_keys(a)) == length(map_support_keys(b))) && for_all(xs: map_support_keys(a), predicate: fn(k) {
     match map_lookup(a, k) {
@@ -1818,24 +1338,6 @@ fn map_values_eq<K, V>(a: FinitelySupportedFunction<K, V>, b: FinitelySupportedF
   })
 }
 
-// ELEMENTWISE EQUALITY OF TWO SAME-LENGTH LISTS. The recursion this replaced put the call INSIDE the
-// `&&` (eq(ha, hb) && zip_eq(a: ta, b: tb, eq: eq)), so the frame stayed live across the element
-// comparison AND the whole rest of the list: host depth equalled the list's length. The v1 interpreter
-// performs no tail-call optimization at all, so tail position would not have helped either — the only
-// fixed-depth route in the wet lane is the intercepted fold_list (v1_interpreter.rs
-// `native_intercept.fold_list`), which is also emitted as a __tco_loop, so it costs no host stack in
-// either lane. gunbc.design_argument::how_to_work: a proven cost-shape defect is always fixed, regardless of realized n.
-// THE RED that re-derives the old shape: v2.test.claim.algebra.list_linear_combinators
-// zip_eq_compares_a_list_too_long_to_recurse_over, run through the claim-batch binary
-// src/v1/stage0/src/bin/claim_batch.rs. On the replaced shape it refuses inside this function at
-// the interpreter's call-depth ceiling instead of answering. The consumer that showed up host-side
-// is v2.test.claim.derived_roster_seed_agreement rung_drop_standing_acquires_with_its_derived_roster,
-// which aborted on the host stack; the call-depth trace recorded in gunbc#15258 located it by
-// climbing a fixed step per sibling through this function and v2.std.node node_edge_same_occurrence /
-// node_same_occurrence — so the depth was a property of the list's length, not of its contents.
-// The fold walks a's members once, carrying b's aligned tail in the accumulator. Once a mismatch is
-// held the pass keeps its shape but stops calling `eq`, so a pair count matches the old short-circuit;
-// the final is_empty over the leftover asks the question the old base case asked (a ran out before b).
 type ZipEqWalk<T> {
   rest: FreeMonoid<T>
   agreed: Bool
@@ -1903,9 +1405,6 @@ fn is_prefix_of<T>(
   }
 }
 
-// THE SUFFIX HALF OF is_prefix_of: suffix ends xs exactly when its reverse begins xs's reverse.
-// Element equality is the caller's declared parameter, as for the prefix; there is one prefix predicate
-// and one suffix predicate over FreeMonoid, and every specialised path or text check calls them.
 fn is_suffix_of<T>(
   suffix: FreeMonoid<T>,
   xs: FreeMonoid<T>,
@@ -1914,19 +1413,6 @@ fn is_suffix_of<T>(
   is_prefix_of(prefix: list_reverse(xs: suffix), xs: list_reverse(xs: xs), eq: eq)
 }
 
-// SPLIT A FREE MONOID ON A NONEMPTY DELIMITER: the third member of this family, beside the prefix and
-// suffix predicates. Like them, element equality is the caller's declared parameter (there is ONE split
-// algorithm over FreeMonoid and every specialised split -- v2.std.text.string_split at Char, and the
-// host-text split in std.host_text -- calls it rather than carrying its own step); so the same
-// equality-carrier rule that forbids a second prefix predicate also forbids a second split body. The
-// delimiter is a FreeSemigroup precisely so the empty-delimiter arm -- whose answer is a convention,
-// not a grammar -- has no inhabitant here (gunbc.design_argument::guarantee_ladder, structurally impossible).
-//
-// The fold is a single pass that spends one step per scalar of `xs`: a step whose head begins the
-// delimiter consumes the whole delimiter and closes the current field, otherwise a step moves one
-// scalar into the current field. The last field is not closed by a delimiter, so the trailing reversal
-// re-emits it as the final piece. This is the body v2.std.text.string_split carried verbatim; it now
-// lives once here, generically, and the Char instance delegates.
 type SplitOnState<T> {
   rest: FreeMonoid<T>
   field_reversed: FreeMonoid<T>

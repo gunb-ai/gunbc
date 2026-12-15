@@ -111,9 +111,6 @@ type TargetSemanticDeclCoproductSurfaceLayout
       union_field: Symbol
     }
 
-// ONE COLUMN SHAPE for a declaration's surface: a target either does not wire the column (`ColumnUnwired`: a value for
-// it refuses, located, under the consuming column's own reason) or wires it with a placement `P`. Header, imports, docs
-// and conformance have one placement (`TargetSemanticDeclColumnPlain`); members place inside the type body or in an associated block.
 type TargetSemanticDeclColumn<P>
   = ColumnUnwired
   | ColumnWired { placement: P }
@@ -121,8 +118,6 @@ type TargetSemanticDeclColumn<P>
 type TargetSemanticDeclColumnPlain {
 }
 
-// WHERE A TARGET PUTS A DECLARATION'S MEMBERS, the one authority for member position. A target whose declarations
-// cannot carry members leaves the column unwired and a member refuses, located.
 type TargetSemanticDeclMemberPlacement
   = MembersInsideTypeBody
   | MembersInAssociatedBlock
@@ -143,16 +138,10 @@ type TargetSemanticDeclSurfaceProjection {
   conformance_projection: TargetSemanticDeclColumn<TargetSemanticDeclColumnPlain>
 }
 
-// WHETHER A TARGET HAS A CONFORMANCE CLAUSE, the protocol or raw-type names a declaration states after its name.
-// `ConformancesTargetDefault` states none, so the target's own fixed clause (if it has one) prints; `ConformancesNamed`
-// prints the names given under a wired conformance column, and refuses, located, under a target with no such clause.
 type TargetSemanticDeclConformances
   = ConformancesTargetDefault
   | ConformancesNamed { names: List<Symbol> }
 
-// A constant a declaration carries beside its fields: `name` is the member's identifier and `literal` the
-// text of its string value (printed through the target's string-quote transform row). The member's type is
-// the type of its literal, spelled by the target's own literal row, so there is no type column to disagree.
 type TargetSemanticDeclMember {
   name: Symbol
   literal: Symbol
@@ -164,17 +153,11 @@ type TargetSemanticDeclSerializeProfile {
   emit_transform_rows: List<TargetSemanticDeclEmitTransformRow>
 }
 
-// A token class whose lexeme the target transforms on emit: the TokenClassEmitTransform rows a TargetModel
-// carries, held as that type. The bundle encodes two arms (EmitLineBreaks, EmitSpellingQuote); a profile
-// holding any other arm encodes it as the unproven marker, which decoding refuses with a typed diagnostic.
-// Every profile states its rows; a target whose declarations print on one line with no quoted text states
-// the empty list.
 type TargetSemanticDeclEmitTransformRow {
   token_class: Symbol
   transform: TokenClassEmitTransform
 }
 
-// Bundle row nodes are the single authority; lex and binding_spellings are derived at point of use via semantic_decl_profile_lex_rules / semantic_decl_profile_binding_spellings.
 type SemanticDeclBindingSpellingRow {
   binding: Symbol
   spelling: String
@@ -197,9 +180,6 @@ fn semantic_decl_emission_bundle_malformed_diagnostic(bundle: Node) -> Diagnosti
   }
 }
 
-// A char's text is decided by std.unicode.scalar from_code_point; a value it refuses becomes the
-// typed marker below, which semantic_decl_string_from_bundle_node refuses as a malformed bundle,
-// never a dropped or defaulted character.
 fn semantic_decl_char_identity(c: Char) -> Symbol {
   match from_code_point(cp: c) {
     Ok { value: spelled } => spelled
@@ -207,17 +187,6 @@ fn semantic_decl_char_identity(c: Char) -> Symbol {
   }
 }
 
-// THE FREE-MONOID ENCODING READS CODE POINTS, SO THE STRING IS VIEWED AS ONE HERE.
-//
-// The parameter is an ordinary string and its callers are right to pass one -- `semantic_decl_emit`
-// hands it a `text` and a `spelling`. What the BODY needs is the char-list view, because it folds
-// each element through `std.unicode.scalar` `from_code_point`. `chars` is the conversion between the two, and it is the
-// same one `v2.std.compilers.lexing` already uses when it builds a `LiteralPattern`.
-//
-// WITHOUT IT THE FOLD HAS NO ELEMENT TYPE TO INFER: `String` renders as the target's native string,
-// `fold_list` is generic over `FreeMonoid<T>`, and rustc answers E0282 rather than naming the
-// missing view. That diagnostic is what sent this to the `String`-fork program on first reading; it
-// is a missing conversion at one site.
 fn semantic_decl_string_to_bundle_node(s: String) -> Node {
   semantic_decl_chars_to_bundle_node(cs: chars(text: s))
 }
@@ -598,9 +567,6 @@ fn semantic_decl_binding_spellings_from_rows(
   semantic_decl_binding_spellings_from_rows_over(rows: rows, base: empty_map())
 }
 
-// The profile's rows laid over a base map: the host target's own binding_spellings, so a field type the
-// resolver bound to a target spelling (`i32`, `bool`) is spelled by the one map that owns it, and the
-// profile adds only its derive bindings.
 fn semantic_decl_binding_spellings_from_rows_over(
   rows: List<SemanticDeclBindingSpellingRow>,
   base: Map<Symbol, String>
@@ -674,10 +640,6 @@ fn semantic_decl_profile_binding_spellings(
   semantic_decl_profile_binding_spellings_over(profile: profile, base: empty_map())
 }
 
-// The spellings a declaration is SERIALIZED with: the profile's rows over the host target's own map. The
-// serializer (semantic_decl_serialize_target) and the type resolver that admits a field type
-// (v2.compiler.emit_semantic_decl emit_semantic_type_decl) both read this one map, so a type is admitted
-// exactly when the serialization that follows can spell it.
 fn semantic_decl_profile_binding_spellings_over(
   profile: TargetSemanticDeclSerializeProfile,
   base: Map<Symbol, String>
@@ -827,9 +789,6 @@ fn semantic_decl_serialize_profile_bundle(
   )
 }
 
-// A count is a conj of that many unit atoms: the bundle has no Int node, and a count read back is the
-// children's length, so the encoding cannot disagree with itself. A negative count has no conj; it is the
-// marker atom, which semantic_decl_count_from_node refuses rather than reading as zero.
 fn semantic_decl_count_node(n: Int) -> Node {
   if n < 0 {
     target_model_type_atom_node(identity: ^semantic_decl_count_negative)
@@ -1040,8 +999,6 @@ fn decode_semantic_decl_emit_quote(t: Node) -> Outcome<TokenClassEmitTransform> 
   )
 }
 
-// The arm is read from the kind atom's identity: the two proven arms decode, the unproven marker refuses
-// typed, and any other kind is a malformed bundle.
 fn decode_semantic_decl_emit_transform(t: Node) -> Outcome<TokenClassEmitTransform> {
   bind_outcome(
     o: projection_bundle_symbol_field(bundle: t, field: ^semantic_decl_emit_transform_field_kind),
@@ -1094,7 +1051,6 @@ fn decode_semantic_decl_emit_transform_rows_catalog(catalog: Node) -> Outcome<Li
   )
 }
 
-// The profile's rows as the TargetModel's emit transforms.
 fn semantic_decl_emit_transforms(rows: List<TargetSemanticDeclEmitTransformRow>) -> Map<Symbol, TokenClassEmitTransform> {
   fold_list(
     xs: rows,
@@ -1990,10 +1946,6 @@ fn target_semantic_decl_surface_field(
   }
 }
 
-// A FIELD'S TYPE IS SPELLED BY THE CALLER'S type_binding -- the same resolver a function signature's types
-// go through (v2.compiler.emit_produced produced_type_binding): a declared type's reference by the target's
-// declaration-reference form, a kernel carrier by its atom realization, else an explicit target spelling,
-// else refused. It was bound as the raw atom, so `a: Int` emitted `a: dag_binding_type_int`.
 fn target_semantic_decl_field_surface_resolved(
   name: Symbol,
   type_node: Node,
@@ -2173,9 +2125,6 @@ fn target_semantic_decl_import_surface(path: Symbol) -> Node {
   )
 }
 
-// The imports a declaration leads with, one arm per import projection. Under a wired target the leading edge is
-// ALWAYS present (an empty list is the nil terminator the target's nullable import list consumes), so a
-// declaration without imports prints nothing extra; under an unwired target an import refuses, located.
 fn target_semantic_decl_import_surfaces(imports: List<Symbol>) -> List<Node> {
   fold_list(
     xs: imports,
@@ -2192,9 +2141,6 @@ fn target_semantic_decl_line_surfaces(lines: List<String>) -> List<Node> {
   )
 }
 
-// The leading list a declaration states ahead of its keyword (header lines, imports, doc lines), one arm per column.
-// Under a wired column the leading edge is ALWAYS present (an empty list is the nil the target's nullable list
-// consumes), so nothing extra prints; under an unwired column an item refuses, located, under `reason`.
 fn target_semantic_decl_surface_with_leading_lines(
   column: TargetSemanticDeclColumn<TargetSemanticDeclColumnPlain>,
   reason: Symbol,
@@ -2226,15 +2172,12 @@ fn target_semantic_decl_surface_with_leading_lines(
   }
 }
 
-// A leading line is ONE line of the target's line comment: a line break inside it ends the comment and the rest
-// of the text would print as code, so such a line refuses (located) rather than printing.
 data target_semantic_decl_line_break_alphabet: String = "\n\r"
 
 fn target_semantic_decl_lines_break(lines: List<String>) -> Bool {
   !(for_all(xs: lines, predicate: fn(line) { !string_any_char_in(s: line, alphabet: target_semantic_decl_line_break_alphabet) }))
 }
 
-// Text lines (header and doc) lead through the same column function, after the line-break refusal.
 fn target_semantic_decl_surface_with_leading_text_lines(
   column: TargetSemanticDeclColumn<TargetSemanticDeclColumnPlain>,
   reason: Symbol,
@@ -2258,12 +2201,6 @@ fn target_semantic_decl_header_line_surface(line: String) -> Node {
   )
 }
 
-// The header lines a declaration leads with, one arm per header projection. Under a wired target the leading edge
-// is ALWAYS present (an empty list is the nil the target's nullable header list consumes); under an unwired target
-// a line refuses, located. Applied last, so the header leads the imports.
-// The doc lines a declaration carries, one arm per doc projection; the same leading-edge shape as the header.
-// The conformance edge a declaration states after its name: absent when it names none (the target's own fixed clause
-// prints), present under a wired target when it names some, and a located refusal under an unwired target.
 fn target_semantic_decl_conformance_edges(
   projection: TargetSemanticDeclSurfaceProjection,
   conformances: TargetSemanticDeclConformances,
@@ -2318,8 +2255,6 @@ fn target_semantic_decl_member_block_edge(members: List<TargetSemanticDeclMember
   )
 }
 
-// The trailing surface children a declaration's members add, one arm per member projection. No members adds
-// nothing under any arm; members under an unwired target refuse, located, rather than being dropped.
 fn target_semantic_decl_member_edges(
   projection: TargetSemanticDeclSurfaceProjection,
   name: Symbol,
@@ -2749,8 +2684,6 @@ fn target_semantic_decl_coproduct_decoration_lines(
     )
   }
 }
-// A DECLARATION'S DOCUMENTATION IS ONE INPUT: the lines above the declaration and the lines above each field. A
-// field is keyed by its identity, a DeclarationRef whose NamedField names a field of THIS declaration.
 type TargetSemanticDeclFieldDoc { field: DeclarationRef, lines: List<String> }
 
 type TargetSemanticDeclDocumentation { lines: List<String>, fields: List<TargetSemanticDeclFieldDoc> }
@@ -2759,7 +2692,6 @@ fn target_semantic_decl_no_documentation() -> TargetSemanticDeclDocumentation {
   TargetSemanticDeclDocumentation { lines: [], fields: [] }
 }
 
-// The field name a documentation entry keys, or absent when the entry names no field of the declaration `name`.
 fn target_semantic_decl_field_doc_key(entry: TargetSemanticDeclFieldDoc, name: Symbol) -> Symbol? {
   match entry.field.field {
     NamedField { field_name: f } =>
@@ -2773,7 +2705,6 @@ fn target_semantic_decl_field_doc_key(entry: TargetSemanticDeclFieldDoc, name: S
   }
 }
 
-// The record's field names, built once: membership is then a lookup, not a walk of the children.
 fn target_semantic_decl_record_field_names(record: Node) -> Map<Symbol, Bool> {
   fold_list(
     xs: record.children,
@@ -2787,8 +2718,6 @@ fn target_semantic_decl_record_field_names(record: Node) -> Map<Symbol, Bool> {
   )
 }
 
-// FAIL CLOSED: an entry naming a field the record lacks (or another declaration, or no field) and a second entry
-// for one field each refuse, located at the record; nothing is dropped.
 fn target_semantic_decl_documentation_fields_admitted(
   documentation: TargetSemanticDeclDocumentation,
   name: Symbol,
@@ -2848,9 +2777,6 @@ fn target_semantic_decl_field_doc_lines(edge: Edge, name: Symbol, field_docs: Li
   }
 }
 
-// Field docs ride the declaration's doc column, one leading list per field, so a field's docs state themselves
-// under the same wired/unwired rule a declaration's do. A position that takes no field docs passes ColumnUnwired
-// and an empty list, which adds no edge.
 fn target_semantic_decl_field_surfaces(
   edges: List<Edge>,
   projection: TargetSemanticDeclSurfaceProjection,
@@ -3062,11 +2988,6 @@ fn target_semantic_decl_variant_surfaces_for_coproduct(
   }
 }
 
-// A GENERIC DECLARATION IS REFUSED BEFORE ANY FIELD OR VARIANT IS PROJECTED. Handed a generic type
-// declaration's target -- the v2.std.type_binder wrapper -- these surfaces read it through the typed
-// view and refuse, because the `params` they render are the caller's, not the declaration's. Refusing with the translator's own reason
-// (v2.compiler.translate translate_type_expression_project) keeps one refusal for one missing
-// capability: a target grammar row rendering the member's binder roster.
 fn semantic_decl_generic_member_not_rendered_diagnostic(member: Node) -> Diagnostic {
   Diagnostic {
     reason: ^translate_reason_generic_type_decl_not_rendered,
@@ -3075,10 +2996,6 @@ fn semantic_decl_generic_member_not_rendered_diagnostic(member: Node) -> Diagnos
   }
 }
 
-// AN ALIAS OR BODYLESS DECLARATION IS NOT A MEMBER, whatever its binder count: it declares no field or
-// variant for a struct or enum surface to project. It is refused here under its own reason rather than
-// the generic-declaration one, which would be false for a zero-binder alias
-// (v2.std.type_binder TypeAlias / OpaqueTypeDecl are cardinality-neutral).
 fn semantic_decl_not_a_member_diagnostic(decl: Node) -> Diagnostic {
   Diagnostic {
     reason: ^semantic_decl_reason_alias_or_opaque_is_not_a_member,

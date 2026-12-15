@@ -34,32 +34,7 @@ import std.optional { Absent, Optional, Present, optional_absent, optional_prese
 import v2.std.provenance { SpanIndex, node_authored_span_optional, node_occurrence_id_optional }
 import v2.std.text { String }
 
-// THE NESTED-IF ARM-READER DIFFERENTIAL: an OFFLINE ORACLE, NEVER A PRODUCTION ROUTE.
-//
-// Until gunbc#13029, v2.compiler.body_lowering_fold read an if's arms by SEARCHING its capture
-// left-first. For an if nested in the THEN arm (or the condition) of another if, the else search
-// entered the nested if and answered ITS else as the outer if's: the outer else was dropped, the
-// nested else lowered twice, and normalize accepted (gunbc.recurring_failure_mode
-// else_arm_lowered_as_an_if_nested_inside_it, capture side). #13029 replaced the searching readers
-// with the positional body_lower_if_row_arms_optional. Two sites were loud; the silent population
-// was unknown. This module measures it: for every if_expr capture in the ingest it asks both
-// readers for each arm and reports every site where they answer a different occurrence.
-//
-// THE FROZEN READERS BELOW ARE main's body_lower_if_else_capture_optional,
-// body_lower_if_fn_body_capture_optional, body_lower_if_then_arm_optional and
-// body_lower_if_then_fn_body_optional as they stood before #13029, renamed and nothing else. Every
-// helper they call is unchanged by #13029, so this is the old reader's logic exactly. They serve
-// from history as a differential oracle (gunbc.design_argument::replacement_migration, replacement migrations): only this
-// module's census calls them, and nothing on a lowering route reaches this module. They are
-// deleted with it.
-//
-// WHERE IT RUNS (calm-boar-904's ruling, relayed by tidy-raven-393): as the
-// `if-arm-reader-differential` verb of the native CLI door, v2.cli.compile_cli, because that door
-// already acquires its plan's source roots natively. The interpreted parse of one large module took
-// hours, which is why it is not a claim.
 data if_arm_reader_differential_dissolve: DissolutionCondition = unbound_dissolution(description: "DISSOLVES WHEN every site this census reports is dispositioned (each named as harmless or repaired by #13029's positional reader) and the census has been run over the corpus; the module, its frozen readers and the CLI verb are then deleted together.")
-
-// --- the frozen pre-#13029 readers (offline oracle only) ---
 
 fn iard_old_fn_body_capture_optional(spine: Node) -> Optional<Node> {
   match body_lower_find_captured(root: spine, emitted: ^dag_surface_fn_body) {
@@ -194,12 +169,6 @@ fn iard_old_then_arm_optional(captured: Node) -> Optional<Node> {
   }
 }
 
-// --- the comparison ---
-
-// HOW TWO READERS' ANSWERS FOR ONE ARM COMPARE. Agreement is OCCURRENCE IDENTITY, never content:
-// `if a { if b { x } else { u } } else { u }` has two else arms with equal content and different
-// occurrences, and the old reader answering the inner one is exactly the defect. An answer with no
-// occurrence id cannot be compared, and is its own arm rather than being counted as agreement.
 type IardArmComparison
   = IardArmAgree
   | IardArmDiffer { old: Node, new: Node }
@@ -246,7 +215,6 @@ fn iard_new_else(arms: Optional<IfRowArms>) -> Optional<Node> {
   }
 }
 
-// ONE if_expr SITE: where it is, which declaration holds it, and how each arm compares.
 type IardSite {
   declaration: String
   shell: Node
@@ -264,8 +232,6 @@ fn iard_site(declaration: String, shell: Node, captured: Node) -> IardSite {
   }
 }
 
-// A module-scope declaration's name, read by the existing keyword-then-identifier reader; a
-// declaration it cannot name (an import, a `test fn`) is reported by its production, never guessed.
 fn iard_declaration_name(shell: Node, emitted: Symbol) -> String {
   match parse_production_captured_child_optional(node: shell) {
     Absent => concat("<", concat(symbol_lexeme(sym: emitted), ">"))
@@ -281,9 +247,6 @@ fn iard_is_declaration(id: Symbol) -> Bool {
   dag_surface_identity_is_top_level_item(id: id)
 }
 
-// EVERY if_expr IN THE TREE, IN PRE-ORDER, WITH ITS ENCLOSING DECLARATION. Nested ifs are visited:
-// the walk does not stop at an if, because the defect's subject is exactly an if inside an if.
-// Sites are prepended and the list reversed once (gunbc.design_argument::how_to_work, bare minimum cost).
 fn iard_collect(node: Node, declaration: String, acc: FreeMonoid<IardSite>) -> FreeMonoid<IardSite> {
   let here = match parse_production_emitted_identity_optional(node: node) {
     Absent => IardVisit { declaration: declaration, acc: acc }
@@ -314,17 +277,6 @@ fn iard_sites(tree: Node) -> FreeMonoid<IardSite> {
   list_reverse(xs: iard_collect(node: tree, declaration: "<module>", acc: Empty))
 }
 
-// --- location ---
-
-// A NODE'S LOCATION, AS THE SPAN INDEX RESOLVES IT (v2.std.provenance is the one authority for
-// following a derived occurrence to its source): the file's byte range, in the UTF-8 octets the
-// tokenizer counts (v2.compiler.tokenize lexeme_utf8_octet_count). NO LINE IS DERIVED HERE. The one
-// line-from-octet reader in the corpus was private to a lens (v2.lens.text_string_importer_census
-// newline_offsets, retired 2026-11-10), and swift-lynx-592 was moving it into v2.std.source_position as the shared
-// authority. Deriving a line with `substring` instead is wrong: the emitted substring indexes Unicode
-// scalars, so every multibyte character before a site moved the line it reported (calm-boar-904,
-// review of gunbc#13051). Until that authority lands, the byte range is the answer. A line, if it
-// returns, comes from that authority and from no second reader.
 fn iard_location(node: Node, spans: SpanIndex) -> String {
   match node_authored_span_optional(node: node, index: spans) {
     Absent => "<no source locus>"
@@ -343,8 +295,6 @@ fn iard_location(node: Node, spans: SpanIndex) -> String {
       }
   }
 }
-
-// --- the per-file and whole-ingest census ---
 
 type IardFileOutcome
   = IardFileRead { path: String, spans: SpanIndex, sites: FreeMonoid<IardSite> }
@@ -401,9 +351,6 @@ fn iard_arm_detail(c: IardArmComparison, spans: SpanIndex) -> String {
   }
 }
 
-// ONE ROW PER (SITE, ARM) WHERE THE READERS DISAGREE. An arm where both agree, or both are absent,
-// writes nothing; every other comparison -- including one that could not be identified -- is a row,
-// because a census that dropped what it could not compare would undercount silently.
 fn iard_arm_row(path: String, site: IardSite, arm: String, c: IardArmComparison, spans: SpanIndex) -> String {
   concat(
     concat("if_arm_differs file=", path),
@@ -471,9 +418,6 @@ fn iard_tally_file(t: IardTally, outcome: IardFileOutcome) -> IardTally {
   }
 }
 
-// THE CENSUS'S ANSWER. The grammar failing to prepare is no observation at all, distinct from a
-// file refusing: a refused file is counted and named, and the census goes on, so one run names
-// every file it could not read.
 type IardCensus
   = IardGrammarUnprepared { reason: Symbol }
   | IardCensusTaken { tally: IardTally }
@@ -492,8 +436,6 @@ fn if_arm_reader_differential(ingest: SourceRootIngest) -> IardCensus {
   }
 }
 
-// THE TERMINAL LINE: the population and its denominators together, so a total of zero differing
-// sites can be read against how many sites and files were actually observed.
 fn if_arm_reader_differential_summary(t: IardTally) -> String {
   concat(
     concat("if_arm_reader_differential files_read=", int_to_decimal_string(value: t.files_read)),

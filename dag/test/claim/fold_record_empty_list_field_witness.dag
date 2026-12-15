@@ -5,22 +5,11 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A FOLD WHOSE RECORD ACCUMULATOR SEEDS A LIST FIELD WITH AN UNTYPED `[]` AND GROWS IT THROUGH CONCAT
-// MUST CARRY THE RECORD TO THE NEXT STEP.
-//
-// gunbc.roadmap.roadmap_emit nodes_to_blocks has exactly this shape ({ blocks: [], mode: 0, tbuf: [],
-// pbuf: [] }), and it renders the roadmap markdown every serve binds. Under #17982 (the ReceiverSelf
-// __element__ recovery for concat) the accumulator came back as Unit after one step, so srv1 prod at
-// main a49bc2908c4 crash-looped at bind with "cannot access field 'tbuf' on Unit" (2026-12-14).
-// #17982's own controls seeded the fold with a bare `init: []`; none seeded a record FIELD, which is
-// the shape this claim holds.
-
 fn grow_untyped(items: List<Int>) -> Int {
   let acc = fold(items, init: { total: 0, buf: [] }, f: (a, n) => { total: a.total + n, buf: concat(a.buf, [n]) })
   acc.total + count(acc.buf)
 }
 
-// The same fold with the field's element type stated: the positive control, green on both sides.
 fn grow_typed(items: List<Int>) -> Int {
   let acc = fold(items, init: { total: 0, buf: [] as List<Int> }, f: (a, n) => { total: a.total + n, buf: concat(a.buf, [n]) })
   acc.total + count(acc.buf)

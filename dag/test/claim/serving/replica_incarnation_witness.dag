@@ -142,10 +142,6 @@ fn w_post_digest(reread: ProcessStartReading?) -> ReplicaIncarnationStanding {
   bind_digested_executable(launch: w_launch(field: "1788630958.5"), joined: w_joined(), digest_line: w_exe_line(), reread: reread)
 }
 
-// PID REUSE BETWEEN THE STAT READ AND THE EXE READ, DRIVEN THROUGH THE DECISION bind_executable CALLS
-// AFTER THE DIGEST: the joined generation S with a successful digest, then the later stat read. Same pid
-// and start binds; the same pid with a successor start, or an unread stat, is Unread. Checked by mutation:
-// with the same_generation guard removed from bind_digested_executable, the two refusing rows go red.
 test fn a_later_stat_of_the_same_generation_binds_the_incarnation() -> Bool {
   match w_post_digest(reread: Present { value: w_joined() }) {
     ReplicaIncarnationBound { incarnation: _ } => true

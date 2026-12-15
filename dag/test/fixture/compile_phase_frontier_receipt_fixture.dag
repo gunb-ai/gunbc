@@ -25,14 +25,6 @@ import gunbc.self_host_compile_phase_frontier {
   PersistedPhaseBoardFold
 }
 
-// Shared internal data. Evaluated once when the module is loaded.
-// 3 well-formed E0308 identities; the board is derived from these
-// identities and must match for receipt_population_coherent to pass.
-
-// Synthetic: 2 files observed, matching the 2 files in _fixture_raw_identities.
-// The actual value is not read by live_comparability or other gate functions —
-// only rustfmt_parse_coherent checks it — but 0 with non-empty identities is
-// internally incoherent and would be misleading.
 data _fixture_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
   producer: "rustfmt synthetic",
   files_observed: 2,
@@ -68,10 +60,6 @@ data _fixture_subject: CompilePhaseReceiptSubject = CompilePhaseReceiptSubject {
   comparison_epoch: "rustc-1.93.0-x86_64-check-dev-rustc-error-index-1.93.0" as NonEmptyStr
 }
 
-// Return a well-formed baseline receipt suitable for claims that need a
-// well-formed receipt to perturb but do NOT assert on the live population's
-// specific content. 3 identities; the board is self-consistent via
-// phase_board_from_census_identities.
 fn synthetic_compile_phase_receipt() -> CompilePhaseFrontierReceipt {
   seal_compile_phase_receipt(
     sequence: 0,
@@ -96,10 +84,6 @@ fn synthetic_compile_phase_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-// Return a successor-position receipt for testing series validation failure.
-// When used as the sole element of a series, the ratchet returns Refused
-// because a series must start with a baseline -- the position check fires
-// before any population coherence or identity checks.
 fn synthetic_successor_receipt() -> CompilePhaseFrontierReceipt {
   seal_compile_phase_receipt(
     sequence: 1,

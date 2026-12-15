@@ -24,8 +24,6 @@ import gunbc.native_route_universe {
   native_route_module_package_text,
   native_route_module_probe_declaration,
 }
-// THE FRONTIER RATCHET JOINS THIS CLOSURE HERE. The adjudicating main renders a call to it beside
-// native_route_admission, and the emitted crate carries a module only when this closure reaches it.
 import v2.workflow.native_frontier_ratchet { native_frontier_verdict }
 import gunbc.source_layout_namespaces {
   layout_namespaces,
@@ -66,9 +64,6 @@ import std.integer {
 import v2.compiler.emit {
   emit,
 }
-// THE v2.compiler.eval IMPORT IS GONE HERE (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12):
-// this route no longer evaluates a native test body. The evaluator module itself is untouched and
-// still consumed by refinement discharge, the emit-versus-eval comparison and the compile Eval mode.
 import v2.compiler.infer {
   InferredTree,
 }
@@ -456,8 +451,6 @@ import v2.std.cross_tree.resolution {
   source_root_index_empty,
   source_root_index_insert,
 }
-// THE v2.extdeps.runtimes.v2_evaluator IMPORT IS GONE HERE (same ruling): no runtime Bool from the
-// evaluator reaches this route's verdicts any more. See the v2.compiler.eval import note above.
 import v2.std.text {
   String,
 }
@@ -474,69 +467,8 @@ import v2.compiler.refinement_discharge {
 }
 
 
-// THIS MODULE IS THE SOURCE-ROOT EVAL PIPELINE ENTRY. The compiler pipeline
-// (v2.compiler.compile) does not import the native route, frontier ratchet, or
-// type-declaration census; this module reaches them so the emitted crate does.
 data compiler_pipeline_entry: CompilerEntryDriver = SourceRootEvalDriver
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE SOURCE-ROOT EVAL DRIVER — the terminal route `claim_executor --v2-native-route` executes.
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// THE TERMINAL SUBJECT IS A TEST VERDICT, NOT A TRANSLATION. DirectIngestDriver answers "the
-// native compiler accepted this standalone source for translation"; this driver answers "this
-// exact test identity, resolved against its real source roots, reached a native Eval verdict".
-// The route mirrors the floor's execution mode — locate the named declaration, evaluate its
-// body, require a Boolean — with the v2 pipeline's own evaluator standing in for the seed
-// interpreter.
-//
-// THREE FUNCTIONS, ONE PER COST GRAIN. native_test_context_from_ingest pays the whole-ingest
-// fold (tokenize/parse/normalize every source) ONCE per lane; it rejects only on a LANE-LEVEL
-// defect (a grammar that fails to prepare), never on corpus data. native_test_prepare_module
-// pays resolve + infer ONCE per module. native_test_eval_one pays entry resolution +
-// evaluation per declaration and NEVER rejects: every failure it can reach is a typed
-// NativeTestRefused verdict carrying the stage and the failing stage's own diagnostics -- the
-// located chain, not one reason copied out of it -- so a census over observations has no
-// silent remainder and a row that refused says where.
-//
-// THE PREPARE GRAIN IS TWO HALVES, AND THE SEAM IS THE PORTABILITY BOUNDARY. A seed-interpreted
-// witness that drives this route evaluates in the required floor's per-claim frame, and the
-// only value that crosses that frame is one the cross-claim pure tier can reify
-// (v2.workflow.floor_pure_producer_share): the resolved tree is closure-free, the InferredTree
-// one stage up carries the facts PartialFunction and is not — the same share point
-// v2.compiler.self_host.direct_rust_door_fixture names for the same reason. So
-// native_test_resolve_module and native_test_infer_resolved are the two halves, and
-// native_test_prepare_module is their composition: the emitted lane harness keeps calling the
-// composition, and a witness fixture shares at the resolved seam.
-//
-// THE PER-FILE FRONT-END REFUSAL IS CENSUS DATA, NOT A WHOLE-CONTEXT REFUSAL. The program
-// assembly fold (v2.compiler.program_assembly) is wholesale fail-closed — one unparseable
-// source fails the program — which is the right door for COMPILATION and the wrong shape for
-// this census: the v2 front-end has a live corpus frontier (v2.workflow.compile_door_ledger),
-// and a wholesale fold would let one frontier file deny verdict rows for every other member —
-// the absorbing fallback in ingest form (gunbc.design_argument::fail_closed: the deficit's frequency reads zero because
-// the whole lane is red). So the context fold below collects each source's tokenize/parse/
-// normalize refusal as a NativeTestFileRefusal row and keeps folding. Nothing is thereby
-// WIDENED: a refused file contributes no root, so its module is absent from the index, every
-// test identity living in it surfaces as a Context-stage refusal row minted by the lane host
-// from exactly these rows, and a module that PARSED but imports a refused file fails at
-// Prepare with the resolver's own diagnostic. The lane's admission still refuses over any
-// unattributed row — collection changes the grain of the refusal, never its force.
-//
-// NO LENS GATES ON THIS ROUTE, deliberately. validate_then_compile's required lenses are the
-// COMPILE door's corpus invariants; the floor's seed-interpreter route does not run them per
-// test either, and running them here would conflate the modeling door with the execution route
-// and multiply their whole-tree cost by the test population.
-// THIS IS NOT A MISSING PER-MODULE ROOT-LENS WIRING. A CompileLensRoot registration runs once
-// at the compile subject's tree root, through that one door. native_test_infer_resolved is
-// the prepare half of NativeTest evaluation; it is not a compile subject. That mandatory_tag
-// therefore does not fire on every native-universe module is the layering, not a hole:
-// corpus coverage of modules that never enter the door lives on v2.lens.mandatory_tag's
-// parse-grain witness, and native compile-door coverage climbs when admitted subjects enter
-// validate_then_compile.
-
-// The source-root index and the active roots live on `resolution` (ResolutionContext binds them once
-// per ingest as admission inputs); a second copy here would be two authorities for one fact.
 type NativeTestContext {
   resolution: Outcome<ResolutionContext>
   file_refusals: FreeMonoid<NativeTestFileRefusal>
@@ -544,18 +476,12 @@ type NativeTestContext {
   positions: NativeCensusPositionTable
 }
 
-// `resolved` travels with the inference so a consumer reads the SAME declaration table the frontier was built from
-// -- a control that checks a detail's owner must not consult a second authority.
 type NativeTestPreparedModule {
   module: QualifiedName
   inferred: InferredTree
   resolved: ResolvedTree
   frontier: NativeInferAcceptedFrontier
 }
-
-// NativeInferAdvisoryCount, NativeInferSiteCount and NativeInferAcceptedFrontier are DECLARED in
-// v2.compiler.native_test_vocabulary (so the member row can carry the frontier as data) and imported
-// below; the COMPUTE functions over them live here next to the walks that build them.
 
 fn native_infer_advisory_counts_add(acc: List<NativeInferAdvisoryCount>, reason: Symbol) -> List<NativeInferAdvisoryCount> {
   match acc {
@@ -583,8 +509,6 @@ fn native_infer_advisory_counts(d: Diagnostics) -> List<NativeInferAdvisoryCount
   }
 }
 
-// NativeInferSiteCount is declared in v2.compiler.native_test_vocabulary (imported above).
-
 fn native_infer_site_counts_add(acc: List<NativeInferSiteCount>, site: NotDerivedSite) -> List<NativeInferSiteCount> {
   match acc {
     Empty => [NativeInferSiteCount { site: site, count: 1 }]
@@ -597,41 +521,6 @@ fn native_infer_site_counts_add(acc: List<NativeInferSiteCount>, site: NotDerive
   }
 }
 
-// WHOSE DECLARATION IS THIS NODE? (instrument review, 2026-12-09.) The first answer here took the LABEL of the edge
-// the walk met a subtree under, which in a grammar-bearing module named a grammar production for every one of its
-// sites (`grammar_production_captured_node_projection`) -- a real edge label, and the wrong noun. Ownership is
-// therefore read off the resolve route's own declaration table: `resolved_declarations` maps each declaration's
-// qualified path to THE NODE that is that declaration, so a node is a declaration exactly when that table has a path
-// for its occurrence identity. Nothing here reads an edge label, matches a name, or inspects a wrapper shape, so no
-// future wrapper can rename a subject again.
-//
-// A BINDING IS NOT A DECLARATION, SO NO RAW ENTRY PATH IS AN OWNER (second review, 2026-12-09). Keying the reverse
-// index on the entry path and keeping the FIRST path per occurrence was wrong twice over: `symbol_index_bind_at`
-// puts the SAME resolved node into `entries` under a BINDING path distinct from its DECLARING path -- a variant arm
-// is bound at module-level `m.Accepted` beside its declaring `m.Result.Accepted -- so a first-wins table hands sites
-// to re-exports, and hands a multiply-bound declaration to whichever alias the map enumerated first. That is a pick
-// with no authority behind it. So every key is CANONICALIZED through the existing three-valued declaring-path reader
-// `symbol_index_declaring_path_of` BEFORE it is an owner, and the value stored is a CLAIM SET:
-//   one declaring identity coalesces -- an alias and its declaring path are ONE declaration, not two owners;
-//   distinct declaring identities claiming one occurrence are Contested, and no winner is ever picked;
-//   no entry names the occurrence at all is ModuleOnly -- a fact about the table, never a wrong declaration.
-//
-// A CONTESTED BINDING IS NOT A CONTESTED OWNERSHIP (third review, 2026-12-09). Canonicalizing the KEY was not enough.
-// At a contested binding `symbol_index_bind_at` records every claimant but STORES only the first claimant's node, so
-// taking the occurrence identity from the node a binding key stores attaches ALL claimants to THAT node's occurrence:
-// declarations A (occ 17) and B (occ 29) sharing binding X gave 17 -> Contested{A,B} beside 29 -> Declared{B}, and
-// insertion order decided which declaration carried the false contest. The association is therefore built from each
-// canonical declaring path's OWN recorded node -- alias entries are excluded from the reverse index by
-// `native_infer_declaring_identities`, which is also why an Unavailable mention contributes nothing instead of
-// manufacturing an identity out of the entry spelling. A genuine dispute survives: two distinct declaring paths that
-// record the SAME occurrence still both claim it, and that is Contested.
-// An unavailable or contested owner NEVER drops a site: the walk still emits its detail, the census still counts it.
-// No allocator and no census change; only the lookup index changed.
-//
-// GRAPH SCOPE, STATED: the index is built per resolved tree, for one module's tree, and minted-occurrence uniqueness
-// is taken from the record rather than assumed -- v2.test.claim.authored_occurrence_collisions establishes that
-// minted ids are unique per tree after lowering and retains the collision rows that motivated it. A minted integer
-// from ANOTHER tree is a different allocator's number, which is why nothing here shares a table across modules.
 fn native_infer_owner_claims(resolved: ResolvedTree) -> Map<Int, List<QualifiedName>> {
   let seed: Map<Int, List<QualifiedName>> = empty_map()
   let index = resolved.resolved_declarations
@@ -643,10 +532,6 @@ fn native_infer_owner_claims(resolved: ResolvedTree) -> Map<Int, List<QualifiedN
         xs: native_infer_declaring_identities(index: index, path: path),
         empty: acc,
         cons: fn(inner, declaring) {
-          // THE CLAIM COMES FROM THE DECLARATION'S OWN NODE, looked up at its own declaring path -- never from the
-          // node this enumeration happens to be standing on. A binding key and its declaration share a node only
-          // when the binding got there first, so reading the stored node here would attach every claimant to one
-          // occurrence and turn two independent declarations into a false contest.
           match symbol_index_entry_at(index: index, qualified_path: declaring) {
             Present { value: node } =>
               match node.occurrence_id {
@@ -657,7 +542,6 @@ fn native_infer_owner_claims(resolved: ResolvedTree) -> Map<Int, List<QualifiedN
                  )
                 _ => inner
               }
-            // A claiming path with no recorded declaration node of its own names nothing; nothing is invented here.
             Absent => inner
           }
         }
@@ -666,8 +550,6 @@ fn native_infer_owner_claims(resolved: ResolvedTree) -> Map<Int, List<QualifiedN
   )
 }
 
-// DEDUP THEN WRITE, one write per claimant. The dedup is what makes an alias and its declaring path ONE claim
-// instead of two, and it is what makes the same declaration reached through two index positions a single owner.
 fn native_infer_claim_add(
   claims: Map<Int, List<QualifiedName>>,
   id: Int,
@@ -687,21 +569,6 @@ fn native_infer_claim_add(
   map_insert(m: claims, key: id, value: grown)
 }
 
-// THE ONE CANONICALIZER, AND WHY `Unavailable` IS NOT `No Owner`. A plain declaration records itself as its own
-// declarer; a binding records whom it declares. Either way the answer is the DECLARING path, so an alias and the
-// declaration it aliases contribute the SAME identity and coalesce. Two or more declarers behind one binding path are
-// reported together rather than unfolded to a first claimant -- that silent pick is the very defect this reader was
-// introduced to make unwritable. `Unavailable` means no binding was recorded at all, which for an `entries` key means
-// the key is not a binding: it is that entry's own declaring site, so the key itself is the declaring path.
-// WHICH DECLARING IDENTITIES AN INDEX POSITION ESTABLISHES. A position is an ESTABLISHED DECLARATION exactly when
-// its single canonical claimant is the position itself; anything else at that key is a BINDING -- a second path to a
-// declaration that exists elsewhere -- and `symbol_index_bind_at` keeps only the FIRST node there while recording
-// every claimant, so the node a binding key stores belongs to whichever claimant arrived first and says nothing
-// about the others. So: Unique{P} at P establishes [P]; Unique{D} with D != P establishes NOTHING (its claims come
-// from D's own entry below); Contested establishes every claimant, because each claimant owns its own recorded node;
-// and Unavailable establishes nothing -- unavailability must never manufacture a declaring identity. Under-claiming
-// is the safe direction: a site that loses its owner says so (ModuleOnly) and is still counted, while a wrong owner
-// is a false attribution that no census can see.
 fn native_infer_declaring_identities(index: SymbolIndex, path: QualifiedName) -> List<QualifiedName> {
   match symbol_index_declaring_path_of(index: index, target: path) {
     MentionDeclaringUnique { declaring: declaring } =>
@@ -715,8 +582,6 @@ fn native_infer_declaring_identities(index: SymbolIndex, path: QualifiedName) ->
   }
 }
 
-// ONE CLAIM SET IN, ONE OWNER OUT -- and the empty claim set inherits rather than invents, so a node inside a
-// declaration is never reported as module-owned because of a bookkeeping gap.
 fn native_infer_owner_of_claims(claims: List<QualifiedName>, under: NativeInferSiteOwner) -> NativeInferSiteOwner {
   match claims {
     Empty => under
@@ -728,22 +593,8 @@ fn native_infer_owner_of_claims(claims: List<QualifiedName>, under: NativeInferS
   }
 }
 
-// THE WALK THE CENSUS AND THE DETAIL SHARE. `node_subtree_nodes` gives the same sequence of nodes in the same
-// preorder, but it forgets WHERE each node sat: every not-derived fact arrived class-coded with no subject, which
-// is what stopped the N7 measurement (three MatchFrontier rows, no way to tell three sites in one declaration
-// from one site in three). So this walk visits EXACTLY the same nodes in EXACTLY the same order -- self first,
-// then each child subtree in edge order -- and carries one extra fact: the owner the walk was inside. A node the
-// claim table names owns itself as Declared, or Contested when distinct declarations claim it; anything else
-// inherits the owner it was met under, so a binder, a field or a grammar edge can never be reported as an owner.
 type NativeInferWalkedNode {
   node: Node
-  // For a node the claim table does NOT name, this is a CONTAINMENT FACT, not an authored location: the owner is the
-  // nearest enclosing declaration the table does name, found by following the tree's own ancestry. So a synthetic
-  // node -- no occurrence identity, therefore no key for the position authority -- still gets an owner while its
-  // `authored` stays `Absent`. Neither identity nor span is inferred from that containment: `identity` is the node's
-  // own `NodeOccurrenceIdentity` (a synthetic occurrence stays synthetic) and `authored` is only ever what
-  // `native_node_authored_locus` returns for the census key, which is nothing when there is no key. Owning a site and
-  // locating it are two different facts, and only one of them is derivable from the tree.
   owner: NativeInferSiteOwner
 }
 
@@ -769,9 +620,6 @@ fn native_infer_walk_under(
   concat([NativeInferWalkedNode { node: n, owner: owner }], deeper)
 }
 
-// THE MODULE IS THE OUTERMOST SCOPE, AND NAMING IT IS A DIFFERENT ANSWER FROM NAMING A DECLARATION. A node no
-// declaration encloses is module-owned, and that is what a reader sees -- not a declaration path standing in for a
-// missing one.
 fn native_infer_walk_module_scoped(
   root: Node,
   module: QualifiedName,
@@ -784,29 +632,6 @@ fn native_infer_walk_module_scoped(
   )
 }
 
-// ONE WALK, TWO STRATA. The detail entries are the observation; the class census is a PROJECTION of them through the
-// same `native_infer_site_counts_add`, over the same sequence in the same first-met order, so the two cannot drift
-// and there is no second walk that might agree by luck (gunbc.design_argument::single_authority). Nothing about what
-// COUNTS as a row changes: the three grounding arms are the standing ones, and the no-value arm stays out of the
-// census because it is a DECIDED answer, not counted ignorance (DESIGN 5; ruling keen-heron-809). The subject of
-// each detail is the node the FACT names (`GroundingNotDerived { node: n, site: s }`), which is what infer said was
-// underived; the owner is the walk's, because ownership and location come apart -- a projected node's authored span
-// sits in its cause's file while its owner is where the walk met it.
-//
-// BUILT BY PREPENDING, THEN REVERSED ONCE. Appending per site is quadratic in the number of sites, and this walk
-// runs once per prepared module (N7's 148 sites is small, but the same code carries every module a label resolves),
-// so the accumulator is grown head-first and flipped at the end. Order is unchanged: first-met first, the order
-// `native_infer_walk_under` meets them (a node, then its children left to right), and the class census inherits it
-// because `native_infer_site_counts_from_details` folds THIS sequence through `native_infer_site_counts_add`.
-// (Fourth review, 2026-12-09: this said prepend while the fold used `list_push`, and `list_push` IS append --
-// `std.algebra::list_snoc_item` is written with it, and the seed lowers both to one push_back -- so the flip was
-// turning last-met-first and the growth was quadratic. `mrf_a_site_details_are_emitted_in_first_met_order` is the
-// control that reads the order now.)
-// THE CAUSE BELONGS TO ONE CLASS AND TO NO OTHER. `ConstructTypeAbsentCause` is the settlement answer of
-// v2.compiler.infer::infer_record_construct_type, so it explains a `ConstructTypeAbsent` site and nothing else:
-// the gate drops a cause recorded on any other class rather than let it decorate a class it does not explain, and
-// it leaves the field Absent on a construct site whose record said nothing (an answer about what was recorded,
-// never a guessed exit). The counted class is `site` alone -- this field is not a census input, so no count moves.
 fn native_infer_construct_cause_for(
   site: NotDerivedSite,
   cause: Optional<ConstructTypeAbsentCause>
@@ -871,11 +696,6 @@ fn native_infer_accepted_frontier_from_sites(
   }
 }
 
-// THE FRONTIER BOUNDARY, WHERE THE POSITION TABLE HAS TO REACH. `positions` is the SAME table the census built
-// during ingest and that the resolve-refusal loci already read (native_census_binding_loci, native_node_authored_locus):
-// one position authority for the route, and a frontier that asks a different question must not consult a second
-// one. A caller with no table at all passes native_census_position_table_empty(), which yields an Absent `authored`
-// for every detail -- an answer about what the census never recorded, never a fabricated span.
 fn native_infer_accepted_frontier(
   module: QualifiedName,
   tree: InferredTree,
@@ -907,17 +727,6 @@ fn native_infer_advisory_count_for(frontier: NativeInferAcceptedFrontier, reason
   )
 }
 
-// `alloc` IS THE OCCURRENCE-ID MARK THIS FOLD HAS REACHED, and it is here for the reason
-// `std.occurrence_identity` `occurrence_identity_scope_law` gives: this fold walks a whole ingest,
-// so it IS "a production source graph", and such a graph "threads one allocator across every parsed
-// source" -- module-local allocator reset is a FORBIDDEN identity input. Before this field each
-// read restarted at #0, so the roots this state accumulates carried ids that collided across files
-// and the NativeTestContext could not tell two files' occurrence #3 apart.
-//
-// THAT IS NOT A LATENT PROBLEM HERE, IT IS A CONSUMED ONE: the SourceRootEval census
-// (`gunbc.compiler_frontend_program_status`) joins this route's refusals "to occurrence identity
-// where an id is minted", which is an occurrence-keyed join over a key that was not unique in the
-// scope it was joined across -- a silent wrong answer rather than a missing one (gunbc.design_argument::fail_closed).
 type NativeTestContextFoldState {
   roots: FreeMonoid<NormalizedTree>
   index: SourceRootIndex
@@ -928,10 +737,6 @@ type NativeTestContextFoldState {
   positions: NativeCensusPositionTable
 }
 
-// The LAST diagnostic is the cause that actually refused the file; the head is the advisory
-// that rode along. Both are carried because ownership is keyed by grain.
-// The module a refused file declares, as the typed name every other reader compares, parsed ONCE
-// here from the header line the lane's own scan reads.
 fn native_refused_file_module(content: String) -> Optional<QualifiedName> {
   match native_lane_declared_module_name(content: content) {
     Absent => optional_absent()
@@ -953,10 +758,6 @@ fn native_test_file_refusal(path: Symbol, module: Optional<QualifiedName>, d: No
   }
 }
 
-// ONE LINK, RESOLVED HERE AND NOWHERE LATER. A node locus goes through THIS file's span index to
-// its textual extent; a textual extent in THIS file becomes a line and byte column against THIS
-// file's line index (v2.std.source_position, derived from UTF-8 octets, never characters). Everything
-// else keeps its own typed reason for having no line.
 fn native_file_refusal_link(d: Diagnostic, path: Symbol, spans: SpanIndex, lines: SourcePositionIndex) -> FileRefusalLink {
   FileRefusalLink { reason: d.reason, at: native_file_refusal_at(at: d.at, path: path, spans: spans, lines: lines) }
 }
@@ -989,24 +790,6 @@ fn native_file_refusal_textual(file: Symbol, extent: Extent, path: Symbol, lines
   }
 }
 
-// ACCEPTED FILES' SPAN INDEXES, JOINED BY OCCURRENCE ID TO THE FILE THAT MINTED THEM. The census
-// locates a later resolve/infer fatal by looking up the owner and resolving that file's index at
-// the demand (native_census_locate), not by converting every occurrence to a line at absorb
-// (gunbc.design_argument::how_to_work: ids × bytes would be a quadratic fold). What the file keeps for those demands is its
-// SourcePositionIndex, derived once here, never its text: a demand that re-swept the text paid
-// refusals × bytes, which is what made a 16k-line module with ten thousand refusals take two hours.
-// The stored values are a path, a SpanIndex and a SourcePositionIndex, never a Locus on the census row. Refused parses do not contribute: their ids are reused by the next
-// file (native_test_context_absorb).
-//
-// WHICH FILE OWNS AN OCCURRENCE IS ONE RANGE PER FILE, NOT ONE ENTRY PER OCCURRENCE. Ids come from the
-// one allocator the ingest threads through every file, so an accepted file's recorded ids lie in its
-// own contiguous span of that allocator, after every earlier accepted file's (a refused parse records
-// nothing, and the next file re-mints from the mark it was handed). The owner of an id is therefore the
-// last file whose first id is at or before it, provided the id is not past that file's last one --
-// a binary search over files (v2.std.sorted_floor) instead of a map holding every occurrence of the
-// whole tree, which cost one persistent-map insert per occurrence at absorb and most of the census's
-// ingest memory. A colliding id stays with the earlier file (base-wins): a range that would overlap
-// its predecessor starts after the predecessor's last id.
 type NativeCensusFileSpans {
   spans: SpanIndex
   lines: SourcePositionIndex
@@ -1047,7 +830,6 @@ fn native_census_id_bounds(spans: SpanIndex) -> Optional<NativeCensusIdBounds> {
   })
 }
 
-// The path owning `id`, or Absent when no accepted file recorded it.
 fn native_census_owner_of(positions: NativeCensusPositionTable, id: OccurrenceId) -> Optional<Symbol> {
   match sorted_floor_position(
     strides: positions.owner_strides,
@@ -1068,9 +850,6 @@ fn native_census_owner_of(positions: NativeCensusPositionTable, id: OccurrenceId
   }
 }
 
-// ONE ACCEPTED FILE, RECORDED FOR LATER LOOKUP. Occurrence ids are owned by this path (base-wins);
-// the span index and the file's line index (derived here, once) stay with the file so a later fatal
-// can resolve a line through native_file_refusal_at. A refused parse never enters this table.
 fn native_census_positions_absorb_accepted(
   table: NativeCensusPositionTable,
   path: Symbol,
@@ -1143,39 +922,6 @@ fn native_census_locate_fatal(chain: NonEmptyDiagnostics, path: Symbol, position
   native_census_locate(at: diagnostics_fatal(d: chain).at, path: path, positions: positions)
 }
 
-// THE FILE'S ROOT, ABSORBED. This is the half of the per-file step that is NOT the front end:
-// the qualified-name read off the module node and the source-root index insertion, plus the two
-// refusal arms. It takes the root OUTCOME rather than the read, so the caller decides how the
-// front end was entered -- as one composed call (native_test_context_from_ingest below) or phase
-// by phase with a clock between them (std.compiler_entry.SourceRootEvalDriver). Neither caller
-// changes what is absorbed.
-// WHAT THIS ARM CARRIES, STATED AS THE CODE ACTUALLY BEHAVES (review 69819). Every arm stores the
-// mark `program_assembly_read_to_normalized_root_seeded` returned, and that producer does NOT
-// advance it uniformly: a read whose NORMALIZE or graft refused reports the mark its parse reached,
-// while a read whose TOKENIZE or PARSE refused reports the mark it was HANDED. An earlier revision
-// of this paragraph claimed the mark advances on every arm including the refusing ones. It does
-// not, and that sentence was the same defect this package exists to correct -- prose asserting a
-// behaviour the code does not have (gunbc.design_argument::source_annotations) -- written by the author who had just
-// corrected it elsewhere.
-//
-// WHY THE PARSE-REFUSAL ARM DOES NOT ADVANCE, AND WHAT THAT COSTS. A refused parse has minted ids:
-// `parse_prov_seeded` threads the allocator through the whole attempt. Those ids are reachable only
-// from values the refusal discards -- `ParseExprRejected` carries no provenance state, by
-// construction, because the parse core BACKTRACKS and a failed branch's mints are abandoned by
-// design. So the mark the attempt reached is not recoverable here without threading provenance out
-// of all 35 `ParseExprRejected` sites AND deciding what the allocator means across a backtrack,
-// which is a change to the parse core and its own package, not a fold-threading detail.
-//
-// THE CONSTRAINT THAT MAKES THE CURRENT ARM SAFE, NAMED RATHER THAN ASSUMED. Reusing a refused
-// parse's ids is sound exactly while nothing retains that parse's node loci. Today nothing does:
-// `native_test_vocabulary` `NativeTestFileRefusal` keeps `path` and a chain of links whose positions
-// are RESOLVED at the absorb (line and byte column, or a named port) -- no `Locus`, no occurrence id.
-// Widening it to carry the front end's raw loci WITHOUT FIRST ADVANCING THIS MARK REOPENS THE
-// COLLISION -- a refused file's retained `NodeLocus` would carry an
-// id the next file re-mints and records a span for, and `span_index_merge` is base-wins, so the
-// join would answer with a confident wrong file rather than refusing (gunbc.design_argument::fail_closed). Whoever
-// widens that record owns this precondition, and it is written here because that is where the reuse
-// happens.
 fn native_test_context_absorb(
   state: NativeTestContextFoldState,
   read: DagSourceReadWitness,
@@ -1235,8 +981,6 @@ fn native_test_context_absorb(
   }
 }
 
-// The module-name projection is a pure read of the accepted root and mints no advisory of its own;
-// the file's advisories are the front end's, on `root_outcome`.
 fn native_test_accepted_advisories_absorb(
   rows: FreeMonoid<NativeTestFileAdvisories>,
   path: Symbol,
@@ -1271,16 +1015,6 @@ fn native_test_context_fold_step(
   )
 }
 
-// THE ONCE-PER-FOLD INVARIANT, NAMED. dag_language_model() rebuilds the grammar, lex rules and
-// canonical-symbol set on every call and prepare_grammar runs the five validation checks and the
-// FIRST/nullable analysis; both are pure functions of nothing, so both are paid once here and
-// carried. Calling dag_language_model() inside the cons closure paid that once PER FILE --
-// measured at ~0.3s/file of the context fold's wall time (2026-09-09, required-v2-native lane
-// work), a pure recompute with no per-file dependency.
-//
-// IT IS A CARRIER BECAUSE THE PER-FILE SEAM NEEDS TO NAME IT. A driver that enters the front end
-// phase by phase hands the same prepared front end to each file; a second dag_language_model()
-// call on the driver side would be the same recompute re-introduced at the realization layer.
 type NativeTestFrontEnd {
   lm: LanguageModel
   lex: PreparedLexRules
@@ -1312,14 +1046,6 @@ fn native_test_context_state_empty() -> NativeTestContextFoldState {
   }
 }
 
-// The members this ingest READ AND THEN REFUSED, each with the refusal the front end returned for it.
-// Minted at the same arm, from the same `d`, as that file's NativeTestFileRefusal: the refusal row is the
-// positioned report, this is the typed refusal resolution publishes as the member's ModuleUnavailable
-// (v2.compiler.name_resolve BlockedMember). A refused file whose header names no module mints NO
-// BlockedMember: nothing can import it by name, so it stays a file refusal only.
-// The diagnostics keep the front end's loci. Their occurrence ids do not collide across files, because
-// this fold threads ONE allocator and the refusing arm advances it too (`alloc`, above); the spans of a
-// refused file are not merged into `positions`, so such a locus is unpositioned there, never mispositioned.
 fn native_test_blocked_absorb(
   blocked: FreeMonoid<BlockedMember>,
   module: Optional<QualifiedName>,
@@ -1351,9 +1077,6 @@ fn native_test_context_finish(
   }
 }
 
-// The whole-ingest composition, retained as the single-call door: witnesses and any caller that
-// does not own a clock keep calling this, and it is DEFINED BY the same parts the driver enters
-// separately rather than restating the fold beside them.
 fn native_test_context_from_ingest(ingest: SourceRootIngest) -> Outcome<NativeTestContext> {
   bind_outcome(
     o: native_test_front_end_prepare(),
@@ -1381,11 +1104,6 @@ fn native_test_context_from_ingest(ingest: SourceRootIngest) -> Outcome<NativeTe
   )
 }
 
-// EVERY PER-MODULE STEP OVER A NativeTestContext RETURNS THE CONTEXT IT ENDED WITH. The context's
-// resolution carries the module namespace provider (v2.compiler.name_resolve ResolutionContext
-// `namespaces`), which produces a module's namespace at most once per ingest -- but only for a
-// caller that binds the context it gets back. A loop over modules threads it; a caller that resolves
-// once projects the value and drops it.
 fn native_test_context_with_resolution(context: NativeTestContext, resolution: Outcome<ResolutionContext>) -> NativeTestContext {
   NativeTestContext {
     resolution: resolution,
@@ -1420,8 +1138,6 @@ type NativeTestWalk {
   context: NativeTestContext
 }
 
-// THE SAME RESOLUTION AS native_test_resolve_module, OBSERVED WHOLE: every independent failure
-// chain, not only the first. native_test_resolve_module is its projection.
 fn native_test_resolve_module_walk(
   context: NativeTestContext,
   module: QualifiedName
@@ -1433,9 +1149,6 @@ fn native_test_resolve_module_walk(
   }
 }
 
-// `positions` is threaded IN rather than rebuilt here: the ingest fold already built the one position table this
-// route owns (NativeTestContext.positions), the resolve-stage loci already read it, and the frontier has to answer
-// authored-span questions about the SAME occurrences. A second table would be a second position authority.
 fn native_test_infer_resolved(
   module: QualifiedName,
   resolved: ResolvedTree,
@@ -1480,15 +1193,6 @@ fn native_test_prepare_module(
     context: step.context
   }
 }
-
-// THE DECLARATION SEARCH IS EXACT: a test identity names a top-level declaration of one prepared
-// module, so the search first resolves that module's scope node — unwrapping the module
-// production wrapper through the namespace-graft authority, then walking one Named spine edge per
-// qualified-name segment — and then matches DIRECT CHILDREN of the scope only. Descending into
-// nested Named edges could select a same-named graft segment or an edge nested inside a
-// declaration body and evaluate it under the requested identity. A scope walk that fails is a
-// graft-shape surprise and surfaces as its own entry reason, deliberately absent from
-// native_route_entry_limit_reasons so the surprise reds the lane instead of excluding tests.
 
 fn native_test_module_scope_go(at: Node, segments: QualifiedName) -> Outcome<Node> {
   match segments {
@@ -1540,10 +1244,6 @@ fn native_test_observation_refused(
   }
 }
 
-// THE ROUTE'S OWN ENTRY REFUSALS ARE LOCATED AT THE DECLARATION THEY ARE ABOUT. A declaration the
-// scope does not hold, or holds as something other than an arrow, has no node the route can
-// anchor (the first has no node at all; the second's node is its whole body), and it has exactly
-// one identity: the qualified `<module>.<declaration>` the test identity already names.
 fn native_test_entry_refused(
   module: QualifiedName,
   declaration: Symbol,
@@ -1560,16 +1260,6 @@ fn native_test_entry_refused(
   }
 }
 
-// THE EXECUTION REQUEST, LOCATED. gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12
-// cut this route's own use of the v2.compiler.eval tree-walker: a request for an EXECUTION verdict
-// (the runtime true/false that used to be produced here) no longer descends into the interpreter. It
-// refuses at NativeTestStageExecutionUnavailable with a reason naming native-test-verdict-realization
-// as the owner of the verdict. This replaced the body that called `eval`; the evaluator module itself
-// is NOT deleted -- refinement discharge, the emit-versus-eval comparison and the compile Eval mode
-// still consume it. Per gunbc.plans.demand_engine_program D1 (#17921) the interpreter remains the
-// production semantic handler for those routes until emitted Rust implements the complete judgment and
-// refusal contract, after which it is the offline differential oracle and NOT a fallback. It is only THIS
-// route's use of it, for a native test verdict, that is gone.
 fn native_test_exec_body(
   prepared: NativeTestPreparedModule,
   declaration: Symbol
@@ -1629,12 +1319,6 @@ fn native_test_eval_one(
                     diagnostics: d
                   )
                 Accepted { value: body, diagnostics: _ } =>
-                  // TYPING'S OWN SUCCESS (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12):
-                  // this identity reached its arrow body inside the module's ACCEPTED inferred tree,
-                  // with no refusal minted for it on the way. That is NativeTestTyped -- not a pass.
-                  // The body was located for THIS declaration only, so the success is per-identity and
-                  // is not read off "an Arrow exists somewhere in the tree"; an identity whose prepare
-                  // refused never reaches this branch (its row is minted at the refusing stage).
                   NativeTestObservation {
                     module: prepared.module,
                     declaration: declaration,
@@ -1651,14 +1335,6 @@ fn native_test_eval_one(
   }
 }
 
-// THE EXECUTION REQUEST. The live-verdict control pair used to ask this route for a runtime true/false
-// by way of the evaluator; gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12 cut that use.
-// An execution request now shares the typing route's preamble (so a genuine prepare/entry refusal --
-// a scope that will not resolve, a declaration the scope does not hold, a declaration that is not an
-// arrow -- is still located exactly where the route stopped), and where that route would have reported
-// its typed success, execution REFUSES at NativeTestStageExecutionUnavailable naming native-test-verdict-realization
-// as the owner of the verdict. A refusal is returned unchanged: a prepare/entry refusal is not the cut,
-// it is the real front-end answer, and it stays the verdict it was.
 fn native_test_exec_one(
   prepared: NativeTestPreparedModule,
   declaration: Symbol
@@ -1674,39 +1350,6 @@ fn native_test_exec_one(
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE LANE'S OWN ADJUDICATION — DERIVED UNIVERSE, OBSERVED POPULATION, JUDGED RECEIPT.
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// WHAT MOVED HERE, AND WHAT THE ROUTE THEREFORE CLAIMS. The claim is NATIVE UNIVERSE DERIVATION,
-// NATIVE EVALUATION, NATIVE RECEIPT CONSTRUCTION AND NATIVE ADMISSION over a SEED-PREPARED COMPILER
-// ARTIFACT — not an interpreter-free process end to end, which would be false while the v1 process
-// emits the compiler this fold runs inside (operator design review 2026-09-11). What moved is every
-// SEMANTIC decision; what remains in v1 is the preparation of the artifact, named rather than
-// counted as absent, and owned by the native ancestry acquisition lane. Until this section existed the lane was
-// interpreter-bracketed on both ends: the seed folded the floor's discovery producer over every
-// source through the v1 interpreter to derive the universe (~4 minutes interpreted), and then
-// evaluated native_route_admission through the interpreter to judge the receipt — so the lane
-// that exists to prove a pristine v2 process could not run without the v1 interpreter at all.
-// Both brackets are folds this module can reach natively, so they are declared here and
-// COMPILED; the seed's remaining job is emit + cargo, and every semantic decision the lane makes
-// is executed by the binary the route is about (operator ruling 2026-09-10). The route is invoked
-// by an operator rather than by a required job since #11003 deleted that job; what it proves about
-// the route is unchanged by where it is invoked from.
-//
-// THE JOIN IS NOT MADE TAUTOLOGICAL BY THE MOVE. The driver's earlier contract note — a binary
-// that discovered its own population would make the host-side join tautological — was about a
-// join between two PROCESSES. The join admission actually performs is between the DISCOVERY
-// authority's answer (what the corpus declares a test, read textually per source) and the
-// EXECUTION route's answer (what reached a verdict through the whole front end): two independent
-// folds over two different readings of the same bytes. A universe member with no observation row
-// is still an omission and a row with no member is still foreign; what the move removes is the
-// process boundary between them, which was never what made the join discriminating.
-
-// The lane's own refusal carrier. A refusal reaching here is a LANE-level defect (the corpus
-// refused discovery outright), so it stops the line rather than shrinking the universe; the
-// producer's own reason text is interned as the second diagnostic so the refusal that the
-// process prints names what discovery actually said, not merely that it said something.
 fn native_lane_diagnostic(reason: Symbol) -> Diagnostic {
   Diagnostic {
     reason: reason,
@@ -1724,10 +1367,6 @@ fn native_lane_refused<T>(reason: Symbol, detail: String) -> Outcome<T> {
   }
 }
 
-// SAME refusal, but the acquirer's carried member diagnostics are appended so the reported chain
-// still NAMES and LOCATES the member that refused, rather than only recording that acquisition said
-// something. The lane's own invariant-carrier head is kept (the lane-level fact), and the producer's
-// located diagnostics follow it.
 fn native_lane_refused_with_carried<T>(reason: Symbol, detail: String, carried: List<Diagnostic>) -> Outcome<T> {
   Rejected {
     diagnostics: NonEmptyDiagnostics {
@@ -1737,16 +1376,6 @@ fn native_lane_refused_with_carried<T>(reason: Symbol, detail: String, carried: 
   }
 }
 
-// THE MODULE NAME OF A SOURCE THAT CARRIES NO ACQUIRED NAME, READ FROM ITS HEADER TEXT. The
-// adjudicating lane no longer reads headers: it requests modules by name, and the acquirer
-// (v2.compiler.module_acquisition) confirms each file's `module` line against the name it was
-// requested by. Two consumers still hold sources without an acquired name, and both need the header
-// rather than a parse-derived name, because a source whose front end refused carries no normalized
-// root and no qualified name -- a parse-derived relation would silently drop exactly the files whose
-// refusals a census exists to report: native_refused_file_module (the module a refused file
-// declares) and native_census_modules (the roster a census reports on). The seed answered this same
-// question at this same grain and is deleted with the interpreted derivation; this is that fact's
-// `.dag` home.
 fn native_lane_declared_module_name(content: String) -> Optional<String> {
   match list_find_first(
     xs: split(s: content, delimiter: "\n"),
@@ -1760,16 +1389,6 @@ fn native_lane_declared_module_name(content: String) -> Optional<String> {
   }
 }
 
-// ONE UNIVERSE MEMBER, AS THE ACQUIRER HANDED IT OVER: the module it is, the path it was read from,
-// and the rows discovery enrolled for it. The rows come from the declarations the front end captured
-// as `test`-marked (AcquiredModule.test_markers) -- supplied values at the discovery boundary, so the
-// producer runs no text scan of its own and the module's name is the name it was requested by, never
-// a second reading of its header.
-//
-// THE FACTS COVER UNIVERSE MEMBERS ONLY. A module outside the universe has nothing to discover, and a
-// walk over it would assert whole-repository sidecar and disposition hygiene from a consumer whose
-// subject is the requested tests' completeness -- a different subject, answered by a fold over a
-// population this lane did not ask for (gunbc.design_argument::minimize_redundancy, one fact one home).
 type NativeLaneSourceFacts {
   module: String
   path: Symbol
@@ -1795,9 +1414,6 @@ fn native_lane_source_facts(modules: List<AcquiredModule>) -> List<NativeLaneSou
   )
 }
 
-// ONE UNIVERSE MEMBER'S MODULE: the identities discovery enrolled for it, and the path they were
-// read from. Declarations stay grouped by module because prepare (resolve + infer) is paid once
-// per module and every declaration of a module shares its outcome.
 type NativeLaneUniverseModule {
   module: String
   path: Symbol
@@ -1810,46 +1426,6 @@ type NativeLaneUniverse {
   module_sources: List<NativeRouteModuleSource>
 }
 
-// THE DRIVER'S COMMAND LINE, AS A PLAN -- the same three-part shape v2.cli.compile_cli established,
-// applied to the other rendered main.
-//
-// WHY A PLAN AND NOT A DISPATCH. The rendered main decided the verb itself: it read argv, compared
-// the first word against three literals, and called one of three host functions, refusing inline at
-// three points with its own message and its own status. Every one of those is a DECISION, and
-// `gunbc.source_root_eval_driver_seed_growth` names the capability that retires its row -- the
-// rendered main becomes one call into a fold. A decision taken in emitted Rust is a decision no
-// `.dag` consumer can read, no witness can exercise, and no refusal vocabulary owns; moving it here
-// is what makes the verb surface a modeled fact rather than a property of the emitter's string.
-//
-// THE SPLIT IS THE SAME ONE AND FOR THE SAME REASON. The host cannot know which roots to walk, or
-// which facts file to read, until argv has been parsed; and this module cannot read a directory.
-// So `native_driver_parse` answers with a plan, `native_driver_plan_source_roots` says which roots
-// the host must walk, and the run folds receive what came back. A single call would force one of
-// those two to be wrong. The facts path needs no accessor: only `NativeDriverAdjudicate` carries
-// one, and the rendered main reads it from that verb in the arm that runs adjudication -- the same
-// plan value, not argv (and it retires with `facts_path` itself, trigger stated on the type).
-//
-// THE RENDERED MAIN CALLS THIS AND NOTHING ELSE DECIDES THE VERB. v1.compiler.emit_rust
-// `emit_source_root_eval_driver_main_rs` renders `main` as one `native_driver_parse` call, reads
-// the roots and facts path from the plan, sets the status `native_driver_plan_exit` returns, and
-// dispatches on the verb the plan carries -- the literal comparisons and inline refusals it used to
-// render are deleted in the same change, so these strings are the program's, not a copy of them.
-//
-// BEHAVIOUR IS PRESERVED, including the parts that look like omissions. `census` with no roots is
-// PLANNED here, not refused, because the rendered main collected an empty vector and let the run
-// fold answer -- adding a parse-time refusal would be a new wall wearing a refactor's clothes. The
-// one textual change is the usage line, which no longer names the binary: the emitted main
-// interpolated its crate name there, and a fold that cannot know which crate it was emitted into
-// must not spell one (an earlier draft of this row hardcoded `v1_compiled`, which is the name of
-// the PIPELINE-FREE crate and so was wrong for every binary this plan runs in).
-// `facts_path` IS EXISTING BEHAVIOUR OF A KNOWN-WRONG SHAPE (operator ruling 2026-09-21). The host
-// facts it names -- seed, closure and executable identities, old-route and malformed-control
-// verdicts -- are OBSERVED by the runner, and a user must never hand-author them as a file passed on
-// argv. It is kept only because nothing else supplies them yet, so removing it would starve the
-// lane. RETIREMENT TRIGGER, a capability rather than an artifact: the runner-side producer that
-// observes host facts feeds this plan. At that point `NativeDriverAdjudicate` loses `facts_path`,
-// and the public verb becomes `test` over a target pattern (v2 foundation package 9). No other
-// change retires it.
 type NativeDriverVerb
   = NativeDriverCensus { source_roots: FreeMonoid<String> }
   | NativeDriverCensusResolve { source_roots: FreeMonoid<String> }
@@ -1866,15 +1442,8 @@ data native_driver_verb_census: String = "census"
 
 data native_driver_verb_census_resolve: String = "census-resolve"
 
-// THE FOURTH MODE, ITS OWN WORD: resolve AND infer every ingested module (native_census_module_inference),
-// for the folds that read inferred trees. Not census-resolve widened -- that verb's cost and meaning
-// stay part 1's (docs/plans/census-part-2-inference-design.md section 2a).
 data native_driver_verb_census_infer: String = "census-infer"
 
-// THE SELF-HOST FRONTIER MODE (v2.compiler.self_host.seed_retention_frontier self_host_frontier_report): three
-// operands, each a FILE the self-host step wrote or the seed emitted -- the emitted-population
-// manifest, the controls verdict, the observed stage0 paths. It takes no source root, because its
-// subject is not a corpus to ingest but the join of those three populations.
 data native_driver_verb_self_host_frontier: String = "self-host-frontier"
 
 data native_driver_self_host_frontier_needs_operands: String = "REFUSED: self-host-frontier takes <emitted-population-manifest> <controls-verdict> <observed-paths>"
@@ -1887,8 +1456,6 @@ data native_driver_census_scoped_against_flag: String = "--against"
 
 data native_driver_census_scoped_needs_against: String = "REFUSED: census-scoped --against takes the path of a previous run record"
 
-// A RUN RECORD NAMES ONE SUBJECT (CensusRunRecord.subject), so a baseline is comparable only to a run
-// over that one subject's closure; a union run is a different population and has no record to compare.
 data native_driver_census_scoped_against_one_subject: String = "REFUSED: census-scoped --against compares one subject's run record; a run over several subjects has none"
 
 data native_driver_verb_adjudicate: String = "adjudicate"
@@ -1899,16 +1466,8 @@ data native_driver_adjudicate_needs_facts: String = "REFUSED: adjudicate takes a
 
 data native_driver_adjudicate_needs_pattern: String = "REFUSED: adjudicate --pattern takes a target pattern as the next word"
 
-// THE PATTERN IS AN OPTION AND NOT AN OPERAND, SO THAT ABSENCE HAS A MEANING OF ITS OWN: the
-// compiler's route boundary, `gunbc.native_route_universe` `native_route_default_pattern`. The
-// caller that wants the lane's whole universe says nothing, and the one value it would have said is
-// read here, from the declaration that owns it, rather than spelled again by every caller.
 data native_driver_pattern_flag: String = "--pattern"
 
-// THE PATTERN OPERAND IS PARSED BY ITS AUTHORITY, AND A BAD ONE IS A COMMAND-LINE REFUSAL. The text
-// goes to `extdeps.bazel.target_pattern` `parse_target_pattern` unchanged; its typed cause is
-// rendered by that module's own `target_pattern_refusal_text`, and the plan refuses with the misuse
-// status like every other unusable argv -- no universe is derived for a pattern that does not parse.
 fn native_driver_pattern_refused_detail(word: String, cause: TargetPatternRefusal) -> String {
   concat(
     concat(concat("REFUSED: adjudicate target pattern ", word), " -- "),
@@ -1916,10 +1475,6 @@ fn native_driver_pattern_refused_detail(word: String, cause: TargetPatternRefusa
   )
 }
 
-// THE STATE IS THE VERB ALREADY DECIDED, which is why there is no separate "mode" field. Once the
-// first word is read the remaining words mean something different for each verb -- roots for two of
-// them, a facts path then roots for the third -- so carrying the verb in the state is what lets one
-// step function stay total without asking "which mode are we in" at every arm.
 type NativeDriverParseState
   = DriverSeekVerb
   | DriverCensusRoots { roots: FreeMonoid<String> }
@@ -1946,9 +1501,6 @@ fn native_driver_unknown_verb_detail(word: String) -> String {
   )
 }
 
-// A REFUSED STATE ABSORBS THE REST OF ARGV rather than reconsidering it. The first bad word is the
-// located cause; a later word cannot repair it, and letting one re-decide the verb would make the
-// refusal depend on how many arguments followed it.
 fn native_driver_parse_step(state: NativeDriverParseState, word: String) -> NativeDriverParseState {
   match state {
     DriverParseRefused { reason: reason, detail: detail } =>
@@ -1984,9 +1536,6 @@ fn native_driver_parse_step(state: NativeDriverParseState, word: String) -> Nati
           DriverParseRefused { reason: reason, detail: concat("REFUSED: census-scoped subject ", word, " names no module") }
         NativeCensusSubjectModuleNamed { module: _ } => DriverCensusScopedAfterSubject { subject: word, rest: [] }
       }
-    // FURTHER SUBJECTS: a word spelled as a label (`//...`) before the first root is one more subject, and
-    // the run reads the UNION of their closures once (native_lane_census_scoped_ingest). A source root is
-    // a directory path and never begins with `//`, so the two never share a spelling.
     DriverCensusScopedAfterSubject { subject: subject, rest: rest } =>
       if word == native_driver_census_scoped_against_flag {
         if length(xs: rest) == 0 {
@@ -2012,7 +1561,6 @@ fn native_driver_parse_step(state: NativeDriverParseState, word: String) -> Nati
       DriverSelfHostFrontierSeekObserved { manifest_path: manifest_path, verdict_path: word }
     DriverSelfHostFrontierSeekObserved { manifest_path: manifest_path, verdict_path: verdict_path } =>
       DriverSelfHostFrontierOperands { manifest_path: manifest_path, verdict_path: verdict_path, observed_path: word }
-    // A FOURTH OPERAND IS A REFUSAL, not an ignored word: the mode's inputs are exactly three files.
     DriverSelfHostFrontierOperands { manifest_path: _, verdict_path: _, observed_path: _ } =>
       DriverParseRefused { reason: ^native_driver_self_host_frontier_extra_operand, detail: native_driver_self_host_frontier_needs_operands }
     DriverAdjudicateSeekFacts =>
@@ -2046,9 +1594,6 @@ fn native_driver_parse_step(state: NativeDriverParseState, word: String) -> Nati
   }
 }
 
-// THE TWO STATES THAT ARE INCOMPLETE RATHER THAN EMPTY. Reaching the end still seeking a verb means
-// argv was empty; still seeking a facts path means `adjudicate` was the last word. Both are
-// refusals the rendered main raised inline, and both are raised here with its exact message.
 fn native_driver_parse_finish(state: NativeDriverParseState) -> NativeDriverPlan {
   match state {
     DriverParseRefused { reason: reason, detail: detail } =>
@@ -2117,10 +1662,6 @@ fn native_driver_parse(argv: FreeMonoid<String>) -> NativeDriverPlan {
   )
 }
 
-// A REFUSED PLAN NAMES NO ROOTS AND NO FACTS FILE, so the host walks nothing and reads nothing for
-// one. That is the same rule v2.cli.compile_cli states for its own refused plan: the reads a run
-// performs are derived from the plan, never from argv in parallel, or the roots walked and the
-// roots reported could disagree.
 fn native_driver_plan_source_roots(plan: NativeDriverPlan) -> FreeMonoid<String> {
   match plan {
     NativeDriverPlanRefused { reason: _, detail: _ } => []
@@ -2136,11 +1677,6 @@ fn native_driver_plan_source_roots(plan: NativeDriverPlan) -> FreeMonoid<String>
   }
 }
 
-// THE STATUS IS DERIVED FROM THE PLAN AND DECIDES NOTHING. Exit 2 is the cited misuse code, which
-// is what the rendered main used for all three of these refusals -- a command line that was not
-// usable, as distinct from work that ran and failed. A shim choosing the status from whether the
-// detail string was empty would be a second representation of the verdict, free to disagree with
-// the plan it came from.
 fn native_driver_plan_exit(plan: NativeDriverPlan) -> ProcessExit {
   match plan {
     NativeDriverPlanned { verb: _ } => ExitSuccess
@@ -2149,25 +1685,6 @@ fn native_driver_plan_exit(plan: NativeDriverPlan) -> ProcessExit {
   }
 }
 
-// THE POPULATION IS A SELECTION: EVERY UNIVERSE IDENTITY IS A LABEL, AND THE PATTERN DECIDES.
-// `native_lane_label_universe` spells each identity of every universe member as a `Label` ONCE --
-// the module's package text once per module, `parse_label` once per declaration -- and carries the
-// parsed label forward; `native_lane_universe_module_for_source` then admits by
-// `extdeps.bazel.target_pattern` `target_pattern_matches` over the CARRIED label, the one matcher,
-// within the floor's universe. There is one decision site for a refused label and one parse per
-// identity (review 69565: the earlier pre-pass and filter each re-derived every label).
-// `the_default_pattern_admits_every_universe_member` pins that the default narrows nothing.
-//
-// THE UNIVERSE AND THE SELECTION ARE TWO AUTHORITIES. The universe is the marked declarations of the
-// modules the acquirer returned, so every marked declaration is labeled and a marked declaration no
-// label can name, `test fn all`, is a located defect of the lane rather than a test that silently
-// is not one: a location predicate that excused it would be a second statement of what a test is.
-// The pattern only selects WITHIN the universe; a pattern reaching outside it selects nothing rather
-// than widening the lane.
-//
-// PER IDENTITY IS THE GRAIN THE SINGLE-TARGET FORM NEEDS: `//pkg:name` names a declaration, not a
-// module. A MODULE WITH NO ADMITTED DECLARATION IS NOT IN THE UNIVERSE, so the emptiness check
-// sits below the filter.
 type NativeLaneLabeledIdentity {
   declaration: String
   label: Label
@@ -2187,8 +1704,6 @@ type NativeLaneLabeling
   = NativeLaneLabeled { sources: List<NativeLaneLabeledSource> }
   | NativeLaneLabelRefused { identity: String }
 
-// ONE PACKAGE TEXT PER MODULE, ONE PARSE PER DECLARATION. The first refused declaration absorbs:
-// it is the located cause, and a later row cannot repair it.
 fn native_lane_label_rows(declared: String, rows: List<FloorDiscoveryRow>) -> NativeLaneSourceLabels {
   let package_text = native_route_module_package_text(module_qn: declared)
   fold_list(
@@ -2214,7 +1729,6 @@ fn native_lane_label_rows(declared: String, rows: List<FloorDiscoveryRow>) -> Na
   )
 }
 
-// EVERY FACT IS LABELED, because the facts already hold only modules that carry a marker.
 fn native_lane_label_universe(facts: List<NativeLaneSourceFacts>) -> NativeLaneLabeling {
   fold_list(
     xs: facts,
@@ -2261,15 +1775,6 @@ fn native_lane_universe_module_for_source(
   }
 }
 
-// THE SELECTED UNIVERSE: the identities `pattern` admits among the test modules the acquisition
-// returned. `population` is the `v2.test` namespace's module NAMES, not its sources: the lane acquires
-// only the modules the pattern could admit (native_lane_candidate_entries), so a module the pattern
-// did not admit is a name here and nothing more. The names are what a single target that spells a
-// module is recognised by (native_lane_pattern_named_module).
-//
-// A caller naming a narrower pattern gets a narrower population through the same producer, never a
-// filter applied to the default universe after the fact. The facts are carried: the acquisition's
-// modules are mapped to facts once, and nothing re-derives them.
 fn native_lane_duplicate_marker_in(member: AcquiredModule) -> Optional<String> {
   match acquisition_first_duplicate(pending: member.test_markers, seen: empty_map()) {
     Present { value: name } => optional_present(value: concat(member.name, ".", name))
@@ -2341,18 +1846,6 @@ fn native_lane_universe_of_facts(
   }
 }
 
-// A SINGLE TARGET THAT NAMES A MODULE IS A MISSPELLING, AND IT REFUSES WITH THE RIGHT ONE (manager
-// ruling 2026-09-21). Under this lane's correspondence a module namespace is a PACKAGE and a
-// declaration is a TARGET, so `//v2/test/claim/parse:expression_bodied_fn_decl_parse` asks for a
-// declaration of that name in module `v2.test.claim.parse`. When no identity answers it AND a module
-// of the `v2.test` population is named `<package>.<target>`, the author meant that module -- the
-// file-as-target spelling -- and an empty universe would be a silent wrong answer. The population is
-// the namespace's module NAMES (native_lane_acquire_bound lists them), so recognising the spelling
-// reads no module the pattern did not otherwise admit. The refusal names the module
-// spelling, `//<package>/<target>:all`. The comparison is made in PACKAGE-TEXT space with the one
-// correspondence the selection already uses (v2.workflow.v2_native_route
-// `native_route_module_package_text`), never by an inverse fold back to namespaces. A single
-// target that matches nothing and names no module is left to the caller's own emptiness contract.
 fn native_lane_pattern_named_module(
   pattern: TargetPattern,
   modules: List<NativeLaneUniverseModule>,
@@ -2392,18 +1885,6 @@ fn native_lane_pattern_names_a_module_detail(pattern: TargetPattern, module_qn: 
   )
 }
 
-// THE FACTS' DISCOVERY STATES ARE FINALIZED BY THE FLOOR'S OWN PRODUCER, OVER THE MEMBERS THIS LANE
-// ACQUIRED. Every state is handed to floor_discovery_finalize_source_outcomes unchanged, so a walk
-// failure, a disposition refusal or a sidecar violation in an acquired universe member refuses the
-// derivation exactly as it refuses any other discovery, and only then are the pattern's modules kept.
-// The walked set is the requested closure's universe members, not the repository: a violation in a
-// module this run did not request is not this lane's to raise (the read set is the requested closure,
-// exactly).
-//
-// THE LABELED ARM IS ITS OWN DECLARATION RATHER THAN A NESTED BLOCK, because the refusal above it is
-// an expression: `.dag` has no early `return` to fall through, so the accepted path has to be the other
-// arm of the same match. Splitting it keeps that arm one call wide instead of indenting the entire
-// derivation inside a match arm. Consumer: native_lane_universe_of_facts, the only caller.
 fn native_lane_universe_after_labels(
   pattern: TargetPattern,
   facts: List<NativeLaneSourceFacts>,
@@ -2462,34 +1943,6 @@ fn native_lane_universe_after_labels(
   }
 }
 
-// ── the acquisition the route actually ingests ─────────────────────────────────────────────
-//
-// THE ROUTE ACQUIRES THE MODULES IT IS ASKED FOR AND NOTHING ELSE (operator ruling 2026-09-11, on a
-// measurement: the emitted binary given a TWO-row universe ran 64 minutes single-threaded because it
-// tokenized, parsed and normalized every corpus source before evaluating anything -- a fixed cost
-// independent of the population it was asked about). gunbc.design_argument::demand_before_materialization: minimize the demand graph
-// before materializing its answers. What is acquired is decided by NAMES: the entries are the live
-// control module and the test modules the pattern could admit, and v2.compiler.module_acquisition
-// reads each entry's file by the storage rule (gunbc.source_layout), reads the modules each member's
-// own text requests, and checks the read set against that requested closure exactly. No directory is
-// walked for a closure and no file is read that was not requested; the one listing is the `v2.test`
-// namespace's, the population a pattern selects within.
-//
-// THE ADJUDICATION RECEIPT'S file_refusals THEREFORE MEAN "refusals among the sources the selected
-// population needed", which is what the Context-stage classification joins against: a refusal outside
-// the closure could never have explained a member's verdict. The corpus-wide front-end histogram is a
-// different subject with a different consumer and its own producer, the census modes, whose input is
-// an explicit population (native_lane_census_ingest).
-//
-// THE WALK'S BUDGET IS A REFUSAL, NEVER A TRUNCATION (gunbc.design_argument::fail_closed). The reachable set decides
-// what a census consumer is told, so a walk that stopped early and answered with what it had seen
-// would hand it a narrowed set -- the absorbing arm in its narrowing form. Exhaustion therefore
-// refuses, and the refusal carries what a reader needs to decide whether the budget or the graph is
-// wrong: the budget, the frontier still unexpanded, and the first module on it. The budget is rounds
-// of breadth-first expansion, so it bounds import DEPTH, not closure size; a walk finishing on
-// exactly its last round is accepted, because the empty-frontier arm is asked before the budget arm.
-// An acyclic import graph of N modules is at most N rounds deep, so a caller's budget of N + 1 can
-// only be exhausted by a graph that is not acyclic.
 fn native_lane_closure_exhausted_detail(budget: Int, frontier: List<String>) -> String {
   let first = match frontier {
     Empty => ""
@@ -2505,27 +1958,11 @@ fn native_lane_closure_exhausted_detail(budget: Int, frontier: List<String>) -> 
   )
 }
 
-// ONE PASS PER ROUND, NOT ONE PER FRONTIER MEMBER: the walk carries `seen_set` as a Map and the next
-// frontier is the imports of this frontier not yet seen, so a round costs one lookup per frontier
-// member.
 type NativeLaneClosureStep {
   unseen: List<String>
   seen_set: Map<String, Bool>
 }
 
-// THE KEYED REACHABILITY WALK over a module-name graph. The adjudicating lane no longer walks an
-// import graph -- the acquirer does, from each member's parsed requests -- so this walk's consumers
-// are the census's closure fan-out (native_census_closure_fan_out_of, native_census_subject_closure)
-// over the import graph the census read: one walk, two directions, no second closure fold.
-//
-// `seen` IS CARRIED IN BOTH FORMS ON PURPOSE. The ordered list is the ANSWER -- callers receive the
-// closure in discovery order -- and the map is the MEMBERSHIP TEST. std.algebra exposes insert
-// and lookup and no key enumeration, so a map alone could not produce the returned list and a list
-// alone is the scan this walk avoids.
-//
-// DISCOVERY ORDER IS FRONTIER ORDER, and every consumer reads the result as a set or by its length.
-// IF A CONSUMER THAT READS THE SEQUENCE EVER APPEARS, the change that adds it owns this order fact and
-// must carry it; it cannot be inherited silently from here.
 fn native_lane_module_reachable(
   index: Map<String, List<String>>,
   frontier: List<String>,
@@ -2594,14 +2031,6 @@ fn native_lane_pattern_probe_declaration(pattern: TargetPattern) -> String {
   }
 }
 
-// WHETHER A MODULE COULD HAVE AN ADMITTED DECLARATION, decided by its NAME alone and so before any
-// byte of it is read. It is a SUPERSET of the label-level selection (native_lane_universe_module_for_source,
-// which stays the authority over which declarations are admitted): the probe is the same
-// correspondence (native_route_label_in_package) and the same matcher (target_pattern_matches), applied
-// to the module's package with the declaration the pattern itself names. A label that cannot be formed
-// is ADMITTED, not dropped -- the module is then acquired and the label-level refusal names it, so a
-// name this check cannot judge widens the acquisition by one module rather than narrowing the
-// universe.
 fn native_lane_pattern_admits_module(pattern: TargetPattern, module_qn: String) -> Bool {
   match native_route_label_in_package(
     package_text: native_route_module_package_text(module_qn: module_qn),
@@ -2612,9 +2041,6 @@ fn native_lane_pattern_admits_module(pattern: TargetPattern, module_qn: String) 
   }
 }
 
-// THE ENTRIES OF THE ACQUISITION: the live-control module (its declarations are the controls the
-// receipt runs) and every candidate test module. Everything else the run reads is a module one of these
-// requests.
 fn native_lane_candidate_entries(pattern: TargetPattern, population: List<String>) -> List<String> {
   Cons {
     head: native_route_live_control_module,
@@ -2627,27 +2053,17 @@ fn native_lane_candidate_entries(pattern: TargetPattern, population: List<String
   }
 }
 
-// WHAT THE ACQUIRER HANDS BACK: the modules of the requested closure, verified exact (R9), and the
-// names of the population the pattern selected within. It is the whole output of the effectful part of
-// the adjudicating run, so the driver can time reading and request detection (which are one
-// dependency-driven walk and cannot be separated) apart from the universe derivation that follows.
 type NativeLaneAcquisition {
   modules: List<AcquiredModule>
   population: List<String>
 }
 
-// WHAT THE ADJUDICATING RUN HOLDS AFTER DERIVING: the universe it adjudicates, the ingest the later
-// stages read (exactly the acquired modules, carrying the bytes the acquirer read), and the size of
-// the population the pattern selected within -- the one number a receipt can say about the namespace
-// without having read it.
 type NativeLaneAcquired {
   universe: NativeLaneUniverse
   ingest: SourceRootIngest
   population: Int
 }
 
-// A PURE FOLD over the acquisition: no byte is read here, so a witness supplies hand-built modules and
-// a driver times this apart from the reads.
 fn native_lane_acquired(acquisition: NativeLaneAcquisition, pattern: TargetPattern) -> Outcome<NativeLaneAcquired> {
   match native_lane_universe_selected(
     modules: acquisition.modules,
@@ -2664,8 +2080,6 @@ fn native_lane_acquired(acquisition: NativeLaneAcquisition, pattern: TargetPatte
   }
 }
 
-// AN ACQUISITION THAT IS NOT THE REQUESTED CLOSURE, EXACTLY, IS A REFUSAL with the acquirer's own
-// reason and located cause (R9): never a smaller set and never a wider one.
 fn native_lane_acquire_verified(verified: VerifiedAcquisition, population: List<String>) -> Outcome<NativeLaneAcquisition> {
   match verified {
     AcquisitionNotVerified { reason: reason, cause: cause, carried: carried } => native_lane_refused_with_carried(reason: reason, detail: cause, carried: carried)
@@ -2703,8 +2117,6 @@ fn native_lane_acquire_bound(bindings: List<SourceRootBinding>, pattern: TargetP
   }
 }
 
-// A SOURCE ROOT THAT IS NO GOVERNED TREE, OR A SECOND DIRECTORY FOR A TREE ALREADY BOUND, REFUSES where
-// it was typed (v2.cli.source_root_bindings), by the one fold the native CLI also binds its roots with.
 fn native_lane_roots_refusal<T>(bindings: SourceRootBindings) -> Outcome<T> {
   native_lane_refused(
     reason: ^native_lane_source_roots_refused,
@@ -2712,9 +2124,6 @@ fn native_lane_roots_refusal<T>(bindings: SourceRootBindings) -> Outcome<T> {
   )
 }
 
-// THE ADJUDICATING RUN'S ONE DOOR TO ITS SOURCES: bind the roots, list the test namespace, acquire the
-// closure of the candidate entries and verify it. The universe is derived from what was acquired by
-// native_lane_acquired, a separate pure fold.
 fn native_lane_acquire(source_roots: FreeMonoid<String>, pattern: TargetPattern) -> Outcome<NativeLaneAcquisition> {
   let resolved = source_root_bindings(roots: source_roots)
   match resolved {
@@ -2724,12 +2133,6 @@ fn native_lane_acquire(source_roots: FreeMonoid<String>, pattern: TargetPattern)
   }
 }
 
-// THE CENSUS READS A POPULATION, NOT A CLOSURE. A census exists to report what is wrong with each
-// member of a population, so it cannot be driven by the acquirer, whose first unparseable member
-// refuses the whole acquisition. Its input is the module names the bound trees hold under the storage
-// rule (enumerate_bound_modules), read exactly (read_population): a module that cannot be listed or
-// read refuses the census with its name, because a census over a population that silently lost a
-// member would report a smaller repository.
 fn native_lane_census_read(bindings: List<SourceRootBinding>, names: List<String>) -> Outcome<SourceRootIngest> {
   match read_population(layout: repository_storage_layout(), bindings: bindings, names: names) {
     PopulationReadRefused { name: name, cause: cause } =>
@@ -2758,26 +2161,7 @@ fn native_lane_census_ingest(source_roots: FreeMonoid<String>) -> Outcome<Source
     SourceRootsDuplicated { argument: _ } => native_lane_roots_refusal(bindings: resolved)
   }
 }
-// ── the observed population ────────────────────────────────────────────────────────────────
-//
-// THE PREPARE-REFUSAL FAN-OUT AND THE CONTEXT RECLASSIFICATION ARE ONE FOLD, HERE. Both used to
-// live outside the route: the fan-out in the emitted main's rendered Rust, the reclassification
-// in the seed's harness. They are the same per-module decision — what verdict every declaration
-// of a module gets when the module never reached evaluation — and splitting them across two
-// hosts is what let the seed's join query the relation off-key and silently never reclassify.
-// A module whose own file the context fold refused gets Context-stage rows carrying THAT FILE'S
-// fatal reason; a module whose file loaded but failed resolve/infer gets Prepare-stage rows
-// carrying the resolver's own fatal reason. Every declaration gets exactly one row either way,
-// so the population has no silent remainder to explain.
 
-// THE REFUSALS ARE KEYED BY PATH, BUILT ONCE PER RUN (review 64753). The join was O(modules x
-// refusals): a first-match scan per module over every file refusal the context carries. The index
-// is built once by the caller that owns the loop -- the rendered driver, which is the only thing
-// that knows a loop is about to happen -- and each module answers with one map_lookup.
-//
-// THE ABSENT ANSWER IS A REAL ANSWER. A path with no refusal row is a path this context did not
-// refuse, which is exactly what the resolution arm below needs to know; there is no third state in
-// which the index fails to say, so the total Optional is the whole result.
 fn native_lane_file_refusal_index(
   refusals: FreeMonoid<NativeTestFileRefusal>
 ) -> Map<Symbol, NativeTestFileRefusal> {
@@ -2808,24 +2192,6 @@ fn native_lane_member_row(
   }
 }
 
-// WHAT THE POPULATION↔UNIVERSE JOIN STILL DISCRIMINATES, STATED RATHER THAN ASSUMED. Every
-// universe member gets exactly one row, so admission's omission and foreign-row clauses cannot fire
-// from in-process drift the way they could when a second process echoed a universe file back. That
-// is a rung statement, not a hole: the fact those clauses protected — a DISCOVERED identity the
-// execution route cannot reach — is not lost, it MOVES, and it moves to a better-located carrier.
-// The route refuses such an identity at the Entry stage
-// (native_test_entry_declaration_not_found / native_test_entry_module_scope_unresolved), the
-// exclusion taxonomy classifies that refusal, and an unclassified one still blocks admission by
-// name. The clauses stay enrolled because the receipt is a data shape a future producer can still
-// violate; the discriminating evidence for the class now lives on the exclusion clauses.
-
-// THE PER-MODULE DECISION IS SPLIT AT ITS TWO COST GRAINS, and the split is load-bearing rather
-// than cosmetic. Preparation (resolve + infer) is paid ONCE per module; evaluation is paid per
-// declaration. A caller that must PRICE them separately — the rendered main, which owns the clock
-// the substrate does not have — needs to enter each one itself, so the decision returns either the
-// prepared module or the rows already decided without it, and evaluation is a second call per
-// identity. Composing them here instead would hand the host one opaque call and force it to label
-// the whole thing with one phase name, which is the measurement defect this shape exists to avoid.
 type NativeLaneModulePreparation
   = NativeLaneModulePrepared { prepared: NativeTestPreparedModule }
   | NativeLaneModuleRowsDecided { rows: List<NativeRouteMemberRow> }
@@ -2848,39 +2214,11 @@ fn native_lane_module_refusal_rows(
   )
 }
 
-// THE TWO HALVES OF PREPARATION ARE ENTERED SEPARATELY, for the reason the type above already
-// gives: the host owns the clock the substrate does not have, so a grain it must PRICE is a grain
-// it must ENTER. Composing resolve and infer into one call handed the host one opaque span and
-// forced it to label both halves with one phase name -- the measurement defect the prepare/eval
-// split exists to avoid, committed one level down. std.compiler_entry's driver contract declares
-// one [native-prepare-split] line per module carrying resolve_nanos and infer_nanos, and a single
-// composed call cannot produce it. The rows are unchanged: the same fold over the same
-// declarations, shaped by native_lane_module_refusal_rows, at the same two stages, in the same
-// order -- Context for a file refusal, Prepare for either half's rejection.
-// THE TWO REFUSAL CAUSES BEFORE INFER ARE SEPARATE VARIANTS, not one. A file this context refused
-// and a module the resolver rejected produce rows at DIFFERENT stages (Context vs Prepare) and cost
-// different work -- the first never enters the resolver at all -- so collapsing them would make the
-// split line label a context refusal as a resolve refusal, which is a fabricated attribution of
-// someone else's cost. The rows each arm produces are unchanged by the split.
 type NativeLaneModuleResolution
   = NativeLaneModuleResolved { resolved: ResolvedTree }
   | NativeLaneModuleContextRowsDecided { rows: List<NativeRouteMemberRow> }
   | NativeLaneModuleResolveRowsDecided { rows: List<NativeRouteMemberRow> }
 
-// THE DECISION "DID THIS MODULE RESOLVE IN THIS CONTEXT" HAS ONE AUTHORITY AND TWO CONSUMERS AT
-// DIFFERENT GRAINS. The lane fans it out to one member row per declaration and keeps the resolved
-// tree to infer from; the whole-tree census keeps the DIAGNOSTICS and drops the tree. Those are two
-// readings of one decision, so the decision is taken once here rather than spelled twice -- a second
-// function reaching native_test_resolve_module behind its own file-refusal precheck would be the
-// fork gunbc.design_argument::single_authority forbids, in the place it would matter most: the two spellings would then be
-// free to disagree about whether a file the context refused is a module that resolved.
-// THE VERDICT CARRIES THE DIAGNOSTICS UNFOLDED, and that is the whole reason this is a separate
-// declaration rather than an inlined precheck. diagnostics_fatal_reason collapses NonEmptyDiagnostics
-// to its LAST reason, which is the right summary for a member row whose grain is the declaration and
-// the wrong one for a census whose grain is the occurrence: v2.compiler.03_resolve emits one
-// diagnostic PER REFUSED NODE, each carrying its own locus, so a fold to one reason discards every
-// site but one. Summarizing is the CONSUMER's move; this fold hands both consumers everything the
-// resolver said.
 type NativeModuleResolveVerdict
   = NativeModuleResolveFileRefused { refusal: NativeTestFileRefusal }
   | NativeModuleResolveImportTargetFileRefused {
@@ -2896,46 +2234,19 @@ type NativeModuleResolveVerdict
     }
   | NativeModuleResolveAccepted { resolved: ResolvedTree }
 
-// The walk ran under context.resolution's index, so that index is minted beside the root. An
-// accepted walk implies an accepted context; the Rejected arm states the refusal it would be.
-// `import_attribution` IS THE ANSWER THE VERDICT WAS DECIDED FROM, CARRIED rather than re-asked:
-// the census needs the arm the verdict collapses -- an import graph it could not read is not the
-// same fact as one it read and found clean (census C) -- and re-running the lookup to recover it
-// would be the same demand paid twice (gunbc.design_argument::demand_before_materialization).
 type NativeModuleResolveStep {
   verdict: NativeModuleResolveVerdict
   context: NativeTestContext
   import_attribution: NativeImportTargetAttribution
-  // A refused walk's partial binding record (v2.compiler.resolve ResolveWalkRefused.partial); empty for
-  // every other verdict. Read only by the binding census, as binding_partial rows.
   partial: List<OccurrenceResolutionEntry>
 }
 
-// WHETHER A REFUSED MODULE'S REFUSAL IS ATTRIBUTABLE TO AN IMPORT TARGET THE CONTEXT REFUSED. Three
-// answers and a not-asked arm, because "no refused target" and "could not read the imports" are
-// different facts: the second is a completeness gap, and reading it as the first would silently
-// make a cascade member its own root (census C; the #13019 design rule).
-// ATTRIBUTION IS INGEST-ONLY, SO A ROOT IS ONE HOP AWAY BY CONSTRUCTION. The target is looked up in
-// context.file_refusals, and a file refusal's fatal reason is a front-end reason -- never an
-// import-target refusal -- so the target this names is already the root of its cascade.
 type NativeImportTargetAttribution
   = NativeImportTargetRefused { target: NativeTestFileRefusal }
   | NativeImportTargetsAdmitted
   | NativeImportTargetsUnreadable { reason: Symbol }
   | NativeImportTargetNotAsked
 
-// A MODULE WHOSE IMPORT TARGET WAS REFUSED AT INGEST IS TOLD SO. When a file the context refused
-// declares a module this one imports, none of that module's declarations entered the index, so the
-// resolver finds each imported name unbound. That is true and located, but it names the SYMPTOM:
-// measured on the native seven (quiet-hawk-702, 2026-09-29), every refusal pointed at `tokenize` while
-// the cause was v2.compiler.tokenize's own file, refused by body lowering. The verdict keeps the
-// resolver's diagnostics and names the refused target first. It is decided only when resolution
-// already refused, so a module that resolved is never re-attributed.
-// The import targets are read from the module's own captured import rows
-// (v2.compiler.normalized_tree NormalizedTree import_bindings), and a row's target module is its path
-// less the imported name. The refused module is the one the refused file's header declares.
-// A resolve-*subject* refusal of the declarer is not this carrier: it is already
-// ClosureProviderRefusal on the tree (v2.compiler.resolve resolve_reason_declarer_refused).
 fn native_import_target_attribution(context: NativeTestContext, module: QualifiedName) -> NativeImportTargetAttribution {
   match context.resolution {
     Rejected { diagnostics: _ } => NativeImportTargetsUnreadable { reason: ^native_import_target_context_refused }
@@ -2977,8 +2288,6 @@ fn native_import_target_refusal_diagnostics(target: NativeTestFileRefusal, resol
   }
 }
 
-// THE CLOSURE INDEX IS DEMANDED ON THE SHARED CONTEXT AND CARRIED FORWARD on the returned step, so the
-// next module of the lane reads it instead of re-resolving the closure (review 74212).
 fn native_module_resolve_verdict(
   context: NativeTestContext,
   refusal_index: Map<Symbol, NativeTestFileRefusal>,
@@ -3073,13 +2382,6 @@ fn native_module_resolve_verdict(
   }
 }
 
-// A RESOLVE REFUSAL'S FIRST DIAGNOSTIC IS THE MODULE'S OWN FIRST CAUSE, and the operator line must
-// name the file, the unbound (or other) atom, and the authored span. NativeCensusModuleResolveRefused
-// already carries that chain; NativeTestRefused used to keep only the NodeLocus, so
-// native_route_member_row_text (empty SpanIndex) printed a projected occurrence and never the
-// provider file. The authored locus is prepended -- the original NodeLocus stays as the fatal's
-// occurrence identity (gunbc.design_argument::single_authority: one fact, two projections, not a rewrite of the resolver's
-// diagnostic).
 fn native_node_authored_locus(node: Node, positions: NativeCensusPositionTable) -> Optional<Locus> {
   match native_census_owner_key(node: node) {
     Absent => optional_absent()
@@ -3218,15 +2520,6 @@ fn native_lane_module_inference(
   }
 }
 
-// THE OCCURRENCE-KEY PREMISE, OBSERVED ON THE TREES INFER IS HANDED. Keying infer's facts on a node's
-// authored occurrence is sound only if no resolved module holds two different nodes under one authored
-// occurrence (v2.compiler.inferred_tree authored_occurrence_collisions). The native route resolves every
-// admitted module, so the census rides that route: one row per RESOLVED module. Its reader is the
-// lowering repair that must drive colliding_modules to zero before any occurrence key lands; the rule
-// it measures against is v2.std.node's same-graph lowering keeping its source text's occurrence.
-// OBSERVATION ONLY -- nothing here changes a module's standing, row or refusal. A module that did not
-// resolve has no row, and the summary counts it as UNOBSERVED against the universe size, never as
-// zero collisions.
 type NativeLaneOccurrenceCollision {
   occurrence: Int
   first_kind: NodeKind
@@ -3259,8 +2552,6 @@ fn native_lane_occurrence_census_row(entry: NativeLaneUniverseModule, resolved: 
   }
 }
 
-// THE READER. The host hands every row it minted and the universe size; the census keeps the
-// colliding rows by identity and counts the rest, so observed + unobserved = universe by construction.
 fn native_lane_occurrence_census(universe: Int, rows: List<NativeLaneOccurrenceCensusRow>) -> NativeLaneOccurrenceCensus {
   NativeLaneOccurrenceCensus {
     universe: universe,
@@ -3294,8 +2585,6 @@ fn native_lane_occurrence_census_lines(c: NativeLaneOccurrenceCensus) -> List<St
   })
 }
 
-// ONE IDENTITY, EVALUATED. The per-declaration grain the profile lane prices: this call and nothing
-// else is what identity_evaluation measures.
 fn native_lane_identity_row(
   prepared: NativeTestPreparedModule,
   module: String,
@@ -3313,20 +2602,6 @@ fn native_lane_identity_row(
   )
 }
 
-// THE WHOLE-TREE CENSUS ROSTER. The universe roster above answers "which modules carry test
-// identities"; this one answers "which modules the ingest carries at all". They are separate folds
-// rather than one fold with a flag because universe membership is a PREFIX test on the qualified
-// name AND an enrolled discovery row, and a census that inherited either would report a residual
-// over the test corpus while naming one over the tree.
-// THE MODULE NAME IS READ FROM THE SOURCE, NOT FROM THE CONTEXT INDEX. A file the context refused
-// never reached absorb, so it holds no index binding; a roster derived from the index would exclude
-// exactly the files whose refusals a census exists to report, and it would do so silently.
-// IT IS NOT native_lane_source_facts EITHER, and that is a cost decision rather than a taste one:
-// those facts run the floor's discovery fold over a universe member, and a census asks for none of it
-// but the module header. Over the whole tree that fold would be paid once per module to read one line
-// each time. The header is read by native_lane_declared_module_name, the fact's one home.
-// THE FRONTIER VERB'S ANSWER: the report and exit are v2.compiler.self_host.seed_retention_frontier
-// self_host_frontier_report's; the host only reads the three files and prints.
 type NativeSelfHostFrontierOutput {
   lines: List<String>
   exit: Int
@@ -3342,12 +2617,6 @@ type NativeCensusModule {
   path: Symbol
 }
 
-// IT PREPENDS AND REVERSES ONCE RATHER THAN APPENDING PER ITEM, and at this grain that is not a
-// refinement. An append onto a cons list walks it, so a fold that appends is quadratic in the
-// corpus -- about 6k walks of an average 3k cells for the tree this census is over, to build a list
-// whose every element was already in hand. gunbc.design_argument::how_to_work's bare-minimum-cost rule makes that
-// unconditional, and the ordering the append was there to preserve is preserved by the reverse:
-// read order, which is the path-sorted order the driver walked the roots in.
 fn native_census_modules(ingest: SourceRootIngest) -> List<NativeCensusModule> {
   list_reverse(
     xs: fold_list(
@@ -3370,16 +2639,6 @@ fn native_census_modules(ingest: SourceRootIngest) -> List<NativeCensusModule> {
   )
 }
 
-// ONE CENSUS MODULE'S OUTCOME. The file-refused arm carries nothing because the census already
-// reports the file refusals in full from the context, and a second rendering of the same refusal
-// under a module heading would be two counts of one fact.
-// THE RESOLVED ARM CARRIES NOTHING EITHER, AND THAT IS THE MEMORY PROPERTY THE WHOLE-TREE GRAIN
-// NEEDS. The lane's resolution keeps the ResolvedTree because it goes on to infer from it; a census
-// never infers, so the tree dies with the call that made it and the census holds one tree at a time
-// rather than accumulating a tree per module across the corpus.
-// THE REFUSED ARM CARRIES THE WHOLE POPULATION: every independent failure chain the walk observed,
-// in walk order, plus whether the walk observed every site. A module is refused whenever any chain
-// exists, so no partially accepted module can be reported beside its refusals.
 type NativeCensusModuleOutcome
   = NativeCensusModuleFileRefused
   | NativeCensusModuleResolveRefused {
@@ -3389,9 +2648,6 @@ type NativeCensusModuleOutcome
     }
   | NativeCensusModuleResolved
 
-// `cascade` SAYS WHETHER THE OUTCOME IS A SYMPTOM OF ANOTHER FILE'S REFUSAL. It is read off the
-// verdict's carried attribution, never re-asked; a refused module whose imports could not be read
-// is Unattributed with the reason, NOT None -- None would make it a root of its own (census C).
 type NativeCensusModuleStep {
   outcome: NativeCensusModuleOutcome
   context: NativeTestContext
@@ -3432,14 +2688,6 @@ fn native_census_import_cascade(attribution: NativeImportTargetAttribution) -> N
   }
 }
 
-// THE census-infer SUBJECT: ONE MODULE RESOLVED, THEN INFERRED. Shared by two folds, by agreement
-// (docs/plans/census-part-2-inference-design.md section 2a; the nominal-type plan's M0,
-// docs/plans/nominal-type-declaration-plan.md section 2): census part 2 reads the refused arm, one row
-// per chain; v2.compiler.type_declaration_use_census reads the resolved tree on BOTH infer arms
-// (declarations are resolve-level facts) and the inferred tree on the accepted one. It is the same
-// per-module infer the adjudicating lane demands (native_test_infer_resolved), so there is one infer
-// walk, not two. Unlike native_census_module_resolution it HOLDS the module's trees -- the folds need
-// them -- for the duration of one call; the loop keeps none of them past it.
 type NativeInferCensusOutcome
   = NativeInferCensusFileRefused
   | NativeInferCensusResolveRefused {
@@ -3458,9 +2706,6 @@ type NativeInferCensusOutcome
     }
   | NativeInferCensusInferRefused { resolved: ResolvedTree, chain: NonEmptyDiagnostics, loci: Map<OccurrenceId, SourceLineCol> }
 
-// `cascade` IS THE RESOLVE VERDICT'S IMPORT ATTRIBUTION, carried exactly as
-// native_census_module_resolution carries it, so a resolve refusal reached through this walk files
-// the same cascade it files through census-resolve (one attribution authority, not two).
 type NativeInferCensusStep {
   outcome: NativeInferCensusOutcome
   context: NativeTestContext
@@ -3507,16 +2752,6 @@ fn native_census_module_inference(
   }
 }
 
-// THE OCCURRENCE-BINDING CENSUS'S LINES, DISPATCHED FROM THE census-infer WALK
-// (v2.compiler.occurrence_resolution_census). Binding is a resolve-level fact, so a module that resolved
-// contributes its rows on BOTH infer arms; one that did not has no binding record and prints one
-// unreached line with its stage, which the reader counts as no observation of that module -- never as
-// a module with no bindings.
-// EACH RECORDED OCCURRENCE'S SOURCE LOCUS, `<line>:<byte column>` in the module's own file, read through the same
-// position table the residual rows locate their fatals with (native_census_locate): the span index the accepted parse
-// recorded and the file's line index. It is the provenance a binding row needs for a cross-compilation join: an
-// occurrence id is not shared by two compilations, the source position of an untouched occurrence is. An id this file's
-// span index does not record has no entry and prints `-`.
 fn native_census_binding_loci(positions: NativeCensusPositionTable, path: Symbol, ids: List<OccurrenceId>) -> Map<OccurrenceId, SourceLineCol> {
   match map_lookup(positions.files, path) {
     Absent => empty_map()
@@ -3531,10 +2766,6 @@ fn native_census_binding_loci(positions: NativeCensusPositionTable, path: Symbol
   }
 }
 
-// THE BASE HALF OF A WAVE'S OCCURRENCE JOIN: every refusal chain of a refused module whose fatal is an unbound free
-// name, as `binding_unbound <module> <spelling> <line>:<byte column>`, located by the same position table as the
-// residual rows (native_census_locate_fatal). A name with no binding has no binding row; this is its occurrence-grain
-// record, so a wave that binds it can be joined occurrence by occurrence on the source locus.
 fn native_census_unbound_lines(positions: NativeCensusPositionTable, entry: NativeCensusModule, first: NonEmptyDiagnostics, rest: List<NonEmptyDiagnostics>) -> List<String> {
   let folded = fold_list(xs: Cons { head: first, tail: rest }, empty: NativeCensusUnbound { lines: [], unreadable: 0 }, cons: fn(acc, chain) {
     if diagnostics_fatal(d: chain).reason == ^resolve_reason_unbound_symbol {
@@ -3550,8 +2781,6 @@ fn native_census_unbound_lines(positions: NativeCensusPositionTable, entry: Nati
   list_snoc_item(xs: folded.lines, item: "binding_unbound_module\t" + entry.module + "\t" + int_to_decimal_string(value: length(xs: folded.lines)) + "\t" + int_to_decimal_string(value: folded.unreadable))
 }
 
-// The unbound fatals of one refused module: the rows that printed, and the count of those whose name did not read
-// (counted in `binding_unbound_module`, never dropped).
 type NativeCensusUnbound {
   lines: List<String>
   unreadable: Int
@@ -3575,12 +2804,6 @@ fn native_census_at_locus(at: FileRefusalAt) -> Optional<SourceLineCol> {
   }
 }
 
-// The resolve arm names WHICH refusal the module was refused at, by identity, and where the resolver
-// located it: the walk's first_refusal accessor is the one carrier of that, and this renders it into the
-// row's two trailing fields (cause, then locus) so a reader of stdout -- the ambient-name census reader, and
-// through it the namespace-wave binding diff's receipt -- can say which cause a refused module carries
-// without the reader's own stderr line. A row whose outcome is not a resolve refusal (the front-end arm)
-// has no resolve cause to name and keeps the two fields as '-'.
 fn native_census_infer_binding_lines(positions: NativeCensusPositionTable, entry: NativeCensusModule, outcome: NativeInferCensusOutcome) -> List<String> {
   match outcome {
     NativeInferCensusFileRefused => ["binding_unreached\t" + entry.module + "\tfront_end\t-\t-"]
@@ -3593,11 +2816,6 @@ fn native_census_infer_binding_lines(positions: NativeCensusPositionTable, entry
   }
 }
 
-// THE TYPE-DECLARATION CENSUS'S FOLD, DISPATCHED FROM THE census-infer WALK (the nominal-type plan's
-// M0, v2.compiler.type_declaration_use_census). A module the context refused or that did not
-// resolve has no reference index and is UNREACHED with its stage and fatal reason; one that resolved
-// contributes its declarations, and its casts are typed by its inferred tree or, where infer refused,
-// counted undecided under the infer cause.
 fn native_census_infer_type_contribution(
   context: NativeTestContext,
   entry: NativeCensusModule,
@@ -3622,10 +2840,6 @@ fn native_census_normalized_tree(context: NativeTestContext, module: String) -> 
   }
 }
 
-// WHETHER THE CENSUS OBSERVED EVERY OCCURRENCE OF A MODULE, AS A TYPED ANSWER. A file the context
-// refused never reached resolve, so its occurrence completeness is UNAVAILABLE -- not complete with
-// zero residual, which is what a missing row would otherwise read as. A resolved module was walked
-// in full. A refused one answers what its walk recorded.
 type NativeCensusOccurrenceCompleteness
   = NativeCensusCompletenessUnavailable { reason: Symbol }
   | NativeCensusCompletenessObserved { observation: ObservationCompleteness }
@@ -3641,14 +2855,6 @@ fn native_census_module_completeness(outcome: NativeCensusModuleOutcome) -> Nati
   }
 }
 
-// ONE ROW PER FAILURE CHAIN, WHICH IS ONE ROW PER INDEPENDENTLY REFUSED OCCURRENCE. A chain is
-// pending advisories followed by exactly one fatal, and the fatal's locus is the occurrence the row
-// names -- v2.std.diagnostic diagnostics_fatal is the one authority for which element that is. The
-// row carries the chain whole rather than a reason/locus pair copied out of it, so the advisories
-// that preceded this fatal stay attached to it and to no other row.
-// THE POPULATION IS NOT SUMMARIZED. A module that refuses at forty independent sites yields forty
-// rows; folding them to a count, or to the first, is what makes a residual census an undercount.
-// An advisory is not an occurrence refusal, so it is never a row of its own.
 type NativeCensusResidualRow {
   module: String
   path: Symbol
@@ -3692,31 +2898,11 @@ fn native_census_residual_rows(
   )
 }
 
-// THE CENSUS IS GROUPED BY THE CAUSE THAT FIRED, NEVER BY THE ONE THAT CAME FIRST. A refusal's
-// diagnostic list PREPENDS the advisories that were pending when the refusal fired
-// (rejected_with_pending), so its head is whatever advisory was queued first, and grouping by it
-// files every refusal under an advisory that refused nothing. v2.std.diagnostic diagnostics_fatal is the one authority
-// for which element fired: a file refusal already carries its answer as `fatal_reason`
-// (native_test_file_refusal), and a resolve chain is asked the same question here. The head stays on
-// the member as `head_reason` so the reader still sees what rode along; it is a field, not a key.
-// BOTH POPULATIONS LAND IN ONE GROUPING because they are one question -- what refused, and where --
-// asked at two stages, and the stage is a field on the member rather than a second roster.
-// INFER IS THE THIRD STAGE OF THE SAME QUESTION (census part 2, docs/plans/census-part-2-inference-design.md
-// section 5): one more arm, not a second carrier, so every exhaustive match over the stage enrols it.
 type NativeCensusCauseStage
   = NativeCensusCauseFrontEnd
   | NativeCensusCauseResolve
   | NativeCensusCauseInfer
 
-// CENSUS C: A CASCADE IS COLLAPSED TO ITS ROOT, ON THE SAME ROW. A module that refused because an
-// import target's FILE was refused is a symptom: it is filed ONCE (one member per module, not one
-// per failure chain -- its chains are all the same missing index) under the ROOT's fatal reason,
-// naming the root. The root's own front-end member carries the cascade's size.
-// ROOTS ARE ONE HOP AWAY BY CONSTRUCTION: attribution reads only ingest refusals
-// (native_import_target_attribution), whose fatal reasons are never import-target refusals.
-// `None` is a refusal that is its own root (or a front-end member before C's fields apply); a
-// cascade member whose imports could not be read is `Unattributed`, a typed completeness gap,
-// never silently a root.
 type NativeCensusCascade
   = NativeCensusCascadeNone
   | NativeCensusCascadeMemberOf { root: Symbol, root_reason: Symbol }
@@ -3726,52 +2912,11 @@ type NativeCensusCascade
       resolve_refused_importers: Optional<Int>
     }
 
-// TWO COUNTS, BECAUSE THEY ARE TWO FACTS (parent ruling on census C, option A).
-// `closure_fan_out` is how many DISTINCT modules have the root in their import closure -- what fixing
-// the root unblocks. That is a fact of the import graph, not of which of those modules refused: in
-// c -> b -> a with a refused, resolve refuses b (its import target's file was refused) and refuses c
-// declarer_refused (it names a declaration of the refused b, v2.compiler.resolve), so both are
-// counted here and both are members of a; a module that only reaches the root through an import it
-// never names would be counted here and refuse nothing. Distinct modules, never paths: a diamond
-// counts its apex once.
-// `resolve_refused_importers` is the directly observed fact beside it: how many modules' resolve
-// refusals this census attributed to the root. Absent means resolve was not run (the `census` verb),
-// not zero.
-// A REFUSED FILE'S OWN IMPORTS ARE UNREAD (it has no tree), so when any OTHER refused file declares
-// a module it may import the root and hide that edge -- c -> b -> a with a AND b refused loses
-// b -> a, and a would read an exact 0 (review 75118). The count over the edges that WERE read is
-// then a LOWER BOUND, typed as one with the number of refused files whose imports went unread;
-// it is Counted, an exact answer, only when no other refused file could be a hidden importer.
-// THE RELATION IS IMPORT-EDGE REACHABILITY, AND THAT IS A DECLARED FRONTIER (gunbc.design_argument::guarantee_ladder). Both
-// directions come from normalized_tree_import_bindings, so a module that reaches the root only
-// through a qualified reference is in a scoped run's acquired population but can be missing from
-// the root's fan-out: the count is import-edge reachability over the observed population, coverage
-// incomplete -- not demand fan-out, and not evidence that two repairs are independent. Next rung:
-// feed this fold the acquisition's observed request-to-selected-target relation
-// (v2.compiler.module_acquisition), so fan-out walks the edges the acquirer followed. Trigger: the
-// acquisition result carries that relation per member.
 type NativeCensusClosureFanOut
   = NativeCensusClosureFanOutCounted { modules: Int }
   | NativeCensusClosureFanOutAtLeast { modules: Int, unread_refused_files: Int }
   | NativeCensusClosureFanOutUnavailable { reason: Symbol }
 
-// THE OCCURRENCE COLUMN OF A CAUSE-GROUP ROW (T2.5-B, M1 GO): the authored occurrence the member's
-// fatal answers for, read through the authored keying rule `census_occurrence_from_locus` ->
-// std.occurrence_identity authored_occurrence_of. A member whose fatal is a node refusal carries
-// `Present`; a member filed WITHOUT a fatal of its own -- a cascade member of someone else's root, or
-// a front-end refusal whose chain was collapsed to a FileRefusalAt before the census read it --
-// carries `Absent`, which is the measured (B) finding, not a guess.
-// CONSUMERS, named (gunbc.design_argument::consumption): (1) the emitted census main prints every cause group and every
-// ranked root through serde (src/v1/05_emit_rust.dag, the `cause_group` and `census_root` printlns) --
-// the field is on the row, so the ranked report names the refusal's authored occurrence, which is
-// what the ranking could not do before; (2) `native_census_cause_member_read` relays it when a member
-// is re-keyed through locate, so relocation never drops it; (3) the claim suite
-// test.claim.native_census.infer_cascade (route, supplied-value, keying).
-// NOT a second keying rule: `native_census_owner_key` below answers a DIFFERENT question -- which id
-// the census POSITION TABLE can be joined on, for locating -- and fails closed on Pending and
-// Synthetic, where the authored rule still answers. Where they disagree (Pending), locate's
-// fail-closed collapse is the law (M1 GO: no second locus authority). The obligation rows'
-// `occurrence` reads the same authored helper as this column; these two are the row identity fields.
 type NativeCensusCauseMember {
   stage: NativeCensusCauseStage
   path: Symbol
@@ -3787,19 +2932,10 @@ type NativeCensusCauseGroup {
   members: FreeMonoid<NativeCensusCauseMember>
 }
 
-// THE REVERSE IMPORT GRAPH, READ ONCE PER CENSUS: a module name to the modules that import it.
-// Edges come from the ACCEPTED trees' captured import rows (a refused file has no tree, and needs
-// none: it is a root, and a root's own imports cannot unblock anything). A roster module that is
-// neither file-refused nor indexed has imports nobody can read, so the graph is INCOMPLETE and every
-// fan-out over it is refused with that reason -- an undercount would be the silent arm.
-// `imports_of` IS THE SAME EDGE SET READ FORWARD, collected in the same pass: the subject closure
-// (native_census_subject_closure) walks it, so neither direction is a second read of the graph.
 type NativeCensusClosureIndex
   = NativeCensusClosureIndexRead {
       importers_of: Map<String, List<String>>
       imports_of: Map<String, List<String>>
-      // The roster's module-to-path map, read once with the graph: a declarer-attributed resolve
-      // cascade (native_census_chain_cascade) names its root by module and files it by path.
       module_paths: Map<String, Symbol>
       modules: Int
       refused_modules: Int
@@ -3873,15 +3009,10 @@ fn native_census_closure_index(
   }
 }
 
-// THE KEYED REACHABILITY WALK (native_lane_module_reachable), run over the reverse graph from the
-// root: one walk, two directions (native_census_subject_closure runs it forward), no second closure fold. Its budget is the
-// roster size plus one, which bounds the rounds of any walk over that roster; exhaustion refuses.
 fn native_census_closure_fan_out(index: NativeCensusClosureIndex, root: NativeTestFileRefusal) -> NativeCensusClosureFanOut {
   native_census_closure_fan_out_of(index: index, root: root.module)
 }
 
-// THE SAME COUNT FOR ANY ROOT MODULE, whatever stage refused it: a resolve or infer root blocks its
-// importers exactly as a file root does, and the reverse walk does not care which stage it was.
 fn native_census_closure_fan_out_of(index: NativeCensusClosureIndex, root: Optional<QualifiedName>) -> NativeCensusClosureFanOut {
   match index {
     NativeCensusClosureIndexUnavailable { reason: r } => NativeCensusClosureFanOutUnavailable { reason: r }
@@ -3911,11 +3042,6 @@ fn native_census_closure_fan_out_of(index: NativeCensusClosureIndex, root: Optio
   }
 }
 
-// KEYED BY THE FATAL REASON, ORDERED BY FIRST APPEARANCE. Members are prepended per group and each
-// group is reversed once when read, so adding a member costs one lookup and one cons rather than a
-// walk of its group -- the quadratic append gunbc.design_argument::how_to_work fixes regardless of n.
-// `importers` COUNTS THE RESOLVE REFUSALS ATTRIBUTED TO EACH ROOT, keyed by the root's path. It is
-// Absent when the census does not resolve, so a root member reads "not observed", not zero.
 type NativeCensusCauseGroups {
   order: FreeMonoid<Symbol>
   by_reason: Map<Symbol, FreeMonoid<NativeCensusCauseMember>>
@@ -3965,11 +3091,6 @@ fn native_census_cause_groups_add_file_refusal(
       module: refusal.module,
       head_reason: native_test_file_refusal_head_reason(fr: refusal),
       at: native_test_file_refusal_fatal_link(fr: refusal).at,
-      // MEASURED, NOT CHOSEN (T2.5-B, (B) finding). A front-end refusal reaches the census through
-      // `NativeTestFileRefusal` (v2.compiler.native_test_vocabulary), whose chain links carry a
-      // classified `FileRefusalAt` and NO `Locus` -- the absorb resolved positions and dropped the
-      // node identity before this read (native_test_vocabulary's own header names the constraint).
-      // So there is no fatal to key here; a non-Absent value would be a fabrication.
       occurrence: optional_absent(),
       cascade: NativeCensusCascadeRoot {
         closure_fan_out: native_census_closure_fan_out(index: closure, root: refusal),
@@ -3979,8 +3100,6 @@ fn native_census_cause_groups_add_file_refusal(
   )
 }
 
-// A RESOLVE ROW THAT IS ITS OWN ROOT, OR WHOSE ATTRIBUTION COULD NOT BE READ. A cascade member is
-// NOT added here: it goes through native_census_cause_groups_add_cascade_member, once per module.
 fn native_census_cause_groups_add_residual(
   groups: NativeCensusCauseGroups,
   cascade: NativeCensusCascade,
@@ -4001,7 +3120,6 @@ fn native_census_cause_groups_add_residual(
   )
 }
 
-// ONE MEMBER PER CASCADED MODULE, FILED UNDER ITS ROOT'S FATAL REASON, and one count on the root.
 fn native_census_cause_groups_add_cascade_member(
   groups: NativeCensusCauseGroups,
   entry: NativeCensusModule,
@@ -4036,9 +3154,6 @@ fn native_census_cause_groups_add_cascade_member(
   }
 }
 
-// `first_cascade` IS FILED ON THE FIRST CHAIN AND `cascade` ON EVERY OTHER. A module that is its own
-// root carries the Root arm (with its fan-out) on ONE row, so the ranking names it once however many
-// chains it refused at; the rest of its chains are its own refusals and read None.
 fn native_census_cause_groups_add_chains(
   groups: NativeCensusCauseGroups,
   positions: NativeCensusPositionTable,
@@ -4065,8 +3180,6 @@ fn native_census_cause_groups_add_chains(
   )
 }
 
-// A MODULE THAT REFUSED ON ITS OWN ACCOUNT IS A ROOT, AND ITS ROW SAYS WHAT FIXING IT UNBLOCKS: the
-// same closure fan-out a file root carries (census C), counted over the same reverse import graph.
 fn native_census_own_root(closure: NativeCensusClosureIndex, entry: NativeCensusModule) -> NativeCensusCascade {
   NativeCensusCascadeRoot {
     closure_fan_out: native_census_closure_fan_out_of(
@@ -4077,9 +3190,6 @@ fn native_census_own_root(closure: NativeCensusClosureIndex, entry: NativeCensus
   }
 }
 
-// ONE CENSUS MODULE'S CONTRIBUTION TO THE GROUPS, decided here rather than in the emitted main: a
-// cascade member is filed once under its root; any other resolve refusal files every chain, the
-// first as the module's root row.
 fn native_census_cause_groups_add_module(
   groups: NativeCensusCauseGroups,
   closure: NativeCensusClosureIndex,
@@ -4094,11 +3204,6 @@ fn native_census_cause_groups_add_module(
   }
 }
 
-// A REFUSED PROVIDER'S ROOT, read by the resolve declarer cascade (native_census_chain_cascade). A provider
-// whose own import target's FILE was refused is filed as a member of that file's root (census C,
-// native_census_import_cascade, from the same attribution), so a module refused through it is a member of
-// that root too: roots stay one hop from an ingest refusal, and no member names a provider that is itself a
-// member. Otherwise the provider refused on its own account and is the root, under its own fatal reason.
 fn native_census_provider_root(
   provider_path: Symbol,
   provider_reason: Symbol,
@@ -4112,17 +3217,6 @@ fn native_census_provider_root(
   }
 }
 
-// A CHAIN IS A DECLARER CASCADE ROW WHEN ITS FATAL DIAGNOSTIC CARRIES THE DeclarerRefused CORRECTION, AND THE
-// PROVIDER IS THAT DECLARER BY IDENTITY, never by reading the chain's reasons. The identity is minted where the
-// refused provider is found (v2.compiler.resolve declarer_refused_diagnostic). A chain is the provider's own
-// chain followed by the referencing site's fatal, so a declarer that itself refused on ITS declarer carries
-// the innermost correction first: the first DeclarerRefused in the chain names the innermost refused
-// provider, and the diagnostic before it is that provider's fatal. That provider is the root only when it did
-// not itself refuse on a refused import FILE: such a provider is filed as a member of that file's root
-// (native_census_import_cascade), so its declarer chains name the same root, read through
-// native_census_provider_root. None is a chain refused on the
-// module's own account. A chain whose fatal reason is declarer_refused but carries no declarer was not minted
-// by the resolver: Unattributed, never a root.
 fn native_census_chain_cascade(
   closure: NativeCensusClosureIndex,
   chain: NonEmptyDiagnostics,
@@ -4157,9 +3251,6 @@ type NativeCensusChainFiling {
   root_filed: Bool
 }
 
-// A MODULE WITH A CHAIN OF ITS OWN ACCOUNT IS A ROOT FOR THAT CHAIN, AND ITS DECLARER CHAINS ARE STILL MEMBERS
-// OF THEIR DECLARERS: one row per chain, the first own-account chain carrying the module's root row (its
-// fan-out) and any later own-account chain None, as a module without declarers files them.
 fn native_census_cause_groups_add_chains_by_chain(
   groups: NativeCensusCauseGroups,
   positions: NativeCensusPositionTable,
@@ -4197,8 +3288,6 @@ fn native_census_cause_groups_add_chains_by_chain(
   ).groups
 }
 
-// THE ONE READER OF THE CORRECTION'S DECLARER: every arm of both coproducts is named, so a new
-// correction shape refuses to compile here instead of reading as "not a declarer".
 fn native_census_correction_declarer(c: Correction) -> Optional<QualifiedName> {
   match c {
     Suggested { node: _ } => optional_absent()
@@ -4286,36 +3375,10 @@ fn native_census_cause_groups_add_resolve_refused(
   }
 }
 
-// ── census part 2: the infer stage ─────────────────────────────────────────────────────────────
-//
-// EVERY INFER REFUSAL IS A ROOT OF ITS OWN, because no cross-module cause reaches infer.
-// docs/plans/census-part-2-inference-design.md section 4 assumed an infer->infer edge (sharp-raven-357
-// ruling, 2026-10-04, superseded it): infer_and_discharge reads ONE module's ResolvedTree, and an import's
-// declarations come from the closure index at RESOLVE grain, so another module's infer refusal is never
-// an input. The one cross-stage edge it once had -- a provider whose RESOLVE refused, read by an importer
-// that resolved and then missed the provider's declaration at infer (v2.compiler.infer
-// infer_closure_miss_refusal) -- is closed at resolve: the closure blocks every declaration that mentions
-// an unpublished one, through the row it sits in (v2.compiler.name_resolve closure_callee_blocking_refusal),
-// and resolve refuses every mention whose enclosing declaration is refused or blocked
-// (v2.compiler.resolve unavailable_provider_for_path, both through v2.std.symbol_index
-// symbol_index_enclosing_declaration_paths). A module that resolved therefore mentions only published
-// declarations, and such a module is filed at resolve as a member of the provider's root
-// (native_census_chain_cascade). The last route that reached infer -- a variant of a refused coproduct --
-// is the control v2.test.claim.native_census.infer_cascade
-// census_infer_variant_of_a_refused_coproduct_is_a_resolve_member_holds.
-// TRIGGER for an infer cascade: v2 infer reading another module's INFERRED facts, or any accepted resolve
-// whose infer refuses on another module's refusal (that control red). Until then none is attributed.
-
-// THE CENSUS ROSTER'S MODULE NAMES TO THEIR PATHS, read once per census, so an attributed root is named
-// by the same path identity every other root carries.
 fn native_census_module_paths(modules: List<NativeCensusModule>) -> Map<String, Symbol> {
   fold_list(xs: modules, empty: empty_map(), cons: fn(m, entry) { map_insert(m, entry.module, entry.path) })
 }
 
-// ONE census-infer MODULE'S CONTRIBUTION. A resolve refusal is filed exactly as census-resolve files it,
-// because it is the same decision. An infer refusal is ONE row: infer stops at its first fatal, so
-// native_census_infer_completeness reports that module's observation as a lower bound. The row is a root
-// of its own carrying its fan-out (the section header above says why no infer refusal is a member).
 fn native_census_cause_groups_add_infer_module(
   groups: NativeCensusCauseGroups,
   closure: NativeCensusClosureIndex,
@@ -4355,9 +3418,6 @@ fn native_census_infer_member(
   )
 }
 
-// WHETHER THE census-infer WALK OBSERVED EVERY REFUSAL OF A MODULE. infer_and_discharge returns at its
-// first fatal, so an infer refusal is a LOWER BOUND and says so; the resolve arms answer as census-resolve
-// answers them.
 fn native_census_infer_completeness(outcome: NativeInferCensusOutcome) -> NativeCensusOccurrenceCompleteness {
   match outcome {
     NativeInferCensusFileRefused =>
@@ -4371,18 +3431,6 @@ fn native_census_infer_completeness(outcome: NativeInferCensusOutcome) -> Native
   }
 }
 
-// THE FIRST REFUSAL OF A MODULE THAT REFUSED AT RESOLVE, as the census-infer row carries it: the fatal's
-// reason SYMBOL and the unbound reference the resolver located, at the position the census's own position
-// table gives. WHY IT IS AN ACCESSOR AND NOT A FIELD: the two facts are not derived here. They are the
-// SAME derivation the resolve-standing verdict was made of --
-// diagnostics_fatal_reason over the fatal plus demand_facts_unbound_locus_from_diagnostics, and
-// native_census_locate_fatal for the position -- applied to the outcome's fatal. A row-shaped copy of that
-// walk would be a second authority for which refusal is first (gunbc.design_argument::single_authority), and the two could then
-// disagree about the module the census is reporting.
-//
-// ITS DOMAIN IS THE RESOLVE REFUSAL ALONE. A file refused before resolve has no resolve reason to name,
-// and a module whose resolve ACCEPTED and whose infer then refused carries an infer chain, not a resolve
-// refusal: both answer Absent, so the row never claims a cause it does not have.
 type NativeCensusFirstRefusal {
   module: String
   cause: Symbol
@@ -4418,24 +3466,12 @@ fn native_census_infer_accepted_frontier(outcome: NativeInferCensusOutcome) -> O
   }
 }
 
-// THE NATIVE TEST TARGET THE INFER CENSUS MARKS ITS ROOTS AGAINST: roadmap node `native-seven`
-// (gunbc.roadmap.roadmap_authority), whose boundary names this label and rules that its population is
-// DERIVED from the label, never kept as a list. So there is no roster of its tests here. The label is
-// parsed by the one target-pattern authority, its package names the subject module by the same
-// correspondence the native lane uses (v2.workflow.v2_native_route native_route_package_text_module,
-// beside native_route_module_package_text),
-// and the subject's closure is walked over the census's own import graph. A root is "in the N7 closure"
-// exactly when the subject module reaches it. The label is the instrument's own fact, never a CLI option.
 data native_census_subject_label: String = "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all"
 
 type NativeCensusScope
   = NativeCensusScopeClosed { subject: String, members: Int }
   | NativeCensusScopeBlocked { subject: String, members: Int, blocked_first: CensusBlock, blocked_rest: List<CensusBlock> }
 
-// `reach` attributes the read population to its subjects: for each subject module, the acquired
-// members its own closure reaches, by the same request selection acquisition followed
-// (v2.compiler.module_acquisition acquisition_reached). A union run resolves each member once and still
-// answers which subject observed it.
 type NativeCensusSubjectReach {
   subject: String
   members: List<String>
@@ -4480,7 +3516,6 @@ fn native_census_scoped_from(subjects: FreeSemigroup<String>, acquisition: Censu
   }
 }
 
-// The subject labels' modules, in argv order, or the first label that names none.
 type NativeCensusSubjectModules
   = NativeCensusSubjectModulesNamed { modules: List<String> }
   | NativeCensusSubjectModulesUnavailable { label: String, reason: Symbol }
@@ -4498,42 +3533,10 @@ fn native_census_subject_modules(labels: List<String>) -> NativeCensusSubjectMod
   })
 }
 
-// THE ACQUISITION ENTRIES FOR A SCOPED CENSUS: THE SUBJECT MODULES, EXACTLY, in argv order. This is
-// the ONE boundary a per-name ambient disposition would be admitted at, and the reason it is a named
-// function rather than `subjects` inlined at the call site: the resolver's ambient primitive-authority
-// tier binds an unimported spelling (list_push, first, contains, ...) by reading the LOADED
-// POPULATION's symbol index (v2.compiler.resolve resolve_atom_primitive_authority), so ANY module
-// appended here changes which ambient names bind for every subject. Two closure attempts were
-// executed and reversed; the measurements, the direction that survived, and what still open-closes
-// this live in the ledger row gunbc.recurring_failure_mode.census_rows_read_the_loaded_population --
-// read it before changing this function. The surviving ruling: NEITHER acquisition path admits the
-// ambient primitive contracts as a resolution authority -- the route's entries come from
-// native_lane_candidate_entries with no contract module, and neither do these. THE CLASS IS OPEN
-// (runs of different subject lists still load different populations); it closes at Seat 12's per-name
-// dispositions, added HERE and nowhere else, naming the tier each serves. NO CLAIM FORM GUARDS THIS
-// BOUNDARY TODAY, ON MAIN OR AT THIS HEAD -- measured, four probe rounds
-// (banked scratch/qc503-boundary-probe1 through probe4, causes recorded in the ledger row): every
-// claim shape, from `==` over lists down to a bare String-literal equality in a module importing
-// nothing but std.types, refuses at prepare/eval with the grounding-not-derived chain. The control:
-// the same minimal module refuses identically ON MAIN (scratch/qc503-probe4-on-main @ 7b954f7182cc,
-// cause=eval_rejected_grounding_not_derived) -- this is the claim lane's own grounding requirement,
-// NOT an effect of this rework. An un-executed
-// claim is not a guard (gunbc.design_argument::fail_closed), so none is landed. THE GUARD IS THE EXECUTED RUN-PAIR:
-// //gunbc/instruments:v2-native-census-scoped (its census report, baseline-diffed by census_run_diff)
-// run in ONE dispatch at ONE identity beside the route's own parse-label run, as in the acceptance
-// runs recorded in the ledger row; an append inside this function shows up there as a census-side
-// divergence in rows or first fatal against the route's. It does not catch a bypass at the call site below or a second
-// acquisition route; that prevention is the row's open ceiling, not this comment's claim.
 fn native_census_scoped_entries(subjects: List<String>) -> List<String> {
   subjects
 }
 
-// ONE ACQUISITION OVER EVERY SUBJECT: the entries are THE SUBJECTS AND NOTHING ELSE (see
-// native_census_scoped_entries -- no ambient contract module rides the population on either acquisition
-// path), so a member two closures share is read, resolved and inferred once, and every ambient primitive
-// the subjects do not import stays as unbound in the rows as it is on the route. The population is the
-// union of the named subjects' closures; the scope's subject is the first label's module, and `reach`
-// attributes each member.
 fn native_lane_census_scoped_ingest(label: String, rest: List<String>, source_roots: FreeMonoid<String>) -> Outcome<NativeCensusScoped> {
   match native_census_subject_modules(labels: Cons { head: label, tail: rest }) {
     NativeCensusSubjectModulesUnavailable { label: bad, reason: reason } => native_lane_refused(reason: reason, detail: bad)
@@ -4555,12 +3558,6 @@ fn native_lane_census_scoped_ingest(label: String, rest: List<String>, source_ro
   }
 }
 
-// THE WHOLE-CORPUS SUBJECT ANNOTATION, AN IMPORT-ONLY WALK, AND A DECLARED FRONTIER (gunbc.design_argument::guarantee_ladder).
-// It misses the qualified-reference edges module_acquisition follows, so it is a second closure
-// definition beside acquire_census_closure_of (a gunbc.design_argument::single_authority fork), kept only because the whole-corpus census
-// walks its roots rather than acquiring. A scoped run never consults it: there the acquired set is
-// the closure. Next rung: re-derive this annotation from the same acquisition and delete the walk.
-// Trigger: the whole-corpus census takes its population from module_acquisition.
 type NativeCensusSubjectClosure
   = NativeCensusSubjectClosureRead { subject: String, members: Map<String, Bool> }
   | NativeCensusSubjectClosureUnavailable { reason: Symbol }
@@ -4599,10 +3596,6 @@ fn native_census_subject_closure(
   }
 }
 
-// THE SUBJECT MODULE A LABEL NAMES, by the one target-pattern authority and the native lane's module ↔
-// package correspondence, read from the package side by its own authority (v2.workflow.v2_native_route
-// native_route_package_text_module, beside native_route_module_package_text). Only a package label names
-// one module; a single target or a subtree does not, and says so.
 type NativeCensusSubjectModule
   = NativeCensusSubjectModuleNamed { module: String }
   | NativeCensusSubjectModuleUnavailable { reason: Symbol }
@@ -4621,8 +3614,6 @@ fn native_census_subject_module(label: String) -> NativeCensusSubjectModule {
   }
 }
 
-// WHETHER ONE RANKED ROOT IS IN THE SUBJECT'S CLOSURE. Three answers: a root whose module is unknown, or a
-// subject closure that could not be read, is Unavailable, never "outside".
 type NativeCensusSubjectMembership
   = NativeCensusInSubjectClosure
   | NativeCensusOutsideSubjectClosure
@@ -4658,7 +3649,6 @@ fn native_census_cause_groups_from_file_refusals(
   )
 }
 
-// A ROOT MEMBER IS READ WITH ITS OBSERVED IMPORTER COUNT; every other member is read as filed.
 fn native_census_cause_member_read(groups: NativeCensusCauseGroups, member: NativeCensusCauseMember) -> NativeCensusCauseMember {
   match member.cascade {
     NativeCensusCascadeRoot { closure_fan_out: fan_out, resolve_refused_importers: _ } =>
@@ -4687,10 +3677,6 @@ fn native_census_cause_member_read(groups: NativeCensusCauseGroups, member: Nati
   }
 }
 
-// `order` IS NEWEST-FIRST, so consing each group onto the accumulator while walking it yields
-// first-appearance order in one pass: no snoc onto a cons list, and no reverse of the order
-// (review 74382; gunbc.design_argument::how_to_work bare minimum cost). Each group's members are reversed and read
-// in that same single pass.
 fn native_census_cause_group_rows(groups: NativeCensusCauseGroups) -> List<NativeCensusCauseGroup> {
   fold_list(
     xs: groups.order,
@@ -4715,11 +3701,6 @@ fn native_census_cause_group_rows(groups: NativeCensusCauseGroups) -> List<Nativ
   )
 }
 
-// THE ROOTS, RANKED BY CLOSURE FAN-OUT, highest first; a lower bound (AtLeast) ranks by its bound
-// and keeps its arm on the row, and a root whose fan-out is Unavailable ranks after every counted
-// one rather than reading as zero. Same member rows as the groups -- this is an
-// ORDER over them, not a second format. Bucketed by count so ranking is linear in roots plus the
-// largest count, never an insertion sort (gunbc.design_argument::how_to_work).
 type NativeCensusRootBuckets {
   by_count: Map<Int, FreeMonoid<NativeCensusCauseMember>>
   top: Int
@@ -4763,8 +3744,6 @@ fn native_census_root_buckets_add(buckets: NativeCensusRootBuckets, member: Nati
   }
 }
 
-// WALKS THE COUNTS UPWARD, consing each bucket in front, so the highest count ends first. Within a
-// count the roots keep first-appearance order. Descent: top - count strictly decreases.
 fn native_census_roots_from_buckets(
   buckets: NativeCensusRootBuckets,
   count: Int,
@@ -4784,24 +3763,11 @@ fn native_census_roots_from_buckets(
   }
 }
 
-// THE LIVE-VERDICT CONTROLS, EXECUTED BY THE SAME ROUTE AS EVERY MEMBER. They sit outside the
-// universe prefix, so discovery enrols nothing for them and the authority's own declaration is
-// what names them; a verdict is Absent exactly when the route could not produce one, which is the
-// state the false/true clauses refuse. BOTH are answered from ONE prepare: they share a module,
-// and resolve + infer over the whole context is the per-module cost this fold exists to pay once.
 type NativeLaneControls {
   false_control: Optional<NativeTestVerdict>
   true_control: Optional<NativeTestVerdict>
 }
 
-// THE CONTROL MODULE'S OWN FAILURE IS CARRIED, NOT COLLAPSED (review 64181). This discarded
-// the resolver's diagnostics and answered Absent/Absent, which admission does refuse -- so it
-// was never fail-open -- but it made a DEFECT IN THE CONTROL MODULE indistinguishable from any
-// other missing verdict, which is the one distinction these two controls exist to draw. The
-// refusal is carried as the verdict it is, at the stage it happened, with the reason every
-// sibling arm preserves. Both clauses already map NativeTestRefused to false
-// (v2.workflow.v2_native_route native_route_false_control_holds / _true_control_holds), so
-// this reports the same verdict with the cause attached rather than changing what is admitted.
 fn native_lane_controls(context: NativeTestContext) -> NativeLaneControls {
   match native_test_prepare_module(
     context: context,
@@ -4833,22 +3799,6 @@ fn native_lane_controls(context: NativeTestContext) -> NativeLaneControls {
   }
 }
 
-// ── the receipt, minted and judged inside the route ────────────────────────────────────────
-//
-// THE HOST FACTS ARE THE ONLY THING THE ROUTE CANNOT OBSERVE OF ITSELF: which seed PREPARED the
-// compiler artifact, what the closure's and the executable's content identities are, HOW the old
-// route's fallback was closed, what the malformed specimen's own run observed, and how the
-// compiler artifact was BUILT (the spawn's argv, flags, bound compiler, rustc identity, status
-// and warning count -- NativeRouteEmittedBuild, observed by the host at the cargo spawn this
-// process is the product of, so by construction not observable from inside it). They are
-// received as data and recorded verbatim; every other field of the receipt is this process's own
-// observation, and the admission that judges it is the authority's, evaluated here.
-//
-// THE OLD-ROUTE CONTROL ARRIVES AS THE AUTHORITY'S OWN COPRODUCT rather than as a path plus an
-// assumption about what the host did with it. The harness withdrew an executable, or found none at
-// the path for the whole window; both are observations and the authority names both, so the host
-// cannot report one while the other held (operator design review 2026-09-11, C5: the harness must
-// not REQUIRE the old route to exist so that it can move it).
 type NativeLaneHostFacts {
   tested_tree: String
   preparation_seed_identity: String
@@ -4886,35 +3836,6 @@ fn native_lane_receipt(
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE NATIVE EVAL LAYER AS A DERIVED DEMAND GRAPH
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// The emitted driver walks `for entry in universe.modules` and, inside it, `for declaration in
-// entry.declarations`. Those two loops ARE a dependency structure written as control flow: an
-// identity's evaluation consumes the prepared module that inference produced, and inference
-// consumes the tree that resolution produced. Nothing about that ordering is a policy choice --
-// it is what the values require -- so it is DERIVED here from the same three producers the loop
-// calls, rather than authored as a second roster beside them.
-//
-// WHY THE VERDICT PRODUCERS ARE UNCHANGED. This cut moves SCHEDULING authority and nothing else.
-// `native_lane_module_resolution`, `native_lane_module_inference` and `native_lane_identity_row`
-// are called here exactly as the loop calls them, with the same arguments in the same order, so
-// the verdicts are preserved BY CONSTRUCTION rather than by a comparison that could pass for the
-// wrong reason. A cut that also re-derived the verdicts would make a row difference ambiguous
-// between "the schedule changed" and "the judgment changed", which is the conflation that makes
-// an A/B receipt worthless.
-//
-// THE THREE STAGES ARE THREE DEMANDS, NOT ONE. Fusing them would hide exactly the fact the engine
-// exists to expose: a module whose resolution refuses must leave its identities BLOCKED on a named
-// refused prerequisite, not silently unevaluated, and that distinction is only visible if the
-// prerequisite is its own demand with its own settled state.
-
-// THE SUBJECT IS DERIVED FROM WHAT THE DEMAND IS ABOUT, and for an identity that is the PAIR. A
-// digest of the declaration alone would give `holds` in two modules one subject, and the engine
-// would then attach one to the other as an equal share-admitted demand and evaluate it once --
-// a wrong answer produced by a key that lost a field, which is why the pair is combined rather
-// than concatenated into a string whose separator could appear in either half.
 fn native_demand_module_subject(module: String) -> Fnv1a64Structural {
   content_hash_atom(value: module as NonEmptyStr)
 }
@@ -4926,32 +3847,6 @@ fn native_demand_identity_subject(module: String, declaration: String) -> Fnv1a6
   )
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE THREE JUDGMENTS OF THE NATIVE EVAL LAYER, DECLARED BESIDE THEIR PRODUCERS
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// These sat in std.materialization_provider beside the parse and typecheck contracts, which put a
-// statement about what THIS module's resolve, infer and eval judgments ARE in a module that cannot
-// call any of them. A contract belongs with the producer it constrains: when native_lane_module_
-// inference gains a declared input, the contract that must gain it is in the same file, and a
-// reviewer reading either sees both.
-//
-// THE NATIVE EVAL LAYER'S THREE JUDGMENTS. They are contracts rather than three inline identity
-// constructions because JudgmentContract is the authority for what a demand IS -- its subject, its
-// result contract and its demand nature -- and a scheduler that minted identities beside it would
-// be a second answer to that question, differing first on the field nobody checks. The scheduler
-// reads `demand_identity` and `demand_nature` off these and derives nothing itself.
-//
-// THE COMPILER IS A DECLARED INPUT OF ALL THREE, not an ambient fact. Two runs of one module under
-// different compilers are different judgments with different results, so a key that omitted the
-// compiler would let a later cross-run lookup serve the earlier compiler's answer -- which is the
-// whole reason the existing contracts above carry it too.
-//
-// ALL THREE ARE PureComputation, AND THAT IS A READING RATHER THAN A DEFAULT. Resolution, inference
-// and identity evaluation are functions of their inputs: they read no clock, mutate nothing, and
-// two evaluations of one subject under one compiler are interchangeable. That is what admits
-// in-flight sharing for them, and it is the property that would have to be withdrawn -- here, once
-// -- if any of them ever reached an effect.
 fn native_module_resolve_judgment_contract(
   module_digest: Fnv1a64Structural,
   compiler: DeclaredInput
@@ -4998,10 +3893,6 @@ fn native_module_infer_judgment_contract(
   }
 }
 
-// THE SUBJECT IS THE MODULE AND DECLARATION COMBINED, not the declaration alone. `holds` names a
-// different judgment in every module that declares it, and a subject that lost the module would
-// give them one identity -- at which point the engine attaches one to the other as an equal
-// share-admitted demand and evaluates ONE, reporting a verdict for a declaration it never ran.
 fn native_test_identity_judgment_contract(
   identity_digest: Fnv1a64Structural,
   compiler: DeclaredInput
@@ -5025,21 +3916,6 @@ fn native_test_identity_judgment_contract(
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// IDENTITY AND NATURE ARE READ OFF THE JUDGMENT CONTRACT, NEVER BUILT HERE
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// std.judgment_contract JudgmentContract is the authority for what a demand IS: its subject,
-// its result contract and its demand nature. A scheduler that constructed DemandIdentity values
-// itself would be a second answer to that question -- and the two would agree right up until one
-// of them gained a declared input, at which point the scheduler would key a demand the
-// materialization layer would not recognise, silently, in the direction where a stale result gets
-// served. So this module takes the contract and projects it; it derives nothing.
-//
-// THE SAME GOES FOR SHARING. `nature` decides whether two equal demands may attach in flight, and
-// that is a property of the JUDGMENT, not a policy the scheduler is entitled to choose. Reading it
-// here means a judgment that ever stops being pure withdraws its own share admission, once, at the
-// contract -- rather than in however many schedulers had hardcoded PureComputation beside it.
 fn native_demand_resolve_contract(module: String, compiler: DeclaredInput) -> JudgmentContract {
   native_module_resolve_judgment_contract(
     module_digest: native_demand_module_subject(module: module),
@@ -5065,10 +3941,6 @@ fn native_demand_eval_contract(
   )
 }
 
-// THE OCCURRENCE CENSUS IS ITS OWN JUDGMENT, a pure reading of a module's resolved tree, observation
-// only: it decides no standing and refuses nothing, so its result carries no refusal arm. It is a
-// separate demand rather than a step inside infer so that its cost is its own exclusive row
-// (std.compiler_entry ExclusiveOccurrenceCensus) and never inflates prepare.
 fn native_module_occurrence_census_judgment_contract(
   module_digest: Fnv1a64Structural,
   compiler: DeclaredInput
@@ -5117,20 +3989,12 @@ fn native_demand_eval_identity(
   ).demand_identity
 }
 
-// THE ENGINE IS GENERIC IN ITS RESULT VALUE, so the three stages' three result shapes ride in one
-// coproduct. It is a coproduct rather than three engines because one ready queue over one identity
-// space is the whole point: three engines would reintroduce the cross-stage ordering question the
-// single queue answers, and would do it in a place with no typed blocked states.
 type NativeDemandValue
   = NativeResolveValue { resolution: NativeLaneModuleResolution }
   | NativeInferValue { preparation: NativeLaneModulePreparation }
   | NativeOccurrenceCensusValue { row: NativeLaneOccurrenceCensusRow }
   | NativeEvalValue { row: NativeRouteMemberRow }
 
-// The binding from a keyed demand back to what it denotes. The engine keys, orders and admits; it
-// does not know what a key means, and it must not -- a scheduler that understood compiler stages
-// would be a second authority on both. This table is that knowledge, held beside the engine rather
-// than inside it.
 type NativeDemandSubject
   = NativeResolveSubject { entry: NativeLaneUniverseModule }
   | NativeInferSubject { entry: NativeLaneUniverseModule }
@@ -5147,14 +4011,6 @@ type NativeDemandPlan {
   bindings: List<NativeDemandBinding>
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// DERIVING THE GRAPH FROM THE UNIVERSE THE ROUTE ALREADY CARRIES
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// One resolve and one infer demand per module, one eval demand per declaration, and the edges the
-// values require. The universe roster is the SAME one the loop iterates, so the demand population
-// is exactly the population that would have been walked -- not a subset chosen here, and not a
-// hand-written list that could drift from it.
 fn native_demand_plan_module(
   plan: NativeDemandPlan,
   entry: NativeLaneUniverseModule,
@@ -5265,47 +4121,11 @@ fn native_demand_binding(plan: NativeDemandPlan, id: DemandIdentity) -> Optional
   )
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE STATE-TRANSITION RECEIPT
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// One row per admission, in the order the single seat admitted them, carrying the demand key and
-// the state it settled into. It is RECORDED as it happens rather than reconstructed from final
-// states, because the order is the fact under test: two runs of one closure must admit the same
-// demands in the same order, and a final-state snapshot has already lost that.
-//
-// The key is the canonical demand encoding, so a receipt is comparable across runs without being
-// comparable across MEANINGS: two different subjects cannot print one key.
-// THE TRANSITION CARRIES THE TYPED IDENTITY AND A DURATION, AND NOTHING ELSE.
-//
-// It used to carry rendered strings -- a stage spelling and a settlement label -- which were then
-// READ BACK to decide which exclusive cost row a span belonged to and whether a preparation had
-// succeeded. That is an encoding standing between a modelled fact and its consumer: typed
-// DemandIdentity and DemandState were rendered to text and the text was re-parsed to recover cost
-// and outcome meaning. Strings are admissible AFTER meaning is decided, never as the authority that
-// decides it.
-//
-// IT ALSO HAD A FAIL-OPEN ARM. The stage spelling was produced by a label function that answered
-// "unbound" when the plan binding was absent, while the totals recognised only three spellings -- so
-// an admitted transition could contribute to NEITHER exclusive total and NEITHER sample population,
-// disappearing into the unattributed residual instead of making the observation incomplete. That is
-// a degradation that widens rather than refusing (gunbc.design_argument::fail_closed), and the classification below
-// has no such arm: an unrecognised kind is COUNTED as unclassified and the rollup's own invariant
-// then fails.
-//
-// THE IDENTITY IS THE JOIN KEY, not the subject. NativeDemandSubject's resolve and infer arms carry
-// a NativeLaneUniverseModule, so retaining the subject per transition would pin that module payload
-// through the whole observation list for the life of the run -- the settled-versus-resident
-// distinction this lane has to establish, violated by the instrument meant to observe it.
 type NativeDemandTransition {
   identity: DemandIdentity
   elapsed: ElapsedObservation
 }
 
-// THE COST CLASS IS DERIVED FROM THE CONTRACT-OWNED ARTIFACT KIND, never from a rendered stage word.
-// The three judgment contracts already issue three distinct kinds; the observation fold projects
-// those into the exclusive partition the driver reports, and a kind outside the three is typed
-// rather than silently dropped.
 type NativeDemandCostClass
   = NativeCostPrepare
   | NativeCostEval
@@ -5326,17 +4146,6 @@ fn native_demand_cost_class(identity: DemandIdentity) -> NativeDemandCostClass {
   }
 }
 
-// THE ENGINE'S OWN BOOKKEEPING IS MEASURED WHERE IT HAPPENS, which is inside this module and not in
-// the driver. `scheduling_nanos` accumulates the spans around the work the SCHEDULER does -- plan
-// construction, ready selection, demand-binding lookup, settlement, dependent-readiness update and
-// row collection -- and it is disjoint from the demand's own window by construction: that window is
-// exactly `started..finished` around native_demand_execute, and nothing here spans across it.
-//
-// IT IS A SUM OF OBSERVED SPANS AND NEVER A SUBTRACTION. An earlier version of this row was computed
-// in the driver as the whole scheduling call minus the engine's attributed prepare and eval -- which
-// overlaps those spans and, worse, ABSORBS any other unattributed phase into "scheduling", so the
-// partition's remainder could no longer discover a second missing row. A row defined as a residual
-// cannot be the thing that proves the residual is small.
 type NativeDemandRun {
   engine: DemandEngine<NativeDemandValue>
   transitions: List<NativeDemandTransition>
@@ -5365,7 +4174,6 @@ fn native_demand_settled_label(state: DemandState<NativeDemandValue>) -> String 
                     NativeTestPassed => "resolve_refused"
                     NativeTestReturnedFalse => "resolve_refused"
                     NativeTestReturnedOther => "resolve_refused"
-                    // A resolve-stage row never reaches typing; the arm is for exhaustiveness.
                     NativeTestTyped => "resolve_refused"
                   }
               }
@@ -5389,18 +4197,6 @@ fn native_demand_settled_label(state: DemandState<NativeDemandValue>) -> String 
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// RUNNING ONE DEMAND: THE ENGINE SAYS WHICH, THIS SAYS WHAT
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// A stage reads its prerequisite's value OUT OF THE ENGINE rather than from a local binding, which
-// is what makes the dependency real rather than decorative. If infer read a prepared tree that the
-// resolve demand had not published, the edge between them would be a comment.
-//
-// A REFUSED PREREQUISITE PRODUCES NO WORK HERE AND THAT IS THE POINT. The engine has already
-// decided such a demand never becomes ready, so this function is never asked about it; the rows
-// for those identities come from the refusing stage's own arms, which are the same arms the
-// displaced loop pushed from.
 fn native_demand_resolved_tree(
   engine: DemandEngine<NativeDemandValue>,
   module: String,
@@ -5443,13 +4239,6 @@ fn native_demand_prepared(
   }
 }
 
-// THE THREE PRODUCERS ARE CALLED HERE EXACTLY AS THE DISPLACED LOOP CALLED THEM. Same functions,
-// same arguments, same order. That is what makes "verdicts preserved" a structural claim rather
-// than an empirical hope.
-// A RESOLVE STEP'S RETURNED CONTEXT IS NOT CARRIED INTO THE NEXT DEMAND: on this route each module is
-// resolved exactly once, so its namespace (v2.compiler.name_resolve ResolutionContext namespaces) is
-// demanded once and nothing is lost. The run carries it when PR2 of
-// docs/plans/declaration-body-resolution-provider.md adds a module's cross-module declaration demands.
 fn native_demand_execute(
   run: NativeDemandRun,
   subject: NativeDemandSubject,
@@ -5530,54 +4319,6 @@ fn native_demand_execute(
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE ONE-SEAT DRAIN
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// Ask the engine for the next admissible demand, run it, settle it, repeat. ONE seat, so this cut
-// changes no timing and can change no interleaving -- it moves the authority for WHICH demand runs
-// next out of a hand-written loop and into the engine, and nothing else. Multi-seat realization is
-// a later cut against this same drain.
-//
-// THE FUEL IS THE POPULATION, NOT A GUESS. Every admission settles exactly one demand and a settled
-// demand is never re-admitted, so the number of admissions is bounded by the number of entries;
-// the bound is supplied rather than discovered because the substrate requires it (gunbc.design_argument::closed_grounded_substrate).
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// TWO GRAINS, ONE IMPLEMENTATION
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// `native_demand_step` runs exactly one admitted demand and returns the advanced run. The driver
-// calls it in a loop so it can open a span around each step -- which is the whole reason the
-// step-wise grain exists, since a `.dag` fold cannot read a clock and an opaque whole-population
-// call would have dissolved the per-demand rows of the cost partition.
-//
-// `native_demand_drain` is the same thing without the clock, and it is written IN TERMS OF the
-// step rather than beside it. Two spellings of one drain would be the fork gunbc.design_argument::single_authority
-// forbids, and it would be the expensive kind: the measured route and the ordinary route could
-// then disagree about what ran, which is precisely the question both exist to answer.
-//
-// NEITHER GRAIN DECIDES ORDER. Both ask the engine for the next admissible demand; the difference
-// is only who holds the clock.
-// AN ELAPSED READING IS TYPED, AND A BACKWARDS ONE IS NOT ZERO.
-//
-// An earlier revision clamped `finish < start` to 0. That turns a broken measurement into "this
-// demand was free" -- the failure-as-value class the whole observation model exists to remove, and
-// the same shape as the "unbound" stage that used to vanish into the residual. If finish precedes
-// start then one of four things is false: the two readings share one process-local epoch, the
-// runtime is monotone, the pair was correctly matched, or the representation preserved the values.
-// None of those is a duration.
-//
-// So the reading carries its own standing, an invalid one is COUNTED, and the rollup's completeness
-// predicate goes false -- which is the same discipline as the unclassified kind, applied to the
-// other way an observation can fail. Conversion saturation inside the runtime body is a separate
-// rule and stays there: v1.runtime_rust clamps u128 nanoseconds into the substrate Int, which is a
-// representational ceiling rather than a reversed pair.
-//
-// THE READINGS ARE THREAD CPU, NOT WALL (std.realization_measurement ObserveThreadCpuAtSubject). These
-// spans are members of the driver's exclusive partition (std.compiler_entry native_driver_cost_account),
-// whose law is that the phases partition the driver's OWN work; a wall span also carries every
-// interval the host descheduled the thread, which made the verdict a function of host load. The
-// monotonicity argument above holds unchanged on the thread CPU clock -- it only advances.
 type ElapsedObservation
   = ElapsedObserved { nanos: Int }
   | ElapsedObservationInvalid { start: Int, finish: Int }
@@ -5651,9 +4392,6 @@ fn native_demand_step(
   }
 }
 
-// THE ADMISSION THE DRIVER ASKS FOR. One seat today; the seat count is the caller's, not the
-// engine's and not this module's, because capacity is a realization fact and authoring a width
-// here would be the control the demand-engine program deletes.
 fn native_demand_next(run: NativeDemandRun, seats: Int) -> DemandAdmission {
   demand_engine_next(e: run.engine, offer: DemandLeaseOffer { seats: seats })
 }
@@ -5699,9 +4437,6 @@ fn native_demand_drain(
   }
 }
 
-// THE DEMAND'S STAGE, FOR THE COST ROW IT IS CHARGED TO. The driver needs to know which exclusive
-// row a step's span belongs to, and that is a property of the demand's subject rather than
-// something the driver should re-derive from the key.
 fn native_demand_stage_label(plan: NativeDemandPlan, identity: DemandIdentity) -> String {
   match native_demand_binding(plan: plan, id: identity) {
     Absent => "unbound"
@@ -5715,9 +4450,6 @@ fn native_demand_stage_label(plan: NativeDemandPlan, identity: DemandIdentity) -
   }
 }
 
-// THE POPULATION IS ASSEMBLED FROM THE SAME ARMS THE LOOP PUSHED FROM. A refusing resolve or infer
-// contributes its decided rows -- one per declaration, produced by the refusing stage -- and an
-// evaluated identity contributes its own row. Nothing here mints a verdict.
 fn native_demand_collect_rows(
   rows: List<NativeRouteMemberRow>,
   settled: DemandState<NativeDemandValue>
@@ -5757,7 +4489,6 @@ fn list_append_rows(
   fold_list(xs: right, empty: left, cons: fn(acc, r) { list_snoc_item(xs: acc, item: r) })
 }
 
-// THE ENTRY POINT THE DRIVER CALLS IN PLACE OF ITS MODULE LOOP.
 fn native_demand_schedule_universe(
   modules: List<NativeLaneUniverseModule>,
   context: NativeTestContext,
@@ -5772,23 +4503,6 @@ fn native_demand_schedule_universe(
   ).run
 }
 
-// THE DECLARED INPUT THE DRIVER CAN TRUTHFULLY SUPPLY TODAY, AND ITS NAME SAYS WHICH FACT IT IS.
-//
-// The judgment contracts take a compiler input because two runs of one module under different
-// compilers are different judgments -- that is what stops a later cross-run lookup serving the
-// earlier compiler's answer. The driver does not hold the emitted compiler's digest: the host
-// harness computes it and prints it, and nothing passes it in.
-//
-// SO IT IS NOT SUPPLIED. What the driver holds is the TESTED TREE (GITHUB_SHA), which is a real
-// identity of what is being compiled and is not the same fact -- for a self-hosting compiler the
-// two nearly coincide, and `nearly` is exactly the slippage gunbc.design_argument::single_authority exists to refuse. The
-// `ref` field names the fact, so the row says tested_tree and a reader is never told a tree digest
-// is a compiler digest.
-//
-// WITHIN ONE RUN THIS COSTS NOTHING: the input is constant across every demand, so it separates no
-// two demands here. It matters at the cross-run cut, and the compiler digest joins it as a SECOND
-// declared input there -- a declared frontier (gunbc.design_argument::consumption) whose consumer is that cut, not
-// a gap being papered over.
 fn native_demand_tested_tree_input(tree: String) -> DeclaredInput {
   DeclaredInput {
     ref: "tested_tree" as NonEmptyStr,
@@ -5796,27 +4510,6 @@ fn native_demand_tested_tree_input(tree: String) -> DeclaredInput {
   }
 }
 
-// The two counts the cost partition reports beside its spans: how many module preparations reached
-// a prepared module and how many decided rows instead. Derived from the settled engine rather than
-// tallied by the driver, so the driver counts nothing it does not time.
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// ONE TYPED ROLLUP, FOLDED ONCE, WITH ITS OWN COMPLETENESS INVARIANT
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-//
-// Seven separate scans over the transition list -- resolve time, infer time, eval time, two sample
-// populations, two preparation counts -- each re-deciding the same classification from a string.
-// One fold decides it once, from the contract-owned artifact kind, and every transition inhabits
-// exactly one recognised class.
-//
-// `classified` IS THE INVARIANT AND NOT A STATISTIC. If it does not equal the transition count then
-// some admitted demand reached no cost class, and the honest report is that the OBSERVATION IS
-// INCOMPLETE -- not two totals that are quietly smaller than the work performed. The previous shape
-// had exactly that hole and nothing could have detected it from the totals alone, because a missing
-// contribution and a cheap demand are indistinguishable once the span is gone.
-//
-// DISSOLUTION TRIGGER: demand-engine M4 provides the per-demand CostAccount projection and the
-// native driver consumes that general receipt instead of this native-route rollup. This is a bounded
-// bridge to the exclusive partition that exists today, not a second cost authority.
 type NativeDemandObservationRollup {
   prepare_nanos: Int
   eval_nanos: Int
@@ -5845,26 +4538,6 @@ fn native_demand_rollup_empty() -> NativeDemandObservationRollup {
   }
 }
 
-// PREPARATION STANDING IS READ FROM THE ENGINE'S TYPED STATE, not from a settlement word. The run
-// already holds the settled DemandState and its NativeDemandValue, so the standing is matched where
-// it lives rather than re-derived from a rendering of it.
-// PREPARATION IS ONE OUTCOME PER MODULE, DECIDED AT THE INFER DEMAND. A module's preparation concludes
-// when its infer demand settles, and there is exactly one infer demand per module (native_demand_plan
-// binds one per entry), so counting there is independent of how many declarations the module has.
-//
-// WHAT THIS CORRECTS, AND IT WAS MINE TWICE OVER. The first version counted every transition whose
-// standing read Refused, so a module failing at resolve was counted on the resolve transition AND again
-// when its infer demand settled DemandRefused -- prepare_refused reported 2 where the module-level count
-// before the engine was 1. My second version fixed the total by excluding the infer settlement instead,
-// which is the WRONG HALF to drop: it left the count on a per-transition basis, so it was still not one
-// outcome per module, and it reported a resolution failure as something other than a refused
-// preparation. The boundary is the infer demand, and the resolve and eval transitions contribute
-// nothing.
-//
-// A RESOLUTION FAILURE IS STILL A REFUSED PREPARATION. The infer demand settles DemandRefused because
-// its prerequisite refused; the module's preparation did not succeed, and the old module-level meaning
-// of prepare_refused was exactly that. Naming it anything else would have changed what the receipt's
-// number means in order to make an arithmetic problem go away.
 type NativePreparationStanding
   = PreparationSucceeded
   | PreparationRefused
@@ -5978,9 +4651,6 @@ fn native_demand_observation_rollup(run: NativeDemandRun) -> NativeDemandObserva
   )
 }
 
-// THE OBSERVATION IS COMPLETE WHEN EVERY ADMITTED TRANSITION REACHED A COST CLASS. A reader that
-// took the totals without asking this could not tell a demand that cost little from one that was
-// never attributed.
 fn native_demand_observation_complete(run: NativeDemandRun) -> Bool {
   let r = native_demand_observation_rollup(run: run)
   (r.unclassified == 0)
@@ -5989,24 +4659,6 @@ fn native_demand_observation_complete(run: NativeDemandRun) -> Bool {
 }
 
 
-// A CLOCK THAT NEVER ADVANCES PASSES EVERY CHECK ABOVE, WHICH IS WHY PROGRESS IS ITS OWN FACT.
-// elapsed_observation admits finish == start as ElapsedObserved { nanos: 0 }, so a realization whose
-// body returns a constant zero yields a run in which every transition is CLASSIFIED and VALIDLY
-// OBSERVED: unclassified is 0, invalid_elapsed is 0, classified equals the transition count, and
-// native_demand_observation_complete answers true over totals that are all zero. The emitted-body
-// membership check has the same blind spot by construction -- it establishes that a bridge HAS a
-// body, never that the body measures anything -- so neither predicate discriminates a dead clock.
-//
-// PROGRESS IS ASKED AT THE RUN AND NOT PER TRANSITION, deliberately. One fast transition may
-// legitimately observe a zero span on a coarse clock, so a per-transition rule would refuse honest
-// work; a whole run that executed transitions and accumulated no span at all is a clock that is not
-// running. A run with no transitions has no span to observe and is vacuously progressed, which keeps
-// the predicate from reporting a defect when there was simply nothing to do.
-//
-// THIS IS DELIBERATELY NOT FOLDED INTO native_demand_observation_complete. Completeness answers
-// whether every admitted transition reached a cost class; progress answers whether the realization
-// underneath produced a measurement. Fusing them would make one counter answer two questions, and
-// would silently change what every existing consumer of `complete` is asserting.
 fn native_demand_observation_progressed(run: NativeDemandRun) -> Bool {
   if length(xs: run.transitions) == 0 {
     true
@@ -6024,10 +4676,6 @@ fn native_demand_occurrence_census_nanos(run: NativeDemandRun) -> Int {
   native_demand_observation_rollup(run: run).occurrence_census_nanos
 }
 
-// THE CENSUS ROWS ARE READ FROM THE RUN'S OWN SETTLED CENSUS DEMANDS, one per transition whose
-// identity is a census judgment. A module whose resolve refused settles its census demand
-// DemandRefused and contributes no row, so it is counted UNOBSERVED by native_lane_occurrence_census,
-// never as zero collisions. Observation only: nothing here is read back by resolve, infer or admission.
 fn native_demand_occurrence_census_rows(run: NativeDemandRun) -> List<NativeLaneOccurrenceCensusRow> {
   fold_list(xs: run.transitions, empty: [], cons: fn(acc, t) {
     if t.identity.kind == native_module_occurrence_census_artifact_kind {
@@ -6075,8 +4723,6 @@ fn native_demand_prepare_refused(run: NativeDemandRun) -> Int {
   native_demand_observation_rollup(run: run).prepare_refused
 }
 
-// THE SCHEDULER'S MEASURED COST, for the driver's exclusive row. It is the accumulated sum the engine
-// took as it worked, so the driver reports a reading rather than deriving one.
 fn native_demand_scheduling_nanos(run: NativeDemandRun) -> Int {
   run.scheduling_nanos
 }
@@ -6098,10 +4744,6 @@ fn native_demand_run_with_scheduling_nanos(run: NativeDemandRun, nanos: Int) -> 
   }
 }
 
-// THE SPAN OF ONE BOOKKEEPING STRETCH, through the same seam the demand's own window uses. A negative
-// or unreadable observation contributes nothing rather than a fabricated figure: elapsed_observed_nanos
-// answers 0 for an invalid observation, and invalid_elapsed already counts those separately, so the
-// scheduling total stays a sum of readings that were actually taken.
 fn native_demand_bookkeeping_nanos(start: Int, finish: Int) -> Int {
   elapsed_observed_nanos(e: elapsed_observation(start: start, finish: finish))
 }
@@ -6110,15 +4752,6 @@ fn native_demand_plan_size(plan: NativeDemandPlan) -> Int {
   length(xs: plan.bindings)
 }
 
-// THE DERIVATION COUNT, PROJECTED. The driver reports it beside the schedule line, and it reads
-// it through here rather than reaching into the engine inside the run: a caller that walked two
-// records deep would be coupled to the engine's shape, and the engine's shape is not the driver's
-// business.
-// The planned population, read from the run so the driver needs no second handle on the plan. It
-// counts `entry_order` and not `entries`: the engine's store is keyed by identity now, and the ORDER
-// is the population's enumeration. Counting the keyed store typechecked in .dag -- FreeMonoid is loose
-// enough interpreted -- and emitted Rust that could not compile, which is the one route that catches
-// it (v1.compiler.emit_rust; the rostered class is accepted_source_emits_uncompilable_target).
 fn native_demand_run_demand_count(run: NativeDemandRun) -> Int {
   length(xs: run.engine.entry_order)
 }
@@ -6135,10 +4768,6 @@ fn native_demand_run_transition_count(run: NativeDemandRun) -> Int {
   length(xs: run.transitions)
 }
 
-// RENDERING IS THE ONE DIRECTION A STRING IS ADMISSIBLE IN. Every word below is produced FROM typed
-// state at the moment of presentation; nothing reads one back to decide a cost class, a preparation
-// standing or a count. The settled label is derived here rather than stored on the transition, so a
-// renaming of any label cannot move a total.
 fn native_demand_cost_class_label(c: NativeDemandCostClass) -> String {
   match c {
     NativeCostPrepare => "prepare"
@@ -6148,10 +4777,6 @@ fn native_demand_cost_class_label(c: NativeDemandCostClass) -> String {
   }
 }
 
-// AN INVALID READING RENDERS AS INVALID, not as a number. Printing 0 for a reversed pair would put
-// a plausible duration in the receipt for a measurement that did not happen -- the same
-// failure-as-value the typed observation exists to prevent, reintroduced at the presentation layer
-// where a reader would have no way to tell.
 fn elapsed_label(e: ElapsedObservation) -> String {
   match e {
     ElapsedObserved { nanos: n } => to_string(n)
@@ -6178,11 +4803,6 @@ fn native_demand_run_receipt_lines(run: NativeDemandRun) -> List<String> {
   list_map(xs: run.transitions, f: fn(t) { native_demand_transition_line(run: run, t: t) })
 }
 
-// THE OBLIGATION GRAIN: one row per module and NativeCensusCauseStage (FrontEnd, Resolve, Infer).
-// CONSUMER (gunbc.design_argument::consumption): the emitted driver's census-scoped verb (this module), which prints its CensusRunRecord
-// (census_scoped_run_record) and compares it with a baseline record through census_run_diff.
-// Claims in v2.test.claim.native_census.census_run_diff pin the grain and the diff.
-
 type CensusObligationRefusalEvidence
   = CensusRefusalDiagnostics { first: NonEmptyDiagnostics, rest: List<NonEmptyDiagnostics> }
   | CensusRefusalFileLinks { chain: FreeSemigroup<FileRefusalLink> }
@@ -6206,13 +4826,6 @@ type CensusObligationRow {
   outcome: CensusObligationOutcome
 }
 
-// THE COMPARABLE PROJECTION: what census_run_diff reads of a record, as plain data. A published
-// record must read back into the run that compares against it, and the emitter refuses Deserialize to
-// any type that holds a sealed carrier (an occurrence id, a structural digest, a diagnostic chain), so
-// the full CensusRunRecord cannot be that baseline. This projection keeps exactly the fields the diff
-// compares -- module, stage, outcome kind, the fatal reason, the located site and the occurrence, each
-// rendered once by the functions below -- so reading a baseline back mints no sealed value, and the
-// full record stays what the run publishes for a reader.
 type CensusComparableOutcome
   = CensusComparablePassed
   | CensusComparableRefused { reason: String, at: String, occurrence: String }
@@ -6272,11 +4885,6 @@ type CensusRunDiffFinding
   | CensusDiffNewlyRefusing { after: CensusComparableRow }
   | CensusDiffIncompleteEvidence { member: Optional<String> }
   | CensusDiffLocationUpdate { before: CensusComparableRow, after: CensusComparableRow }
-  // REFUSED AT THE SAME STAGE BEFORE AND AFTER, FOR A DIFFERENT FATAL. Neutral on purpose: a
-  // comparable row keeps only the fatal selected from the obligation's first chain, so a changed
-  // fatal does not show the earlier one cleared (it may survive in a later chain) or the later one
-  // newly exposed (the chains may only have reordered). Cleared-and-exposed is claimed only across
-  // stages, where the earlier stage passing is the identity that supports it.
   | CensusDiffRefusalChanged { before: CensusComparableRow, after: CensusComparableRow }
   | CensusDiffMemberAdded { member: String }
   | CensusDiffMemberRemoved { member: String }
@@ -6405,10 +5013,6 @@ fn census_unobserved_behind(stage: NativeCensusCauseStage) -> CensusObligationOu
   CensusObligationUnobservedBehindStage { stage: stage }
 }
 
-// ONE MODULE'S NativeInferCensusOutcome PROJECTS TO THREE OBLIGATION ROWS. A front-end refused
-// file is FrontEnd refused; Resolve and Infer are unobserved behind FrontEnd. A resolve refusal
-// leaves FrontEnd passed and Infer unobserved behind Resolve. An inferred module passed every
-// stage. An infer refusal passed FrontEnd and Resolve.
 fn census_obligation_rows_from_infer(
   module: String,
   outcome: NativeInferCensusOutcome,
@@ -6471,9 +5075,6 @@ fn census_member_block_front_end(refusal: CensusMemberRefusal) -> CensusObligati
   }
 }
 
-// A CensusMemberBlock is observed as FrontEnd refused; later stages are unobserved behind that
-// block. An edge block is not a module row: descendants behind it are NativeCensusScopeBlocked,
-// not CensusRunIncomplete (that arm is only "no terminal was observed", plan gunbc.design_argument::how_to_work, gunbc.design_argument::self_hosting).
 fn census_obligation_rows_from_member_block(block: CensusBlock) -> Optional<List<CensusObligationRow>> {
   match block {
     CensusEdgeBlock { refusal: _ } => optional_absent()
@@ -6487,10 +5088,6 @@ fn census_obligation_rows_from_member_block(block: CensusBlock) -> Optional<List
   }
 }
 
-// ── the projection: each compared field rendered once ───────────────────────────────────────────
-
-// A LOCATED SITE AS TEXT, one spelling per FileRefusalAt arm, so two sites are equal exactly when their
-// arms and payloads are: a moved line or column, or another file, invariant or declaration, differs.
 fn census_file_refusal_at_text(at: FileRefusalAt) -> String {
   match at {
     FileRefusalAtLine { line: l, byte_column: c } =>
@@ -6503,13 +5100,6 @@ fn census_file_refusal_at_text(at: FileRefusalAt) -> String {
   }
 }
 
-// THE FIRST REFUSAL AS THE TWO TRAILING FIELDS OF A binding_unreached ROW: the cause's identity and the
-// locus (module line:column, or the declaration/invariant/whole-file arm) the census located it at. It
-// renders the one carrier native_census_infer_first_refusal is -- census_file_refusal_at_text for the
-// position and demand_facts_unbound_site_text for the reference the resolver located, the same two
-// renderers the dependency-demand census prints `at=` and `unbound_ref=` with -- so a wave receipt names
-// the cause BY IDENTITY instead of only saying that resolve refused. A module that did not refuse at
-// resolve prints `-` for both: absence is a fact the row states, not a field it omits.
 fn native_census_infer_first_refusal_text(
   positions: NativeCensusPositionTable,
   entry: NativeCensusModule,
@@ -6522,7 +5112,6 @@ fn native_census_infer_first_refusal_text(
   }
 }
 
-// An occurrence id as its decimal value; "none" is never a decimal, so no id reads as absent.
 fn census_occurrence_text(occurrence: Optional<OccurrenceId>) -> String {
   match occurrence {
     Present { value: o } => int_to_decimal_string(value: o.value)
@@ -6733,8 +5322,6 @@ fn census_diff_stage_pair(before_row: CensusComparableRow, after_row: CensusComp
               [CensusDiffLocationUpdate { before: before_row, after: after_row }]
             }
           } else {
-            // A different fatal at the same stage: changed, neither cleared nor a regression
-            // (Passed to Refused, below, is the only newly-refusing case).
             [CensusDiffRefusalChanged { before: before_row, after: after_row }]
           }
         CensusComparablePassed => []
@@ -6878,8 +5465,6 @@ fn census_diff_common_member(
   )
 }
 
-// THE DIFF OF TWO RECORDS IS THE DIFF OF THEIR PROJECTIONS: one comparison, whichever side was read
-// back from a published file and whichever was built in this run.
 fn census_run_diff(before: CensusRunRecord, after: CensusRunRecord) -> CensusRunDiffResult {
   census_comparable_diff(before: census_comparable_record(record: before), after: census_comparable_record(record: after))
 }
@@ -6962,15 +5547,6 @@ fn census_comparable_diff(before: CensusComparableRecord, after: CensusComparabl
   }
 }
 
-// ── the scoped run's own record, assembled from what its walk held ──────────────────────────────
-//
-// CONSUMER: the emitted driver's census-scoped verb (v1.compiler.emit_rust census_infer_walk), which
-// prints the record as one `census_run_record` row and, given a baseline, the census_run_diff of the
-// two. The walk supplies what it already holds -- each module's infer step, the scope with its blocks,
-// and the member digests it printed -- and every judgement is made here.
-
-// ONE MODULE'S THREE ROWS FROM ITS STEP, its file refusal looked up in the index the walk resolved
-// against, so a front-end row carries the refusal that index holds and never a reconstructed one.
 fn census_module_obligation_rows(
   refusal_index: Map<Symbol, NativeTestFileRefusal>,
   entry: NativeCensusModule,
@@ -6998,11 +5574,6 @@ fn census_scope_blocks(scope: NativeCensusScope) -> List<CensusBlock> {
   }
 }
 
-// A BLOCKED MEMBER'S ROWS ARE ITS BLOCK'S, NOT ITS INGESTED READ'S. Acquisition ingests a blocked
-// member's own read once (census_acquisition_ingest), so the walk also steps it as a front-end-refused
-// file; that step knows the refusal but not that acquisition stopped there. The block projection says
-// both, so the step's rows for a blocked member are dropped and the block's stand -- one row per
-// module and stage, never two that census_run_diff would have to refuse as a duplicate.
 fn census_blocked_member_names(blocks: List<CensusBlock>) -> List<String> {
   fold_list(xs: blocks, empty: Empty, cons: fn(acc, block) {
     match block {
@@ -7022,12 +5593,6 @@ fn census_block_obligation_rows(blocks: List<CensusBlock>) -> List<CensusObligat
   })
 }
 
-// THE REVISION IS THE CONTENT THAT WAS READ: one structural
-// digest over the member digests in read order, so two runs over identical bytes are one revision
-// whatever commit either claimed. The claimed commit stays the host record's revision_claimed field;
-// it is not a fact this walk observed. (Not gunbc.guarantee_measurement MeasurementRevision: that
-// module is outside what the emitted compiler can build, and its GitRevision arm would be a claim
-// here, not an observation.)
 fn census_read_revision(member_digests: List<String>) -> Fnv1a64Structural {
   fold_list(
     xs: member_digests,
@@ -7038,8 +5603,6 @@ fn census_read_revision(member_digests: List<String>) -> Fnv1a64Structural {
   )
 }
 
-// A RECORD IS BUILT ONLY FROM A WALK THAT FINISHED, so its completion is CensusRunComplete; a run that
-// stopped short prints no record row, and the host's record file reads incomplete.
 fn census_scoped_run_record(
   scope: NativeCensusScope,
   module_rows: List<CensusObligationRow>,
@@ -7061,8 +5624,6 @@ fn census_scoped_run_record(
   )
 }
 
-// THE POPULATION IS THE MODULES THE ROWS NAME, read off each module's one front-end row in row order:
-// the record's membership and its obligations cannot disagree because one is read off the other.
 fn census_obligation_modules(rows: List<CensusObligationRow>) -> List<String> {
   fold_list(xs: rows, empty: Empty, cons: fn(acc, row) {
     match row.stage {
@@ -7086,13 +5647,6 @@ type NativeDemandStepResult {
   context: NativeTestContext
 }
 
-// THE THREE PRODUCERS ARE CALLED HERE EXACTLY AS THE DISPLACED LOOP CALLED THEM. Same functions,
-// same arguments, same order. That is what makes "verdicts preserved" a structural claim rather
-// than an empirical hope.
-// A RESOLVE STEP'S RETURNED CONTEXT IS CARRIED INTO THE NEXT DEMAND. native_module_resolve_verdict
-// demands the closure index on the shared ResolutionContext and returns the updated context
-// (v2.compiler.name_resolve closure_declarations_demand). Dropping that update would make the next
-// module re-derive the same index (gunbc.design_argument::minimize_redundancy step 1: carry the produced value first).
 type NativeDemandExecuteResult {
   state: DemandState<NativeDemandValue>
   context: NativeTestContext
@@ -7108,10 +5662,6 @@ fn native_file_refusal_from_resolved_locus(resolved: Locus, path: Symbol, lines:
   }
 }
 
-// THE ENTRY POINT THE DRIVER CALLS IN PLACE OF ITS MODULE LOOP.
-// THE STEP FORM RETURNS THE CONTEXT THE DRAIN ENDED WITH, so a consumer can observe that a
-// later resolve demand read the closure index the first one wrote (gunbc.design_argument::fail_closed: the
-// discriminating input). The driver still takes only the run.
 fn native_demand_schedule_universe_step(
   modules: List<NativeLaneUniverseModule>,
   context: NativeTestContext,

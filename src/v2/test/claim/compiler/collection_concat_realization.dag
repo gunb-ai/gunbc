@@ -21,26 +21,9 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: a bare `concat` whose name no declaration claims binds to the std.algebra collection roster's
-// primitive-call row (concat_roster_signature) through v2.compiler.resolve resolve_atom_unscoped, and v2.compiler.infer
-// types the call BY THAT ROW (v2.compiler.fold_lowering collection_roster_signature_arrow).
-//
-// SHAPE, PER DESIGN gunbc.design_argument::single_authority's WITNESS RULE (sharp-raven-357): exactly ONE claim runs the real route -- assemble plus
-// infer on a source that exercises it (cca_route_runs_on_the_real_path). Every other claim supplies its input at ONE
-// interface: the row's signature, read through the production projection and the production matcher
-// (v2.compiler.infer infer_match_generic_formal, gunbc#13187), never by re-assembling a module. The two refusals (an
-// Int operand, a mismatched element) are the matcher's and the judge's own subject, controlled by
-// v2.test.claim.compiler.generic_formal_instantiation; here they are asked of THIS route's formal, so the claims say
-// the route presents the shape that subject decides.
-//
-// DELETING THE ROUTE REDS THE REAL-PATH CLAIM: remove the concat row from collection_roster_rows, or drop the
-// `concat` import, and `concat(` is refused resolve_reason_unbound_symbol.
+data cca_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { concat_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
 
-// The ONE real-path fixture. f joins two lists through the row; g's parameter is spelled `concat`, so its use must bind
-// the parameter -- any binding of the name precedes the roster, which resolve asks last -- never the row.
-data cca_route_source: String = "module p\n\nimport v2.std.collection { List }\n\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
-
-data cca_row_path: String = "std.algebra.concat"
+data cca_row_path: String = "std.algebra.concat_roster_signature"
 
 type CcaRouteReading {
   row_references: Int
@@ -74,14 +57,11 @@ fn cca_route_reading() -> CcaRouteReading {
   }
 }
 
-// THE REAL PATH: f's head binds the row (exactly once -- g's `concat` does not), g's `concat` is its parameter, and
-// infer accepts the module.
 test fn cca_route_runs_on_the_real_path() -> Bool {
   let r = cca_route_reading()
   r.row_references == 1 && r.parameter_named_concat_bound && r.infer_accepted
 }
 
-// SUPPLIED INPUT: the row's signature formals, through the production projection and reader.
 fn cca_formals() -> List<Node> {
   match collection_roster_primitive_call_row_optional(head: ^concat) {
     Absent => Empty
@@ -122,7 +102,6 @@ fn cca_list_of(element: Node) -> Node {
   )
 }
 
-// SUPPLIED: the signature has two formals, both the one bounded carrier M.
 test fn cca_signature_is_two_formals_over_one_carrier() -> Bool {
   match cca_formals() {
     Cons { head: a, tail: Cons { head: b, tail: Empty } } => node_same_occurrence(a: a, b: collection_roster_carrier_type()) && node_same_occurrence(a: a, b: b)
@@ -130,8 +109,6 @@ test fn cca_signature_is_two_formals_over_one_carrier() -> Bool {
   }
 }
 
-// SUPPLIED: once the first operand binds M to List<Pair>, the formal instantiates to List<Pair>, which is not
-// a List<Int> -- the mismatched-element refusal the judge then makes.
 test fn cca_mismatched_element_instantiates_to_a_different_list() -> Bool {
   match list_at_optional(xs: cca_formals(), index: 0) {
     Absent => false
@@ -145,9 +122,6 @@ test fn cca_mismatched_element_instantiates_to_a_different_list() -> Bool {
   }
 }
 
-// COST AUTHORITY: the row the head binds is the primitive whose contract is std.primitives concat_contract, and that
-// contract -- not the row's ShapeLinearScan (gunbc.recurring_failure_mode primitive_operation_carries_two_cost_authorities)
-// -- carries the persistent-carrier cost log(n + m).
 test fn cca_bound_row_is_the_concat_primitive_at_log_cost() -> Bool {
   let row_is_concat = match collection_roster_primitive_call_row_optional(head: symbol_intern_lexeme(lexeme: concat_contract.name)) {
     Present { value: r } => r.template.name == concat_contract.name
@@ -159,25 +133,18 @@ test fn cca_bound_row_is_the_concat_primitive_at_log_cost() -> Bool {
   }
 }
 
-// SUPPLIED, THE THREE-WAY LOOKUP (review 76235): a primitive-call row's path answers its signature, and a fold row's
-// path (map) answers NotARosterPrimitiveCallRow -- the indexed declaration's business. Neither may fall through to the
-// row's template VALUE.
 test fn cca_signature_lookup_tells_a_primitive_row_from_a_fold_row() -> Bool {
-  (match collection_roster_primitive_call_signature_at(path: "std.algebra.concat") {
+  (match collection_roster_primitive_call_signature_at(path: "std.algebra.concat_roster_signature") {
     RosterPrimitiveCallSignature { arrow: _ } => true
     RosterPrimitiveCallSignatureUnreadable => false
     NotARosterPrimitiveCallRow => false
-  }) && (match collection_roster_primitive_call_signature_at(path: "std.algebra.map") {
+  }) && (match collection_roster_primitive_call_signature_at(path: "std.algebra.map_roster_signature") {
     NotARosterPrimitiveCallRow => true
     RosterPrimitiveCallSignature { arrow: _ } => false
     RosterPrimitiveCallSignatureUnreadable => false
   })
 }
 
-// SUPPLIED, RED, AT INFER (review 76235; lively-crane-656: a refusal arm whose RED cannot be authored is decoration).
-// A roster holding one primitive-call row whose template the projection cannot read (a result named by a spelling
-// no kernel row carries) is SUPPLIED to the lookup; its answer goes to infer's own roster arm, which must REFUSE with
-// infer_reason_roster_row_signature_unreadable, located at the reference -- never type it by the template value.
 fn cca_unreadable_row() -> CollectionRosterRow {
   CollectionRosterRow {
     head: symbol_intern_lexeme(lexeme: "cca_unreadable"),

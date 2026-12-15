@@ -156,6 +156,80 @@ fn out_of_closure_malformed_body_is_owned_by_the_parse_sweep() {
 }
 
 #[test]
+fn module_comment_refusal_uses_the_first_capture_in_both_readings() {
+    use std::rc::Rc;
+    use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
+    use v1_compiler::v1_compiler_parse::{parse_heads_with_table, parse_with_table};
+    use v1_compiler::v1_compiler_tokenize::tokenize_module;
+    use v1_compiler::v1_std_core::{diagnostic_to_message, diagnostic_to_span, empty_intern_table};
+
+    for (source, pos) in [
+        (
+            "// leading\nmodule gunbc.roadmap.probe\n// later",
+            Some("1:1"),
+        ),
+        ("module gunbc.planning.probe\n  // plan", Some("2:3")),
+        (
+            "module test.claim.roadmap.probe\ndata x: Int = 1 // end",
+            Some("2:17"),
+        ),
+        (
+            "module test.claim.planning.probe\nfn f() -> Bool {\n // body\n true\n}",
+            Some("3:2"),
+        ),
+        (
+            "module gunbc.roadmap.probe\ndata url: String = \"https://example.test\"",
+            None,
+        ),
+        (
+            "module gunbc.roadmap.roadmap_authority\n// legacy",
+            Some("2:1"),
+        ),
+        ("module gunbc.roadmap_extra.probe\n// outside", Some("2:1")),
+        ("module product.fabric.probe\n// note", Some("2:1")),
+        ("module std.types\n// note", Some("2:1")),
+        ("module extdeps.foo\n// note", Some("2:1")),
+        ("module v1.compiler.probe\n// note", Some("2:1")),
+        ("module v2.compiler.probe\n// note", Some("2:1")),
+        ("module ctrl.session\n// note", Some("2:1")),
+        ("module plans.probe\n// note", Some("2:1")),
+        ("module probe_root.noted\n// fixture", None),
+    ] {
+        let input = tokenize_module(source.into(), "probe.dag".into(), dag_parse_environment());
+        for read in [parse_with_table, parse_heads_with_table] {
+            let result = read(
+                input.clone(),
+                Rc::new(im::HashMap::new()),
+                empty_intern_table(),
+            );
+            if pos.is_some() {
+                let error = result.result.error.as_ref().expect(source);
+                assert_eq!(
+                    diagnostic_to_message(error.diagnostic.clone()),
+                    "source_comment_forbidden"
+                );
+                let span = diagnostic_to_span(error.diagnostic.clone());
+                assert_eq!(span.start as usize, source.find("//").unwrap());
+                assert!(result.result.module.is_none());
+            } else {
+                assert!(result.result.error.is_none(), "{source}");
+                assert!(result.result.module.is_some(), "{source}");
+            }
+        }
+        if let Some(location) = pos {
+            let errors = sweep_errors(&scratch_root("comment_location"), "probe", source);
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.contains(&format!("probe.dag:{location}:"))
+                        && e.contains("source_comment_forbidden")),
+                "{errors:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn ordinary_front_end_retains_an_authored_annotation() {
     // The annotation binding is demanded HERE, by the reader, not by the compile route.
     // gunbc P0.2 (v1-interface-cull-audit lane B, 2026-10-19) deleted the bind that
@@ -177,7 +251,7 @@ fn ordinary_front_end_retains_an_authored_annotation() {
     let source = "module probe_root.noted\n\n// authored note\ndata ok: Bool = true\n".to_string();
     let artifact = tokenize_artifact(source.clone(), file.clone(), dag_parse_environment());
     let parsed = parse_with_table(
-        artifact.tokens.clone(),
+        v1_compiler::v1_compiler_tokenize::module_tokens(artifact.clone()),
         v1_rt::rc_map_insert(
             v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
             file.clone(),

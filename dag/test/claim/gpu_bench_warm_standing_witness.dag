@@ -22,8 +22,6 @@ import extdeps.gpu_bench.kit_log {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE KIT LOGS THE CLAIMS MEASURE AGAINST, kept as data so a claim's capacity figure is visible
-// from its name rather than buried in a call.
 data fx_measured_200: String = "CAPACITY_OK 200\nninfer_replayed_tokens_total 0\n"
 
 data fx_ok_prime: String = "{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":0,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":100,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":1,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":80,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":1,\"n_active\":1,\"retained\":2,\"session\":0,\"max_tokens\":512,\"t_start\":3.0,\"t_first\":3.1,\"t_end\":4.0,\"prompt_tokens\":101,\"completion_tokens\":512,\"status\":\"ok\",\"error\":null}\n"
@@ -56,11 +54,6 @@ test fn wrong_schema_refuses() -> Bool {
   }
 }
 
-// A FIT IS ARITHMETIC, NOT EVIDENCE. 180 of 200 tokens fit, and while ninfer's replay counter stands
-// TranscribedUncited, fitting buys the caller its read obligation and NOTHING else. This is the claim
-// that used to assert WarmValid straight out of the capacity fold, which is the exact route the staged
-// repair closed; the WarmValid arm below is now the regression guard, not the expectation. The 180 and
-// 200 are kept so a silent change in the working-set sum still fails here.
 test fn working_set_under_capacity_buys_only_the_obligation() -> Bool {
   match gpu_bench_parse_jsonl(text: fx_ok_prime) {
     GpuBenchRequestV2StreamUnreadable { line: _, cause: _ } => false
@@ -152,10 +145,6 @@ test fn ninfer_replay_uncited_is_unread() -> Bool {
   }
 }
 
-// A PRIME WITH NOTHING WARM BEHIND IT IS NOT A WARM RUN. The receipt is well-formed v2, every row
-// completed, and its working set fits the pool: the only thing missing is that nothing was ever reused.
-// It must not reach WarmValid by ANY route, so the claim refuses at the admission gate and then asks
-// the capacity step what it would have said, which is the shape the old code got wrong.
 data fx_prime_only: String = "{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":1,\"retained\":1,\"session\":0,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":100,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n"
 
 test fn prime_only_receipt_cannot_inhabit_final_eligibility() -> Bool {
@@ -178,8 +167,6 @@ test fn prime_only_receipt_cannot_inhabit_final_eligibility() -> Bool {
   }
 }
 
-// A PRIME FROM ONE RUN AND A WARM REQUEST FROM ANOTHER. Each row is bound to the run that produced it,
-// so two runs in one file is a receipt that was never measured as one warm run.
 data fx_two_runs: String = "{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":0,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":100,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":1,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":80,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"another_run\",\"phase\":\"warm\",\"round\":1,\"n_active\":1,\"retained\":2,\"session\":0,\"max_tokens\":512,\"t_start\":3.0,\"t_first\":3.1,\"t_end\":4.0,\"prompt_tokens\":101,\"completion_tokens\":512,\"status\":\"ok\",\"error\":null}\n"
 
 test fn mixed_run_refuses_receipt_admission() -> Bool {
@@ -193,8 +180,6 @@ test fn mixed_run_refuses_receipt_admission() -> Bool {
   }
 }
 
-// A WARM REQUEST FOR A SESSION NOTHING PRIMED. The row claims a warm hit on session 9; no row in the
-// receipt primed it, so it was served cold and timed as if it were warm.
 data fx_warm_unprimed_session: String = "{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":0,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":100,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":1,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":80,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":1,\"n_active\":1,\"retained\":2,\"session\":9,\"max_tokens\":512,\"t_start\":3.0,\"t_first\":3.1,\"t_end\":4.0,\"prompt_tokens\":101,\"completion_tokens\":512,\"status\":\"ok\",\"error\":null}\n"
 
 test fn warm_session_outside_the_primed_cohort_refuses() -> Bool {
@@ -209,7 +194,6 @@ test fn warm_session_outside_the_primed_cohort_refuses() -> Bool {
   }
 }
 
-// THE RETAINED COHORT IS NOT WIDER THAN WHAT WAS PRIMED, AND THE ROWS AGREE ON IT.
 data fx_retained_over_primed: String = "{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":1,\"retained\":3,\"session\":0,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":100,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":1,\"n_active\":1,\"retained\":3,\"session\":0,\"max_tokens\":512,\"t_start\":3.0,\"t_first\":3.1,\"t_end\":4.0,\"prompt_tokens\":101,\"completion_tokens\":512,\"status\":\"ok\",\"error\":null}\n"
 
 data fx_retained_disagrees: String = "{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":0,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":100,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":1,\"max_tokens\":1,\"t_start\":1.0,\"t_first\":2.0,\"t_end\":2.1,\"prompt_tokens\":80,\"completion_tokens\":1,\"status\":\"ok\",\"error\":null}\n{\"schema\":\"gpu-bench/request/v2\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":1,\"n_active\":1,\"retained\":1,\"session\":0,\"max_tokens\":512,\"t_start\":3.0,\"t_first\":3.1,\"t_end\":4.0,\"prompt_tokens\":101,\"completion_tokens\":512,\"status\":\"ok\",\"error\":null}\n"
@@ -239,8 +223,6 @@ test fn rows_disagreeing_on_the_retained_cohort_refuse() -> Bool {
   }
 }
 
-// A REFUSED RECEIPT CANNOT BE ANSWERED "IT FITS". Stage 2 has no arithmetic to run on a receipt it
-// never admitted, and the refusal is a distinct outcome from unread capacity.
 test fn a_refused_receipt_is_not_reported_as_capacity_unread() -> Bool {
   match gpu_bench_parse_jsonl(text: fx_prime_only) {
     GpuBenchRequestV2StreamUnreadable { line: _, cause: _ } => false
@@ -257,14 +239,6 @@ test fn a_refused_receipt_is_not_reported_as_capacity_unread() -> Bool {
   }
 }
 
-// THE GATE IS NOT THEORETICAL: WarmValid IS reachable, and only by carrying the reuse evidence into
-// stage 3. The same rows that fit under capacity become WarmValid when the replay counter is handed to
-// the fold that requires it; nothing about the arithmetic changed.
-// The binding that admits the run has to exist before the fold that consumes it, and an arm body opened
-// by a statement is a lowering trap in this language
-// (gunbc.recurring_failure_mode.match_arm_statement_body_lowers_to_its_first_expression_at_v2_body_lowering:
-// the binder, the continuation and any nested match are dropped, silently). So the binding lives in a
-// function, where a let is an ordinary fn-body binding, and the test below is one expression.
 fn fit_becomes_evidence_only_when_the_counter_is_faced(rs: List<GpuBenchRequestV2>) -> Bool {
   let admitted = gpu_bench_warm_run_admission(records: rs)
   match admitted {
@@ -286,12 +260,6 @@ fn fit_becomes_evidence_only_when_the_counter_is_faced(rs: List<GpuBenchRequestV
   }
 }
 
-// THE OTHER SIDE OF THAT GATE. On a grounded standing the ONLY thing separating WarmValid from a
-// refusal is whether ninfer replayed the prefix: a counter that reads tokens is a cold prefix that was
-// recomputed, and a warm timing built on it is not warm evidence. The rows, the run, the cohort and the
-// capacity are identical to the claim above -- only the counter's value differs, which is what makes
-// the pair a test of the gate rather than of the arithmetic. Without this claim the refusal below was
-// unreachable from any witness, and disabling it left every claim green.
 fn replayed_counter_refuses_the_fit(rs: List<GpuBenchRequestV2>) -> Bool {
   let admitted = gpu_bench_warm_run_admission(records: rs)
   match admitted {

@@ -9,13 +9,6 @@ import extdeps.vllm.engram_layout {
 }
 import extdeps.deepseek.deepseek_v4_1_flash { deepseek_v4_1_flash_engram }
 
-// THE DRAW, SUPPLIED ONCE AND PAIRED WITH ITS PRODUCER (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface). The 48 primes below are what vLLM's EngramLayout draws for this checkpoint's config
-// (two layers x three n-gram orders x eight heads, above vocab_size - 1). Every claim about the rank
-// ranges or the row-store spec consumes this value rather than re-running a Miller-Rabin search, and
-// the six order claims below run the real producer, vllm_engram_primes_above, over each eight-prime
-// order from the previous order's last prime -- so the supplied value is a reading of the producer,
-// not a design. Sizing: one order's search fits a new-witness budget; the whole draw does not.
 data w_published_primes: List<Int> = [
   16000057, 16000079, 16000081, 16000097, 16000121, 16000129, 16000133, 16000183,
   16000189, 16000207, 16000211, 16000253, 16000277, 16000289, 16000307, 16000321,
@@ -33,7 +26,6 @@ fn w_published_head_sizes() -> List<List<Int>> {
   vllm_engram_layers_of_primes(primes: w_published_primes, layer_count: length(deepseek_v4_1_flash_engram.layer_ids), per_layer: w_per_layer())
 }
 
-// ONE ORDER OF THE DRAW: the n_heads primes after `start` are exactly the supplied order.
 fn w_order_is_drawn(start: Int, order: List<Int>) -> Bool {
   length(order) == deepseek_v4_1_flash_engram.n_heads && vllm_engram_primes_above(start: start, count: deepseek_v4_1_flash_engram.n_heads) == order
 }
@@ -56,8 +48,6 @@ test fn draw_order_3_is_the_real_producer() -> Bool { w_order_is_drawn(start: w_
 test fn draw_order_4_is_the_real_producer() -> Bool { w_order_is_drawn(start: w_order_start(k: 4), order: w_order(k: 4)) }
 test fn draw_order_5_is_the_real_producer() -> Bool { w_order_is_drawn(start: w_order_start(k: 5), order: w_order(k: 5)) }
 
-// THE DERIVATION AGAINST THE PUBLISHER'S INDEPENDENT FACT: cut into layers, each layer's heads sum to
-// exactly that layer's published table rows (config.json unpadded_embeddings).
 test fn the_derived_head_sizes_sum_to_the_published_table_rows() -> Bool {
   let sizes = w_published_head_sizes()
   length(sizes) == 2
@@ -65,8 +55,6 @@ test fn the_derived_head_sizes_sum_to_the_published_table_rows() -> Bool {
     && map(sizes, l => vllm_engram_sum(xs: l)) == deepseek_v4_1_flash_engram.unpadded_embeddings
 }
 
-// RED: a draw that restarts per layer (reusing primes across layers, a plausible misreading of
-// upstream's `seen`) gives layer 14 layer 1's primes, whose sum is not layer 14's published rows.
 test fn a_draw_that_reuses_primes_across_layers_misses_the_published_rows() -> Bool {
   match first(w_published_head_sizes()) {
     Absent => false
@@ -77,7 +65,6 @@ test fn a_draw_that_reuses_primes_across_layers_misses_the_published_rows() -> B
   }
 }
 
-// TP4: each rank owns six contiguous hash heads; the ranges tile the table with no gap or overlap.
 test fn tp4_rank_ranges_tile_each_layer_contiguously() -> Bool {
   all(w_published_head_sizes(), l => {
     let rows = vllm_engram_rank_rows(head_sizes: l, tp_size: 4)

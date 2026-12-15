@@ -19,7 +19,7 @@ use self::LiteralUnfolding::*;
 use self::SignedArmAgreement::*;
 use self::SignedViewDisagreement::*;
 use self::SignedViewReading::*;
-pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head};
+pub use crate::std_algebra::{concat_roster_signature, length_roster_signature, list_head};
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 use crate::std_integer::Signedness::{Signed, Unsigned};
 pub use crate::std_integer::{int_to_decimal_string, Signedness};
@@ -55,45 +55,23 @@ pub enum LiteralSourceKind {
 
 pub fn literal_source_kind_of(value: Rc<LiteralValue>) -> LiteralSourceKind {
     match (*value.clone()).clone() {
-        crate::std_syntax::LiteralValue::LitInt { value: _, .. } => {
-            LiteralSourceKind::KernelIntLiteral
-        }
-        crate::std_syntax::LiteralValue::LitStr { value: _, .. } => {
-            LiteralSourceKind::KernelStringLiteral
-        }
-        crate::std_syntax::LiteralValue::LitFloat { value: _, .. } => {
-            LiteralSourceKind::KernelFloatLiteral
-        }
-        crate::std_syntax::LiteralValue::LitBool { value: _, .. } => {
-            LiteralSourceKind::KernelBoolLiteral
-        }
-        crate::std_syntax::LiteralValue::LitSymbol { value: _, .. } => {
-            LiteralSourceKind::KernelSymbolLiteral
-        }
-        crate::std_syntax::LiteralValue::LitNull => LiteralSourceKind::KernelNullLiteral,
+        LiteralValue::LitInt { value: _, .. } => LiteralSourceKind::KernelIntLiteral,
+        LiteralValue::LitStr { value: _, .. } => LiteralSourceKind::KernelStringLiteral,
+        LiteralValue::LitFloat { value: _, .. } => LiteralSourceKind::KernelFloatLiteral,
+        LiteralValue::LitBool { value: _, .. } => LiteralSourceKind::KernelBoolLiteral,
+        LiteralValue::LitSymbol { value: _, .. } => LiteralSourceKind::KernelSymbolLiteral,
+        LiteralValue::LitNull => LiteralSourceKind::KernelNullLiteral,
     }
 }
 
 pub fn literal_source_kind_label(kind: LiteralSourceKind) -> String {
     match kind.clone() {
-        crate::std_literal_elaboration::LiteralSourceKind::KernelIntLiteral => {
-            "kernel_int_literal".to_string()
-        }
-        crate::std_literal_elaboration::LiteralSourceKind::KernelStringLiteral => {
-            "kernel_string_literal".to_string()
-        }
-        crate::std_literal_elaboration::LiteralSourceKind::KernelFloatLiteral => {
-            "kernel_float_literal".to_string()
-        }
-        crate::std_literal_elaboration::LiteralSourceKind::KernelBoolLiteral => {
-            "kernel_bool_literal".to_string()
-        }
-        crate::std_literal_elaboration::LiteralSourceKind::KernelSymbolLiteral => {
-            "kernel_symbol_literal".to_string()
-        }
-        crate::std_literal_elaboration::LiteralSourceKind::KernelNullLiteral => {
-            "kernel_null_literal".to_string()
-        }
+        LiteralSourceKind::KernelIntLiteral => "kernel_int_literal".to_string(),
+        LiteralSourceKind::KernelStringLiteral => "kernel_string_literal".to_string(),
+        LiteralSourceKind::KernelFloatLiteral => "kernel_float_literal".to_string(),
+        LiteralSourceKind::KernelBoolLiteral => "kernel_bool_literal".to_string(),
+        LiteralSourceKind::KernelSymbolLiteral => "kernel_symbol_literal".to_string(),
+        LiteralSourceKind::KernelNullLiteral => "kernel_null_literal".to_string(),
     }
 }
 
@@ -247,7 +225,7 @@ impl LiteralElaborationRefusal {
 
 pub fn literal_elaboration_refusal_message(cause: Rc<LiteralElaborationRefusal>) -> String {
     match (*cause.clone()).clone() {
-    crate::std_literal_elaboration::LiteralElaborationRefusal::HomomorphismDuplicated { source_kind: k, destination: d, row_count: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("literal elaboration: ".to_string(), literal_source_kind_label(k.clone())), " into ".to_string()), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " has more than one declared homomorphism (gunbc.structural_realization_bindings authoring defect)".to_string()),
+    LiteralElaborationRefusal::HomomorphismDuplicated { source_kind: k, destination: d, row_count: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("literal elaboration: ".to_string(), literal_source_kind_label(k.clone())), " into ".to_string()), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " has more than one declared homomorphism (gunbc.structural_realization_bindings authoring defect)".to_string()),
 }
 }
 
@@ -273,19 +251,27 @@ pub fn elaborate_literal_at(
     if destination_realizes_natively.clone() {
         Rc::new(LiteralElaborationOutcome::DirectLiteral)
     } else {
-        match (*literal_homomorphism_for(rows, source_kind.clone(), destination.clone(), element)).clone() {
-    crate::std_literal_elaboration::LiteralHomomorphismLookup::LiteralHomomorphismFound { row: row, .. } => Rc::new(LiteralElaborationOutcome::ViaHomomorphism {
-    homomorphism: row.clone(),
-}),
-    crate::std_literal_elaboration::LiteralHomomorphismLookup::LiteralHomomorphismAbsent => Rc::new(LiteralElaborationOutcome::DirectLiteral),
-    crate::std_literal_elaboration::LiteralHomomorphismLookup::LiteralHomomorphismAmbiguous { row_count: n, .. } => Rc::new(LiteralElaborationOutcome::LiteralElaborationRefused {
-    cause: Rc::new(LiteralElaborationRefusal::HomomorphismDuplicated {
-    source_kind: source_kind.clone(),
-    destination: destination.clone(),
-    row_count: n.clone(),
-}),
-}),
-}
+        match (*literal_homomorphism_for(rows, source_kind.clone(), destination.clone(), element))
+            .clone()
+        {
+            LiteralHomomorphismLookup::LiteralHomomorphismFound { row: row, .. } => {
+                Rc::new(LiteralElaborationOutcome::ViaHomomorphism {
+                    homomorphism: row.clone(),
+                })
+            }
+            LiteralHomomorphismLookup::LiteralHomomorphismAbsent => {
+                Rc::new(LiteralElaborationOutcome::DirectLiteral)
+            }
+            LiteralHomomorphismLookup::LiteralHomomorphismAmbiguous { row_count: n, .. } => {
+                Rc::new(LiteralElaborationOutcome::LiteralElaborationRefused {
+                    cause: Rc::new(LiteralElaborationRefusal::HomomorphismDuplicated {
+                        source_kind: source_kind.clone(),
+                        destination: destination.clone(),
+                        row_count: n.clone(),
+                    }),
+                })
+            }
+        }
     }
 }
 
@@ -416,14 +402,9 @@ pub fn declaration_is_grounded_natural(
         for r in rows.iter().cloned() {
             if (((crate::std_decl_ref::declaration_ref_eq(r.carrier.clone(), d.clone())
                 && match (*r.view.clone()).clone() {
-                    crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
-                        signedness: _,
-                        ..
-                    } => false,
-                    crate::std_literal_elaboration::KernelGroundingView::PeanoGroundingView => true,
-                    crate::std_literal_elaboration::KernelGroundingView::SignedGroundingView {
-                        ..
-                    } => false,
+                    KernelGroundingView::WidthGroundingView { signedness: _, .. } => false,
+                    KernelGroundingView::PeanoGroundingView => true,
+                    KernelGroundingView::SignedGroundingView { .. } => false,
                 })
                 && crate::std_integer_interval::integer_extent_within(
                     r.extent.clone(),
@@ -472,25 +453,41 @@ pub fn signed_arm_agreement(
                         }),
                     })
                 } else {
-                    match crate::std_algebra::list_head(Rc::new({ let mut __result = Vec::new(); for f in c.fields.clone().iter().cloned() { if (f.field.clone() == payload.clone()) { __result.push(f); } } __result })) {
-    std::option::Option::None => Rc::new(SignedArmAgreement::SignedArmDisagrees {
-    reason: Rc::new(SignedViewDisagreement::SignedArmPayloadNotSole {
-    constructor: name.clone(),
-    payload: payload.clone(),
-}),
-}),
-    Some(f) => match (*f.declared_at.clone()).clone() {
-    crate::std_literal_elaboration::GroundedFieldDeclaration::FieldAtGroundedNatural { natural: n, .. } => Rc::new(SignedArmAgreement::SignedArmAgrees {
-    natural: n.clone(),
-}),
-    crate::std_literal_elaboration::GroundedFieldDeclaration::FieldNotAtGroundedNatural => Rc::new(SignedArmAgreement::SignedArmDisagrees {
-    reason: Rc::new(SignedViewDisagreement::SignedPayloadNotNatural {
-    constructor: name.clone(),
-    payload: payload.clone(),
-}),
-}),
-},
-}
+                    match crate::std_algebra::list_head(Rc::new({
+                        let mut __result = Vec::new();
+                        for f in c.fields.clone().iter().cloned() {
+                            if (f.field.clone() == payload.clone()) {
+                                __result.push(f);
+                            }
+                        }
+                        __result
+                    })) {
+                        std::option::Option::None => {
+                            Rc::new(SignedArmAgreement::SignedArmDisagrees {
+                                reason: Rc::new(SignedViewDisagreement::SignedArmPayloadNotSole {
+                                    constructor: name.clone(),
+                                    payload: payload.clone(),
+                                }),
+                            })
+                        }
+                        Some(f) => match (*f.declared_at.clone()).clone() {
+                            GroundedFieldDeclaration::FieldAtGroundedNatural {
+                                natural: n, ..
+                            } => {
+                                Rc::new(SignedArmAgreement::SignedArmAgrees { natural: n.clone() })
+                            }
+                            GroundedFieldDeclaration::FieldNotAtGroundedNatural => {
+                                Rc::new(SignedArmAgreement::SignedArmDisagrees {
+                                    reason: Rc::new(
+                                        SignedViewDisagreement::SignedPayloadNotNatural {
+                                            constructor: name.clone(),
+                                            payload: payload.clone(),
+                                        },
+                                    ),
+                                })
+                            }
+                        },
+                    }
                 }
             }
         }
@@ -503,12 +500,12 @@ pub fn signed_view_reading(
     declared: Rc<GroundedDeclaredForm>,
 ) -> Rc<SignedViewReading> {
     match (*declared.clone()).clone() {
-        crate::std_literal_elaboration::GroundedDeclaredForm::DeclaredNotACoproduct => {
+        GroundedDeclaredForm::DeclaredNotACoproduct => {
             Rc::new(SignedViewReading::SignedViewDisagrees {
                 reason: Rc::new(SignedViewDisagreement::SignedCarrierNotACoproduct),
             })
         }
-        crate::std_literal_elaboration::GroundedDeclaredForm::DeclaredCoproduct {
+        GroundedDeclaredForm::DeclaredCoproduct {
             constructors: constructors,
             ..
         } => signed_coproduct_reading(nonnegative, negative, constructors.clone()),
@@ -535,33 +532,27 @@ pub fn signed_coproduct_reading(
             })
         } else {
             match (*signed_arm_agreement(nonnegative.clone(), constructors.clone())).clone() {
-                crate::std_literal_elaboration::SignedArmAgreement::SignedArmDisagrees {
-                    reason: r,
-                    ..
-                } => Rc::new(SignedViewReading::SignedViewDisagrees { reason: r.clone() }),
-                crate::std_literal_elaboration::SignedArmAgreement::SignedArmAgrees {
-                    natural: nn,
-                    ..
-                } => match (*signed_arm_agreement(negative.clone(), constructors.clone())).clone() {
-                    crate::std_literal_elaboration::SignedArmAgreement::SignedArmDisagrees {
-                        reason: r,
-                        ..
-                    } => Rc::new(SignedViewReading::SignedViewDisagrees { reason: r.clone() }),
-                    crate::std_literal_elaboration::SignedArmAgreement::SignedArmAgrees {
-                        natural: ng,
-                        ..
-                    } => {
-                        if crate::std_decl_ref::declaration_ref_eq(nn.clone(), ng.clone()) {
-                            Rc::new(SignedViewReading::SignedViewAgrees {
-                                natural: nn.clone(),
-                            })
-                        } else {
-                            Rc::new(SignedViewReading::SignedViewDisagrees {
-                                reason: Rc::new(SignedViewDisagreement::SignedPayloadsDiffer),
-                            })
+                SignedArmAgreement::SignedArmDisagrees { reason: r, .. } => {
+                    Rc::new(SignedViewReading::SignedViewDisagrees { reason: r.clone() })
+                }
+                SignedArmAgreement::SignedArmAgrees { natural: nn, .. } => {
+                    match (*signed_arm_agreement(negative.clone(), constructors.clone())).clone() {
+                        SignedArmAgreement::SignedArmDisagrees { reason: r, .. } => {
+                            Rc::new(SignedViewReading::SignedViewDisagrees { reason: r.clone() })
+                        }
+                        SignedArmAgreement::SignedArmAgrees { natural: ng, .. } => {
+                            if crate::std_decl_ref::declaration_ref_eq(nn.clone(), ng.clone()) {
+                                Rc::new(SignedViewReading::SignedViewAgrees {
+                                    natural: nn.clone(),
+                                })
+                            } else {
+                                Rc::new(SignedViewReading::SignedViewDisagrees {
+                                    reason: Rc::new(SignedViewDisagreement::SignedPayloadsDiffer),
+                                })
+                            }
                         }
                     }
-                },
+                }
             }
         }
     }
@@ -569,13 +560,13 @@ pub fn signed_coproduct_reading(
 
 pub fn signed_view_disagreement_message(reason: Rc<SignedViewDisagreement>) -> String {
     match (*reason.clone()).clone() {
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedCarrierNotACoproduct => "its row declares a signed view, which names two constructors, and the declaration is not a coproduct (it is opaque, an alias or a product)".to_string(),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedArity { constructor_count: c, .. } => v1_rt::concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ".to_string(), crate::std_integer::int_to_decimal_string(c.clone())),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmsCoincide { constructor: c, .. } => v1_rt::concat(v1_rt::concat("its row names `".to_string(), c.clone()), "` as both the non-negative and the negative constructor".to_string()),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmNotDeclared { constructor: c, .. } => v1_rt::concat(v1_rt::concat("its row names the constructor `".to_string(), c.clone()), "`, which the declaration does not declare".to_string()),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmPayloadNotSole { constructor: c, payload: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("its row names `".to_string(), f.clone()), "` as the payload of `".to_string()), c.clone()), "`, which is not that constructor's one field".to_string()),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedPayloadNotNatural { constructor: c, payload: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the payload `".to_string(), f.clone()), "` of `".to_string()), c.clone()), "` is not declared at a grounded natural carrier (a Peano view whose range starts at 0)".to_string()),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedPayloadsDiffer => "its two signed arms' payloads are declared at different natural carriers".to_string(),
+    SignedViewDisagreement::SignedCarrierNotACoproduct => "its row declares a signed view, which names two constructors, and the declaration is not a coproduct (it is opaque, an alias or a product)".to_string(),
+    SignedViewDisagreement::SignedArity { constructor_count: c, .. } => v1_rt::concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ".to_string(), crate::std_integer::int_to_decimal_string(c.clone())),
+    SignedViewDisagreement::SignedArmsCoincide { constructor: c, .. } => v1_rt::concat(v1_rt::concat("its row names `".to_string(), c.clone()), "` as both the non-negative and the negative constructor".to_string()),
+    SignedViewDisagreement::SignedArmNotDeclared { constructor: c, .. } => v1_rt::concat(v1_rt::concat("its row names the constructor `".to_string(), c.clone()), "`, which the declaration does not declare".to_string()),
+    SignedViewDisagreement::SignedArmPayloadNotSole { constructor: c, payload: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("its row names `".to_string(), f.clone()), "` as the payload of `".to_string()), c.clone()), "`, which is not that constructor's one field".to_string()),
+    SignedViewDisagreement::SignedPayloadNotNatural { constructor: c, payload: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the payload `".to_string(), f.clone()), "` of `".to_string()), c.clone()), "` is not declared at a grounded natural carrier (a Peano view whose range starts at 0)".to_string()),
+    SignedViewDisagreement::SignedPayloadsDiffer => "its two signed arms' payloads are declared at different natural carriers".to_string(),
 }
 }
 
@@ -671,33 +662,25 @@ pub fn kernel_grounding_crossing(
     to: Rc<DeclarationRef>,
 ) -> Rc<KernelGroundingCrossing> {
     match (*carrier_grounding(rows.clone(), from)).clone() {
-        crate::std_literal_elaboration::CarrierGroundingLookup::CarrierGroundingRefused {
-            cause: c,
-            ..
-        } => Rc::new(KernelGroundingCrossing::CrossingRefused { cause: c.clone() }),
-        crate::std_literal_elaboration::CarrierGroundingLookup::CarrierGroundingFound {
-            row: source,
-            ..
-        } => match (*carrier_grounding(rows.clone(), to)).clone() {
-            crate::std_literal_elaboration::CarrierGroundingLookup::CarrierGroundingRefused {
-                cause: c,
-                ..
-            } => Rc::new(KernelGroundingCrossing::CrossingRefused { cause: c.clone() }),
-            crate::std_literal_elaboration::CarrierGroundingLookup::CarrierGroundingFound {
-                row: target,
-                ..
-            } => kernel_grounding_pair_crossing(source.clone(), target.clone()),
-        },
+        CarrierGroundingLookup::CarrierGroundingRefused { cause: c, .. } => {
+            Rc::new(KernelGroundingCrossing::CrossingRefused { cause: c.clone() })
+        }
+        CarrierGroundingLookup::CarrierGroundingFound { row: source, .. } => {
+            match (*carrier_grounding(rows.clone(), to)).clone() {
+                CarrierGroundingLookup::CarrierGroundingRefused { cause: c, .. } => {
+                    Rc::new(KernelGroundingCrossing::CrossingRefused { cause: c.clone() })
+                }
+                CarrierGroundingLookup::CarrierGroundingFound { row: target, .. } => {
+                    kernel_grounding_pair_crossing(source.clone(), target.clone())
+                }
+            }
+        }
     }
 }
 
 pub fn kernel_crossing_refusal_message(cause: Rc<KernelCrossingRefusal>) -> String {
     match (*cause.clone()).clone() {
-        crate::std_literal_elaboration::KernelCrossingRefusal::WidthSignednessChange {
-            from: f,
-            to: t,
-            ..
-        } => v1_rt::concat(
+        KernelCrossingRefusal::WidthSignednessChange { from: f, to: t, .. } => v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
@@ -710,28 +693,18 @@ pub fn kernel_crossing_refusal_message(cause: Rc<KernelCrossingRefusal>) -> Stri
             ),
             crate::std_integer_width_construction::integer_width_checked_conversion_remedy(),
         ),
-        crate::std_literal_elaboration::KernelCrossingRefusal::CarrierNotGrounded {
-            carrier: c,
-            ..
-        } => v1_rt::concat(
+        KernelCrossingRefusal::CarrierNotGrounded { carrier: c, .. } => v1_rt::concat(
             v1_rt::concat(c.module_path.clone(), ".".to_string()),
             c.decl_name.clone(),
         ),
-        crate::std_literal_elaboration::KernelCrossingRefusal::CarrierGroundedTwice {
-            carrier: c,
-            ..
-        } => v1_rt::concat(
+        KernelCrossingRefusal::CarrierGroundedTwice { carrier: c, .. } => v1_rt::concat(
             v1_rt::concat(c.module_path.clone(), ".".to_string()),
             v1_rt::concat(
                 c.decl_name.clone(),
                 " is grounded by more than one row, so the route is not unique".to_string(),
             ),
         ),
-        crate::std_literal_elaboration::KernelCrossingRefusal::WidthExtentNotIncluded {
-            from: f,
-            to: t,
-            ..
-        } => v1_rt::concat(
+        KernelCrossingRefusal::WidthExtentNotIncluded { from: f, to: t, .. } => v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(f.decl_name.clone(), " is not inside ".to_string()),
@@ -741,11 +714,7 @@ pub fn kernel_crossing_refusal_message(cause: Rc<KernelCrossingRefusal>) -> Stri
             ),
             crate::std_integer_width_construction::integer_width_checked_conversion_remedy(),
         ),
-        crate::std_literal_elaboration::KernelCrossingRefusal::ExtentNotIncluded {
-            from: f,
-            to: t,
-            ..
-        } => v1_rt::concat(
+        KernelCrossingRefusal::ExtentNotIncluded { from: f, to: t, .. } => v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(f.module_path.clone(), ".".to_string()),
                 f.decl_name.clone(),
@@ -894,16 +863,24 @@ pub fn kernel_mint_ownership(
     declaration: Rc<DeclarationRef>,
 ) -> Rc<KernelMintOwnership> {
     match (*kernel_mint_declaration_for(rows, minted_name)).clone() {
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: bound, .. } => if crate::std_decl_ref::declaration_ref_eq(bound.clone(), declaration) {
-        Rc::new(KernelMintOwnership::DeclarationOwnsTheMint)
-    } else {
-        Rc::new(KernelMintOwnership::DeclarationDoesNotOwnTheMint)
-    },
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAbsent => Rc::new(KernelMintOwnership::DeclarationDoesNotOwnTheMint),
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: n, .. } => Rc::new(KernelMintOwnership::KernelMintOwnershipAmbiguous {
-    row_count: n.clone(),
-}),
-}
+        KernelMintDeclarationLookup::KernelMintDeclarationFound {
+            declaration: bound, ..
+        } => {
+            if crate::std_decl_ref::declaration_ref_eq(bound.clone(), declaration) {
+                Rc::new(KernelMintOwnership::DeclarationOwnsTheMint)
+            } else {
+                Rc::new(KernelMintOwnership::DeclarationDoesNotOwnTheMint)
+            }
+        }
+        KernelMintDeclarationLookup::KernelMintDeclarationAbsent => {
+            Rc::new(KernelMintOwnership::DeclarationDoesNotOwnTheMint)
+        }
+        KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: n, .. } => {
+            Rc::new(KernelMintOwnership::KernelMintOwnershipAmbiguous {
+                row_count: n.clone(),
+            })
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -924,33 +901,35 @@ pub fn kernel_named_import_standing(
         Rc::new(KernelNamedImportStanding::KernelNamedImportAdmitted)
     } else {
         match (*kernel_mint_declaration_for(rows, imported_name.clone())).clone() {
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: d, .. } => if crate::std_decl_ref::declaration_ref_eq(d.clone(), crate::std_decl_ref::decl_ref(import_path, imported_name.clone())) {
-            Rc::new(KernelNamedImportStanding::KernelNamedImportAdmitted)
-        } else {
-            Rc::new(KernelNamedImportStanding::KernelNamedImportCollides {
-    kernel_declaration_module: d.module_path.clone(),
-})
-        },
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAbsent => Rc::new(KernelNamedImportStanding::KernelNamedImportAdmitted),
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: n, .. } => Rc::new(KernelNamedImportStanding::KernelNamedImportMintAmbiguous {
-    row_count: n.clone(),
-}),
-}
+            KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: d, .. } => {
+                if crate::std_decl_ref::declaration_ref_eq(
+                    d.clone(),
+                    crate::std_decl_ref::decl_ref(import_path, imported_name.clone()),
+                ) {
+                    Rc::new(KernelNamedImportStanding::KernelNamedImportAdmitted)
+                } else {
+                    Rc::new(KernelNamedImportStanding::KernelNamedImportCollides {
+                        kernel_declaration_module: d.module_path.clone(),
+                    })
+                }
+            }
+            KernelMintDeclarationLookup::KernelMintDeclarationAbsent => {
+                Rc::new(KernelNamedImportStanding::KernelNamedImportAdmitted)
+            }
+            KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous {
+                row_count: n, ..
+            } => Rc::new(KernelNamedImportStanding::KernelNamedImportMintAmbiguous {
+                row_count: n.clone(),
+            }),
+        }
     }
 }
 
 pub fn kernel_grounding_signedness(view: Rc<KernelGroundingView>) -> Signedness {
     match (*view.clone()).clone() {
-        crate::std_literal_elaboration::KernelGroundingView::PeanoGroundingView => {
-            Signedness::Unsigned
-        }
-        crate::std_literal_elaboration::KernelGroundingView::SignedGroundingView { .. } => {
-            Signedness::Signed
-        }
-        crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
-            signedness: s,
-            ..
-        } => s.clone(),
+        KernelGroundingView::PeanoGroundingView => Signedness::Unsigned,
+        KernelGroundingView::SignedGroundingView { .. } => Signedness::Signed,
+        KernelGroundingView::WidthGroundingView { signedness: s, .. } => s.clone(),
     }
 }
 
@@ -960,15 +939,9 @@ pub fn kernel_grounding_sign_change_allowed(
 ) -> bool {
     {
         let width_participates = match (*source.view.clone()).clone() {
-            crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
-                signedness: _,
-                ..
-            } => true,
+            KernelGroundingView::WidthGroundingView { signedness: _, .. } => true,
             _ => match (*target.view.clone()).clone() {
-                crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
-                    signedness: _,
-                    ..
-                } => true,
+                KernelGroundingView::WidthGroundingView { signedness: _, .. } => true,
                 _ => false,
             },
         };
@@ -1015,15 +988,14 @@ pub fn kernel_grounding_pair_crossing(
             Rc::new(KernelGroundingCrossing::CrossingTotalWidening)
         } else {
             match (*target.view.clone()).clone() {
-                crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
-                    signedness: _,
-                    ..
-                } => Rc::new(KernelGroundingCrossing::CrossingRefused {
-                    cause: Rc::new(KernelCrossingRefusal::WidthExtentNotIncluded {
-                        from: source.carrier.clone(),
-                        to: target.carrier.clone(),
-                    }),
-                }),
+                KernelGroundingView::WidthGroundingView { signedness: _, .. } => {
+                    Rc::new(KernelGroundingCrossing::CrossingRefused {
+                        cause: Rc::new(KernelCrossingRefusal::WidthExtentNotIncluded {
+                            from: source.carrier.clone(),
+                            to: target.carrier.clone(),
+                        }),
+                    })
+                }
                 _ => Rc::new(KernelGroundingCrossing::CrossingRefused {
                     cause: Rc::new(KernelCrossingRefusal::ExtentNotIncluded {
                         from: source.carrier.clone(),

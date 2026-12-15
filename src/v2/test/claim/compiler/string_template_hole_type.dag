@@ -18,33 +18,8 @@ import std.types { Bool }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ONE REAL-PATH CLAIM FOR STRING TEMPLATES (XL-2 PR2b), and it is the RED control: source text in,
-// through the production assembly route -- lexer, parse, normalize (where the template is rewritten to
-// a concat chain, v2.compiler.body_lowering_fold body_lower_string_template), then infer. NO IMPLICIT
-// to_string (gunbc.design_argument::closed_grounded_substrate, the coercion law): a hole is one operand of the bare roster `concat`,
-// whose one carrier M takes the template's text, so an Int hole cannot inhabit it and the template
-// REFUSES at that argument -- typed, and located AT THE HOLE (gunbc.design_argument::fail_closed): the refused
-// application is a lowering member whose recorded cause is the hole, and that cause resolves through the
-// parse's span index to the hole's bytes. A non-text value reaches a template only through a named,
-// declared conversion written at the hole. Every other template claim supplies its input
-// (v2.test.claim.body_lowering.string_template).
-//
-// The fixture's own text (braces escaped here so this module's literals stay plain):
-//   fn f(a: Int) -> String { "x{a}y" }
-//   data k: String = "k"
-//   data s: String = "a{k}b"
-// The data initializer rides in the same module: normalize folds a data initializer's children BEFORE the
-// template reader runs, and a template that was not read raw lost its holes (the hole's expression
-// wrapper was lowered away), leaving concat("a","b") with no reference to k.
 data sth_int_hole: String = "module p\n\ndata k: String = \"k\"\n\ndata s: String = \"a\{k\}b\"\n\nfn f(a: Int) -> String {\n  \"x\{a\}y\"\n}\n"
 
-// RED, LOCATED AT THE HOLE: an Int hole is not converted; it refuses at the concat argument, as an
-// authored concat("x", a) with a: Int does, and the refusal's node resolves through the parse's span
-// index to the hole `a` -- byte 88 of sth_int_hole, inside the template -- not to a generated node
-// with no authored position (body_lowering_fold body_lower_string_template_part_source).
-// One assembly, read once: assemble_program_from_ingest_located returns the span index it recorded
-// beside the program, so the locus is resolved against the same parse that infer refused -- no second
-// parse of the fixture.
 fn sth_assembly() -> IngestAssembly {
   assemble_program_from_ingest_located(
     ingest: Cons { head: bla_source(src: sth_int_hole, artifact: tpb_artifact, cu: ^type_param_binder_frame_cu), tail: fmi_list_peers() },
@@ -53,9 +28,6 @@ fn sth_assembly() -> IngestAssembly {
   )
 }
 
-// THE ROUTE, NOT ONLY THE ANSWER: `data s` is lowered by the real normalize, and its hole `k` must SURVIVE as
-// a reference to p.k -- one for the data row; the Int hole's `a` is a parameter reference, so it is not
-// counted. A template folded children-first would reduce this to zero.
 fn sth_k_references(tree: Node) -> Int {
   fold(node_subtree_nodes(root: tree), init: 0, f: fn(acc, n) {
     match declaration_reference_path_optional(node: n) {
@@ -65,8 +37,6 @@ fn sth_k_references(tree: Node) -> Int {
   })
 }
 
-// The same assembly as the Int-hole claim (a pure producer, shared across claims), read for what normalize
-// kept: the data initializer's hole reference.
 test fn a_data_initializer_template_keeps_its_hole() -> Bool {
   match sth_assembly().program {
     Rejected { diagnostics: _ } => false
@@ -99,8 +69,6 @@ fn sth_textual_starts_within(locus: Locus, start: Int, end: Int) -> Bool {
   }
 }
 
-// The refused application is a lowering member: its occurrence was allocated at normalize and
-// records the hole that caused it. The authored occurrence a reader is pointed at is that cause.
 fn sth_authored_cause_optional(node: Node) -> Optional<OccurrenceId> {
   match node.occurrence_id {
     OccurrenceProjected { id: _, caused_by: cause } => Present { value: cause.occurrence }

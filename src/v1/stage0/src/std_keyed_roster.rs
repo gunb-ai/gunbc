@@ -4,7 +4,7 @@
 use self::KeyedRosterBuild::*;
 use self::KeyedRosterInsert::*;
 use self::KeyedRosterSecondRowScan::*;
-pub use crate::std_algebra::collection_concat_shape;
+pub use crate::std_algebra::concat_roster_signature;
 pub use crate::std_keyed_row::{keyed_row_find, KeyedRow};
 pub use crate::std_optional::Optional;
 pub use crate::std_types::{Bool, List};
@@ -78,25 +78,40 @@ pub fn keyed_roster_locate_second_row<K: Clone, V: Clone>(
     wanted_key: K,
     key_eq: impl Fn(K, K) -> bool + Clone,
 ) -> Option<Rc<KeyedRow<K, V>>> {
-    match (*rows.iter().cloned().fold(Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent), |acc: Rc<KeyedRosterSecondRowScan<K, V>>, row: Rc<KeyedRow<K, V>>| match (*acc.clone()).clone() {
-    crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound { row: _, .. } => acc.clone(),
-    crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAwaitingSecond => if key_eq(row.row_key.clone(), wanted_key.clone()) {
-        Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound {
-    row: row.clone(),
-})
-    } else {
-        acc.clone()
-    },
-    crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent => if key_eq(row.row_key.clone(), wanted_key.clone()) {
-        Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAwaitingSecond)
-    } else {
-        acc.clone()
-    },
-})).clone() {
-    crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound { row: row, .. } => Some(row.clone()),
-    crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent => std::option::Option::None,
-    crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAwaitingSecond => std::option::Option::None,
-}
+    match (*rows.iter().cloned().fold(
+        Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent),
+        |acc: Rc<KeyedRosterSecondRowScan<K, V>>, row: Rc<KeyedRow<K, V>>| match (*acc.clone())
+            .clone()
+        {
+            KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound { row: _, .. } => acc.clone(),
+            KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAwaitingSecond => {
+                if key_eq(row.row_key.clone(), wanted_key.clone()) {
+                    Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound {
+                        row: row.clone(),
+                    })
+                } else {
+                    acc.clone()
+                }
+            }
+            KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent => {
+                if key_eq(row.row_key.clone(), wanted_key.clone()) {
+                    Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAwaitingSecond)
+                } else {
+                    acc.clone()
+                }
+            }
+        },
+    ))
+    .clone()
+    {
+        KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound { row: row, .. } => {
+            Some(row.clone())
+        }
+        KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent => std::option::Option::None,
+        KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAwaitingSecond => {
+            std::option::Option::None
+        }
+    }
 }
 
 pub fn keyed_roster_locate_first_row<K: Clone, V: Clone>(
@@ -366,15 +381,14 @@ pub fn keyed_roster_build<K: Clone, V: Clone>(
             rows: Rc::new(vec![]),
         }),
         |acc: Rc<KeyedRosterBuild<K, V>>, row: Rc<KeyedRow<K, V>>| match (*acc).clone() {
-            crate::std_keyed_roster::KeyedRosterBuild::KeyedRosterBuilt { rows: rows, .. } => {
+            KeyedRosterBuild::KeyedRosterBuilt { rows: rows, .. } => {
                 match (*keyed_roster_insert_into_unique(rows.clone(), row.clone(), key_eq.clone()))
                     .clone()
                 {
-                    crate::std_keyed_roster::KeyedRosterInsert::KeyedRosterInserted {
-                        rows: next,
-                        ..
-                    } => Rc::new(KeyedRosterBuild::KeyedRosterBuilt { rows: next.clone() }),
-                    crate::std_keyed_roster::KeyedRosterInsert::KeyedRosterDuplicateKey {
+                    KeyedRosterInsert::KeyedRosterInserted { rows: next, .. } => {
+                        Rc::new(KeyedRosterBuild::KeyedRosterBuilt { rows: next.clone() })
+                    }
+                    KeyedRosterInsert::KeyedRosterDuplicateKey {
                         key: k,
                         existing: first,
                         incoming: dup,
@@ -384,7 +398,7 @@ pub fn keyed_roster_build<K: Clone, V: Clone>(
                         first: first.clone(),
                         duplicate: dup.clone(),
                     }),
-                    crate::std_keyed_roster::KeyedRosterInsert::KeyedRosterInvalidRoster {
+                    KeyedRosterInsert::KeyedRosterInvalidRoster {
                         key: k,
                         first: f,
                         duplicate: d,
@@ -396,7 +410,7 @@ pub fn keyed_roster_build<K: Clone, V: Clone>(
                     }),
                 }
             }
-            crate::std_keyed_roster::KeyedRosterBuild::KeyedRosterBuildDuplicateKey {
+            KeyedRosterBuild::KeyedRosterBuildDuplicateKey {
                 key: k,
                 first: f,
                 duplicate: d,

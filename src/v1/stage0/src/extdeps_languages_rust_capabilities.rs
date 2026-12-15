@@ -7,7 +7,7 @@ pub use crate::extdeps_external_authority::{
 };
 use crate::extdeps_uri::UriScheme::Https;
 pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{collection_concat_shape, FreeMonoid};
+pub use crate::std_algebra::{concat_roster_signature, FreeMonoid};
 use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::{
@@ -288,22 +288,22 @@ pub fn record_derive_traits_copy() -> Rc<Vec<RustCapability>> {
 
 pub fn rust_capability_is_deserialize(capability: RustCapability) -> bool {
     match capability.clone() {
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustDeserialize => true,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustDebug => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustClone => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustCopy => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustPartialEq => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustEq => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustPartialOrd => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustOrd => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustHash => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustSerialize => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustAdd => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustSub => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustMul => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustDiv => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustRem => false,
-        crate::extdeps_languages_rust_capabilities::RustCapability::RustNeg => false,
+        RustCapability::RustDeserialize => true,
+        RustCapability::RustDebug => false,
+        RustCapability::RustClone => false,
+        RustCapability::RustCopy => false,
+        RustCapability::RustPartialEq => false,
+        RustCapability::RustEq => false,
+        RustCapability::RustPartialOrd => false,
+        RustCapability::RustOrd => false,
+        RustCapability::RustHash => false,
+        RustCapability::RustSerialize => false,
+        RustCapability::RustAdd => false,
+        RustCapability::RustSub => false,
+        RustCapability::RustMul => false,
+        RustCapability::RustDiv => false,
+        RustCapability::RustRem => false,
+        RustCapability::RustNeg => false,
     }
 }
 

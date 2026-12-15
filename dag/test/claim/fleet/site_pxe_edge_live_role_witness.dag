@@ -1,7 +1,6 @@
 module test.claim.fleet.site_pxe_edge_live_role_witness
 
 import std.types { Bool, String, NonEmptyStr }
-// The live-boot role selects the image identity that build standing and seed admission judge against (gunbc.design_ruling::boot_delivery_persistence_and_role_are_independent_axes).
 import extdeps.crypto.hash { sha256_digest }
 import extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuildInput, seeded_install_media_build_key }
 import gunbc.machine_intake.mtcollins1_census_image { mtcollins1_census_machine, mtcollins1_census_console_device, mtcollins1_census_console_arg, mtcollins1_census_live_commands, CensusImageDerived, CensusImageRefused, mtcollins1_census_image }
@@ -25,8 +24,6 @@ fn runner_role() -> SitePxeEdgeLiveRole {
   }
 }
 
-// THE TWO ROLES' PAIRS, EACH DERIVED INDEPENDENTLY FROM ITS OWN AUTHORITY (never through site_pxe_edge_live_role_identity, the function under test): a build and the
-// commands it was made from, self-consistent. Only the REQUESTED ROLE changes between a pass and a refusal below.
 fn runner_authority_build() -> UbuntuSeededInstallMediaBuildInput? {
   match runner_role() {
     LiveRoleCensus => Absent
@@ -53,7 +50,6 @@ fn admits(s: SitePxeEdgeLiveSeedStanding) -> Bool {
   }
 }
 
-// The runner pair passes under the runner role and refuses under the census role; nothing but the role differs.
 test fn the_runner_pair_passes_under_the_runner_role_and_refuses_under_the_census_role() -> Bool {
   match runner_authority_build() {
     Absent => false
@@ -63,7 +59,6 @@ test fn the_runner_pair_passes_under_the_runner_role_and_refuses_under_the_censu
   }
 }
 
-// The converse: the census pair passes under the census role and refuses under the runner role.
 test fn the_census_pair_passes_under_the_census_role_and_refuses_under_the_runner_role() -> Bool {
   match census_authority_build() {
     Absent => false
@@ -73,8 +68,6 @@ test fn the_census_pair_passes_under_the_census_role_and_refuses_under_the_runne
   }
 }
 
-// The role identity's build is pinned against the runner derivation (and the census one) by build key, not read back through the function alone,
-// and the two roles' keys differ.
 test fn the_role_identity_build_keys_are_pinned_to_each_authority_and_differ() -> Bool {
   match runner_authority_build() {
     Absent => false

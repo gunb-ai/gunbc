@@ -8,16 +8,6 @@ import extdeps.fans.types { FanPublishedOperatingPoint }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 
-// CYBENETICS IS ITS OWN UPSTREAM: an independent test lab whose fan evaluations are a separately
-// governed publication, not a fact owned by the fan's vendor. Its readings go here and not into the
-// vendor's catalog row, because the two are different scales that share a unit -- Cybenetics measured
-// three Noctua fans 7 to 8 dB(A) louder than Noctua rates them at the same speed (NF-A12x25 29.0 dB(A) at
-// 1960 rpm against a rated 22.6 at 2000), so a lab reading filed as a vendor point would let a consumer
-// mix the two without knowing it.
-//
-// THE CONDITION, from the Phi Fan Performance Standard (PFPS) rev. 2.1, read 2026-12-06: a hemi-anechoic
-// chamber with a noise floor of about 6 dB(A); the microphone one metre from the fan at 30 to 45 degrees
-// to its axis; the fan blowing away from the microphone; ECMA-74 and ISO 9296.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -37,19 +27,12 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// ONE EVALUATION: the fan it measured, the report it was read from, and the speed-to-level series the
-// report prints. A point reuses the fan operating-point shape (duty, speed, level), because the report
-// pairs each reading with the PWM duty that produced it; which collection a point sits in is what says
-// whose reading it is.
 type CybeneticsFanEvaluation {
   fan: DeclarationRef
   report: ExternalAuthority
   speed_points: List<FanPublishedOperatingPoint>
 }
 
-// EVALUATION 175, ARCTIC P12 Pro (certificate 25FN175A, issued 2025-04-17), read 2026-12-06. The 10 %
-// reading (731 rpm, 1.9 dB(A)) is left out: it is below the chamber's own ~6 dB(A) floor, so it measures
-// the room rather than the fan.
 data cybenetics_arctic_p12_pro_report: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/175/" }
 }

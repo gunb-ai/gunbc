@@ -106,32 +106,6 @@ fn emit_produced_decl_inner_arrow(decl: Node) -> Outcome<Node> {
   }
 }
 
-// WHERE PRODUCED DECLARATIONS COME FROM. A declaration in a resolved module is the NAMED EDGE
-// INTO AN ARROW, never a node: the module shell is a Conj carrying one such edge per declaration,
-// and no separate per-declaration node exists in the tree to collect. The previous walk looked for
-// a decl-shaped NODE — a Conj whose FIRST child is a Named edge into an Arrow — and that predicate
-// cannot tell an N-declaration shell from a 1-declaration one, because both have the same first
-// child. So the shell itself matched, collection stopped there, and emission (which reads
-// children[0]) published declaration 1 and SILENTLY DROPPED declarations 2..N. A one-declaration
-// module was correct only by coincidence, shell and declaration being the same node at N=1.
-// Measured on the production ingest path 2026-09-09: a two-declaration module emitted exactly its
-// first declaration and reported Accepted.
-// The walk is therefore edge-driven and total: descend an edge that is not a declaration, record
-// one declaration per edge that is, and never descend INTO a declaration (an arrow body's inner
-// named arrows are not module declarations). Order is source order. The single-edge Conj this
-// projects per declaration is the declaration's canonical node form — the same shape
-// v2.compiler.ingested_fixture_arrows ingested_add_decl_node builds — so emit_produced_decl and
-// produced_decl_subject_from_decl keep consuming a Node.
-// STANDING gunbc.design_argument::single_authority FORK, NOT CLOSED HERE: v2.workflow.realization_attempt collect_arrows answers this
-// same question for itself, and answered it CORRECTLY per-edge while this authority did not, which
-// is why the census lane never saw the drop. Consolidating it onto this collector is a separate
-// change against a separate consumer (it walks a RESOLVED tree and searches for the first arrow
-// BELOW an edge rather than requiring the edge to target one), and merging the two without
-// measuring that difference would trade a silent drop for a silent empty population.
-// How many declarations a composition expects, and what an empty population means, is the
-// caller's admission policy — never a silent filter here.
-// The label/kind match lives behind a declared Edge parameter because the v1 seed stamps pattern
-// variables from a declared parameter type, not from a field-access scrutinee.
 fn produced_decl_edge_is_decl(edge: Edge) -> Bool {
   match edge.label {
     Authored { name: _ } =>
@@ -177,19 +151,6 @@ fn produced_decl_conjs_in_tree(root: Node) -> FreeMonoid<Node> {
   produced_decl_conjs_in_children(children: root.children, acc: Empty)
 }
 
-// EVERY DIRECT MEMBER OF A MODULE BODY HAS EXACTLY ONE TARGET REALIZATION OR ONE TYPED REFUSAL.
-// The class is decided once, here, from the member's own declaration edge and its module's declaration
-// facts -- never from target syntax and never by filtering: a member no class renders refuses the whole
-// module, located at that member, so `fn add` beside an unrenderable declaration is never published
-// alone. A bodied Arrow renders through the target's produced-declaration rows (emit_produced_decl); a
-// coproduct (a plain Disj, which only a coproduct lowers to) and a record (a plain Conj its module's
-// declaration kinds call DeclaredRecord) render through v2.compiler.emit_semantic_decl
-// emit_semantic_type_decl; a where-refinement (DeclaredRefinement) takes its own class. The kinds are
-// v2.compiler.normalized_tree NormalizedTree type_declaration_kinds, one coproduct value per declaration,
-// so a member has one kind or none. A plain Conj with none -- a payload-bearing single variant shares
-// that shape after lowering -- is UNDECIDED and refuses; reading the kind back from the lowered shape or
-// its labels would be the heuristic the captured kind exists to replace. An alias and a bodyless declaration
-// refuse under their own reasons: no target realization exists for them yet. A generic coproduct or record is the plain member carrying its binders (emit_generic_module_member).
 type ModuleMemberClass
   = ModuleMemberBodiedArrow
   | ModuleMemberBodylessArrow
@@ -231,8 +192,6 @@ fn module_member_class(edge: Edge, kinds: FreeMonoid<DeclaredTypeKind>) -> Modul
   }
 }
 
-// A plain Conj member is a record or a refinement only when its module's captured kind SAYS so. A
-// resource has no target realization, so its member refuses as unsupported at the member.
 fn module_member_conj_class(name: Symbol, member: Node, kinds: FreeMonoid<DeclaredTypeKind>) -> ModuleMemberClass {
   fold_list(
     xs: kinds,
@@ -254,14 +213,6 @@ fn module_member_conj_class(name: Symbol, member: Node, kinds: FreeMonoid<Declar
   )
 }
 
-// A WHERE-REFINEMENT DECLARATION THROUGH THE TARGET'S OWN REALIZATION ROW (target_model_edge_
-// refinement_declaration; Rust's is a transparent alias, v2.extdeps.languages.rust
-// rust_refinement_declaration_realization_node). The fold supplies only what the declaration states --
-// its name and its carrier -- and the row supplies every token class; the carrier is spelled by the one
-// type resolver (produced_type_binding), so no target spelling is written here. A target declaring no
-// row refuses emit_module_member_refinement_not_realized at the member; so does a refinement whose
-// carrier edge is missing or whose carrier the target cannot spell. Rows are read from the base target,
-// as the atom realizations are (the partition's augmented bundle is not their host).
 fn emit_refinement_declaration(
   name: Symbol,
   refinement: Node,
@@ -309,10 +260,6 @@ fn emit_refinement_declaration(
   )
 }
 
-// A REFINEMENT'S CARRIER MUST BE A LOWERED TYPE. The production route lowers it (a module member's
-// where-refinement emits `type Pos = i32;` in v2.test.claim.emit.module_member_emission); a carrier that
-// is still a parse-production shell refuses under its own reason rather than as an unrealized type, so the
-// refusal says what is missing.
 fn refinement_carrier_is_unlowered(carrier: Node) -> Bool {
   match parse_production_emitted_identity_optional(node: carrier) {
     Present { value: _ } => true
@@ -327,8 +274,6 @@ type RefinementDeclarationClasses {
   terminator: Symbol
 }
 
-// Each field the row must name, read as one token-class atom; a missing, duplicated or non-atom field
-// refuses emit_module_member_refinement_realization_malformed, located at the row.
 fn refinement_declaration_row_classes(row: Node) -> Outcome<RefinementDeclarationClasses> {
   bind_outcome(
     o: refinement_row_class(row: row, field: ^refinement_declaration_field_keyword),
@@ -359,7 +304,6 @@ fn refinement_row_class(row: Node, field: Symbol) -> Outcome<Symbol> {
     f: fn(t) {
       match t.kind {
         TypeNode { connective: Atom { identity: id } } => outcome_accepted(value: id)
-        // total over Connective and Behavior: every variant is named here, so adding a variant must be handled at this site.
         TypeNode { connective: Conj } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
         TypeNode { connective: Disj } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
         TypeNode { connective: Arrow } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
@@ -375,8 +319,6 @@ fn refinement_row_class(row: Node, field: Symbol) -> Outcome<Symbol> {
   )
 }
 
-// The one child a row or member names (v2.std.node_query named_child_lookup); missing or duplicated
-// refuses with the caller's reason, located at the node.
 fn named_child_outcome(node: Node, name: Symbol, missing: Symbol) -> Outcome<Node> {
   match named_child_lookup(root: node, name: name) {
     NamedChildFound { target: t } => outcome_accepted(value: t)
@@ -404,11 +346,6 @@ fn emit_module_member(edge: Edge, target: TargetModel, realization_host: TargetM
   }
 }
 
-// A GENERIC COPRODUCT OR RECORD IS THE PLAIN MEMBER WITH ITS BINDERS. The classifier unwrapped the
-// declaration once (type_decl_view) and read its binder names (type_param_names); this hands the
-// unwrapped member to the same semantic-declaration route a plain member takes, with the params that
-// route already threads, so there is no generic emitter beside it. A generic member of any other
-// shape (a refinement, an undecided Conj, an Atom) still refuses under the generic reason.
 fn emit_generic_module_member(edge: Edge, name: Symbol, params: List<Symbol>, member: Node, kinds: FreeMonoid<DeclaredTypeKind>, target: TargetModel, realization_host: TargetModel) -> Outcome<Medium<String>> {
   match member.kind {
     TypeNode { connective: Disj } => emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: name, params: params, node: member, target: target, realization_host: realization_host)
@@ -429,9 +366,6 @@ fn produced_module_edge_is_production_marker(edge: Edge) -> Bool {
   }
 }
 
-// A module body's members in source order: its direct children, less the production marker the graft
-// stamps on every body. Never a recursive walk -- a record's fields, a coproduct's alternatives and an
-// arrow body's inner arrows are not module members.
 fn module_body_member_edges(body: Node) -> List<Edge> {
   fold(body.children, init: [], f: fn(acc, e) {
     if produced_module_edge_is_production_marker(edge: e) { acc } else { list_snoc_item(xs: acc, item: e) }
@@ -446,21 +380,12 @@ fn module_bodies_in_tree(node: Node, acc: List<Node>) -> List<Node> {
   }
 }
 
-// A TREE IS RENDERED AS A MODULE WHEN IT HOLDS AT LEAST ONE MODULE BODY AND EVERY BODY DECLARES AT
-// LEAST ONE MEMBER. Whether each member RENDERS is not asked here: the member fold below is the one
-// authority for that, and it refuses on the first member it cannot realize, so there is no preflight
-// classifier beside the renderer to disagree with it. A module declaring nothing keeps the other
-// route, where the type-expression translate refuses it typed and located
-// (`translate_module_not_a_type_expression`) rather than publishing zero bytes as a program -- the
-// absence v2.compiler.self_host.candidate_generation refuses as `rust_module_emission_decl_absent`.
 fn produced_module_bodies_declare_members(root: Node) -> Bool {
   let bodies = module_bodies_in_tree(node: root, acc: [])
   (count(bodies) > 0)
     && fold(bodies, init: true, f: fn(acc, b) { acc && (count(module_body_member_edges(body: b)) > 0) })
 }
 
-// Every module body's members, in order, each through its one realization; the first refusal refuses
-// the module with nothing partial published.
 fn emit_module_body_members(tree: InferredTree, target: TargetModel, realization_host: TargetModel, kinds: FreeMonoid<DeclaredTypeKind>, declarations: SymbolIndex) -> Outcome<Medium<String>> {
   let members = fold(module_bodies_in_tree(node: tree.root, acc: []), init: [], f: fn(acc, b) {
     concat(acc, module_body_member_edges(body: b))
@@ -506,17 +431,7 @@ fn emit_produced_decl_with_target(
   )
 }
 
-// The compiler reads the TARGET's declared rendering rows and folds them into a
-// bodied-arrow scaffold. It does not know whether the signature leads with a keyword or
-// a return type, which side of a parameter the type sits on, whether a return arrow
-// exists, or how the declaration closes -- every one of those is a row the target
-// declares. A target that registered no rows refuses with a typed, located
-// produced_decl_target_unwired:
-// never a widen, never a fabricated default (gunbc.design_argument::fail_closed).
 fn emit_produced_decl(decl: Node, target: TargetModel) -> Outcome<Medium<String>> {
-  // DECLARED GAP: this entry serializes one decl without an inferred tree or a resolve index
-  // (claim fixtures and emit_produced_decl's own wrapper). Module emit threads both. Facts
-  // reuse serialize_facts_absent_tree; empty_symbol_index is the declarations half of the same gap.
   emit_produced_decl_declaring(
     decl: decl,
     target: target,
@@ -585,20 +500,6 @@ fn emit_produced_module_step(
   )
 }
 
-// A SUPPLIED DECLARATION LIST, NOT A MODULE. This fold renders the arrow declarations its caller hands
-// it (v2.workflow.realization_attempt and the emit-host fixtures build their own lists); what a MODULE
-// emits to is emit_module_body_members, the one module authority both emission paths call.
-// THE JOIN IS `concat` OVER A "" SEED, NOT `list_append` OVER `Empty`, and the difference is not
-// cosmetic. Built by list_append from the FreeMonoid variant, the fold's result carries the
-// CONS-LIST SPELLING of a string rather than the native one: `==` and `concat` still behave, which
-// is why every golden over this fold stayed green for as long as goldens were all that read it --
-// but a builtin that requires a native string REFUSES it. Measured 2026-09-10 as `split expects a
-// string, got Variant` from v2.test.claim.self_host.stage0_production_target's two contains-controls,
-// the first consumers to read this fold's output through `split`. Nothing on the production door
-// reached this fold until the door started routing every nonempty population through it, so the
-// defect was latent rather than new, and the equality-only readers could never have found it.
-// One representation for one concept (gunbc.design_argument::single_authority): a String is a String, not a FreeMonoid
-// that happens to compare equal to one.
 fn emit_produced_module(decls: List<Node>, target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
     o: fold_list(

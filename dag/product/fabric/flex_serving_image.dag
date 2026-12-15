@@ -4,31 +4,14 @@ import std.types { String, NonEmptyStr, Port }
 import std.measure { ByteSize, gibibyte, gibibyte_to_byte_size, Mebibyte, mebibyte, mebibyte_count }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
-// THE SERVING IMAGE AS ONE SUPPLIER-AGNOSTIC FACT: what a rented card runs, whoever rents it. Each supplier
-// realizes it in its own launch shape (Vast: a template, product.fabric.flex_vast_template; EC2: a launch
-// template whose user-data starts this image under docker, gunbc.plans.flex_supplier_generalization (deleted 2026-11-08) PR 3),
-// and neither restates a field here. One image, one onstart, N realizations.
 type FlexServingImage {
-  // The OCI repository and the sha256 digest that pins it; the pull reference is
-  // flex_serving_image_reference, never a second literal.
   repository: NonEmptyStr
   digest_sha256: NonEmptyStr
-  // The port the server listens on inside the container (18000: 8000 is the image's Caddy portal).
   port: Port
-  // The container's shared memory.
   shm: ByteSize
-  // The serving script, run inside the container. It needs a driver 580+, a /cache with room for the
-  // model and the disk KV tier, and env POOL_API_KEY and PORT; it names no supplier.
   onstart: String
 }
 
-// THE ONSTART, carried verbatim as the operator supplied it (read live on srv1 from the retired Vast
-// template, 2026-10-18, relayed by deep-otter-797). It names POOL_API_KEY only to READ it from the
-// container's environment; it carries no credential value. Moved here unchanged from
-// product.fabric.flex_vast_template (was flex_vast_onstart), because nothing in it is a Vast fact.
-// THE SERVING PROFILE: the lil-serve profile and hardware class this image serves the checkpoint with.
-// They select the kernels the server tunes, so they are what a tuning cache is keyed by beside the GPU,
-// driver, image and revision (product.fabric.flex_ec2_boot); cache sizes and TLS do not reach the kernels.
 data flex_serving_profile: NonEmptyStr = "qwen38-flash-next" as NonEmptyStr
 data flex_serving_hardware: NonEmptyStr = "rtx-pro-6000-pcie" as NonEmptyStr
 
@@ -36,16 +19,9 @@ fn flex_serving_profile_flags_text() -> String {
   join(["--profile ", flex_serving_profile as String, " --hardware ", flex_serving_hardware as String], "")
 }
 
-// THE MODEL'S RESIDENT HOST MEMORY: the Flash-Next PLE table is read at random per token, so it stays
-// resident in host RAM, unswappable, once the model loads (26.8 GiB per the operator, calm-crab-645,
-// 2026-10-23). It is a fact of this image and checkpoint, not of a supplier: the AWS screen refuses a host
-// below it (product.fabric.flex_aws_row) and the onstart below sizes its RAM cache tier after it.
 data flex_serving_host_resident_floor: Mebibyte = mebibyte(count: 27444)
 data flex_serving_host_resident_floor_standing: CitedFigureStanding = TranscribedUncited { read_obligation: "read the Flash-Next PLE table size and the serving process's resident overhead from the lil image (lil-serve --print-config or a measured RSS on a served card); the 26.8 GiB is the operator's figure" }
 
-// Headroom left beside the resident tables for the serving process, the kernel and page cache the loader
-// streams through. Measured 2026-11-25 on a g7e.2xlarge (62 GiB visible): the OOM-killed engine held about
-// 6 GB anonymous memory beside its shared memory, so 8 GiB is the smallest round figure above it.
 data flex_serving_host_headroom_gib: Int = 8
 
 fn flex_serving_mib_to_gib_ceil(m: Mebibyte) -> Int { ((mebibyte_count(m) as Int) + 1023) / 1024 }

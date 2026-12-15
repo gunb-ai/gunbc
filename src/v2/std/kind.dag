@@ -8,16 +8,6 @@ import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, conte
 import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup }
 import std.optional { Optional, Absent, Present, optional_absent, optional_present }
 
-// THE KIND OF A TYPE-LEVEL NODE, AT ONE LEVEL (Type_0 only, no universe tower). A node that DENOTES
-// a type -- the Int inhabitant, a fn Arrow between inhabitants -- has a type too, and that type is
-// its kind, never itself (self-evidence) and never the roster it was found under (provenance, which
-// is not a type). Two kinds, because a language authority's declared-inhabitants roster carries two
-// different sorts of node: the types it declares, and the facts it states ABOUT each type (surface
-// spelling, representation, std projection). Giving both one kind would give that kind two
-// meanings (gunbc.design_argument::single_authority's meaning fork), so each has its own.
-//
-// Checked and rejected as a home: std.syllogism Proposition, an argument record (a String
-// statement with premises), which is a different concept from the kind of a fact node.
 type Kind
   = TypeDenotationKind
   | TypeFactKind
@@ -39,20 +29,6 @@ fn kind_node(kind: Kind) -> Node {
   }
 }
 
-// WHAT INHABITS EACH KIND, stated by structure so a new member's kind is derived, not chosen. A
-// TYPE-DENOTATION RECORD is a Conj carrying an edge labelled with its language's SUBJECT FIELD; that
-// edge's target is the type the record declares. Within a roster:
-//   - TypeFactKind: every node reachable through a record's OTHER edges -- a facts Conj and its
-//     atoms, or a spelling atom hung directly off the record. They describe the subject; none is a
-//     type.
-//   - TypeDenotationKind: every other member -- the records themselves, their subject atoms, and
-//     composites built from records (e.g. a fn Arrow whose positions are records).
-// A node that is not a member of the roster has no kind here (Absent).
-
-// WHICH KIND A NODE DENOTES, read back through this module's own mint (kind_node), never by a second
-// spelling of the kind atoms. A consumer that must decide whether a type is GROUNDED asks this: a kind
-// node is grounded because this module is its declared authority (v2.compiler.infer
-// algebra_ref_is_grounded), exactly as a structural type is grounded by its formation.
 fn kind_denoted_by_node(n: Node) -> Optional<Kind> {
   if node_equal_ignoring_provenance(a: n, b: kind_node(kind: TypeDenotationKind)) {
     optional_present(value: TypeDenotationKind)
@@ -63,36 +39,6 @@ fn kind_denoted_by_node(n: Node) -> Optional<Kind> {
   }
 }
 
-// THE ROSTER-KIND INDEX, DERIVED ONCE PER ROSTER AND KEYED BY THE NODE. A member's kind is a fact
-// about the ROSTER, not about the node that asks: it is fixed when the roster is declared, so it is
-// derived once and every query reads it (gunbc.design_argument::demand_before_materialization: the demand is shared at its least common
-// ancestor, the run that consults the roster, never re-produced per query and never cached per
-// query node). The index is a v2.std.collection Map from each member to its kind: every member is
-// entered as TypeDenotationKind, then every fact a record states is entered as TypeFactKind over
-// it, so a member that is also a fact answers TypeFactKind, exactly as the definition above
-// requires. A query is one keyed lookup, so a run's cost is (nodes + roster), not (nodes x roster)
-// (gunbc.design_argument::how_to_work, bare minimum cost).
-//
-// LINEAR IN THE ROSTER. A record's facts are its subtree minus the record and its subject, and only
-// a RECORD (a member carrying the subject field) walks a subtree -- every other member answers at
-// the named-child lookup -- so building the index visits each record's subtree once, never a
-// subtree per member and never through a copied accumulator. That bound holds because records do
-// not nest in the declared-inhabitants rosters; a record inside another record's facts would be
-// walked once per enclosing record. A record is found through the canonical accessor
-// v2.std.node_query named_child_lookup, which already requires a Conj; an ambiguous subject field
-// is not a record (the language authorities declare one subject edge per record).
-
-// THE ROSTER KEY: the smallest honest structural key -- a content_hash bucket index whose collisions
-// are settled EXACTLY by v2.std.node node_equal_ignoring_provenance. The bare v2.std.node Node carries
-// no unrestricted host Eq/Hash (its equality_route_declarations row keeps admitted_at_root false), so
-// the roster must not ride a Rust-derived field PartialEq on Node: it indexes by the content hash (a
-// provenance-free structural fingerprint minted only by content_hash) and decides membership by the
-// declared structural predicate. This is a realization, not a second equality authority -- node_equal_ignoring_provenance
-// is the same relation the roster has always meant (structural, provenance-free). Roster structural
-// membership itself remains the acknowledged interim defect named by
-// gunbc.recurring_failure_mode roster_membership_by_structural_equality (endpoint: membership by
-// resolved declaration identity, the namespace migration's end-state); do not overbuild it, and do not
-// invent a general map algebra -- this is the built-in Map keyed by the Hash scalar with a settlement list.
 type RosterKindEntry {
   node: Node
   kind: Kind
@@ -102,16 +48,6 @@ type RosterKindIndex {
   buckets: Map<Hash, List<RosterKindEntry>>
 }
 
-// A ROSTER'S MEMBERS ARE ITS VALUES, NOT ITS LABEL METADATA. An Arrow member built through
-// v2.std.arrow_signature carries a declared-order edge whose subtree is the domain's binder labels
-// (a FreeMonoid ending in a childless Conj), not a value the Arrow is built from; infer already
-// carries that edge as metadata and derives nothing from it. Walking it entered those label nodes
-// as TypeDenotationKind members, so every structurally equal node anywhere -- a bare childless
-// Conj -- derived a kind by lookup (gunbc#12625 rebuilt dag_fixture_emitted_add_fn with the edge).
-// The edge is classified by v2.std.node arrow_signature_order_edge, the one predicate infer asks.
-// Membership is still decided by STRUCTURAL equality with a node in the roster value; keying it by
-// declared identity is the namespace migration's end-state named in v2.compiler.infer
-// (gunbc.recurring_failure_mode roster_membership_by_structural_equality).
 fn roster_member_nodes(root: Node) -> List<Node> {
   fold(root.children, init: [root], f: fn(acc, edge) {
     if arrow_signature_order_edge(parent: root, edge: edge) {
@@ -134,10 +70,6 @@ fn kind_record_fact_nodes(record: Node, subject_field: Symbol) -> List<Node> {
   }
 }
 
-// The bucket for a node's content hash holds the entries whose structural equality the hash may have
-// conflated. A put drops every entry that settles to `n` (via node_equal_ignoring_provenance) and
-// appends the new one, so re-entering one node overwrites its kind -- which is how the TypeFactKind
-// pass below takes precedence over the TypeDenotationKind pass, as the old Map<Node, _> did by key.
 fn roster_bucket_put(bucket: List<RosterKindEntry>, n: Node, kind: Kind) -> List<RosterKindEntry> {
   concat(
     filter(xs: bucket, predicate: fn(e) { !node_equal_ignoring_provenance(a: e.node, b: n) }),
@@ -145,7 +77,6 @@ fn roster_bucket_put(bucket: List<RosterKindEntry>, n: Node, kind: Kind) -> List
   )
 }
 
-// The first (and, by roster_bucket_put, only) entry that settles to `n` by exact structural equality.
 fn roster_bucket_find(bucket: List<RosterKindEntry>, n: Node) -> Optional<Kind> {
   fold_list(
     xs: bucket,

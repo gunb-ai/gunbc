@@ -21,34 +21,6 @@ type Fci1BoundedExecutionContextEmission
   = Fci1BoundedExecutionContextEmitted { content: String }
   | Fci1BoundedExecutionContextEmissionRefused { reason: String }
 
-// THIS FUNCTION IS THE MEDIUM-AS-STRING CARRIER OF THE PAIR, AND IT RETIRES ON THE SAME TRIGGER AS
-// THE TWO SHELL FILES IT FEEDS. The bash is built by `join([...])` here rather than by orchestration
-// emit, which is the tell gunbc.design_argument::how_to_work names, admitted as an interim only because the trigger
-// below names the capability that actually replaces it.
-//
-// dissolve-on: the bash target grammar gains the constructs the two shell files need ([[ ]] with
-// glob matching, function definitions with local and return, $(<file) reads, and an a && b || c list
-// rendered without a subshell), so this carrier and those files can be built as
-// v2.extdeps.languages.bash_build nodes and emitted by v2.workflow.bash_emit, or as typed
-// host_effect_apply. CORRECTED 2026-09-28: #12430 classed this (c), "route available today". It is
-// (b), a missing target-language capability.
-// -- the same condition carried by tools/fabric_ci_fci1_live_instrument.sh (the bounded controls
-// moved to gunbc.instruments.fabric_ci_fci1_bounded_controls_actuator).
-//
-// THE MARK IS HERE AND NOT ONLY ON THOSE TWO FILES BECAUSE THE TRIGGER WOULD OTHERWISE RETIRE THEM
-// AND LEAVE THIS ONE STANDING. A reader of this module has no way to reach a marker written in the
-// shell it emits, so the coverage would be real and invisible; gunbc.design_argument::how_to_work puts the mark on the
-// carrier rather than in a parallel ledger for exactly that reason.
-
-// Bootstrap-safe projection of the typed context coordinates needed before the first gunbc call.
-// Checkout root is deliberately absent: the instrument derives that live from its own path, then
-// passes the same root to the context and to WorkingDirectory. This artifact carries no second path
-// selector and no independently authored byte spelling.
-// SCAFFOLD - dissolve-on: the bash target grammar (v2.extdeps.languages.bash rows, built by
-// v2.extdeps.languages.bash_build, serialized by v2.workflow.bash_emit) gains here-documents,
-// [[ ]] conditionals, function definitions with return, and || lists; this env is then emitted from
-// those nodes. The install/remove lifecycle below is string-built shell for the same reason and on
-// the same trigger as the two FCI-1 scripts that source it; it adds no new trigger.
 fn expected_fci1_bounded_execution_context_env() -> Fci1BoundedExecutionContextEmission {
   match fci1_bounded_execution_context(checkout_root: ".") {
     Fci1MemoryMaxNonPositive { observed: value } =>

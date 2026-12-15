@@ -9,24 +9,6 @@ type UnlistedImportUseEnforcement
   = FloorNotYet
   | Enforced
 
-// Single policy authority for whether UnlistedImportUse blocks compile-clean (issue 11).
-// FloorNotYet = advisory (current namespace-lane
-// staging: the resolver emits UnlistedImportUse but compile-clean does not red). Enforced =
-// blocking (terminal promotion when namespace-only resolution deletes the import grammar —
-// DISSOLVES WHEN UnlistedImportUse promoted to an error per
-// namespace_import_closure_behavioral_transport.dag:15). CONSUMER TRUTH, corrected where this
-// annotation previously overstated it: the live compile-clean resolve check
-// (`witness_layer_roots_compile_clean_check`, deleted in read-set convergence P0,
-// gunbc.plans.read_set_convergence C3)
-// reads this row through compile_clean_unlisted_import_use_blocks; the standalone CLI (gunbc
-// compile) does NOT — gunbc#8286 cut its policy read because the read mechanism was a full
-// interpreter run over this module's closure to answer one Bool, and its classify_diagnostic
-// consults is_interpreter_blocking_diagnostic alone. The flip's terminal shape therefore is not
-// "both consumers read the row" but promotion in the single authority both already read:
-// v1.std.core diagnostic_disposition gains UnlistedImportUse => GateBlocking, the override arm in
-// compile_clean_diagnostic_is_hard deletes, and this row dissolves — both consumers red by
-// construction, and no predicate is restated anywhere (gunbc.design_argument::single_authority).
-
 data compile_clean_unlisted_import_use_enforcement: UnlistedImportUseEnforcement = FloorNotYet
 
 data compile_clean_diagnostic_policy_scaffold: Disposition = Scaffold {
@@ -56,20 +38,6 @@ type UnlistedImportBindingSource
   | PoolCoincidence
   | DefinerResolvable
   | AmbiguousLeaf
-
-// Binding-source attribution for the UnlistedImportUse census (issue 11). ListedImport = the
-// referencing module has an import edge to the definer module but the specific name is absent from
-// that import's name list (classic selective-import SVN miss). PoolCoincidence = no import edge to
-// the definer; the name resolves only because the definer module is already in the compilation pool
-// via an unrelated import elsewhere (#6985 Class B). DefinerResolvable = the reference binds via
-// namespace/containment (qualified projection) without an import edge or pool accident — the
-// terminal namespace-lane shape every row must eventually reach. AmbiguousLeaf = two or more
-// modules declare the bare leaf, so no single definer can be named and the attribution question
-// HAS NO ANSWER rather than a first-row one. It is a variant instead of an absent definer module
-// because those are different facts: absent means nothing declares the name, this means several
-// do. The host transport used to answer it by scanning the registry and taking the first matching
-// row, with an annotation calling that a guess -- which made it visible to a READER and not to a
-// CONSUMER, the distinction gunbc.design_argument::fail_closed turns on.
 
 data unlisted_import_use_census_hand_rust_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the UnlistedImportUse hand-Rust binding-source classification (CLI_RUN_COMPILE_CLEAN_UNLISTED_IMPORT_CENSUS_SCAFFOLD_MARKER: UnlistedImportBindingSource, classify_unlisted_import_binding_source, and helpers) — DISSOLVES WHEN namespace-only resolution deletes the import grammar and binding-source classification is modeled in the substrate (namespace-resolution-design.md section 8), or a floor-enrolled lens subsumes the host transport; receipt: the marker const stands until deletion.")
 

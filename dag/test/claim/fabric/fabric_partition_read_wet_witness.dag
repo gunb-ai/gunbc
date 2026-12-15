@@ -15,16 +15,8 @@ import gunbc.instruments.fabric_partition_read {
   PartitionReadReport, PartitionReadReported, PartitionReadUnreported, partition_read_report,
 }
 
-// Wet controls for the read-only partition entry, against a fabric DB in a temporary directory: the
-// readout reports what the log holds and nothing about seats, and it refuses rather than reporting a
-// partial chain. These run the same production fold a seat acquisition reads through.
-
 fn witness_partition() -> PartitionId { "readout-seats" as PartitionId }
 
-// THE STORE IS OPENED THE WAY PRODUCTION OPENS IT: an isolated scenario instance over a temporary
-// directory and the declared member chain, through the one mint (test.claim.fabric.fabric_storage_fixture
-// fabric_wet_scenario / fabric_wet_store). A scenario that will not stand fails the claim with the mint's
-// cause; it is never turned into a store.
 fn fresh_store() -> FabricWetStore {
   match fabric_wet_scenario(template: "/tmp/gunbc_fabric_readout.XXXXXX" as NonEmptyStr) {
     FabricWetScenarioUnready { detail: d } => FabricWetStoreUnready { area: "scenario", detail: d }
@@ -50,7 +42,6 @@ fn appended(store: FabricStorageBinding, parent: HeadExpectation, at: EpochSecs,
   }
 }
 
-// AN EMPTY PARTITION READS AS ABSENT, which is what a live partition answers after the cutover.
 test fn an_empty_partition_reports_an_absent_head_and_no_events_by_real_execution() -> Bool {
   match fresh_store() {
     FabricWetStoreUnready { area: _, detail: _ } => false
@@ -61,8 +52,6 @@ test fn an_empty_partition_reports_an_absent_head_and_no_events_by_real_executio
   }
 }
 
-// THE READOUT IS THE CHAIN THE STORE HOLDS: two appended events come back oldest first, each under
-// the id the append was answered with, carrying their own wire text.
 test fn a_two_event_partition_reports_both_events_oldest_first_by_real_execution() -> Bool {
   match fresh_store() {
     FabricWetStoreUnready { area: _, detail: _ } => false
@@ -88,9 +77,6 @@ test fn a_two_event_partition_reports_both_events_oldest_first_by_real_execution
   }
 }
 
-// THE BOUND REFUSES RATHER THAN REPORTING THE PART THAT FIT. A readout that truncated would be a
-// fabricated answer about a live seat pool -- the reader would count fewer acquisitions than the
-// partition holds.
 test fn a_chain_longer_than_the_budget_refuses_rather_than_reporting_a_prefix_by_real_execution() -> Bool {
   match fresh_store() {
     FabricWetStoreUnready { area: _, detail: _ } => false

@@ -1,34 +1,5 @@
 module test.claim.roadmap.roadmap_schedule_from_now_witness
 
-// THE DECLARATION of roadmap-schedule-from-now, read against its parents: the in-flight set from
-// gunbc.roadmap.roadmap_event_log (#16703), the claim-day reading and the span rule from
-// gunbc.roadmap.roadmap_leaf_realized_duration (#16709), the week rule from
-// gunbc.roadmap.roadmap_schedule_calendar (#16697), and the ONE scheduler gunbc.roadmap.roadmap_schedule
-// (#16695), which this link widened with `PinnedLeaf`/`schedule_pinned` rather than being copied by it.
-//
-// THE RED CONTROL, in the ticket's own words: a leaf claimed three working days before the read with a five-day
-// prior finishes at DAY TWO of the read -- and a leaf whose remaining days cannot be worked out is REFUSED BY NAME,
-// never pinned at zero. Both fire here, and the refusal is shown three ways it actually happens: a prior the elapsed
-// days have already exhausted (overdue), a claim stamp that is not the instant its producers write, and a claim
-// recorded after the read.
-//
-// WHAT ELSE THE CLAIMS HOLD: the in-flight leaves are pinned at their claim day with their REMAINING days and only
-// the unclaimed leaves are scheduled, under the same policy and worker count (the first slice: two in flight and
-// four unclaimed on one item); a pinned leaf gates the unclaimed leaf that waits on it, which starts when the pin
-// finishes; k pins over the cap all hold lanes, the answer names the excess, and no unclaimed leaf starts while the
-// pins alone fill the belt; a refused pin's transitive dependents are listed as blocked, named with the pin behind
-// them, while an independent peer schedules normally; the elapsed count is the calendar's WORKING days across a
-// weekend, not its ten calendar days; a released hold closes and a re-claim anchors the pin at the newest hold;
-// a Pathless claim pins nothing and is COUNTED; a log that will not order itself refuses the whole read; the read is
-// COMPUTED ON READ -- identical for the same lines, different for one more; and the scheduling policy is not new:
-// with nothing in flight this read answers exactly what #16695's own `schedule` answers, leaf for leaf, lane for
-// lane. Out_of_scope is binding and so unclaimed here: this unit answers no bottleneck and no next-leaf offer.
-//
-// LOCAL RECIPE (claims are executed, not parsed; --functions as an explicit CSV because a whole-module run is slow):
-//   claim_batch --source-root dag --source-root src/v1 --source-root src/v2 \
-//     --entry dag/test/claim/roadmap/roadmap_schedule_from_now_witness.dag \
-//     --functions two_in_flight_and_four_unclaimed_are_pinned_and_scheduled_around_each_other,a_leaf_claimed_three_working_days_ago_with_a_five_day_prior_finishes_at_day_two_of_the_read,an_unclaimed_leaf_waiting_on_a_pin_starts_when_the_pin_finishes,a_pin_whose_prior_the_elapsed_days_already_exhausted_refuses_by_name_and_is_never_pinned_at_zero,a_claim_stamp_that_is_not_the_instant_its_producers_write_refuses_that_pin_by_name,a_claim_recorded_after_the_read_day_refuses_that_pin_by_name,everything_behind_a_refused_pin_is_listed_as_blocked_and_independent_leaves_still_schedule,a_pin_naming_a_leaf_this_expansion_never_emitted_refuses_by_name,three_pins_under_two_workers_all_hold_lanes_the_excess_is_named_and_nothing_starts_while_the_belt_is_full,pins_past_the_cap_never_let_the_belt_launch_a_leaf_on_top_of_them,the_elapsed_count_is_the_weekends_working_days_not_the_calendars_ten,a_released_hold_closes_and_a_reclaim_anchors_the_pin_at_the_newest_hold,a_pathless_claim_pins_nothing_and_is_counted_visibly,a_log_that_will_not_order_itself_refuses_the_whole_read,a_second_read_of_the_same_lines_answers_alike_and_one_more_line_changes_the_answer,with_nothing_in_flight_the_read_answers_exactly_what_the_one_scheduler_answers,the_handback_names_the_pinned_rows_the_day_two_control_and_the_diff
-
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import std.list { first_where }
@@ -54,11 +25,6 @@ import gunbc.roadmap.roadmap_schedule_from_now {
   from_now_output, over_capacity_pins, pin_row_output, refused_leaf, schedule_from_now,
 }
 
-// ─── THE FIXTURES ─────────────────────────────────────────────────────────────────────────────────
-// Every carrier below is expanded by the decomposition's OWN expander, never a hand-built occurrence list; every
-// log line is planted through the log's own pure encoder. Dates are the working week the calendar authority reads:
-// 2026-11-13 Fri, 16 Mon, 17 Tue, 18 Wed, 19 Thu, 20 Fri, 23 Mon.
-
 fn d(year: Int, month: Int, day: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: year, month: month, day: day } }
 
 fn lanes(count: Int) -> BeltCapacity { BeltCapacity { max_concurrent: count } }
@@ -73,7 +39,6 @@ fn author() -> EventPrincipal {
   }
 }
 
-// A CLAIM LINE on `node`, naming `path` as its grain, recorded at `stamp`, chained to `parent`.
 fn claim_env(node: RoadmapNodeId, path: LeafPath?, stamp: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
   let grain = match path { Absent => Pathless  Present { value: p } => AtPath { path: p } }
   roadmap_event_envelope(e: RoadmapEvent {
@@ -91,8 +56,6 @@ fn release_env(node: RoadmapNodeId, parent: RoadmapEventId?) -> RoadmapEventEnve
 
 fn wire(envs: List<RoadmapEventEnvelope>) -> List<String> { map(envs, e => roadmap_event_wire_text(env: e)) }
 
-// THE FIRST-SLICE ITEM: two leaves in flight (stages 0 and 1) and four unclaimed (stages 2 and 3). The stage
-// barrier #16695's own expander emits is what puts the unclaimed leaves behind the pinned ones.
 fn slice_item() -> RoadmapNodeId { "gantt.slice" as RoadmapNodeId }
 
 fn slice_carrier() -> WorkDecomposition {
@@ -110,8 +73,6 @@ fn slice_leaf(stage: Int, piece: Int) -> LeafPath {
   LeafPath { item: slice_item(), stage: stage, piece: piece, member: 0 }
 }
 
-// The slice's log: the stage-0 leaf claimed Tue 2026-11-17 (three working days before the read), the stage-1 leaf
-// claimed Thu 2026-11-19 (one working day before it). The read date is Fri 2026-11-20.
 fn slice_log() -> List<String> {
   let first = claim_env(node: slice_item(), path: Present { value: slice_leaf(stage: 0, piece: 0) },
     stamp: "2026-11-17T09:00:00Z", parent: none)
@@ -125,7 +86,6 @@ fn slice_read() -> FromNowRead {
     logs: [ItemLog { node: slice_item(), lines: slice_log() }])
 }
 
-// THE RED-CONTROL ITEM: one claimed five-day leaf ahead of one unclaimed three-day leaf.
 fn pin_item() -> RoadmapNodeId { "gantt.pin" as RoadmapNodeId }
 
 fn pin_carrier() -> WorkDecomposition {
@@ -148,8 +108,6 @@ fn pin_read(lines: List<String>) -> FromNowRead {
     logs: [ItemLog { node: pin_item(), lines: lines }])
 }
 
-// THE REFUSAL ITEM: the in-flight leaf sits beside an INDEPENDENT peer and ahead of two later stages, so refusing
-// it can name both dependents while the peer still schedules.
 fn late_item() -> RoadmapNodeId { "gantt.late" as RoadmapNodeId }
 
 fn late_carrier() -> WorkDecomposition {
@@ -166,8 +124,6 @@ fn late_leaf(stage: Int, piece: Int) -> LeafPath {
   LeafPath { item: late_item(), stage: stage, piece: piece, member: 0 }
 }
 
-// A refusal-item log whose stage-0 claim was recorded at `stamp`. Fri 2026-11-13 is five working days before the
-// Fri 2026-11-20 read, which exhausts the leaf's five-day prior.
 fn late_log(stamp: String) -> List<String> {
   wire([claim_env(node: late_item(), path: Present { value: late_leaf(stage: 0, piece: 0) }, stamp: stamp, parent: none)])
 }
@@ -177,8 +133,6 @@ fn late_read(stamp: String) -> FromNowRead {
     logs: [ItemLog { node: late_item(), lines: late_log(stamp: stamp) }])
 }
 
-// THE OVER-CAPACITY ITEM: three claimed leaves and one unclaimed one in the SAME stage, so the unclaimed leaf
-// waits on nothing -- only on the belt the pins are filling.
 fn cap_item() -> RoadmapNodeId { "gantt.cap" as RoadmapNodeId }
 
 fn cap_carrier() -> WorkDecomposition {
@@ -195,8 +149,6 @@ fn cap_leaf(stage: Int, piece: Int) -> LeafPath {
   LeafPath { item: cap_item(), stage: stage, piece: piece, member: 0 }
 }
 
-// Three holds taken up at different distances from the read, so their pins free their lanes on three different
-// days: remaining 2 (claimed Wed), remaining 3 (claimed Thu), remaining 4 (claimed on the read day itself).
 fn cap_log() -> List<String> {
   let a = claim_env(node: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 0) }, stamp: "2026-11-18T09:00:00Z",
     parent: none)
@@ -212,10 +164,6 @@ fn cap_read() -> FromNowRead {
     logs: [ItemLog { node: cap_item(), lines: cap_log() }])
 }
 
-// THE OVER-CAP BELT, WITH MORE THAN ONE LEAF TO LAUNCH. Three leaves in flight under a cap of two, pinned at 2, 4
-// and 6 days of remaining work, and TWO unclaimed peers in the same stage waiting to be placed. This is the shape a
-// single global floor cannot hold: the first day fewer than two pins run is day 4, and a leaf launched there, plus a
-// second launched on the same day, crowd the pin still running on the lane the lane scan never reads.
 fn belt_item() -> RoadmapNodeId { "gantt.belt" as RoadmapNodeId }
 
 fn belt_carrier() -> WorkDecomposition {
@@ -229,8 +177,6 @@ fn belt_expansion() -> Expansion { expand_decomposition(d: belt_carrier(), findi
 
 fn belt_leaf(piece: Int) -> LeafPath { LeafPath { item: belt_item(), stage: 0, piece: piece, member: 0 } }
 
-// Pinned remaining days 2, 4 and 6: the first claimed Tue 2026-11-17 (three working days of its five already gone),
-// the other two claimed on the read day itself with four and six days declared.
 fn belt_log() -> List<String> {
   let a = claim_env(node: belt_item(), path: Present { value: belt_leaf(piece: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
@@ -246,7 +192,6 @@ fn belt_read() -> FromNowRead {
     logs: [ItemLog { node: belt_item(), lines: belt_log() }])
 }
 
-// THE WEEKEND ITEM: claimed Fri 2026-11-13, read Mon 2026-11-23 -- ten calendar days, six of them working.
 fn week_item() -> RoadmapNodeId { "gantt.week" as RoadmapNodeId }
 
 fn week_carrier() -> WorkDecomposition {
@@ -260,12 +205,6 @@ fn week_expansion() -> Expansion { expand_decomposition(d: week_carrier(), findi
 
 fn week_leaf(stage: Int) -> LeafPath { LeafPath { item: week_item(), stage: stage, piece: 0, member: 0 } }
 
-// ─── THE CLAIMS ───────────────────────────────────────────────────────────────────────────────────
-
-// THE FIRST SLICE: two in-flight leaves and four unclaimed ones on one item. The pinned rows are NAMED -- leaf,
-// claim date, prior, elapsed, remaining, lane -- and the unclaimed leaves are scheduled around the pins: both
-// stage-2 leaves start on day 3, the day the stage-1 pin frees its lane, and the stage-3 pair on day 6, the day
-// stage 2 finishes. Nothing is placed on a lane a pin is standing in.
 test fn two_in_flight_and_four_unclaimed_are_pinned_and_scheduled_around_each_other() -> Bool {
   match slice_read() {
     FromNowScheduled { answer: a } => {
@@ -289,9 +228,6 @@ test fn two_in_flight_and_four_unclaimed_are_pinned_and_scheduled_around_each_ot
   }
 }
 
-// THE RED CONTROL, first half: claimed three working days before the read with a five-day prior, the leaf finishes
-// at DAY TWO of the read -- pinned from day 0 at its REMAINING two days, not at its five-day prior and not restarted
-// from the claim day.
 test fn a_leaf_claimed_three_working_days_ago_with_a_five_day_prior_finishes_at_day_two_of_the_read() -> Bool {
   match pin_read(lines: pin_log(stamp: "2026-11-17T09:00:00Z")) {
     FromNowScheduled { answer: a } =>
@@ -304,9 +240,6 @@ test fn a_leaf_claimed_three_working_days_ago_with_a_five_day_prior_finishes_at_
   }
 }
 
-// THE PINNED-TO-UNCLAIMED EDGE GATES A START: the unclaimed leaf behind the pin starts the day the pin FINISHES,
-// through the scheduler's own dependency gate over the seeded pin rows. Under a read that ignored the pin this
-// leaf would start at day 0, which is the day somebody else is still standing in.
 test fn an_unclaimed_leaf_waiting_on_a_pin_starts_when_the_pin_finishes() -> Bool {
   match pin_read(lines: pin_log(stamp: "2026-11-17T09:00:00Z")) {
     FromNowScheduled { answer: a } =>
@@ -316,9 +249,6 @@ test fn an_unclaimed_leaf_waiting_on_a_pin_starts_when_the_pin_finishes() -> Boo
   }
 }
 
-// THE RED CONTROL, second half: a leaf whose remaining days cannot be worked out REFUSES BY NAME. Here the prior is
-// already exhausted -- claimed five working days ago with a five-day prior, never released and never accepted -- so
-// the leaf is overdue. It is not pinned at zero, not shown as finished, and not scheduled as if it were unclaimed.
 test fn a_pin_whose_prior_the_elapsed_days_already_exhausted_refuses_by_name_and_is_never_pinned_at_zero() -> Bool {
   match late_read(stamp: "2026-11-13T09:00:00Z") {
     FromNowScheduled { answer: a } =>
@@ -337,8 +267,6 @@ test fn a_pin_whose_prior_the_elapsed_days_already_exhausted_refuses_by_name_and
   }
 }
 
-// AN UNREADABLE CLAIM STAMP refuses that pin by name, naming the claim event and the stamp that is not the instant
-// its producers write. The leaf is never pinned at zero days.
 test fn a_claim_stamp_that_is_not_the_instant_its_producers_write_refuses_that_pin_by_name() -> Bool {
   match late_read(stamp: "t3") {
     FromNowScheduled { answer: a } =>
@@ -354,8 +282,6 @@ test fn a_claim_stamp_that_is_not_the_instant_its_producers_write_refuses_that_p
   }
 }
 
-// A CLAIM RECORDED AFTER THE READ DAY: the span would run backwards, which the span authority answers, and this
-// read turns that into a typed refusal naming the leaf and both dates. Nothing is pinned at a negative day.
 test fn a_claim_recorded_after_the_read_day_refuses_that_pin_by_name() -> Bool {
   match late_read(stamp: "2026-11-23T09:00:00Z") {
     FromNowScheduled { answer: a } =>
@@ -371,9 +297,6 @@ test fn a_claim_recorded_after_the_read_day_refuses_that_pin_by_name() -> Bool {
   }
 }
 
-// EVERYTHING BEHIND A REFUSED PIN IS BLOCKED, NAMED WITH THE PIN BEHIND IT -- transitively, so the stage-2 leaf
-// that waits only on the stage-1 leaf is listed too -- while the refused leaf's INDEPENDENT peer schedules
-// normally. Placing the dependents as if nothing stood in front of them would be the silent drop this rules out.
 test fn everything_behind_a_refused_pin_is_listed_as_blocked_and_independent_leaves_still_schedule() -> Bool {
   match late_read(stamp: "2026-11-13T09:00:00Z") {
     FromNowScheduled { answer: a } =>
@@ -397,8 +320,6 @@ test fn everything_behind_a_refused_pin_is_listed_as_blocked_and_independent_lea
   }
 }
 
-// A CLAIM THAT NAMES A LEAF THIS EXPANSION NEVER EMITTED cannot pin a lane: the pin is refused by name and the
-// expansion is not quietly widened to fit the log.
 test fn a_pin_naming_a_leaf_this_expansion_never_emitted_refuses_by_name() -> Bool {
   let ghost = LeafPath { item: slice_item(), stage: 9, piece: 0, member: 0 }
   let log = wire([claim_env(node: slice_item(), path: Present { value: ghost }, stamp: "2026-11-17T09:00:00Z", parent: none)])
@@ -416,9 +337,6 @@ test fn a_pin_naming_a_leaf_this_expansion_never_emitted_refuses_by_name() -> Bo
   }
 }
 
-// THREE PINS UNDER TWO WORKERS. Pins are facts, so all three hold lanes -- 0, 1 and 2 -- and the answer says how
-// many do not fit; and no unclaimed leaf may START while the pins alone fill the cap: its lane frees on day 2 and
-// it starts on day 3, the first day the belt has room for one more.
 test fn three_pins_under_two_workers_all_hold_lanes_the_excess_is_named_and_nothing_starts_while_the_belt_is_full() -> Bool {
   match cap_read() {
     FromNowScheduled { answer: a } =>
@@ -432,13 +350,6 @@ test fn three_pins_under_two_workers_all_hold_lanes_the_excess_is_named_and_noth
   }
 }
 
-// PINS PAST THE CAP NEVER LET THE BELT LAUNCH A LEAF ON TOP OF THEM. The pins are facts, so all three hold lanes and
-// the answer names the one that does not fit -- that part is allowed. What is NOT allowed is a plan that quietly
-// runs three leaves on days 4 to 6 under a cap of two because the cap was checked once, as a floor, and never again
-// per placement. One pin holds a lane the lane scan cannot see, so the capacity it consumes closes a lane the
-// placement CAN see, and the second free leaf waits for the belt rather than being launched onto it. The per-day
-// series is the assertion: days 0-1 run three because the PINS alone do (reported, not hidden), and from day 2 on
-// nothing ever exceeds the cap -- a read that launched both free leaves on day 4 would show 3 there.
 test fn pins_past_the_cap_never_let_the_belt_launch_a_leaf_on_top_of_them() -> Bool {
   match belt_read() {
     FromNowScheduled { answer: a } =>
@@ -455,9 +366,6 @@ test fn pins_past_the_cap_never_let_the_belt_launch_a_leaf_on_top_of_them() -> B
   }
 }
 
-// THE ELAPSED COUNT IS THE CALENDAR'S WORKING DAYS: Friday to Monday is TEN calendar days and SIX working ones, so
-// an eight-day prior leaves two and the pin ends on day 2. The calendar's own counter is named beside it, because
-// the difference between 10 and 6 is the whole claim and it belongs to #16697, not to this unit.
 test fn the_elapsed_count_is_the_weekends_working_days_not_the_calendars_ten() -> Bool {
   let log = wire([claim_env(node: week_item(), path: Present { value: week_leaf(stage: 0) }, stamp: "2026-11-13T09:00:00Z",
     parent: none)])
@@ -473,9 +381,6 @@ test fn the_elapsed_count_is_the_weekends_working_days_not_the_calendars_ten() -
   }
 }
 
-// A RELEASED HOLD CLOSES, AND A RE-CLAIM ANCHORS THE PIN AT THE NEWEST HOLD: the log shows the leaf claimed on the
-// 17th, released on the 18th and taken up again on the 19th. The pin stands on the 19th -- the released days are not
-// counted as elapsed, because the log records no work done in them -- and the closed hold is counted.
 test fn a_released_hold_closes_and_a_reclaim_anchors_the_pin_at_the_newest_hold() -> Bool {
   let first = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
@@ -492,8 +397,6 @@ test fn a_released_hold_closes_and_a_reclaim_anchors_the_pin_at_the_newest_hold(
   }
 }
 
-// A PATHLESS CLAIM NAMES NO LEAF: it pins nothing, changes no pin, and is COUNTED in the answer -- never reported
-// as zero claims and never folded into the pinned set.
 test fn a_pathless_claim_pins_nothing_and_is_counted_visibly() -> Bool {
   let log = wire([claim_env(node: pin_item(), path: none, stamp: "2026-11-17T09:00:00Z", parent: none)])
   match pin_read(lines: log) {
@@ -505,10 +408,6 @@ test fn a_pathless_claim_pins_nothing_and_is_counted_visibly() -> Bool {
   }
 }
 
-// A LOG THAT WILL NOT ORDER ITSELF REFUSES THE WHOLE READ. Two claims hanging off the same parent are a fork, and
-// #16703's causal-chain reader answers that with no chain at all; a from-now read that folded it anyway would be
-// choosing which hold survives, and a held leaf it dropped would leave another leaf scheduled onto a lane somebody
-// is standing in. So the refusal passes through with the in-flight read's own cause named, and nothing is answered.
 test fn a_log_that_will_not_order_itself_refuses_the_whole_read() -> Bool {
   let root = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-16T09:00:00Z",
     parent: none)
@@ -531,9 +430,6 @@ test fn a_log_that_will_not_order_itself_refuses_the_whole_read() -> Bool {
   }
 }
 
-// COMPUTED ON READ: the same carriers, the same read date and the same lines answer identically -- in the printed
-// form -- and ONE MORE LINE changes the answer. That is what keeps a cached copy a copy and never an authority
-// between reads.
 test fn a_second_read_of_the_same_lines_answers_alike_and_one_more_line_changes_the_answer() -> Bool {
   let first = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
@@ -545,16 +441,10 @@ test fn a_second_read_of_the_same_lines_answers_alike_and_one_more_line_changes_
   from_now_output(read: one) == from_now_output(read: again)
     && from_now_output(read: one) != from_now_output(read: deeper)
     && match one { FromNowScheduled { answer: a } => count(a.pins) == 1  _ => false }
-    // Both pins stand at their own claim day with their own remaining days -- a pinned leaf is a fact, not a
-    // placement the barrier gets to move -- so the deeper read answers two bars of two working days each.
     && match deeper { FromNowScheduled { answer: a } => count(a.pins) == 2 && a.schedule.horizon == 2
          && all(a.pins, p => p.remaining == 2)  _ => false }
 }
 
-// NO NEW POLICY, IN THE SENSE THE TICKET BINDS: with nothing in flight the from-now read answers EXACTLY what
-// #16695's own `schedule` answers for the same carriers and cap -- the same leaves, the same day for each, the same
-// lane for each, the same horizon and the same critical path. The pins are an input to that scheduler, not a second
-// one beside it, and this unit answers no bottleneck and no next-leaf offer.
 test fn with_nothing_in_flight_the_read_answers_exactly_what_the_one_scheduler_answers() -> Bool {
   match schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
     logs: []) {
@@ -565,9 +455,6 @@ test fn with_nothing_in_flight_the_read_answers_exactly_what_the_one_scheduler_a
   }
 }
 
-// THE HANDBACK, in the ticket's own three parts: the from-now output with the PINNED ROWS NAMED, the DAY-TWO
-// control, and the DIFF against the read this link replaces -- where the pinned leaf's bar shortens from its
-// five-day prior to its remaining two days, and a blocked leaf says it is not scheduled rather than disappearing.
 test fn the_handback_names_the_pinned_rows_the_day_two_control_and_the_diff() -> Bool {
   let read = pin_read(lines: pin_log(stamp: "2026-11-17T09:00:00Z"))
   let late = late_read(stamp: "2026-11-13T09:00:00Z")
@@ -598,10 +485,6 @@ test fn the_handback_names_the_pinned_rows_the_day_two_control_and_the_diff() ->
           " front of it"], ""))
 }
 
-// ─── READERS OVER THE ANSWER ──────────────────────────────────────────────────────────────────────
-// Every one of these locates a leaf through roadmap_schedule's own `path_key` -- never a second spelling of the
-// key the schedule is keyed by.
-
 fn is_scheduled(read: FromNowRead) -> Bool {
   match read { FromNowScheduled { answer: _ } => true  _ => false }
 }
@@ -610,7 +493,6 @@ fn pin_for(pins: List<PinRow>, path: LeafPath) -> PinRow? {
   first_where(xs: pins, keep: p => path_key(p: p.leaf) == path_key(p: path))
 }
 
-// A pin that is not there answers with a row no fixture can match, rather than a re-derivation of the answer.
 fn first_pin_for(a: FromNowAnswer, path: LeafPath) -> PinRow {
   match pin_for(pins: a.pins, path: path) {
     Present { value: p } => p
@@ -652,8 +534,6 @@ fn is_blocked_behind(blocked: List<BlockedOccurrence>, leaf: LeafPath, behind: L
   any(blocked, b => path_key(p: b.leaf) == path_key(p: leaf) && path_key(p: b.behind) == path_key(p: behind))
 }
 
-// The scheduler's own answer, compared leaf for leaf against the from-now read's. A NotScheduled plain schedule
-// fails the comparison, which is what it means for the two reads to disagree.
 fn answers_like(a: FromNowAnswer, plain: Schedule) -> Bool {
   match plain {
     Scheduled { answer: before } =>
@@ -670,12 +550,9 @@ fn answers_like(a: FromNowAnswer, plain: Schedule) -> Bool {
   }
 }
 
-// This unit's own printed leaf rows, reused so the handback claim compares against ONE spelling of the format.
 fn leaf_rows_of(a: FromNowAnswer) -> String {
   join(map(a.schedule.leaves, l => join([path_key(p: l.path), " days ", to_string(l.start_day), " -> ",
     to_string(l.finish_day), " on lane ", to_string(l.lane)], "")), "\n")
 }
 
-// A substring test built from `split`: the needle is present when splitting on it yields more than one piece.
-// Used only on this unit's own output text, never on a number re-derived from a carrier.
 fn contains_text(text: String, needle: String) -> Bool { count(split(s: text, delimiter: needle)) > 1 }

@@ -8,10 +8,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 import extdeps.exec.command { ArgvCommand, argv_command }
-// glibc's ldd(1): prints each shared object an ELF executable depends on and where the dynamic
-// linker resolves it. A dependency the linker cannot find prints as `<soname> => not found`, and
-// ldd still exits zero in that case -- so "a library is missing" is read from the OUTPUT, never from
-// the exit status.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -37,12 +33,6 @@ fn ldd_command(binary: String) -> ArgvCommand {
   argv_command(program: ldd_program(), arguments: [binary])
 }
 
-// LDD OUTPUT IS ACCEPTED LINE BY LINE AS RECOGNIZED EVIDENCE OR NOT AT ALL. A line is a resolved
-// dependency (`<soname> => <path> (0x...)`), the vdso or the loader (`<path> (0x...)`), or an
-// unresolved one (`<soname> => not found`). Any other non-empty line -- "not a dynamic executable",
-// a loader error, truncation -- makes the whole reading unreadable rather than resolved, and so does
-// empty output: absence of a recognized failure is not a positive reading. The shapes are ldd's, so
-// the parse lives with ldd; each consumer maps an unresolved soname to its own remedy.
 type LddLine
   = LddLineResolved
   | LddLineMissing { soname: String }
@@ -53,10 +43,6 @@ type LddReading
   | LddUnresolved { sonames: List<String> }
   | LddUnreadable { reason: String }
 
-// THE COMPLETE DECLARED SHAPES, WORD BY WORD: `<soname> => not found` (four words),
-// `<soname> => <path> (0x<hex>)` (four words), or `<path> (0x<hex>)` (two words, the vdso and the
-// loader), where the address is "(0x", lower-case hex, ")" and nothing else. A line that merely
-// contains " (0x" -- truncation, garbage -- is unrecognized.
 fn ldd_words_of(line: String) -> List<String> {
   fold(split(trim(s: line), " "), init: [], f: (acc, w) => if w == "" { acc } else { list_append(left: acc, right: [w]) })
 }

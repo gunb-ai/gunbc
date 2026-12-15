@@ -230,25 +230,6 @@ fn json_text_starts_with_at(s: String, i: Int, lit: String) -> Bool {
   substring(s: s, start: i, end: i + lit.length()) == lit
 }
 
-// RFC 8259 section 7: escape = %x22 / %x5C / %x2F / %x62 / %x66 / %x6E / %x72 / %x74 / %x75
-// 4HEXDIG. The set is CLOSED and \u carries exactly four hex digits. This scanner previously
-// consumed the backslash and whatever followed it without deciding whether that character named an
-// escape at all, so every unknown escape was accepted (review 45642 RED). The consequence was not
-// cosmetic and not confined to the scanner: the unescaper's unknown-escape arm dropped the
-// backslash, so `"p\assed"` - which is not JSON - decoded to the string `passed` and satisfied the
-// validation receipt's verdict identity. A malformed document fabricated a pass, which is the
-// fail-open gunbc.design_argument::fail_closed forbids at exactly the boundary that exists to prevent it.\n\nThe refusal
-// belongs HERE rather than in the unescaper because the escape set is a grammar production, and
-// deciding it at the span scan means the invalid state never reaches the value builder -
-// construction over validation. It also fixes both readings in one place: parse_json's strings come
-// through this scanner, and so does the span question extdeps.llm.cli asks, so the two cannot
-// disagree about what an escape is.\n\nNOT closed here, declared rather than left silent: RFC 8259
-// also forbids UNESCAPED control characters (%x00-1F) inside a string, and this scanner still
-// admits them. That gap cannot fabricate an identity the way an unknown escape can - a raw control
-// character inside `passed` makes the string unequal to `passed` rather than equal to it - so it is
-// a lesser member of the same family. Dissolve-on: the char production is scanned as a closed set
-// rather than as everything-but-quote-and-backslash.
-
 fn json_hex_nibble(c: String) -> Int {
   if c == "0" { 0 }
   else if c == "1" { 1 }
@@ -285,10 +266,6 @@ fn json_hex4_at(s: String, i: Int) -> Int {
   }
 }
 
-// THE SHORT-ESCAPE SET, ONE SPELLING (RFC 8259 section 7: escape = %x22 / %x5C / %x2F / %x62 /
-// %x66 / %x6E / %x72 / %x74 / %x75 4HEXDIG). The position walker below and the split-based
-// piece validator in json_text_escape_piece_valid both consume this predicate, so the set cannot
-// drift between the two scans.
 fn json_text_short_escape_char(c: String) -> Bool {
   c == "\"" || c == "\\" || c == "/" || c == "b" || c == "f" || c == "n" || c == "r" || c == "t"
 }
@@ -316,18 +293,6 @@ fn json_text_escape_end(s: String, i: Int) -> Int {
   }
 }
 
-// THE STRING BODY SCAN IS THE NATIVE scan_string_end PRIMITIVE — one Rust pass over the bytes,
-// escapes honored — in place of the per-character interpreted recursion, which was the read wall
-// at envelope scale (measured 2026-09-23: roughly fourteen interpreter-minutes per megabyte of
-// document, so the 104 MB project envelope's parse alone outran every other phase of the read
-// put together). The scan's return keeps this production's convention: the position one past the
-// closing quote. The two things the recursion used to decide on its walk are decided here
-// without it: whether the scan actually TERMINATED on a quote (a final quote that is itself
-// escaped is an unterminated string, refused — decided by pairing backslashes at the span
-// boundary, one native replace, not a body re-walk), and whether every escape is in the RFC set
-// (review 45642: the set is a grammar production and an unknown escape refuses before a value
-// is built — now the native json_unescape_checked validation, one Rust pass, not an interpreted
-// piece fold).
 fn json_text_parse_string_inner(s: String, i: Int) -> JsonTextParseResult {
   let end = scan_string_end(s: s, start: i)
   if end <= i || char_at(s: s, pos: end - 1) != "\"" {
@@ -342,13 +307,6 @@ fn json_text_parse_string_inner(s: String, i: Int) -> JsonTextParseResult {
   }
 }
 
-// TERMINATED MEANS THE QUOTE AT end-1 IS NOT ESCAPED. When the scan stopped before the end of
-// the document it can only have stopped on an unescaped quote, so the question arises only when
-// the scan ran to the document's end — where a terminated string and an escaped-final-quote both
-// leave end == length. There the body is ambiguous only if the character before the quote is a
-// backslash, and pairing backslashes from the left decides it: removing every non-overlapping
-// pair is one native replace pass, preserves the parity of every run, and leaves a trailing
-// backslash exactly when the run before the quote was odd.
 fn json_text_string_scan_terminated(s: String, body_start: Int, end: Int) -> Bool {
   if end < s.length() {
     true
@@ -362,11 +320,6 @@ fn json_text_string_scan_terminated(s: String, body_start: Int, end: Int) -> Boo
   }
 }
 
-// ONE NATIVE SPLIT, ONE INTERPRETED STEP PER ESCAPE. Splitting the body on the backslash yields
-// a piece per escape: the first piece is literal text, an EMPTY piece is the escaped backslash
-// (the two-backslash run resolves to a boundary between nothing), and any other piece begins
-// with its escape letter — so the RFC set is exactly: empty, one of the eight short escapes, or
-// u followed by four hex digits (json_hex4_at's own rule, including the length guard).
 fn json_text_escape_piece_valid(piece: String) -> Bool {
   if piece == "" {
     true
@@ -380,15 +333,6 @@ fn json_text_escape_piece_valid(piece: String) -> Bool {
   }
 }
 
-// THE VALIDATOR WALKS THE SAME PARITY AS THE UNESCAPER: an empty piece is a \\ pair and the
-// piece after it is literal — checking its head as an escape letter would refuse valid
-// documents such as `\\q` (an escaped backslash followed by plain text), which the
-// envelope-scale corpora genuinely contain.
-// ONE PASS, THE PARITY CARRIED IN THE ACCUMULATOR: the first walk of these pieces recursed
-// with a drop-first per level, re-walking the whole tail at every step — the square of a
-// string's escape count, which at the project envelope's measured ~3.45M escapes (3.2% of the
-// 104 MB document) is the read's long pole. The fold visits each piece exactly once;
-// literal_next is the same parity the recursion carried, so the verdict is unchanged.
 type EscapePiecesValidAcc { ok: Bool, literal_next: Bool }
 
 fn json_text_escape_pieces_valid(pieces: List<String>, literal_next: Bool) -> Bool {
@@ -407,12 +351,6 @@ fn json_text_escape_pieces_valid(pieces: List<String>, literal_next: Bool) -> Bo
   acc.ok
 }
 
-// THE ESCAPE SET IS THE NATIVE json_unescape_checked VALIDATION, ONE RUST PASS: the kernel
-// decodes exactly the RFC 8259 set — the eight short escapes and \u with precisely four hex
-// digits, the malformed-\u and unknown-escape arms refusing — so its Some/None IS review
-// 45642's refusal before a value is built. This replaces the interpreted piece fold (~3.45M
-// pieces on the project envelope, the read's measured wall) with the same verdict at native
-// speed; the fold below stays as the exported-caller semantics' authority.
 fn json_text_escape_set_valid(body: String) -> Bool {
   match json_unescape_checked(s: body) {
     Present { value: _ } => true
@@ -420,10 +358,6 @@ fn json_text_escape_set_valid(body: String) -> Bool {
   }
 }
 
-// DROPPING THE FIRST PIECE WITHOUT RE-TRAVERSING IT AS AN ESCAPE: the split's head is the
-// literal text before the first backslash and is never an escape. The pieces are PREPENDED and
-// reversed once: the first version concatenated at the end, copying the accumulator per
-// element — the square of the piece count per string.
 fn drop_string_one(xs: List<String>) -> List<String> {
   let result = fold(xs, init: PairAcc { skipped: false, kept: [] }, f: fn(acc, x) {
     if acc.skipped { PairAcc { skipped: true, kept: concat([x], acc.kept) } } else { PairAcc { skipped: true, kept: [] } }
@@ -448,16 +382,6 @@ fn json_text_parse_number_digits(s: String, i: Int) -> Int {
     json_text_parse_number_digits(s: s, i: i + 1)
   }
 }
-
-// RFC 8259 number = [minus] int [frac] [exp], and exp = (e/E) [minus/plus] 1*DIGIT — the exponent's
-// digits are REQUIRED. This branch previously consumed the marker and optional sign and then
-// accepted whatever json_text_parse_number_digits returned, so `1e` and `1e+` parsed as complete
-// numbers; a receipt carrying one read as well-formed JSON (review 44043). The guard now mirrors
-// the fraction branch directly above it: no digits means the exponent was never part of the number,
-// so the scan backtracks to after_frac and the stray marker surfaces as unconsumed trailing input,
-// which json_text_parseable and every enclosing production refuse. The sibling lexeme surface
-// json_number_consume_optional_exp always required the digit — the two readings of one RFC
-// production had forked (gunbc.design_argument::single_authority), and this restores them to agreement.
 
 fn json_text_parse_number(s: String, i: Int) -> JsonTextParseResult {
   let start = i
@@ -569,23 +493,6 @@ fn json_text_parse_object(s: String, i: Int) -> JsonTextParseResult {
     json_text_parse_object_members(s: s, i: i + 1)
   }
 }
-
-// json_text_parseable used to live here, deciding on the span scanner alone whether a whole
-// document was JSON. That is the same question extdeps.languages.json.parse answers by CONSTRUCTING
-// the value, so the corpus had one procedure deciding whether text is JSON and another deciding
-// what it contains - two readings of one RFC that can disagree (gunbc.design_argument::single_authority; review 44043 was that
-// disagreement, on the exponent production, found only because a witness pinned the surfaces
-// together). The whole-document reading now derives from parse_json and lives beside it. What stays
-// here is the SPAN question, which is a different question and has its own consumer:
-// json_text_parse_value answers where a value ends at an offset INSIDE a larger text, which
-// extdeps.llm.cli needs to walk a config document and which parse_json cannot answer because it
-// requires full consumption. RESIDUAL FORK, declared rather than left silent:
-// json_text_parse_object/_array and their counterparts in parse.dag still decide object and array
-// syntax independently - parse.dag reuses the string and number scanners here but recurses on its
-// own for the two container productions. Dissolve-on: extdeps.llm.cli takes its span from
-// parse_json_value_at's next field, at which point
-// json_text_parse_value/_object/_object_members/_array/_array_values/_literal have no consumer and
-// delete, leaving one reading of every production.
 
 fn json_text_parse_value(s: String, i: Int) -> JsonTextParseResult {
   let p = json_text_skip_ws(s: s, i: i)

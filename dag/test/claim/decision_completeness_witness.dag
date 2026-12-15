@@ -94,10 +94,6 @@ fn standing_refused(s: DecisionStanding) -> Bool {
   }
 }
 
-// SYNTHETIC CLOSED SUBJECT — positive control and discriminating reds. Required populations are
-// named data rows (authorities). Disposition lists are built per test and never used as the
-// required-population oracle.
-
 data id_var_a: DeclarationRef = decl_ref(module_path: "test.claim.decision_completeness_witness", decl_name: "var_a")
 data id_var_b: DeclarationRef = decl_ref(module_path: "test.claim.decision_completeness_witness", decl_name: "var_b")
 data id_term_power: DeclarationRef = decl_ref(module_path: "test.claim.decision_completeness_witness", decl_name: "term_power")
@@ -171,7 +167,6 @@ data fixture_causal: CausalModelPopulation = CausalModelEstablished {
   ],
 }
 
-// Required cells come from the subject authorities (2 terms × 2 variables), not from dispositions.
 test fn required_cells_are_the_cartesian_product_of_term_and_variable_authorities() -> Bool {
   let required = required_sensitivity_cells(subject: subject)
   (required |> count) == 4
@@ -357,7 +352,6 @@ test fn consumer_accepts_settled_and_rejects_deferred() -> Bool {
   }
 }
 
-// Shrink the choice-domain authority: leftover sensitivity cells for the dropped variable are foreign.
 test fn shrinking_choice_domain_makes_extra_cells_foreign() -> Bool {
   let truncated_domain: ChoiceDomain = ChoiceDomain {
     identity: id_domain,
@@ -391,7 +385,6 @@ test fn shrinking_choice_domain_makes_extra_cells_foreign() -> Bool {
   }
 }
 
-// Remove platform power from the assessment while it remains in the objective term population.
 test fn omitting_objective_term_cell_makes_sensitivity_closure_missing() -> Bool {
   let without_power_cells = [
     VariesAlong {
@@ -429,7 +422,6 @@ test fn omitting_objective_term_cell_makes_sensitivity_closure_missing() -> Bool
   }
 }
 
-// Carry platform power but omit its relation to one variable.
 test fn omitting_one_required_sensitivity_cell_blocks_settlement() -> Bool {
   let missing_one = [
     InvariantAlong {

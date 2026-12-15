@@ -29,9 +29,6 @@ import gunbc.workspace_allocation_store {
   workspace_read_owner, workspace_write_allocation, workspace_commit_owner_transition,
   workspace_record_reservation, workspace_settle_unstarted_retirement, workspace_retired_at, workspace_allocation_store }
 
-// The plan apply authority admits this caller only. Every acquisition therefore follows a read
-// of the committed plan, and retirement switches to read-only recovery of a possibly acquired
-// hold. The fleet convergence lease still serializes host apply and teardown effects.
 fn workspace_apply_recorded_plan(store: FabricStorageBinding, cells: FabricAllocationStore, owner: PrincipalRef, idempotency_key: NonEmptyStr, observed_at: Timestamp) -> WorkspaceStoreWrite {
   match clock_now_probed_at() {
     Absent => WorkspaceStoreWriteRefused { reason: "actual clock is unreadable before reservation acquisition" }
@@ -66,8 +63,6 @@ fn workspace_apply_recorded_plan(store: FabricStorageBinding, cells: FabricAlloc
   }
 }
 
-// Winning this owner CAS establishes a durable acquisition obligation before any local hold CAS.
-// Retirement preserves Acquiring, so a stale reader cannot erase an acquisition in progress.
 fn workspace_begin_acquisition(store: FabricStorageBinding, owner: PrincipalRef, idempotency_key: NonEmptyStr, now: Timestamp) -> WorkspaceStoreWrite
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_apply_recorded_plan")]
 {
@@ -105,8 +100,6 @@ fn workspace_begin_acquisition(store: FabricStorageBinding, owner: PrincipalRef,
 }
 
 
-// This is the only alternate owner transition: cancellation wins the immutable actor slot first.
-// Owner CAS still consumes the exact retired row; failure leaves the tombstone for retry.
 fn workspace_settle_unelected_retirement(store: FabricStorageBinding, cells: FabricAllocationStore, owner: PrincipalRef, idempotency_key: NonEmptyStr, observed_at: Timestamp, slot: UnitInvocationObservation) -> WorkspaceStoreWrite {
   match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: owner) {
     WorkspaceStoreUnreadable { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
@@ -132,9 +125,6 @@ fn workspace_settle_unelected_retirement(store: FabricStorageBinding, cells: Fab
   }
 }
 
-// ELECTED-ACTOR TAKEOVER. Read the recorded actor, then whether its invocation has ended, then the
-// slot's hold -- in that order -- and act on the pure decision. Every effect is a CAS from the
-// exact recorded actor generation, so concurrent replacements cannot both proceed to a hold CAS.
 type WorkspaceActorTakeoverOutcome
   = TakeoverRecovered { reservation: WorkspaceReservation }
   | TakeoverRearmed
@@ -155,9 +145,6 @@ fn workspace_take_over_actor(store: FabricStorageBinding, cells: FabricAllocatio
   } }
 }
 
-// An UNOBSERVABLE holder (a legacy bare-id record, an unreadable slot, a foreign-subject observation) retains the
-// acquisition obligation under BOTH intents: cancelling its record does not fence an acquisition it already had
-// admitted, so only observed termination clears it.
 fn workspace_take_over_recorded(store: FabricStorageBinding, cells: FabricAllocationStore, plan: WorkspaceReservationPlan, intent: WorkspaceActorIntent, generation: CasGeneration, prior: WorkspacePriorActorStanding, prior_wire: NonEmptyStr) -> WorkspaceActorTakeoverOutcome {
   let hold = workspace_reservation_hold_observation(cells: cells, plan: plan)
   match workspace_actor_takeover_decision(plan: plan, hold: hold, prior: prior, intent: intent) {

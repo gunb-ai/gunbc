@@ -24,12 +24,6 @@ import std.render { config_comment_prefix }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { GitignoreArtifact }
 
-// THE committed byte projection of gunbc.repo_workspace (tool footprints, each artifact
-// carrying its meaning and typed ignore reason) joined with the generated-artifact arm
-// derived from gunbc.generated_artifact commit policy. This module is a renderer only:
-// it declares no pattern of its own — a pattern with no declaring producer has no
-// spelling here, which is what retired the hand-coproduct model this replaced.
-
 data gitignore_protocol: LayoutProtocol = LayoutProtocol { indent_unit: "" }
 
 fn gitignore_comment_line(text: String) -> Doc {
@@ -55,14 +49,6 @@ fn footprint_doc(f: WorkspaceFootprint) -> Doc {
   doc_concat(parts: append([header], items: map(f.artifacts, a => artifact_doc(a: a))))
 }
 
-// THE HEADER NAMES EVERY ARM AND ITS HOME, and it is regenerated with the file rather than
-// maintained beside it. A projection's header is a claim about which authorities produced the
-// bytes under it; when an arm is added and the header is not, the file keeps attributing itself to
-// a model it no longer has, and a reader who trusts it is told that every pattern carries a typed
-// std.workspace_artifact IgnoreReason when one whole arm derives its reason from a repository's
-// visibility instead. That is prose reading as coverage for a model that is no longer true -- the
-// same defect this repository has had to repair in the admission roster's own comments -- so the
-// arms are listed here and each new arm owes this function a line.
 fn gitignore_header_doc() -> Doc {
   doc_concat(parts: [
     gitignore_comment_line(text: "gunbc .gitignore — generated via gunbc.gitignore_emit from gunbc.repo_workspace, gunbc.workspace_repository_materialisation and gunbc.generated_artifact — do not hand-edit."),
@@ -117,35 +103,10 @@ fn non_committed_artifacts() -> List<GeneratedArtifact> {
   filter(generated_artifact_registry, a => !artifact_is_committed(a: a))
 }
 
-// THE NON-WORLD-READABLE ARM. It is a THIRD derived arm beside the tool footprints and the
-// generated-artifact rows, and it authors nothing: the patterns are the prefixes of
-// gunbc.workspace_repository_materialisation, the membership test is the source repository's
-// visibility, and the comment text is derived from that same visibility. A new overlay spelling is
-// a compose row over there, and its ignore row appears here by construction.
 fn non_world_readable_materialisations() -> List<WorkspaceMaterialisation> {
   untracked_materialisations(all: workspace_materialisations())
 }
 
-// THE EMITTED PATTERN IS ANCHORED AND CARRIES NO TRAILING SLASH, and both halves are facts about
-// what the row MEANS rather than spelling preferences. Git's pattern rules decide two independent
-// questions here (git-scm.com/docs/gitignore, pattern format), and each was got wrong once.
-//
-// THE LEADING SLASH -- WHAT DEPTH. A materialisation row declares a prefix AT THE WORKSPACE ROOT,
-// the compose step lands the repository there and nowhere else, while a pattern with no leading
-// slash matches at ANY DEPTH. The unanchored form therefore said something the model does not: it
-// also ignored fixtures/private_overlay/example.dag, which no materialisation claims and which may
-// be perfectly public.
-//
-// THE ABSENT TRAILING SLASH -- WHAT KIND OF THING. A pattern ending in `/` matches DIRECTORIES
-// ONLY, so `/private_repo/` sails straight past a SYMLINK named private_repo -- measured, it
-// stages as mode 120000. A symlink is one of the three observed staging behaviours, so a
-// directory-only pattern leaves a real one uncovered. Without the trailing slash the pattern
-// matches a file, a directory and a symlink at that path -- all three measured, with the nested
-// path still spared -- which is the coverage the row intends.
-//
-// The row hands over a bare path prefix and this function owns the punctuation, so neither
-// question is answerable from the model's side. The generated-artifact arm below anchors by the
-// same concat.
 fn materialisation_ignore_pattern(m: WorkspaceMaterialisation) -> String {
   concat("/", m.prefix)
 }
@@ -177,44 +138,10 @@ fn without_suffix(s: String, suffix: String) -> String {
   substring(s: s, start: 0, end: s.length() - suffix.length())
 }
 
-// path_basename is std.filesystem's (root_generalization -- this was a byte-similar fold that differed
-// ONLY in not skipping empty segments, so "a/b/" returned "" here vs "b" in std). MIGRATED onto the
-// single spelling, with the explicit DECISION that trailing-slash now follows POSIX basename ("a/b/" ->
-// "b"). Only WITNESS-LITERAL callers drive the matcher and none passes a trailing slash, so the emitted
-// .gitignore bytes are unchanged (equal blob); but note the matcher's OWN result does change for a
-// trailing-slash input like "a/.DS_Store/" (now true) -- no current caller hits it. It also shared the
-// name `path_basename` while meaning something else -- a meaning fork (gunbc.design_argument::
-// single_authority); deleting it removes the fork.
-
-// A LEADING SLASH ON A DIRECTORY PATTERN BINDS IT TO THE ROOT. Without this arm the dir branch
-// below strips the slash and answers the unanchored question for every anchored pattern, so the
-// predicate would report a nested fixtures/private_overlay/... path as ignored while the emitted
-// .gitignore -- read by git, which honours the anchor -- does not ignore it. Two answers to one
-// question, and the wrong one is the one a witness would read.
 fn anchored_dir_matches(dir: String, path: String) -> Bool {
   path == dir || starts_with(path, prefix: concat(dir, "/"))
 }
 
-// THE ONE PLACE the emitted file can carry a glob is the cargo target arm `/target-*/`, and the single
-// is-ignored predicate must answer it the way git does -- otherwise the model calls a directory tree
-// ignored while the predicate reports it stageable, two answers to one question, the defect
-// anchored_dir_matches above exists to stop, one level up.
-//
-// SUPPORTED FORM, stated plainly: a single TRAILING `*` on a root-anchored segment (`<prefix>*/`). The
-// leading `/` binds to the root, so only the FIRST path segment is tested -- a nested
-// `sub/target-private/x` is not ignored, which is what keeps the anchor real -- and every path under a
-// top-level segment beginning with `prefix` is. The dash in the prefix is what leaves a sibling that
-// merely begins with the word (`targets/`, `targetish/`) trackable; a looser `/target*/` would have
-// swallowed them, the over-general prohibition DESIGN's epistemic_humility declines (see the arm's
-// rationale in gunbc.repo_workspace).
-//
-// NOT CLAIMED -- so the prose says exactly what the matcher does: a `*` anywhere else in a segment is
-// matched LITERALLY here, not as a wildcard (git's `*` is broader). No emitted arm spells one, so
-// generalising the matcher would add a branch no witness can drive, and code that cannot go red carries
-// no information -- so it is deliberately absent. And, exactly like the exact-name sibling above, the
-// predicate answers on the path STRING with no stat: it cannot tell a directory from a same-named
-// top-level file the way git's trailing `/` can. No emitted arm's prefix names a tracked top-level file,
-// so nothing is mis-reported in practice -- but that capability is not asserted here.
 fn anchored_dir_glob_matches(dir: String, path: String) -> Bool {
   let prefix = without_suffix(s: dir, suffix: "*")
   let head = fold(split(s: path, delimiter: "/"), init: "", f: fn(acc, seg) {

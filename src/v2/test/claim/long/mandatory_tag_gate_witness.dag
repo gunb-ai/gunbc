@@ -27,28 +27,6 @@ import v2.std.witness { Witness }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// RED/GREEN controls for the mandatory-tag compile gate at the two grains the accumulator-copy
-// precedent fixed (gate grain = the tree shape the lens provably reads; door grain = the
-// CompileLensRoot partition of required_compile_lens_roster). LONG-lane resident (operator 5s rule 2026-07-12,
-// gunbc.ci.ci_layer_roots long_lane_exclusion_note): each witness tokenizes/parses a module through
-// the interpreted v2 frontend with the full dag language model, ~5s+ per witness, over the per-PR
-// fast-lane eval budget - discovery excludes test/claim/long/ at dir grain and the run-29892063728
-// receipt shows all 12 witnesses EvalBudgetExceeded in place. Recipe: gunbc run --source-root
-// src/v2 --source-root dag --entry src/v2/test/claim/long/mandatory_tag_gate_witness.dag
-// --function <test fn>, once per test fn; the interpreter reports each Bool in its refusal line
-// (the claim_batch recipe it replaces ran all 12 in ~2min, receipted green 2026-07-22, 12/12 PASS). Parse grain carries the full declaration (name lexeme, type annotation, value
-// vocabulary), so every arm is exercised there, including the misnamed-anchor control - the exact
-// #6991 regression class this wall makes unwritable. Normalize grain lowers a data declaration to a named
-// nullary Arrow member (body_lower_data_decl_to_member, #12197, 2026-09-24), which the gate reads
-// for name, type and value; the normalized controls cover clean/missing/misnamed (the wrong-type,
-// file-scheme and bogus-scheme reds at this grain were measured and each exceeds the new-witness
-// eval-step budget, so they are not enrolled; parse grain carries those arms). Regression receipt: the 2026-07-22 12/12 run predates that
-// lowering, after which the gate read no declaration at this grain and reported every tagged module
-// missing (eea7e8ea86); scheme enforcement at corpus scale rides the parse-grain corpus witness. The roster control
-// proves enrollment by execution: a violating module tree pushed through every enrolled root lens
-// yields a rejection whose head reason is mandatory_tag_missing_required_decl - a reason only this
-// lens emits.
-
 data src_clean: String = "module extdeps.gate_probe_clean\n\ndata extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {\n  uri: Uri {\n    scheme: Https\n    locator: \"example.org/authority\"\n  }\n}\n"
 
 data src_misnamed: String = "module extdeps.gate_probe_misnamed\n\ndata gate_probe_misnamed_authority: ExternalAuthority = ExternalAuthority {\n  uri: Uri {\n    scheme: Https\n    locator: \"example.org/authority\"\n  }\n}\n"

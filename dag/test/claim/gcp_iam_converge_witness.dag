@@ -70,16 +70,6 @@ import extdeps.languages.yaml.types { YamlKeyValue }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── WHAT THESE CLAIMS ARE ABOUT, AND WHAT THEY ARE NOT ───────────────────────────────────────
-// Every claim here supplies readings at ONE interface -- the pure plan, the pure consent preimage,
-// the step gates, the census verdict -- per gunbc.design_argument::single_authority's witness rule. None of them executes the real
-// observation or the real federation; the inhabitance of that route is the first live converge through
-// the gcp_iam_converge mode, which is the trigger the census cutover (PR 3 of this program) waits on
-// and records by run id. Until it runs, these claims establish the decisions and nothing about the
-// provider's answers.
-
-// A SAMPLE TARGET: any standing-pool federation with one secret grant; the claims below are about the
-// protocol, not about this federation's names.
 data sample: DedicatedFederation = namecheap_dedicated_federation()
 
 fn empty_policy(etag: String) -> GcpPolicy {
@@ -118,11 +108,6 @@ fn is_add_cells_on(e: GcpIamEffect, resource: String, etag: String) -> Bool {
   match e { AddPolicyCells { subject: sj, observed_etag: t, cells: _ } => policy_subject_resource(s: sj) == resource && t == etag  _ => false }
 }
 
-// ── The plan ─────────────────────────────────────────────────────────────────────────────────
-
-// A POOL OR ACCOUNT THAT IS NOT THERE REFUSES, POINTING AT THE DELTA: this converge creates neither,
-// and classifying the subject (absent or unbound, which cells) is gunbc.auth.gcp_iam_bootstrap_delta's,
-// so the refusal is the one typed pointer there and names no manual ceremony.
 test fn an_absent_pool_or_account_refuses_pointing_at_the_delta() -> Bool {
   match plan_dedicated_federation(
     f: sample,
@@ -146,8 +131,6 @@ test fn a_missing_provider_alone_plans_the_provider_and_the_cells() -> Bool {
     && any(es, e => is_add_cells_on(e: e, resource: service_account_resource(email: sample.service_account), etag: "a0"))
 }
 
-// CONVERGED IS NOOP, and Noop asks nobody: the RED is a plan that files a request for a converged
-// estate, which would train the operator to tap through requests that change nothing.
 test fn a_converged_federation_plans_noop() -> Bool {
   match plan_dedicated_federation(
     f: sample,
@@ -160,8 +143,6 @@ test fn a_converged_federation_plans_noop() -> Bool {
   }
 }
 
-// GRANTS NEVER CREATE SECRETS: an absent secret refuses the plan, where the account (which the plan
-// does create) is admitted absent.
 test fn an_absent_secret_refuses_the_plan() -> Bool {
   match plan_dedicated_federation(
     f: sample,
@@ -174,8 +155,6 @@ test fn an_absent_secret_refuses_the_plan() -> Bool {
   }
 }
 
-// A PARTIAL POPULATION REFUSES: readings that omit a declared grant would show the operator a partial
-// diff as whole.
 test fn readings_missing_a_declared_grant_refuse_the_plan() -> Bool {
   match plan_dedicated_federation(f: sample, classification: nothing_to_create, account_policy: PolicyResourceAbsent, secret_policies: []) {
     GcpIamRefused { target: _, reasons: _ } => sample.secret_grants.length() > 0
@@ -183,7 +162,6 @@ test fn readings_missing_a_declared_grant_refuse_the_plan() -> Bool {
   }
 }
 
-// AN EXISTING, DIFFERING SUBJECT REFUSES with the classifier's reasons and plans nothing.
 test fn an_unclassified_federation_refuses_with_its_reasons() -> Bool {
   match plan_dedicated_federation(f: sample, classification: FederationUnclassified { reasons: ["the pool is disabled"] }, account_policy: PolicyResourceAbsent, secret_policies: converged_secret_readings()) {
     GcpIamRefused { target: _, reasons: rs } => rs == ["the pool is disabled"]
@@ -198,8 +176,6 @@ test fn an_unreadable_policy_refuses_the_plan() -> Bool {
   }
 }
 
-// A REFUSING TARGET IS ISOLATED, NOT FATAL: the readable target still converges, the refused one is
-// carried by label and reasons, and an estate of Noops is Noop.
 test fn a_refusing_target_is_isolated_and_carried_as_partial() -> Bool {
   let mixed = plan_estate(plans: [GcpIamApply { diff: sample_account_diff(etag: "e1") }, GcpIamRefused { target: "b", reasons: ["x"] }])
   let noop = plan_estate(plans: [GcpIamNoop { target: "a" }, GcpIamNoop { target: "b" }])
@@ -209,8 +185,6 @@ test fn a_refusing_target_is_isolated_and_carried_as_partial() -> Bool {
   } && match noop { GcpIamEstateNoop => true  _ => false }
 }
 
-// NOTHING TO APPLY BUT A REFUSED TARGET IS PARTIAL, never Noop: the receipt cannot read as a full
-// convergence.
 test fn a_noop_beside_a_refusal_is_partial_not_noop() -> Bool {
   match plan_estate(plans: [GcpIamNoop { target: "a" }, GcpIamRefused { target: "b", reasons: ["x"] }]) {
     GcpIamEstatePartialNoop { refused: rs } => rs == [GcpIamTargetRefusal { target: "b", reasons: ["x"] }]
@@ -229,9 +203,6 @@ fn partial_estate() -> GcpIamEstateDiff {
   GcpIamEstateDiff { diffs: [sample_account_diff(etag: "e1")], refused: [GcpIamTargetRefusal { target: "unbootstrapped-target", reasons: ["not bootstrapped"] }] }
 }
 
-// APPROVING A PARTIAL ESTATE IS CONSENT TO "THESE TARGETS, AND NOT THOSE": the refused target is in
-// the preimage, its absence is a different preimage (so a digest of the whole cannot be spent on the
-// partial), and the encoding version is the new one.
 test fn the_preimage_names_the_refused_target() -> Bool {
   let p = gcp_iam_estate_diff_preimage(d: partial_estate())
   let without = gcp_iam_estate_diff_preimage(d: GcpIamEstateDiff { diffs: [sample_account_diff(etag: "e1")], refused: [] })
@@ -241,8 +212,6 @@ test fn the_preimage_names_the_refused_target() -> Bool {
     && p != without
 }
 
-// A 403 ON THE POOL IS ITS OWN TYPED ARM, never a reason string; a 404 stays absent and creatable, and
-// an unreadable cause keeps its own text.
 fn federation_reasons(pool: PoolReading) -> List<String> {
   match classify_dedicated_federation(f: sample, pool: pool, providers: ProvidersObserved { providers: [] }, account: AccountObservedAbsent) {
     FederationUnclassified { reasons: rs } => rs
@@ -267,12 +236,9 @@ test fn an_unreadable_pool_keeps_its_own_text_and_a_404_stays_absent() -> Bool {
     && federation_reasons(pool: PoolObservedAbsent).length() == 0
 }
 
-// The estate-as-a-whole refusal is unaffected by isolation.
 test fn a_shared_label_still_refuses_the_whole_estate() -> Bool {
   gcp_iam_estate_labels_unique()
 }
-
-// ── The consent binding ──────────────────────────────────────────────────────────────────────
 
 fn one_effect_estate(etag: String) -> GcpIamEstateDiff {
   GcpIamEstateDiff { diffs: [sample_account_diff(etag: etag)], refused: [] }
@@ -285,23 +251,15 @@ fn sample_account_diff(etag: String) -> GcpIamDiff {
   }
 }
 
-// A SUPPLIED DIGEST: the binding claims below are about what the request carries, not about SHA-256,
-// which extdeps.crypto.sha2's own witnesses establish. Two distinct digests stand for two distinct
-// preimages.
 data digest_a: Sha256Digest = Sha256Digest { hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 
 data digest_b: Sha256Digest = Sha256Digest { hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
 
-// CONSENT IS TO A CHANGE FROM A SPECIFIC OBSERVED POLICY: the same cells against a policy that moved
-// (a different etag) is a different preimage, so it digests to a different revision and an approval
-// in flight cannot be spent on it. The preimage is the interface; the digest is SHA-256 of it.
 test fn the_revision_binds_the_observed_etag() -> Bool {
   gcp_iam_estate_diff_preimage(d: one_effect_estate(etag: "e1")) != gcp_iam_estate_diff_preimage(d: one_effect_estate(etag: "e2"))
     && string_contains(s: gcp_iam_estate_diff_preimage(d: one_effect_estate(etag: "e1")), pattern: "etag:2:e1;")
 }
 
-// THE ATTEMPT IS IN THE ESCALATION ID AND NOT IN THE REVISION: a rerun of the same diff files afresh
-// while consenting to the identical content, and a different digest is a different revision.
 test fn the_attempt_versions_the_escalation_and_not_the_revision() -> Bool {
   let d = one_effect_estate(etag: "e1")
   let a1 = gcp_iam_converge_request_over(d: d, g: digest_a, attempt: "run-1" as AttemptIdentity)
@@ -312,8 +270,6 @@ test fn the_attempt_versions_the_escalation_and_not_the_revision() -> Bool {
     && a1.escalation_id != a2.escalation_id
     && starts_with(s: a1.escalation_id as String, prefix: gcp_iam_converge_escalation_prefix as String)
 }
-
-// ── The gate: no write credential before a recorded approval ─────────────────────────────────
 
 fn step_if(st: Step) -> String {
   match st {
@@ -329,15 +285,6 @@ fn step_env_keys(st: Step) -> List<String> {
   }
 }
 
-// THE APPLY STEP RUNS ONLY ON THE APPROVAL OUTPUT, and NO step carries a runner-side iam-converge token in
-// its environment. Impersonation as iam-converge now happens IN PROCESS, in the apply, gated behind the
-// approval re-admission (gunbc.auth.approved_gcp_access approved_gcp_admission_for_request) and minted at use
-// (gunbc.auth.federated_workload_credential) -- so the runner-side wif_auth_iam_converge auth step and the
-// IAM_CONVERGE_ACCESS_TOKEN env entry are GONE. The RED that discriminates now: (a) an apply step whose gate
-// is not the approval output (impersonating before anyone tapped), or (b) an apply step that STILL carries
-// the iam-converge token env -- the env-token design creeping back, the ACCESS_TOKEN_EXPIRED class #16160
-// fixed for heal and that the mint-at-use cutover closes here. Both the request and the apply step must be
-// free of the env token.
 test fn iam_converge_is_impersonated_only_after_a_recorded_approval() -> Bool {
   match outcome_accepted_value(fleet_converge_gcp_iam_apply_step()) {
     Absent => false
@@ -351,16 +298,10 @@ test fn iam_converge_is_impersonated_only_after_a_recorded_approval() -> Bool {
   }
 }
 
-// ── The rung, as the census reads it ─────────────────────────────────────────────────────────
-
 fn gcp_iam_site() -> PrivilegedEffectSite? {
   filter(privileged_effect_registry, r => (r.site.decl_name as String) == "gcp_iam_converge_apply_wet").first()
 }
 
-// THE SELECTION ASKS FOR AN APPROVED CAPABILITY AND THE REALIZATION IS A FEDERATED GRANT, so the site
-// DIVERGES WITH ITS STATED REASON -- the census says in its own vocabulary that approval-necessity
-// lives in reviewed code. A row recorded as RealizedApprovalCapability would conform and inflate the
-// rung; that is the RED this discriminates.
 test fn the_converge_site_diverges_with_the_reviewed_code_reason() -> Bool {
   match gcp_iam_site() {
     Absent => false
@@ -378,13 +319,6 @@ test fn the_converge_site_diverges_with_the_reviewed_code_reason() -> Bool {
   }
 }
 
-// ── The reach of setIamPolicy ────────────────────────────────────────────────────────────────
-
-// THE REACH IS RESOURCE-LOCAL AND NEVER TOUCHES THE JOB'S OWN TRUST (HOLD findings 4 and
-// 5326588564-1): every target's pool carries the provider role, every target account the account
-// policy role and every target secret the secret policy role, while the job's pool and both of its
-// accounts carry no binding at all. No binding depends on a resource.name condition. The RED is the
-// job's federation restored as a target, which binds its own pool and iam-observe.
 test fn every_target_is_bound_resource_locally_and_the_own_trust_is_not() -> Bool {
   let bs = iam_converge_bindings()
   iam_converge_reach_excludes_its_own_trust()
@@ -396,9 +330,6 @@ test fn every_target_is_bound_resource_locally_and_the_own_trust_is_not() -> Boo
     && any(iam_converge_provider_role_permissions, p => p == "iam.workloadIdentityPoolProviders.create")
 }
 
-// THE BOOTSTRAP READBACK HAS BOTH HALVES: every bound permission is expected ADMITTED on its target,
-// and provider creation on the job's own pool and policy writes on both of its accounts are expected
-// DENIED. Without the admitted half, a model that admitted nothing would pass the denials.
 test fn the_bootstrap_readback_expects_targets_admitted_and_own_trust_denied() -> Bool {
   let rb = iam_converge_bootstrap_readback()
   let admitted = flat_map(rb, p => match p { ExpectAdmitted { resource: r, permission: q } => [concat(concat(r, " "), q)]  ExpectDenied { resource: _, permission: _ } => [] })
@@ -409,7 +340,6 @@ test fn the_bootstrap_readback_expects_targets_admitted_and_own_trust_denied() -
     && !any(admitted, x => any(iam_converge_own_trust_resources(), r => starts_with(s: x, prefix: concat(r, " "))))
 }
 
-// GRANT BUT NEVER READ: the payload and token permissions are denied, and none of them is granted.
 test fn the_deny_list_covers_payload_reads_and_token_minting_and_no_role_grants_them() -> Bool {
   let denied = iam_converge_denied_permissions
   any(denied, p => p == "secretmanager.googleapis.com/versions.access")
@@ -417,8 +347,6 @@ test fn the_deny_list_covers_payload_reads_and_token_minting_and_no_role_grants_
     && any(denied, p => p == "iam.googleapis.com/serviceAccounts.actAs")
     && !any(concat(concat(iam_converge_account_policy_role_permissions, iam_converge_secret_policy_role_permissions), concat(iam_converge_create_role_permissions, iam_converge_provider_role_permissions)), p => p == "secretmanager.versions.access" || p == "iam.serviceAccounts.getAccessToken" || p == "iam.serviceAccounts.actAs")
 }
-
-// ── Execution writes exactly the approved cells (HOLD finding 1) ─────────────────────────────
 
 data other_cell: GcpIamBindingCell = GcpIamBindingCell { role: "roles/secretmanager.secretAccessor", member: "serviceAccount:someone-else@gunbai-secrets.iam.gserviceaccount.com", condition: none }
 
@@ -428,10 +356,6 @@ fn write_of(w: ApprovedPolicyWrite) -> GcpPolicy? {
   match w { WriteApprovedCells { policy: p } => Present { value: p }  ApprovedCellsRefused { reason: _ } => none }
 }
 
-// THE POSITIVE CONTROL: the policy still stands at the approved etag, so the write carries exactly
-// the approved cell and preserves what is there -- and adds nothing else, even a cell some other
-// declaration wants (the reviewer's case: a grant removed after the plan is not repaired under this
-// consent).
 test fn at_the_approved_etag_exactly_the_approved_cells_are_written() -> Bool {
   match write_of(w: approved_policy_write(approved_etag: "e1", cells: [approved_cell()], reading: PolicyObserved { policy: empty_policy(etag: "e1") })) {
     Absent => false
@@ -440,8 +364,6 @@ test fn at_the_approved_etag_exactly_the_approved_cells_are_written() -> Bool {
   }
 }
 
-// THE POLICY MOVED SINCE CONSENT: a different etag refuses before any write, even though adding the
-// approved cell would still be possible.
 test fn a_policy_that_moved_since_consent_refuses_the_write() -> Bool {
   match approved_policy_write(approved_etag: "e1", cells: [approved_cell()], reading: PolicyObserved { policy: empty_policy(etag: "e2") }) {
     ApprovedCellsRefused { reason: _ } => true
@@ -449,8 +371,6 @@ test fn a_policy_that_moved_since_consent_refuses_the_write() -> Bool {
   }
 }
 
-// CONSENT TO A NEW ACCOUNT'S EMPTY POLICY: a non-empty policy refuses, and so does a resource that is
-// absent again, and so does an approved cell already present (the world is not where consent found it).
 fn refuses(w: ApprovedPolicyWrite) -> Bool {
   match w { ApprovedCellsRefused { reason: _ } => true  WriteApprovedCells { policy: _ } => false }
 }
@@ -461,8 +381,6 @@ test fn a_new_resource_must_still_be_empty_present_and_missing_the_cells() -> Bo
     && refuses(w: approved_policy_write(approved_etag: "e1", cells: [approved_cell()], reading: PolicyObserved { policy: policy_of(cells: [approved_cell()], etag: "e1") }))
     && match approved_policy_write(approved_etag: "", cells: [approved_cell()], reading: PolicyObserved { policy: empty_policy(etag: "fresh") }) { WriteApprovedCells { policy: _ } => true  _ => false }
 }
-
-// ── Admission is live, at the observed instant (HOLD finding 2) ──────────────────────────────
 
 fn admission_request(attempt: String) -> AuthorizationRequest<GcpIamEstateDiff> {
   gcp_iam_converge_request_over(d: one_effect_estate(etag: "e1"), g: digest_a, attempt: attempt as AttemptIdentity)
@@ -476,9 +394,6 @@ fn admitted(g: ApprovalGate<GcpIamEstateDiff>) -> Bool {
   match g { GateAdmitted { authorization: _ } => true  GateRefused { cause: _ } => false }
 }
 
-// THE POSITIVE CONTROL AND BOTH REDS on the one fold both admission points call: live admits; past
-// execute_by refuses; observed before the decision refuses. A refused gate is what keeps the
-// approved output unwritten and the apply step from starting.
 test fn only_a_live_approval_admits_the_mint_gate_or_the_apply() -> Bool {
   let q = admission_request(attempt: "run-1-attempt-1")
   let poll = approved_poll(attempt: "run-1-attempt-1", decided_at: "2026-09-26T10:00:00Z", execute_by: "2026-09-26T10:30:00Z")
@@ -487,11 +402,6 @@ test fn only_a_live_approval_admits_the_mint_gate_or_the_apply() -> Bool {
     && !admitted(g: gcp_iam_converge_admission(poll: poll, request: q, observed_at: "2026-09-26T09:59:00Z"))
 }
 
-// ── A rerun is a new attempt (HOLD finding 3) ────────────────────────────────────────────────
-
-// ATTEMPT 2 CANNOT CONSUME ATTEMPT 1'S APPROVAL for an identical diff: the attempt identity carries
-// the run attempt, so the two requests have different escalation ids -- attempt 2 reads its own slot,
-// never attempt 1's -- while consenting to the same revision. A missing or non-decimal part refuses.
 test fn a_rerun_attempt_files_afresh_and_malformed_attempts_refuse() -> Bool {
   match gunbc.auth.gcp_iam_converge_run.attempt_identity_of(run_id: "36235907538", run_attempt: "1") {
     Absent => false
@@ -511,11 +421,6 @@ test fn a_rerun_attempt_files_afresh_and_malformed_attempts_refuse() -> Bool {
   }
 }
 
-// ── One project, bound into consent (HOLD 5326588564 finding 2) ──────────────────────────────
-
-// A GRANT IN ANOTHER PROJECT CANNOT SHARE A REVISION WITH ITS FLEET-PROJECT TWIN: the subject has no
-// project of its own (the preimage renders the fleet project), so the plan refuses a declared grant
-// outside that project instead of carrying it into consent. The RED is a plan that admits it.
 fn in_project(g: SecretAccessGrant, project: String) -> SecretAccessGrant {
   SecretAccessGrant {
     target: SecretRef { project: project as GcpProjectId, secret: g.target.secret, version: g.target.version, hash_state: g.target.hash_state },
@@ -554,10 +459,6 @@ test fn namecheap_has_a_dedicated_secret_scoped_federation() -> Bool {
 }
 
 
-// ── Grant sets: the R2 mint custody cells, granted by iam-converge (operator decision B') ──────
-
-// A SUPPLIED MEMBER: the plan's subject is what it proposes for a resolved member, not the
-// allocation roster that resolves it (gunbc.auth.gcp_secret_access grant_member_resolution).
 data grant_set_member: GrantMemberResolution = GrantMemberResolved { member: "serviceAccount:fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com" }
 
 fn custody_set() -> GrantSet {
@@ -590,9 +491,6 @@ fn refused(p: GcpIamPlan) -> Bool {
   match p { GcpIamRefused { target: _, reasons: _ } => true  GcpIamNoop { target: _ } => false  GcpIamApply { diff: _ } => false }
 }
 
-// THE REAL ROSTER, PLANNED OVER EMPTY POLICIES: one policy add per custody secret, and every cell the
-// roster declares is in exactly one of them. The RED is a plan keyed per grant (13 adds, three
-// writes racing on one etag) or per secret that drops the second and third cell.
 test fn the_custody_grant_set_plans_one_add_per_secret_carrying_every_cell() -> Bool {
   let g = custody_set()
   let p = plan_grant_set(g: g, member: grant_set_member, secret_policies: custody_readings(reading: PolicyObserved { policy: empty_policy(etag: "s0") }))
@@ -601,8 +499,6 @@ test fn the_custody_grant_set_plans_one_add_per_secret_carrying_every_cell() -> 
     && g.grants.length() > grant_set_secrets(g: g).length()
 }
 
-// REFUSALS, EACH ITS OWN CAUSE: an absent secret (the bootstrap creates it; a grant never does), a
-// reading set missing one secret, and a member that does not resolve.
 test fn the_custody_grant_set_refuses_absent_partial_and_unresolved() -> Bool {
   let g = custody_set()
   refused(p: plan_grant_set(g: g, member: grant_set_member, secret_policies: custody_readings(reading: PolicyResourceAbsent)))
@@ -611,9 +507,6 @@ test fn the_custody_grant_set_refuses_absent_partial_and_unresolved() -> Bool {
     && !refused(p: plan_grant_set(g: g, member: grant_set_member, secret_policies: custody_readings(reading: PolicyObserved { policy: empty_policy(etag: "s0") })))
 }
 
-// iam-converge's REACH OVER THE CUSTODY SECRETS IS PER SECRET AND PAYLOAD-BLIND: every grant-set
-// secret, including both fabric-workspace containers, carries the secret policy role, and the
-// readback expects access and add DENIED on each. Labels are unique across targets and grant sets.
 test fn custody_secrets_are_bound_per_secret_and_their_payload_stays_denied() -> Bool {
   let secrets = map(gcp_iam_converge_grant_set_secrets(), x => x as String)
   let bs = iam_converge_bindings()
@@ -641,10 +534,6 @@ fn added_members(p: GcpIamPlan) -> List<String> {
   }
 }
 
-// THE GRANTER IS NEVER THE HOLDER. Planned through the REAL member resolution (the route the estate
-// runs), every custody cell names the resolved fleet convergence principal and none names
-// iam-converge, which grants them (gunbc.auth.gcp_secret_access no_principal_can_both_grant_and_read).
-// The RED is a plan that grants the cells to the identity applying them.
 test fn custody_cells_name_the_resolved_convergence_principal_never_iam_converge() -> Bool {
   let p = plan_grant_set(g: custody_set(), member: grant_member_resolution(), secret_policies: custody_readings(reading: PolicyObserved { policy: empty_policy(etag: "s0") }))
   let granter = federated_service_account_member(email: iam_converge_service_account)
@@ -664,8 +553,6 @@ fn grant_keys(gs: List<SecretAccessGrant>) -> List<String> {
   map(gs, g => join([g.target.secret as String, g.role], " "))
 }
 
-// ALL KEYS: THE FLEET ROSTER SET IS EVERY ROSTER ROW THAT IS NOT A TRUST ROOT, an identity join over both
-// rosters in both directions -- a non-root row left out, or a root row let in, is red.
 test fn the_fleet_roster_set_is_every_non_root_roster_row() -> Bool {
   match grant_set_named(label: "fleet roster cells") {
     Absent => false
@@ -679,15 +566,11 @@ test fn the_fleet_roster_set_is_every_non_root_roster_row() -> Bool {
   }
 }
 
-// NO GRANT SET NAMES A TRUST ROOT, so no approval of the converge or the delta reaches one; the RED
-// control is a set that does.
 test fn no_grant_set_names_a_trust_root() -> Bool {
   !any(gcp_iam_converge_grant_set_secrets(), s => ceremony_trust_root_secret(secret: s))
     && any(ceremony_trust_root_secrets(), t => ceremony_trust_root_secret(secret: t.secret))
 }
 
-// THE BMC ASSIMILATOR'S CELLS ARE ITS SIGNED GRANTS' (today the canary alone; the srv3 admin grant and
-// the legacy binding are Unsigned), resolved to the grants' own principal, never the fleet principal.
 test fn the_bmc_assimilator_set_is_its_signed_grants_under_its_own_account() -> Bool {
   match grant_set_named(label: "bmc assimilator cells") {
     Absent => false
@@ -698,9 +581,6 @@ test fn the_bmc_assimilator_set_is_its_signed_grants_under_its_own_account() -> 
   }
 }
 
-// ON THE CURSOR SECRET iam-converge GRANTS AND NEVER READS: every iam-converge binding on the secret
-// (and at least one) is the secretPolicy role's, whose permissions hold no payload read and no create,
-// and the bootstrap readback expects the payload permissions denied on it.
 test fn iam_converge_holds_no_payload_read_on_the_cursor_secret() -> Bool {
   iam_converge_holds_no_payload_read_on(secret: "cursor-api-key-harness" as NonEmptyStr)
 }
@@ -727,8 +607,6 @@ fn iam_converge_holds_no_payload_read_on(secret: NonEmptyStr) -> Bool {
     && !any(iam_converge_secret_policy_role_permissions, p => p == "secretmanager.secrets.create" || p == "secretmanager.versions.access")
 }
 
-// A target the upstream would refuse is refused before observation, naming its label, so consent is
-// never asked for a provider create that answers 400; a target within the caps plans as before.
 test fn a_target_with_a_refused_input_plans_refused_before_observation() -> Bool {
   let f = namecheap_dedicated_federation()
   let bad = DedicatedFederation { label: f.label, pool_id: f.pool_id, pool_display_name: f.pool_display_name, provider_id: "github-fleet-converge-dispatch-oidc" as NonEmptyStr,
@@ -745,8 +623,6 @@ test fn a_target_with_a_refused_input_plans_refused_before_observation() -> Bool
   })
     && (match federation_input_refused_plan(f: f) { Absent => true  Present { value: _ } => false })
 }
-
-// ---- srv15 BMC metadata observe grant (operator ruling 2026-11-15, msg_4587747b) ----
 
 fn srv15_observe_sets() -> List<GrantSet> {
   filter(gcp_iam_converge_grant_sets, s =>

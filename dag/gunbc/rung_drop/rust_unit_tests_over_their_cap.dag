@@ -5,30 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Superseded, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// DECLARED 2026-10-05, operator-approved (escalation msg_e83c070f, option A: the owner raises the
-// cap or splits the run; the lane is non-blocking until it fits). gunbc#12951 made the fleet
-// `rust-unit-tests` job a required need of the witnesses aggregate with a 40-minute step cap
-// (gunbc.witness.compiler_gate_workflow compiler_gate_unit_test_timeout). The step overran that cap on every
-// head, #12951's own included, cut off inside required_floor_runner changed_witness_projection_tests
-// with no test failed -- so the lane's red carried no information about the diff and refused every
-// merge. While this row stood (2026-10-05 to 2026-10-06) the lane row was LaneAnnouncedNotBlocking:
-// the job ran on every pull request and merge_group and reported, and the aggregate did not need it.
-//
-// THE TRIGGER IS THE CAPABILITY, NOT THE CAP. Raising the literal does not retire this row; a cap
-// raised past a wall nobody measured is the same red waiting for a slower head. What retires it is
-// the suite completing under its cap on the fleet, every head, read from the lane's own runs.
-
-// SUPERSEDED, NOT RETIRED BY ITS TRIGGER (2026-10-06), and carried in the Superseded arm of
-// RungDropStanding so no consumer reads it as a fired trigger. The trigger refuses
-// shrinking the suite by deleting tests, and gunbc#13452 did exactly that, so the trigger has NOT
-// fired and this row does not claim it did. What ended it is the owner ruling #13452 carries
-// (2026-10-06: every v1 unit test is under 100ms, the v1 Rust tests are being wound down, and
-// integration tests in the lane are deleted rather than rewritten), taken as superseding this row
-// by escalation msg_a8b84443 -- approved BY DEFAULT (2026-10-06T13:50Z, no operator answer), not by
-// an explicit operator answer. That ruling took the deleted population out of this row's
-// subject; its loss is held by gunbc.rung_drop v1_integration_tests_deleted_from_the_unit_lane and
-// nowhere else. Over the population that remains, the lane blocks again with a cap re-derived from
-// the post-#13452 walls (gunbc.witness.compiler_gate_workflow compiler_gate_unit_test_timeout).
 data rust_unit_tests_over_their_cap_population: FreeSemigroup<String> = FreeSemigroup { head: "the fleet rust-unit-tests job of gunbc.witness.compiler_gate_workflow: cargo test --release -p v1-compiler --lib (gunbc.repo_self_test_command), every #[test] it reaches -- its verdict no longer reaches the witnesses aggregate", tail: [] }
 
 data rust_unit_tests_over_their_cap: RungDrop = RungDrop {

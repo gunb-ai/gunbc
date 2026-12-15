@@ -9,16 +9,6 @@ import v2.std.node { Node, Symbol }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE v2 DAG GRAMMAR ADMITS `??` AS A BINARY OPERATOR (gunbc.recurring_failure_mode
-// v2_does_not_parse_the_coalesce_operator). The grammar under judgment is the live
-// `dag_prepared_grammar`, the text is a value, so the RED is authorable here even though no corpus
-// module can carry `??` before the fix. The two specimens are the refusals read at gunbc#15501
-// (`let v = x ?? 1`, `(x ?? 1) == 1`); both are Rejected before the fix and Accepted after.
-// PRECEDENCE is the table row's fact (dag_infix_operators: `??` between `&&` and `==`, InfixLeft,
-// from the seed's dag_operators with its left_bp >= min admission rule); these arms prove only that
-// the operator parses in those neighbourhoods, not the tree shape. The control is an existing binary
-// operator chain, which must parse unchanged by the renumbering.
-
 fn c_parse_accepted(text: String, file: Symbol) -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -60,7 +50,6 @@ test fn a_coalesce_chain_parses() -> Bool {
   c_parse_accepted(text: left_chain_source, file: ^probe_coalesce_chain)
 }
 
-// POSITIVE CONTROL: ordinary binary operators (every renumbered row) parse unchanged.
 test fn ordinary_binary_operators_still_parse() -> Bool {
   c_parse_accepted(text: ordinary_binary_source, file: ^probe_coalesce_control)
 }

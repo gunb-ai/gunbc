@@ -103,11 +103,8 @@ fn grant_plan_body(grants: HostGrantObservation) -> String {
   }
 }
 
-// The specimen: srv3 apply 39127216304's first host grant.
 data specimen_rule: String = "/usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /var/lib/gunbc/fleet-converge"
 
-// RED: a host whose installed sudoers lacks the rule refuses AwaitingCapability, naming the exact
-// missing rule, at ADMISSION -- before the apply script (and its first `sudo -n`) can run.
 test fn a_host_without_the_rule_refuses_awaiting_capability_naming_it() -> Bool {
   match grant_admission(grants: witness_grants_missing(host: grant_host)) {
     ApplyAwaitingCapability { capability: c } =>
@@ -117,7 +114,6 @@ test fn a_host_without_the_rule_refuses_awaiting_capability_naming_it() -> Bool 
   }
 }
 
-// Positive control: the same host with the rule rendered-and-installed admits.
 test fn a_host_with_the_rendered_rule_admits() -> Bool {
   match grant_admission(grants: witness_grants_rendered(host: grant_host)) {
     ApplyAdmitted => true
@@ -125,7 +121,6 @@ test fn a_host_with_the_rendered_rule_admits() -> Bool {
   }
 }
 
-// gunbc.design_argument::fail_closed: a probe that cannot observe is unobserved, never covered.
 test fn an_unread_listing_refuses_as_unobserved_never_covered() -> Bool {
   match grant_admission(grants: witness_grants_decision_unobserved()) {
     ApplyAwaitingCapability { capability: c } => string_contains(s: c, pattern: "unobserved sudoers rule")
@@ -136,7 +131,6 @@ test fn an_unread_listing_refuses_as_unobserved_never_covered() -> Bool {
   }
 }
 
-// Listed by sudo but not rendered by us: admits, typed, printed as one countable plan.txt line.
 test fn a_rule_covered_outside_the_model_admits_and_is_printed() -> Bool {
   let g = witness_grants_outside_the_model(host: grant_host)
   let body = grant_plan_body(grants: g)
@@ -147,8 +141,6 @@ test fn a_rule_covered_outside_the_model_admits_and_is_printed() -> Bool {
     && string_contains(s: body, pattern: specimen_rule)
 }
 
-// Listed, but the drop-in (root:root 0440) was unreadable: covered-source-unobserved, admits,
-// printed -- and never counted as rendered.
 test fn listed_with_an_unreadable_dropin_admits_as_source_unobserved_not_rendered() -> Bool {
   let g = witness_grants_listed_installed_unreadable(host: grant_host)
   let body = grant_plan_body(grants: g)
@@ -159,20 +151,16 @@ test fn listed_with_an_unreadable_dropin_admits_as_source_unobserved_not_rendere
     && !string_contains(s: body, pattern: "# host-grants covered-outside-the-model (")
 }
 
-// The standing is a PREMISE: moving it moves the member-set fingerprint, so a plan taken over a
-// missing rule cannot be applied after the rule arrives (or the reverse) without a re-plan.
 test fn the_grant_standing_moves_the_member_set_fingerprint() -> Bool {
   fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_missing(host: grant_host)))
     != fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_rendered(host: grant_host)))
 }
 
-// The terminal agrees with admission: AwaitingCapability, not FullyApplied, over a missing rule.
 test fn the_plan_terminal_is_awaiting_capability_over_a_missing_rule() -> Bool {
   let body = grant_plan_body(grants: witness_grants_missing(host: grant_host))
   string_contains(s: body, pattern: "# host-grants missing (")
 }
 
-// Pairing: the fixture's rules are the renderer's, and srv3 has a host-wide rule set to cover.
 test fn the_specimen_rule_is_among_the_hosts_modeled_rules() -> Bool {
   fleet_converge_host_grant_rows(host: grant_host, grants: witness_grants_rendered(host: grant_host)) != []
 }
@@ -186,8 +174,6 @@ fn witness_blocked_shell(grants: HostGrantObservation) -> String {
   fleet_converge_apply_shell(request: r, terminal: AwaitingCapability { capability: "host-wide-sudo-grants" })
 }
 
-// GAP 3: a missing grant yields a refusal-only artifact: terminal AwaitingCapability AND an
-// executable body with no sudo line (the same request, rule installed, still carries them).
 test fn a_missing_grant_gives_an_artifact_with_no_sudo_line_and_an_awaiting_terminal() -> Bool {
   let blocked = witness_blocked_shell(grants: witness_grants_missing(host: grant_host))
   let covered = fleet_converge_apply_shell(request: grant_request(grants: witness_grants_rendered(host: grant_host)), terminal: FullyApplied)
@@ -197,7 +183,6 @@ test fn a_missing_grant_gives_an_artifact_with_no_sudo_line_and_an_awaiting_term
     && witness_effect_lines(shell: covered)
 }
 
-// GAP 2: grants observed as an account that is not the lease owner are not the owner's grants.
 test fn grants_observed_as_another_principal_refuse_naming_both() -> Bool {
   match grant_admission(grants: witness_grants_other_principal(host: grant_host)) {
     ApplyAwaitingCapability { capability: c } =>
@@ -206,16 +191,11 @@ test fn grants_observed_as_another_principal_refuse_naming_both() -> Bool {
   }
 }
 
-// GAP 2 (baseline): the principal is a premise, so a plan observed as another account cannot be
-// applied as the owner without a re-plan.
 test fn the_observing_principal_moves_the_member_set_fingerprint() -> Bool {
   fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_other_principal(host: grant_host)))
     != fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_rendered(host: grant_host)))
 }
 
-// GAP 1: sudo's decision, not the text of a listing: a Denied decision (non-root-only, an overriding
-// later rule, a password-requiring match all exit 1) is a missing grant even though a line naming the
-// command may exist elsewhere in the listing.
 test fn a_denied_decision_is_missing_even_when_the_drop_in_names_the_rule() -> Bool {
   let g = witness_grants_as(host: grant_host, login: witness_grant_owner(), decision: SudoDecisionDenied { reason: "overridden" }, installed: InstalledSudoersText { text: join(witness_grant_rendered_lines(host: grant_host), "\n") })
   match grant_admission(grants: g) {
@@ -236,10 +216,6 @@ fn witness_run(code: Int, out: String, err: String) -> SudoDecision {
   witness_run_under(version: witness_supported_version, code: code, out: out, err: err)
 }
 
-// THE -ll TEXT FIXTURES: recorded external facts (gunbc.design_argument::epistemic_humility), capture pr14345-sudo-raw-12np58fh, 2026-10-19T02:51:01Z,
-// sudo 1.9.16p2-3+deb13u2, locale C, listing principal `probe`. `witness_listing` reproduces the recorded layout
-// byte for byte (Sudoers entry: <file> / RunAsUsers / Options / Commands + tab argv / Matched) with the varied
-// field substituted; the six RECORDED specimens below are the verbatim bytes and are the discriminating controls.
 fn witness_listing(runas: String, options: String, command: String) -> String {
   concat("Sudoers entry: /etc/sudoers\n    RunAsUsers: ", concat(runas, concat("\n    Options: ", concat(options, concat("\n    Commands:\n\t", concat(command, concat("\n    Matched: ", concat(command, "\n"))))))))
 }
@@ -250,9 +226,6 @@ fn recorded_decision(code: Int, out: String) -> SudoDecision {
   sudo_decision_from_run(query: recorded_true_query, version: witness_supported_version, outcome: ProcessRan { observation: process_observation(exit_code: code, stdout: out, stderr: "") })
 }
 
-// Sudo version 1.9.15p5, recorded on srv1 by bright-moth-475 on 2026-10-19 (see extdeps.sudo.nopasswd_decision): the verbatim
-// stdout of ghrunner's self-listing `sudo -n -u ghrunner sudo -n -ll -u root <argv>` for the granted install argv (the `-U ghrunner`
-// form run as root gave identical stdout).
 data recorded_15p5_query: SudoDecisionQuery = SudoDecisionQuery { runas: "root" as NonEmptyStr, argv: ["/usr/bin/install" as NonEmptyStr, "-d" as NonEmptyStr, "-m" as NonEmptyStr, "00755" as NonEmptyStr, "-o" as NonEmptyStr, "ghrunner" as NonEmptyStr, "-g" as NonEmptyStr, "ghrunner" as NonEmptyStr, "/var/lib/gunbc/fleet-converge" as NonEmptyStr] }
 
 data recorded_15p5_stdout: String = "Sudoers entry: /etc/sudoers.d/gunbc-ghrunner\n    RunAsUsers: root\n    Options: !authenticate\n    Commands:\n\t/usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /var/lib/gunbc/fleet-converge\n    Matched: /usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /var/lib/gunbc/fleet-converge\n"
@@ -268,7 +241,6 @@ test fn recorded_15p5_srv1_nopasswd_listing_admits_under_its_banner() -> Bool {
   }
 }
 
-// PASSWD arm on 1.9.15p5, recorded in the noble chroot by sunny-gull-750 (same layout, Options: authenticate).
 test fn recorded_15p5_passwd_listing_needs_a_password() -> Bool {
   let out = "Sudoers entry: /etc/sudoers.d/p\n    RunAsUsers: root\n    Options: authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n"
   match sudo_decision_from_run(query: recorded_true_query, version: SudoVersionObserved { banner: "Sudo version 1.9.15p5" as NonEmptyStr }, outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: out, stderr: "") }) {
@@ -284,7 +256,6 @@ test fn recorded_15p5_denied_exit_one_is_denied() -> Bool {
   }
 }
 
-// CONTROL: the same recorded bytes under an unlisted banner stay Unobserved.
 test fn recorded_15p5_stdout_under_an_unlisted_banner_stays_unobserved() -> Bool {
   match recorded_15p5_under(banner: "Sudo version 1.9.14", code: 0, out: recorded_15p5_stdout) {
     SudoDecisionUnobserved { cause: _ } => true
@@ -292,7 +263,6 @@ test fn recorded_15p5_stdout_under_an_unlisted_banner_stays_unobserved() -> Bool
   }
 }
 
-// (a) `Defaults listpw=any` / `probe ALL=(root) NOPASSWD: /usr/bin/true` -> the only recorded admission.
 test fn recorded_a_genuine_nopasswd_admits() -> Bool {
   match recorded_decision(code: 0, out: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Options: !authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n") {
     SudoDecisionAdmits => true
@@ -300,7 +270,6 @@ test fn recorded_a_genuine_nopasswd_admits() -> Bool {
   }
 }
 
-// (b) `NOPASSWD: /usr/bin/false, PASSWD: /usr/bin/true`: lists with exit 0 and the short listing names the argv, yet authenticates.
 test fn recorded_b_passwd_beside_an_unrelated_nopasswd_needs_a_password() -> Bool {
   match recorded_decision(code: 0, out: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Options: authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n") {
     SudoDecisionNeedsPassword => true
@@ -308,7 +277,6 @@ test fn recorded_b_passwd_beside_an_unrelated_nopasswd_needs_a_password() -> Boo
   }
 }
 
-// (c) a later `PASSWD: /usr/bin/true` rule overrides an earlier NOPASSWD one: the recorded bytes equal (b).
 test fn recorded_c_a_later_passwd_override_needs_a_password() -> Bool {
   match recorded_decision(code: 0, out: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Options: authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n") {
     SudoDecisionNeedsPassword => true
@@ -316,7 +284,6 @@ test fn recorded_c_a_later_passwd_override_needs_a_password() -> Bool {
   }
 }
 
-// (d) `Defaults listpw=never` / `PASSWD: /usr/bin/true`: the recorded bytes again equal (b).
 test fn recorded_d_listpw_never_with_passwd_needs_a_password() -> Bool {
   match recorded_decision(code: 0, out: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Options: authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n") {
     SudoDecisionNeedsPassword => true
@@ -324,7 +291,6 @@ test fn recorded_d_listpw_never_with_passwd_needs_a_password() -> Bool {
   }
 }
 
-// (e) `(nobody) NOPASSWD:` only and (f) an explicit `!/usr/bin/true` denial both record exit 1, empty stdout and stderr.
 test fn recorded_e_wrong_run_as_is_denied() -> Bool {
   match recorded_decision(code: 1, out: "") {
     SudoDecisionDenied { reason: _ } => true
@@ -339,7 +305,6 @@ test fn recorded_f_explicit_denial_is_denied() -> Bool {
   }
 }
 
-// The unprivileged `sudo -V` capture: its first line is the banner the supported range names.
 test fn recorded_sudo_dash_v_probe_output_yields_the_supported_banner() -> Bool {
   match sudo_version_from_run(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "Sudo version 1.9.16p2\nSudoers policy plugin version 1.9.16p2\nSudoers file grammar version 50\nSudoers I/O plugin version 1.9.16p2\nSudoers audit plugin version 1.9.16p2\n", stderr: "") }) {
     SudoVersionObserved { banner: b } => (b as String) == "Sudo version 1.9.16p2"
@@ -351,8 +316,6 @@ fn witness_listing_decision(options: String) -> SudoDecision {
   witness_run(code: 0, out: witness_listing(runas: "root", options: options, command: "/usr/bin/install -d"), err: "")
 }
 
-// THE PURE MAPPING over sudo outputs. Exit 1 (non-root-only, overridden rule, explicit denial) is a refusal
-// for `-u root`; none of them is read as covered.
 test fn sudo_exit_one_is_denied_for_the_non_root_only_and_overridden_rule() -> Bool {
   match witness_run(code: 1, out: "", err: "Sorry, user brian is not allowed to execute '/usr/bin/install -d' as root") {
     SudoDecisionDenied { reason: _ } => true
@@ -367,7 +330,6 @@ test fn a_long_listing_with_authentication_waived_admits() -> Bool {
   }
 }
 
-// THE COUNTEREXAMPLE (review 5566380875): the command LISTS (exit 0, argv named) yet needs a password.
 test fn a_listed_command_that_requires_authentication_needs_a_password_not_admits() -> Bool {
   match witness_listing_decision(options: "authenticate") {
     SudoDecisionNeedsPassword => true
@@ -450,9 +412,6 @@ test fn an_absent_binary_is_unobserved_with_its_own_cause_not_a_missing_grant() 
   }
 }
 
-// END TO END: a listed-but-password-requiring rule refuses at admission naming the rule, moves the
-// fingerprint, and leaves an artifact with no sudo line and an AwaitingCapability terminal, even though
-// the installed drop-in names the rule.
 test fn a_rule_that_needs_a_password_refuses_and_leaves_no_sudo_line() -> Bool {
   let blocked = witness_grants_needs_password(host: grant_host)
   let refused = match grant_admission(grants: blocked) {

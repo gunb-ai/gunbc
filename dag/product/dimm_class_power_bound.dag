@@ -19,22 +19,6 @@ import extdeps.memory.types {
   dram_module_class_eq,
 }
 
-// THE CONSERVATIVE DIMM POWER CLASS BOUND (host thermal plan P2, finding B). It lives in the PRODUCT
-// layer because these rows are fleet-authored engineering policy, not figures any independently
-// versioned upstream (JEDEC, Samsung) asserts: the generic carrier DramClassPowerBound is extdeps
-// (extdeps.memory.types), the concrete roster is ours. Every row is a bet typed TranscribedUncited,
-// naming what would ground it. Consumer: product.node_power_envelope dimm_power, used whenever the
-// module has no CITED part-specific current evidence.
-//
-// The plan's estimate is 8 to 12 W per 64 GB stick under load; rows sit at or above the top of that
-// range so a bound never undercounts heat. The extended figure is the normal figure plus the
-// doubled-refresh increment for 85 to 95 C. A module no row covers has NO bound.
-//
-// PARTIAL-LOAD EVIDENCE, NOT A LOAD FIGURE (operator 2026-12-07). The board regulators' DIMM rails, read from the
-// BMC on the five Altra hosts (gunbc.fleet.fleet_cpu_heat_rejection's BmcRegulatorRails readings, taken by
-// gunbc.bmc.altrad8ud_rail_power), come to about 2 to 5 W per stick under that morning's partial load -- under every
-// row below that covers those sticks, as a partial-load reading must be. They do not discharge the read obligation
-// and they replace no row: a row bounds a stick under load, and these sticks were not under load.
 data dimm_class_bound_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "per-part IDD table from the vendor module datasheet, or a bench-measured stick under load: the class ceiling is an engineering bound, not a read figure" as NonEmptyStr,
 }
@@ -67,8 +51,6 @@ fn dram_class_bound_applies(row: DramClassPowerBound, module: DramModuleCatalogR
     && byte_size_count(b: module.capacity_bytes) <= byte_size_count(b: row.max_capacity)
 }
 
-// ZERO, ONE OR MANY, and many is a refusal: two rows tied at the tightest capacity ceiling would
-// otherwise be resolved by the order they were authored in.
 type DramClassBoundSelection
   = NoCoveringClassBound
   | ExactlyOneClassBound { bound: DramClassPowerBound }

@@ -19,12 +19,6 @@ import gunbc.source_layout {
 }
 import gunbc.source_layout_namespaces { layout_namespaces }
 
-// THE ADAPTER FROM THE REPOSITORY'S STORAGE POLICY (gunbc.source_layout, a dag-tree module with no
-// imports) TO THE GENERIC STORAGE TYPES (v2.compiler.source_authority). The policy cannot name
-// SourceRootRef: it is imported by v2-compiled entries, and a dag module importing v2 is the
-// direction the storage lookup refuses. So the two vocabularies meet here, in the v2 tree where
-// both are importable, and nowhere else. The rule itself is source_authority module_file; this
-// module only binds it to the repository's tree directories.
 fn source_root_ref_of_layout_tree(tree: LayoutTree) -> SourceRootRef {
   match tree {
     LayoutTreeV2 => V2Tree
@@ -60,12 +54,10 @@ fn repository_storage_layout() -> SourceStorageLayout {
   )
 }
 
-// The directory, relative to the repository root, a logical tree is bound to.
 fn repository_tree_directory(tree: SourceRootRef) -> String {
   layout_tree_directory(tree: layout_tree_of_source_root_ref(tree: tree))
 }
 
-// A module file as a repository-relative path.
 fn repository_path_of_module_file(file: ModuleFileRef) -> String {
   concat(repository_tree_directory(tree: file.tree), "/", file.relative_path)
 }
@@ -74,8 +66,6 @@ fn repository_tree_owns_path(tree: SourceRootRef, path: String) -> Bool {
   path.starts_with(prefix: concat(repository_tree_directory(tree: tree), "/"))
 }
 
-// The logical file a repository-relative path denotes, or Absent when the path lies under no
-// governed tree. The trees are disjoint directories, so at most one owns a path.
 fn repository_module_file_of_path(path: String) -> Optional<ModuleFileRef> {
   match list_head(xs: [V2Tree, DagTree] |> filter(fn(tree) { repository_tree_owns_path(tree: tree, path: path) })) {
     Present { value: tree } => {
@@ -86,11 +76,6 @@ fn repository_module_file_of_path(path: String) -> Optional<ModuleFileRef> {
   }
 }
 
-// The governed tree a command-line source-root argument denotes: the argument is the tree's own
-// directory, spelled relative to the repository root or under any parent, with or without a trailing
-// separator. The trees are the policy's (gunbc.source_layout), so the directory names are read from
-// it and are not spelled again here. An argument that denotes no governed tree is Absent and the door
-// refuses it; a directory is never guessed to be a tree by what it contains.
 fn repository_root_argument_names_tree(tree: SourceRootRef, argument: String) -> Bool {
   let directory = repository_tree_directory(tree: tree)
   let trimmed =

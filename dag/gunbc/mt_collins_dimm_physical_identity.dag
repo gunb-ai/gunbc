@@ -22,9 +22,6 @@ import extdeps.ampere.mt_collins_getting_started_guide.dimm_layout {
   chassis_figure_orientation, motherboard_photo_colours,
 }
 
-// These are results of a bounded documentation survey, not properties of the board.
-// Re-read basis and exact document/figure citations: docs/plans/mt-collins-dimm-physical-identity.md.
-// Neither arm can be consumed as a label or a connector colour.
 type MtCollinsPhysicalIdentificationGap
   = ConnectorSilkscreenNotEstablished { basis: NonEmptyStr }
   | PhysicalColourRoleNotEstablished { basis: NonEmptyStr }
@@ -62,8 +59,6 @@ fn connector_occurrences(connectors: List<Nat>, connector: Nat) -> Nat {
   fold(connectors, init: 0, f: (acc, c) => if c == connector { acc + 1 } else { acc })
 }
 
-// Lookup uses identity equality, never arithmetic on J-numbers or SMBIOS locator order.
-// Parameters admit missing, duplicate and cross-socket fixtures on the actual join path.
 fn resolve_dimm_diagram_identity(connector: Nat, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> MtCollinsDimmIdentityOutcome {
   let layout_count = fold(banks, init: 0, f: (acc, bank) => acc + connector_occurrences(connectors: bank.connectors_left_to_right, connector: connector))
   let matching_banks = filter(banks, bank => connector_occurrences(connectors: bank.connectors_left_to_right, connector: connector) > 0)
@@ -103,9 +98,6 @@ fn resolve_dimm_diagram_identity(connector: Nat, banks: List<MtCollinsDimmFigure
   } } } }
 }
 
-// A population with even one unresolved connector yields no partial set of instructions.
-// The success arm still carries documentary gaps: diagram resolution is NOT physical
-// silkscreen verification and does not authorize a colour-only installation instruction.
 type MtCollinsDimmPopulationIdentity
   = PopulationDiagramResolved {
       population: MtCollinsDimmPopulationRow,
@@ -156,7 +148,6 @@ fn population_diagram_identity(population: MtCollinsDimmPopulationRow) -> MtColl
   } }
 }
 
-// Executable inspection entry point; the operator UI is the declared frontier below.
 fn sixteen_dimm_diagram_identity() -> MtCollinsDimmPopulationIdentity {
   population_diagram_identity(population: mt_collins_population_16_dimms)
 }

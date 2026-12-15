@@ -63,59 +63,29 @@ import extdeps.systemd.systemd_run {
 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
-// THE DECLARED RESIDUAL OF gunbc.recurring_failure_mode.build_cache_key_includes_the_absolute_checkout_path
-// AT ITS CURRENT RUNG, held as data in the instrument that joins on it by crate name (a count would pass
-// a regression from 95 hits to 1). It lives here rather than in that ledger row because a ledger row is a
-// design record that code does not import; the row explains these values and cites this module.
-// Read from the unit's own sccache server log, run 38882112700 (head 4ee0cd774a), arms B, C and E.
-// The log names 8 path-sensitive crates for E (proc_macro2 and the 7 workspace crates) where the Rust
-// stat counts 7 misses; the difference is not explained and is not asserted here.
 data build_cache_residual_manifest_dir_crates: List<String> = [
   "proc_macro2", "v1_compiler", "v1_stage0_extdeps_languages", "v1_stage0_runtime",
   "v1_stage0_std_core", "v1_stage0_std_surface", "v1_stage0_v1_artifact", "v1_stage0_v1_infer",
 ]
 
-// Registry crates whose build script's OUT_DIR is read by env!(\"OUT_DIR\") (the compile reads it, so sccache
-// hashes it) and lies under the per-identity target. Reproduced on a toy crate; the per-crate attribution
-// of the nine is by the build-script shape of each, not yet read from its source.
 data build_cache_residual_out_dir_crates: List<String> = [
   "serde", "serde_core", "serde_json", "im", "toml", "toml_datetime", "toml_edit", "serde_spanned", "ureq",
 ]
 
-// THE REUSE FLOOR, the ledger row's own words: 95 of 111 Rust compiles reused across identities is the
-// attainable ceiling today (runs 38882112700 and 38972144260). An arm that builds nothing has an empty miss
-// set that passes the identity join trivially, so each of B, C and E must also reach this many hits.
 data build_cache_residual_reuse_floor: Int = 95
 
-// WAVE-0 B: drive the real compute_run_unit through a cold cargo release of work_default_build.
-// Bus presence, refusal, and launcher_env bindings are THIS FOLD; the unit launch is
-// gunbc.compute.work_provider_local compute_run_unit, not a copy. No bus is ExitFailure code 2
-// (gunbc test: no observation). Each run's frame is its unix-millis reading, and its instance root
-// is /tmp/gunbc_compute_<frame> (std.materialization_store_grant materialization_store_frame_root),
-// so target_dir is empty at start and nothing the run writes lands in the persistent workspace.
-
-// THE UNIT GRANT IS ONE BYTESIZE. compute_run_unit takes Kibibyte; the dispatch job cgroup must
-// admit that grant PLUS the wet CliWire evaluator that launches systemd-run --user. Those two
-// quantities are derived here so a later edit cannot retune the unit without the job wall, or
-// size the job wall to the grant alone (review 79835).
 data compute_run_unit_cold_unit_grant_bytes: ByteSize = gibibyte_to_byte_size(g: gibibyte(count: 16))
 
 fn compute_run_unit_cold_unit_grant() -> Kibibyte {
   kibibyte_from_byte_size_floor(b: compute_run_unit_cold_unit_grant_bytes)
 }
 
-// POLICY BUDGET for the gunbc process and systemd-run --user that sit outside the unit MemoryMax.
-// Not native_step_memory_headroom: that row is slot MemoryHigh minus the compiler trip, a different
-// subject. One gibibyte, as a declared launcher reservation, not a measured RSS.
 data compute_run_unit_cold_launcher_headroom: ByteSize = gibibyte_to_byte_size(g: gibibyte(count: 1))
 
 fn compute_run_unit_cold_job_memory_demand() -> ByteSize {
   measure_add(a: compute_run_unit_cold_unit_grant_bytes, b: compute_run_unit_cold_launcher_headroom)
 }
 
-// THE PRODUCTION ROOT IS THE PROD-ROLE HOLDER'S, resolved through the role, never srv1 by name
-// (gunbc.recurring_failure_mode a_test_deployment_acts_on_the_prod_deployments_state). An unresolved
-// role answers true: a run that cannot tell where production lives refuses rather than risk it.
 fn path_is_under_production_instance_root(path: String) -> Bool {
   match prod_role_realization() {
     ProdRoleRealizationRefused { cause: _ } => true
@@ -223,13 +193,6 @@ fn prepare_checkout(instance: HostDashboardInstance, layout: ComputeLayout, head
   }
 }
 
-// THE COLD ARM'S SECOND HALF, DRIVEN ON THE REAL UNIT'S OWN OUTPUTS (pairing obligation: the
-// supplied-outcome commit in test.claim.compute.attempt_lifecycle_wet_witness reuse_commit owes this
-// inhabitance). The unit compute_run_unit just ran built the tree; its declared outputs are captured
-// from THIS identity's owned target by compute_return_outputs, committed by compute_store_commit under
-// the request the real toolchain and tree name, and the production leaf must then ATTACH to that
-// record. Returns "" when all of that held, otherwise what stopped it. Deleting the commit makes the
-// leaf enter production (ProvideFresh), which this refuses.
 fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout, head: String, exec_log: String) -> String {
   match compute_store(instance: instance) {
     Absent => "the hermetic instance declares no compute store"
@@ -239,7 +202,6 @@ fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout
         ToolchainObserved { toolchain: observed } =>
           match compute_resolve_subject(instance: instance, commit: head) {
           SubjectResolutionRefused { detail } => join(["subject unresolved: ", detail], "")
-          // The build is keyed on the build slice, as production keys it (compute_provide_admitted).
           SubjectResolved { subject: _, build_subject: subject, toolchain_file } =>
           match work_toolchain_requirement(toolchain_file: toolchain_file, target_triple: work_target_triple(target: TargetIsExecutingHost, observed: observed)) {
           ToolchainRequirementRefused { cause } => cause
@@ -249,7 +211,6 @@ fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout
             ToolchainAdmitted { admitted: toolchain } => {
               let op = work_default_build()
               let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: compute_shared_os_isolation)
-              // The hermetic frame root holds no store yet (a durable host volume is provisioned ahead of the first request).
               let staged = mkdir_ok(instance: instance, path: materialization_store_root_path(root: store.root)) && mkdir_ok(instance: instance, path: layout.staging_dir) && match compute_producer_leases_reading_path(reading: layout.leases, identity: "") {
                 Absent => false
                 Present { value: lease_dir } => mkdir_ok(instance: instance, path: lease_dir)
@@ -471,8 +432,6 @@ fn cold_unit_run(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchainHom
   cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, frame: frame, identity: to_string(value: frame), checkout_at: none, target_at: none, stable_at: none, stop_observations: stop_observations)
 }
 
-// The layout with its checkout placed at a caller-chosen absolute path; every other piece (target,
-// lease, attempts) stays this identity's own, so only the source path the build presents to rustc moves.
 fn layout_with_checkout(layout: ComputeLayout, checkout: String) -> ComputeLayout {
   ComputeLayout {
     root: layout.root,
@@ -488,8 +447,6 @@ fn layout_with_checkout(layout: ComputeLayout, checkout: String) -> ComputeLayou
   }
 }
 
-// Likewise for the cargo target directory (the --target-dir the unit's cargo is given): a control only,
-// run sequentially after the original owner's target is moved aside, never a shared writable target.
 fn layout_with_target(layout: ComputeLayout, target: String) -> ComputeLayout {
   ComputeLayout {
     root: layout.root,
@@ -505,7 +462,6 @@ fn layout_with_target(layout: ComputeLayout, target: String) -> ComputeLayout {
   }
 }
 
-// The crates the unit's own sccache server logged a cache miss for ("[<crate>]: Cache miss in ...").
 fn missed_crates(path: String) -> String {
   match compute_exec(program: grep_program().invocation as String, workdir: ".", args: ["-h", "Cache miss in", path]) {
     ComputeExecOk { stdout, stderr: _ } => stdout
@@ -514,8 +470,6 @@ fn missed_crates(path: String) -> String {
   }
 }
 
-// The crate names an arm's unit server logged a cache miss for, read back out of that arm's text. Absent when
-// the log could not be read (grep exit above 1, or no section at all): the join below then reports no observation.
 fn arm_miss_set(text: String) -> List<String>? {
   if string_contains(s: text, pattern: "none read (grep exit") || !string_contains(s: text, pattern: "sccache missed (server log):") {
     none
@@ -533,9 +487,6 @@ fn miss_set_within(missed: List<String>, declared: List<String>) -> Bool {
   fold(missed, init: true, f: (ok, c) => ok && contains(declared, c))
 }
 
-// sccache prints no "Cache misses (Rust)" line when an arm missed nothing (run 38988326364: A2 hits=111 and D hits=111
-// carry only the hits line). So zero misses is READ from a present hits line with no miss line; a text carrying
-// NEITHER line is no observation, never zero misses (gunbc.design_argument::fail_closed: no fabricated default).
 fn arm_rust_misses_are_zero(text: String) -> Bool {
   match rust_sccache_misses(text: text) {
     Present { value: m } => m == 0
@@ -643,16 +594,11 @@ fn cold_unit_run_at(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchain
                         bytes: "compute-run-unit-cold: systemd-run option words refused",
                         exit: ExitFailure { code: 1, reason: "unit launch refused" },
                       }
-                    // A stop observation that cannot be rendered refuses the LAUNCH, and the instrument says
-                    // so distinctly: a seat started without its stop hook would leave a charge no one can
-                    // witness the end of, which is a different failure than malformed option words.
                     ComputeUnitStopObservationRefused { cause: cause } =>
                       CliWirePrintable {
                         bytes: join(["compute-run-unit-cold: stop observation refused: ", cause], ""),
                         exit: ExitFailure { code: 1, reason: "stop observation refused" },
                       }
-                    // This instrument launches no leased unit, so neither lease arm is reachable from it; each is
-                    // still answered as itself rather than folded into another refusal.
                     ComputeUnitLeaseRefused { cause: cause } =>
                       CliWirePrintable {
                         bytes: join(["compute-run-unit-cold: lease refused: ", cause], ""),
@@ -724,11 +670,6 @@ fn cold_unit_run_at(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchain
       }
 }
 
-// WHAT THIS INSTRUMENT OBSERVES ABOUT REUSE. sccache hits, read from the SAME server the unit's
-// cargo used (endpoint compute_user_sccache_server_uds, set on the unit by compute_run_unit); a bare
-// `sccache --show-stats` from the launcher asks a different server. Result-store reuse and the
-// VerifiedBuildBinaries handoff are NOT observed here: each identity gets a fresh target and
-// checkout, so the only reuse this fold can see is sccache's.
 type SccacheUnitReading
   = SccacheUnitServed { executed: Int, hits: Int, misses: Int }
   | SccacheUnitUnobserved { reason: String }
@@ -746,11 +687,6 @@ fn sccache_stat_value(text: String, label: String) -> Int? {
     })
 }
 
-// The unit's sccache server is auto-spawned by the client inside the unit's cgroup and is reaped
-// with it (KillMode=control-group, gunbc.compute.unit_bounds), and `sccache --show-stats` with no
-// listener prints a plausible all-zero table. So the stats are read by the unit's own ExecStop=
-// (systemd.service(5): always performed after a successful start, before the cgroup is reaped), with
-// the unit's own SCCACHE_SERVER_UDS.
 fn sccache_reading_from(text: String) -> SccacheUnitReading {
   match sccache_stat_value(text: text, label: "Compile requests executed") {
     Absent => SccacheUnitUnobserved { reason: "no 'Compile requests executed' line in the unit's own stats output" }
@@ -792,8 +728,6 @@ fn sccache_reading_wire(label: String, r: SccacheUnitReading) -> String {
   }
 }
 
-// Two identities back to back in ONE dispatch: same slot, uid and cache directory. Only the second
-// unit carries SccacheStatsAtStop, so its reading is that unit's own server's whole counters, not a difference.
 fn cold_two_identity_exit(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchainHomes, first_frame: Int) -> CliWireResponse {
   let first = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, frame: first_frame, stop_observations: [NoStopObservation])
   if !cold_run_succeeded(r: first) {
@@ -836,8 +770,6 @@ fn rust_sccache_misses(text: String) -> Int? {
   sccache_stat_value(text: text, label: "Cache misses (Rust)")
 }
 
-// Removes the checkout at `path` from the invoking repository's worktree list. Used between builds
-// so the next build at that path is a fresh checkout.
 fn drop_checkout(toolchain_homes: IsolatedJobToolchainHomes, frame: Int, path: String) -> String {
   let probe = fleet_compute_hermetic_dashboard_instance_at(workspace: "." as FilePath, frame: frame, toolchain_homes: toolchain_homes)
   let workspace = observe_workspace(instance: probe)
@@ -885,8 +817,6 @@ fn same_path_target_aside(toolchain_homes: IsolatedJobToolchainHomes, frame: Int
   }
 }
 
-// An arm's Rust reading: sccache prints a "(Rust)" line only for a nonzero count, so a Rust line
-// absent beside the other present is a zero, not an unobservation.
 fn arm_rust_hits(text: String) -> Int? {
   match rust_sccache_hits(text: text) {
     Present { value: h } => Present { value: h }
@@ -909,12 +839,6 @@ fn arm_failed(bytes: String, reason: String) -> CliWireResponse {
   CliWirePrintable { bytes: bytes, exit: ExitFailure { code: 1, reason: reason } }
 }
 
-// THE PRODUCTION-SHAPED FIX ARMS: two identities (fresh frames, each with its own backing checkout and
-// target) build in the user-manager transient unit with BindPaths= making ONE stable checkout and ONE stable
-// target path visible inside each unit, so the paths sccache hashes are identical while nothing is shared
-// between units. F1 fills the cache cold; F2 is the second identity. Both must show the same Rust hits as a
-// warm build (checked by the caller against A2), and each unit must write only its own backing target
-// (stable_target_written_on_host=false, own_target_written=true in each arm's lines).
 type StableArmsReading = StableArmsRead { text: String, f2_hits: Int?, wrote_only_own: Bool } | StableArmsNoFrame { text: String }
 
 fn stable_path_arms(runtime_dir: FilePath, homes: IsolatedJobToolchainHomes, stable_root: String) -> StableArmsReading {
@@ -945,27 +869,11 @@ fn stable_path_arms(runtime_dir: FilePath, homes: IsolatedJobToolchainHomes, sta
   }
 }
 
-// CAUSE-CONFIRMATION CONTROL FOR C9, all four cells of {identity, path} in ONE dispatch on one
-// slot and cache. A1 fills the cache (identity A at path PA). Then, each build cold:
-//   A2: identity A at PA              (same identity, same path)       expect Rust hits > 0
-//   B : identity B at PA              (different identity, same path)  expect Rust hits > 0 if path is the cause
-//   C : identity A at path PC != PA   (same identity, different path)  expect Rust hits = 0 if path is the cause
-// B's checkout is placed at PA through layout_with_checkout; B keeps its own instance root, target
-// and lease. Path-only causation is: A2 > 0, B > 0, C = 0. Exit 0 iff that holds.
-// THE PREMISE OF THE DECLARED RESIDUAL, READ FROM THE UPSTREAM FACT RECORD. The 16 declared misses
-// (gunbc.recurring_failure_mode.build_cache_key_includes_the_absolute_checkout_path) are the attainable
-// ceiling only while sccache hashes CARGO_* env into the Rust key and SCCACHE_BASEDIRS does not strip
-// CARGO_MANIFEST_DIR. If either fact differs (a sccache bump changed the key), the declared residual is
-// stale and a pass over it would certify the wrong ceiling: refuse with exit 2 instead.
 fn same_path_premise_refusal(facts: SccacheRustKeyFacts) -> Optional<String> {
   if facts.cargo_prefixed_env_enters_key && !facts.basedirs_strips_cargo_manifest_dir { Absent }
   else { Present { value: "premise changed: re-derive the residual (extdeps.cache.sccache sccache_rust_key_facts no longer has cargo_prefixed_env_enters_key=true and basedirs_strips_cargo_manifest_dir=false)" } }
 }
 
-// The F arms are the observation of the RFM row's next-rung trigger ("per-unit path virtualization available to
-// user-manager units"). While BindPaths is refused (226/NAMESPACE) f2_hits is absent and nothing is written to the
-// host stable path: the residual ceiling stands. An F2 that built means the wall lifted, so the ceiling must be
-// re-derived (exit 2, not green); an F build that wrote the host stable path breaks the isolation the arm claims.
 fn stable_arm_refusal(f2_hits: Int?, wrote_only_own: Bool) -> Optional<String> {
   match f2_hits {
     Absent => Absent

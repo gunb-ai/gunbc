@@ -72,37 +72,7 @@ import v2.std.node {
   symbol_lexeme
 }
 
-// A SERVICE'S REALIZATION, BESIDE ITS INTERFACE AND NEVER INSIDE IT (XL-2 PR3a;
-// docs/plans/service-interface-and-uses-carriers.md, "Realization: a sibling node"). A service lowers
-// to its interface, a named product of operation Arrows. Its realization members -- transport,
-// config, exit, response, mock_response and each output's `from "key"` -- are a different fact (
-// gunbc.design_argument::interface_realization_policy: interface, realization and policy are three facts), so they lower into a sibling that
-// MIRRORS the operation path under an unspellable root (ruling 2026-10-02, MIRROR):
-//
-//   <realization> -> <namespace body> { shell -> <namespace body> { Find -> LEAF } }
-//   LEAF  = Conj { Run -> ENTRY, ..., <realization-config> -> CONFIG? }
-//   ENTRY = Conj { <realization-transport> -> TRANSPORT, <status-arms> -> ARMS?, <mock-arms> -> ARMS?, <projection> -> ROWS? }
-//
-// The mirror keys an entry by the operation's path structurally -- the path std.operation_argv
-// OperationRef names at run time -- so no second identity is minted. Its prefix bodies are the spine's
-// marked namespace bodies, so services sharing a prefix merge through the spine's one merge rule. The
-// root is unspellable, so no source can name an entry, and v2.compiler.symbol_index_fill indexes nothing
-// beneath it: an entry is not a declaration and can neither collide with nor shadow the operation.
-//
-// This module owns the sibling's labels and its conformance wall. The vocabularies the wall admits are
-// their homes' (std.fidelity TransportClass for the kind; extdeps.transports.<kind> for each kind's
-// binding fields, output channels and exit patterns; extdeps.ietf.http_semantics HttpStatusClass for a
-// response class), read here and never restated.
-//
-// STANDING (gunbc.design_argument::consumption): a declared frontier. Its consumers by execution in 3a are this wall and
-// v2.test.claim.service_realization_conformance; its production consumer is 3b's lowering
-// (v2.compiler.body_lowering_fold body_lower_service_decl), which emits the sibling and runs this wall on
-// it. TRIGGER: 3b lands. If 3b is abandoned the sibling's labels and this wall are deleted.
 
-
-// THE TRANSPORT KIND IS std.fidelity TransportClass, spelled by the surface keyword the grammar admits
-// (v2.extdeps.languages.dag dag_grammar_transport_kind_expr). The match is exhaustive, so a class added
-// there must be decided here; InterfaceStub and Unknown are not authored kinds and have no keyword.
 fn transport_class_keyword(class: TransportClass) -> Optional<Symbol> {
   match class {
     ShellLocal => optional_present(value: symbol_intern_lexeme(lexeme: "shell"))
@@ -121,9 +91,6 @@ fn transport_class_keyword_is(class: TransportClass, label: Symbol) -> Bool {
   }
 }
 
-// A kind with a declared binding (a home naming its authored fields). `local` is an admitted keyword
-// with none -- no corpus operation uses it -- so it refuses as unmodeled rather than being read as a
-// neighbour's binding.
 type DeclaredTransport
   = DeclaredShell
   | DeclaredRest
@@ -136,8 +103,6 @@ fn declared_transport_of_keyword(label: Symbol) -> Optional<DeclaredTransport> {
   else { optional_absent() }
 }
 
-// A `from "key"` on rest names a member of the decoded body (RFC 8259 member names are open); on shell
-// and file it names one of the transport's closed output channels.
 fn declared_transport_admits_wire_key(kind: DeclaredTransport, key: String) -> Bool {
   match kind {
     DeclaredShell => match shell_output_channel_of_key(key: key) { Present { value: _ } => true  Absent => false }
@@ -146,23 +111,10 @@ fn declared_transport_admits_wire_key(kind: DeclaredTransport, key: String) -> B
   }
 }
 
-// The "Nxx" spelling of a status class from its leading digit (RFC 9110 section 15): the digit's
-// canonical decimal rendering via the declared std.integer::int_to_decimal_string conversion,
-// suffixed with `xx`, interned as a Symbol. This is the single source of the "Nxx" spelling. It is
-// shared by http_status_class_label and the body-lowering status-class atom
-// (v2.compiler.body_lowering_fold.body_lower_status_class_atom_optional), which previously forked
-// the same shape using the undeclared bare stringify `to_string` (gunbc.design_argument::
-// closed_grounded_substrate: a bare stringify is the undeclared conversion the grounded substrate
-// rules out; int_to_decimal_string is the declared one). The digit is rendered verbatim -- NO
-// restriction is added on which digits are accepted, so behavior is unchanged (7 still yields "7xx").
-// int_to_decimal_string returns the kernel host String, the same carrier the bare to_string produced,
-// so this is not a text crossing and needs no unfold.
 fn status_class_label_of_digit(digit: Int) -> Symbol {
   symbol_intern_lexeme(lexeme: concat(int_to_decimal_string(value: digit), "xx"))
 }
 
-// A response class spelled as its leading digit then `xx` (RFC 9110 section 15), projected from the
-// class so the spelling has one source.
 fn http_status_class_label(class: HttpStatusClass) -> Symbol {
   status_class_label_of_digit(digit: http_status_class_digit(class: class))
 }
@@ -176,9 +128,6 @@ fn http_status_class_of_label(label: Symbol) -> Optional<HttpStatusClass> {
   else { optional_absent() }
 }
 
-// THE NODE SHAPES THIS WALL DISTINGUISHES, read by one exhaustive match over v2.std.node NodeKind and
-// Connective, so a connective or behavior added there must be decided here and no reading in this module
-// hides one behind a wildcard arm.
 type RealizationNodeShape
   = ShapeAtom { identity: Symbol }
   | ShapeConj
@@ -202,15 +151,6 @@ fn realization_connective_shape(c: Connective) -> RealizationNodeShape {
   }
 }
 
-// A STATUS PATTERN IS DECODED INTO ITS TRANSPORT'S OWN TYPE, and admitted only when it decodes: shell
-// into extdeps.transports.shell ShellExitPattern, rest into extdeps.transports.rest RestResponseStatus. The
-// decoded value is the single reading of the pattern (gunbc.design_argument::fail_closed: derive, do not re-check). An exact
-// code is a Conj carrying one int literal, read by the dag language's own int reader. On shell it is an
-// exit status on its own integer route (extdeps.process.posix_exit), never an HTTP type; on rest it is
-// admitted only through std.types http_status_of, so 99 and 600 do not decode. A class (`5xx`) is a
-// self-identified Atom that decodes only on rest, to extdeps.ietf.http_semantics HttpStatusClass;
-// `nonzero` is a self-identified Atom that decodes only on shell. The file transport observes no status.
-// A pattern that does not decode refuses at the pattern (service_realization_status_pattern_not_of_transport).
 type DecodedStatusPattern
   = DecodedShellExit { pattern: ShellExitPattern }
   | DecodedRestStatus { status: RestResponseStatus }
@@ -271,7 +211,6 @@ fn rest_response_status_of(pat: Node) -> Optional<RestResponseStatus> {
   }
 }
 
-// The exact code a { <status-code> -> int literal } Conj carries, when it carries exactly that.
 fn status_code_int_optional(pat: Node) -> Optional<Int> {
   if count(pat.children) != 1 {
     optional_absent()
@@ -288,10 +227,6 @@ fn status_code_int_optional(pat: Node) -> Optional<Int> {
   }
 }
 
-// `argv` carries the shared argv vocabulary's cause (std.operation_argv ArgvRefusalCause) when the
-// refusal is a shell argv's, and is Absent otherwise.
-// An entry the strict wall refuses only for an operation-grain argv cause: `name` is the operation's
-// label, `refusal` the located refusal (at the offending argv).
 type UnrealizableOperation {
   name: Symbol
   refusal: RealizationRefusal
@@ -315,7 +250,6 @@ fn realization_refusal_diagnostic(r: RealizationRefusal) -> Diagnostic {
   Diagnostic { reason: r.reason, at: node_locus(node: r.at), correction: Unavailable { reason: ExternalContractUnknown } }
 }
 
-// The first refusal, in authored order; Absent when every member conforms.
 fn realization_first_refusal(acc: Optional<RealizationRefusal>, next: fn() -> Optional<RealizationRefusal>) -> Optional<RealizationRefusal> {
   match acc {
     Present { value: _ } => acc
@@ -331,8 +265,6 @@ fn named_label(e: Edge) -> Optional<Symbol> {
   }
 }
 
-// An operation's declared output fields: the named members of its Arrow's codomain, the second
-// Positional child (v2.std.arrow_signature declared_signature_arrow builds [domain, codomain, order]).
 fn operation_output_names(op: Node) -> List<Symbol> {
   let walk = fold(op.children, init: positional_walk_initial(), f: fn(acc, e) { positional_walk_step(acc: acc, e: e) })
   match walk.second {
@@ -341,9 +273,6 @@ fn operation_output_names(op: Node) -> List<Symbol> {
   }
 }
 
-// Its declared inputs: the binder names of its domain, the first Positional child. An operation
-// lowered through body_lower_operation_params has the one binder ^operation_input whose target is
-// the input payload; the names a transport hole binds are that payload's fields (XL-2 3b-ii).
 fn operation_input_names(op: Node) -> List<Symbol> {
   let walk = fold(op.children, init: positional_walk_initial(), f: fn(acc, e) { positional_walk_step(acc: acc, e: e) })
   match walk.first {
@@ -414,18 +343,10 @@ fn symbol_in(xs: List<Symbol>, s: Symbol) -> Bool {
   fold(xs, init: false, f: fn(acc, x) { acc || (x == s) })
 }
 
-// THE WALL. `interface` is the service's leaf (Conj { Op -> Arrow }) and `realization` is its mirror
-// leaf. Every entry names an operation of the interface, at most once; every entry carries exactly one
-// transport of a kind with a declared binding; every member reads in that kind's vocabulary. Located at
-// the offending node; the first refusal in authored order.
 fn service_realization_refusal(interface: Node, realization: Node) -> Optional<RealizationRefusal> {
   realization_judgment_strict(j: service_realization_judgment(interface: interface, realization: realization))
 }
 
-// THE WALL RUN ONCE. A refusal whose cause is OPERATION-grain (std.operation_argv argv_refusal_cause_grain)
-// is not a service defect: it makes that one operation unrealizable and is collected in `unrealizable`
-// (authored order, located at the offending argv). Every other refusal is service-fatal; `fatal` is the
-// first of them.
 type RealizationJudgment {
   fatal: Optional<RealizationRefusal>
   unrealizable: List<UnrealizableOperation>
@@ -459,7 +380,6 @@ fn realization_judgment_fatal(acc: RealizationJudgment, r: RealizationRefusal) -
   RealizationJudgment { fatal: realization_first_refusal(acc: acc.fatal, next: fn() { optional_present(value: r) }), unrealizable: acc.unrealizable }
 }
 
-// The strict reading: any refusal, a service-fatal one first.
 fn realization_judgment_strict(j: RealizationJudgment) -> Optional<RealizationRefusal> {
   match j.fatal {
     Present { value: _ } => j.fatal
@@ -471,7 +391,6 @@ fn realization_judgment_strict(j: RealizationJudgment) -> Optional<RealizationRe
   }
 }
 
-// Only a shell argv refusal carries a cause, and the cause declares its own grain.
 fn realization_refusal_grain(r: RealizationRefusal) -> ArgvRefusalGrain {
   match r.argv {
     Present { value: cause } => argv_refusal_cause_grain(cause: cause)
@@ -479,8 +398,6 @@ fn realization_refusal_grain(r: RealizationRefusal) -> ArgvRefusalGrain {
   }
 }
 
-// Within one entry the most severe refusal is reported, so an operation-grain cause never hides a
-// service-fatal defect authored after it.
 fn realization_most_severe(acc: Optional<RealizationRefusal>, next: fn() -> Optional<RealizationRefusal>) -> Optional<RealizationRefusal> {
   match acc {
     Absent => next()
@@ -517,9 +434,6 @@ fn realization_leaf_member_refusal(interface: Node, member: Edge) -> Optional<Re
   }
 }
 
-// Service-grain configuration: a nonempty Conj of named values. Its field names are the grammar's
-// closed set (v2.extdeps.languages.dag dag_grammar_service_config_field_name_expr), which the lowering
-// reads; the values are ordinary expressions whose references resolve.
 fn realization_config_refusal(config: Node) -> Optional<RealizationRefusal> {
   realization_require_conj(n: config, reason: ^service_realization_config_malformed, proceed: fn() {
     if (count(config.children) > 0) && all_names_distinct(children: config.children) { optional_absent() }
@@ -527,7 +441,6 @@ fn realization_config_refusal(config: Node) -> Optional<RealizationRefusal> {
   })
 }
 
-// Call `proceed` when the node is a Conj; any other shape refuses with `reason`, at the node.
 fn realization_require_conj(n: Node, reason: Symbol, proceed: fn() -> Optional<RealizationRefusal>) -> Optional<RealizationRefusal> {
   match realization_node_shape(n: n) {
     ShapeConj => proceed()
@@ -537,8 +450,6 @@ fn realization_require_conj(n: Node, reason: Symbol, proceed: fn() -> Optional<R
   }
 }
 
-// An ENTRY is a Conj carrying its transport once and each optional member (<status-arms>, <mock-arms>,
-// <projection>) at most once; a second block of one kind refuses at the entry.
 fn realization_entry_refusal(op: Node, entry: Node) -> Optional<RealizationRefusal> {
   match realization_node_shape(n: op) {
     ShapeArrow => realization_require_conj(n: entry, reason: ^service_realization_entry_malformed, proceed: fn() { realization_entry_members_refusal(op: op, entry: entry) })
@@ -579,7 +490,6 @@ fn realization_transport_block_refusal(op: Node, entry: Node, transport: Node) -
   }
 }
 
-// The kind is a CHILDLESS self-identified Atom naming a kind with a declared binding.
 fn realization_transport_kind(k: Node) -> Optional<DeclaredTransport> {
   match realization_node_shape(n: k) {
     ShapeAtom { identity: id } =>
@@ -601,8 +511,6 @@ fn realization_transport_kind_refusal(k: Node) -> Optional<RealizationRefusal> {
   }
 }
 
-// Every field of the transport block other than its kind is one of the kind's declared binding fields,
-// each at most once.
 fn realization_transport_refusal(kind: DeclaredTransport, op: Node, transport: Node) -> Optional<RealizationRefusal> {
   if !all_names_distinct(children: transport.children) {
     realization_refusal(reason: ^service_realization_binding_field_repeated, at: transport)
@@ -622,8 +530,6 @@ fn realization_binding_field_refusal(kind: DeclaredTransport, op: Node, field: E
   }
 }
 
-// The field's value contract lives on the declared vocabulary. This wall reads that fold; it does
-// not restate which variants are templates.
 fn realization_declared_field_refusal(kind: DeclaredTransport, op: Node, key: String, value: Node) -> Optional<RealizationRefusal> {
   match kind {
     DeclaredShell =>
@@ -657,13 +563,6 @@ fn realization_declared_field_refusal(kind: DeclaredTransport, op: Node, key: St
   }
 }
 
-// A SHELL ARGV IS READ IN THE SHARED ARGV VOCABULARY (std.operation_argv). It is a list literal whose
-// executable position (argv[0]) is a string literal -- a declared input may never decide which program
-// runs -- and whose every other element is a Template<OperationInputName> (XL-2 3b-ii, gunbc#13405):
-// a string literal, a string-template concat of literals and name holes, or a bare declared-input
-// name. Each other shape refuses with that module's ArgvRefusalCause: not a list (BindingMalformed),
-// empty (ArgvEmpty), a non-literal executable (ExecutablePositionNotLiteral), a name the operation
-// does not declare (UndeclaredInputBound), or any other expression (ArgvExpressionUnsupported).
 fn shell_argv_refusal(op: Node, argv: Node) -> Optional<RealizationRefusal> {
   match shell_argv_cause(inputs: operation_input_names(op: op), argv: argv) {
     Present { value: cause } =>
@@ -682,15 +581,6 @@ fn transport_string_field_refusal(op: Node, value: Node) -> Optional<Realization
   }
 }
 
-// A REST `path` is the upstream URI-template string (RFC 6570 simple `{name}` holes; the seed
-// decomposes the same spelling through extdeps.uri_path parse_path_template). Do not rewrite the
-// corpus into a list of concat parts: that would be a second surface for one form. A string literal
-// is that template; a list or a #13405 concat stays Template<OperationInputName> as before. An
-// unknown hole or an unclosed brace refuses located (gunbc.design_argument::fail_closed), including `{name}` after `?`
-// (extdeps.uri_path parse_query_template). This wall only binds those tokens to declared inputs.
-// A name that appears twice is still one input (RFC 6570 §3.2.1: the same variable may expand more
-// than once); both holes bind that identity. REST `body` is RestOtherContract (a record of fields),
-// not this parser.
 fn rest_path_field_refusal(op: Node, value: Node) -> Optional<RealizationRefusal> {
   match list_introduction_elements_optional(node: value) {
     Present { value: elements } =>
@@ -751,9 +641,6 @@ fn rest_path_param_cause(inputs: List<Symbol>, name: String, rest: List<UrlPathT
   }
 }
 
-// A string-shaped transport field is Template<OperationInputName>, or a list of those. Each element
-// uses the hole check argv uses, without argv[0]'s executable-literal rule. An element that is
-// not a template refuses located (ArgvExpressionUnsupported) rather than admitting.
 fn transport_template_element_refusal(op: Node, el: Node) -> Optional<RealizationRefusal> {
   match argv_template_of_node(el: el) {
     Present { value: t } =>
@@ -813,8 +700,6 @@ fn argv_element_cause(inputs: List<Symbol>, index: Int, el: Node) -> Optional<Ar
   }
 }
 
-// ONE transport string as Template<OperationInputName>: a string literal, a #13405 concat of
-// literals and name holes, or a childless Atom naming a declared input.
 fn argv_template_of_node(el: Node) -> Optional<ArgvTemplate> {
   match dag_string_literal_value_optional(node: el) {
     Present { value: text } => optional_present(value: Template { parts: [TemplateLiteralPart { text: text }] })
@@ -937,10 +822,6 @@ fn realization_entry_member_refusal(kind: DeclaredTransport, op: Node, member: E
   }
 }
 
-// ARMS: a nonempty LIST of arms (v2.std.list_introduction; an ordered block is a list, not a Conj, whose
-// edges must be named and distinct), in authored order -- the first matching arm is the one that applies.
-// Each arm is { <arm-pattern> -> pattern, <arm-payload> -> type or value, <arm-doc>? }. A pattern repeated
-// within one block refuses at its second arm.
 fn realization_arms_refusal(kind: DeclaredTransport, arms: Node) -> Optional<RealizationRefusal> {
   match list_introduction_elements_optional(node: arms) {
     Absent => realization_refusal(reason: ^service_realization_arm_malformed, at: arms)
@@ -968,8 +849,6 @@ fn realization_arms_walk_initial() -> RealizationArmsWalk {
   RealizationArmsWalk { seen: Empty, refusal: optional_absent() }
 }
 
-// An arm is a CONJ of { <arm-pattern>, <arm-payload>, <arm-doc>? }: any other connective refuses as
-// malformed before its members are read.
 fn realization_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: Node) -> RealizationArmsWalk {
   match realization_node_shape(n: arm) {
     ShapeConj => realization_conj_arm_step(kind: kind, acc: acc, arm: arm)
@@ -995,10 +874,6 @@ fn realization_conj_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, 
   }
 }
 
-// A MOCK READING is the arm of a transport that observes no status: the file transport has no response
-// discriminator, so its mock carries the bare reading -- { <arm-payload>, <arm-doc>? } and no
-// <arm-pattern> -- and there is exactly one. Shell and rest key every arm by their status, so a
-// pattern-less arm there is malformed; a status-keyed arm on file keeps refusing at its pattern.
 fn realization_patternless_arm_step(kind: DeclaredTransport, acc: RealizationArmsWalk, arm: Node) -> RealizationArmsWalk {
   match kind {
     DeclaredFile =>
@@ -1018,8 +893,6 @@ fn realization_patternless_arm_step(kind: DeclaredTransport, acc: RealizationArm
   }
 }
 
-// An arm whose pattern decoded: it refuses as a repeat of an earlier arm's pattern, or when its members
-// are not { pattern, payload, doc? }.
 fn realization_decoded_arm_step(acc: RealizationArmsWalk, arm: Node, pat: Node) -> RealizationArmsWalk {
   if fold(acc.seen, init: false, f: fn(found, p) { found || (content_hash(n: p) == content_hash(n: pat)) }) {
     realization_arms_walk_refused(acc: acc, reason: ^service_realization_status_pattern_repeated, at: pat)
@@ -1034,8 +907,6 @@ fn realization_decoded_arm_step(acc: RealizationArmsWalk, arm: Node, pat: Node) 
   }
 }
 
-// An arm carries its pattern (when its transport keys by one) and payload and, at most, one <arm-doc>
-// string literal (the authored doc).
 fn realization_arm_member_count_conforms(arm: Node, keyed: Bool) -> Bool {
   let base = if keyed { 2 } else { 1 }
   match named_edge_target_lookup(children: arm.children, name: realization_arm_doc_label()) {
@@ -1049,10 +920,6 @@ fn realization_arm_member_count_conforms(arm: Node, keyed: Bool) -> Bool {
   }
 }
 
-// PROJECTION: a nonempty Conj of rows `output -> "key"`, at most one per output field (one per output
-// that authored a key).
-// The output must be one the operation declares, and the key must name something the transport
-// observes (closed on shell and file, an open body member on rest).
 fn realization_projection_refusal(kind: DeclaredTransport, op: Node, rows: Node) -> Optional<RealizationRefusal> {
   realization_require_conj(n: rows, reason: ^service_realization_projection_malformed, proceed: fn() { realization_projection_rows_refusal(kind: kind, op: op, rows: rows) })
 }

@@ -1,13 +1,5 @@
 module test.claim.workspace_decision_inhabitance_wet_witness
 
-// WET INHABITANCE CLAIMS for the hermetic decision witnesses that feed SUPPLIED values to
-// workspace_create_decision (a WorkspaceOwnerSnapshot) and workspace_consumer_select (a WorkspaceStoreRead).
-// Here the value is produced by the REAL route: a request recorded through the sealed allocation store and read
-// back by workspace_read_owner over a provisioned wet fabric store, and the same decisions are asked of it.
-// If the store stopped emitting the shape the hermetic fixtures assume, these fail while the hermetic ones stay green.
-// The journal boundary is the_cutover_journal_survives_its_writer_and_fences_a_stale_write
-// (tailnet_door_cutover_journal_wet_witness) plus the live-bytes witness.
-
 import std.types { Bool, NonEmptyStr, String }
 import std.durable_compare_and_set { ExpectSlotAbsent }
 import extdeps.shell
@@ -35,9 +27,6 @@ fn inhabit_with_store(body: fn(WorkspaceAllocationStore) -> Bool) -> Bool {
   observed && cleaned.success
 }
 
-// OWNER-SNAPSHOT boundary: an unrecorded owner reads as an absent-slot snapshot with no rows (create decision: New);
-// after a recording the read is a generation-fenced snapshot holding that row (Replay for the same request,
-// Refused for changed parameters).
 test fn the_real_owner_snapshot_read_inhabits_the_shape_the_create_decision_witness_supplies() -> Bool {
   inhabit_with_store(store => {
     let request = allocation_test_request(key: "inhabit-1" as NonEmptyStr)
@@ -59,8 +48,6 @@ test fn the_real_owner_snapshot_read_inhabits_the_shape_the_create_decision_witn
   })
 }
 
-// ALLOCATION-STORE READING boundary: the consumer's selection over the real read is Idle for an absent owner and
-// Prepare for a recorded, unplanned, unexpired request.
 test fn the_real_allocation_store_read_inhabits_the_reading_the_consumer_witness_supplies() -> Bool {
   inhabit_with_store(store => {
     let request = allocation_test_request(key: "inhabit-2" as NonEmptyStr)

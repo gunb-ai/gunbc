@@ -324,13 +324,6 @@ fn poly_exp_degree_one() -> PolynomialExponent {
   IntegerExpPos { degree: OneStep }
 }
 
-// THE CALLER'S BODY IS AN ATOM OF COST, NOT A SHAPE OF ONE. A higher-order operation runs a body
-// the caller supplies once per element, and that work is real, unbounded by anything this carrier
-// knows, and NOT a polynomial or a logarithm in the parameter: it is a factor whose magnitude is
-// the caller's business. std.algebra CostShape has always distinguished it (ShapeIterateBody against
-// ShapeLinearScan) and std.primitive_identity carries it today for fold_list and index_by, so the
-// fact predates this arm; what was missing was a spelling for it here, which is why a projection
-// from this authority to CostShape could not reach ShapeIterateBody at all.
 type AtomicCost
   = PolyCost { param: String, exponent: PolynomialExponent }
   | LogCost { param: String }
@@ -399,8 +392,6 @@ fn cost_nlogn(param: String) -> CostBound {
   ProductBound { factors: [PolyCost { param: param, exponent: poly_exp_degree_one() }, LogCost { param: param }] }
 }
 
-// Once per element of `param`, times whatever the caller's body costs -- the bound behind
-// std.algebra ShapeIterateBody.
 fn cost_iterate_body(param: String) -> CostBound {
   ProductBound { factors: [
     PolyCost { param: param, exponent: poly_exp_degree_one() },
@@ -415,23 +406,6 @@ fn cost_graph_linear(v_param: String, e_param: String) -> CostBound {
   ] }
 }
 
-// GROWTH IN ONE PARAMETER, READ OFF A CostBound. A consumer comparing two cost bounds needs to ask
-// what each one does as ONE named parameter grows, and the answer is three numbers rather than one:
-// the polynomial degree, the number of logarithmic factors, and whether a caller-supplied body runs
-// per element. Collapsing them loses real distinctions -- a single ordinal makes log(n)*log(n) and n
-// compare equal -- so they are carried, and the order below is lexicographic on (degree, logs),
-// which is the true order of n^a (log n)^b, with the body held out of the order deliberately.
-//
-// THE UNORDERABLE CASE IS AN ARM, NOT A FLAG BESIDE THE NUMBERS. A `representable: Bool` on a flat
-// record leaves the illegal state writable: a growth that cannot be placed on the lattice still
-// carries a degree and a log count, so an ordering can be computed from numbers that mean nothing,
-// and that is precisely how sqrt(n) came to be ordered as cheaper than n and an unbounded cost came
-// to compare equal to a constant. Both were caught by a gate ADDED AFTER the numbers were compared,
-// which is validation standing where construction was available (gunbc.design_argument::fail_closed). So the rank and
-// the refusal are two constructors: `param_growth_order` takes GrowthRank, an unorderable growth has
-// no rank to hand it, and the comparison the flag existed to prevent has no way to be written.
-// The unorderable arm carries no payload, deliberately: a body count on a growth no consumer can
-// place is a field nothing reads (gunbc.design_argument::consumption).
 type GrowthRank {
   degree: Int
   logs: Int
@@ -450,10 +424,6 @@ fn param_growth_zero() -> ParamGrowth {
   OrderableGrowth { rank: growth_rank_zero() }
 }
 
-// A FRACTIONAL OR LOG-BASED EXPONENT IS A REAL BOUND THIS READING CANNOT ORDER, and it says so
-// rather than rounding to the nearest integer degree. sqrt(n) is not linear and is not constant; a
-// reader that reported either would be fabricating. The arm travels with the growth so every
-// consumer meets the same refusal instead of each one rediscovering it.
 fn param_growth_not_orderable() -> ParamGrowth {
   GrowthNotOrderable
 }
@@ -484,8 +454,6 @@ fn atomic_cost_growth(c: AtomicCost) -> ParamGrowth {
   }
 }
 
-// A PRODUCT MULTIPLIES, so the exponents ADD -- separately, which is why two linear factors over one
-// parameter read quadratic and two logarithmic ones read log-squared rather than colliding with it.
 fn param_growth_multiply(a: ParamGrowth, b: ParamGrowth) -> ParamGrowth {
   match a {
     GrowthNotOrderable => GrowthNotOrderable
@@ -502,9 +470,6 @@ fn param_growth_multiply(a: ParamGrowth, b: ParamGrowth) -> ParamGrowth {
   }
 }
 
-// THE ORDER IS OVER RANKS, NOT OVER GROWTHS, and that is the whole construction: a caller holding a
-// growth it cannot place has nothing to pass here, so the fabricated comparison is not refused at
-// run time, it is unwritable.
 fn param_growth_order(a: GrowthRank, b: GrowthRank) -> Ordering {
   if a.degree < b.degree {
     Less
@@ -517,11 +482,6 @@ fn param_growth_order(a: GrowthRank, b: GrowthRank) -> Ordering {
   }
 }
 
-// A SUM TAKES THE LARGEST TERM'S GROWTH -- but the body count is a fact about the WHOLE cost, not
-// about the winning term, so it survives a term that loses the ordering. Returning the winner whole
-// drops it, and dropping the body makes a cost that runs a caller's body compare EQUAL to one that
-// does not. An unorderable term makes the whole sum unorderable, which is the same absorption: a
-// sum whose largest term cannot be placed has no place either.
 fn param_growth_max(a: ParamGrowth, b: ParamGrowth) -> ParamGrowth {
   match a {
     GrowthNotOrderable => GrowthNotOrderable
@@ -550,9 +510,6 @@ fn atomic_factors_growth_in_param(factors: List<AtomicCost>, param: String) -> P
   })
 }
 
-// ForeverBound and ErrorBound are not growths and are not zero. Unbounded work and a malformed bound
-// are different facts from "does not grow in this parameter", and answering zero for either would
-// report the strongest possible claim about a cost nobody bounded.
 fn cost_bound_growth_in_param(b: CostBound, param: String) -> ParamGrowth {
   match b {
     ConstantBound => param_growth_zero()
@@ -602,28 +559,6 @@ fn cost_bound_params(b: CostBound) -> List<String> {
   list_reverse(xs: cost_bound_params_into(b: b, seen: []))
 }
 
-// THE ORDERABILITY PREDICATES ARE GONE, AND THE FOLD THEY SHADOWED ANSWERS THE QUESTION.
-// cost_bound_is_orderable, atomic_factors_are_orderable and atomic_cost_is_orderable re-walked
-// CostBound's arms in parallel with cost_bound_growth_in_param, which already decides orderability
-// per parameter and already recurses SumBound. Two walks over one storage shape is one authority
-// too many (gunbc.design_argument::fail_closed), and the second one drifts silently because nothing forces them to
-// agree.
-//
-// WHAT THE PREDICATES ACTUALLY COVERED that the fold did not: only the bound with NO PARAMETERS,
-// where there is no axis to carry a refusal. That case now asks this fold about a parameter the
-// bound does not carry -- ForeverBound and ErrorBound answer not-orderable whatever they are asked,
-// a structured bound answers zero growth, and a sum recurses -- so the residue is one question to
-// the canonical authority rather than a parallel recursion. The consumer is
-// std.realization_cost_fidelity param_axis_comparisons, and its two controls
-// (an_unbounded_cost_is_not_preserved_against_a_constant, a_malformed_bound_is_not_orderable) are
-// the executed evidence that the case is still refused.
-
-// THE PROJECTION TO CostShape, AND IT IS PARTIAL ON PURPOSE. CostShape can say exactly four things,
-// and each has exactly one preimage here: constant (0,0,0), iterate-body (1,0,1), linear-scan
-// (1,0,0), sort-body (1,1,0), all in a single parameter. Every other real bound -- logarithmic,
-// quadratic, log-squared, a cost in two parameters, a fractional exponent, an unbounded one --
-// answers absent rather than being rounded to the nearest thing CostShape can say, because a
-// rounded rank presented as the operation's shape is a fabricated answer.
 fn shape_for_growth_rank(r: GrowthRank) -> CostShape? {
   if r.degree == 0 && r.logs == 0 && r.bodies == 0 {
     Present { value: ShapeConstant }

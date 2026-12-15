@@ -2,8 +2,8 @@
 // Source module: std.graph
 
 pub use crate::std_algebra::{
-    collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map,
-    list_head, list_push, map_lookup, skip,
+    concat_roster_signature, length_roster_signature, list_flat_map, list_head, list_push,
+    map_lookup, map_roster_signature, skip,
 };
 pub use crate::std_optional::Optional;
 use crate::std_termination::DescentEvidence::{DescentUnknown, NonIncreasing, Strict};
@@ -377,15 +377,15 @@ pub fn is_lexicographic_descent(mut __tco_loop_evidence: Rc<Vec<DescentEvidence>
                     break false;
                 }
                 Some(e) => match e.clone() {
-                    crate::std_termination::DescentEvidence::Strict => {
+                    DescentEvidence::Strict => {
                         break true;
                     }
-                    crate::std_termination::DescentEvidence::NonIncreasing => {
+                    DescentEvidence::NonIncreasing => {
                         let __tco_0 = crate::std_algebra::skip(evidence, 1);
                         __tco_loop_evidence = __tco_0;
                         continue;
                     }
-                    crate::std_termination::DescentEvidence::DescentUnknown => {
+                    DescentEvidence::DescentUnknown => {
                         break false;
                     }
                 },

@@ -47,14 +47,6 @@ fn uri_is_url(uri: Uri) -> Bool {
   uri_scheme_is_http(s: uri.scheme)
 }
 
-// The declared inhabitant roster for UriScheme. It exists so a consumer decoding a
-// scheme back from its variant discriminant does so from THIS module's declared arms
-// rather than from host type reflection: reflection answers at runtime and only where a
-// live declaration index exists, which the emitted compiler does not carry, so the
-// reflective form emitted as a refusal on every non-interpreter target. The roster is the
-// same fact the arms already state, so the drift risk is real and is walled by
-// v2.test.claim.manual.coproduct_reflection_conformance, which reflects UriScheme's arms under
-// the interpreter and compares them to these rows by discriminant.
 fn uri_scheme_inhabitants() -> List<UriScheme> {
   [Http, Https, Tftp, File, Ftp, Javascript, Data, Vbscript, Mailto]
 }
@@ -77,18 +69,6 @@ fn uri_wire(uri: Uri) -> NonEmptyStr {
   concat(uri_scheme_wire(s: uri.scheme), uri.locator)
 }
 
-// TEXT TO Uri IS THE INVERSE OF uri_wire AND THIS MODULE CARRIED ONLY ONE DIRECTION. Every consumer
-// decoding a URL an upstream returned had to either keep it as a String - losing the scheme
-// distinction uri_scheme_is_http exists to make - or split the prefix itself, which is a second
-// authority for the scheme spelling. It is Optional rather than total because a relative reference and
-// an unrecognized scheme are genuinely not Uri values here; the locator is rejoined on the same prefix
-// so an occurrence of the scheme text INSIDE the locator survives the round trip.
-//
-// A BARE SCHEME REFUSES RATHER THAN MINTING AN EMPTY NonEmptyStr. "https://" parses a scheme and
-// leaves nothing after it, and casting that remainder would produce a Uri whose locator is "" while
-// carrying the type whose entire content is non-emptiness -- a fabricated inhabitant, which is the
-// silently-wrong value gunbc.design_argument::fail_closed forbids rather than a cosmetic sloppiness. It is checked here, at the
-// one constructor, rather than by every consumer downstream (caught by review 67524).
 fn uri_from_wire(url: String) -> Uri? {
   let s = trim(url)
   match parse_href_scheme(url: s) {

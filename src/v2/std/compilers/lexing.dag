@@ -3,7 +3,7 @@ module v2.std.compilers.lexing
 import std.coercion { unicode_scalar_unfold }
 import std.types { List, Map }
 import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Empty, list_append, list_snoc_item, fold_list, length, skip, empty_map, list_at_optional, map_insert, map_lookup, concat_roster_signature }
+import std.algebra { Empty, list_append, list_snoc_item, fold_list, length, list_head, skip, empty_map, list_at_optional, map_insert, map_lookup, concat_roster_signature }
 import std.source_annotation { AnnotationPlacement, LeadingAfterLineIndent, TrailingAfterSemanticToken }
 
 import std.optional {
@@ -13,6 +13,7 @@ import std.optional {
   optional_absent,
   optional_present
 }
+import v2.std.diagnostic { ByteRange, Locus, Textual }
 import v2.std.node { Atom, Conj, Node, Symbol, TypeNode }
 import v2.std.node_shape { stamp_node_shape_synthetic, type_shape }
 import v2.std.text { Char, String }
@@ -31,29 +32,6 @@ type LexCharClass
   | LineCommentTextChar
   | BlockCommentTextChar
 
-// THE TEXT-CARRYING PATTERNS DECLARE THE QUALIFIED SPELLING ON PURPOSE: a literal or keyword is
-// matched element by element against the source's char list, so `v2.std.text.String` -- the
-// free-monoid char list -- is the carrier the matcher needs, not the target's native string. Every
-// constructor that takes an ordinary `String` from its caller therefore owes `chars` at the field.
-// `phrase_to_lex_rule_set` in this module is the shape they follow -- it converts with `chars` as it
-// builds each `LiteralPattern` from a span's fragment -- and `v2.extdeps.languages.rust`
-// `rust_lex_rule` is the per-language constructor written against it.
-//
-// THIS IS NOT A TASTE, AND THE FRONT END DOES NOT CATCH IT. An unconverted string is accepted here
-// with zero diagnostics and refuses only at the target's compiler, as a carrier mismatch reported at
-// the FIELD rather than at the missing conversion (E0308, or E0282 where a fold downstream then has
-// no element type to infer). The population is every per-language `*_lex_rule` constructor across
-// `v2.extdeps`, so one of them reading right says nothing about its fourteen siblings -- gunbc#11507
-// fixed the one its closure reached and the rest were still unconverted a PR later.
-//
-// A BARE STRING LITERAL AT THE SAME FIELD IS A DIFFERENT SHAPE, AND IT IS ANSWERED. The constructor
-// sites hand a kernel `String` *value* that still needs `chars`. A literal in `LiteralPattern` /
-// `KeywordPattern` position is a kernel string literal at a qualified `v2.std.text.String` record
-// field, which `std.literal_elaboration` `UnicodeScalarSequenceUnfold` elaborates to the FreeMonoid
-// introduction before emit. The producer that re-derives that boundary is
-// `test.claim.self_host_structural_text_witness`
-// `w_string_literal_at_text_record_field_emits_scalar_sequence`. The language-module literal
-// sites are therefore not latent E0308 instances of the constructor class.
 type LexPattern
   = EmptyPattern
   | LiteralPattern { text: v2.std.text.String }
@@ -68,45 +46,12 @@ type LexPattern
   | DelimitedPattern { open: LexPattern, body: LexPattern, close: LexPattern }
   | NotFollowedByPattern { element: LexPattern }
 
-// NotFollowedByPattern is the PEG negative syntactic predicate `!e` (Ford, "Parsing Expression
-// Grammars", POPL 2004): it consumes nothing, and succeeds exactly when `element` fails at the same
-// position. It exists for lookahead decisions a regular pattern cannot express, such as "a `{` that is
-// NOT followed by an identifier start is literal text".
-
-// A lexeme reaches exactly one of three destinations, and the third exists because the other two
-// are both wrong for a comment. TriviaRule consumes text and emits nothing, so a comment routed
-// through it is invisible to every parser, lens, census, migration, and SCM operation — readable to
-// humans and absent from the model. TokenRule emits into the SEMANTIC token stream, so a comment
-// routed through it becomes something every parser must filter, perturbs token order, and sits in
-// the path of occurrence allocation. AnnotationRule captures the lexeme as authored-source data
-// that is real, addressable by authoring machinery, and absent from the semantic stream. See DESIGN
-// 4c: source annotations are captured authored-source data, not semantic program data and not
-// discarded trivia.
-
 type LexRule
   = TokenRule { token_class: Symbol, pattern: LexPattern }
   | TriviaRule { pattern: LexPattern }
   | AnnotationRule { annotation_class: Symbol, pattern: LexPattern }
   | ModeTransitionTokenRule { token_class: Symbol, pattern: LexPattern, transition: LexModeTransition }
 
-// LEXICAL MODES, modeled on ANTLR 4 lexer modes (The Definitive ANTLR 4 Reference, section 12.3:
-// `mode NAME;` groups the rules after it, and a rule's `-> pushMode(NAME)` / `-> popMode` commands
-// move a stack of modes). A rule set's `rules` are the default mode; each LexMode in `modes` names
-// one further mode and lists its rules in full. Modes do not inherit, so a mode that wants the
-// default rules lists them, which a language composes with list_append rather than restating. A
-// ModeTransitionTokenRule emits its token and then moves the stack.
-//
-// A mode is a field of the rule SET, never a kind of rule, so a mode declared inside a mode and a
-// "rule" with no pattern have no constructor (gunbc.design_argument::guarantee_ladder: the invalid state is unwritable,
-// not refused). The one declaration defect left writable is two modes sharing a name, which a list
-// cannot exclude; it is refused before any text is walked (lex_rule_set_mode_refusal).
-//
-// This is what a nested lexical context needs and a regular pattern cannot give: a string that
-// interpolates an expression lexes as a template-head token, then the expression's ORDINARY tokens
-// in a pushed mode, then a template-middle or -tail token that pops back. Brace depth inside that
-// expression is the stack's depth, not a counter scanned out of text. The walk refuses, located,
-// every stack state that has no meaning (01_tokenize): pushing an undeclared mode, popping the
-// default mode, and reaching end of input with a mode still pushed.
 type LexModeTransition
   = PushLexMode { mode: Symbol }
   | PopLexMode
@@ -124,7 +69,6 @@ type LexModeCheck {
   refusal: Optional<LexModeDeclarationRefusal>
 }
 
-// Absent when every mode name is declared once.
 fn lex_rule_set_mode_refusal(rules: LexRuleSet) -> Optional<LexModeDeclarationRefusal> {
   let checked = fold_list(
     xs: rules.modes,
@@ -143,9 +87,6 @@ fn lex_rule_set_mode_refusal(rules: LexRuleSet) -> Optional<LexModeDeclarationRe
   checked.refusal
 }
 
-// Every rule the set carries, in every mode: the default mode's rules, then each mode's. A question
-// about the rule set's VOCABULARY -- which token classes it lexes, how a class is spelled -- is asked
-// over this, because a class lexed only inside a mode is still a class the language has.
 fn lex_rule_set_matching_rules(rules: LexRuleSet) -> List<LexRule> {
   fold_list(
     xs: rules.modes,
@@ -154,8 +95,6 @@ fn lex_rule_set_matching_rules(rules: LexRuleSet) -> List<LexRule> {
   )
 }
 
-// The token class a rule emits, for either kind of token rule. Absent for trivia, annotations and
-// declarations.
 fn lex_rule_token_class_optional(rule: LexRule) -> Optional<Symbol> {
   match rule {
     TokenRule { token_class: c, pattern: _ } => optional_present(value: c)
@@ -222,11 +161,6 @@ fn phrase_to_source_text(p: LexicalPhrase) -> String {
   )
 }
 
-// TOKEN STARTS STRICTLY INCREASE ALONG A STREAM. A token's start is its stream position: the parse
-// identifies a stream position and decides repeat progress by it (v2.compiler.parse
-// parse_current_position), and refuses a stream that breaks the order at its entry
-// (parse_token_start_order_check, TokenStartsNotIncreasing) rather than take one position's
-// progress for another's.
 type Token {
   class: Symbol
   lexeme: Lexeme
@@ -235,20 +169,6 @@ type Token {
   end: Int
 }
 
-// THE STREAM CARRIES ITS LAYOUT, RECORDED BY THE LEXER AS IT READS THE SOURCE. A token's
-// `start`/`end` say THAT two tokens have a gap between them, not what the gap holds, and the grammar
-// sometimes needs to know (a `-` that begins a new line after a complete operand is ambiguous
-// between infix and prefix, and the seed refuses it: v1.compiler.parse
-// is_ambiguous_prefix_infix_newline_boundary). The source text stays the ONE authority for that
-// fact: nothing about layout is stored on a Token or as a token of its own. `StreamLayout` is the
-// set of tokens that have a line break in the gap before them, keyed by each token's start to the
-// octet where that gap begins (the end of the token before it) -- ONE representation of the set, whose
-// value is a fact about the gap rather than a placeholder. It is recorded in the tokenizer's own walk
-// (v2.compiler.tokenize lex_walk_step), the one place the source is read, through the two builders
-// below, so there is no second pass over the source and a layout question is a lookup. A line feed
-// counts when it is in a gap -- in trivia or an annotation between tokens -- never inside a token (a
-// multi-line string). A stream built from tokens alone (fixtures) carries no layout, and a layout question on it answers `LineBreakUnknownWithoutSource`
-// -- never an assumed single line.
 type StreamLayout {
   line_break_before: Map<Int, Int>
 }
@@ -257,19 +177,19 @@ type TokenStream {
   all: List<Token>
   pos: Int
   layout: Optional<StreamLayout>
+  first_comment_at: Optional<Locus>
 }
 
 fn token_stream_new(all: List<Token>) -> TokenStream {
-  TokenStream { all: all, pos: 0, layout: optional_absent() }
+  TokenStream { all: all, pos: 0, layout: optional_absent(), first_comment_at: optional_absent() }
 }
 
-// The tokenizer's constructor: the tokens together with the layout recorded while they were lexed.
 fn token_stream_lexed(all: List<Token>, layout: StreamLayout) -> TokenStream {
-  TokenStream { all: all, pos: 0, layout: optional_present(value: layout) }
+  TokenStream { all: all, pos: 0, layout: optional_present(value: layout), first_comment_at: optional_absent() }
 }
 
 fn token_stream_empty() -> TokenStream {
-  TokenStream { all: Empty, pos: 0, layout: optional_absent() }
+  token_stream_new(all: Empty)
 }
 
 fn token_stream_layout(stream: TokenStream) -> Optional<StreamLayout> {
@@ -285,22 +205,16 @@ fn stream_layout_empty() -> StreamLayout {
   StreamLayout { line_break_before: empty_map() }
 }
 
-// The token starting at octet `token_start` has a line break in its gap, which began at `gap_start`.
 fn stream_layout_with_break(layout: StreamLayout, token_start: Int, gap_start: Int) -> StreamLayout {
   StreamLayout {
     line_break_before: map_insert(m: layout.line_break_before, key: token_start, value: gap_start)
   }
 }
 
-// Whether a lexeme (trivia or annotation text between tokens) holds a line feed, U+000A.
 fn lexeme_has_line_feed(lexeme: v2.std.text.String) -> Bool {
   fold_list(xs: lexeme, empty: false, cons: fn(acc, c) { acc || (unicode_char_code_point(c: c) == 10) })
 }
 
-// THE NAMED DERIVATION, READ AT THE POINT OF USE: is there a line break in the source between the
-// token before the one starting at octet `token_start` and that token? A stream without layout
-// cannot answer. `token_start` is always a start of one of the stream's own tokens (the parser asks
-// only about the token it is at), so a start the lexer did not record is a token with no break before it.
 fn token_stream_line_break_before(layout: Optional<StreamLayout>, token_start: Int) -> LineBreakAnswer {
   match layout {
     Absent => LineBreakUnknownWithoutSource
@@ -337,15 +251,9 @@ fn token_stream_get(stream: TokenStream, offset: Int) -> Optional<Token> {
 }
 
 fn token_stream_advance(stream: TokenStream, n: Int) -> TokenStream {
-  TokenStream { all: stream.all, pos: stream.pos + n, layout: stream.layout }
+  TokenStream { all: stream.all, pos: stream.pos + n, layout: stream.layout, first_comment_at: stream.first_comment_at }
 }
 
-// AnnotationPlacement is NOT declared here. It is the language-agnostic concept and its authority
-// is std.source_annotation, which the v1 seed tokenizer imports too — a second spelling in this
-// module would be the nicknaming defect the source-annotation lane exists to remove. This module
-// owns only what is lexical: the rule variant, the unbound capture, and the artifact.
-
-// Captured at the lexical boundary, before any structural subject is known — hence UNBOUND. It carries no identity of its own: binding it to a subject is the parser's job, and minting an identity for it would draw from the semantic occurrence allocator, which is exactly what gunbc.design_argument::source_annotations forbids (adding a comment could then shift declaration identities in the same source and in later-parsed modules). Consecutive captures group into one ordered block at attachment, which reads the two adjacency bits the walk observed (std.source_annotation AnnotationLineState); this row is one physical line.
 type UnboundSourceAnnotation {
   annotation_class: Symbol
   lexeme: Lexeme
@@ -357,7 +265,6 @@ type UnboundSourceAnnotation {
   end: Int
 }
 
-// The authored lexical result: the semantic token stream PLUS what the annotation channel captured. Semantic consumers project out `tokens` and see exactly what they saw before this channel existed; annotation-aware consumers take the whole artifact. The projection is the erasure boundary at the lexical layer, mirroring AuthoredParseArtifact at the parse layer.
 type LexArtifact {
   tokens: TokenStream
   annotations: List<UnboundSourceAnnotation>
@@ -372,7 +279,17 @@ fn lex_artifact_annotations(artifact: LexArtifact) -> List<UnboundSourceAnnotati
 }
 
 fn lex_artifact_new(tokens: TokenStream, annotations: List<UnboundSourceAnnotation>) -> LexArtifact {
-  LexArtifact { tokens: tokens, annotations: annotations }
+  let first_comment_at = match list_head(xs: annotations) {
+    Absent => optional_absent()
+    Present { value: comment } => optional_present(value: Textual {
+      file: comment.file,
+      extent: ByteRange { start: comment.start, end: comment.end }
+    })
+  }
+  LexArtifact {
+    tokens: TokenStream { all: tokens.all, pos: tokens.pos, layout: tokens.layout, first_comment_at: first_comment_at },
+    annotations: annotations
+  }
 }
 
 fn lex_rule_set_insert_token_classes(
@@ -432,18 +349,6 @@ fn lex_rule_set_keyword_class_map(rules: LexRuleSet) -> Map<Symbol, Bool> {
   lex_rule_set_insert_keyword_classes(m: empty_map(), rules: rules)
 }
 
-// A token class the rule set lexes by a KEYWORD pattern -- `fn`, `in`, `let` -- as distinct from the
-// classes it lexes by character classes or literals (an identifier, an int literal), which are also
-// token classes (lex_rule_set_token_class_map) and name operands. Whether a pattern IS a keyword
-// is asked through the pattern's one fold, fold_lex_pattern, not a second matcher over LexPattern.
-// Every STRUCTURAL question about a pattern goes through that fold. The one sanctioned direct walk
-// is v2.compiler.tokenize lex_match_pattern, which runs a pattern against input. Matching threads a
-// cursor through the children (a sequence's right part starts where its left part stopped, a choice
-// tries its right part only when the left refuses, a repeat re-runs its element at each new cursor),
-// and a catamorphism can produce such an input-dependent answer only as a closure per sub-pattern.
-// Matchers must stay data so a compiled rule set is portable and can be served across claims
-// (dag_prepared_lex). A new LexPattern variant cannot be missed by that walk: its match over the
-// closed coproduct refuses at compile time as non-exhaustive.
 fn lex_pattern_is_keyword(pattern: LexPattern) -> Bool {
   fold_lex_pattern(
     pattern: pattern,
@@ -536,4 +441,3 @@ fn lex_rules_to_node(rules: LexRules) -> Node {
     ModeledLexRules { root: _ } => lex_empty_node()
   }
 }
-

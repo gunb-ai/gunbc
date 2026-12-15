@@ -69,23 +69,12 @@ import v2.std.compilers.lexing {
   fold_lex_pattern
 }
 
-// One source carrier is retained throughout the walk; progress is a scalar index.
-// Byte extents remain independently derived from consumed Unicode scalars.
-//
-// `truncated` says the carrier is a WINDOW of a longer text, so a position at its end is not the end
-// of the text but the first position the walk has not been shown. That is a third fact, distinct from
-// a scalar and from the end of the text, and the cursor reports it as its own head (LexHeadBeyond)
-// rather than as an absent scalar: a matcher that read the window's end as the text's end would
-// reject a delimited lexeme the text goes on to close and cut an identifier the text goes on to
-// extend, with nothing to tell the wrong answer from a right one.
 type LexCursor {
   source: v2.std.text.String
   index: Int
   truncated: Bool
 }
 
-// WHAT THE CURSOR SHOWS AT ITS POSITION. Every reader of the carrier takes this one answer, so the
-// window's edge reaches every matcher as a case it must handle, never as an absence it may misread.
 type LexHead
   = LexHeadFound { value: Char }
   | LexHeadEnd
@@ -111,9 +100,6 @@ fn lex_cursor_advance(cursor: LexCursor) -> LexCursor {
   LexCursor { source: cursor.source, index: cursor.index + 1, truncated: cursor.truncated }
 }
 
-// A match is Beyond when its outcome, accepted or rejected, or the extent it would have accepted,
-// depends on text the window does not hold. It is never a rejection: a rejection is final for the
-// whole text, and this one is not.
 type LexMatchResult
   = LexMatchAccepted { remaining: LexCursor, lexeme: v2.std.text.String }
   | LexMatchRejected
@@ -143,10 +129,6 @@ fn tokenize_lex_e1_unrecognized_char_diagnostic(at: Locus) -> Diagnostic {
   }
 }
 
-// THE MODE STACK'S THREE MEANINGLESS STATES, each its own refusal (v2.std.compilers.lexing LexRule
-// lexical modes). A push names a mode the rule set never declared; a pop is attempted in the default
-// mode, which has nothing beneath it; or the source ends with a mode still pushed, located at the
-// token that pushed it, since that is where the unclosed context began.
 fn tokenize_lex_e2_mode_undeclared_diagnostic(at: Locus) -> Diagnostic {
   Diagnostic {
     reason: ^tokenize_lex_e2_mode_undeclared,
@@ -177,7 +159,6 @@ fn lex_mode_declaration_refusal_reason(refusal: LexModeDeclarationRefusal) -> Sy
   }
 }
 
-// A rule set whose mode declarations are malformed is refused before any text is walked.
 fn tokenize_lex_e5_mode_declaration_diagnostic(file: Symbol, refusal: LexModeDeclarationRefusal) -> Diagnostic {
   Diagnostic {
     reason: lex_mode_declaration_refusal_reason(refusal: refusal),
@@ -216,16 +197,6 @@ fn char_in_class(c: Char, class: LexCharClass) -> Bool {
   }
 }
 
-// THE LEXEME IS THE SOURCE'S OWN TEXT, NOT THE PATTERN'S. Every other matcher answers the codepoints
-// it consumed from `source`; this one answered the pattern literal `prefix`. The two agree as
-// values, but on the seed they are different carriers -- a pattern literal is a native String, the
-// source is a codepoint list -- and the sequence arm of lex_match_pattern joins its two lexemes with
-// list_append. The line-comment rule is Sequence(Literal "//", Repeat(..)), so that join met a native
-// String and a codepoint list, and the seed's concat rendered the list: `// ab` became the text
-// `//[32, 97, 98]` and a bare `//` became `//Empty`. lex_walk_step advances every extent by the
-// lexeme's length, so every token after any line comment was mislocated (gunbc.recurring_failure_mode
-// lexer_literal_lexeme_straddles_its_sequence_partner). Consuming the prefix from the source makes
-// every lexeme one carrier; the value is unchanged.
 fn lex_consume_prefix(prefix: v2.std.text.String, source: LexCursor) -> LexMatchResult {
   fold_list(
     xs: prefix,
@@ -252,18 +223,10 @@ fn lex_match_prefix(prefix: v2.std.text.String, source: LexCursor) -> LexMatchRe
   lex_consume_prefix(prefix: prefix, source: source)
 }
 
-// Lexeme growth must push items (amortized O(log n) on the persistent carrier, per
-// list_snoc_item): list_append right-folds over its LEFT side, which is the accumulator
-// at these call sites, so per-character accumulation paid O(n) a character - quadratic
-// in literal length, measured at 18+ minutes on the 132KB string literal in
-// gunbc.live_deploy.srv1_residue_rehearsal (2026-09-09, required-v2-native lane).
 fn lexeme_grow(acc: v2.std.text.String, chunk: v2.std.text.String) -> v2.std.text.String {
   fold_list(xs: chunk, empty: acc, cons: fn(grown, c) { list_snoc_item(xs: grown, item: c) })
 }
 
-// `beyond` is set when a step read the window's edge: the repeat's extent, or the delimited lexeme's
-// close, then depends on text the window does not hold, and the state is `done` so no further step
-// reads on from a position whose answer is unknown.
 type RepeatState {
   remaining: LexCursor
   lexeme: v2.std.text.String
@@ -380,14 +343,6 @@ type CompiledLexRule {
   first: LexFirst
 }
 
-// WHICH CHARACTERS A RULE CAN START ON, decided once per rule set. lex_try_rules used to run every
-// rule's matcher at every position -- ~56 rules for .dag -- and each matcher's first step splits
-// the persistent source vector; perf --children on the bounded K=16 native-route root put the
-// tokenizer at 20.6% of the process after C2, most of it in im::Vector skip/split_off under
-// is_prefix_of. A rule whose FIRST set excludes the head character and that cannot match the empty
-// string returns LexRuleNoMatch there, and lex_try_rules_prefer_longer keeps its accumulator
-// unchanged on NoMatch -- so skipping that rule changes no answer. The set only has to
-// OVER-approximate: an extra candidate costs a matcher call, a missing one would drop a match.
 type LexFirst {
   chars: List<Char>
   classes: List<LexCharClass>
@@ -457,10 +412,6 @@ fn lex_first_admits(first: LexFirst, c: Char) -> Bool {
     || fold_list(xs: first.classes, empty: false, cons: fn(acc, k) { acc || char_in_class(c: c, class: k) })
 }
 
-// Rules whose FIRST is only literal characters are reached through by_char; every other rule --
-// a character class, or a rule that can match the empty string -- is in residual and tested per
-// position with lex_first_admits. Both lists keep declared rule order, and lex_dispatch_candidates
-// merges them by index, because the longest-match fold breaks ties toward the LATER rule.
 type LexRuleDispatch {
   all: List<CompiledLexRule>
   by_char: Map<Char, List<CompiledLexRule>>
@@ -499,9 +450,6 @@ fn lex_rule_dispatch(compiled_rules: List<CompiledLexRule>) -> LexRuleDispatch {
   )
 }
 
-// Recursion on the typed list rather than a predicate lambda: a lambda over a List<CompiledLexRule>
-// reads its parameter as an unbound T at the field access here (the lambda-argument typing class
-// gunbc.lambda_argument_typing_gate records).
 fn lex_rules_contain_index(rules: List<CompiledLexRule>, index: Int) -> Bool {
   match rules {
     Empty => false
@@ -521,7 +469,6 @@ fn lex_rules_admitting(rules: List<CompiledLexRule>, c: Char) -> List<CompiledLe
   }
 }
 
-// Merge two index-ascending lists into one index-ascending list.
 fn lex_merge_by_index(left: List<CompiledLexRule>, right: List<CompiledLexRule>) -> List<CompiledLexRule> {
   match left {
     Empty => right
@@ -552,17 +499,6 @@ fn lex_dispatch_candidates(dispatch: LexRuleDispatch, source: LexCursor) -> List
   }
 }
 
-// A RULE'S MATCHER IS ITS PATTERN, READ. The pattern is data and the match is one structural walk
-// over it, so a compiled rule set holds no closures: it is portable, and a prepared rule set can be
-// served across evaluations like PreparedGrammar (v2.compiler.program_assembly dag_prepared_lex).
-// Each arm answers exactly what the closure built per arm used to: the consumed source as the
-// lexeme, a keyword refused when an identifier character follows, a choice taking its left
-// alternative first, a repeat stopping at a rejection or an empty match, and a delimited body
-// running until its close matches.
-// THIS IS THE ONE DIRECT WALK OVER LexPattern, DECLARED in v2.std.compilers.lexing beside
-// lex_pattern_is_keyword: structural questions use fold_lex_pattern, but matching threads the cursor
-// through the children, which the fold could express only by producing closures. The match below is
-// over the closed coproduct, so a new variant refuses here at compile time rather than being skipped.
 fn lex_match_pattern(pattern: LexPattern, source: LexCursor) -> LexMatchResult {
   match pattern {
     EmptyPattern => LexMatchAccepted { remaining: source, lexeme: std.algebra.Empty }
@@ -681,9 +617,6 @@ fn lex_compile_rules(rules: List<LexRule>) -> List<CompiledLexRule> {
   list_reverse(xs: compiled.reversed)
 }
 
-// One rule over a text, as a claim holds it: the matcher's answer at the start of `source`. `truncated`
-// says `source` is a window of a longer text, so a read at its end answers Beyond and not the end of the
-// text; false reads the end as the text's end.
 fn lex_try_rule_window(rule: LexRule, source: v2.std.text.String, truncated: Bool) -> LexRuleApply {
   lex_try_compiled(
     compiled: CompiledLexRule {
@@ -710,9 +643,6 @@ fn lex_rule_apply_lexeme_length(apply: LexRuleApply) -> Int {
   }
 }
 
-// A rule that is Beyond makes the whole attempt Beyond, whichever rules matched beside it: the longest
-// match is the rule set's answer, and a rule the window cut off might have been the longer one, or
-// the later of two equals, so no other rule's match can be taken for the answer.
 fn lex_try_rules_prefer_longer(acc: LexRuleApply, candidate: LexRuleApply) -> LexRuleApply {
   match acc {
     LexRuleBeyond => LexRuleBeyond
@@ -849,12 +779,6 @@ fn lex_try_rules(rules: List<CompiledLexRule>, source: LexCursor) -> LexRuleAppl
   )
 }
 
-// The walk carries `line_prefix_indent_only` and advances it with the raw text of EVERY consumed lexeme — token, trivia, and annotation alike — through the shared std.source_annotation authority. It is not a `has a semantic token appeared on this line` flag, and the difference is not cosmetic: a token lexeme may itself contain line feeds, so a grammar whose tokens span lines has line boundaries INSIDE tokens rather than only in trivia. Resetting on trivia alone misclassifies every annotation following such a token.
-// A lexeme's extent in UTF-8 OCTETS. Every walk offset (`pos`, Token and annotation start/end) is
-// carried as v2.std.diagnostic ByteRange, so it advances by the encoding form's octet count per
-// scalar, never by the scalar count: counting scalars made ByteRange hold character offsets on any
-// non-ASCII source, a name carrying two meanings. The per-scalar count is the one UTF-8 table,
-// std.unicode.types unicode_scalar_utf8_octet_count.
 fn lexeme_utf8_octet_count(lexeme: v2.std.text.String) -> Int {
   fold_list(
     xs: lexeme,
@@ -863,9 +787,6 @@ fn lexeme_utf8_octet_count(lexeme: v2.std.text.String) -> Int {
   )
 }
 
-// `beyond` says the walk halted at a position whose rule set answered Beyond: the window ended inside
-// what the next token needs, so nothing past that position is decided. It is distinct from `done` with
-// `error`, which is a refusal of the whole text, and from `done` alone, which is the end of it.
 type LexWalkAcc {
   remaining: LexCursor
   tokens: List<Token>
@@ -886,8 +807,6 @@ type LexWalkAcc {
   layout: StreamLayout
 }
 
-// One pushed mode: the dispatch to resume when it pops, and the extent of the token that pushed it,
-// which is where an unterminated mode is reported.
 type LexModeFrame {
   resume: LexRuleDispatch
   opened_start: Int
@@ -907,8 +826,6 @@ fn lex_mode_dispatches(rules: LexRuleSet) -> Map<Symbol, LexRuleDispatch> {
   )
 }
 
-// The walk state with its mode fields replaced; every other field carried. The one place a mode
-// change is written, so the push, the pop and each refusal cannot drift apart.
 fn lex_walk_with_mode(
   acc: LexWalkAcc,
   dispatch: LexRuleDispatch,
@@ -940,8 +857,6 @@ fn lex_walk_with_mode(
   }
 }
 
-// Applied after a mode-transition token is emitted; `start`..`end` is that token's extent. A walk
-// already stopped is left as it is.
 fn lex_walk_transition(acc: LexWalkAcc, transition: LexModeTransition, start: Int, end: Int) -> LexWalkAcc {
   if acc.done {
     acc
@@ -970,7 +885,6 @@ fn lex_walk_transition(acc: LexWalkAcc, transition: LexModeTransition, start: In
   }
 }
 
-// End of input: a mode still pushed is an unterminated context, refused at the token that opened it.
 fn lex_walk_finish(acc: LexWalkAcc) -> LexWalkAcc {
   match acc.mode_stack {
     Empty => acc
@@ -1001,10 +915,6 @@ fn lex_walk_init(src: v2.std.text.String, truncated: Bool, file: Symbol, prepare
   }
 }
 
-// HOW MUCH OF THE TEXT THE DOOR SHOWS THE WALK. The whole door lexes the text to its end; the prefix
-// door (tokenize_prefix_prepared) shows only its first `scalars` scalars. The walk never sees this
-// type: the door materializes the window as the carrier the walk reads, and a position past the
-// carrier's end answers Beyond (LexHead), so the walk has no limit to check and no second way to stop.
 type LexWalkLimit
   = LexWalkWhole
   | LexWalkUntil { scalars: Nat }
@@ -1013,21 +923,10 @@ fn lex_walk_is_done(acc: LexWalkAcc) -> Bool {
   acc.done
 }
 
-// Whether the walk ended where the whole lex ends -- it finished or refused -- rather than at the
-// window's edge. A halt at Beyond is the one stop that is not the lex's end, and a cursor at the end
-// of a truncated carrier is not empty: its head is Beyond. A walk that has consumed its whole input is
-// done: fold_source takes the end of the source as a step of its own (v2.std.text fold_source), so the
-// walk's step on an empty cursor always runs. This used to read "or the cursor is empty" as well, which
-// answered the same question from the cursor and so could not tell a walk that had finished from one
-// whose end-of-input verdict never ran.
 fn lex_walk_reached_end(acc: LexWalkAcc) -> Bool {
   acc.done && !acc.beyond
 }
 
-// THE WALK STOPS, UNDECIDED, WHERE THE WINDOW ENDS INSIDE WHAT THE NEXT TOKEN NEEDS. Nothing is
-// consumed and nothing is finished: the end-of-input verdict (an unterminated mode) belongs to the end
-// of the TEXT, which this halt is not, and a refusal belongs to a rule set that answered, which a Beyond
-// answer did not. The tokens already emitted are the leading tokens of the whole lex.
 fn lex_walk_halt_beyond(acc: LexWalkAcc) -> LexWalkAcc {
   LexWalkAcc {
     remaining: acc.remaining,
@@ -1209,7 +1108,6 @@ fn lex_walk_step(acc: LexWalkAcc) -> LexWalkAcc {
   }
 }
 
-// A token rule's match, emitted onto the walk: shared by the plain and the mode-transition token arms.
 fn lex_walk_emit_token(acc: LexWalkAcc, class: Symbol, lexeme: v2.std.text.String, remaining: LexCursor) -> LexWalkAcc {
   match string_is_empty(s: lexeme) {
     true =>
@@ -1272,7 +1170,6 @@ fn lex_walk_source_algebra(file: Symbol, prepared: PreparedLexRuleSet, truncated
   }
 }
 
-// The unmatched scalar's width in octets, so the refusal extent covers exactly that one scalar.
 fn lex_unmatched_scalar_octets(remaining: LexCursor) -> Int {
   match lex_cursor_head(cursor: remaining) {
     LexHeadFound { value: c } => unicode_scalar_utf8_octet_count(code_point: unicode_char_code_point(c: c))
@@ -1281,8 +1178,6 @@ fn lex_unmatched_scalar_octets(remaining: LexCursor) -> Int {
   }
 }
 
-// lex_walk_artifact is the authored result; lex_walk is its SEMANTIC PROJECTION and is what every existing caller keeps using. The direction matters: the projection is derived from the artifact by dropping the annotation channel, never the reverse, so a semantic consumer cannot reach annotation text and an annotation-aware consumer does not have to re-lex. Both fold the same walk exactly once — this is one traversal read two ways, not two traversals (gunbc.design_argument::source_annotations erasure boundary at the lexical layer, mirroring AuthoredParseArtifact at the parse layer).
-// Zero-width [pos, pos] is the caret BEFORE the unmatched character, so a refusal on an offending literal landed on the insertion point rather than covering the character. Cover one scalar, in octets, when remaining is nonempty.
 fn lex_walk_artifact(source: v2.std.text.String, file: Symbol, rules: LexRuleSet) -> Outcome<LexArtifact> {
   lex_walk_artifact_prepared(source: source, file: file, prepared: prepare_lex_rule_set(rules: rules))
 }
@@ -1296,9 +1191,6 @@ fn lex_walk_artifact_prepared(source: v2.std.text.String, file: Symbol, prepared
   }
 }
 
-// THE ARTIFACT OF A WALK, AND WHETHER THAT WALK IS THE WHOLE LEX. `complete` is false only for a walk
-// that halted at the edge of a truncated carrier; every walk over a carrier that is the whole text is
-// complete, so the whole door and the prefix door are this one function over different carriers.
 type LexArtifactWalk {
   artifact: LexArtifact
   complete: Bool
@@ -1363,55 +1255,14 @@ fn lex_walk_prepared(source: v2.std.text.String, file: Symbol, prepared: Prepare
   }
 }
 
-// THE ONE SOURCE-TEXT INGRESS, AND THE ONLY PLACE HOST TEXT BECOMES STRUCTURAL TEXT IN THIS MODULE.
-//
-// `text` is host-valued ON PURPOSE and its spelling is not an oversight: the filesystem REPORTS
-// source text, so what reaches this parameter is what a read returned. v2.compiler.source_authority
-// hands over exactly the value it hashed, and the read boundary performs no lexical interpretation
-// — deciding what a character IS belongs to the lexer, which is here.
-//
-// The crossing is the declared route std.coercion unicode_scalar_unfold, the value form of the
-// UnicodeScalarSequenceUnfold row (gunbc.structural_realization_bindings conversion_plan_rows); its
-// body is the SAME scalar decomposition the literal elaborator uses. v1.compiler.infer
-// unfold_scalar_sequence_image builds the UnicodeScalarSequenceUnfold image by calling it, so the
-// runtime converter and the literal elaborator are two producers deriving one meaning from one
-// authority rather than two loops that agree by coincidence. Scalar values, never UTF-8 bytes and
-// never UTF-16 code units — an ad hoc byte loop would agree with this on ASCII and diverge on the
-// first non-ASCII source file, which is precisely the divergence a shared authority forecloses.
-//
-// EXACTLY ONCE, ABOVE EVERYTHING. Both arms below read the converted value, so no lexical callback,
-// prefix operation, walk state or fold ever receives the host form. A second conversion further in
-// would be a second answer to a question already answered. When a door is given a scalar limit
-// (tokenize_prefix_prepared) the text is first cut to that window by a host substring, so the one
-// conversion crosses the window and not the file; the cut is not a second crossing, since it neither
-// reads a character's meaning nor produces structural text.
-//
-// THIS IS ONE CONVERSION AT ONE INGRESS AND NOTHING WIDER. It is not permission for
-// arbitrary host Strings to inhabit structural text: gunbc.rung_drop's
-// text_boundary_identity_wall stands, its subject is the non-literal host value crossing an exact
-// structural-text boundary through permissive compatibility, and this named morphism does not
-// retire it. A green ingress here is not that wall coming down.
 fn tokenize(text: String, file: Symbol, rules: LexRules) -> Outcome<TokenStream> {
   tokenize_prepared(text: text, file: file, prepared: prepare_lex_rules(rules: rules))
 }
 
-// THE AUTHORED DOOR BESIDE `tokenize`: the SAME single walk, keeping every capture the semantic walk
-// made, so an authored consumer (v2.compiler.parse parse_module_authored) reads the one lex and never
-// re-lexes (v2.compiler.tokenize lex_walk_artifact says the artifact that is not this one walk is a
-// second lex beside it). The semantic stream a caller that reads no prose still needs is
-// lex_artifact_semantic_tokens of this result -- the same tokens `tokenize` returns, so this door adds
-// no second answer beside `tokenize`; it is the same walk with the prose half kept.
 fn tokenize_artifact(text: String, file: Symbol, rules: LexRules) -> Outcome<LexArtifact> {
   tokenize_artifact_prepared(text: text, file: file, prepared: prepare_lex_rules(rules: rules))
 }
 
-// THE COMPILED RULES ARE A PROPERTY OF THE LANGUAGE, NOT OF THE TEXT. Compiling a rule set (each
-// rule's matcher, the first-character dispatch over them, one dispatch per declared mode) and
-// checking its mode declarations depend on the rules alone, so prepare_lex_rules does that once and
-// every tokenize of every text under the same rules reads the result. tokenize above is the
-// one-text door and prepares for that one call; a caller that tokenizes many texts under one
-// language (the per-file assembly fold, the front ends) prepares once beside prepare_grammar and
-// calls tokenize_prepared, exactly as the parse reads PreparedGrammar.
 type PreparedLexRuleSet {
   dispatch: LexRuleDispatch
   modes: Map<Symbol, LexRuleDispatch>
@@ -1446,26 +1297,16 @@ fn tokenize_prepared(text: String, file: Symbol, prepared: PreparedLexRules) -> 
   }
 }
 
-// THE LEADING TOKENS OF A LEX, AND WHETHER THEY ARE ALL OF IT. `stream` holds the tokens of the text up
-// to the walk's stop and `complete` says the stop was the end of the lex rather than the edge of the
-// window, so a reader that needs only the start of a file (a module's header) can ask for a window and
-// learn whether a longer one could differ.
 type LexPrefix {
   stream: TokenStream
   complete: Bool
 }
 
-// THE TEXT A DOOR SHOWS THE WALK: host text, and whether it is only the start of a longer text. The
-// window is a HOST operation, taken before the one declared crossing, so the crossing below converts
-// the window and nothing it did not need.
 type LexWindow {
   text: String
   truncated: Bool
 }
 
-// A text holds more than n scalars exactly when its first n + 1 do, so truncation is decided from a
-// window one scalar wider than the one shown; counting the whole text would be a host operation that
-// follows the file's length, and the window is what the cost is meant to follow.
 fn lex_window(text: String, limit: LexWalkLimit) -> LexWindow {
   match limit {
     LexWalkWhole => LexWindow { text: text, truncated: false }
@@ -1478,17 +1319,6 @@ fn lex_window(text: String, limit: LexWalkLimit) -> LexWindow {
   }
 }
 
-// THE ONE DOOR OF THE LEX, WHOLE OR PARTIAL. tokenize_prepared is this door under LexWalkWhole, so the
-// text ingress below, the void-rules refusal and the walk are shared rather than restated. Under
-// LexWalkUntil only the first `scalars` scalars of the text cross and are walked, and the carrier says
-// it is a window (LexCursor.truncated): wherever the answer to "what does the rule set match here"
-// depends on a scalar past the window, the walk halts BEFORE the token and emits nothing for it. So the
-// tokens of a prefix are exactly the leading tokens of the whole lex, never a token cut at the window's
-// edge and never one the text would have lexed longer, and a token that straddles the edge is not in
-// the prefix at all. A refusal inside the walked part is the whole lex's refusal with its own cause; a
-// refusal beyond it is not seen, which is why a prefix that is not `complete` says nothing about the
-// rest of the text. The cost of the door follows the window and not the text: the unfold, which builds a
-// scalar sequence at hundreds of nanoseconds a scalar, is paid for the window.
 fn tokenize_prefix_prepared(text: String, file: Symbol, prepared: PreparedLexRules, limit: LexWalkLimit) -> Outcome<LexPrefix> {
   match tokenize_walk_prepared(text: text, file: file, prepared: prepared, limit: limit) {
     v2.std.diagnostic.Rejected { diagnostics: ds } =>
@@ -1501,10 +1331,6 @@ fn tokenize_prefix_prepared(text: String, file: Symbol, prepared: PreparedLexRul
   }
 }
 
-// THE AUTHORED LEX OF A WHOLE TEXT: the same door read without the semantic projection, so a consumer
-// of the annotation channel (std.annotation_reference) gets the captures the semantic walk made and
-// never re-lexes. It is the one walk: the token stream a semantic consumer reads is
-// lex_artifact_semantic_tokens of this artifact.
 fn tokenize_artifact_prepared(text: String, file: Symbol, prepared: PreparedLexRules) -> Outcome<LexArtifact> {
   match tokenize_walk_prepared(text: text, file: file, prepared: prepared, limit: LexWalkWhole) {
     v2.std.diagnostic.Rejected { diagnostics: ds } =>

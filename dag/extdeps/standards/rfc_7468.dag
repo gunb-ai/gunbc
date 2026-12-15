@@ -7,9 +7,6 @@ import std.optional { Absent, Present }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
-// RFC 7468, Textual Encodings of PKIX, PKCS, and CMS Structures: §2 (the general encapsulation:
-// a "-----BEGIN <label>-----" line, base64 body lines, "-----END <label>-----"), §5.1 (the
-// CERTIFICATE label). One block per text, enforced by pem_decode below.
 data rfc_7468_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -41,10 +38,6 @@ fn pem_end_line(label: String) -> String {
   "-----END " + label + "-----"
 }
 
-// A PRIVATE KEY IN PEM TEXT, by its label: RFC 7468 §10 ("PRIVATE KEY", PKCS #8) and §11 ("ENCRYPTED PRIVATE KEY")
-// name the standard labels, and the legacy and tool-specific ones in use end the same way ("RSA PRIVATE KEY",
-// "EC PRIVATE KEY" of RFC 5915, OpenSSH's "OPENSSH PRIVATE KEY"). So a block whose label ends in "PRIVATE KEY" is
-// private key material, wherever in a text its BEGIN marker sits and whatever follows it.
 data pem_private_key_label_suffix: String = "PRIVATE KEY"
 
 fn pem_text_carries_private_key_block(text: String) -> Bool {
@@ -55,7 +48,6 @@ fn pem_text_carries_private_key_block(text: String) -> Bool {
     })
 }
 
-// Indices of the lines equal to `needle`, in order.
 type PemLineScan {
   index: Int
   hits: List<Int>
@@ -67,7 +59,6 @@ fn pem_line_indices(lines: List<String>, needle: String) -> List<Int> {
   ).hits
 }
 
-// The first line outside [begin, end] that is not blank, if any.
 fn pem_first_line_outside(lines: List<String>, begin: Int, end: Int) -> Int? {
   pem_first_index(hits: fold(lines, init: PemLineScan { index: 0, hits: [] }, f: (acc, l) =>
     PemLineScan {
@@ -84,9 +75,6 @@ fn pem_first_index(hits: List<Int>) -> Int? {
   }
 }
 
-// EXACTLY ONE BLOCK AND NOTHING ELSE (review 69597 of gunbc#11975): one BEGIN line, one END line
-// after it, the base64 body strictly between them, and no non-blank line outside them -- a second
-// block, a preamble or a trailer refuses rather than being spliced into the trust anchor's DER.
 fn pem_decode(text: String, label: String) -> PemDecode {
   let lines = text.split(delimiter: "\n") |> map(l => trim(s: l))
   let begins = pem_line_indices(lines: lines, needle: pem_begin_line(label: label))

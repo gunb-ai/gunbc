@@ -37,10 +37,6 @@ import gunbc.roadmap.roadmap_refused_retry { RefusedRetryOperatorOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE RECEIPT, AS SUPPLIED VALUES (srv1 lab srv1-lab-codex-feedback-v0 at lab-dev 7acf7a3b916,
-// 2026-10-16): request 38 drew HTTP 400, headers present, EMPTY body, x-request-id
-// req_2ae5021ab9c56e6eb7fe1707af067e27. The conversation it carried answered every tool call of the
-// last assistant message.
 fn receipt_headers() -> HeaderDumpRead {
   HeaderDumpRead { text: "HTTP/1.1 400 Bad Request\r\nx-request-id: req_2ae5021ab9c56e6eb7fe1707af067e27\r\ncontent-length: 0\r\n\r\n" }
 }
@@ -78,9 +74,6 @@ fn prior_with(recovery: SessionRecovery) -> PriorExecutionObservation {
   prior_at(recovery: recovery, now: 1000000)
 }
 
-// THE BELT READS THE CLOCK ONCE PER SWEEP and passes the reading down; the witness supplies it, which is
-// exactly the shape the module demands -- there is no /models probe argument any more, and no way for a
-// sweep to ask the front whether a card is serving.
 fn prior_at(recovery: SessionRecovery, now: Int) -> PriorExecutionObservation {
   prior_clocked(recovery: recovery, now: Present { value: now })
 }
@@ -90,15 +83,8 @@ fn prior_clocked(recovery: SessionRecovery, now: EpochSecs?) -> PriorExecutionOb
     attempt_key: "a1", branch: "dispatch/n1-a1", worker_terminal: true,
     prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
     operator_worker_gone: OperatorNotConfirmed,
-    // These witnesses model the recovery record, not the slot store, so the belt-side slot reading is supplied as
-    // OBSERVED-EMPTY (no ordinal spent yet) -- the honest reading for "the slot set was read and holds nothing".
-    // An observed-empty set yields the pre-fix ordinal max(wakes, 0)+1 = wakes+1 byte-for-byte, so every existing
-    // resume witness keeps its exact ordinal; a slot-bearing RED supplies its own reading instead.
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
     capture_obligation: CaptureObligationNotOutstanding,
-    // The worktree STANDS (present): these tests drive the capture/recovery partition (a handed-in-nothing
-    // whose session resumes), which the decision reads only when the tree is here -- so the capture and the
-    // recovery-under-test live in the WorktreeStands arm, where they are genuinely consulted.
     standing: WorktreeStands { path: "/wt", capture: CaptureAbsent, recovery: recovery },
     verification: none, review: none, goal_audit: none,
     verification_retry: RefusedRetryOperatorOnly,
@@ -107,13 +93,6 @@ fn prior_clocked(recovery: SessionRecovery, now: EpochSecs?) -> PriorExecutionOb
   }
 }
 
-// A PRIOR WHOSE SLOT SET IS SUPPLIED BY THE CALLER, so a RED can drive the fresh-ordinal decision directly
-// while every other field matches the recovery-record witnesses exactly. This models the srv1 lab incident
-// (2026-11-12, build 186a3230): a resume placement was ACQUIRED (a session slot + seat at ordinal 1) but the
-// attempt-unit spool was stalled so NO WORKER EVER RAN; the seat later settled/released, but the slot RECORD
-// stands (Dispatch still saw "a session slot already exists ... found generation 3"). The slot-set authority
-// (roadmap_session_placement.session_worker_ordinals_for_attempt, #16376) records ordinal 1 regardless of the
-// slot's lifecycle, which is exactly the reading these witnesses supply.
 fn prior_with_slots(recovery: SessionRecovery, slots: SessionWorkerOrdinalReading) -> PriorExecutionObservation {
   PriorExecutionObservation {
     attempt_key: "a1", branch: "dispatch/n1-a1", worker_terminal: true,
@@ -129,18 +108,10 @@ fn prior_with_slots(recovery: SessionRecovery, slots: SessionWorkerOrdinalReadin
   }
 }
 
-// the recovery that a prior whose worker never ran carries: an engine refusal at a VALIDATED state, no
-// session_event_resumed line -- so wakes_made (the WORKER's own wake count) is ZERO.
 fn never_ran_recovery() -> SessionRecovery {
   session_recovery_of_events(lines: recovery_lines(request: validated_request(), rounds: 38))
 }
 
-// RED #1 (fails on main; the srv1 permanent block). A prior whose worker recovery records NO wake (wakes_made=0)
-// but whose slot set already records a SPENT resume-1 ordinal -- the never-ran resume whose seat settled/released
-// while the slot record stands -- must RESUME AT ORDINAL 2, walking PAST the spent slot. On main the ordinal is
-// derived only from wakes_made+1, so main re-derives ordinal 1 -- whose slot Dispatch still sees -- and would be
-// refused forever ("a session slot already exists ...-worker-resumed-1.service ...; one attempt holds at most one
-// placement"). This is the exact srv1 failure.
 test fn a_never_ran_resume_one_walks_the_next_resume_past_the_spent_slot_to_ordinal_two() -> Bool {
   match continuation_plan(obs: Present { value: prior_with_slots(recovery: never_ran_recovery(), slots: SessionWorkerOrdinals { ordinals: [1] }) }) {
     Resume { reason: _, attempt_key, ordinal, causes: _ } => attempt_key == "a1" && ordinal == 2
@@ -148,17 +119,11 @@ test fn a_never_ran_resume_one_walks_the_next_resume_past_the_spent_slot_to_ordi
   }
 }
 
-// RED #2 (fails on main; fail-closed on an unobservable slot set). When the slot set cannot be read -- the single
-// unobservable encoding SessionWorkerOrdinalsUnobservable -- the resume is REFUSED with the typed
-// WorkerSlotsUnobservable cause, and is NEVER a Resume. It must never fall back to wakes+1, which is precisely
-// what re-takes an already-spent slot and blocks the attempt forever. On main there is no such refusal and no such
-// variant, so main resumes at wakes+1 and both assertions fail.
 test fn an_unobservable_slot_set_refuses_the_resume_rather_than_guessing_wakes_plus_one() -> Bool {
   let from_unobservable = match continuation_plan(obs: Present { value: prior_with_slots(recovery: never_ran_recovery(), slots: SessionWorkerOrdinalsUnobservable { detail: "the slot store could not be read on this sweep" }) }) {
     Refuse { cause: WorkerSlotsUnobservable { detail: _ }, reason: _ } => true
     _ => false
   }
-  // and it may NOT quietly RESUME (the fail-closed contract: never mint wakes+1 from an unreadable set).
   let unobservable_is_not_a_resume = !(match continuation_plan(obs: Present { value: prior_with_slots(recovery: never_ran_recovery(), slots: SessionWorkerOrdinalsUnobservable { detail: "unreadable" }) }) {
     Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true
     _ => false
@@ -166,12 +131,6 @@ test fn an_unobservable_slot_set_refuses_the_resume_rather_than_guessing_wakes_p
   from_unobservable && unobservable_is_not_a_resume
 }
 
-// POSITIVE CONTROL (accepted positive control, per the guarantee ladder's rung honesty: this one passes on main
-// too by design -- it is the anchor proving the ordinary first resume is UNCHANGED, not a discriminating RED). A
-// FIRST resume -- observed slot set EMPTY, nothing spent yet -- must still take ORDINAL 1, byte-identical to
-// before this change, and its unit name must be the exact resumed-1 wire the pre-fix code produced. It guards the
-// regression that "consult the slot set" must NOT perturb the ordinary first resume: the ordinal is proven 1 AND
-// the wire proven the unchanged resumed-1 name in one claim.
 test fn positive_control_a_first_resume_with_no_spent_slots_stays_ordinal_one_with_the_byte_identical_resumed_one_name() -> Bool {
   match continuation_plan(obs: Present { value: prior_with_slots(recovery: never_ran_recovery(), slots: SessionWorkerOrdinals { ordinals: [] }) }) {
     Resume { reason: _, attempt_key, ordinal, causes: _ } =>
@@ -184,8 +143,6 @@ test fn positive_control_a_first_resume_with_no_spent_slots_stays_ordinal_one_wi
   }
 }
 
-// CLAIM 1 (RED on lab-dev: no recovery state exists). An empty-body engine refusal at a validated
-// state is recovery-needed: the stream the refused turn writes reads as Pending, carrying the cause.
 test fn s3_claim_1_an_empty_body_refusal_at_a_validated_state_is_recovery_needed() -> Bool {
   match refusal_of(request: validated_request(), route_qualifies: true, body: "") {
     Absent => false
@@ -204,8 +161,6 @@ test fn s3_claim_1_an_empty_body_refusal_at_a_validated_state_is_recovery_needed
   }
 }
 
-// CLAIM 2 (RED on lab-dev: the decision answered Ended). The decision over a recovery-needed prior
-// resumes the SAME attempt's session; it neither mints a new attempt nor ends the lineage.
 test fn s3_claim_2_a_recovery_needed_prior_resumes_the_same_session() -> Bool {
   match continuation_plan(obs: Present { value: prior_with(recovery: session_recovery_of_events(lines: recovery_lines(request: validated_request(), rounds: 38))) }) {
     Resume { reason: _, attempt_key, ordinal, causes } => attempt_key == "a1" && ordinal == 1 && length(xs: causes) == 1
@@ -213,8 +168,6 @@ test fn s3_claim_2_a_recovery_needed_prior_resumes_the_same_session() -> Bool {
   }
 }
 
-// CLAIM 3 (control). A tool call with no recorded result keeps the session recovery-needed and
-// refuses resume: the decision holds and names the unrecorded call.
 test fn s3_claim_3_an_interrupted_effect_is_recovery_needed_and_not_resumable() -> Bool {
   match continuation_plan(obs: Present { value: prior_with(recovery: session_recovery_of_events(lines: recovery_lines(request: interrupted_request(), rounds: 7))) }) {
     AlreadyRunning { reason, attempt_key: _ } => reason.contains("c2") && reason.contains("not resumable")
@@ -222,8 +175,6 @@ test fn s3_claim_3_an_interrupted_effect_is_recovery_needed_and_not_resumable() 
   }
 }
 
-// CLAIM 4 (control, green on both). A worker that handed in nothing, with no backend failure recorded,
-// still ends the lineage; so does a refusal on a hosted-quota route, and one that explained itself.
 test fn s3_claim_4_nothing_handed_in_and_no_refusal_still_ends_the_lineage() -> Bool {
   (match continuation_plan(obs: Present { value: prior_with(recovery: SessionRecoveryNone) }) {
     NextAttempt { reason: _, from_branch: _ } => true
@@ -233,7 +184,6 @@ test fn s3_claim_4_nothing_handed_in_and_no_refusal_still_ends_the_lineage() -> 
     && (match refusal_of(request: validated_request(), route_qualifies: true, body: "\{\"error\":\"context length exceeded\"}") { Absent => true Present { value: _ } => false })
 }
 
-// CLAIM 5 (control). Past the bound the lineage ends and lists every recorded cause.
 test fn s3_claim_5_past_the_resume_bound_the_lineage_ends_with_every_cause() -> Bool {
   let needed = recovery_lines(request: validated_request(), rounds: 38)
   let resumed = [session_event_resumed(ordinal: 1, round: 38, cause: "c")]
@@ -249,10 +199,6 @@ test fn s3_claim_5_past_the_resume_bound_the_lineage_ends_with_every_cause() -> 
     })
 }
 
-// CLAIM 6 (inhabitance). The real post path hands the classifier a HarnessPostOutcome; the receipt's
-// shape -- unsuccessful, empty body, headers read -- is the shape harness_send_round passes, it is
-// NOT a request that drew no response (so it is never retried in place), and only the fleet's own
-// routes qualify.
 test fn s3_claim_6_the_real_post_path_shape_for_the_empty_400_is_classified_not_retried() -> Bool {
   let posted = HarnessPostOutcome { body: "", success: false, headers: Present { value: receipt_headers() }, fault: none }
   !harness_post_drew_no_response(posted: posted)
@@ -272,26 +218,20 @@ fn request_of(messages: String) -> String {
   concat(concat("\{\"model\":\"qwen\",\"messages\":[\{\"role\":\"system\",\"content\":\"s\"},", messages), "]}")
 }
 
-// CLAIM 7 (review 81292). A duplicated member is MALFORMED, not absent: a duplicated tool_calls or
-// a duplicated call id cannot be read as "the assistant called nothing", so the state is unresumable.
 test fn s3_claim_7_a_duplicated_member_is_unresumable_not_validated() -> Bool {
   let dup_calls = request_of(messages: "\{\"role\":\"user\",\"content\":\"u\"},\{\"role\":\"assistant\",\"tool_calls\":[\{\"id\":\"c1\"}],\"tool_calls\":[\{\"id\":\"c2\"}]},\{\"role\":\"tool\",\"tool_call_id\":\"c1\"}")
   let dup_id = request_of(messages: "\{\"role\":\"user\",\"content\":\"u\"},\{\"role\":\"assistant\",\"tool_calls\":[\{\"id\":\"c1\",\"id\":\"c2\"}]},\{\"role\":\"tool\",\"tool_call_id\":\"c1\"}")
   is_unresumable(v: validation_of(request: dup_calls)) && is_unresumable(v: validation_of(request: dup_id))
 }
 
-// CLAIM 8 (review 81292). A non-string call id is malformed, not dropped.
 test fn s3_claim_8_a_non_string_call_id_is_unresumable_not_dropped() -> Bool {
   is_unresumable(v: validation_of(request: request_of(messages: "\{\"role\":\"user\",\"content\":\"u\"},\{\"role\":\"assistant\",\"tool_calls\":[\{\"id\":7}]},\{\"role\":\"user\",\"content\":\"x\"}")))
 }
 
-// CLAIM 9 (review 81292). Messages present but no assistant message is unresumable, not validated.
 test fn s3_claim_9_no_assistant_message_is_unresumable_not_validated() -> Bool {
   is_unresumable(v: validation_of(request: request_of(messages: "\{\"role\":\"user\",\"content\":\"u\"}")))
 }
 
-// CLAIM 10 (review 81292). A turn.recovery_needed line without a cause member refuses typed -- the
-// stream reads Malformed and the decision refuses -- and never fabricates a cause.
 test fn s3_claim_10_a_recovery_needed_line_without_a_cause_refuses_typed() -> Bool {
   let line = "\{\"type\":\"turn.recovery_needed\",\"round\":4,\"interrupted_calls\":[]}"
   (match session_recovery_of_events(lines: [line]) { SessionRecoveryMalformed { mismatch } => mismatch.contains("cause") _ => false })
@@ -301,18 +241,6 @@ test fn s3_claim_10_a_recovery_needed_line_without_a_cause_refuses_typed() -> Bo
     })
 }
 
-// ── THE PATIENT REQUEST CONTRACT (operator direction 2026-10-27): a request the front could not serve ──────
-//
-// The front's 503/502/429, or a post that drew no response, recorded ONE durable turn.request_pending event and
-// the worker exited. What follows reads that record the way the belt must: it holds until the re-delivery
-// schedule says the round is due, re-delivers the SAME attempt when it is, and has NO TERMINAL FOR THE WAIT AT
-// ALL -- no budget, no expiry, no clock that ends a delivered request. A re-delivery is not a resume and never
-// spends session_resume_bound, which counts unexplained engine refusals only.
-
-// THE RE-DELIVERY SCHEDULE, read from the same policy the belt reads, so the witness never hard-codes an
-// instant the policy could change under it.
-// A STANDING PENDING REQUEST, as the worker wrote it: one event, its round, the front's own cause, the instant
-// the window opened, and the resumability of the state it was written from.
 fn pending_lines(request: String, round: Int, cause: RequestPendingCause, since: Int) -> List<String> {
   [session_event_request_pending(round: round, cause: cause, since: since, validation: validation_of(request: request))]
 }
@@ -325,10 +253,6 @@ fn decision_at(lines: List<String>, now: Int) -> ContinuationPlan {
   continuation_plan(obs: Present { value: prior_at(recovery: pending_recovery(lines: lines), now: now) })
 }
 
-// CLAIM P-1 (brief 2, and RED for any in-process retry: a worker that slept and re-posted would leave NO
-// pending event at all -- the stream below is the whole record of what the worker did). A round the front could
-// not serve reads as a standing pending request: its own round, the front's cause, the window it opened, the
-// state's resumability, and zero re-deliveries so far.
 test fn patient_claim_a_pending_round_reads_as_a_standing_request() -> Bool {
   let lines = pending_lines(request: validated_request(), round: 12, cause: PendingNoCardServing, since: 1000)
   match pending_recovery(lines: lines) {
@@ -339,8 +263,6 @@ test fn patient_claim_a_pending_round_reads_as_a_standing_request() -> Bool {
   }
 }
 
-// CLAIM P-2 (brief 2). PENDING AND NOT DUE: the decision Holds and NAMES THE NEXT INSTANT -- the same instant
-// the schedule computes, so the Hold cannot disagree with the later Resume.
 test fn patient_claim_not_due_holds_naming_the_next_redelivery_instant() -> Bool {
   let lines = pending_lines(request: validated_request(), round: 12, cause: PendingCardUnanswered, since: 1000)
   let next = transport_retry_next_delivery_at(policy: harness_transport_retry_policy_now, last_delivery_at: 1000, re_deliveries: 0, session_key: "a1")
@@ -350,9 +272,6 @@ test fn patient_claim_not_due_holds_naming_the_next_redelivery_instant() -> Bool
   })
 }
 
-// CLAIM P-3 (brief 2). PENDING AND DUE: the SAME attempt is re-delivered -- the same attempt_key, so the same
-// session, the same conversation and the same x-pool-session -- and the decision says plainly that the S3
-// resume bound is not spent by a re-delivery.
 test fn patient_claim_due_resumes_the_same_attempt() -> Bool {
   let lines = pending_lines(request: validated_request(), round: 12, cause: PendingUpstreamBusy, since: 1000)
   let next = transport_retry_next_delivery_at(policy: harness_transport_retry_policy_now, last_delivery_at: 1000, re_deliveries: 0, session_key: "a1")
@@ -364,12 +283,6 @@ test fn patient_claim_due_resumes_the_same_attempt() -> Bool {
   }
 }
 
-// CLAIM P-4 (brief 2, RED FOR ANY EXPIRY). TEN DAYS PENDING IS THE SAME TWO ANSWERS. A round the front
-// could not serve, re-delivered across ten days, never produces an ending: at an instant just before the
-// schedule's next delivery the decision is Hold, at that instant it is Resume, and ten days after the
-// window opened it is still only ever one of those two. This is what a budget or a capacity-expiry
-// terminal cannot survive: reintroduce one and some instant in this range answers an ending of its own,
-// and the claim goes red.
 fn wake_lines(n: Int, at_every: Int, acc: List<String>) -> List<String> {
   if n <= 0 {
     acc
@@ -397,9 +310,6 @@ test fn patient_claim_ten_days_pending_never_ends_the_request() -> Bool {
     }
 }
 
-// CLAIM P-5 (brief 3). A RE-DELIVERED ROUND THAT RE-PENDS KEEPS THE ORIGINAL `since`: the window names when
-// the request first went unserved, and a re-pend does not restart it. (The schedule it doubles from is the
-// last DELIVERY, recorded as turn.request_redelivered, also not restarted by the re-pend.)
 test fn patient_claim_a_re_pend_keeps_the_windows_opening_instant() -> Bool {
   let first = pending_lines(request: validated_request(), round: 12, cause: PendingNoCardServing, since: 1000)
   let after_a_wake = concat(concat(first, [session_event_request_redelivered(ordinal: 1, round: 12, at: 1500)]), pending_lines(request: validated_request(), round: 12, cause: PendingNoCardServing, since: 5000))
@@ -413,9 +323,6 @@ test fn patient_claim_a_re_pend_keeps_the_windows_opening_instant() -> Bool {
     })
 }
 
-// CLAIM P-6 (brief 4). AN INTERRUPTED TOOL CALL STILL HOLDS, whatever the schedule says -- even at an instant
-// the same round would otherwise be due. The unchanged rule, made discriminating: a decision that resumed on
-// the schedule alone would resume here.
 test fn patient_claim_interrupted_calls_hold_even_when_due() -> Bool {
   let lines = pending_lines(request: interrupted_request(), round: 7, cause: PendingNoCardServing, since: 1000)
   let next = transport_retry_next_delivery_at(policy: harness_transport_retry_policy_now, last_delivery_at: 1000, re_deliveries: 0, session_key: "a1")
@@ -428,10 +335,6 @@ test fn patient_claim_interrupted_calls_hold_even_when_due() -> Bool {
   })
 }
 
-// CLAIM P-7 (brief 2, the companion half of "never an ending"). ONLY AN ANSWERED ROUND CLOSES THE CONTRACT:
-// a re-delivery answers nothing (it is itself a delivery, so the round keeps standing), and a completed round
-// is what ends the wait. A wake that read as an ending would strand every answered session; a completed round
-// that left the request standing would re-deliver answered work forever.
 test fn patient_claim_only_a_completed_round_clears_a_standing_request() -> Bool {
   let lines = pending_lines(request: validated_request(), round: 12, cause: PendingNoResponse, since: 1000)
   let woken = concat(lines, [session_event_request_redelivered(ordinal: 1, round: 12, at: 1200)])
@@ -445,9 +348,6 @@ test fn patient_claim_only_a_completed_round_clears_a_standing_request() -> Bool
   })
 }
 
-// CLAIM P-8 (the bound stays the S3 bound). Pending requests and their re-deliveries, interleaved through an
-// S3 lineage, do not move it: the third unexplained engine refusal still ends the lineage, and no number of
-// pending rounds or re-deliveries counts toward it.
 test fn patient_claim_pending_rounds_never_move_the_s3_bound() -> Bool {
   let needed = recovery_lines(request: validated_request(), rounds: 38)
   let resumed = [session_event_resumed(ordinal: 1, round: 38, cause: "c")]
@@ -459,9 +359,6 @@ test fn patient_claim_pending_rounds_never_move_the_s3_bound() -> Bool {
   }
 }
 
-// CLAIM P-9 (RED for a reader that guesses). A pending event whose `resumable` is not a boolean, or whose
-// `since` is missing, is MALFORMED -- never read as resumable, never defaulted to a window of now. The
-// decision refuses rather than re-delivering a state it cannot read.
 test fn patient_claim_an_unreadable_pending_event_refuses_rather_than_guessing() -> Bool {
   let no_since = "\{\"type\":\"turn.request_pending\",\"round\":4,\"cause\":\"c\",\"resumable\":true,\"interrupted_calls\":[]}"
   let bad_resumable = "\{\"type\":\"turn.request_pending\",\"round\":4,\"cause\":\"c\",\"since_epoch_seconds\":7,\"resumable\":\"yes\",\"interrupted_calls\":[]}"
@@ -477,9 +374,6 @@ test fn patient_claim_an_unreadable_pending_event_refuses_rather_than_guessing()
   })
 }
 
-// CLAIM P-10 (a sweep without a clock is refused as a fact, never as an ending). The belt reads the clock once
-// per sweep; a sweep that could not read it Holds -- the request still stands -- rather than guessing an
-// instant or ending the lineage.
 test fn patient_claim_a_sweep_without_a_clock_holds_the_request() -> Bool {
   let lines = pending_lines(request: validated_request(), round: 12, cause: PendingNoCardServing, since: 1000)
   match continuation_plan(obs: Present { value: prior_without_a_clock(recovery: pending_recovery(lines: lines)) }) {
@@ -488,29 +382,18 @@ test fn patient_claim_a_sweep_without_a_clock_holds_the_request() -> Bool {
   }
 }
 
-// A sweep that could not read the clock: the belt's own reading, absent.
 fn prior_without_a_clock(recovery: SessionRecovery) -> PriorExecutionObservation {
   prior_clocked(recovery: recovery, now: Absent)
 }
 
-// CLAIM P-11 (a pending line is not a recovery_needed line). The two event kinds keep their own tallies: an
-// S3 resume never answers a pending request, and a re-delivery never counts as an S3 resume.
 test fn patient_claim_a_pending_event_is_its_own_kind() -> Bool {
   let pending = pending_lines(request: validated_request(), round: 12, cause: PendingNoCardServing, since: 1000)
   (match session_recovery_of_events(lines: concat(pending, [session_event_resumed(ordinal: 1, round: 12, cause: "c")])) {
-    // A resume of the S3 kind does NOT answer a standing pending request: the round is still owed its answer.
     SessionRecoveryNone => false
     _ => true
   })
 }
 
-// CLAIM P-12 (the wake ordinals are ONE sequence). The exit spool keys a resumed worker's role record by
-// ordinal -- "worker-resumed-<n>" -- and two records at one ordinal are unreadable, so an attempt that took
-// S3 resumes and THEN went pending must not re-issue an ordinal an S3 resume already stamped. Both wake
-// kinds count into one sequence: the stream below holds two S3 resumes (the third recovery_needed is the
-// standing one, under the bound) and one recorded re-delivery of the pending round; the due re-delivery is
-// stamped 4, never 1. RED for a pending resume that counts only its own kind: an ordinal of re_deliveries + 1
-// stamps this stream 1, which the two S3 resumes already used.
 fn needed_line(round: Int) -> String {
   match refusal_of(request: validated_request(), route_qualifies: true, body: "") {
     Absent => ""
@@ -531,11 +414,9 @@ fn mixed_lines() -> List<String> {
 
 test fn patient_claim_the_wake_ordinals_are_one_sequence_across_both_kinds() -> Bool {
   (match session_recovery_of_events(lines: [needed_line(round: 4), session_event_resumed(ordinal: 1, round: 4, cause: "c1"), needed_line(round: 5), session_event_resumed(ordinal: 2, round: 5, cause: "c2"), needed_line(round: 6)]) {
-    // A standing S3 recovery beneath the bound: two resumes made, two wakes made.
     SessionRecoveryPending { resumes_made, wakes_made, interrupted_calls: _, causes: _, resume_round: _ } => resumes_made == 2 && wakes_made == 2
     _ => false
   }) && (match pending_recovery(lines: mixed_lines()) {
-    // A standing pending request over the same stream: three wakes recorded, so the next re-delivery is 4.
     SessionRecoveryRequestPending { cause: _, since: _, re_deliveries, wakes_made, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } => re_deliveries == 1 && wakes_made == 3
     _ => false
   }) && (match decision_at(lines: mixed_lines(), now: 999999999) {
@@ -544,10 +425,6 @@ test fn patient_claim_the_wake_ordinals_are_one_sequence_across_both_kinds() -> 
   })
 }
 
-// CLAIM P-13 (the status-to-class mapping, transport-generic: nothing here names the pool front). A fleet-engine
-// route that answers 503, 502 or 429, or answers nothing at all, stands pending with the front's own cause; every
-// other answer is the engine refusing THIS request and stays in the terminal hands it was in. RED controls: the
-// 400 receipt and a successful post never stand pending, so a pending class widened to "any failure" goes red.
 fn posted_with_status(status_line: String) -> HarnessPostOutcome {
   HarnessPostOutcome { body: "", success: false, headers: Present { value: HeaderDumpRead { text: concat(concat("HTTP/1.1 ", status_line), "\r\ncontent-length: 0\r\n\r\n") } }, fault: none }
 }
@@ -570,9 +447,6 @@ test fn patient_claim_the_status_to_class_mapping_is_503_502_429_and_no_response
     && (match harness_request_pending_cause(access: BackendAdmittedByOperatorEndpoint { header_file: "h" as NonEmptyStr }, posted: posted_with_status(status_line: "503 Service Unavailable")) { Present { value: _ } => true Absent => false })
 }
 
-// CLAIM P-14 (review 90607: the cause is a TYPE, not a sentence). The durable event carries the cause's wire
-// tag and recovery reads it back as the variant: every variant round-trips through its tag. RED for a cause kept
-// as free text (there would be no tag to read) or for a tag table that confuses two cases.
 test fn patient_claim_the_pending_cause_round_trips_as_a_variant() -> Bool {
   let causes = [PendingNoCardServing, PendingCardUnanswered, PendingUpstreamBusy, PendingNoResponse]
   fold(causes, init: true, f: (acc, c) => acc && (match pending_recovery(lines: pending_lines(request: validated_request(), round: 12, cause: c, since: 1000)) {
@@ -582,8 +456,6 @@ test fn patient_claim_the_pending_cause_round_trips_as_a_variant() -> Bool {
   }))
 }
 
-// CLAIM P-14 RED CONTROL. A pending event whose cause_class is not a known tag is MALFORMED, never defaulted to
-// some cause: the belt refuses on it rather than guessing why the request stands.
 test fn patient_claim_an_unknown_pending_cause_class_is_malformed() -> Bool {
   let bad = "{\"type\":\"turn.request_pending\",\"round\":12,\"cause\":\"x\",\"cause_class\":\"invented_cause\",\"since_epoch_seconds\":1000,\"resumable\":true,\"interrupted_calls\":[]}"
   (match pending_recovery(lines: [bad]) {
@@ -592,13 +464,6 @@ test fn patient_claim_an_unknown_pending_cause_class_is_malformed() -> Bool {
   }) && (match request_pending_cause_of_wire(wire: "invented_cause") { Absent => true, _ => false })
 }
 
-// CLAIM L-1 (#15822 row 4, legacy reader). A turn.request_pending written by the OLD lab build
-// (5592b17b/4e63be8e) carries a free-text `cause` but NO `cause_class` member. The reader derives
-// the cause from the "answered <status>" anchor (the wording around it drifts across builds, so no
-// canonical phrase is used) and the event reads as a valid standing pending request -- never as
-// malformed, never as fresh. The shape below is copied from the real legacy record at
-// /opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/
-// debt-expected-red-mock-totality-dead-rows-ae5a42384c6a5e13d/worker/provider-events.jsonl.
 test fn legacy_claim_request_pending_without_cause_class_reads_as_pending() -> Bool {
   let legacy_line = "{\"type\":\"turn.request_pending\",\"round\":7,\"cause\":\"round 7: the pool front answered 429 (every compatible upstream busy); no model output came back and the request had no effect, so it stands pending until the belt re-delivers it\",\"since_epoch_seconds\":1793228565,\"resumable\":true,\"interrupted_calls\":[]}"
   (match session_recovery_of_events(lines: ["{\"type\":\"turn.started\"}", legacy_line]) {
@@ -608,9 +473,6 @@ test fn legacy_claim_request_pending_without_cause_class_reads_as_pending() -> B
   })
 }
 
-// CLAIM L-2 (legacy reader, non-resumable). The old build also wrote resumable=false (interrupted
-// call state). The cause class still derives correctly from the text. Shape from
-// shell-dag-cron-entry-line-builder-a8254c77e69f11975.
 test fn legacy_claim_request_pending_without_cause_class_not_resumable_still_reads() -> Bool {
   let legacy_line = "{\"type\":\"turn.request_pending\",\"round\":1,\"cause\":\"round 1: the pool front answered 429 (every compatible upstream busy); no model output came back and the request had no effect, so it stands pending until the belt re-delivers it\",\"since_epoch_seconds\":1793798053,\"resumable\":false,\"interrupted_calls\":[]}"
   (match session_recovery_of_events(lines: ["{\"type\":\"turn.started\"}", legacy_line]) {
@@ -620,8 +482,6 @@ test fn legacy_claim_request_pending_without_cause_class_not_resumable_still_rea
   })
 }
 
-// CLAIM L-3 (legacy reader, no cause text). A legacy record with NEITHER cause_class NOR cause
-// is malformed -- the reader cannot fabricate a cause from nothing.
 test fn legacy_claim_request_pending_without_cause_class_or_cause_is_malformed() -> Bool {
   let bare = "{\"type\":\"turn.request_pending\",\"round\":3,\"since_epoch_seconds\":1000,\"resumable\":true,\"interrupted_calls\":[]}"
   (match session_recovery_of_events(lines: ["{\"type\":\"turn.started\"}", bare]) {
@@ -630,9 +490,6 @@ test fn legacy_claim_request_pending_without_cause_class_or_cause_is_malformed()
   })
 }
 
-// CLAIM L-4 (legacy reader, non-429 cause). A legacy record with the "answered 503" anchor derives
-// no_card_serving. The wording "(no card serving)" here differs from 5592b17b's "(no TLS card
-// serving)" -- both carry the same "answered 503" anchor, which is what the reader keys on.
 test fn legacy_claim_request_pending_legacy_503_reads_as_no_card_serving() -> Bool {
   let legacy_line = "{\"type\":\"turn.request_pending\",\"round\":2,\"cause\":\"round 2: the pool front answered 503 (no card serving); no model output came back\",\"since_epoch_seconds\":2000,\"resumable\":true,\"interrupted_calls\":[]}"
   (match session_recovery_of_events(lines: ["{\"type\":\"turn.started\"}", legacy_line]) {
@@ -642,9 +499,6 @@ test fn legacy_claim_request_pending_legacy_503_reads_as_no_card_serving() -> Bo
   })
 }
 
-// CLAIM L-5 (legacy reader, NO fabricated default; review 38602 / finding 1). A legacy text that
-// carries no "answered <status>" anchor and no "drew no response at all" phrase is REFUSED as
-// malformed -- the reader never guesses a cause the record did not state.
 test fn legacy_claim_request_pending_unrecognized_text_is_malformed_not_guessed() -> Bool {
   let unknown = "{\"type\":\"turn.request_pending\",\"round\":4,\"cause\":\"round 4: the front said something we have no word for\",\"since_epoch_seconds\":3000,\"resumable\":true,\"interrupted_calls\":[]}"
   (match session_recovery_of_events(lines: ["{\"type\":\"turn.started\"}", unknown]) {
@@ -653,29 +507,16 @@ test fn legacy_claim_request_pending_unrecognized_text_is_malformed_not_guessed(
   })
 }
 
-// CLAIM L-6 (legacy reader, no round-number collision; review 38602 / finding 1). A round number
-// that happens to read 429/502/503 must NOT be mistaken for a capacity status: the anchor is the
-// phrase "answered 429", and "round 429:" never produces that. With no real anchor the event is
-// malformed, never a fabricated upstream_busy.
 test fn legacy_claim_request_pending_round_number_is_not_read_as_capacity_status() -> Bool {
   let collision = "{\"type\":\"turn.request_pending\",\"round\":429,\"cause\":\"round 429: the front answered with no status code and none of the known words\",\"since_epoch_seconds\":4000,\"resumable\":true,\"interrupted_calls\":[]}"
   (match session_recovery_of_events(lines: ["{\"type\":\"turn.started\"}", collision]) {
     SessionRecoveryMalformed { mismatch: _ } => true
     SessionRecoveryRequestPending { cause, resume_round: _, interrupted_calls: _, resumable: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _ } =>
-      // If it ever read as a pending event, it must NOT be the wrong upstream_busy.
       request_pending_cause_wire(c: cause) != "upstream_busy"
     _ => false
   })
 }
 
-// EVERY LIFECYCLE VARIANT LISTED HERE IS WRITTEN AND THEN READ BY BOTH READERS. Each variant's line comes
-// from its real writer. The recovery reader (session_recovery_event_of_line) must read it as that variant's
-// own event, and the provider reader must classify it as HarnessSessionRecoveryNotice. The control is an
-// unfamiliar turn.* type: the provider reader refuses it and the shared decoder returns Absent.
-// WHAT THIS HOLDS: witness_lifecycle_variants is authored, so this claim fails when
-// gunbc.harness.harness_session_recovery session_lifecycle_event_types omits a variant ONLY IF this list
-// names that variant and someone runs the claim. A variant missing from both lists passes here. CI does not
-// run this claim.
 fn witness_lifecycle_line(t: SessionLifecycleEventType) -> String {
   match t {
     LifecycleRecoveryNeeded => needed_line(round: 3)

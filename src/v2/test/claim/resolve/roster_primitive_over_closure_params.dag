@@ -1,53 +1,12 @@
 module v2.test.claim.resolve.roster_primitive_over_closure_params
 
-// THE EXECUTED GREEN + RED CONTROLS for the native-resolve roster-primitive class
-// (roadmap node native-resolve-binds-a-kernel-primitive-called-over-closure-parameters;
-// gunbc.plans.interpreter_back_doors; sibling of gunbc.integration_concern
-// bare_free_call_builtin_name_refuses_at_native_resolve).
-//
-// THE CARRIER HOLDS THE HEAD ITSELF (prior art: v2.test.claim.native_census.ambient_deletion_pair):
-// a claim module may not import v2.compiler.* to ask the resolver a question, so the bare reference
-// head lives in an fn body HERE and this module's OWN per-module resolve adjudicates it at prepare.
-// The label is reachable (its verdicts exist, the native lane admits) only if the carried head binds.
-//
-// THE SHAPE UNDER TEST is determinism.dag:219 verbatim in kind -- the collection-roster primitive-call
-// OPERATION applied over UNANNOTATED closure parameters, the fold-step form
-// step: fn(acc, _edge, child) { std.algebra.concat(acc, child) }. The question this node settled: does
-// native resolve refuse it because of the closure parameters, or by the head's admission door. It was
-// the door -- the by-spelling visibility gate (collection_roster_template_visible) admitted a bare
-// concat only when the module imported the row's leaf. Under gunbc.plans.names_without_imports the row
-// is a NAMED std.algebra declaration, so this carrier now names the operation by its full path
-// (std.algebra.concat) and the qualified door binds it to the declared roster row -- scope-independently
-// and import-independently. The bare-head door still stands for the population the seven-row rung
-// governs (gunbc.rung_drop collection_roster_bare_heads_admitted_until_named_identities_are_qualified);
-// the closure-parameter framing in the node title was never the boundary.
-//
-// NO AMBIENT LOOKUP, NO NEW BARE-NAME EXCEPTION, NO ANNOTATED-HELPER WORKAROUND (node contract).
-// The head is admitted by its declared row's identity through the qualified door.
-
-import std.algebra { fold_list }
+import std.algebra { concat_roster_signature, fold_list }
 import std.types { Bool, List, String }
 
-// THE CARRIED HEAD (green: the qualified roster path binds at prepare). The concat is the
-// roster primitive-call operation, named by its declared path std.algebra.concat. It is
-// applied over UNANNOTATED closure parameters (acc, item) inside a fold cons, the same fold-step
-// shape determinism.dag:219 uses (its step: fn(acc, _edge, child) { concat(acc, child) } is grounded
-// by fold_node NodeFold types; here fold_list grounds the accumulator and element types, exactly as
-// the std fold usages in dag/std/algebra.dag do, so the native infer lane can ground the closure).
-// The fn is never called from a test (the observation is RESOLVE, not eval); it is carried so the
-// module own prepare must bind the head or refuse the whole module.
-// THE ACCUMULATOR GROUNDING: a helper with a DECLARED return type grounds the fold accumulator A to
-// List<String> (a literal does not -- a grounding must be derived, gunbc's infer-grounding discipline,
-// the same reason grounding.dag carries empty_ints). The bare concat over the unannotated cons params
-// (acc, _item) then has both arguments grounded (acc via A, the second via empty_strings' declared type).
 fn empty_strings() -> List<String> { [] }
 
 fn carry_concat_over_closure_parameters(items: List<String>) -> List<String> {
-  fold_list(xs: items, empty: empty_strings(), cons: fn(acc, _item) { std.algebra.concat(acc, empty_strings()) })
+  fold_list(xs: items, empty: empty_strings(), cons: fn(acc, _item) { concat(acc, empty_strings()) })
 }
 
-// THE WITNESS CLAIM: this label is reached with a verdict only if carry_concat_over_closure_parameters
-// resolved at prepare, which is exactly when native resolve bound bare concat over the closure
-// parameters under the imported collection-roster template identity. The test body states no call:
-// the head binds at prepare or this module never reaches its tests (ambient_deletion_pair precedent).
 test fn concat_over_closure_parameters_binds_under_import() -> Bool { true }

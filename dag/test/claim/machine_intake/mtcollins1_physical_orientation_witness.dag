@@ -61,9 +61,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE BOUND MTCOLLINS1 HOST'S ORIENTATION OVER `anchors`: the real managed-host row, its real binding,
-// and the figure of the baseboard its controller reported. Absent is every arm that is not a bound
-// host on a modeled board, so a claim built on it is false rather than vacuously true.
 fn mtcollins1_oriented(anchors: List<DimmPlacementAnchor>) -> DimmOrientedHost? {
   match managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr) {
     ManagedHostNotManaged { host: _ } => Absent
@@ -102,8 +99,6 @@ fn same_nats(a: List<Nat>, b: List<Nat>) -> Bool {
     && fold(a, init: true, f: (acc, x) => acc && fold(b, init: false, f: (o, y) => o || x == y))
 }
 
-// A controlled fixture for the discriminating boot: only the drawing-'J25' stick removed.
-// Not an observation; the real roster lands as a production anchor row.
 fn two_stick_fixture(controller: Nat) -> DimmPlacementAnchor {
   DimmPlacementAnchor {
     evidence: FirmwareTrainedFact { run_id: 1, artifact: "controlled fixture", roster_lines: ["fixture"] },
@@ -133,9 +128,6 @@ fn resolves_to(anchors: List<DimmPlacementAnchor>, banks: List<MtCollinsDimmFigu
   }
 }
 
-// THE CHECK THAT WOULD HAVE CAUGHT 2026-09-23. Reading the operator's view as Figure 9's
-// order predicts only SK0 MC0 S0 from the three-stick boot (drawing J17 and J25 on the absent
-// socket), and the firmware trained SK0 MC0 S0 and SK0 MC4 S0.
 test fn w_unmirrored_figure_order_contradicts_firmware() -> Bool {
   match anchor_verdict(anchor: mtcollins1_three_stick_anchor, hypothesis: FigureOrder, banks: dimm_figure_banks, pairs: mt_collins_channel_connector_pairs) {
     AnchorContradicted { predicted: p } => length(xs: p) == 1 && (match p.first() { Present { value: b } => b.socket == 0 && b.controller == 0  Absent => false })
@@ -145,10 +137,6 @@ test fn w_unmirrored_figure_order_contradicts_firmware() -> Bool {
   }
 }
 
-// The three-stick boot alone cannot say whether the view is a full mirror or a socket swap:
-// both put the two trained sticks on SK0 MC0 and SK0 MC4. With only that anchor the damaged
-// connector stays a candidate set {J5, J13}, every candidate is excluded from population
-// choice, and the slot map refuses rather than naming J numbers.
 test fn w_three_stick_anchor_alone_leaves_the_orientation_ambiguous() -> Bool {
   let o = resolve_orientation(anchors: [mtcollins1_three_stick_anchor], banks: dimm_figure_banks, pairs: mt_collins_channel_connector_pairs)
   let ambiguous = match o {
@@ -183,9 +171,6 @@ test fn w_three_stick_anchor_alone_leaves_the_orientation_ambiguous() -> Bool {
   ambiguous && both && sixteen && refused
 }
 
-// The production anchors (runs 35805796492 and 35808203121) resolve the full mirror, the
-// damaged connector to J5, and the population consequence: the 16-DIMM row uses J5, the
-// 8-DIMM Table 11 row avoids it. A damage report with no frame refuses the whole plan.
 test fn w_production_anchors_resolve_the_full_mirror_and_j5() -> Bool {
   let today = mtcollins1_oriented(anchors: mtcollins1_placement_anchors)
   let resolved = match match today { Present { value: t } => Present { value: t.outcome }  Absent => Absent } { Absent => false  Present { value: outcome } => match outcome {
@@ -230,8 +215,6 @@ test fn w_production_anchors_resolve_the_full_mirror_and_j5() -> Bool {
   resolved && j5 && sixteen && eight && gated && undetermined
 }
 
-// The discriminating boot resolves each way, and the damaged connector follows: MC4 surviving
-// means the full mirror and J5; MC0 surviving means the socket swap and J13.
 test fn w_discriminating_anchor_resolves_the_damaged_connector() -> Bool {
   let mirror = [mtcollins1_three_stick_anchor, two_stick_fixture(controller: 4)]
   let swapped = [mtcollins1_three_stick_anchor, two_stick_fixture(controller: 0)]
@@ -250,10 +233,6 @@ test fn w_discriminating_anchor_resolves_the_damaged_connector() -> Bool {
     && j5 && j13
 }
 
-// MUTATIONS. (1) The anchor: had the firmware trained only SK0 MC0, the figure order would
-// survive alone. (2) The vendor bank order: with CPU0's right bank read ascending (J9..J16
-// instead of J16..J9), the socket swap now predicts J9's neighbours differently and the
-// damaged candidate moves, so the candidate is a function of Figure 9, not a literal.
 test fn w_mutations_move_the_verdict() -> Bool {
   let only_mc0 = DimmPlacementAnchor {
     evidence: mtcollins1_three_stick_anchor.evidence,
@@ -273,8 +252,6 @@ test fn w_mutations_move_the_verdict() -> Bool {
   resolves_to(anchors: [only_mc0], banks: dimm_figure_banks, want: FigureOrder) && moved
 }
 
-// THE RENDERED MAP FOR TODAY, entirely on production rows: both firmware anchors, the operator's
-// reported front frame on both anchors and on the damage report, and the 8-DIMM population.
 fn sixteen_today() -> DimmSlotMap? {
   match mtcollins1_oriented(anchors: mtcollins1_placement_anchors) {
     Absent => Absent
@@ -311,9 +288,6 @@ test fn w_slot_map_renders_left_to_right_for_a_tech() -> Bool {
   } }
 }
 
-// THE PLAN'S SUCCESS CRITERION SPANS THE BOARD. An 8-DIMM plan expects 8 roster lines across
-// both sockets although this unit's socket 1 trains nothing: the expected readback is what a
-// correct install reads back. Mutation: filtering by today's live sockets drops SK1's four.
 test fn w_eight_dimm_plan_expects_both_sockets() -> Bool {
   let plan = match rendered_today() { Absent => false  Present { value: m } => match m {
     SlotMapRendered { end: _, readback: rb, lines: _, damage: _, agreement: _, text: _ } =>
@@ -329,8 +303,6 @@ fn damage_report_in(frame: ChassisViewpoint) -> DimmDamagedConnectorReport {
   DimmDamagedConnectorReport { frame: frame, counted_from: r.counted_from, ordinal: r.ordinal, damage: r.damage, report: r.report, supersedes: r.supersedes }
 }
 
-// THE DAMAGE REPORT CARRIES ITS OWN FRAME. The same "5th from the right edge" names J5 from
-// the front and J29 from the rear, so without a reported end it must not mint any J.
 test fn w_damage_report_resolves_only_in_its_own_frame() -> Bool {
   let o = match mtcollins1_oriented(anchors: mtcollins1_placement_anchors) { Present { value: t } => t.outcome  Absent => OrientationContradicted }
   let front = match damaged_connector_candidates(report: damage_report_in(frame: front_fixture), orientation: o, banks: dimm_figure_banks) {
@@ -351,8 +323,6 @@ test fn w_damage_report_resolves_only_in_its_own_frame() -> Bool {
   front && rear && unframed
 }
 
-// The same physical row seen from the other end: left and right reverse, and every
-// connector keeps its J number, socket and controller.
 test fn w_other_end_reverses_left_right_but_not_identity() -> Bool {
   let anchors = [mtcollins1_three_stick_anchor, two_stick_fixture(controller: 4)]
   let rear_map = slot_map_for(anchors: anchors, tech_end: RearEnd, with_history: false, population: mt_collins_population_8_dimms, installed: [25, 9], report: mtcollins1_damaged_connector_report)
@@ -384,8 +354,6 @@ test fn w_other_end_reverses_left_right_but_not_identity() -> Bool {
   } } }
 }
 
-// A commanded J1 + J17 install reads back SK0 MC0 S0 and SK1 MC0 S0 on a two-socket board;
-// today's SK0 MC0 + SK0 MC4 roster is not that readback, which is a placement mismatch.
 test fn w_commanded_install_carries_its_expected_readback() -> Bool {
   let expected = expected_firmware_readback(connectors: [1, 17], live_sockets: [0, 1], banks: dimm_figure_banks, pairs: mt_collins_channel_connector_pairs)
   length(xs: expected.unresolved) == 0
@@ -393,8 +361,6 @@ test fn w_commanded_install_carries_its_expected_readback() -> Bool {
   && !trained_sets_equal(a: expected_firmware_readback(connectors: [1, 17, 25], live_sockets: [0], banks: dimm_figure_banks, pairs: mt_collins_channel_connector_pairs).predicted, b: mtcollins1_three_stick_anchor.trained)
 }
 
-// Socket 1's silence and the mask correlation are computed from the receipts, and each has a
-// red: a boot that trained SK1, or a boot whose printed mask is not its controller bitmap.
 test fn w_socket1_silence_and_mask_correlation_are_derived() -> Bool {
   match mtcollins1_oriented(anchors: mtcollins1_placement_anchors) { Absent => false  Present { value: o } => {
   let silent = match socket1_standing(boots: mtcollins1_socket1_investigation_boots, oriented: o) {
@@ -438,11 +404,6 @@ fn anchor_in(anchor: DimmPlacementAnchor, frame: ChassisViewpoint) -> DimmPlacem
   DimmPlacementAnchor { evidence: anchor.evidence, frame: frame, placed_at_drawing_labels: anchor.placed_at_drawing_labels, trained: anchor.trained, live_sockets: anchor.live_sockets }
 }
 
-// THE ANCHORS CARRY THEIR FRAME and are normalised into the canonical (front) frame. The same
-// labels and readback observed from the rear resolve to the opposite canonical reading, so a
-// rear anchor can never be read as a front one. An unframed anchor refuses, and a population
-// from mixed ends REFUSES: with run 35808203121 mis-framed as rear, normalisation alone would
-// resolve SocketHalvesSwapped without any contradiction.
 test fn w_anchors_resolve_only_in_their_own_frame() -> Bool {
   let three = mtcollins1_three_stick_anchor
   let two = mtcollins1_two_stick_anchor
@@ -467,8 +428,6 @@ test fn w_anchors_resolve_only_in_their_own_frame() -> Bool {
   front && rear && unframed && mixed
 }
 
-// NO INSTALL LINE WITHOUT A LOCATED, AVOIDED DAMAGE. An unframed damage report and the 16-DIMM
-// row that uses J5 both refuse the plan; the production 8-DIMM row renders map and plan.
 test fn w_no_install_plan_beside_unresolved_or_used_damage() -> Bool {
   let unframed = match slot_map_for(anchors: mtcollins1_placement_anchors, tech_end: FrontEnd, with_history: false, population: mt_collins_population_8_dimms, installed: [], report: damage_report_in(frame: ViewpointNotYetReported { asked: "controlled fixture" })) { Absent => false  Present { value: m } => match m {
     SlotMapRefused { refusal: r } => match r {
@@ -497,10 +456,6 @@ test fn w_no_install_plan_beside_unresolved_or_used_damage() -> Bool {
   unframed && sixteen && eight
 }
 
-// The map carries today's standing: the firmware socket count, the CPU reports, the operator's
-// boot quote without a socket count, six open layer bets plus the open CPU-pairing bet, and
-// the stick refutation DERIVED from the swap report joined to the receipts. Reds: with no
-// exchange (the same stick in J17 both runs) or a run with no receipt, nothing is cleared.
 test fn w_slot_map_carries_cpu_facts_and_hypothesis_standing() -> Bool {
   match mtcollins1_oriented(anchors: mtcollins1_placement_anchors) { Absent => false  Present { value: o } => {
   let shown = match rendered_today() { Absent => false  Present { value: m } => match m {
@@ -552,10 +507,6 @@ test fn w_slot_map_carries_cpu_facts_and_hypothesis_standing() -> Bool {
   } }
 }
 
-// The join outcome is derived from the reading. Reds: the observed CUR/BOOTSTAGE pair (PMpro beside
-// DDR initialization) is an INCONSISTENT stage, not a last stage; a consistent pair is carried as
-// consistent; a boot whose pair was not read is unclassified; a CPU0 whose characteristics differ
-// weakens nothing.
 test fn w_secondary_join_outcome_and_its_refutations_are_derived() -> Bool {
   match mtcollins1_oriented(anchors: mtcollins1_placement_anchors) { Absent => false  Present { value: o } => {
   let bad = mtcollins1_secondary_join_reading_two_cpus
@@ -599,8 +550,6 @@ fn damage_date() -> SpecificationDocumentDate {
   }
 }
 
-// The damage line renders the report's own date, and the gate follows it: a report dated otherwise
-// renders that date, not 2026-10-03 (red against a hand-typed label).
 test fn w_socket_damage_date_and_gate_are_derived_from_the_report() -> Bool {
   let r = mtcollins1_socket1_pin_damage_report
   let moved = MtCollins1SocketDamageReport { socket: r.socket, account: r.account, report: OperatorByEyeReport { observed_on: SpecificationDocumentDate { year: 2027, month: 1, day: 9 }, relay: "fixture", method: "fixture" } }

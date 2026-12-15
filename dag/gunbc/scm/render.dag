@@ -1,41 +1,5 @@
 module gunbc.scm.render
 
-// THE PROCESS-OUTPUT BOUNDARY FOR THE SCM READ VERBS.
-//
-// `gunbc.scm.log`'s own header says where this module had to exist before it did: "turning rows into
-// text is a rendering concern that belongs with the process-output boundary. Nothing here chooses a
-// separator, a column order or a width." This is that boundary. The verbs answer questions; this
-// decides how an answer is PRESENTED, and nothing here decides where the presentation GOES.
-//
-// THE DESTINATION IS ABSENT ON PURPOSE, AND THAT IS THE WHOLE DESIGN. This module names no file
-// descriptor, no stream, no terminal and no stdout. It produces `std.render.Document`, a value; the
-// destination is a Realization handler bound to that value -- `extdeps.render.surface` already binds
-// two (`PlainTerminal`, `GithubActions`) through `serialize_document`. Naming a destination in the
-// shape here would fuse a transport into an interface, which gunbc.design_argument::single_authority rules is the N-by-M
-// adapter trap: a second destination would then be a second renderer rather than a second handler.
-// A file, a pipe or an HTTP body is therefore one more handler and never a change to these
-// functions.
-//
-// WHY STATUS TAKES ITS WHOLE LINE LIST FROM ITS VERB RATHER THAN ASSEMBLING ONE. `gunbc.scm.status`
-// owns what status SAYS; this module owns only how a line list becomes a document.
-//
-// THAT USED TO BE HALF TRUE AND THE HALF THAT WAS FALSE IS WHAT BROKE. This module consumed the verb
-// module's per-line helpers but re-assembled them here in its own ORDER, under a note claiming only
-// the document structure was decided here. The individual lines were shared; the COMPOSITION was
-// forked, so the two were one edit apart from disagreeing -- and they disagreed the moment status
-// grew a corpus section, because only the verb module's copy was updated. The witness asserting the
-// two are byte-identical is what caught it.
-//
-// So the composition has ONE home now, and this module calls `repository_status_lines`. The witness
-// still measures the equality, but it is now measuring a property that holds by construction rather
-// than one that depends on two authors remembering the same order.
-//
-// WHY LOG DECIDES ITS TEXT HERE. `gunbc.scm.log` deliberately ships NO renderer, for the reason
-// quoted above. So the log lines are authored here, and the two fields a reader expects and the
-// model does not carry -- AUTHOR and TIMESTAMP -- are ABSENT rather than invented, exactly as that
-// module's header requires. Inventing either to fill a column is the fabricated-plausible-output
-// failure gunbc.design_argument::fail_closed forbids at a user-facing boundary.
-
 import std.types { List, String }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.render { RenderCapability }
@@ -93,12 +57,6 @@ import gunbc.scm.log {
 }
 import gunbc.scm.status { RepositoryStatus, repository_status_lines }
 
-// A document of plain text lines: one Leaf block, one line per string.
-//
-// `Append` is the honest cursor action for a verb's answer. `Overwrite` and `Clear` exist for a
-// surface that redraws itself, and a read verb does not -- it emits an answer once. Choosing
-// Overwrite here would make the answer's persistence depend on the destination's cursor
-// addressability, which is a property of the handler and not a fact about the answer.
 fn text_lines_document(lines: List<String>) -> Document {
   Document {
     blocks: [
@@ -112,17 +70,6 @@ fn text_lines_document(lines: List<String>) -> Document {
   }
 }
 
-// WHETHER THIS COMMIT'S PROGRAM IS HELD, said in the row rather than left to the reader.
-//
-// `gunbc.scm.log` reports this per row because the envelope can decide it, and a row whose program
-// is missing CANNOT BE CHECKED OUT. Rendering it identically to an ordinary row would present an
-// unusable commit as usable -- the reader's next action differs, so the rendering must.
-// THE HELD ROW RENDERS EMPTY, AND THAT IS NOT A CLAIM THAT IT CHECKS OUT. `LoggedCommitManifestHeld`
-// says this store holds the manifest, not that it holds every source the manifest names, so the
-// suffix says nothing rather than saying "checkoutable" -- advertising held-ness as recoverability
-// would be a larger claim than the observation supports. Whether the sources are present is a
-// separate walk (gunbc.scm.checkout recover_corpus), and when a surface wants to report it, it
-// reports THAT observation rather than borrowing this one.
 fn log_standing_suffix(standing: LoggedCommitStanding) -> String {
   match standing {
     LoggedCommitManifestHeld => ""
@@ -136,9 +83,6 @@ fn log_row_line(row: CommitLogRow) -> String {
   concat(row.message, log_standing_suffix(standing: row.standing))
 }
 
-// NO COMMITS IS AN ANSWER, NOT AN ABSENCE OF ONE. An empty repository read successfully and
-// truthfully has nothing to list; rendering that as no output would make it indistinguishable from a
-// verb that failed to produce lines -- the empty-observation narrow, carried to a human.
 fn commit_log_lines(log: CommitLog) -> List<String> {
   match log {
     NoCommitsYet => ["no commits yet"]
@@ -164,17 +108,6 @@ fn scm_status_document(result: ScmReadResult<RepositoryStatus>) -> Document {
   }
 }
 
-// THE EXIT STATUS IS A SEPARATE DECISION FROM THE BYTES, AND THIS IS WHERE IT IS MADE.
-//
-// An unavailable repository still renders a document worth printing -- the located refusal above --
-// and must still exit nonzero, because a script branching on this verb has to be able to tell "the
-// log is empty" from "there is no repository here". That is exactly the pair `CliWireResponse`
-// exists to carry, and it is why the exit status cannot be derived from the rendering.
-//
-// AN EMPTY REPOSITORY EXITS SUCCESS. `NoCommitsYet` is an ANSWER: the read succeeded and the honest
-// report is that there are no commits. Exiting nonzero there would tell a caller the read failed,
-// which is the not-applicable-rendered-as-malformed conflation carried to an exit code -- opposite
-// owners, opposite repairs, one signal.
 fn scm_read_exit<T>(result: ScmReadResult<T>) -> ProcessExit {
   match result {
     ScmReadAnswered { path: _, answer: _ } => ExitSuccess
@@ -209,17 +142,6 @@ fn scm_status_cli_response(
   )
 }
 
-// A WRITE VERB'S ANSWER. The read verbs answer with a document the repository already contains;
-// a write verb answers with what the write DID, and its four outcomes are not one line with a
-// flag -- each names a different thing that went wrong and a different next action.
-//
-// WHAT THESE LINES DELIBERATELY DO NOT SAY. The codec refusal carries a typed
-// `RepositoryEncodeRefusal` (uncontained target, root not in store, checkout not in commits,
-// duplicated reference, reference outside allocator, parent not in commits) and this renderer
-// does not decompose it, so the operator learns THAT encoding refused and not WHICH invariant
-// failed. That is a real loss and it is named here rather than hidden: rendering it needs a
-// per-arm function over ObjectId and RepositoryCommitRef, which is its own change. The byte
-// count on the success arm is likewise omitted rather than approximated.
 fn repository_save_lines(save: RepositorySave) -> List<String> {
   match save {
     RepositorySaved { path: p, written: _, generation: _ } =>
@@ -239,9 +161,6 @@ fn repository_save_lines(save: RepositorySave) -> List<String> {
   }
 }
 
-// THE WRITE SUCCEEDED OR IT DID NOT, and the unrepresentable-count arm FAILS even though bytes
-// reached the disk: a write whose reported size is not a magnitude has not been confirmed, and
-// reporting success for it would be the fabricated-plausible-output §5 forbids.
 fn scm_save_exit(save: RepositorySave) -> ProcessExit {
   match save {
     RepositorySaved { path: _, written: _, generation: _ } => ExitSuccess
@@ -271,9 +190,6 @@ fn scm_save_cli_response(
   )
 }
 
-// A REFUSED INIT PRINTS WHY AND EXITS FAILURE. The two refusals render differently because the
-// operator's next action differs: an existing repository is not a mistake to correct, while a
-// foreign file at that path is a choice about someone else's bytes.
 fn scm_init_lines(outcome: ScmInitOutcome) -> List<String> {
   match outcome {
     ScmInitialized { path: p, written: _ } =>
@@ -283,9 +199,6 @@ fn scm_init_lines(outcome: ScmInitOutcome) -> List<String> {
   }
 }
 
-// ONE SENTENCE FOR THE PROTOCOL FACT, so init and the read path cannot drift into describing the same
-// observation two ways. It says what was DECLARED and that this build has no reader; it does not say a
-// repository is present, because the decoder returned before validating any body.
 fn unsupported_document_line(protocol: RepositoryDocumentProtocol) -> String {
   match protocol {
     RepositoryProtocolRetiredFormat { found: f } =>

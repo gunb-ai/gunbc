@@ -11,21 +11,10 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A DIRECTORY'S DECLARED MODE REACHES THE HOST AS DECLARED, SET-ID BITS INCLUDED (srv1, 2026-10-12).
-// GNU install(1) keeps an existing directory's set-user-ID and set-group-ID bits when given a numeric
-// mode of four digits, so the production apply's repair of /opt/gunbc/fabric-storage/objects (observed
-// 2700, declared 0700) ran `install -d -m 0700` and left 2700: the member identity check refused after
-// every cutover. The operand is spelled with five digits (extdeps.tools.gnu_coreutils
-// coreutils_directory_mode_operand), which states the set-id bits rather than inheriting them.
-// These claims run the real producers -- the live deploy's managed-directory install and the executor's
-// runner-slot install -- and each was red on main, where both spelled the mode with four digits or three.
-
 fn words_of(command: String) -> List<String> {
   split(s: command, sep: " ")
 }
 
-// A WORD AS THE SHELL TEXT SPELLS IT, bare or single-quoted, so the claim reads the operand and not the
-// renderer's quoting choice.
 fn has_word(words: List<String>, word: String) -> Bool {
   any(words, w => w == word || w == join(["'", word, "'"], ""))
 }
@@ -36,9 +25,6 @@ test fn the_runner_slot_install_states_its_set_id_bits() -> Bool {
   has_word(words: words, word: "00755") && !has_word(words: words, word: "755")
 }
 
-// THE POSITIVE CONTROL: a declaration that STATES a set-id bit keeps it. A directory shared with a writer
-// outside the owner's group is declared setgid (gunbc.managed_directory), and its install spells 02770,
-// so the five-digit operand clears only what the declaration does not state.
 fn owner_user() -> PosixUser {
   PosixUser { name: "svc", uid: 4000, gid: 4000, shell: LoginShellUnobserved }
 }

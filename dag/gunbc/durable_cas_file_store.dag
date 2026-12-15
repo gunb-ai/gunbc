@@ -22,140 +22,10 @@ import std.host_text { chars }
 
 data authorization_claim_store_root: NonEmptyStr = "/var/lib/gunbc/authorization-claims" as NonEmptyStr
 
-// The first production realization of std.durable_compare_and_set: one keyed
-// slot backed by generation-suffixed files, exclusion supplied by O_EXCL.
-//
-// WHY THIS SHAPE. The interface module states the realization it wants --
-// "folding read and conditional-write into ONE store-owned operation so no
-// caller ever supplies an observation separately", with the store reading
-// attempt.key itself. That is what file_compare_and_set is. The caller hands
-// over an attempt and never an observation, so the declared key-relation
-// boundary obligation is CLOSED HERE BY CONSTRUCTION rather than observed and
-// refused: there is no second argument in which a caller could supply an
-// observation read from another slot.
-//
-// WHY GENERATION-SUFFIXED FILES, which is the whole mechanism. A slot at
-// generation N is the file <root>/<key>.<N>, written once and never rewritten.
-// Then BOTH expectations collapse into the same primitive:
-//
-//   ExpectSlotAbsent          -> create-new <key>.1
-//   ExpectSlotGeneration{N}   -> create-new <key>.<N+1>
-//
-// and create-new is O_EXCL, which fails if the path exists. So the exclusion
-// is performed by the operating system on the write itself, not by a lock the
-// caller holds. That is the gap the interface module names: the exclusion in
-// fleet_converge_plan_cli is flock, which is single-host by construction and
-// cannot serialize two writers on different hosts. O_EXCL on a shared
-// filesystem can -- BUT ONLY AGAINST THE SAME STORE INSTANCE, and the premise
-// matters enough to state rather than imply. O_EXCL serializes two writers when
-// they address one store: a shared filesystem whose exclusive-create semantics
-// are trusted, or a single control plane performing the operation. Two LOCAL
-// roots on two hosts are two independent stores and exclude nothing from each
-// other. No update-in-place operation is needed at all, and one is deliberately
-// not offered.
-//
-// THE ORDERING, CORRECTED. An earlier revision of this module read "the write
-// DECIDES and the read only REPORTS", and computed the target generation from
-// the expectation alone before writing. That is sound for ExpectSlotAbsent and
-// WRONG for ExpectSlotGeneration, because O_EXCL excludes competing writers for
-// the TARGET PATH and establishes nothing about which generation is currently
-// the head.
-//
-// The counterexample that retired it: an EMPTY store, an attempt expecting
-// generation 7. The target is 8, no key.8 exists, the exclusive create succeeds,
-// and the old code reported CasCommitted -- committing on a precondition that
-// was never true. Likewise a slot at generation 3 expecting 7: key.8 is free, so
-// the write wins and skips 4 through 7.
-//
-// THE CORRECT INVARIANT IS: THE READ ESTABLISHES ELIGIBILITY, THE EXCLUSIVE
-// WRITE DECIDES THE WINNER. Reading first does NOT reopen a time-of-check to
-// time-of-use race, which is the objection that produced the wrong ordering in
-// the first place: if two writers both observe head N, both derive target N+1,
-// and both attempt an exclusive create, exactly one succeeds. The race is
-// resolved by the write exactly as before -- what the read adds is that a writer
-// whose expectation never matched the store is refused instead of winning.
-//
-// So the sequence is: observe the slot, compare the observation against the
-// expectation, derive the target from the OBSERVATION, create it exclusively,
-// and only then report a commit.
-
-// WHY A FAILED PUBLICATION IS CLASSIFIED BY filesystem_create_new THEN A
-// SECOND OBSERVATION, NEVER BY write.error TEXT. Occupancy is the host kind
-// already_exists (FilesystemCreateTargetOccupied). Permission, space, IO,
-// staging and unrecognized kinds are CasStoreRefused. Occupancy without a
-// readable winner is also CasStoreRefused -- re-observing absence must not
-// mint CasPreconditionFailed. The observation is consulted only after the
-// host has already said the name was occupied.
-//
-// WHAT THIS MODULE DOES NOT DO. It does not create <root>; a missing root
-// surfaces as a store refusal rather than being silently created, because
-// creating the directory that defines the control plane's identity is a
-// convergence decision and not a side effect of one attempt. It offers no
-// delete and no rewrite, so the append-only invariant the disambiguation above
-// depends on is preserved by the absence of an operation rather than by a rule
-// anyone has to follow.
-
-// The verified attempt, and the reason it exists is a gap this realization
-// found in the interface by being the first thing to implement it.
-//
-// CasOutcome has exactly three arms -- committed, precondition failed, store
-// refused -- and NONE of them can say "the attempt's proposed_content is not
-// the digest of its proposed value". Reporting that as CasStoreRefused would
-// blame the store for a caller's inconsistency, which is the state-space
-// conflation DESIGN names: two states with opposite owners and opposite
-// repairs collapsed onto one symbol.
-//
-// The interface module says the pairing "cannot be closed by construction in a
-// pure generic fold" because content_hash_of_value is not generic over T, and
-// that is correct THERE. It does not bind HERE: this realization is concrete
-// at NonEmptyStr, which is exactly the type content_hash_of_value accepts, so
-// the digest IS derivable from the payload at this layer. The interface also
-// names where the duty belongs -- "the obligation belongs to the immutable
-// object store that realizes this interface: it holds the bytes, so it can
-// verify bytes against digest" -- and this is that store.
-//
-// So rather than widen CasOutcome, the input is narrowed. Verification happens
-// at the mint, and file_compare_and_set accepts only the minted form; the
-// unverified pair is not refused downstream, it is unwritable there. This is
-// the same move the interface made when it narrowed CasSlotObservation to
-// CasReadableSlot -- deleting arms instead of checking them.
-//
-// sole_constructor is the wall: admit_cas_attempt is the only mint, so no
-// caller in any other module can produce a VerifiedCasAttempt by writing the
-// record literal. RUNG: structurally guaranteed on the source-to-.dag
-// acceptance path, which is the path this store is consumed on. It is NOT
-// claimed for the emitted-Rust path, where DESIGN records by execution that a
-// sole_constructor type's emitted mirror is forgeable; that is a known gap in
-// the wall itself and not a property of this carrier.
 type VerifiedCasAttempt sole_constructor {
   attempt: CasAttempt<NonEmptyStr>
 }
 
-// Why a digest disagreement and a cross-family pair are separate arms: they
-// have different repairs. A mismatch means the caller paired one value with
-// another value's digest and the fix is in the caller. Incomparable means the
-// two hashes are from different families and no comparison was possible at
-// all, so nothing was checked -- an absence of evidence, and reporting it as a
-// mismatch would be a verdict the store never reached. compare_content_hash
-// exists precisely to refuse that collapse, and consuming it while flattening
-// its third arm would discard the distinction it was built to preserve.
-// THE KEY MUST NAME A SLOT, NOT A PATH, and this arm is a defect found by
-// building the realization rather than by reading the model.
-//
-// cas_file_slot_path interpolates the key straight into a filesystem path. A
-// key containing a slash therefore stops being an identifier and becomes
-// navigation: "../../etc/passwd" writes OUTSIDE the store root entirely, and
-// any key with a slash also needs directories this store deliberately does not
-// create. Neither is a store fault to be reported -- both are keys that should
-// never have reached the store.
-//
-// REFUSING THE SLASH IS SUFFICIENT, and the reason is worth stating because it
-// is not obvious. A bare ".." is harmless here: the generation suffix is ALWAYS
-// appended, so ".." becomes the file "...1" and can never be the final path
-// component. Traversal needs a separator to climb, so removing the separator
-// removes the class -- this is one predicate, not a blocklist of dangerous
-// spellings, and a blocklist would be the heuristic gunbc.design_argument::closed_grounded_substrate says a closed
-// system never needs.
 type CasAttemptAdmission
   = CasAttemptAdmitted { verified: VerifiedCasAttempt }
   | CasAttemptKeyNotSlotAddressable { key: NonEmptyStr }
@@ -183,19 +53,6 @@ fn cas_admit_verified_digest(attempt: CasAttempt<NonEmptyStr>) -> CasAttemptAdmi
   }
 }
 
-// A CALLER THAT DERIVED THE DIGEST FROM THE PAYLOAD CANNOT DISAGREE WITH ITSELF.
-//
-// `admit_cas_attempt` must ask, because it accepts a digest the caller SUPPLIED, and the whole point
-// of that check is that a supplied digest can be a forgery -- the generic mint's discriminating red.
-// But a caller that computes `content_hash_of_value` over the very value it is proposing has no
-// second opinion to disagree with: the comparison is `f(x)` against `f(x)`. Both digest arms are
-// unreachable for it, and `gunbc.scm.repository_slot` was carrying a public
-// `RepositoryPublicationDigestDisagreed` to match them -- the `callee_arm_carried_past_its_exclusion` class again, honest about
-// this module's domain and dishonest about the caller's. Found by external review.
-//
-// SO THE DIGEST IS DERIVED HERE RATHER THAN ACCEPTED, and the outcome narrows to the one refusal that
-// IS reachable: a key that does not address a slot. That is not a weaker admission -- it is the same
-// admission asked of a caller who has nothing to forge WITH, because it never held a digest to pass.
 type DerivedPayloadAdmission
   = DerivedPayloadAdmitted { verified: VerifiedCasAttempt }
   | DerivedPayloadKeyNotSlotAddressable { key: NonEmptyStr }
@@ -221,9 +78,6 @@ fn admit_cas_attempt_for_derived_payload(
   }
 }
 
-// The path a slot's generation occupies. The generation is IN the path, which
-// is what lets an exclusive create serve as the conditional write: two
-// generations of one slot are two different files, so the OS decides the race.
 fn cas_file_slot_name(key: NonEmptyStr, generation: CasGeneration) -> String {
   concat(concat(key as String, "."), int_to_decimal_string(value: cas_generation_count(g: generation)))
 }
@@ -232,75 +86,6 @@ fn cas_file_slot_path(root: NonEmptyStr, key: NonEmptyStr, generation: CasGenera
   concat(concat(root as String, "/"), cas_file_slot_name(key: key, generation: generation))
 }
 
-// HOW THE SLOT IS OBSERVED, AND THE BOUND IS PART OF THE CONTRACT.
-//
-// Generations are contiguous and append-only -- a generation N+1 is published only by a writer that
-// observed head N, and this store offers no delete -- so presence is a PREFIX of the generation line:
-// every generation at or below the head exists and none above it does. The head is therefore the
-// boundary of a monotone predicate, and it is found by GALLOPING (read 1, 2, 4, 8 ... until one is
-// absent) and then BISECTING between the last present and the first absent generation. The head
-// search needs only Read and no parsing of names back into numbers -- a filesystem layout that had to
-// be re-parsed to be understood would be a second identity authority beside the key. The one listing
-// this store takes is cas_first_generation_absent's, on the single arm where generation 1 reads absent,
-// to tell an EMPTY slot from an UNINITIALIZED store; it establishes absence, it never finds a head.
-//
-// WHY NOT A LINEAR WALK FROM 1, which is what this was. The walk read every superseded generation on
-// every observation, so its cost grew with the slot's whole history, and its bound was denominated in
-// GENERATIONS: past 4096 of them every observation of the slot refused, permanently, for a slot whose
-// head was perfectly well formed. The first consumer that advances a slot once per request --
-// gunbc.auth.approval_assertion_counter, one generation per admitted App Attest assertion -- turned
-// that into an availability cliff: an operator phone stopped being able to read after ~4096 admitted
-// requests, and only re-enrolment recovered it. Raising the bound would have moved that cliff and
-// kept it. Nothing reads a superseded generation -- the interface's fact is the HEAD, and
-// std.durable_compare_and_set promises a monotone version, not a history -- so the walk was paying,
-// per observation, for information no consumer demands.
-//
-// WHY THE CHAIN ITSELF STAYS. The chain is not an obligation of the interface; it is THIS
-// realization's exclusion mechanism. An in-place conditional overwrite is not honestly available on a
-// plain filesystem: rename replaces unconditionally, so a compare-then-rename is a check-then-act race
-// that only a lock closes, and flock is exactly the single-host exclusion the interface module exists
-// to replace. O_EXCL on a DISTINCT name per generation is what lets the OS decide the race, so the
-// generations are the price of the exclusion and are kept. What was an artifact is only the READ.
-//
-// THE SEARCH IS TOTAL OVER THE WHOLE GENERATION LINE, SO IT HAS NO OBSERVATION BOUND. CasGeneration is
-// realized as a machine Int, so the line is 1 ..= int_inclusive_max. The gallop doubles while doubling
-// stays inside that range; past half of it, it probes the maximum itself instead of doubling. Every
-// step is overflow-free: the doubling is taken only at or below max / 2, and the bisection midpoint
-// is lo + (hi - lo) / 2. So an observation reads at most ~2 x 63 generations and ALWAYS answers --
-// absent, a head, or a typed read refusal -- and there is no ProbedBeyondBound arm left to produce.
-// The end of the line is a WRITE fact, not a read fact: a head at the maximum is readable, and the
-// write that would follow it refuses with CasGenerationSpaceExhausted (std.durable_compare_and_set
-// cas_generation_successor), because that head has no successor to publish.
-//
-// THE CONTRACT IS LINEARIZABILITY: an observation returns the head the slot held AT SOME INSTANT
-// DURING THE INVOCATION, not merely some generation that was once committed. It follows from two
-// facts this store guarantees. Presence is a prefix (a generation is published only after its
-// predecessor was observed, and nothing is deleted), and presence is never retracted. So the head,
-// as a function of time, is non-decreasing and moves in steps of exactly one generation.
-//
-// The search ends with generation h read present at some instant t1 and h+1 read absent at some
-// instant t2, both inside the invocation. At t1 the head is at least h. At t2 the head is at most h,
-// because h+1 is absent and presence is a prefix. Whichever read came first, the head moves through
-// every integer between those two values, so there is an instant between t1 and t2 at which the head
-// is exactly h. An empty answer is one read of generation 1 absent, which is the head at that
-// instant. The value reported is generation h's content, which is written once and never rewritten.
-// test.claim.approval_assertion_counter_wet_witness places an append between the search's reads
-// and shows the reported head is a real generation and the stale writer is refused by the exclusive
-// create.
-//
-// WHAT THE SEARCH NO LONGER OBSERVES: superseded generations it does not land on. The linear walk
-// read every one and would refuse on an unreadable generation below the head; this reads O(log n) of
-// them. No consumer reads a superseded generation, so none of this store's answers depends on them.
-// A HISTORY-INTEGRITY instrument -- every generation present, readable and well formed -- is
-// therefore a separate concern with its own subject, not a side effect of reading the head, and this
-// store does not claim to provide it.
-//
-// READ CLASSIFICATION IS THE HOST KIND CHANNEL, NEVER THE ERROR TEXT.
-// filesystem_exact_read already partitions NotFound from PermissionDenied /
-// Other / unrecognized names. Treating every unsuccessful Read as the end of
-// the chain was the same empty-observation collapse observe_cas_slot_state
-// exists to refuse: a generation that could not be read was reported as absent,
-// and a decision caller would try to occupy it.
 type CasSlotProbe
   = ProbedAbsent
   | ProbedAbsenceUnestablished { cause: String }
@@ -309,7 +94,6 @@ type CasSlotProbe
   | ProbedReadKindUnrecognized { generation: CasGeneration, observed: String }
   | ProbedWindowHeadUnsettled { attempts: Int }
 
-// One generation read, classified: present with its content, absent, or a typed refusal.
 type CasGenerationRead
   = GenerationPresent { content: NonEmptyStr }
   | GenerationAbsent
@@ -335,8 +119,6 @@ fn cas_classify_generation_read(generation: CasGeneration, exact: FilesystemExac
   }
 }
 
-// INVARIANT: `present` was read present. Double until a generation reads absent; past half of the
-// Int range, probe the maximum instead of doubling, so no step overflows.
 fn cas_probe_gallop(root: NonEmptyStr, key: NonEmptyStr, present: CasGeneration, present_value: NonEmptyStr) -> CasSlotProbe {
   let p = cas_generation_count(g: present)
   if p >= int_inclusive_max() {
@@ -353,8 +135,6 @@ fn cas_probe_gallop(root: NonEmptyStr, key: NonEmptyStr, present: CasGeneration,
   }
 }
 
-// INVARIANT: `present` read present, `absent` read absent, present < absent. The head is the last
-// present generation, reached when the two are adjacent.
 fn cas_probe_bisect(root: NonEmptyStr, key: NonEmptyStr, present: CasGeneration, present_value: NonEmptyStr, absent: CasGeneration) -> CasSlotProbe {
   let lo = cas_generation_count(g: present)
   let hi = cas_generation_count(g: absent)
@@ -372,20 +152,6 @@ fn cas_probe_bisect(root: NonEmptyStr, key: NonEmptyStr, present: CasGeneration,
   }
 }
 
-// AN ABSENT FIRST GENERATION IS AN EMPTY SLOT ONLY IN AN ESTABLISHED STORE. The host answers
-// NotFound for the generation path both when the file is missing and when the slot ROOT is
-// (extdeps.filesystem.filesystem_io FilesystemExactPathAbsent disclaims the directory), so reading
-// that answer as ProbedAbsent turned an UNINITIALIZED store into an EMPTY one: every reader saw "no
-// holder" and a decision caller admitted against a store it had never observed -- the absorbing
-// fallback gunbc.design_argument::fail_closed names, which hid fleet-converge run 35818578751's missing fabric store
-// until the first write.
-//
-// Absence is established by the filesystem authority's own route, not a second one beside it:
-// a listing of the slot root, asked through filesystem_entry_presence, is the only producer of
-// FilesystemEstablishedAbsence. A root that cannot be listed carries the host's cause into the
-// refusal; a listing that NAMES the generation the read just missed is two instants disagreeing,
-// and is refused rather than resolved in either direction. The listing is taken only on this arm
-// -- a slot with any generation never reaches it.
 fn cas_first_generation_absent(root: NonEmptyStr, key: NonEmptyStr) -> CasSlotProbe {
   let name = cas_file_slot_name(key: key, generation: cas_generation_first())
   let listed = Filesystem.List(path: root as String)
@@ -414,33 +180,6 @@ fn cas_observe_slot(root: NonEmptyStr, key: NonEmptyStr) -> CasSlotProbe {
   }
 }
 
-// SLOT RETENTION IS DECLARED PER SLOT, AND THE DEFAULT IS TODAY'S BEHAVIOUR.
-//
-// Every slot above keeps its whole generation line, and several callers read that line as their
-// audit trail (authorization claims, approval receipts and device redemption, the SCM repository
-// slot, compute attempt lifecycles, secret-access admission, the fabric storage heads). Those keep
-// KeepAllGenerations, which each declares at its own call site rather than inheriting it -- a
-// default would let a future slot opt into deletion by omission.
-//
-// KeepGenerationWindow exists for a slot whose history is NOT evidence: a mutable index whose only
-// fact is its head (extdeps.realization.materialization_store_local's occupancy index is the first).
-// Its live generations are a contiguous WINDOW ending at the head; a writer, after its OWN commit,
-// deletes the generations that fell out of it, so the slot's file count stays bounded by the window
-// rather than by the number of commits. Because the window starts above 1, the gallop above cannot
-// find its head; a window read takes the head from a listing of the slot root and then VERIFIES it
-// -- the head must read present and head+1 absent -- and a reading that moved under it re-reads, up
-// to a bound, and otherwise refuses. It never guesses a head. Exclusion is unchanged: commits are
-// still create-new of head+1, so a losing writer still re-reads and retries and nothing waits on a
-// hold (which is why this, and not gunbc.durable_exclusive_hold_file_store, bounds the index).
-//
-// docs/plans/fabric-storage.md (deleted 2026-11-08) names the head-probe bound this shape also lifts, and assigns its
-// remedy to compaction -- a head that starts from a snapshot object. A window is that same
-// head-starting-above-1 shape for a slot whose history needs no snapshot. The fabric storage heads
-// are deliberately NOT opted in here: their history is their record, and that is their lane's call.
-//
-// k >= 2 is construction, not a check at use: CasGenerationWindow has one constructor, reached
-// only through cas_generation_window, so a narrower window cannot be written. Two is the floor
-// because a reader that listed head N while a writer committed N+1 must still find N present.
 type CasGenerationWindow sole_constructor {
   k: Int
 }
@@ -457,8 +196,6 @@ type CasSlotRetention
   = KeepAllGenerations
   | KeepGenerationWindow { window: CasGenerationWindow }
 
-// "<digits>" -> the generation it names; none for anything else, for zero, and for a value past the
-// Int maximum. The multiplication is pre-checked (std.checked_arithmetic: check before, never after).
 fn cas_generation_of_digits(s: String) -> CasGeneration? {
   if !cas_name_is_digits(s: s) { none } else {
     let parsed = fold(s |> chars, init: Present { value: 0 }, f: (acc, c) => match acc {
@@ -473,8 +210,6 @@ fn cas_generation_of_digits(s: String) -> CasGeneration? {
   }
 }
 
-// THIS key's generations named by a listing of the slot root. The listing is the same filesystem
-// authority cas_first_generation_absent consults, and a root that cannot be listed carries its cause.
 type CasWindowGenerations
   = CasWindowGenerationsListed { generations: List<CasGeneration> }
   | CasWindowGenerationsUnlisted { cause: String }
@@ -515,14 +250,8 @@ fn cas_window_max_generation(generations: List<CasGeneration>) -> CasGeneration?
   })
 }
 
-// THE ONE AUTHORITY FOR THE WINDOWED OBSERVATION BOUND: the roster is the bound. Exhaustion
-// reports CasUnreadableObservationBoundExceeded { bound: count(cas_window_observation_attempts) }.
 data cas_window_observation_attempts: List<Int> = [1, 2, 3, 4, 5, 6, 7, 8]
 
-// ONE LIST-AND-VERIFY PASS. Recursion here was the unbounded arm: a window whose listed max is
-// strictly below a generation that still reads present (stale listing, or a TCO lowering that does
-// not increment `attempt`) re-entered cas_observe_window forever, re-reading G and G+1 with no
-// further List. A fold over a finite attempt roster cannot fail to stop.
 fn cas_observe_window_once(root: NonEmptyStr, key: NonEmptyStr) -> CasSlotProbe?
   admit_callers: [
     decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_observe_window"),
@@ -552,9 +281,6 @@ fn cas_observe_window_once(root: NonEmptyStr, key: NonEmptyStr) -> CasSlotProbe?
   }
 }
 
-// THE FOLD'S INIT CARRIES ITS DECLARED TYPE: the v1 seed types `init: none` as the bare Optional and takes no
-// expected type from a `let` annotation into the init, so the accumulator would be emitted undeclared
-// (gunbc.recurring_failure_mode seed_fold_accumulator_declared_from_an_open_init).
 fn cas_no_observation() -> CasSlotProbe? { none }
 
 fn cas_observe_window(root: NonEmptyStr, key: NonEmptyStr) -> CasSlotProbe
@@ -572,7 +298,6 @@ fn cas_observe_window(root: NonEmptyStr, key: NonEmptyStr) -> CasSlotProbe
   }
 }
 
-// THE ONE PLACE A SLOT'S RETENTION SELECTS ITS OBSERVATION.
 fn cas_observe_retained_slot(root: NonEmptyStr, key: NonEmptyStr, retention: CasSlotRetention) -> CasSlotProbe
   admit_callers: [
     decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "observe_cas_slot_state_retained"),
@@ -590,19 +315,6 @@ fn cas_window_head_unsettled(attempts: Int) -> CasUnreadableSlot {
   CasUnreadableObservationBoundExceeded { bound: attempts }
 }
 
-// THE PROJECTION TAKES A HEAD, NOT A PROBE, AND THE DELETED ARM IS THE REPAIR.
-//
-// An earlier revision was `cas_probe_as_readable(probe: CasSlotProbe)`, total over the probe, mapping
-// `ProbedBeyondBound` to `CasReadableAbsent`. Every call site happened to be inside a `ProbedHead`
-// arm, so the bound arm was dead at all of them -- and `.dag` has no module privacy, so what the
-// corpus actually carried was an importable function that turns EXPLICIT INABILITY TO OBSERVE into
-// ESTABLISHED ABSENCE. That is the absorbing fallback gunbc.design_argument::fail_closed names, and the defence written
-// beside it -- that answering absent is correct "for reporting what beat a lost race" -- was
-// falsified by this module's own bound counterexample two screens down, where a writer really did
-// publish and the probe still could not see it.
-//
-// Narrowing the parameter to the head deletes the arm rather than fixing its answer, so there is no
-// projection left for a future caller to reach with a bound-exhausted probe.
 fn cas_head_as_readable(generation: CasGeneration, value: NonEmptyStr) -> CasReadableSlot<NonEmptyStr> {
   CasReadablePresent {
     version: CasSlotVersion {
@@ -613,14 +325,6 @@ fn cas_head_as_readable(generation: CasGeneration, value: NonEmptyStr) -> CasRea
   }
 }
 
-// AN UNREADABLE GENERATION IS A SLOT-OBSERVATION REFUSAL, NEVER AN ABSENT SLOT.
-//
-// gunbc#11335 made the probe read through the host's failure kind, so a generation that exists and
-// cannot be read is no longer the end of the chain. Its first projection then answered
-// `CasReadableAbsent` for that arm, for bound exhaustion and for an unrecognized kind -- the
-// importable inability-to-observe-as-absence this module had already deleted once. So the causes are
-// named here, once, and no projection anywhere turns them into a readable answer. An unrecognized
-// kind stays `CasUnreadableMalformed`: the host answered with a kind this corpus cannot name.
 fn cas_generation_unreadable(generation: CasGeneration, kind: FilesystemFailureKind) -> CasUnreadableSlot {
   CasUnreadableReadRefused {
     detail: concat(
@@ -653,27 +357,6 @@ fn cas_probe_as_observation(probe: CasSlotProbe) -> CasSlotObservation<NonEmptyS
   }
 }
 
-// THE STORE'S OBSERVATION, FOR CALLERS THAT MUST DECIDE BEFORE THEY WRITE.
-//
-// file_compare_and_set needs no such surface: it observes and decides in one
-// step, and its callers hand it an attempt rather than an observation. A
-// caller that has to answer a question about the slot BEFORE proposing
-// anything -- is this cell held, and by whom -- has no way to ask, and hand
-// building an observation to feed such a decision would make the caller the
-// author of the fact it is supposed to be reading.
-//
-// THE BOUND ARM IS UNREADABLE-WITH-A-CAUSE, and it is now the ONLY reading of
-// it anywhere: the projection that used to answer CasReadableAbsent for it has
-// been narrowed out of existence. A caller must not read "the slot holds
-// nothing" from a store that could not tell it anything and then choose the
-// remedy for an empty cell.
-//
-// THE READ VERB ASKS THE SAME SLOT-ADDRESSABILITY QUESTION THE WRITE VERB ASKS (review 69793 of
-// gunbc#12000). cas_file_slot_path interpolates the key on reads exactly as on writes, and the
-// first route to hand a request-supplied identity to a read -- the device routes -- made a key
-// carrying a separator a probe of a path outside the root whose 404/503 answer discriminated
-// existence there. The refusal is the store's, before any filesystem read, so no caller re-argues it
-// and no host detail is minted for a key that never named a slot.
 fn observe_cas_slot_state_retained(root: NonEmptyStr, key: NonEmptyStr, retention: CasSlotRetention) -> CasSlotObservation<NonEmptyStr>
   admit_callers: [
     decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "observe_cas_slot_state"),
@@ -704,23 +387,6 @@ fn observe_cas_slot_state_windowed(root: NonEmptyStr, key: NonEmptyStr, window: 
   observe_cas_slot_state_retained(root: root, key: key, retention: KeepGenerationWindow { window: window })
 }
 
-// A WINDOWED HEAD READ BY CONSTRUCTED NAME, NOT BY LISTING THE SLOT ROOT.
-//
-// cas_observe_window finds the head by listing every name under the store root and keeping this
-// key's generation files. That is the correct discovery when the generation is unknown, because a
-// windowed slot is NOT a presence prefix: generations at or below head-k are deleted, so galloping
-// from generation 1 would read NotFound and report an empty slot while the live head sat at 100.
-// Listing is therefore retained for unknown-head observation (cas_observe_window).
-//
-// When the caller already names the generation it believes is head -- a hold it just acquired, a
-// release at the generation the protocol recorded -- the existing correctness argument does not
-// need the listing. The windowed contract's verify step is: the named generation reads present and
-// its successor reads absent. Those two reads are Filesystem.Read of cas_file_slot_path, O(1) in
-// the store's object count. A successor that is present means the head moved; an absent named
-// generation is not this head. The observation is never guessed.
-// Realization-private: named verify is not CasSlotProbe and not DurableHoldObservation. G+1 present
-// is a moved head, not eight-pass BoundExceeded. Consumers are the windowed hold check and the
-// windowed release assessment; they match HeadMoved directly.
 type CasNamedWindowVerify
   = NamedWindowHeadCurrent { observation: CasSlotObservation<NonEmptyStr> }
   | NamedWindowHeadMoved { named_generation: CasGeneration }
@@ -758,95 +424,11 @@ fn cas_verify_named_window_head(root: NonEmptyStr, key: NonEmptyStr, generation:
 data cas_key_not_slot_addressable_detail: NonEmptyStr = "key is not slot-addressable: it carries a path separator"
 
 
-// ACCESS MODE AND CONDITIONAL PUBLICATION ARE TWO FACTS, AND THIS STORE HELD THEM AS ONE.
-//
-// Every generation was published with `Filesystem.WriteOwnerOnly`, so one operation decided both
-// "publish this generation exclusively" and "these bytes are readable only by their owner". A caller
-// could not select the second without inheriting the first, which is the interface/realization/policy
-// fusion gunbc.design_argument::single_authority names: confidentiality is a POLICY fact about a particular store's contents,
-// and it was being decided by the store's write verb.
-//
-// SO THE BINDING IS A PARAMETER, AND IT IS REQUIRED RATHER THAN DEFAULTED. A default would have let
-// the SCM slot inherit owner-only silently, exactly the way it inherited it before, and the point of
-// separating the facts is that the choice becomes visible at each call site.
-//
-// THE TWO BINDINGS ARE NOT EQUALLY SAFE, AND SAYING SO IS THE WHOLE VALUE OF NAMING THEM.
-//
-//   DefaultAccessCreateOnly   Filesystem.WriteCreateNew. Its realization stages the bytes in a
-//                             sibling file created O_EXCL, writes them all, synchronizes that inode,
-//                             and only then hard-links it into the generation's name -- and a
-//                             hard_link FAILS IF THE TARGET EXISTS, so exclusion is preserved. The
-//                             generation name therefore never exists holding a partial document: the
-//                             file is complete or it is absent.
-//
-//   OwnerOnlyCreateOnly       Filesystem.WriteOwnerOnly. Its realization opens the GENERATION NAME
-//                             ITSELF with create_new + mode 0600 and writes into it directly. O_EXCL
-//                             still decides who acquires the name, so the winner-selection property is
-//                             intact -- but an interrupted or failed write_all leaves that name
-//                             holding a READABLE PREFIX. The probe below then reads it successfully,
-//                             promotes it to head, and computes a content hash from the prefix, so
-//                             the truncation is internally consistent and nothing refuses. A reader
-//                             sees neither the complete old document nor the complete new one.
-//
-// A DECLARED CURRENT LIMITATION ON THE OWNER-ONLY BINDING -- NOT A RUNG DROP, AND THE FIRST WRITING
-// CALLED IT ONE.
-//
-// It was filed as a gunbc.design_argument::guarantee_ladder (no silent regression) declared drop whose `previous rung` was `n/a`. Those cannot
-// both be true: a drop is a REGRESSION RECORD, so it presupposes a guarantee that was held and is
-// being given up, and a class with no previous rung has nothing to regress from. This hazard was
-// never absent -- every generation was published this way from the module's first commit, undeclared.
-// So what is owed is a limitation with a restoration trigger, which is what this is. Caught by
-// external review of the drop row itself.
-//
-// THE POPULATION IS ONE CALLER, AND IT IS NAMED. `gunbc.machine_intake.mtcollins1_boot_run` publishes
-// authorization claim state under
-// `authorization_claim_store_root` (the second former caller, `gunbc.srv3.srv3_boot_once_cd`, was deleted
-// with the srv3 boot-once leaf, PXE 2b), and that root is a bare path constant: no
-// modeled directory ownership or mode authority stands beside it. Mode 0600 on the generation file is
-// therefore the ONLY confidentiality that state has, including for free-form abort-cause text, so
-// flipping it to the atomic binding would trade a durable-state hazard for a real privacy regression.
-// Both other consumers moved to `DefaultAccessCreateOnly`: the fabric reservations because
-// `gunbc.fabric.fabric_allocation_store_substrate` already models both the store and its namespace as
-// root-owned 0700 -- an unauthorized principal cannot traverse the directory, so file-level 0600 adds
-// no reader exclusion there while retaining the hazard -- and the live probe because an instrument is
-// not a final consumer that can justify keeping an unsafe arm alive in the production domain.
-//
-// RESTORATION TRIGGER, NAMING THE CAPABILITY AND NOT AN ARTIFACT: a modeled directory ownership and
-// mode authority for the authorization-claim root, of the kind `AllocationStoreSubstrateSpec` already
-// carries for fabric -- SUFFICIENT FOR that root to enforce confidentiality by traversal, at which
-// point srv3 binds `DefaultAccessCreateOnly`, `OwnerOnlyCreateOnly` has no consumer, and this
-// coproduct collapses to the single admitted publication operation. It is retired by that and by
-// nothing else; in particular it is NOT retired by a failure-atomic mode-carrying write, which would
-// be a different and larger capability than this population needs.
-// DeclaredModeCreateOnly is DefaultAccessCreateOnly's publication -- staged, synced, hard-linked,
-// so equally failure-atomic -- with the published mode declared by the store's own model rather than
-// left to whatever umask the writing process runs under. A store with more than one declared reader
-// needs it: under a `umask 077` step every generation publishes 0600 and the other reader is locked
-// out (gunbc.fabric.fabric_storage_placement). It is not a confidentiality binding; that remains
-// OwnerOnlyCreateOnly's, with its declared limitation above.
 type CasGenerationPublication
   = DefaultAccessCreateOnly
   | OwnerOnlyCreateOnly
   | DeclaredModeCreateOnly { mode: FileMode }
 
-// THE ACTUATOR TAKES AN ADMITTED PUBLICATION, NOT A PATH AND SOME BYTES.
-//
-// `cas_generation_published(publication, path, content)` and
-// `cas_commit_at(root, publication, attempt, target)` were both importable, and `.dag` has no module
-// privacy, so the sequence `file_compare_and_set` is supposed to OWN -- verify the attempt, observe
-// the slot, admit the expectation against the real head, derive the target FROM that observation,
-// then publish -- was a convention among its own callers rather than a property of the actuator. A
-// direct caller could supply `ExpectSlotGeneration { 999 }` against an empty store, choose target
-// generation 1, and be answered `CasCommitted`; or write arbitrary content to an arbitrary path,
-// bypassing key admission including the path-escape check. That the one live caller composes them
-// correctly does not constrain their domains. Found by external review.
-//
-// `AdmittedCasPublication` is `sole_constructor`, so it can be built only inside this module, and the
-// only two places that build it are the branches of `file_compare_and_set` reached AFTER the attempt
-// was verified, the slot observed, and the expectation matched against the real head -- each carrying
-// the target DERIVED from that observation. The actuator takes it, so the
-// path is derived from the admitted key rather than accepted, and the bytes are the verified
-// attempt's rather than an argument.
 type AdmittedCasPublication sole_constructor {
   root: NonEmptyStr
   publication: CasGenerationPublication
@@ -855,13 +437,6 @@ type AdmittedCasPublication sole_constructor {
   target: CasGeneration
 }
 
-// TWO BINDINGS, TWO CLASSIFIERS, AND THE DIFFERENCE IS WHAT THE HOST CAN SAY.
-//
-// `WriteCreateNew` answers the host's failure kind, so its refusal is classified by
-// `filesystem_create_new` and no error text is read: occupancy is `FilesystemCreateTargetOccupied`
-// and every other kind is the store refusing to publish. `WriteOwnerOnly` answers no kind, so its
-// failure is classified the only structural way available -- re-observe and ask whether the target
-// generation appeared -- in `cas_owner_only_failed_publication`.
 fn cas_commit_at(admitted: AdmittedCasPublication) -> CasOutcome<NonEmptyStr> {
   let root = admitted.root
   let attempt = admitted.attempt
@@ -910,13 +485,6 @@ fn cas_commit_at(admitted: AdmittedCasPublication) -> CasOutcome<NonEmptyStr> {
   }
 }
 
-// THE REFUSAL CLASSIFICATION FOR THE TYPED BINDING (gunbc#11335). It answers a refusal or NOTHING: the
-// success arm is not here, it is the `Absent` arm beside each `Filesystem.WriteCreateNew*` in
-// `cas_commit_at`, so no value of `FilesystemCreateNew` authored elsewhere buys a `CasCommitted`.
-// Occupancy is FilesystemCreateTargetOccupied PLUS a readable winner; an occupied report whose
-// re-observation cannot be read refuses with that observation's cause; an occupied report with no
-// winner, and every other kind, is the store refusing to publish. Re-observing absence after a failed
-// publication must not mint CasPreconditionFailed: that is the store-refusal-as-contention widen.
 fn cas_create_refusal(
   attempt: CasAttempt<NonEmptyStr>,
   created: FilesystemCreateNew,
@@ -948,36 +516,6 @@ fn cas_occupied_publication_outcome(
   }
 }
 
-// A FAILED WRITE IS NOT EVIDENCE THAT SOMEBODY ELSE WON, AND THIS FUNCTION IS THE REPAIR OF A LINE
-// THAT SAID IT WAS. It now serves only the owner-only binding, whose write answers no failure kind.
-//
-// The earlier body answered `CasPreconditionFailed` for EVERY unsuccessful write, with the observed
-// slot re-read afterwards. When the failure was a genuine lost race that is exactly right: the target
-// generation exists because another writer took it, and the re-observation names what beat us. When
-// the failure was the HOST -- no space, no permission, a staging budget exhausted -- the target does
-// not exist, the re-observation returns the same generation we expected, and the store reported:
-//
-//   CasPreconditionFailed { expected: generation 7, observed: generation 7 }
-//
-// A precondition failure whose precondition plainly held. That is a fabricated cause, and it is the
-// worse kind: it routes an operator to look for a competing writer that does not exist, while the
-// actual fault -- a store that cannot accept writes -- goes unreported and uncounted. The wet
-// two-writer control cannot catch it, because in that run both writes are valid and one genuinely
-// loses; nothing there presents a host refusal.
-//
-// SO THE RE-OBSERVATION DECIDES, AND IT ASKS THE ONE QUESTION THAT DISCRIMINATES: DID THE TARGET
-// GENERATION APPEAR? If the head has reached the target, some other writer published it and this is a
-// lost race. If it has not, nothing took our slot and the store simply refused us. The host's text is
-// carried into the refusal and never parsed -- classifying by matching on an error string is the
-// anemic leaf this module already refuses one screen up.
-//
-// AND THE REFUSAL NOW HAS ITS OWN CONSTRUCTOR. An earlier revision routed it through
-// `CasUnreadableMalformed`, on the ground that the caller's remedy -- investigate the store -- is the
-// same either way. That reasoning was wrong and is worth keeping visible: identical remedies do not
-// make two facts one fact, and the fact is what a caller reads back, logs and counts. A write failure
-// wearing a read failure's constructor reports "the head I read is garbage" for an event in which
-// nothing was read and the head is fine. `std.durable_compare_and_set.CasStoreFailure` now carries the
-// distinction, so this says what happened.
 fn cas_owner_only_failed_publication(
   root: NonEmptyStr,
   retention: CasSlotRetention,
@@ -1019,13 +557,6 @@ fn cas_publication_refused(detail: String) -> CasOutcome<NonEmptyStr> {
   }
 }
 
-// The store-owned compare-and-set. It reads attempt.key itself; no caller
-// supplies an observation, which is what closes the key-relation obligation.
-//
-// THE TARGET GENERATION IS DERIVED FROM THE OBSERVATION, NEVER FROM THE
-// EXPECTATION. That is the whole correction: an expectation is a claim about the
-// store, and deriving the write target from the claim rather than from the store
-// is what let an attempt expecting generation 7 commit against an empty slot.
 fn cas_compare_and_set_outcome(
   root: NonEmptyStr,
   publication: CasGenerationPublication,
@@ -1049,21 +580,11 @@ fn cas_compare_and_set_outcome(
   }
 }
 
-// RECLAMATION FOLLOWS THE WRITER'S OWN COMMIT, AND IT CANNOT FAIL THE COMMIT.
-//
-// Only a KeepGenerationWindow slot reclaims, and only after this writer's CasCommitted: it deletes
-// THIS key's generations at or below head-k, so head-k+1 .. head stay readable for a racing reader.
-// A delete the host refuses is REPORTED in the write's receipt and counted there -- the commit has
-// already happened and is the answer -- and the next committed write retries the same names, so a
-// transient refusal does not grow the slot past the next successful reclamation.
-// The host's own refusal text, carried verbatim: Filesystem.Delete answers success and error but no
-// error kind, so the text is the most this receipt can say and it is never replaced by a summary.
 type CasGenerationReclaimFailure {
   generation: CasGeneration
   host_error: String
 }
 
-// One delete, observed once: the receipt is split from these, never re-derived by searching.
 type CasGenerationDeleteAttempt {
   generation: CasGeneration
   success: Bool
@@ -1087,11 +608,6 @@ type CasReclaimProgress {
   failed: List<CasGenerationReclaimFailure>
 }
 
-// ASCENDING, AND STOP AT THE FIRST HOST REFUSAL. Independent deletes of every generation at or
-// below the floor could remove G+1 while G survived, which punches a hole: named window verify
-// (G present and G+1 absent) would then report G as head while a later generation was live.
-// One sort_by of the eligible set, then one walk that leaves every later generation in place when
-// a delete fails, keeps that prefix contiguous without a min-and-filter per step.
 fn cas_reclaim_below(root: NonEmptyStr, key: NonEmptyStr, window: CasGenerationWindow, head: CasGeneration) -> CasWindowReclamation
   admit_callers: [
     decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "file_compare_and_set_retained"),
@@ -1122,9 +638,6 @@ fn cas_reclaim_below(root: NonEmptyStr, key: NonEmptyStr, window: CasGenerationW
   }
 }
 
-// THE STORE-OWNED COMPARE-AND-SET, WITH THE SLOT'S DECLARED RETENTION. Every caller names its slot's
-// retention here; KeepAllGenerations callers read .outcome and lose nothing, because their
-// reclamation is CasReclamationNotDeclared by construction.
 fn file_compare_and_set_retained(
   root: NonEmptyStr,
   publication: CasGenerationPublication,
@@ -1165,24 +678,6 @@ fn file_compare_and_set_windowed(root: NonEmptyStr, publication: CasGenerationPu
   file_compare_and_set_retained(root: root, publication: publication, retention: KeepGenerationWindow { window: window }, verified: verified)
 }
 
-// ── Which slots exist ────────────────────────────────────────────────────────────────────────
-// THE STORE OWNS BOTH DIRECTIONS OF ITS LAYOUT. cas_file_slot_path renders "<root>/<key>.<n>", so
-// the inverse over a directory listing strips exactly one trailing ".<digits>" -- the generation is
-// always the LAST dotted component and always numeric, so a key that itself contains "." reads back
-// unchanged. This is the one place a name is parsed back into a key, beside the function that made
-// the name; a consumer that split file names itself would be the second identity authority the
-// head-probe note above refuses. The listing answers WHICH keys have a slot; each key's standing is
-// still read through observe_cas_slot_state.
-//
-// THE ABSENT ARM IS A CENSUS ANSWER, NEVER A RELEASE TRIGGER (the guard snappy-carp-24 asked to be
-// written into the declaration itself, not only into a record). A slot is released ONLY through the
-// CAS-fenced transition on the lease reference plus the slot generation READ FROM THE SLOT. An
-// answer saying this store has no slot directory frees no charge, retires no lease, and does not
-// license a mint: absence that releases is hold_recovered_by_age_not_observed_holder_death rebuilt
-// on new substrate -- a holder inferred dead because it could not be found. The arm exists because a
-// consumer that cannot tell "this store was never created" from "I could not read it" cannot PROVE
-// the first case, and a lease whose slots live in a store that no longer exists needs that proof in
-// order to migrate. So ENOENT is distinguished from unreadable, and both are answered.
 type CasSlotKeys
   = CasSlotKeysListed { keys: List<NonEmptyStr> }
   | CasSlotKeysAbsent { root: NonEmptyStr }
@@ -1193,7 +688,6 @@ fn cas_name_is_digits(s: String) -> Bool {
   s != "" && decimal_digits_only(s: s)
 }
 
-// "<key>.<n>" -> key, or none for a name that is not a slot file.
 fn cas_key_of_slot_name(name: String) -> NonEmptyStr? {
   let parts: List<String> = name.split(delimiter: ".")
   if count(parts) < 2 { none } else {
@@ -1226,33 +720,6 @@ fn cas_slot_keys(root: NonEmptyStr) -> CasSlotKeys {
   }
 }
 
-// ── The store as a value ─────────────────────────────────────────────────────────────────────
-// THE SLOT STORE IS DATA: the root its slots live under, and nothing else. The operations are ordinary
-// functions over it (slot_observe, slot_commit, slot_keys), each answering through the Filesystem
-// operations the CAS functions above already perform. It holds no closures: a record of effectful
-// closures emits as `.await` inside a synchronous Rc<dyn Fn> (rustc E0728, measured on gunbc#14944 at
-// 681b79b, three errors, one per closure), because function types carry no effects; plain functions
-// over a data record emit as the async functions they are.
-//
-// sole_constructor: the only expression that builds a SlotStore is file_slot_store below (seal per
-// file on the seed route; residuals f13 coproduct variants and f19 parameter defaults, so the record
-// is non-generic and never a variant arm). The seal is on CONSTRUCTION only: a field read is not
-// module-private, so any holder can read `store.root` (declared in
-// gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module). A SlotStore is
-// not an identity; identity lives one level up, in a per-store sealed record whose declaring module
-// derives the root from its own declaration (gunbc.roadmap.roadmap_attempt_worktree_claim_root
-// WorktreeClaimStore).
-//
-// It inhabits std.durable_compare_and_set (the outcomes and observations are that module's own); it
-// is not an ArtifactStore (a pure content-addressed fold) nor a StorageSurface (cache capacity
-// policy): neither models a generation-checked create-new slot. The WINDOWED pair (slot_observe_windowed,
-// slot_commit_windowed) is carried because its first holder needs it: the approval device store's head-only
-// slots (gunbc.auth.approval_device_redemption, the push registration and the APNs provider token). Each
-// delegates to observe_cas_slot_state_windowed / file_compare_and_set_windowed, the one windowed contract,
-// and stays a distinct operation pair rather than a mode of slot_observe / slot_commit, because a slot whose
-// generation line is an audit trail must not be reachable through the head-only reclamation. The retained
-// operations are not carried: no holder uses them, and a holder that does adds them with its first consumer
-// (gunbc.design_argument::consumption).
 type SlotStore sole_constructor {
   root: NonEmptyStr
 }
@@ -1277,53 +744,15 @@ fn slot_keys(store: SlotStore) -> CasSlotKeys {
   cas_slot_keys(root: store.root)
 }
 
-// THE ONE SLOT STORE BUILDER, AND IT TAKES A ROOT. It is public because a per-store declaring module
-// has to build the SlotStore its sealed record holds, and the seal is per file. Its only non-witness callers
-// are those per-store mints, each passing a root it derived from its own declaration:
-// gunbc.roadmap.roadmap_attempt_worktree_claim_root worktree_claim_store,
-// gunbc.roadmap.roadmap_session_attempt_slots_root session_attempt_slots_store,
-// gunbc.dispatch_credential_acquisition credential_acquisition_store and
-// gunbc.compute.compute_attempt_slots_root compute_seat_store. Holding a SlotStore from it is not holding any of
-// those stores: none of the four records can be spelled outside its module.
-// That this builder is reachable from every module, with a literal path, is a declared residual and NOT a
-// discharged one: gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module (its
-// restoring capability is ambient filesystem authority removed, a language-level lane).
 fn file_slot_store(root: NonEmptyStr) -> SlotStore {
   SlotStore { root: root }
 }
 
-// The listing outcome of one store's OWN directory, before any store record is minted. The
-// Listed arm carries the root whose listing the Filesystem answered for: readiness is evidence
-// that THIS directory was observed, not a caller assertion (gunbc.design_argument::guarantee_ladder).
-// READINESS OF A STORE'S OWN DIRECTORY, THREE-VALUED ON PURPOSE.
-// Listed is evidence THIS directory was observed; Refused is a directory that exists but could not be
-// read (or is not admissible at all); ABSENT is a store whose directory was never created, which is a
-// fact about the subject and not a read failure. Before the absent arm, both collapsed into Refused,
-// so a consumer could not tell "this store is not there yet" -- the state a cutover ENDS in -- from a
-// permission failure, and the one place that distinction decides whether work is complete is
-// roadmap_session_attempt_slots_cutover's source store.
-// AS WITH CasSlotKeysAbsent, THIS IS A CENSUS ANSWER AND NEVER A RELEASE TRIGGER. Admitting a store
-// mints a handle; it never frees a charge, retires a lease, or licenses a mint. A slot is released
-// only through the CAS-fenced transition on the lease reference plus the generation read from the
-// slot. A consumer that treats "absent" as permission to release has rebuilt
-// hold_recovered_by_age_not_observed_holder_death on new substrate.
 type SlotStoreAdmission
   = SlotStoreListed { root: NonEmptyStr }
   | SlotStoreAbsent { member: String, root: NonEmptyStr }
   | SlotStoreRefused { detail: String }
 
-// THE ONE LIST-THEN-FOLD for every sealed slot store (gunbc.design_argument::root_generalization root generalization: a
-// repeated rule gets ONE implementation; four stores folded this body verbatim before it moved
-// here). List `root`, fold the listing into a SlotStoreAdmission, and the caller mints its own
-// sealed record on Listed. `member` is the store's declaration name as spelled in its own module
-// (the member label of its OwnedDirectoryTarget declaration, e.g. the AttemptSlotsMember as
-// String), so the refusal says WHICH store was not admitted. Sharing costs no seal strength:
-// this exposes nothing `file_slot_store` does not already expose (a public path-taking builder),
-// and the sealed store record still has exactly one mint, in its own module -- the per-file seal
-// is where the store record lives, and that is untouched. A store whose directory must be
-// ensured before the fold (a store whose target is a fresh owned directory) passes through
-// gunbc.durable_cas_file_store's OWN ensure path first and calls this only for the readiness
-// evidence; no store gets a second copy of this fold.
 fn listed_slot_store(member: String, root: NonEmptyStr) -> SlotStoreAdmission {
   let listing = Filesystem.List(path: root as String)
   match filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
@@ -1336,9 +765,6 @@ fn listed_slot_store(member: String, root: NonEmptyStr) -> SlotStoreAdmission {
   }
 }
 
-// The ONE rendering of an Absent admission's detail, for every caller that carries the refusal as text
-// (a String error or a typed *StoreUnready { detail }): it names the store and its root, as
-// listed_slot_store's own Refused detail does, so two stores never refuse identically.
 fn slot_store_absent_detail(member: String, root: NonEmptyStr) -> String {
   join(["the ", member, " store's own directory was never created at ", root as String, " -- admission answers absence, and an absent store is not an empty store"], "")
 }

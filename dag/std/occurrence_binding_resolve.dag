@@ -38,36 +38,12 @@ import std.occurrence_identity {
 }
 
 
-// THE one exact name-binding decision for a supplied candidate population. P1 validates transport
-// and exact reference/declaration identities, excludes category-inadmissible declarations, converts
-// the remaining exact declarations to BindingCandidate<OccurrenceId>, and calls
-// std.occurrence_binding.occurrence_binding_from_candidates exactly once. It does not derive
-// visibility, source order, spelling equivalence, or a candidate catalogue: those are the
-// downstream structural-candidate producer's responsibility.
-
-// Transport validity is outside OccurrenceBindingResult: malformed transports or supplied
-// identities that do not name the validated reference/declaration roles refuse as
-// OccurrenceReferenceBindingTransportRefused before any Bound/Unbound/Ambiguous decision.
-// ValidatedOccurrenceTransport entries_by_id, references_by_id, and declarations_by_id are the
-// exact lookup authorities; the resolver never rescans a transported population.
-
-// A supplied candidate population contains semantic declarations, not discovery observations. P2
-// candidate construction collapses repeated discovery of one exact full identity before supplying
-// the population. If a raw supplied list nevertheless repeats an OccurrenceId, P1 refuses with
-// DuplicateSuppliedCandidateIdentity before the cardinality fold; it never silently deduplicates a
-// defective producer input and never reports one declaration as genuine ambiguity.
-
 type OccurrenceCategoryBindingVerdict
   = OccurrenceCategoryBindingAdmissible
   | OccurrenceCategoryBindingInadmissible {
       reference: OccurrenceCategory,
       declaration: OccurrenceCategory,
     }
-
-// Canonical namespace-binding reference×declaration category compatibility surface (review 44773
-// predicate-dissolution): consumers match OccurrenceCategoryBindingVerdict directly — not a
-// parallel Bool predicate over the OccurrenceCategory coproduct. Occurrence identity carries each
-// category; this binding authority alone decides their admissibility relation.
 
 fn occurrence_category_binding_verdict(
   reference: OccurrenceCategory,
@@ -383,4 +359,3 @@ fn resolve_reference_occurrence_binding(
       )
   }
 }
-

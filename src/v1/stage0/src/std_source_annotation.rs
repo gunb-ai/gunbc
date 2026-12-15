@@ -5,7 +5,7 @@ use self::AnnotationLineShape::*;
 use self::AnnotationPlacement::*;
 use self::AnnotationScope::*;
 pub use crate::std_algebra::{
-    collection_concat_shape, empty_map, int_total_order, length, list_at_optional, list_head,
+    concat_roster_signature, empty_map, int_total_order, length, list_at_optional, list_head,
     list_push, list_snoc_item, list_sort_by_key, map_insert, map_lookup, map_support_keys,
 };
 pub use crate::std_coercion::unicode_scalar_unfold;
@@ -178,20 +178,16 @@ pub fn advance_annotation_line_state(
                     acc.clone()
                 } else {
                     match acc.current.clone() {
-                        crate::std_source_annotation::AnnotationLineShape::BlankLine => {
-                            Rc::new(AnnotationLineState {
-                                previous: acc.previous.clone(),
-                                current: if is_annotation.clone() {
-                                    AnnotationLineShape::AnnotationOnlyLine
-                                } else {
-                                    AnnotationLineShape::CodeLine
-                                },
-                            })
-                        }
-                        crate::std_source_annotation::AnnotationLineShape::AnnotationOnlyLine => {
-                            acc.clone()
-                        }
-                        crate::std_source_annotation::AnnotationLineShape::CodeLine => acc.clone(),
+                        AnnotationLineShape::BlankLine => Rc::new(AnnotationLineState {
+                            previous: acc.previous.clone(),
+                            current: if is_annotation.clone() {
+                                AnnotationLineShape::AnnotationOnlyLine
+                            } else {
+                                AnnotationLineShape::CodeLine
+                            },
+                        }),
+                        AnnotationLineShape::AnnotationOnlyLine => acc.clone(),
+                        AnnotationLineShape::CodeLine => acc.clone(),
                     }
                 }
             }

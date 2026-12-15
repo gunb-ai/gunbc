@@ -34,13 +34,6 @@ import product.printed_chassis.blower_outlet_mount { outlet_mount_unfit }
 import product.printed_chassis.card_cooling_route {admit_home, RouteSubject, PlaneOnEnd, AgainstCardSide, RouteAdmission, RouteAdmittedOnOperatorBound, RouteRefusedByChassis, RouteHomeUnmeasured, RouteProposalOnly, RouteAdmitted, demand_display}
 import product.printed_chassis.assembly_geometry {Printed, Purchased, Metal}
 
-// WHICH ROOTS EXIST, ENUMERATED FROM THE ROSTER: the cassette arms are named, and the duct roots are the
-// card roster crossed with the six shapes. A card added to product.printed_chassis.duct_card_catalog
-// duct_cards becomes selectable -- by wire spelling, through select_printable_assembly, by the CAD check and
-// by preparation -- with no change to this module, and a root naming an id that is not on the roster decodes
-// to nothing. The enumeration is HERE and not in printable_assembly because printable_assembly is the module
-// the card-reading geometry imports (product.printed_chassis.gpu_duct takes its JSON emitters from it), so
-// the roster is not visible from there.
 fn duct_card_root(card: DuctCard, kind: DuctRootKind) -> PrintedAssemblyRoot {
   DuctCardRoot { card: card.row.id, kind: kind }
 }
@@ -62,26 +55,13 @@ fn printed_assembly_root_from_wire(s: String) -> PrintedAssemblyRoot? {
     })
 }
 
-// THE ONE PLACE A ROOT BECOMES PARTS. Every consumer on the print path -- the CAD check, preparation
-// identity and the inventory verbs -- asks here instead of calling an assembly's producer itself, so
-// adding a printable assembly is an arm and a row rather than a new set of call sites, and adding a CARD to
-// the roster above needs neither.
-//
-// Each arm declares its own required keep-outs and combined-assembly membership. The residential
-// cassette keeps the rear-socket hardware envelopes it has always required; the A16 duct requires
-// its 8-pin power keep-out, so the CAD kernel checks that clearance on solids as well as the
-// source-model construction in gpu_duct.
-// BOTH CASSETTE ROOTS ARE BUILT FROM THE SAME PANELS, so both pass the one board-seat gate before either
-// assembly is constructed. A refused seat would otherwise emit panels with no posts and no socket window
-// under a package whose revision says it carries both (reviews 91282, 5789766315); it refuses here with the seat's
-// cause, which is what the print route's preparation reads (check_printable_cad -> this selector).
 fn cassette_root_selection(root: PrintedAssemblyRoot, seat: BoardSeat) -> PrintableAssemblySelection {
   match seat {
     BoardSeatRefused { cause: c } => PrintableAssemblyRefused { reason: concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ", c as String) }
     BoardSeatReady { posts: _, window: _ } => match root {
       ResidentialCassette => match residential_assembly() {
-        ResidentialAssemblyReady { parts: parts, joints: joints, pitch: _, cooling: _ } =>
-          PrintableAssemblyReady { assembly: cassette_printable(root: root, parts: parts, joints: joints, keepouts: map(rear_socket_bolt_clearances(), p => p.id)) }
+        ResidentialAssemblyReady { parts: parts, joints: joints, connections: cs, pitch: _, cooling: _ } =>
+          PrintableAssemblyReady { assembly: cassette_printable(root: root, parts: parts, joints: joints, connections: cs, keepouts: map(rear_socket_bolt_clearances(), p => p.id)) }
         ResidentialAssemblyRefused { reason: r } => PrintableAssemblyRefused { reason: r }
       }
       CassetteRackReview => rack_review_selection_for(seat: seat)
@@ -94,8 +74,6 @@ fn select_printable_assembly(root: PrintedAssemblyRoot) -> PrintableAssemblySele
   match root {
     ResidentialCassette => cassette_root_selection(root: root, seat: altra_seat())
     CassetteRackReview => cassette_root_selection(root: root, seat: altra_seat())
-    // A DUCT ROOT NAMES A CATALOGUED CARD BY ID. The roster answers; a root whose id is not on the roster
-    // refuses naming the id, rather than falling through to some other card's geometry.
     DuctCardRoot { card: card, kind: kind } => match duct_card(id: card) {
       Present { value: c } => duct_root_selection(root: root, kind: kind, card: c)
       Absent => PrintableAssemblyRefused { reason: join(["no duct card is catalogued under id \"", card as String, "\"; product.printed_chassis.duct_card_catalog duct_cards is the roster"], "") }
@@ -110,10 +88,6 @@ fn select_printable_assembly(root: PrintedAssemblyRoot) -> PrintableAssemblySele
   }
 }
 
-// THE SIX SHAPES, applied to whichever catalogued card the root names. The shape vocabulary is
-// printable_assembly's DuctRootKind, so this match and the wire spelling are the same split of card and
-// shape. The wall and the blower design a duct is built against come with the card
-// (duct_card_catalog DuctCardDims wall, fan), so no card is dimensioned against another's.
 fn duct_root_selection(root: PrintedAssemblyRoot, kind: DuctRootKind, card: DuctCard) -> PrintableAssemblySelection {
   match kind {
     PlugDuct => duct_selection(root: root, card: card, mount: PlugAndFlange, extent: FullDuct)
@@ -126,11 +100,6 @@ fn duct_root_selection(root: PrintedAssemblyRoot, kind: DuctRootKind, card: Duct
   }
 }
 
-// THE FLAT-ON-END HOME IS NOT SELECTABLE UNLESS THE ROUTE MODEL ADMITS IT, and the admission it must
-// produce is the operator-bound one specifically. This is the seam where the ruling and the geometry meet:
-// a reader cannot get a printable shape out of this root by editing the part list, and cannot get one at
-// all if the operator withdraws the bound. The refusal text is the route model's own verdict, so what the
-// operator is told is what the model actually decided rather than a paraphrase of it.
 fn plane_on_end_selection(root: PrintedAssemblyRoot, card: DuctCard) -> PrintableAssemblySelection {
   match duct_card_dims(card: card) {
     Present { value: dims } => plane_on_end_selection_of(root: root, dims: dims)
@@ -148,8 +117,6 @@ fn plane_on_end_selection_of(root: PrintedAssemblyRoot, dims: DuctCardDims) -> P
           parts: parts,
           interfaces: plane_on_end_duct_joints(f: dims.face),
           required_keepouts: ["POWER-KEEPOUT"],
-          // Clearance is a virtual volume, not a member that gets built -- the POWER-KEEPOUT part carries its
-          // id in required_keepouts just above. Same rule the two sibling roots in this file already apply.
           assembly_members: map(filter(parts, p => match p.kind { Clearance => false Printed => true Purchased => true Metal => true }), p => p.id),
           package: printed_assembly_root_wire(root: root),
           schema: duct_review_schema as String,
@@ -165,8 +132,6 @@ fn plane_on_end_selection_of(root: PrintedAssemblyRoot, dims: DuctCardDims) -> P
   }
 }
 
-// THE SIDE-MOUNTED HOME, selectable only on the route model's own admission, like the flat-on-end home: the
-// single-card side allowance and the rear span decide it, and a refusal is the route model's verdict.
 fn side_mount_selection(root: PrintedAssemblyRoot, card: DuctCard, side: CardFaceSide) -> PrintableAssemblySelection {
   match duct_card_dims(card: card) {
     Present { value: dims } => side_mount_selection_of(root: root, dims: dims, side: side)
@@ -232,9 +197,6 @@ fn blower_selection_of(root: PrintedAssemblyRoot, dims: DuctCardDims) -> Printab
   }
 }
 
-// Each duct root is one (mount, extent) admission of the same duct model, applied to the card its root
-// names; the package takes the root's wire spelling, so the card-shape pairs each get a distinct package
-// instead of overwriting one another.
 fn duct_selection(root: PrintedAssemblyRoot, card: DuctCard, mount: DuctCardMount, extent: DuctExtent) -> PrintableAssemblySelection {
   match duct_card_wall_dims(card: card) {
     Present { value: dims } => duct_selection_of(root: root, dims: dims, mount: mount, extent: extent)
@@ -265,10 +227,6 @@ fn duct_selection_of(root: PrintedAssemblyRoot, dims: DuctCardWallDims, mount: D
   }
 }
 
-// THE GROUP FIT PLATE: the card interface of a duct serving several installed cards side by side
-// (product.printed_chassis.group_duct). It fastens to no inserts, and its admission refuses any member whose
-// end-face header is present or unobserved, so there is no keep-out to list; its refusals are the
-// realization's own, quoted.
 fn group_fit_plate_selection(root: PrintedAssemblyRoot, plan: GroupDuctPlan) -> PrintableAssemblySelection {
   group_admission_selection(root: root, admission: admit_group_fit_plate(p: plan), readme: group_fit_plate_readme(p: plan))
 }

@@ -34,26 +34,12 @@ import gunbc.flex_aws_iam {
 import gunbc.flex_aws_credential { flex_aws_provisioner_credentials_host_path, flex_aws_custody_path }
 import gunbc.fleet.flex_aws_pass { flex_aws_boot_policy, flex_aws_row_facts, flex_aws_scan_regions, flex_aws_region_ready_parameter, flex_aws_weights_revision }
 
-// A REGION MADE LAUNCHABLE (gunbc.design_ruling aws_spot_any_region_quota_requested_2026_11_25: each region is
-// set up once AWS grants its quota). The pass launches in a region only when that region carries the card's
-// security group, its notice queue (a card with no notice path is never launched), the weights bucket named
-// by /gunbc-flex/weights-bucket, and the pinned weights and tuning cache in it. This converges exactly those,
-// idempotently: each is read first and created only when missing, so a re-run over a set-up region writes
-// nothing it did not need to, and the copy moves only objects not yet present. Plan reads and reports;
-// Apply creates. Run on the ROUTER HOST: the card ingress admits that host's own public address, read here.
-//
-// The source of the weights is the first region set up (us-east-1, verified 2026-11-25 against the pin:
-// 37 files under hf/ and the complete tuning cache under jit/); a copy is verified by object count and
-// total bytes against it, never assumed.
-
 fn flex_aws_regions_receipt_path() -> String { flex_aws_custody_path(name: "flex-aws-regions-receipt.txt") }
 data flex_aws_weights_source_region: NonEmptyStr = "us-east-1" as NonEmptyStr
 data flex_aws_weights_prefixes: List<NonEmptyStr> = ["hf/" as NonEmptyStr, "jit/" as NonEmptyStr]
 data flex_aws_card_group_description: NonEmptyStr = "gunbc flex spot card: serving port from the router host only" as NonEmptyStr
 data flex_aws_router_ingress_description: NonEmptyStr = "srv1 router egress" as NonEmptyStr
-// AWS's own what-is-my-address endpoint; it answers the caller's public IPv4 address and nothing else.
 data flex_aws_checkip_url: String = "https://checkip.amazonaws.com"
-// The notice queue's retention: a notice older than an hour is about a card AWS has already reclaimed.
 data flex_aws_notice_retention_seconds: String = "3600"
 
 fn flex_aws_provisioner() -> FilePath { flex_aws_provisioner_credentials_host_path as String as FilePath }
@@ -72,14 +58,10 @@ fn flex_aws_weights_bucket(account: NonEmptyStr, region: NonEmptyStr) -> NonEmpt
   join([flex_aws_weights_bucket_prefix as String, account as String, "-", region as String], "") as NonEmptyStr
 }
 
-// ---- the facts read once ----------------------------------------------------------------------------
-
 type FlexAwsProvisionFacts
   = FlexAwsProvisionFactsRead { account: NonEmptyStr, cidr: NonEmptyStr, source: List<FlexAwsPrefixWant> }
   | FlexAwsProvisionFactsRefused { cause: String }
 
-// The account the provisioner acts in, this host's public address as a /32, and the source bucket's census
-// per prefix -- the figures every copy is verified against.
 fn flex_aws_provision_facts() -> FlexAwsProvisionFacts {
   match flex_aws_outcome(outcome: run_shell_command_capture(command: aws_cli_get_caller_identity(credentials_file: flex_aws_provisioner(), region: flex_aws_weights_source_region), transport: LocalExec)) {
     AwsCliReadRefused { cause: c } => FlexAwsProvisionFactsRefused { cause: concat("account unreadable: ", c) }
@@ -102,7 +84,6 @@ fn flex_aws_provision_facts() -> FlexAwsProvisionFacts {
   }
 }
 
-// Four dot-separated whole numbers 0-255: the one address shape the ingress rule may carry.
 fn flex_aws_ipv4(text: String) -> Bool {
   let parts = split(s: text, delimiter: ".")
   (count(parts) == 4) && all(parts, p => (p != "") && match parse_int(s: p) { Present { value: n } => (n >= 0) && (n <= 255) && (to_string(n) == p)  Absent => false })
@@ -115,10 +96,6 @@ fn flex_aws_census(region: NonEmptyStr, bucket: NonEmptyStr, prefix: NonEmptyStr
   }
 }
 
-// ---- one region -------------------------------------------------------------------------------------
-
-// The card's security group: found by name, else (Apply) created tagged in the default VPC; then the one
-// ingress rule, where EC2's duplicate answer is the rule already present.
 fn flex_aws_converge_group(apply: Bool, region: NonEmptyStr, cidr: NonEmptyStr) -> String {
   match flex_aws_outcome(outcome: run_shell_command_capture(command: aws_cli_describe_security_group_named(credentials_file: flex_aws_provisioner(), region: region, group_name: flex_aws_card_role_name), transport: LocalExec)) {
     AwsCliReadRefused { cause: c } => concat("group REFUSED describe: ", c)
@@ -163,9 +140,6 @@ fn flex_aws_converge_ingress(region: NonEmptyStr, group: NonEmptyStr, cidr: NonE
   }
 }
 
-// The notice queue and the two rules that feed it. Plan reads the queue; Apply creates it (CreateQueue is
-// idempotent for matching attributes), puts both rules and their targets, and writes the queue policy that
-// admits exactly those rules.
 fn flex_aws_event_pattern(detail_type: String) -> JsonValue {
   json_object(members: [json_kv(key: "source", value: json_array(elements: [json_string(s: "aws.ec2")])), json_kv(key: "detail-type", value: json_array(elements: [json_string(s: detail_type)]))])
 }
@@ -225,8 +199,6 @@ fn flex_aws_converge_rules(region: NonEmptyStr, queue_url: NonEmptyStr) -> Strin
   }
 }
 
-// The weights bucket: HeadBucket answers present or Not Found; Apply creates it in the region, blocks all
-// public access and tags it; then the parameter the card reads names it.
 fn flex_aws_converge_bucket(apply: Bool, region: NonEmptyStr, bucket: NonEmptyStr) -> String {
   match flex_aws_outcome(outcome: run_shell_command_capture(command: aws_cli_head_bucket(credentials_file: flex_aws_provisioner(), region: region, bucket: bucket), transport: LocalExec)) {
     AwsCliReadOk { value: _ } => join(["bucket ", bucket as String, " present"], "")
@@ -264,8 +236,6 @@ fn flex_aws_converge_parameter(apply: Bool, region: NonEmptyStr, bucket: NonEmpt
   }
 }
 
-// THE COPY, then its proof: each prefix synced from the source bucket (Apply only), then counted, and the
-// region is complete only when every prefix matches the source in object count AND total bytes.
 fn flex_aws_converge_copy(apply: Bool, region: NonEmptyStr, account: NonEmptyStr, source: List<FlexAwsPrefixWant>) -> List<String> {
   let bucket = flex_aws_weights_bucket(account: account, region: region)
   let source_bucket = flex_aws_weights_bucket(account: account, region: flex_aws_weights_source_region)
@@ -291,8 +261,6 @@ fn flex_aws_step_failed(lines: List<String>) -> Bool {
   any(lines, l => l.contains("REFUSED") || l.contains("MISSING") || l.contains("INCOMPLETE") || l.contains("stale"))
 }
 
-// THE READY MARKER: written (Apply) once every other step held, valued with the weights revision; removed (Apply)
-// when one did not, so a region that stops being ready stops offering candidates. Plan reports what it would do.
 fn flex_aws_converge_marker(apply: Bool, region: NonEmptyStr, ready: Bool) -> String {
   let name = flex_aws_region_ready_parameter()
   let want = flex_aws_weights_revision()
@@ -309,9 +277,6 @@ fn flex_aws_converge_marker(apply: Bool, region: NonEmptyStr, ready: Bool) -> St
         AwsCliReadRefused { cause: c } => join(["marker ", name as String, " REFUSED ", c], "")
       }
     }
-  // A region that is not ready loses its marker whether or not the read answered: a refused read reads as "" here,
-  // and trusting it would leave a stale marker offering the region (review of 96bcd207). The delete is the read:
-  // an absent marker answers ParameterNotFound.
   } else if !apply { join(["marker ", name as String, if current == "" { " absent or unread; removed on apply (region not ready)" } else { " would be removed (region not ready)" }], "") }
   else {
     match flex_aws_outcome(outcome: run_shell_command_capture(command: aws_cli_delete_parameter(credentials_file: flex_aws_provisioner(), region: region, name: name), transport: LocalExec)) {
@@ -342,8 +307,6 @@ fn flex_aws_converge_region(apply: Bool, region: NonEmptyStr, facts: FlexAwsProv
         flex_aws_converge_bucket(apply: apply, region: region, bucket: bucket),
         flex_aws_converge_parameter(apply: apply, region: region, bucket: bucket),
       ], flex_aws_converge_copy(apply: apply, region: region, account: account, source: source))
-      // A region is launchable when no step refused, none is missing, and every copy is complete -- and then its
-      // ready marker names the weights revision, which is what the pass admits candidates on (review of e50999ce).
       let steps_held = !flex_aws_step_failed(lines: lines)
       let marker = flex_aws_converge_marker(apply: apply, region: region, ready: steps_held)
       let ready = steps_held && !flex_aws_step_failed(lines: [marker])
@@ -352,10 +315,6 @@ fn flex_aws_converge_region(apply: Bool, region: NonEmptyStr, facts: FlexAwsProv
   }
 }
 
-// ---- the entry --------------------------------------------------------------------------------------
-
-// regions=all converges every region the pass scans; otherwise a comma-separated list of scanned regions
-// (a region the pass does not scan is refused: setting it up would launch nothing).
 fn flex_aws_regions_asked(regions: String) -> List<NonEmptyStr>? {
   if regions == "all" { Present { value: flex_aws_scan_regions } }
   else {
@@ -386,9 +345,6 @@ fn converge(mode: String, regions: String) -> ProcessExit {
         else {
           match facts {
             FlexAwsProvisionFactsRefused { cause: c } => exit_failure(reason: c)
-            // A region left NOT-READY fails the run: the receipt says which step, and nothing reads a
-            // half-set-up region as converged (review of fb2594de). The pass never launches there: a region
-            // offers candidates only while its ready marker names the weights revision.
             FlexAwsProvisionFactsRead { account: _, cidr: _, source: _ } => if count(not_ready) == 0 { ExitSuccess } else { exit_failure(reason: concat("not ready: ", join(not_ready, "; "))) }
           }
         }

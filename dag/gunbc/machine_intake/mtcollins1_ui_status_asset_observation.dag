@@ -1,47 +1,11 @@
 module gunbc.machine_intake.mtcollins1_ui_status_asset_observation
 
-// THE STATUS-0 LABEL, GROUNDED IN THE VENDOR'S OWN SERVED BYTES.
-//
-// The row the boot 7 read left behind (artifacts/bmc/mtcollins1-boot-run-41573858366, the
-// configurations listing) carries redirection_status 0, session_index 255 and no image name. What
-// a HUMAN sees for that row is not the integer: SP-X renders the virtual-media table client-side,
-// so the words in the status cell come from a code-to-label lookup inside a JavaScript asset the
-// BMC itself serves. Until those bytes are in this repository, any claim about what the controller
-// displays for status 0 is a bet (gunbc.design_argument::epistemic_humility). This module is the read
-// that let that bet be settled by evidence instead of by an operator's memory of a page -- fleet-converge
-// run 42592868662's output is committed and read at gunbc.machine_intake.megarac_media_row_reading
-// mtcollins1_ui_media_row_rendering: it fetches the page, derives the asset
-// paths the page itself names, fetches the asset, and extracts the smallest span of AMI code that
-// shows BOTH the site where a media row's redirection status is read AND the mapping entry for 0.
-//
-// WHY AN EXCERPT AND NOT THE BUNDLE. The served bundle is a minified AMI artifact: large,
-// copyrighted, and no part of any claim depends on the rest of it. What gets committed is the
-// window this module extracted, and it is committed with THREE anchors so anyone can re-check it
-// without trusting this module: the sha256 of the whole asset, the sha256 of the excerpt, and the
-// excerpt's byte offset and length inside the asset (megalac... re-checkable below). An excerpt with
-// no offset is a quotation; an excerpt with an offset is a pointer into bytes anyone can re-fetch.
-//
-// WHY "IN CONTEXT" IS MECHANICAL AND NOT A VIBE. The extraction does not search for a label and
-// then hope it belongs to the status cell. It requires, INSIDE ONE BOUNDED WINDOW (below,
-// megarac_ui_status_branch_window_octets), three things: the property read of a media row's
-// redirection status, the mapping entry keyed on 0 whose value is a quoted label, and the marker
-// that shows the renderer is looking at media rows at all. Anything outside that window is a stray
-// match and refuses -- which is the difference between "the UI says 0 means ejected" and "the
-// string 0 appears next to the word ejected somewhere in 900 KB of minified code".
-//
-// NOTHING HERE CONTACTS A HOST. The pure surface is this file; the sequence that opens a session,
-// GETs, and closes it is mtcollins1_ui_status_asset_observation_wet further down, and it is the
-// operation's only caller (an operation with no caller is the dangling pub this repository refuses
-// to merge -- see the gunbc.design_argument::consumption frontier note beside the fan operations in extdeps.bmc.megarac).
-
 import std.types { Bool, Int, List, NonEmptyStr, Secret, String, string_non_empty }
 import std.algebra { length_roster_signature, collection_join_shape, list_push }
 import std.bytes { bytes_octets, octets_bytes, utf8_encode_bytes }
 import std.encoding { utf8_decode_bytes }
 import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
 import std.measure { ByteSize, byte_size, byte_size_count, Second, second, second_count }
-// The window octets are carried as a type that cannot hold a non-byte, so the shared base16
-// encoder can render them and no local encoder is needed.
 import std.integer { QualifiedOctets, QualifiedOctetsReady, QualifiedOctetsRefused, qualified_octet_members, uint8_octets_of_ints }
 import extdeps.numeric.base16 { base16_decode_any, base16_encode_lower }
 import extdeps.whatwg.html_attribute_tokenization { HtmlAttributeReference, HtmlAttributeQuoting, AttributeValueDoubleQuoted, AttributeValueSingleQuoted, AttributeValueUnquoted, html_attribute_references_folded, html_attribute_references, html_fold_ascii_octet, html_octet_at, html_octets_match_at, html_octets_index_from, html_octets_count_walk }
@@ -68,16 +32,6 @@ import gunbc.auth.private_secret_file {
 }
 import std.process { ExitSuccess, ProcessExit, exit_failure }
 
-// ---------------------------------------------------------------------------------------------
-// THE CANDIDATE PAGES, BAKED. A page path is never a caller string: these are the repository's
-// own rows, reviewed here, and each records its own status when the run reads it. "/" is the one
-// row with committed evidence behind it -- the surface ladder in
-// gunbc.machine_intake.mtcollins1_virtual_media_readout_observation recorded lighttpd answering 200
-// there with NO session -- so this module starts where the corpus has already seen a page.
-// "/index.html" is the SP-X HTML5 entry point, asserted as a CANDIDATE and not as a fact: if it
-// answers 404 the receipt says so, and that is a result rather than a failure to retry.
-// ---------------------------------------------------------------------------------------------
-
 type MegaRacUiPageCandidate {
   path: NonEmptyStr
   why: NonEmptyStr
@@ -93,17 +47,6 @@ data mtcollins1_ui_page_index_html: MegaRacUiPageCandidate = MegaRacUiPageCandid
   why: "read once (fleet-converge run 42219034455, srv1): same body_sha256 as / (2080 bytes, no script tag), so it is the web root served under a second name and not a second page" as NonEmptyStr,
 }
 
-// "/viewer.html" is the one other page path with committed evidence on this controller, and it is
-// cited, not guessed. (1) The mtcollins1 boot-run 37102391062 KVM journal records `navigated
-// phase=viewer url=https://192.168.1.228/viewer.html` on the 0.45 controller, after the session
-// login, with Content-Security-Policy style-src 'self' violations and one 404 on a sub-resource: a
-// page that loads external assets. (2) The mtjade1 KVM still (ARGV: `POST /api/session`, then
-// `GET /viewer.html`) records that source.min.js was fetched from it. Both logged in first, which is
-// the order this sequence already keeps (the page GETs carry the session cookie jar and the
-// X-CSRFTOKEN header, see megarac.Media.GetUiResource). THE HYPOTHESIS, NOT A FACT: "/" answering a
-// 2 KB script-less document is the unauthenticated stub and the SP-X UI loads after login; a
-// script-less /viewer.html would falsify it. The script path is never named here - it comes from this
-// page's own tags, through the same extractor.
 data mtcollins1_ui_page_viewer_html: MegaRacUiPageCandidate = MegaRacUiPageCandidate {
   path: "/viewer.html" as NonEmptyStr,
   why: "committed: mtcollins1 boot-run 37102391062 kvm journal navigated phase=viewer url=/viewer.html after POST /api/session; mtjade1 kvm still ARGV GET /viewer.html with source.min.js fetched from it" as NonEmptyStr,
@@ -115,23 +58,6 @@ data mtcollins1_ui_page_candidates: List<MegaRacUiPageCandidate> = [
   mtcollins1_ui_page_viewer_html,
 ]
 
-// ---------------------------------------------------------------------------------------------
-// THE SIGNATURES THE EXCERPT MUST SHOW. Spelled as data so a reviewer sees the requirement rather
-// than reverse-engineering it from a fold, and so extending them is an edit that has to be
-// justified against a real reading. There is deliberately ONE spelling of the zero key (a `0:` key
-// with a quoted value). If the vendor writes the mapping another way, this module answers
-// StatusLabelTableNamesNoZero and the next change is made against the bytes that came back -- not
-// against a guess about how minified AMI code is formatted, which is how a matcher quietly starts
-// matching things it was never shown.
-// ---------------------------------------------------------------------------------------------
-
-// THE PROPERTY NAME, BAKED ONCE. The accepted access spelling and the "does the name appear at all"
-// diagnostic are both built from this one datum, so a refusal can never contradict the token it
-// searched for. Only member access is accepted today: a bundle that reaches the property by bracket
-// string or by destructuring is refused (with name_present telling you that is what happened) until
-// that spelling is added with its own byte-level witness. A bare mention is never enough - the window
-// has to carry the keyed table AND the media-row marker, which is what makes this an in-context check
-// rather than a stray label match.
 data megarac_ui_status_property_name: NonEmptyStr = "redirection_status" as NonEmptyStr
 
 data megarac_ui_status_feeding_token: NonEmptyStr = concat(".", megarac_ui_status_property_name) as NonEmptyStr
@@ -140,22 +66,9 @@ data megarac_ui_status_zero_key_token: NonEmptyStr = "0:" as NonEmptyStr
 
 data megarac_ui_cd_row_marker_token: NonEmptyStr = "media_type" as NonEmptyStr
 
-// The widest span the extractor may join across. Bound and small on purpose: a large bound turns
-// "in context" back into "somewhere in the bundle", which is the defect this fold exists to avoid.
-// A BYTE COUNT, the same kind of fact as the receipt's excerpt_byte_offset / excerpt_byte_length /
-// feeding_site_offset / zero_key_offset (std.measure ByteSize), not a bare number that happens to
-// mean octets. Arithmetic still happens on counts, through byte_size_count; the unit is carried
-// where the quantity is RECORDED.
 data megarac_ui_status_branch_window_octets: ByteSize = byte_size(count: 4096)
 
 data megarac_ui_asset_path_suffix: NonEmptyStr = ".js" as NonEmptyStr
-
-// ---------------------------------------------------------------------------------------------
-// PATH ADMISSION. The asset path arrives as data because it is a fact about the box read from the
-// page, not a decision made by a caller (the reasoning is written out beside the operations in
-// extdeps.bmc.megarac). What makes it safe is that it must be a member of the set DERIVED FROM THE
-// COMMITTED PAGE BYTES, and that its shape cannot leave the web root.
-// ---------------------------------------------------------------------------------------------
 
 type MegaRacUiAssetPathRefusal
   = AssetPathDoesNotStartAtWebRoot { path: String }
@@ -170,12 +83,6 @@ type MegaRacUiAssetPathAdmission
   = AdmittedUiAssetPath { path: NonEmptyStr }
   | RefusedUiAssetPath { path: String, cause: MegaRacUiAssetPathRefusal }
 
-// ---------------------------------------------------------------------------------------------
-// OCTETS. Everything positional in this module is a BYTE OFFSET into the served octets, never a
-// character index: the excerpt is re-checked by re-fetching bytes, and a claim that mixed the two
-// units would be unfalsifiable on any asset with a non-ASCII byte before the window.
-// ---------------------------------------------------------------------------------------------
-
 fn ui_octets_of(text: String) -> List<Int> {
   bytes_octets(b: utf8_encode_bytes(s: text))
 }
@@ -184,9 +91,6 @@ fn ui_octets_slice(octets: List<Int>, at: Int, n: Int) -> List<Int> {
   octets |> skip(at) |> take(n)
 }
 
-// Octets back to text. The two-step spelling is the corpus's own (std.bytes octets_bytes, then
-// std.encoding utf8_decode_bytes); there is no single cast from List<Int> to String and inventing one
-// here would hide what the round trip costs.
 fn ui_octets_text(octets: List<Int>) -> String {
   utf8_decode_bytes(payload: octets_bytes(o: octets))
 }
@@ -200,9 +104,6 @@ fn ui_octets_starts_with(hay: List<Int>, needle: List<Int>) -> Bool {
   }
 }
 
-// First index where needle occurs, or Absent. Bounded: `at` only increases and the bound is the
-// haystack length computed once, so no input loops. An empty needle is Absent rather than a match at
-// every position -- it is not a finding, and treating it as one would answer "found" for anything.
 fn ui_octets_index_of(hay: List<Int>, needle: List<Int>) -> Int? {
   html_octets_index_from(hay, needle, 0)
 }
@@ -220,12 +121,6 @@ fn ui_string_ends_with(text: String, suffix: String) -> Bool {
     ui_octets_slice(text_octets, text_length - suffix_length, suffix_length) == suffix_octets
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE QUOTED LABEL. Read at an offset: optional ASCII whitespace, then a quote, then the label up to
-// the matching quote. An opening quote never closed is its own case -- a truncated fetch must not be
-// read as "the label is the rest of the asset".
-// ---------------------------------------------------------------------------------------------
 
 type MegaRacUiQuotedValue
   = QuotedLabel { label_octets: List<Int>, after: Int }
@@ -289,27 +184,9 @@ fn ui_label_to_closing_quote(octets: List<Int>, at: Int, started_after: Int, acc
   }
 }
 
-// ASCII-only excerpt. The window is AMI source; a non-ASCII byte inside it means the window was cut
-// mid-character or is not what it claims to be, and a byte-offset claim on top of that is worthless.
 fn ui_octets_are_ascii(octets: List<Int>) -> Bool {
   octets |> all(o => o >= 32 && o < 127)
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE PAGE → ASSET PATHS. Deliberately not a JavaScript model: it collects the values of `src` and
-// `href` attributes of START TAGS, read by extdeps.whatwg.html_attribute_tokenization (HTML Living
-// Standard 13.2.5; this module supplies only the two names). Text, comments, end tags and the body of
-// script/style are not tags, so the same `src="..."` written there is NOT a reference: text must not
-// become authority to make a network request. The first version took only the canonical writer spelling
-// (a space, a double quote), so a single-quoted, unquoted, uppercase or newline-led reference produced
-// `refs=0`, which the receipt rendered as "no page named a script" -- a statement about the page that
-// was a statement about the parser (gunbc.recurring_failure_mode
-// an_asset_reference_extractor_narrower_than_the_html_it_reads). The page_shape line counts `<script`
-// tags lexically, so a page that carries them while deriving no reference is reported as exactly that
-// (the typed ScriptTagsWithoutDerivedReference) rather than as an empty page. A derived value is a
-// CANDIDATE: the admission below still refuses every path the page did not name and every shape the
-// guard rejects.
-// ---------------------------------------------------------------------------------------------
 
 data megarac_ui_src_name_octets: List<Int> = ui_octets_of("src")
 
@@ -319,16 +196,10 @@ fn ui_attr_refs_of_page(page_text: String) -> List<HtmlAttributeReference> {
   html_attribute_references(ui_octets_of(page_text), [megarac_ui_src_name_octets, megarac_ui_href_name_octets])
 }
 
-// The page's data-main value is REPORTED (ui_page_diagnostic_lines) and never derived into a fetch: the
-// loader's rule would name /app/main.js, and run 42569430109's receipt shows the BMC answering 404 for it.
-// The labels are inline in source.min.js, so the only derived references are src and href.
 fn ui_asset_refs_of_page(page_text: String) -> List<NonEmptyStr> {
   ui_attr_refs_of_page(page_text) |> map(r => ui_octets_text(r.value) as NonEmptyStr)
 }
 
-// The guard a caller's path must pass. Shape first (each failure names itself), then membership in
-// the derived set -- so an invented path that also looks perfectly ordinary is still refused, which
-// is the case the reviewer asked to see go red.
 fn ui_path_walk_refusal(path: String) -> MegaRacUiAssetPathRefusal? {
   let path_octets = ui_octets_of(path)
   let slash = 47
@@ -343,7 +214,6 @@ fn ui_path_walk_refusal(path: String) -> MegaRacUiAssetPathRefusal? {
   } else if (match ui_octets_index_of(path_octets, [question]) { Present { value: _ } => true Absent => false }) || (match ui_octets_index_of(path_octets, [hash]) { Present { value: _ } => true Absent => false }) {
     Present { value: AssetPathCarriesQueryOrFragment { path: path } }
   } else if (match ui_octets_index_of(path_octets, [colon]) { Present { value: _ } => true Absent => false }) || (match ui_octets_index_of(path_octets, [slash, slash]) { Present { value: _ } => true Absent => false }) {
-    // a colon could be a port or a scheme; a double slash could be an authority. Neither is a path.
     Present { value: AssetPathCarriesSchemeOrAuthority { path: path } }
   } else {
     Absent
@@ -372,11 +242,6 @@ fn ui_asset_path_admission(path: String, derived: List<NonEmptyStr>) -> MegaRacU
   }
 }
 
-// A page's reference is resolved against the page's OWN request path (RFC 3986 section 5.2,
-// extdeps.uri_reference) before the guard above sees it: "js/x.js" on "/" is "/js/x.js", and "../x.js"
-// clamps at the root. The guard and the derived-set membership then judge the RESOLVED path, so the
-// string-prefix rule that refused every page-relative reference (run 42417780361) is gone, and what
-// still refuses is a scheme, an authority, a query, a fragment or an empty reference.
 fn ui_ref_admission(base_path: String, raw: String, derived: List<NonEmptyStr>) -> MegaRacUiAssetPathAdmission {
   match uri_resolve_path_reference(base_path: base_path, reference: raw) {
     ResolvedPathReference { path: resolved } => ui_asset_path_admission(path: resolved, derived: derived)
@@ -386,8 +251,6 @@ fn ui_ref_admission(base_path: String, raw: String, derived: List<NonEmptyStr>) 
   }
 }
 
-// The derived set: every reference the page names, resolved. A reference that does not resolve to a
-// path contributes nothing (it is refused by name in ui_ref_admission).
 fn ui_resolved_refs(base_path: String, refs: List<NonEmptyStr>) -> List<NonEmptyStr> {
   fold(refs, init: [], f: (acc, raw) => match uri_resolve_path_reference(base_path: base_path, reference: raw as String) {
     ResolvedPathReference { path: resolved } => list_push(acc, resolved as NonEmptyStr)
@@ -396,13 +259,6 @@ fn ui_resolved_refs(base_path: String, refs: List<NonEmptyStr>) -> List<NonEmpty
     PathReferenceCarriesSchemeOrAuthority => acc
   })
 }
-
-// ---------------------------------------------------------------------------------------------
-// DIAGNOSTICS: WHAT THE READ SAW, PRINTED SO THE NEXT READ CAN BE PLANNED FROM IT.
-// A printed span is checked against the session's own values first (the CSRF token and every cookie),
-// and a non-printable octet withholds it: that check, not a claim about a character set, is what makes
-// printing admissible (a token is spelled in the characters a vendor name uses).
-// ---------------------------------------------------------------------------------------------
 
 data megarac_ui_ref_print_limit: Int = 64
 
@@ -416,8 +272,6 @@ data megarac_ui_status_dotted_token_octets: List<Int> = ui_octets_of(".redirecti
 
 data megarac_ui_status_bare_token_octets: List<Int> = ui_octets_of("redirection_status")
 
-// Literal probes read beside the status token: how the viewer compares the status and where its label
-// text and catalog path come from. Authored constants, never fetched slices.
 type MegaRacUiProbe {
   name: NonEmptyStr
   octets: List<Int>
@@ -492,8 +346,6 @@ fn ui_window_hex(octets: List<Int>, start: Int, token_length: Int, session_value
   if count(session_values) == 0 {
     "withheld_nothing_to_check_against"
   } else {
-    // No per-window session check: the caller withholds every window when the WHOLE asset holds a value,
-    // and a value inside a window is inside the asset, so such a check here would be unreachable.
     match uint8_octets_of_ints(values: window) {
       QualifiedOctetsRefused { observed: _ } => "withheld_not_octets"
       QualifiedOctetsReady { value: qualified } => join(["from=", megarac_ui_count_text(from), " hex=", base16_encode_lower(octets: qualified)], "")
@@ -521,9 +373,6 @@ fn ui_probe_lines(probe: MegaRacUiProbe, scan: MegaRacUiNeedleScan?, withheld: B
   )
 }
 
-// Host-native search: contains and split run in Rust over the String, so no per-octet interpreter step
-// touches the asset. Counts are non-overlapping and leftmost (str::split), equal to html_octets_count_walk and html_octets_first_starts;
-// start offsets are UTF-8 octet offsets, taken from the octet length of the first `limit` pieces only.
 type MegaRacUiNeedleScan {
   count: Int
   starts: List<Int>
@@ -552,18 +401,6 @@ fn ui_split_starts(pieces: List<String>, needle_length: Int) -> List<Int> {
     }))
 }
 
-// THE INLINE CATALOG READER. i18next here is configured with inline resources, so each language's
-// lmedia namespace is an object literal `lmedia:{...}` inside source.min.js. This reads named members
-// of such a literal with octet offsets. It is CANDIDATE-GRADE: the marker is found by raw split, so an
-// occurrence may sit in a string or a comment (claim=raw_member_shaped_occurrence_not_binding), and no
-// language is inferred from a block's position -- block_offset is all a receipt says.
-//
-// ENDING A BLOCK AT THE FIRST `}` IS SOUND ONLY BECAUSE THESE CATALOG OBJECTS ARE FLAT (string-valued
-// members). A block whose text before that `}` holds a `{` is a nested object and is REFUSED as
-// nested_object, never truncated; a `}` inside a string value would end the block early, which can only
-// make a later member absent or its value unterminated (both typed), never yield a wrong value.
-// A member is `key:"value"` with the key at the block start or after a `,`; a value holding a backslash
-// is refused (escapes are not decoded); a key occurring twice is refused, never first-wins.
 type MegaRacUiCatalogMember
   = | CatalogMemberAbsent
   | CatalogMemberDuplicated { occurrences: Int }
@@ -655,16 +492,10 @@ fn ui_catalog_lines(asset_text: String, withheld: Bool, session_values: List<Lis
   )
 }
 
-// Occurrence counts of both spellings and a bounded hex window around the first few occurrences of the
-// bare spelling (which contains the dotted one). Counts are non-overlapping, windows are bounded by
-// megarac_ui_occurrence_window_limit * (radius + after + token), whatever the asset holds.
 fn ui_status_token_diagnostic_lines(asset_text: String, session_values: List<List<Int>>) -> List<NonEmptyStr> {
   let octets = ui_octets_of(asset_text)
   let length = count(octets)
   let bare_length = count(megarac_ui_status_bare_token_octets)
-  // The two spellings, the probes and every session value are searched per needle, natively. The session check runs
-  // over the WHOLE asset, not the window: a value straddling a window edge would pass both windows' own
-  // checks and the two printed halves would reassemble it.
   let probe_count = count(megarac_ui_probes)
   let scans = concat(concat([megarac_ui_status_dotted_token_octets, megarac_ui_status_bare_token_octets], megarac_ui_probes |> map(q => q.octets)), session_values) |> map(n => ui_text_needle_scan(text: asset_text, needle: n, limit: megarac_ui_occurrence_window_limit))
   let dotted = scans |> get(0)
@@ -690,10 +521,6 @@ fn ui_status_token_diagnostic_lines(asset_text: String, session_values: List<Lis
   concat(concat(concat([head], status_lines), probe_lines), ui_catalog_lines(asset_text: asset_text, withheld: asset_holds_secret, session_values: session_values))
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE EXCERPT.
-// ---------------------------------------------------------------------------------------------
-
 type MegaRacUiStatusExcerpt
   = ExcerptFound {
       asset_path: NonEmptyStr
@@ -704,18 +531,7 @@ type MegaRacUiStatusExcerpt
       excerpt_byte_offset: ByteSize
       excerpt_byte_length: ByteSize
       excerpt_text: NonEmptyStr
-      // The published bytes as a QualifiedOctets: minted at this record's own construction site
-      // through uint8_octets_of_ints, so a carrier of this record cannot hold an out-of-range member
-      // and the encoder over it is total. review 90945 asked for exactly this -- construction, not a
-      // validation that prints a plausible hex string anyway.
       excerpt_octets: QualifiedOctets
-      // The media-row marker as a POSITION, not just a yes/no. The marker literal is an authored
-      // constant (megarac_ui_cd_row_marker_token), never a fetched slice, so publishing it carries no
-      // session value; the offsets say where it was found. Together with feeding_site_offset and
-      // zero_key_offset this is the arithmetic PR-E needs to judge row identity against a real
-      // reading instead of against an authored guess, and it survives the job that printed it.
-      // marker_gap is measured from context_start, the search origin: on any admitted asset the origin
-      // IS the feeding site, which is claimed, not assumed.
       marker_token: NonEmptyStr
       marker_offset: ByteSize
       marker_gap: ByteSize
@@ -730,9 +546,6 @@ type MegaRacUiStatusExcerpt
 type MegaRacUiStatusExcerptRefusal
   = AssetReleaseNotTheReadRelease { served: String, read: String }
   | AssetHttpNotOkay { http_status: Int }
-  // A 200 whose transport broke mid-body is a PARTIAL asset: the status said everything and the bytes
-  // did not arrive. Kept apart from AssetHttpNotOkay because the finding is about the transport, not
-  // about a status the controller answered.
   | AssetTransportIncomplete { http_status: Int }
   | StatusBranchNotForMediaRows { property_name_present: Bool }
   | AssetNotFetchedPathRefused
@@ -746,13 +559,6 @@ type MegaRacUiStatusExcerptRefusal
   | ExcerptOctetOutsideByteRange { observed: Int, window_start: ByteSize }
   | AssetDigestUnreadable { hex: String }
 
-// THE CHECK THE REVIEWER ASKED FOR: anyone who re-fetches the asset can confirm the excerpt is the
-// bytes it claims to be. Three conditions, all of them falsifiable from the committed record alone:
-// the asset's own octets digest the recorded asset digest; the recorded window, sliced out of those
-// octets, is exactly the recorded excerpt octets; and the excerpt's digest is the recorded one. It
-// takes the asset TEXT rather than a digest so a witness can prove it goes red when the offset or
-// the length is shifted by one -- the only way to show the offsets are load-bearing and not
-// decoration beside a digest that already pinned the bytes.
 fn megarac_ui_excerpt_checkable_against_asset(
   excerpt_text: String,
   excerpt_byte_offset: ByteSize,
@@ -775,9 +581,6 @@ fn megarac_ui_excerpt_checkable_against_asset(
   slice == excerpt_octets && count(excerpt_octets) == byte_size_count(b: excerpt_byte_length) && asset_digest_ok && excerpt_digest_ok
 }
 
-// The extractor. `served_release` is what the run read the box to be (the boot's committed hpm-check
-// identity, not a guess); `read_release` is the release the row was read on. They must be the same
-// string or the label belongs to a different firmware than the row.
 fn megarac_ui_status_excerpt_of_asset(
   asset_text: String,
   asset_path: NonEmptyStr,
@@ -789,17 +592,10 @@ fn megarac_ui_status_excerpt_of_asset(
   if served_release != read_release {
     ExcerptRefused { cause: AssetReleaseNotTheReadRelease { served: served_release, read: read_release } }
   } else if !transport_ok {
-    // Status is what the controller SAID; transport_ok is whether the body arrived. A read that answers
-    // 200 and then breaks has a partial body, and a partial asset is not evidence about a mapping: the
-    // excerpt can sit intact inside a body cut off after it, which no check on the excerpt itself can
-    // see. So the transport gates the extraction before a single byte of the asset is read.
     ExcerptRefused { cause: AssetTransportIncomplete { http_status: http_status } }
   } else if http_status != 200 {
     ExcerptRefused { cause: AssetHttpNotOkay { http_status: http_status } }
   } else {
-    // THE ASSET DIGEST IS COMPUTED HERE, FROM THE BYTES UNDER READING. It is not a parameter: a digest
-    // a caller could supply is a claim about bytes nobody fetched, and every later check would compare
-    // the excerpt against that claim instead of against the asset.
     let asset_digest_hex = sha256_hex_of_text(text: asset_text)
     match sha256_hex_digest(hex: asset_digest_hex) {
       Absent => ExcerptRefused { cause: AssetDigestUnreadable { hex: asset_digest_hex } }
@@ -824,19 +620,6 @@ fn megarac_ui_status_excerpt_of_asset(
   }
 }
 
-// THE CONSTRUCTED-KEY SHAPE. The viewer builds status 0's label key by concatenation:
-// "0"==r&&(...a.t("lmedia:status_"+r)) -- the key is NOT a literal, so the literal-label rule above
-// (ExcerptFound) rightly refuses this asset. This is a different shape with its own arm: it records
-// where the branch is and where the key prefix sits, and states the operand is a variable. It carries
-// no vendor text; the text lives in the catalog the key names. Offsets are UTF-8 octet offsets found
-// by native split, bounded to the branch (the window up to the next comparison against r).
-// A CANDIDATE, never an established binding. The marker is located by a raw split over the whole
-// asset, so it may sit inside a string or a comment; a from-start lexical scan of the bundle is not
-// affordable and would refuse the real one. The span is balanced under the restricted grammar of
-// ui_group_scan, not a proven JS branch. Catalog membership of lmedia:status_0 does NOT upgrade
-// marker_context: an attestation that status 0 maps to a label needs one more evidence edge that
-// establishes the executable binding (an extraction of the enclosing expression, or an observed
-// runtime lookup).
 type MegaRacUiMarkerContext
   = | MarkerContextNotEstablished
 
@@ -898,10 +681,6 @@ type MegaRacUiGroupScan
   | GroupOpen
   | GroupUnsupported
 
-// ONE lexer for the zero branch: a quote-tracking scan of the parenthesized group. It does not model JS.
-// Outside a string a slash (regex or comment) or a backtick (template) is a form this scan cannot
-// follow, so the scan refuses rather than guess; the call text counts only where the same scan is
-// outside a string. call_at is -1 until the call is seen.
 fn ui_group_scan(octets: List<Int>, call: List<Int>, at: Int, depth: Int, quote: Int, call_at: Int) -> MegaRacUiGroupScan {
   match octets |> get(at) {
     Absent => GroupOpen
@@ -987,22 +766,6 @@ fn megarac_ui_constructed_key_of_asset(asset_text: String, asset_path: NonEmptyS
   }
 }
 
-// From the feeding site forward, find `0:` whose value is a quoted label, with the media-row marker
-// in the same window. The window is measured from the feeding site and capped, so a mapping entry
-// that lives across the bundle is refused rather than quietly joined.
-// THE ZERO KEY MUST STAND ALONE, and the reason is not tidiness. "0:" is two octets, so a plain
-// search finds it INSIDE another key: in a table written { 10: "...", 0: "..." } the first "0:"
-// match sits one octet past the "1". Binding there hands the fold ANOTHER CODE'S LABEL as the
-// vendor's word for status 0, and nothing downstream can see the mistake -- the recorded offset,
-// the length and both digests are all honestly true of the bytes they point at, so the checkability
-// fold passes on a wrong label and a boot starts on a code the vendor never called stopped. So a
-// match counts only when what precedes it is table punctuation, or when it opens the window;
-// anything else -- a digit, as in 10: or 100:, or a letter, as in a name ending in 0 -- sends the
-// search on past it. A positive list, deliberately: a denylist would have to enumerate every
-// identifier character and would still miss one. ? and : are in it because minified vendor code
-// writes this mapping as a ternary (cond?0:"Stopped...":1:"Inserted") and a nested branch chain;
-// neither can smuggle a wrong key past the rule, because in 10: the octet before the match is the
-// digit 1 whatever stands before that.
 data megarac_ui_zero_key_open_brace_octets: Int = 123
 
 data megarac_ui_zero_key_comma_octets: Int = 44
@@ -1031,10 +794,6 @@ fn ui_octet_opens_a_zero_key(octet: Int) -> Bool {
     || octet == megarac_ui_zero_key_colon_octets
 }
 
-// THE SEARCH, and it is ONE pass. It walks the window once, carrying the octet it just read as what
-// precedes the next position -- so a rejected match costs one step, not a fresh scan from that point
-// (the shape this file just shed at the asset scale). Bounded the way the rest of it is: `at` only
-// increases and the length is computed once.
 fn megarac_ui_zero_key_in_slice(octets: List<Int>, zero_token: List<Int>) -> Int? {
   let token_length = count(zero_token)
   let window_length = count(octets)
@@ -1062,8 +821,6 @@ fn megarac_ui_zero_key_walk(
   }
 }
 
-// What stands before the match decides whether it is the key. Absent means the match opens the window:
-// there is nothing there to misread, so it stands.
 fn megarac_ui_zero_key_preceded(before: Int?) -> Bool {
   match before {
     Absent => true
@@ -1111,13 +868,6 @@ fn megarac_ui_zero_key_in_window(
   }
 }
 
-// WHAT IS PUBLISHED, AND WHAT IS ONLY CHECKED. The excerpt is the mapping entry itself:
-// [zero_key, label_after), which for the vendor's minified form is exactly `0:"Stopped"`. Everything
-// BETWEEN the located status-branch read and that key -- up to the gap bound, which in a minified
-// bundle can be kilobytes of unrelated code -- is checked but NOT published: it is where a
-// session-specific value could sit, and the claim needs none of it. The gap bound stays as the
-// structural relation between the two located sites, so a key that lives across the bundle still
-// refuses rather than being quietly joined to a distant branch.
 fn megarac_ui_window_receipt(
   asset_octets: List<Int>,
   asset_path: NonEmptyStr,
@@ -1134,13 +884,10 @@ fn megarac_ui_window_receipt(
   let window_length = label_after - window_start
   let gap = zero_key - feeding_site
   let window_octets = ui_octets_slice(asset_octets, window_start, window_length)
-  // The context span is the unpublished region the marker has to be found in: from the earlier of the
-  // two located sites up to the key. It is measured, never printed.
   let context_start = if feeding_site <= zero_key { feeding_site } else { zero_key }
   let context_length = zero_key - context_start
   let context_octets = ui_octets_slice(asset_octets, context_start, context_length)
   let marker = ui_octets_of(megarac_ui_cd_row_marker_token)
-  // Located once, then carried: the position is the evidence, and a boolean check throws it away.
   let marker_found = ui_octets_index_of(hay: context_octets, needle: marker)
   if window_length <= 0 || label_after > count(asset_octets) {
     ExcerptRefused { cause: WindowOutsideAsset { window_start: byte_size(count: window_start), label_after: byte_size(count: label_after), asset_length: byte_size(count: count(asset_octets)) } }
@@ -1176,10 +923,6 @@ fn megarac_ui_window_receipt(
         feeding_site_offset: byte_size(count: feeding_site),
         zero_key_offset: byte_size(count: zero_key),
       }
-        // Reachable only if the ASCII gate above is loosened: a non-ASCII octet is already refused, and
-        // every ASCII code point is a byte. It is handled as a refusal rather than as an impossible case
-        // because the conversion is checked, not assumed -- that is what makes the encoder's totality
-        // over QualifiedOctets worth anything.
         QualifiedOctetsRefused { observed: observed } => ExcerptRefused { cause: ExcerptOctetOutsideByteRange { observed: observed, window_start: byte_size(count: window_start) } }
       }
       }
@@ -1188,52 +931,17 @@ fn megarac_ui_window_receipt(
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE SEQUENCE THAT TALKS TO THE CONTROLLER. One entry, one session, GETs only.
-//
-// THE CREDENTIAL IS A FILE PATH AND NEVER A VALUE. The password reaches curl only as
-// password@{password_file} (extdeps.bmc.megarac OpenSession), the same file the fan observation's
-// prelude materializes, and after OpenSession the cookie jar is the bearer -- so no later call in
-// this file carries a credential at all.
-//
-// AN OPENED SESSION IS ALWAYS OWED A CLOSE. The rule this lane learned the hard way (boot run
-// 40038339650 saturated the controller's session table): a session whose CSRF token could not be
-// read is still an ALLOCATED session, so it is closed with the sentinel header rather than reported
-// as never opened. A session POST that FAILED allocated nothing, and there is nothing to close --
-// the two arms below are different for that reason, not for style.
-//
-// NO SECRET IS EVER PRINTED. The receipt names the credential VARIABLE, never its contents; it
-// prints the cookie jar's PATH, never its bytes; and the CSRF token is never printed anywhere,
-// neither in a success line nor in a refusal. Nothing written to disk here contains a cookie, a
-// token, or a password -- the run's artifact is checked for that before it is committed.
-// ---------------------------------------------------------------------------------------------
-
 
 data mtcollins1_ui_status_asset_observation_receipt_path: NonEmptyStr = "target/mtcollins1-ui-status-asset-observation.txt" as NonEmptyStr
 
-// How many assets one run may fetch. Bounded because the page names what it names: an unexpected
-// bundle count must cost this run a bounded number of requests, not an unbounded fan-out.
 data megarac_ui_asset_fetch_limit: Int = 8
 
-// WHAT THE PROBE'S OWN BOUNDED READS COST AT MOST, counted once in the order they run: the login,
-// one look at each candidate page, one fetch of each admitted asset, and the logout. Every one of
-// them carries the lane's own per-read bound (megarac_media_read_max_time), so this figure moves
-// when the lane's bound moves and cannot drift from it. The step's wall-clock budget adds the
-// runner's own startup to this (gunbc.fleet.fleet_converge_workflow
-// fleet_converge_gunbc_run_step_timeout_minutes, the same rule the other probes' steps use; this
-// probe's own cost enters through its phases list, not through a step rule of its own) - a literal
-// there would be a second
-// authority over the same fact, and the fan step's first wet run died of exactly that mismatch.
 fn mtcollins1_ui_status_asset_probe_bound() -> Second {
   let per_read_seconds = second_count(s: megarac_media_read_max_time) as Int
   let reads = 1 + count(mtcollins1_ui_page_candidates) + megarac_ui_asset_fetch_limit + 1
   second(count: per_read_seconds * reads)
 }
 
-// The jar is per host AND per run, the lesson recorded beside the boot lane's own jar function
-// (gunbc.machine_intake.megarac_boot_media_attach megarac_boot_media_cookie_jar): a parameter PERMITS
-// a per-attempt path, it does not create one, and a shared bearer file between two runs is a leak
-// that outlives both of them.
 fn megarac_ui_asset_cookie_jar(host: NonEmptyStr, run_label: NonEmptyStr) -> NonEmptyStr {
   join(["/tmp/gunbc-", host as String, "-megarac-ui-asset-jar-", run_label as String], "") as NonEmptyStr
 }
@@ -1244,9 +952,6 @@ type MegaRacUiHttpGet {
   body: String
 }
 
-// The write-out line is the status; everything before it is the body. %{http_code} is 000 when no
-// response arrived, which the classifier reports as CurlWroteNoHttpStatus -- that is 0 here, and a 0
-// in the receipt means "no HTTP response", not "status code zero".
 fn ui_http_of(get_body: String, get_succeeded: Bool) -> MegaRacUiHttpGet {
   let status = match classify_curl_http_code_after_newline(stdout: get_body) {
     CurlWroteHttpStatus { status: code } => code
@@ -1270,22 +975,6 @@ fn ui_lines_except_last(lines: List<String>, at: Int, acc: List<String>) -> List
 fn ui_body_before_write_out(stdout: String) -> String {
   join(ui_lines_except_last(split(s: stdout, delimiter: "\n"), 0, []), "\n")
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE CAPTURED TEXT OF THE BODY, on the no-script path only. CONTRACT: this is the UTF-8 octets of the
-// host-String projection of the response, NOT the wire bytes. The capture is a String, so any octet
-// that is not valid UTF-8 was already replaced (U+FFFD) before this file saw it; a round trip below
-// proves only that this text projection survives hex, and `replacement_characters` counts U+FFFD in the
-// text without being able to tell a decoder's insertion from a genuine U+FFFD in the page. So no field
-// here is a wire length or a wire digest, no first-octet class is a compression verdict (gzip's 1f8b is
-// undecidable from text: 0x8b is already gone), and every receipt line says `wire_bytes=not_established`.
-// Deciding stub-versus-compressed needs a byte-preserving acquisition path (a different contract, owed
-// separately). The text is written under four refusals that each write nothing:
-//   * larger than the limit: length and digest only, never a truncation;
-//   * containing a value of THIS session (CSRF token or any cookie value from its jar): refused;
-//   * no session value to check against (an unreadable jar): refused rather than written unchecked;
-//   * text the encoder or the round trip cannot reproduce exactly.
-// ---------------------------------------------------------------------------------------------
 
 data megarac_ui_page_text_limit: ByteSize = byte_size(count: 4096)
 
@@ -1329,10 +1018,6 @@ fn ui_octets_contain(hay: List<Int>, needle: List<Int>) -> Bool {
   }
 }
 
-// The session's cookie values, read through curl's own jar model (extdeps.tools.curl). A jar that does
-// not parse refuses as a whole (Absent): a malformed row beside a valid one would otherwise leave a
-// screen set that looks complete and is not, so nothing is written. An empty value is well-formed but
-// dropped (an empty needle matches nothing, and listing it would make the check look broader).
 fn ui_cookie_values_of_jar(jar_text: String) -> List<List<Int>>? {
   match curl_cookie_jar_read(jar_text: jar_text) {
     CurlCookieJarMalformedRow { row_number: _, cause: _ } => none
@@ -1421,26 +1106,14 @@ fn ui_page_text_lines(reading: MegaRacUiPageReading) -> List<NonEmptyStr> {
 type MegaRacUiPageReading {
   path: NonEmptyStr
   http_status: Int
-  // Whether the body arrived whole. Selection requires it: the page is where the asset references come
-  // from, so a truncated page silently loses references, and "this page named no script" would then be
-  // read as a fact about the controller when it is a fact about the connection.
   transport_ok: Bool
   why: NonEmptyStr
   asset_refs: List<NonEmptyStr>
   shape: MegaRacUiPageShape
-  // The UTF-8 octets of the captured text projection of the body (not wire bytes), owed only on the no-script path (see ui_captured_text_of).
   captured_text: MegaRacUiCapturedText
-  // Raw and resolved reference text, and the data-main attribute values, each guarded (ui_guarded_text).
   diagnostic_lines: List<NonEmptyStr>
 }
 
-// THE SHAPE OF A PAGE BODY, COUNTS ONLY. `refs=0` alone cannot say why a page named no asset: a login or
-// redirect stub, a page that loads its scripts through a loader or inline code, a reference form the
-// extractor does not read, and a landing page with no script at all all print the same. This is what
-// tells them apart without publishing a vendor byte: a length, a digest (the handle that lets a later
-// committed capture be re-checked), and the number of times each of a CLOSED set of ASCII tokens occurs
-// in the case-folded body. No token's text is a vendor string, no count is a slice, and no URL, header
-// or attribute value is carried (the body bytes never reach the artifact).
 type MegaRacUiPageShape {
   body_length: ByteSize
   body_sha256: Sha256Digest?
@@ -1517,9 +1190,6 @@ fn ui_page_shape_line(reading: MegaRacUiPageReading) -> NonEmptyStr {
   ], "") as NonEmptyStr
 }
 
-// A page that answered 200 and carries <script> tags while deriving no reference is a different
-// finding from a page that carries none: the first is a deficit of this extractor or a loader the
-// extractor does not model, the second is a fact about the controller.
 fn ui_page_carries_scripts_without_a_reference(reading: MegaRacUiPageReading) -> Bool {
   reading.transport_ok && reading.http_status == 200 && reading.shape.script_tags > 0 && count(reading.asset_refs) == 0
 }
@@ -1536,7 +1206,6 @@ fn ui_no_reference_conclusion(pages: List<MegaRacUiPageReading>) -> MegaRacUiNoR
   }
 }
 
-// Rendered at the receipt boundary only; the typed arm is what a consumer matches.
 fn ui_no_reference_conclusion_text(conclusion: MegaRacUiNoReferenceConclusion) -> NonEmptyStr {
   match conclusion {
     ScriptTagsWithoutDerivedReference => "a page answered 200 and carries script tags but no reference was derived from it (see page_shape above: this is an extractor or loader deficit, not an empty page); no asset was fetched" as NonEmptyStr
@@ -1544,9 +1213,6 @@ fn ui_no_reference_conclusion_text(conclusion: MegaRacUiNoReferenceConclusion) -
   }
 }
 
-// A page is a page when the controller answered it with 200 AND it names at least one script. A 200
-// that names no script is not the table page; refusing it here is what stops the run from concluding
-// "the UI has no status mapping" from a landing page that has no scripts in it.
 fn ui_page_reading_of(
   candidate: MegaRacUiPageCandidate,
   response: MegaRacUiHttpGet,
@@ -1572,10 +1238,6 @@ fn ui_page_reading_of(
 
 type MegaRacUiAssetAttempt {
   path: String
-  // Present when the path never left the model: the run asked for something the committed page did
-  // not name, or a shape the guard rejects, and NO REQUEST WAS MADE. Kept apart from the excerpt
-  // refusal because "the controller has no such mapping" and "this run invented a path" are two
-  // different findings and the receipt must not blur them.
   path_refusal: MegaRacUiAssetPathRefusal?
   http_status: Int
   excerpt: MegaRacUiStatusExcerpt
@@ -1597,17 +1259,6 @@ fn ui_page_line(reading: MegaRacUiPageReading) -> NonEmptyStr {
 }
 
 fn ui_asset_line(attempt: MegaRacUiAssetAttempt) -> NonEmptyStr {
-  // ASKING AND PUBLISHING ARE TWO DIFFERENT PERMISSIONS, AND NEITHER ONE PUBLISHES THE PATH. The shape
-  // guard decides what we may REQUEST; this decides what the receipt PRINTS, and what it prints about a
-  // reference is its byte length, its sha256, and the admission disposition that fired -- never its
-  // bytes, whatever the character set. The first version of this row kept a published character set and
-  // printed the path inside it. That set was wrong, not merely loose: every octet of `/ui/
-  // session_token_aB3xQ7pZr0.js` is an octet the vendor's own names are built from, and the guard admits
-  // the shape (web-root-relative, no query, no fragment, no authority, `.js`). No charset that admits a
-  // vendor script name can exclude a token, because a token is spelled in exactly the characters a
-  // vendor script name uses. So the reference is identified by arithmetic and a hash: a reader holding
-  // the committed page bytes can confirm which reference a row is about, and the receipt cannot carry a
-  // session value in either direction -- admitted or refused.
   let path_octets = ui_octets_of(attempt.path)
   let disposition = match attempt.path_refusal {
     Present { value: cause } => ui_asset_path_refusal_category(cause),
@@ -1632,9 +1283,6 @@ fn ui_asset_line(attempt: MegaRacUiAssetAttempt) -> NonEmptyStr {
       " label=", label as String,
       " feeding_site=", megarac_ui_count_text(byte_size_count(feeding_site)),
       " zero_key=", megarac_ui_count_text(byte_size_count(zero_key)),
-      // The media-row marker, located. The token is an authored constant, never a fetched slice, and the
-      // rest are numbers: publishing these adds no vendor bytes, only the arithmetic of where the marker
-      // sat relative to the status read and the zero key.
       " marker_token=", marker_token as String,
       " marker_offset=", megarac_ui_count_text(byte_size_count(marker_offset)),
       " marker_gap=", megarac_ui_count_text(byte_size_count(marker_gap)),
@@ -1659,10 +1307,6 @@ fn megarac_ui_count_text(n: Int) -> String {
   to_string(value: n)
 }
 
-// WHY THERE IS NO SENTENCE ANY MORE, ONLY A CATEGORY. Every arm of this refusal used to name the
-// rejected reference in prose, which is exactly how a session value reaches the receipt: the thing we
-// refused to fetch is the thing we then published. The category is the finding; the bytes stay in the
-// refusal record, where the row can measure and hash them, and never on the line.
 fn ui_asset_path_refusal_category(cause: MegaRacUiAssetPathRefusal) -> NonEmptyStr {
   join([
     match cause {
@@ -1725,9 +1369,6 @@ fn ui_try_one_asset(
         path: refused_path,
         path_refusal: Present { value: cause },
         http_status: 0,
-        // No request was made for this path, so nothing may be claimed about its contents: the cause
-        // this arm carried said "the asset never reads the status", which is a statement about bytes
-        // nobody fetched. The refusal is about the path, and path_refusal above is where that is said.
         excerpt: ExcerptRefused { cause: AssetNotFetchedPathRefused },
       },
       diagnostic_lines: [],
@@ -1767,10 +1408,6 @@ fn ui_try_one_asset(
   }
 }
 
-// THE PAGE LADDER, IN ORDER, EVERY ROW KEPT. The run's receipt carries one line per candidate with
-// the status it actually answered, so "which page is the table" is a reading and not a guess. A
-// candidate that answers 404 is a fact about the controller, recorded as one; it is not retried and
-// it does not stop the ladder.
 fn ui_page_ladder(
   host: NonEmptyStr,
   cookie_jar: NonEmptyStr,
@@ -1823,8 +1460,6 @@ fn ui_first_page_reading(readings: List<MegaRacUiPageReading>, at: Int) -> MegaR
   }
 }
 
-// The first N refs, taken in page order. Bounded by megarac_ui_asset_fetch_limit so the number of
-// requests a run spends is a repository decision, not whatever the page happened to name.
 fn ui_take_refs(refs: List<NonEmptyStr>, at: Int, limit: Int, acc: List<NonEmptyStr>) -> List<NonEmptyStr> {
   if at >= limit || at >= count(refs) {
     acc
@@ -1882,9 +1517,6 @@ fn ui_attempt_assets(
 }
 
 fn ui_excerpt_window_count(attempts: List<MegaRacUiAssetAttempt>, at: Int) -> Int {
-  // Counted from the coproduct at the site that reports it, never stored beside it: a stored bool for
-  // the same fact can only drift from the arm it summarises, and a receipt that overstates an excerpt
-  // is exactly the failure this module exists to avoid.
   if at >= count(attempts) {
     0
   } else {
@@ -1902,26 +1534,6 @@ fn ui_excerpt_window_count(attempts: List<MegaRacUiAssetAttempt>, at: Int) -> In
   }
 }
 
-// THE WINDOW IS PRINTED AS HEX, THROUGH THE SHARED ENCODER. The receipt's excerpt is vendor
-// JavaScript and the corpus has to recover EXACTLY the fetched octets, so the published form is
-// lower-case base16 pairs: hex needs no escaping rule of its own, and the round trip is checkable by
-// execution. The encoder is extdeps.numeric.base16.base16_encode_lower, and it takes QualifiedOctets --
-// the type whose mint is caller-sealed -- which is why the bytes are minted once, at the excerpt's own
-// construction site in megarac_ui_window_receipt, and carried on the record. A local encoder was the
-// alternative and is the wrong one: it has to accept raw Int members, so it either invents a stand-in
-// for an out-of-range member (a fabricated default that still renders) or refuses at a site that has
-// no refusal channel. review 90945 named the same defect; gunbc.design_argument::fail_closed -- "correctness by construction, not
-// validation" -- settles it.
-
-// THE DECODER IS NOT HERE. extdeps.numeric.base16 owns base16_decode_any, a checked RFC 4648 base16
-// decode whose result is absent for a malformed or odd-length string, and the witness decodes through
-// it. A local copy of the same rule would be a second authority over what counts as valid base16, and
-// a partial local decode could silently truncate. A local copy of the same rule would be a second
-// authority over what counts as valid base16, and a partial local decode could silently truncate.
-
-// ONE SESSION, OWED ON EVERY EXIT. The arms differ because what was allocated differs: a failed
-// session POST allocated nothing, while a session whose token could not be read is allocated and
-// gets the sentinel close (the same rule the attach lane pays two probe round-trips to honour).
 fn megarac_ui_asset_observation_run(
   host: NonEmptyStr,
   account: NonEmptyStr,
@@ -1939,10 +1551,6 @@ fn megarac_ui_asset_observation_run(
   )
   if !opened.success {
     MegaRacUiRunOutcome {
-      // The session POST itself failed, so no session was allocated and nothing is owed. The body is
-      // NOT printed, only its size: the session response is exactly where a CSRF token would appear
-      // when the controller hands one out alongside a refusal, and no artifact of this run may carry
-      // one -- a receipt that leaks the thing it just read is worse than a receipt with less in it.
       lines: [
         "session refused; no asset read; no session to close" as NonEmptyStr,
         join(["session response octets: ", megarac_ui_count_text(count(ui_octets_of(opened.body)))], "") as NonEmptyStr,
@@ -1953,10 +1561,6 @@ fn megarac_ui_asset_observation_run(
   } else {
     match megarac_session_csrf(session_body: opened.body) {
       Absent => {
-        // THE SENTINEL CLOSE IS ALSO FILE-DELIVERED. The deliberately-unknowable X-CSRFTOKEN rides a 0600
-        // file staged by the same bracket and read by curl with `-H @FILE`; it never becomes an argv word.
-        // The close is still owed and still reported -- only its DELIVERY moved. A bracket that cannot be
-        // entered never attempted the close (and never fell back to argv), which the receipt says plainly.
         match with_private_secret_file(
           file_name: megarac_csrf_header_file_name,
           content: megarac_csrf_header_content(token: "unreadable") as Secret,
@@ -2008,9 +1612,6 @@ fn megarac_ui_asset_observation_run(
         }
       }
       Present { value: csrf_token } => {
-        // The session's own values, read once and carried: a page body is checked against them before
-        // its octets are written (ui_captured_text_of). A jar that cannot be read yields no
-        // values, and the check then refuses to write rather than writing unchecked.
         let jar_read = Filesystem.Read(path: cookie_jar as String)
         let jar_values = match filesystem_read_outcome(
           content: jar_read.content,
@@ -2024,13 +1625,6 @@ fn megarac_ui_asset_observation_run(
           FilesystemReadRefused { error: _ } => []
         }
         let session_values = if count(jar_values) == 0 { [] } else { concat([ui_octets_of(csrf_token as String)], jar_values) }
-        // THE TOKEN LEAVES SCOPE HERE, INTO A 0600 FILE. csrf_token is consumed twice and no further: by
-        // ui_octets_of just above, so its octets are scrubbed out of any captured page body (session_values),
-        // and by megarac_csrf_header_content here, to author the one header line the bracket stages. What the
-        // session then USES -- the page ladder, every asset attempt, and CloseSession -- runs inside `use` and
-        // receives only the file path, so no CSRF token is an argv word on any of them. The bracket's arms make
-        // a residue visible on the receipt and turn a bracket that cannot be entered into a refusal; neither
-        // ever puts the token back on argv.
         match with_private_secret_file(
           file_name: megarac_csrf_header_file_name,
           content: megarac_csrf_header_content(token: csrf_token) as Secret,
@@ -2134,10 +1728,6 @@ fn megarac_ui_asset_observation_run(
   }
 }
 
-// THE RECEIPT. Page lines, chosen page, one line per asset, close, jar path. What is NOT here is
-// load-bearing for the reviewer's condition: no cookie bytes, no CSRF token, no credential path or
-// contents -- the credential's ENVIRONMENT VARIABLE NAME is the only credential-adjacent string this
-// file can print, and it is printed by the entry below, not per asset.
 fn ui_pages_lines(pages: List<MegaRacUiPageReading>, at: Int, acc: List<NonEmptyStr>) -> List<NonEmptyStr> {
   if at >= count(pages) {
     acc
@@ -2153,11 +1743,6 @@ fn ui_try_lines(tries: List<MegaRacUiAssetTry>) -> List<NonEmptyStr> {
   fold(tries, init: [], f: (acc, t) => concat(list_push(acc, ui_asset_line(attempt: t.attempt)), t.diagnostic_lines))
 }
 
-// EVERY OUTCOME LEAVES AN ARTIFACT. A run that refused at a gate BEFORE any request is precisely the
-// run an operator cannot re-derive from the controller - the controller was never contacted - so it
-// gets the same file, naming the gate and saying no host was contacted. The alternative is a non-zero
-// exit whose reason lives only in the log while the upload step, which fails when its file is missing,
-// takes down a fan observation that did its own job.
 fn ui_refusal_receipt_text(stage: NonEmptyStr, reason: String) -> String {
   join(
     [
@@ -2182,9 +1767,6 @@ fn ui_refuse_with_receipt(stage: NonEmptyStr, reason: String) -> ProcessExit {
   }
 }
 
-// Written before any asset is fetched and replaced whole by the final write, so a run that dies in an
-// asset leaves the page and reference lines. The first line says it is partial; a partial file is not an
-// observation of the mapping and nothing in it may be cited as one.
 fn ui_partial_receipt_text(pages: List<MegaRacUiPageReading>, page: MegaRacUiPageReading) -> String {
   join(
     concat(
@@ -2212,9 +1794,6 @@ fn ui_receipt_text(outcome: MegaRacUiRunOutcome, credential_env: NonEmptyStr) ->
   )
 }
 
-// THE ENTRY. Refuses before contacting anything when the run has no credential, and refuses before
-// contacting anything when the repository has no committed release identity for this controller --
-// because without it the label would be attributed to a firmware nobody read.
 fn mtcollins1_ui_status_asset_observation_wet() -> ProcessExit {
   match fan_observe_admission(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr)) {
     FanObserveRefused { cause: cause } =>

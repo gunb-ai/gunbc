@@ -93,15 +93,6 @@ fn emit_decl_surface(
   )
 }
 
-// A TYPE DECLARATION THROUGH THE TARGET'S SEMANTIC ROWS, THE ONE ROUTE. Its field and variant types are
-// spelled by produced_type_binding_over the realization host (the base target whose atom realization
-// rows match) and the map each declaration is serialized with -- its profile's rows over the emitting
-// target's own binding_spellings. There is no route that
-// binds a type as itself: a type the target cannot spell refuses, located, rather than printing its
-// interned name.
-// The surface exactly as the declaration route prints it: docs, imports then header lead the declaration under the
-// target's own columns, present even when empty (an empty list is the nil their nullable productions consume). Every
-// consumer of a hand-built surface goes through this one wrapper rather than restating the edges.
 fn emit_surface_with_leading_columns(
   projection: TargetSemanticDeclSurfaceProjection,
   docs: List<String>,
@@ -214,15 +205,11 @@ fn emit_semantic_type_decl(
   )
 }
 
-// A declaration's own type parameter is bound by the declaration itself (`Pair<K, V> { key: K }`), so it is
-// spelled by its own name; every other type goes through the resolver. A parameter is recognized by
-// identity against the declaration's binder list, never by the shape or case of its name.
 fn semantic_decl_type_binding(params: List<Symbol>, resolve: fn(Node) -> Outcome<Symbol>) -> fn(Node) -> Outcome<Symbol> {
   fn(type_node) {
     match type_node.kind {
       TypeNode { connective: Atom { identity: id } } =>
         if contains(xs: params, item: id, eq: fn(a, b) { a == b }) { outcome_accepted(value: id) } else { resolve(type_node) }
-      // total over Connective and Behavior: every variant is named here, so adding a variant must be handled at this site.
       TypeNode { connective: Conj } => resolve(type_node)
       TypeNode { connective: Disj } => resolve(type_node)
       TypeNode { connective: Arrow } => resolve(type_node)
@@ -245,27 +232,10 @@ fn emit_type_reference_unrealized_diagnostic(node: Node) -> Diagnostic {
   }
 }
 
-// HOW A SIGNATURE TYPE IS SPELLED, IN ONE ORDER, AND NEVER BY FABRICATION. A reference to a declared
-// type (the resolved declaration-reference node) is spelled by the target's own declaration-reference
-// form -- the rule the type-expression translate already applies (v2.std.compilers.target_model
-// target_type_expr_declaration_reference_emitted; Rust: `crate::<module>::<Name>`, the same for this
-// module's types and another's). A kernel carrier atom binds its atom realization row's surface symbol
-// (target_atom_type_spelling), which the target's binding_spellings spell. Failing both, an explicit
-// binding_spellings entry for the atom itself is used as written. Anything else refuses, located.
-// Before this, every type atom was bound as itself and an unmapped one printed its interned name
-// (`bool_node_symbol`), and a declared type's reference refused as an unsupported shape.
-// STANDING, STATED: Int still reaches `i32` through its explicit binding_spellings entry, not through a
-// realization row -- the target has no Int atom realization (there is no integer value-template kind to
-// give one), so that route is not yet unified with Bool's.
 fn produced_type_binding(target: TargetModel) -> fn(Node) -> Outcome<Symbol> {
   produced_type_binding_over(target: target, spellings: target.binding_spellings)
 }
 
-// The same order, with the explicit-entry step read from the map the caller will SERIALIZE with -- for a
-// type declaration that is the serialize profile's rows over the target's own map
-// (v2.std.compilers.semantic_decl_emission semantic_decl_profile_binding_spellings_over), so an atom is
-// admitted exactly when the serialization that follows spells it, and never reaches the interned-name
-// spelling bound_spelling_from_map gives an unmapped identifier.
 fn produced_type_binding_over(target: TargetModel, spellings: Map<Symbol, String>) -> fn(Node) -> Outcome<Symbol> {
   fn(type_node) {
     match declaration_reference_path_optional(node: type_node) {

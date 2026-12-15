@@ -111,8 +111,6 @@ test fn w_marker_substring_is_not_host_end_marker() -> Bool {
   match pre_os_host_userspace_boot(text: payload, host_mac: mtcollins1_host_nic_mac) { ObservationRefused { cause: _ } => true _ => false }
 }
 
-// Missing marker in an assessed console is unknown; a partial marker refuses.
-// The assessment must retain the parser's refusal rather than widening it.
 test fn w_boot_parser_absence_and_refusal_survive_milestone_consumption() -> Bool {
   all(["ordinary console without userspace", "marker=gunbc-runner-host-boot", ""], text => {
     let observed = pre_os_host_userspace_boot(text: text, host_mac: mtcollins1_host_nic_mac)
@@ -125,7 +123,6 @@ test fn w_boot_parser_absence_and_refusal_survive_milestone_consumption() -> Boo
   })
 }
 
-// Row parse refusal keeps its concrete cause and source row through the snapshot.
 test fn w_sel_parse_refusal_survives_snapshot_ingestion() -> Bool {
   let malformed = "not-hex | date | time | sensor | description | Asserted"
   match sel_read(text: malformed) {
@@ -142,7 +139,6 @@ test fn w_opaque_error_codes_refuse_training_assessment() -> Bool {
   }
 }
 
-// Already observed failures must not be projected into an unknown boot outcome.
 test fn w_observed_boot_failures_remain_deviations() -> Bool {
   all([RepeatingFirmwareReset { token: "reset fixture", cycles: 3 }, BootStalledWithoutReset], outcome => {
     let milestones = pre_os_milestones(console: ObservationRefused { cause: "independent console unavailable" }, os_boot: ObservationEstablished { observed: outcome })

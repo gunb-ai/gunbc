@@ -17,27 +17,10 @@ import gunbc.typed_remote_file_write { NoValidation,
   RemoteFileModeOwnerReadWriteWorldRead, RemoteFileAsSessionPrincipal,
 }
 
-// WHERE A HOST EFFECT RUNS, AS THE ONE PERIPHERAL DISPATCH (gunbc.design_argument::single_authority: the dispatch that selects a
-// realization is itself realization). Every effect a caller issues is ONE ArgvCommand built by its
-// tool's own extdeps builder; this binding decides only where that argv executes -- on this machine
-// through gunbc.command_runner, or on a fleet host over typed argv (gunbc.typed_argv_exec). A fold
-// written against CommandHost is written once and realized on either transport, so a second
-// transport is never a second route. File CONTENT is the one effect that is not an argv: it is
-// written by Filesystem.Write here, and by gunbc.typed_remote_file_write's staged, compared write
-// on a fleet host (bytes on stdin, never shell).
 type CommandHost
   = LocalCommandHost
   | FleetSshCommandHost { target: SshTarget, context: FleetSshExecutionContext }
 
-// ONE LEG AS THE TRANSPORT ANSWERED IT. Three states, never collapsed:
-// - LegNotDispatched: NO process was started for it -- the local runner could not spawn it, or the
-//   typed-argv transport refused it BEFORE sending (gunbc.fleet.fleet_bootstrap_principal_session
-//   FleetPrincipalLegRefused: the invocation was never made). Nothing ran, so nothing can have changed.
-// - LegUnanswered: the command WAS DISPATCHED but the transport never got an answer (the leg overran its
-//   wall-clock ceiling). The effect is UNKNOWN: the remote command may already have run. It must never be
-//   read as not-happened (gunbc.design_argument::fail_closed; method_separate_order_compose: a timeout
-//   keeps the uncertainty about effects whenever the transport cannot establish what happened).
-// - LegAnswered: the host answered with an exit code.
 type HostLeg
   = LegNotDispatched { reason: String }
   | LegUnanswered { cause: String }
@@ -46,13 +29,6 @@ type HostLeg
 fn host_leg_of_typed_argv(outcome: TypedArgvExecOutcome) -> HostLeg {
   match outcome {
   TypedArgvExecOverran { deadline: d } => LegUnanswered { cause: typed_argv_exec_overran_reason(leg_hint: "host command binding", deadline: d) }
-    // SHOULD BE GENERALIZED, NOT NOW (gunbc.design_argument::root_generalization). GAP: a POST-INVOCATION
-    // SessionWireInconsistent still arrives as TypedArgvExecRefused (fleet_bootstrap_principal_session maps
-    // the wire fault to FleetPrincipalLegRefused), so it lands here as LegNotDispatched even though the
-    // command was in fact dispatched and its effect is unknown -- it belongs in LegUnanswered. TRIGGER:
-    // #16984 merged. FOLLOW-UP: a staged PR adding a 4th TypedArgvExecOutcome / FleetPrincipalLegOutcome arm
-    // for "dispatched, no answer" that host_leg_of_typed_argv maps to LegUnanswered, distinguishing it from
-    // proven pre-dispatch refusal. OWNER: vivid-tern-749. SWEEPER: bright-ibex-807.
     TypedArgvExecRefused { reason: r } => LegNotDispatched { reason: r }
     TypedArgvExecConverged { result: r } => LegAnswered { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
   }
@@ -80,7 +56,6 @@ fn host_label(host: CommandHost) -> String {
   }
 }
 
-// WHICH TRANSPORT ANSWERED, the only fact about the host the leg classification needs.
 type HostTransportKind
   = LocalTransport
   | FleetSshTransport
@@ -92,9 +67,6 @@ fn host_transport_kind(host: CommandHost) -> HostTransportKind {
   }
 }
 
-// A REPLY CAN BE LOST ONLY ON THE SSH TRANSPORT. ssh's own 255 (extdeps.ssh.session
-// ssh_client_error_exit_status) does not establish that the remote command did not run; a local
-// process that exits 255 did run and said so.
 fn host_leg_reply_lost(kind: HostTransportKind, leg: HostLeg) -> Bool {
   match kind {
     LocalTransport => false
@@ -107,17 +79,11 @@ fn host_leg_reply_lost(kind: HostTransportKind, leg: HostLeg) -> Bool {
   }
 }
 
-// WHAT ONE EFFECT ESTABLISHED, for callers that need the three-way reading rather than a Bool.
-// NOT gunbc.host.host_effect HostEffect: that type is an INTENT -- which privileged effect to perform.
-// This is the OBSERVED OUTCOME of one command leg that was issued; the two are different facts and
-// carry different names (gunbc.design_argument::single_authority: one name, one meaning).
 type HostCommandOutcome
   = HostCommandDone { stdout: String }
   | HostCommandFailed { exit_code: Int, stderr: String }
   | HostCommandUnconfirmed { exit_code: Int, stdout: String, stderr: String }
   | HostCommandNotDispatched { reason: String }
-  // DISPATCHED, NO ANSWER (the leg overran its ceiling): the effect is UNKNOWN. No exit code is carried,
-  // because there is no answer to read -- inventing one is exactly what fail_closed forbids.
   | HostCommandUnanswered { cause: String }
 
 fn host_command_outcome_of(kind: HostTransportKind, leg: HostLeg) -> HostCommandOutcome {
@@ -150,11 +116,6 @@ type HostFileWrite
   | HostFileWriteRefused { reason: String }
   | HostFileWriteNotConverged { reason: String }
 
-// WRITE EXACT BYTES TO ONE PATH ON THE HOST. Locally: Filesystem.Write, which writes in place and
-// keeps an existing file's mode. On a fleet host: gunbc.typed_remote_file_write's converging write
-// (stage beside, mode 0644, rename, far-side compare), sealed to `scope_root`. A remote write that did
-// not converge leaves the destination's state unknown -- a staged sibling may remain -- so it is
-// NotConverged, never Refused; Refused is reserved for a seal that sent nothing.
 fn host_write_file(host: CommandHost, path: NonEmptyStr, content: String, scope_root: NonEmptyStr) -> HostFileWrite {
   match host {
     LocalCommandHost => {
@@ -186,32 +147,15 @@ fn host_file_write_text(w: HostFileWrite) -> String {
   }
 }
 
-// ---- an exclusively owned scratch directory on a host, and its whole history ----
-//
-// mktemp -d creates a NEW 0700 directory and never reuses a name (coreutils "mktemp invocation"),
-// so a successful acquisition is this caller's own. Each outcome names what is established:
-//   CreationNotRequested         a gate stopped the caller before mktemp was issued;
-//   CreationNotDispatched        mktemp was not sent;
-//   CreationFailed               mktemp reported its own failure: nothing was created;
-//   CreationUnconfirmed          mktemp was sent and its result not established (a lost reply, or a
-//                                zero exit whose output is not exactly one path under the prefix).
-//                                A directory MAY remain; what came back is retained, and no name that
-//                                was not admitted is ever used to write into or to delete;
-//   Removed / RemovalFailed / RemovalUnconfirmed / RemovalNotDispatched   the acquired directory's end.
-// Only Removed ends it cleanly.
 type ScratchOutcome
   = CreationNotRequested
   | CreationNotDispatched { reason: String }
   | CreationFailed { exit_code: Int, stderr: String }
   | CreationUnconfirmed { exit_code: Int, stdout: String, stderr: String }
-  // DISPATCHED, NO ANSWER: mktemp was issued but the reply was lost before any value came back. Unlike
-  // CreationUnconfirmed no stdout/exit is retained (there was no answer to read), so no name is known and
-  // a directory MAY remain at an unknown path. Inventing an exit code or a path is what fail_closed forbids.
   | CreationUnanswered { cause: String }
   | Removed { dir: NonEmptyStr }
   | RemovalFailed { dir: NonEmptyStr, exit_code: Int, stderr: String }
   | RemovalUnconfirmed { dir: NonEmptyStr, exit_code: Int, stderr: String }
-  // DISPATCHED, NO ANSWER: rm was issued but the reply was lost. The dir MAY remain; effect is unknown.
   | RemovalUnanswered { dir: NonEmptyStr, cause: String }
   | RemovalNotDispatched { dir: NonEmptyStr, reason: String }
 

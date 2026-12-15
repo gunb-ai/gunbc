@@ -28,32 +28,11 @@ import v2.std.text { String }
 import std.content_hash { content_hash_atom }
 
 
-// THE WHOLE-POPULATION VERBS. Compiling an entry reads the modules that entry requests and nothing
-// else (v2.compiler.module_acquisition); a job whose subject IS the population -- is every governed
-// file where the storage rule puts it, does every governed module parse -- is a different question
-// and gets its own explicit verb, enumerated from the layout and never a side effect of compiling
-// something. Each verb holds or refuses: it has no mode that proceeds past a refusal, it reads no
-// body it does not need, and it retains no index of what it read.
-//
-// WHAT EACH VERB'S POPULATION IS.
-//   check-layout        every `.dag` file physically under a bound tree. The physical walk is the
-//                       point: a file in a namespace the declared rows do not name, or one stored
-//                       where its name does not put it, is invisible to any enumeration that starts
-//                       from the layout, so only a walk can refuse it. Each file contributes its
-//                       position and the module line it declares -- the header, not the body -- and
-//                       the pure verdict is `v2.compiler.source_authority` `layout_check`.
-//   parse-population   every module the declared namespace rows store under the bound trees
-//                       (`enumerate_bound_modules`), read and parsed one at a time. Only the
-//                       verdict of each parse is kept, so the memory is the refusals and not the
-//                       population. A population that enumerates to zero modules refuses: a parse
-//                       over nothing is not a parse of zero.
 type PopulationReport {
   text: String
   held: Bool
   detail: String
 }
-
-// ---- check-layout -----------------------------------------------------------------------------------
 
 type TreeFiles
   = TreeFilesListed { files: List<ModuleFileRef> }
@@ -130,9 +109,6 @@ fn layout_report(verdict: LayoutVerdict) -> PopulationReport {
   PopulationReport { text: layout_verdict_text(verdict: verdict), held: layout_verdict_holds(verdict: verdict), detail: layout_verdict_detail(verdict: verdict) }
 }
 
-// THE LAYOUT CHECK OVER THE BOUND TREES. A tree that cannot be walked or a file that cannot be read
-// refuses the whole check: a layout verdict over a population that silently lost a member would
-// certify a smaller repository.
 fn check_layout(bindings: List<SourceRootBinding>) -> PopulationReport {
   match acquisition_env(layout: repository_storage_layout(), bindings: bindings) {
     AcquisitionEnvUnprepared { diagnostics: _ } =>
@@ -150,33 +126,16 @@ fn check_layout_prepared(env: AcquisitionEnv, bindings: List<SourceRootBinding>)
   }
 }
 
-// ---- parse-population --------------------------------------------------------------------------------
-
-// A DECLARED REFUSAL IS A MODULE FILE KEY AND A PARSE CAUSE, EXACTLY (gunbc.parse_population_refusals): a
-// module the declared classes do not name, or a named module that now fails for another cause, is not
-// covered by them. The DECLARATION is also an obligation on the walk: it names modules the walk must
-// meet, so a declared refusal the walk never judged is itself a refusal of the population.
 type DeclaredRefusal {
   key: String
   cause: String
 }
 
-// The declaration as the fold consumes it: every declared refusal in class order, and the cause each
-// module file key is declared refused for. A key is declared once, so the second map holds exactly the
-// first.
 type DeclaredRoster {
   ordered: List<DeclaredRefusal>
   causes: Map<String, String>
 }
 
-// What a streaming parse keeps: how many parsed outright, how many members refused exactly as
-// declared, the roster and the keys the walk has judged (a declared refusal is REMAINING until its key
-// is judged, and what remains when the walk ends is a located refusal), one located line per module
-// the population parse must report (newest first), and the Accepted request-key receipts (source
-// digest only — not the tree, not the bytes). No content and no module list survives the member
-// that produced it.
-// THE REUSE STATE OF ONE WALK: Absent basis means reuse was not requested (every module parses, as
-// before); a Present basis answers each module's standing and the counts keep every outcome.
 type ParseVerdictReuse {
   base: Optional<ParseVerdictBase>
   counts: ParseVerdictReuseCounts
@@ -223,9 +182,6 @@ fn roster_build_add(acc: RosterBuild, key: String, cause: String) -> RosterBuild
   }
 }
 
-// THE ROSTER REFUSES A MODULE DECLARED TWICE, whether by two classes or twice by one: a module has one
-// parse result, so a second declaration is a second authority for it, and consuming whichever came first
-// would hide the other.
 type PopulationBegin
   = PopulationBegun { tally: PopulationParse }
   | PopulationDeclarationDuplicated { keys: List<String> }
@@ -258,14 +214,10 @@ fn population_parse_begin(classes: List<RefusalClass>, compiler: Optional<String
   }
 }
 
-// THE ONE LOOKUP OF A DECLARATION: the cause a module file key is declared refused for, if it is.
 fn roster_cause(roster: DeclaredRoster, key: String) -> Optional<String> {
   map_lookup(m: roster.causes, key: key)
 }
 
-// Whether the declaration names this module refused for exactly this cause: how a consumer that
-// judges a refusal outside the walk (the witness-set join's declared unread files) asks the same
-// question the walk asks.
 fn roster_declares(roster: DeclaredRoster, key: String, cause: String) -> Bool {
   match roster_cause(roster: roster, key: key) {
     Present { value: declared_cause } => declared_cause == cause
@@ -277,11 +229,6 @@ fn population_parse_judged(tally: PopulationParse, key: String) -> Map<String, B
   map_insert(m: tally.judged, key: key, value: true)
 }
 
-// A member the walk judged: exactly as declared (consumes its declaration), declared for another cause
-// (consumes it and contradicts it), or not declared at all (a refusal of its own).
-// WHERE THE REFUSAL POINTS, appended after the cause so a reader of the population report goes straight to
-// the line (v2.compiler.module_acquisition acquisition_refusal_at); nothing to append when the parse stage
-// located nothing.
 fn population_at_suffix(at: Optional<String>) -> String {
   match at {
     Present { value: locus } => concat(" at ", locus)
@@ -332,9 +279,6 @@ fn population_parse_refused(tally: PopulationParse, key: String, cause: String, 
   }
 }
 
-// THE OTHER DIRECTION OF THE SAME EXACTNESS: a module the declared classes name that parses is not an
-// unchanged state, so the list can only shrink -- a class is retired by the capability, never carried
-// past it.
 fn population_parse_accepted(tally: PopulationParse, key: String, source_digest: String) -> PopulationParse {
   match roster_cause(roster: tally.roster, key: key) {
     Present { value: declared_cause } =>
@@ -371,9 +315,6 @@ fn population_parse_accepted(tally: PopulationParse, key: String, source_digest:
   }
 }
 
-// THE STANDING OF ONE MEMBER, or none when reuse was not requested. A module the declared classes
-// name refused never reuses: a receipt records an Accepted parse, and the declaration says the module
-// does not parse, so the contradiction is for the parse to report, not for a stored line to settle.
 fn population_parse_standing(tally: PopulationParse, key: String, source_digest: String) -> Optional<ParseVerdictStanding> {
   match tally.reuse.base {
     Absent => Absent
@@ -452,9 +393,6 @@ fn population_parse_go(env: AcquisitionEnv, pending: List<String>, tally: Popula
   }
 }
 
-// THE DECLARED REFUSALS THE WALK NEVER JUDGED, one located line each, in declaration order. A module
-// deleted, renamed or left out of the enumeration leaves its declaration here, so the list may not
-// outlive its files.
 fn population_parse_unmet(tally: PopulationParse) -> List<String> {
   list_map(
     xs: tally.roster.ordered |> filter(fn(declaration) { !map_contains_key(m: tally.judged, key: declaration.key) }),
@@ -469,12 +407,6 @@ fn population_parse_unmet(tally: PopulationParse) -> List<String> {
   )
 }
 
-// THE VERDICT IS THIS FUNCTION'S, AND ONLY THIS FUNCTION'S. `held` follows from the typed result: no
-// contradicted or unreadable member, no declared refusal left unmet, and at least one module parsed. A
-// host that prints the report reads `held`; it does not reinterpret the text to decide whether a held
-// population held. A walk that observed no module at all says so in its detail (the unmet declarations
-// follow from it, and stay on the text, one located line each) rather than reporting only the
-// consequence.
 fn population_parse_report(tally: PopulationParse) -> PopulationReport {
   let unmet = population_parse_unmet(tally: tally)
   let lines = list_reverse(xs: fold_list(xs: unmet, empty: tally.refusals, cons: fn(acc, line) { Cons { head: line, tail: acc } }))
@@ -569,4 +501,3 @@ fn parse_population(bindings: List<SourceRootBinding>, compiler: Optional<String
     AcquisitionEnvReady { env: env } => parse_population_prepared(env: env, compiler: compiler, reuse: reuse)
   }
 }
-

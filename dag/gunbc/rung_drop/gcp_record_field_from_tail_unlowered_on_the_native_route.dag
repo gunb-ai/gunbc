@@ -1,5 +1,3 @@
-// Declared at the 2026-11-07 unification; see `gunbc.rung_drop`'s header on what that name now covers.
-
 module gunbc.rung_drop.gcp_record_field_from_tail_unlowered_on_the_native_route
 
 import std.types { List, NonEmptyStr, String }
@@ -7,50 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { Standing, RungDrop, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// THE SUBJECT, ONE SENTENCE. The native route (the emitted compiler's v2 body-lowering fold) lowers a
-// record field that carries a `from` (wire-key) tail, the way it already lowers a service io field.
-// Today it does not: `v2.compiler.body_lowering_fold` `body_lower_field_decl_block_payload`
-// (src/v2/compiler/body_lowering_fold.dag) refuses a field whose first wire key is a `from` tail as
-// `body_lowering_reason_interface_member_unmodeled` -- its own note is the sentence "a record-field
-// `from` tail still refuses as body_lowering_reason_interface_member_unmodeled (it is not a service io
-// field)." So `extdeps.cloud.gcp.gcp`, whose record carries a `from`-tailed field, refuses to emit on
-// the native route. `gunbc.rung_drop.variant_fields_unlowered_on_the_native_route` is the same shape of
-// native-route frontier, not this frontier: that one records variant-field lowering and match-arm binder
-// binding being observed on the interpreted v2 stages but not on the native route; this one records the
-// record-field `from` tail, a different member and a different fold site, so it is its own class.
-//
-// POPULATION PROVENANCE (widened 2026-12-09, still-cat-267, manager ruling msg_177d7310). The row
-// declared one member; the loss is plural; four members were added 2026-12-09. SCAN (command + revision): at origin/main pinned to a00164f1a1c (2026-12-09), python walk of
-// dag/extdeps/**/*.dag matching a field line `^\s*[a-z_][a-z0-9_]*:\s+[A-Z][A-Za-z0-9_<>\.\[\], ]*\s+from\s+"`
-// outside `//` comment lines, then keeping only hits whose enclosing top-level declaration is `data`
-// (a record field, not a service io output -- the io `from` tail is the service-realization class,
-// gunbc.recurring_failure_mode.service_interface_member_has_no_carrier, not this row). Five files
-// survive: cloud/gcp/gcp, cloud/gcp/iam_deny, cloud/gcp/secret_manager, google/userinfo,
-// tailscale/device_api. WHAT THE SCAN CANNOT SEE: (1) `from` tails inside comments or string prose
-// (the loose scan without the enclosing-declaration filter reported 92 files; those extras are
-// comment prose false positives); (2) record-field `from` tails whose type is spelled with
-// characters outside the class above (nested record literals, parenthesized types); (3) whether a
-// scanned file's refusal is THIS reason -- each surviving member is confirmed individually by an
-// executed ALONE fold-seam leg (population {member}, importer member), printed in its population
-// entry, and members that did not refuse would not be added; (4) files outside dag/extdeps -- the
-// scan covered dag/extdeps only, which is where the drop's declared member lived and where all
-// wire-key-bearing model records live today; a corpus-wide sweep belongs with the replacement.
-// ROUTE LABELS, stated once and honoured by every entry below. Three distinct things were measured
-// and they are not interchangeable. (a) The SEED INTERPRETING the v2 fold source: `gunbc run` of
-// v2.lens.module_graph.reference_derived_edges_for_importer_over_population, which descends each
-// pool member's body through v2.compiler.body_lowering_fold under the seed's own interpreter. This
-// is the route every refusal row in the population below was EXECUTED on, and it is the ONLY route
-// the refusals are claimed as EXECUTED on. (b) The SEED's ordinary compile route: `gunbc compile`
-// of the file alone, same seed binary. This ACCEPTS four of the five members (userinfo refuses
-// with rc=1 for an unrelated emit-time class), so within one seed binary the two routes disagree. (c) The EMITTED
-// NATIVE COMPILER -- the native route the row's subject names. This was NOT executed for any of the
-// five added members; for those members the native refusal is INFERRED from the shared fold source,
-// because the emitted compiler runs the same body_lower_field_decl_block_payload code that the seed
-// interprets. The original declared member, extdeps.cloud.gcp.gcp, keeps its own 2026-11-07 native
-// provenance from the shared repository CI profile witness and is not re-claimed here. Retirement
-// still requires the executed native leg for each member: the drop's own restoration_trigger asks
-// for a name-bound probe that emits the file and fails it at that refusal.
-//
 data gcp_record_field_from_tail_unlowered_on_the_native_route_population: FreeSemigroup<String> = FreeSemigroup {
   head: "extdeps.cloud.gcp.gcp: the native route refuses the record's `from`-tailed (wire-key) field at `v2.compiler.body_lowering_fold` `body_lower_field_decl_block_payload` as `body_lowering_reason_interface_member_unmodeled`, because that tail is not a service io field and the v2 body lowering models no record-field `from` tail; the gcp workflow emitter is the only renderer of this body and nothing on the required path exercises it natively, which is why the refusal stood unrecorded until the shared repository CI profile witness was chased to it (2026-11-07)",
   tail: [

@@ -4,50 +4,6 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.seed_growth { SeedGrowthJustification }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// FORWARD-FREEZE RECEIPT for the hand Rust added by the directory-listing completeness repair.
-// gunbc.seed_growth_admission seed_growth_forward_freeze_policy_note makes unenumerated hand growth
-// in src/v1 a stop-line, and records, measured, that of the four PRs adding hand src/v1 Rust in the
-// 48 hours to 2026-08-24 zero were caught by an unassisted reviewer -- so a row authored only when a
-// review asks for it is a row the roster cannot rely on.
-//
-// THE POPULATION BELOW IS DERIVED, NOT COUNTED. It is the ADDED HAND ITEMS list printed by
-// gunbc.instruments.seed_growth_change_population, which runs observe_rust_item_change_against over this
-// branch's diff and projects each item through item_declaration_ref. No cardinality is stated here
-// and none should be: seed_growth_forward_freeze_policy_note retired the authored hand-item and
-// hand-LOC deltas precisely because they are functions of the diff, and it measured the cost of
-// authoring them -- a receipt on gunbc#9095 claiming +195/+65 against a measured +203/-0, +60/-5,
-// +102/-0. Run that instrument to re-derive this list; do not maintain a number beside it.
-//
-// INLINE MODULES ARE SCOPES, NOT LEAVES, which is what a first cut of this row got wrong. It named
-// the two production functions and the two test modules and stopped, on the reading that
-// WholeDeclaration on a module covers its members. It does not: item_declaration_ref_in folds
-// enclosing_module into each member's module_path, and the admission join compares exact
-// references, so the nested functions were absent from the roster and nothing in the seven green
-// admission witnesses could say so -- they exercise roster well-formedness and supplied-list joins,
-// and one staleness control supplies the roster AS the live population, which cannot discover an
-// omission from the roster itself.
-//
-// TEST ITEMS ARE IN, AND THAT PART WAS RIGHT. There is no production-only exemption: whether a
-// declaration implements behaviour, supplies a fixture, or checks a result does not remove it from
-// the added hand-Rust population.
-//
-// WHAT THE CHANGE IS. The interpreter's directory-listing host call folded three distinct facts
-// into one narrowing: an entry the OS refused to yield and an entry whose name is not UTF-8 were
-// simply absent from the listing, and an entry whose name contains the LF that the caller joins on
-// was SERIALIZED AMBIGUOUSLY -- present, but indistinguishable from two entries, so a membership
-// test could answer yes for an entry that is not there. Two silent losses and one ambiguous
-// encoding, all reported as an ordinary shorter listing: a partial observer returning the negative
-// value of a total observer. collect_listing_names_from now refuses on each.
-//
-// WHY IT IS RUST AND NOT .dag. The subject is std::fs::ReadDir, a host iterator whose items are
-// std::io::Result<std::ffi::OsString>. The substrate has no representation of a native entry name
-// that is not already a String, which is exactly the distinction the non-UTF-8 refusal preserves;
-// modeling it here would require the .dag side to name OsString.
-//
-// WHAT IS NOT NETTED. The listing call site inside the file-operation match was MODIFIED rather than
-// added -- v1_interpreter.rs::fn::dispatch_file, per the same instrument -- and is
-// ExistingSeedItemModified per gunbc.seed_growth_admission SeedGrowthChangeDisposition. It is not
-// counted as an addition, and no deletions are netted against the additions below.
 data listing_completeness_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
   hand_authored_declarations: [
     DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "collect_listing_entry_names", field: WholeDeclaration },

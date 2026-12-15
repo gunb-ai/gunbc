@@ -10,25 +10,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FOLD ENCODING CARRIES EVERY OPERAND, AT ITS AUTHORED OCCURRENCE (MQ-5, plan S3 of
-// gunbc.plans.for_while_loop_sugar (deleted 2026-11-08)). v2.compiler.fold_lowering fold_recurrence_encoding builds
-//   Bind { acc := init, Loop { step, domain: collection, carrier: acc, bound, realized: head } }
-// and v2.compiler.body_lowering_fold body_lower_fold_encoding fills it from the lowered operands.
-//
-// The fixture's collection (`xs`) and init (`seed`) are DISTINCT references, so a slot that carried
-// the wrong one, or a synthetic stand-in for either, cannot pass. The claims ask, in order:
-//   * exact shape. The tree came through the conserved route. Each slot holds the named atom at a
-//     MINTED occurrence: init at the Bind value, the collection at the domain, the head at the
-//     realized edge. The three occurrences are pairwise distinct, the carrier is `acc`, and the
-//     step is an Arrow.
-//   * each operand's drop, planted in that same accepted tree, turns the real conservation measure
-//     red at exactly that atom (v2.compiler.reference_conservation reference_conservation_of_subject).
-//     So the conservation that admits the encoding is the wall under it, not a bystander.
-//   * resolve. The canary's head binds to the one DeclarationRef the realization table names,
-//     std.algebra collection_fold_shape. A module declaring its own `fold` refuses AT THE HEAD with
-//     resolve_reason_realized_declaration_shadowed. `fold_x` is outside the roster and never
-//     desugars.
-
 data fe_path: String = "fold_encoding_probe_file"
 
 data fe_distinct_operands_source: String = "module fold_encoding_probe\n\nfn f(xs: List<Int>, seed: Int) -> Int {\n  fold(xs, seed, fn(acc, x) { acc })\n}\n"
@@ -66,10 +47,6 @@ fn fe_is_arrow(n: Node) -> Bool {
   }
 }
 
-// #13905: std.optional Absent and NamedEdgeTargetLookup's miss arm are both in scope here.
-// The miss arm is NotFound so the two constructors no longer collide; this match names both.
-// Binders here are never named `loop`: it is a keyword (^dag_token_kw_loop), and the native parser
-// refuses it as a pattern binder (parse_g0_tokens_remain), which the seed parser tolerates.
 fn fe_lookup_target(l: NamedEdgeTargetLookup) -> Optional<Node> {
   match l {
     Found { target: t } => Present { value: t }
@@ -78,7 +55,6 @@ fn fe_lookup_target(l: NamedEdgeTargetLookup) -> Optional<Node> {
   }
 }
 
-// The first fold encoding in a tree: a Bind whose body is a Loop.
 fn fe_first_encoding(root: Node) -> Optional<Node> {
   fold(node_subtree_nodes(root: root), init: Absent, f: fn(acc, n) {
     match acc {
@@ -99,24 +75,12 @@ fn fe_normalized(source: String) -> Optional<NormalizedTree> {
   }
 }
 
-// The exact shape of one encoding, as the three minted occurrences it must carry.
 type FeSlots {
   init: OccurrenceId
   collection: OccurrenceId
   head: OccurrenceId
 }
 
-// THE CARRIER IS NOT AN AUTHORED OPERAND, SO IT IS NOT CHECKED AS ONE. This conjunct read
-// fe_atom_is(n: carrier, sym: ^acc) -- the step's own first binder -- which held while
-// v2.compiler.fold_lowering spelled the persistent slot with operands.carrier, and which made the lowered
-// tree hold two visible binders with one name (the slot and the step Arrow's freshly-bound formal).
-// v2.compiler.resolve's value-binder admission refused the inner one.
-//
-// The slot is now minted by v2.std.anonymous_binder fresh_fold_carrier, so it has no authored occurrence
-// and no authored spelling -- which is why it never appears in FeSlots beside init, collection and head.
-// Those three ARE authored operands and this claim still holds each at its own minted occurrence. The
-// carrier is instead asserted to BE a generated slot and NOT to be the authored binder: either half alone
-// is satisfiable by accident, and together they are the separation the encoding now guarantees.
 fn fe_carrier_is_a_generated_slot(n: Node) -> Bool {
   match node_atom_identity_optional(node: n) {
     Present { value: sym } => is_fold_carrier_binder(sym: sym) && !(sym == ^acc)
@@ -189,15 +153,6 @@ fn fold_encoding_carries_each_operand_at_its_authored_occurrence_verdict() -> Bo
   }
 }
 
-// ---- the piped receiver: `xs |> fold(init, step)` -----------------------------------------------
-// The pipe supplies the fold's receiver, so its left operand is the collection and the call's
-// positional arguments sit one place earlier (v2.compiler.fold_lowering fold_call_lowering_piped).
-// A pipe fold that refused here would refuse its whole FILE on the native route, which is how one
-// such refusal in std.algebra dropped std.algebra.FreeMonoid, and with it every `[]`, from the index
-// (gunbc#12550 native census). The corpus-grain check -- std files the native route must admit whole --
-// is a separate follow-up (a native must-admit roster); a whole-file normalize is beyond one per-PR
-// witness's budget.
-
 fn fe_pipe_slots_hold(source: String) -> Bool {
   match fe_normalized(source: source) {
     Absent => false
@@ -222,7 +177,6 @@ fn fe_pipe_slots_hold(source: String) -> Bool {
   }
 }
 
-// The domain is the pipe's input: the atom `xs` itself, or, for a chain, a node whose subtree carries it.
 fn fe_domain_reads_xs(domain: Node) -> Bool {
   fold(node_subtree_nodes(root: domain), init: false, f: fn(acc, n) { acc || fe_atom_is(n: n, sym: ^xs) })
 }
@@ -253,13 +207,6 @@ fn piped_fold_takes_the_pipe_input_as_its_collection_verdict() -> Bool {
 fn piped_chain_takes_the_whole_prefix_as_its_collection_verdict() -> Bool {
   fe_pipe_slots_hold(source: fe_pipe_chain_source) && !fe_domain_is_the_bare_input(source: fe_pipe_chain_source)
 }
-
-// ---- the step's binders are binders ---------------------------------------------------------------
-// The Loop's positional child is the step as a function value (gunbc.plans.for_while_loop_sugar (deleted 2026-11-08) §2.3,
-// body: (acc, x) => step), so BOTH of its binders -- the carrier `found` and the element `e` -- are
-// parameters of that Arrow, named on its domain, and resolve scopes them over the step body as it
-// scopes any Arrow's parameters. The shape claim reads the two names off the Arrow's domain; the
-// resolve claim is the route: a step body reading both binders resolves with nothing unbound.
 
 fn fe_domain_names(domain: Node) -> List<Symbol> {
   fold(domain.children, init: [], f: fn(acc, e) {
@@ -309,16 +256,11 @@ fn fold_step_binders_resolve_in_the_step_body_verdict() -> Bool {
   }
 }
 
-// ---- the drop mutations, measured by the real conservation check ----------------------------------
-
 type FeDrop
   = FeDropCollection
   | FeDropInit
   | FeDropHead
 
-// Rebuilds the tree with one operand cut out of every fold encoding: the collection by removing the
-// Loop's domain edge, the head by removing its realized-declaration edge, init by replacing the Bind
-// with its Loop (so the Bind's value is gone).
 fn fe_mutated(n: Node, drop: FeDrop) -> Node {
   match fold_recurrence_loop(encoding: n) {
     Present { value: lp } =>
@@ -405,8 +347,6 @@ fn dropping_the_head_edge_turns_conservation_red_at_it_verdict() -> Bool {
   fe_is_exactly(xs: fe_dropped_identities_under(drop: FeDropHead), sym: ^fold)
 }
 
-// ---- resolve: the head binds the one realization, or refuses at the head --------------------------
-
 fn fe_resolved(source: String) -> Outcome<Node> {
   match conserved_normalize_of_text(path: fe_path, text: source) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -475,12 +415,6 @@ fn fold_like_name_outside_the_roster_is_not_desugared_verdict() -> Bool {
   }
 }
 
-// ONE PRODUCER, SEVERAL READERS (v2.workflow.floor_pure_producer_share, WARM). Every claim above
-// drives the front end over a supplied snippet and inspects one verdict; the front end, not the
-// assertion, is the expense, and MQ-5's floor run 36490720680 measured each claim over the
-// new-witness budget for exactly that reason (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface). The claims below read one field each of this record. The stored value is eleven Bools:
-// no Node, no context, no closure, so it is portable.
 type FeOutcomes {
   fold_encoding_carries_each_operand_at_its_authored_occurrence: Bool
   dropping_the_collection_turns_conservation_red_at_it: Bool

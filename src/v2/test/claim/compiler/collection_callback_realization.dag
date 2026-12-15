@@ -17,15 +17,6 @@ import v2.std.node { ComputationNode, Found, Loop, Node, Symbol, loop_realized_d
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: a std.algebra collection callback operation (map, all) lowers through the ONE
-// fold encoding (v2.compiler.fold_lowering CallbackRealization, v2.compiler.body_lowering_fold
-// body_lower_callback_encoding): its head binds to its own named template row, its callback's binder is
-// the synthesized step's member formal and so is typed from the domain element by role, and the step puts
-// one cell on the front of the carrier. BOUNDARY: source text in, through the production assembly route
-// (v2.test.claim.compiler.infer_fold_member_instance fmi_assemble), then v2.compiler.infer infer.
-// RED ON THE BASE for every control here: the base realized only the fold family, so `map(` reached
-// resolve as a bare name and the whole module refused resolve_reason_unbound_symbol.
-
 data ccr_map_records: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> List<Int> {\n  map(xs, e => e.target)\n}\n"
 
 data ccr_map_undeclared_field: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> List<Int> {\n  map(xs, e => e.nope)\n}\n"
@@ -73,7 +64,6 @@ fn ccr_tree_realizes(tree: ResolvedTree, row: String) -> Bool {
   }
 }
 
-// The one Loop's direction, derived from its own realized edge through the production reader.
 fn ccr_tree_iterates_right_to_left(tree: ResolvedTree) -> Bool {
   match ccr_loops(tree: tree) {
     Cons { head: l, tail: Empty } => ccr_loop_iterates_right_to_left(l: l)
@@ -145,11 +135,6 @@ fn ccr_tree_map_step_conses(tree: ResolvedTree) -> Bool {
   }
 }
 
-// EACH FIXTURE PROGRAM IS ASSEMBLED ONCE, by a NULLARY producer enrolled in
-// v2.workflow.floor_pure_producer_share floor_cross_claim_pure_producers_warm: source assembly is the real
-// route these claims must exercise (the producer IS that route), and it dominates every claim, so it is paid
-// once in floor preparation and each claim reads the DECIDED, portable value. Claims over one program share
-// its producer.
 type CcrMapRecordsReading {
   reads_field: Bool
   binds_row: Bool
@@ -204,18 +189,14 @@ fn ccr_declared_any_refuses() -> Bool {
   }
 }
 
-// (1) MAP OVER RECORDS READS A FIELD: the callback's binder `e` is the step's member formal, typed by the
-// domain element Pair, so `e.target` projects a declared field and infer raises no projection refusal.
 test fn ccr_map_over_records_reads_a_field() -> Bool {
   ccr_map_records_reading().reads_field
 }
 
-// (2) A BAD FIELD REFUSES AT THE FIELD: the same map projecting a field Pair does not declare.
 test fn ccr_map_undeclared_field_refuses_at_the_field() -> Bool {
   ccr_map_undeclared_field_reason() == ^infer_reason_field_not_declared_on_receiver
 }
 
-// (3) THE HEAD BINDS TO ITS OWN ROW, for every realized callback operation and for the piped spelling.
 test fn ccr_map_head_binds_its_row() -> Bool {
   ccr_map_records_reading().binds_row
 }
@@ -224,23 +205,14 @@ test fn ccr_piped_map_head_binds_its_row() -> Bool {
   ccr_piped_map_binds_its_row()
 }
 
-// all's body joins through &&, which infer does not yet derive (a separate frontier), so this control
-// asserts the binding and lowering, not infer acceptance.
 test fn ccr_all_head_binds_its_row() -> Bool {
   ccr_all_binds_its_row()
 }
 
-// (3b) A COLLECTION OPERATION'S NAME IS THE ROSTER'S (calm-boar-904, ruling B'): filter and any are realized, and
-// lowering classifies a head by spelling, so a module that declares its OWN `any` and calls it is lowered to the
-// roster's Loop, which resolve refuses as shadowed. RED: that module refuses, typed -- it never binds one of the two
-// silently. (This control was the guard that any had NO row; it flipped to a refusal when the row landed.)
 test fn ccr_declared_any_refuses_rather_than_binding_silently() -> Bool {
   ccr_declared_any_refuses()
 }
 
-// (3c) FILTER AND ANY ARE THE ROSTER'S, and the declarations that stood for them in std.algebra are gone:
-// the head binds the row, with the callback written under the name every caller used (`predicate`). A named
-// function in the predicate slot is a refusal, never a silent lowering: the callback form lowers a function VALUE.
 test fn ccr_filter_head_binds_its_row() -> Bool {
   ccr_filter_binds_its_row()
 }
@@ -253,44 +225,23 @@ test fn ccr_filter_with_a_named_predicate_refuses() -> Bool {
   ccr_filter_named_predicate_refuses()
 }
 
-// filter conses the kept member, so it is order-preserving only right to left, like map; any joins with ||
-// and runs left to right with all.
 test fn ccr_filter_and_any_directions() -> Bool {
   ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.filter"), want_right: true)
     && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.any"), want_right: false)
 }
 
-// (3e) MAP'S DIRECTION, read the way the roster allows before the Phase A binding frontier closes:
-// through the realized path, the same route ccr_filter_and_any_directions walks. The map-fixture claims
-// above (reads-a-field, binds-its-row, conses-onto-its-accumulator, loop-iterates-right-to-left) are
-// PRE-EXISTING RED on the collection-map binding frontier (they fail identically at the base sha and at
-// this head, and ccr_map_records_reading answers false when the fixture refuses rather than when a
-// direction is wrong), so they cannot discriminate the direction today. This claim is the green consumer
-// of the cons arm of callback_step_shape_iteration_direction: it measures red when that arm is flipped
-// to IteratesLeftToRight (the manager's residual-class flip run), and green at the unmutated sha.
 test fn ccr_map_direction_is_read_from_its_step_shape() -> Bool {
   ccr_direction_is(d: fold_realized_path_iteration_direction(path: ccr_head_path(head: ^map)), want_right: true)
 }
 
-// (4) THE STRUCTURAL COST CONTROL: map's synthesized step body is a construct whose `tail` is the step's
-// OWN accumulator formal (declared position 0) -- one cell consed onto the carrier, O(1) per member, never
-// a snoc or append over it. This is the control that measures THIS lowering: no executor reads a
-// fold-realized Loop's encoding today (gunbc.recurring_failure_mode
-// fold_realized_loop_carries_no_iteration_direction), so an eval_steps figure measures the seed path.
 test fn ccr_map_step_conses_onto_its_accumulator() -> Bool {
   ccr_map_records_reading().step_conses
 }
 
-// (5) THE LOOP SAYS WHICH WAY IT RUNS. map's synthesized step conses onto the carrier, which preserves
-// order only right to left, and the order is a fact of the realization rather than of the encoding
-// (v2.compiler.fold_lowering FoldIterationDirection). On the real route the one map Loop's realized edge
-// derives IteratesRightToLeft. Red if the reader is deleted or map's synthesis is declared left to right.
 test fn ccr_map_loop_iterates_right_to_left() -> Bool {
   ccr_map_records_reading().iterates_right_to_left
 }
 
-// The same reader at supplied realized paths: the authored fold and all run left to right; fold_list and
-// fold_list_right, which share one encoding, are told apart by their realized declarations.
 test fn ccr_fold_and_all_iterate_left_to_right() -> Bool {
   ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.fold"), want_right: false)
     && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.all"), want_right: false)
@@ -301,7 +252,6 @@ test fn ccr_fold_list_and_fold_list_right_are_told_apart() -> Bool {
     && ccr_direction_is(d: fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list_right)), want_right: true)
 }
 
-// A path that names no collection fold derives no direction, rather than a default.
 test fn ccr_a_non_fold_path_has_no_direction() -> Bool {
   match fold_realized_path_iteration_direction(path: "std.algebra.map_not") {
     Absent => true

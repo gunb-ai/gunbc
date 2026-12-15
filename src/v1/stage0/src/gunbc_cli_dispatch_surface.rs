@@ -154,10 +154,16 @@ pub fn admitted_bootstrap_operation_declaration(
     identity: AdmittedBootstrapOperationIdentity,
 ) -> Rc<DeclarationRef> {
     match identity.clone() {
-    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation => gunbc_build_operation_ref(),
-    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation => gunbc_fleet_converge_operation_ref(),
-    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation => gunbc_remote_build_operation_ref(),
-}
+        AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation => {
+            gunbc_build_operation_ref()
+        }
+        AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation => {
+            gunbc_fleet_converge_operation_ref()
+        }
+        AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation => {
+            gunbc_remote_build_operation_ref()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -313,14 +319,10 @@ pub fn gunbc_cli_version_identity(
 
 pub fn gunbc_cli_version_text(identity: Rc<CliVersionIdentity>) -> String {
     match (*identity.clone()).clone() {
-        crate::gunbc_cli_dispatch_surface::CliVersionIdentity::CliCleanSourceCommit {
-            commit: commit,
-            ..
-        } => commit.clone(),
-        crate::gunbc_cli_dispatch_surface::CliVersionIdentity::CliDirtySourceCommit {
-            commit: commit,
-            ..
-        } => v1_rt::concat(commit.clone(), "-dirty".to_string()),
+        CliVersionIdentity::CliCleanSourceCommit { commit: commit, .. } => commit.clone(),
+        CliVersionIdentity::CliDirtySourceCommit { commit: commit, .. } => {
+            v1_rt::concat(commit.clone(), "-dirty".to_string())
+        }
     }
 }
 
@@ -459,7 +461,7 @@ pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
 
 pub fn cli_realization_missing_refusal(realization: Rc<CliArmRealization>) -> Option<String> {
     match (*realization.clone()).clone() {
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization {
+        CliArmRealization::CliKnownOperationNoRealization {
             operation: operation,
             ..
         } => Some(
@@ -471,23 +473,15 @@ pub fn cli_realization_missing_refusal(realization: Rc<CliArmRealization>) -> Op
             ])
             .join(&"".to_string()),
         ),
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn {
-            symbol: symbol,
-            ..
-        } => std::option::Option::None,
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => {
-            std::option::Option::None
-        }
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired {
+        CliArmRealization::CliDelegatesToHostFn { symbol: symbol, .. } => std::option::Option::None,
+        CliArmRealization::CliRetainedHostKernel => std::option::Option::None,
+        CliArmRealization::CliRefusesUnwired {
             successor: successor,
             ..
         } => std::option::Option::None,
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => {
-            std::option::Option::None
-        }
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBootstrapDagOperation {
-            binding: binding,
-            ..
+        CliArmRealization::CliInvokesBoundTargetProducer => std::option::Option::None,
+        CliArmRealization::CliInvokesBootstrapDagOperation {
+            binding: binding, ..
         } => std::option::Option::None,
     }
 }
@@ -925,9 +919,11 @@ pub fn gunbc_cli_generated_dispatch_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>
         let mut __result = Vec::new();
         for sub in gunbc_cli_subcommands().iter().cloned() {
             if match sub.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => true,
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => false,
-} { __result.push(sub); }
+                CliSurfaceEmission::CarriedByGeneratedDispatch => true,
+                CliSurfaceEmission::AbsentFromShippedDispatch => false,
+            } {
+                __result.push(sub);
+            }
         }
         __result
     })
@@ -940,9 +936,11 @@ pub fn cli_subcommand_generated_dispatch_options(
         let mut __result = Vec::new();
         for opt in sub.options.clone().iter().cloned() {
             if match opt.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => true,
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => false,
-} { __result.push(opt); }
+                CliSurfaceEmission::CarriedByGeneratedDispatch => true,
+                CliSurfaceEmission::AbsentFromShippedDispatch => false,
+            } {
+                __result.push(opt);
+            }
         }
         __result
     })
@@ -955,9 +953,11 @@ pub fn cli_subcommand_generated_dispatch_operands(
         let mut __result = Vec::new();
         for operand in sub.operands.clone().iter().cloned() {
             if match operand.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => true,
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => false,
-} { __result.push(operand); }
+                CliSurfaceEmission::CarriedByGeneratedDispatch => true,
+                CliSurfaceEmission::AbsentFromShippedDispatch => false,
+            } {
+                __result.push(operand);
+            }
         }
         __result
     })
@@ -968,19 +968,45 @@ pub fn gunbc_cli_shipped_dispatch_gap() -> Rc<Vec<String>> {
 }
 
 pub fn cli_shipped_dispatch_gap_of(subcommands: Rc<Vec<Rc<CliSubcommandRow>>>) -> Rc<Vec<String>> {
-    subcommands.iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, sub: Rc<CliSubcommandRow>| match sub.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(acc.clone(), Rc::new(vec![sub.verb.clone()])),
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => {
-        let with_operands = sub.operands.clone().iter().cloned().fold(acc.clone(), |inner: Rc<Vec<String>>, operand: Rc<CliOperandRow>| match operand.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(inner.clone(), Rc::new(vec![v1_rt::concat(sub.verb.clone(), v1_rt::concat(".".to_string(), operand.placeholder.clone()))])),
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
-});
-sub.options.clone().iter().cloned().fold(with_operands.clone(), |inner: Rc<Vec<String>>, opt: Rc<CliOptionRow>| match opt.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(inner.clone(), Rc::new(vec![v1_rt::concat(sub.verb.clone(), v1_rt::concat(".".to_string(), opt.long.clone()))])),
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
-})
-},
-})
+    subcommands.iter().cloned().fold(
+        Rc::new(vec![]),
+        |acc: Rc<Vec<String>>, sub: Rc<CliSubcommandRow>| match sub.emission.clone() {
+            CliSurfaceEmission::AbsentFromShippedDispatch => {
+                v1_rt::concat(acc.clone(), Rc::new(vec![sub.verb.clone()]))
+            }
+            CliSurfaceEmission::CarriedByGeneratedDispatch => {
+                let with_operands = sub.operands.clone().iter().cloned().fold(
+                    acc.clone(),
+                    |inner: Rc<Vec<String>>, operand: Rc<CliOperandRow>| match operand
+                        .emission
+                        .clone()
+                    {
+                        CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(
+                            inner.clone(),
+                            Rc::new(vec![v1_rt::concat(
+                                sub.verb.clone(),
+                                v1_rt::concat(".".to_string(), operand.placeholder.clone()),
+                            )]),
+                        ),
+                        CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
+                    },
+                );
+                sub.options.clone().iter().cloned().fold(
+                    with_operands.clone(),
+                    |inner: Rc<Vec<String>>, opt: Rc<CliOptionRow>| match opt.emission.clone() {
+                        CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(
+                            inner.clone(),
+                            Rc::new(vec![v1_rt::concat(
+                                sub.verb.clone(),
+                                v1_rt::concat(".".to_string(), opt.long.clone()),
+                            )]),
+                        ),
+                        CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
+                    },
+                )
+            }
+        },
+    )
 }
 
 pub fn gunbc_cli_shipped_dispatch_gap_rendered() -> String {

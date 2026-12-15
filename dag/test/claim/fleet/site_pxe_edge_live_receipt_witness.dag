@@ -33,7 +33,6 @@ fn hash_of(hex: String) -> ContentHash? {
   site_pxe_edge_live_hash_of_hex(hex: hex as NonEmptyStr)
 }
 
-// A reading for a MAC whose ISO digest is the given hex; kernel and initrd are fixed digests.
 fn reading_for(mac_text: String, iso_hex: String) -> SitePxeEdgeLiveReading? {
   match parse_mac_address(text: mac_text) {
     MacParseFailed { error: _ } => none
@@ -65,8 +64,6 @@ fn refused(r: CitedEdgeLiveEvidenceDecode) -> Bool {
   match r { CitedEdgeLiveEvidenceRefused { reason: _ } => true  CitedEdgeLiveEvidenceDecoded { cited: _ } => false }
 }
 
-// THE WIRE. The canonical record round-trips through the strict decoder, the digest is over the canonical text and not the prose summary, and each non-canonical spelling is refused:
-// no header, a padded field, a duplicated MAC, a trailing line the encoder would not write, a reading line that is not "live".
 test fn the_canonical_record_round_trips_and_every_non_canonical_spelling_is_refused() -> Bool {
   match reading_for(mac_text: mac_one, iso_hex: hex_i) {
     Absent => false
@@ -88,8 +85,6 @@ test fn the_canonical_record_round_trips_and_every_non_canonical_spelling_is_ref
   }
 }
 
-// THE CITATION. The cited type's only mint is cite_edge_live_receipt: an admitted run pointer for THIS artifact plus a canonical record. RED: a pointer for another artifact,
-// a pointer that was not admitted, and forged (non-canonical) text each refuse, and the cited run id, commit and record digest are exactly those of the admission and the bytes read.
 test fn a_cited_reading_exists_only_for_an_admitted_pointer_to_this_artifact_and_a_canonical_record() -> Bool {
   match reading_for(mac_text: mac_one, iso_hex: hex_i) {
     Absent => false
@@ -120,9 +115,6 @@ fn cited_for(iso_hex: String) -> CitedEdgeLiveEvidence? {
   }
 }
 
-// THE BINDING AND THE RUN RECORD. The medium binds to a cited run only when the run recorded this client's reading and its ISO digest equals the medium's; a different image or a client the run never
-// read is a typed refusal. An established delivery over a cited image is its OWN record arm (never the sealed PxeDeliveryEstablishedInRun), carrying the run and record digest; and citing a run
-// establishes the image only: through the real inputs fold every other standing is unestablished, so a powered PXE run still admits no success.
 test fn a_cited_edge_run_binds_the_image_and_nothing_else() -> Bool {
   match cited_for(iso_hex: mtcollins1_census_boot_medium.digest as String) {
     Absent => false

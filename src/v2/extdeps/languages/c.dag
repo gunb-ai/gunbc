@@ -151,25 +151,9 @@ import v2.std.node {
 }
 import std.host_text { chars }
 
-// C R3: CompilationUnit.interface renders to the unit .h (declarations only);
-// CompilationUnit.members renders to the unit .c (implementation). partition_fold_outcome is the
-// sole producer of interface/deps; this module only spells linkage paths and cross-unit #include
-// lines.
-
-// C R4: permissive on module-SCC split across TUs, UnitGraphCycle, and LinkageCycle —
-// mutually-recursive modules may live in different units; each .c #includes peer headers and links
-// cyclically. Refuses only ByValueTypeCycle: an incomplete by-value type containment cycle that
-// cannot be forward-declared (universal cause on home PartitionR4ValidityCause). SccSplit is Rust
-// R4, not C R4.
-
 data c_by_value_type_cycle_detail: String = "incomplete by-value type containment cycle across partition units"
 
 data c_by_value_type_ambiguous_identity_detail: String = "ambiguous type identity across modules for by-value R4 lookup"
-
-// C partition results route through c_partition_fold_outcome (partition_fold_outcome from home),
-// which returns PartitionFoldOutcome directly — no parallel C-local coproduct. The List-returning
-// compat wrapper that collapsed PartitionFoldRefused to [] no longer exists at the home, so there
-// is no non-receipt route left to reach for.
 
 fn c_partition_fold_outcome(
   module_dag: ModuleDag,
@@ -187,21 +171,6 @@ type CTranslationUnitSpelling {
   object_path: String
   interface_nodes: List<Node>
 }
-
-// C-realization spelling authority for an agnostic CompilationUnitId (review 2026-08-01).
-// CompilationUnitId is a branded NonEmptyStr: the brand gives nominal distinction but NO spelling
-// law, so `../peer`, `a/b`, `a\b`, an embedded CR/LF/NUL, and `"` all inhabit it (the same class
-// path_segment_is_safe records). Those values reached `.h`/`.c`/`.o` paths verbatim and were
-// concatenated between #include " and ", so a quote terminated the include string and a newline
-// split the generated C source. Repair is a REVERSIBLE ENCODING, not sanitization and not a bare
-// refusal: every codepoint outside [A-Za-z0-9._-] — and a LEADING '.', so the parent-directory
-// segments '.' and '..' cannot be produced — renders as '%' + exactly 6 lowercase hex digits (all
-// of Unicode fits in 6; max scalar 0x10FFFF). Because '%' is itself outside the allowlist it always
-// escapes to %000025, so every '%' in the output opens an escape of fixed width 7 and decoding is
-// unambiguous — that is the injectivity proof: distinct unit ids cannot collapse to one basename,
-// so two units can never contend for one .o. Encoding rather than refusing keeps the realization
-// TOTAL over the agnostic identity; the honesty boundary is that the emitted name is a target
-// spelling, not the logical id.
 
 fn c_basename_char_allowed(cp: Int) -> Bool {
   (cp >= 48 && cp <= 57)
@@ -458,12 +427,6 @@ fn c_type_definition_body(row: ModuleTypeDefinitionRow) -> Node {
   row.definition
 }
 
-// The owner roster and the by-value definition lookup both read ONE resolved member list, which the
-// home (v2.std.compilers.compilation_unit resolve_member_interfaces) refuses to produce when a
-// module_dag.type_definitions lookup is rejected. A rejected lookup therefore never reads as "this
-// module owns no types", so c_validate_partition_r4 cannot answer PartitionR4Valid over a map it
-// failed to read (gunbc.design_argument::fail_closed); the R4 refusal carries the home's cause rather than a C-local
-// restatement of it.
 fn c_resolved_modules(module_dag: ModuleDag) -> MembersResolve {
   resolve_member_interfaces(module_dag: module_dag, members: module_dag.modules)
 }
@@ -793,11 +756,6 @@ fn c_validate_partition_r4(
   }
 }
 
-// Stage 0 C source emitter seeded on fn add (ISO/IEC 9899:2018 / C17 — extdeps.languages.c.emit
-// extdeps_external_authority_anchor). Grammar relation rows + lex + binding_spellings live here;
-// the smoke main harness suffix is the sole legitimate string scaffold (dissolves when a modeled
-// main producer lands).
-
 type CStage0EmitStandardEdition
   = | CStage0EmitStandardC17
 
@@ -876,14 +834,6 @@ fn c_bool_literal_host_runtime_row(literal: String) -> TargetEmitHostRuntimeRow 
     }
   }
 }
-
-// C and C++ share the ISO C subset: cpp_target_model retains the C++ scalar/primitive-facts model
-// (38+ fns) while c_target_model owns the C Stage-0 fn-add grammar + cc runtime_row. Intended
-// end-state: C is the base realization; C++ extends/reuses the C bundle for shared C-syntax rows
-// rather than forking parallel spellings (cpp_source_text and c_source_text currently agree on add
-// — a gunbc.design_argument::single_authority nicknaming risk until C++ dispatches through c rows or a shared c_subset home). DISSOLVES
-// WHEN cpp_target_model re-homes shared C-syntax translation rules onto c_target_model (or a lifted
-// c_subset authority) and cpp keeps only C++-only extensions.
 
 data c_source_text: String = "int add(int x, int y) { return x + y; }"
 
@@ -1043,19 +993,6 @@ fn c_add_declared_inhabitants_root() -> Node {
   }
 }
 
-// C's minimal value-expression surface, enough to project the shared fixture body
-// (a binding-ref plus op_add). Forms C has not yet modeled carry token classes with
-// no lex rule, so reaching one REFUSES at serialization rather than emitting
-// fabricated text -- the fail-closed property the lex-miss arm already provides.
-// Delimiting discipline for this target. C's `if` is a STATEMENT and cannot
-// appear in a value position at all, so the previous spelling -- kw_if with an
-// lbrace then-arm -- was a copy of the .dag shape describing a construct C does
-// not have here; it never emitted, because neither token had a lex rule. The
-// conditional operator is what C actually has, and it is self-delimiting:
-// `c ? a : b` ends with its else arm. C has no value-producing loop, so
-// loop_token stays unspelled and the loop form refuses rather than emitting --
-// self-delimiting is a claim about where a construct ENDS, never a claim that
-// the language has one.
 fn c_value_expression_projection() -> TargetValueExpressionProjection {
   TargetValueExpressionProjection {
     binding_ref_form: TargetBindingRefShape { ident_token: ^c_token_ident },
@@ -1226,8 +1163,6 @@ fn c_emit_host_runtime_primitive_type_node() -> Node {
   }
 }
 
-// The ambient variables this target's emitted program may see; see v2.std.host_transport
-// HostBuildEnvironment. Toolchain LOCATIONS only -- no flag carrier.
 fn c_host_build_environment() -> HostBuildEnvironment {
   HostBuildEnvironment { ambient_names: concat(host_process_location_names(), ["CC", "CXX", "AR", "LD_LIBRARY_PATH", "LIBRARY_PATH", "CPATH", "PKG_CONFIG_PATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"]) }
 }
@@ -1335,12 +1270,6 @@ fn c_type_decl_target_model() -> TargetModel {
   }
 }
 
-// C OWNS C'S SIGNATURE ORDER, DECLARED AS ROWS, AND IT IS NOT RUST'S: the return type
-// comes FIRST, each parameter is TYPE then NAME with no label separator, and there is
-// no return arrow. C is statement-sequenced, so the rows carry a return token before
-// the body and a terminator after it. The compiler is not edited to support any of
-// this -- C declares its own rows and its own spellings, and the shared fold in
-// v2.std.compilers.target_model reads them with no C arm.
 data c_produced_decl_render_rows: ProducedDeclRenderRows = ProducedDeclRenderRows {
   signature: [
     ProducedSignatureReturnType,
