@@ -2,10 +2,6 @@ module std.list
 
 import std.types { List, Bool, String, Map, Int }
 import std.algebra { collection_concat_shape, map_lookup, list_reverse }
-// Temporary realization: the seed intercepts algebra.contains and discards eq.
-// Tracking: gunbc.list_membership_operation_gap. Retire list_member and rewire
-// list_cover when the declared contains route executes caller equality, with the
-// existing equality witness green and declaration-body mutation red.
 fn list_member<T>(xs: List<T>, x: T, eq: fn(T, T) -> Bool) -> Bool {
   xs.any(y => eq(y, x))
 }
@@ -15,33 +11,10 @@ fn list_cover<T>(held: List<T>, expected: List<T>, eq: fn(T, T) -> Bool) -> Bool
     && held.all(h => list_member(xs: expected, x: h, eq: eq))
 }
 
-// FIRST DUPLICATE, ONCE, AND IN LINEAR TIME. "Which element repeats" was hand-rolled at least seven
-// times in this corpus as a NESTED FOLD -- an outer scan whose every step runs an inner occurrence
-// count -- in extdeps.github.app (three copies inside one file), gunbc.product.fan_tach_health,
-// gunbc.fleet.fleet_fan_tach_expectation, gunbc.fleet.fleet_fan_wiring and
-// v2.compiler.00_compile. gunbc.design_argument::minimize_redundancy's test names that exactly: net concepts must not grow by
-// re-invention, and the prevalence of a shape is evidence of the debt rather than precedent for
-// another copy. gunbc.design_argument::how_to_work rules the cost half unconditionally -- a quadratic fold is always fixed,
-// regardless of the realized n, because "n is small here" is not a time-stable fact.
-//
-// IT TAKES A KEY PROJECTION RATHER THAN AN EQUALITY FUNCTION, and that is the whole reason it can be
-// linear. An arbitrary fn(T, T) -> Bool admits no index, so every realization of it is O(n^2); a key
-// the caller can name is one a Map can hold, so the scan is one pass with one lookup per element.
-// Every site listed above already had such a key -- a wire name, a header, a declaration ref -- and
-// was comparing through it.
-//
-// ITS RELATION TO std.keyed_roster, STATED SO THIS IS A DECLARED DIVERGENCE AND NOT A SILENT SECOND
-// AUTHORITY (gunbc.design_argument::conformance). keyed_roster_build answers a DIFFERENT question: it constructs a validated
-// roster carrier whose success arm proves one value per key, and it declares itself O(n^2) in its own
-// note. This answers only "which element repeats", returns the element, and builds nothing. A caller
-// that needs the carrier still goes there. The honest end state is that keyed_roster's duplicate
-// detection consumes this kernel rather than carrying its own nested fold, which is a rewire of that
-// module and not of this one.
 type FirstDuplicateScan<T>
   = FirstDuplicateNotFound { seen: Map<String, Bool> }
   | FirstDuplicateFound { value: T }
 
-// The first element a predicate keeps, in list order.
 fn first_where<T>(xs: List<T>, keep: fn(T) -> Bool) -> T? {
   fold(xs, init: none, f: fn(acc, x) {
     match acc {
@@ -51,10 +24,6 @@ fn first_where<T>(xs: List<T>, keep: fn(T) -> Bool) -> T? {
   })
 }
 
-// THE ONE ELEMENT A PREDICATE KEEPS, where the reader's contract is that exactly one exists (a keyed line of
-// a document read by its key). first_where answers "which comes first", which silently picks one of two
-// candidates; this answers "is there exactly one", so a second candidate refuses instead of being shadowed.
-// Repeated carries the count, so a refusal can say how many were found.
 type SoleMatch<T>
   = SoleMatchNone
   | SoleMatchRepeated { occurrences: Int }
@@ -90,14 +59,6 @@ fn first_duplicate_by_key<T>(xs: List<T>, key: fn(T) -> String) -> T? {
   }
 }
 
-// EACH KEY ONCE - distinct_by_key keeps the first element carrying each key, in first-seen order, and
-// duplicated_by_key reports the FIRST element of every key that occurs more than once, once, in the
-// order the keys were found to repeat. Both are
-// one fold over a keyed map, prepending and reversing at the end, because the shape they replace - an
-// accumulator grown by concat(acc, [x]) with membership tested by count(filter(acc, ..)) - is quadratic
-// in both writes and reads, and gunbc.design_argument::how_to_work fixes that shape regardless of the realized n.
-// (gunbc.repository_census_coverage census_subject_index was the same kernel specialized to its key
-// type; that module was deleted in the census retirement, so the divergence it declared is gone.)
 type KeyedScan<T> {
   seen: Map<String, Int>
   kept_reversed: List<T>
@@ -113,11 +74,6 @@ fn distinct_by_key<T>(xs: List<T>, key: fn(T) -> String) -> List<T> {
   list_reverse(xs: scan.kept_reversed)
 }
 
-// THE FIRST ELEMENT OF EACH DUPLICATED KEY, emitted when its second occurrence is seen. The map
-// keeps the first element itself, not only a count, so a consumer reading a non-key field gets the
-// element that established the key rather than whichever later one happened to repeat it (review
-// 68028's defect: an earlier revision stored a counter and emitted the second occurrence while this
-// note promised the first).
 type DuplicatedScan<T> {
   firsts: Map<String, T>
   reported: Map<String, Bool>

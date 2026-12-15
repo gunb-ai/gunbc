@@ -45,21 +45,10 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// Manufacturer active W1 envelope; installation pose belongs to the product assembly.
 data dynatron_w1_active_length: Micrometer = micrometer(count: 141100)
 data dynatron_w1_active_width: Micrometer = micrometer(count: 84000)
 data dynatron_w1_active_height: Micrometer = micrometer(count: 72000)
 
-// ---------------------------------------------------------------------------------------------
-// MASS AND AIRFLOW: manufacturer page directly read 2026-10-04.
-//
-// Mass is the figure the stack-mechanics roster sums: 612 +/- 10 g active (fan fitted), 512 +/- 10 g
-// passive. Airflow is the cooler's own 60 mm fan at three duty points, carried at mL/s by floor
-// conversion of the listed CFM (1 CFM = 471.947 mL/s): 11.91 -> 5621, 28.38 -> 13393, 58.31 ->
-// 27519. The cooler's fan is a second air mover in the cassette beside the rear bank; what it
-// contributes to EXHAUST flow depends on ducting the chassis has not qualified, so the exhaust
-// derivation reads the rear bank only and names this row as the unmodelled addition.
-// ---------------------------------------------------------------------------------------------
 data dynatron_w1_mass_active: Gram = gram(count: 612)
 data dynatron_w1_mass_passive: Gram = gram(count: 512)
 data dynatron_w1_mass_standing: CitedFigureStanding = CitedToAuthority {authority:extdeps_external_authority_anchor}
@@ -77,23 +66,7 @@ data dynatron_w1_fan_duty_points: List<CoolerFanDutyPoint> = [
 ]
 data dynatron_w1_fan_duty_points_standing: CitedFigureStanding = CitedToAuthority {authority:extdeps_external_authority_anchor}
 
-// First-party page read 2026-10-04; mass tolerance is not zero.
 data dynatron_w1_mass_tolerance: Gram = gram(count:10)
-
-// ---------------------------------------------------------------------------------------------
-// THE SP3 COOLERS (operator purchase record 2026-12-06: three A50, one A26, one A38). Three Dynatron
-// products, each with its own sheet, each publishing a thermal-resistance curve against fan speed -- the
-// one cooler fact a fan policy needs and the W1's page does not print.
-//
-// supported_motherboards is EMPTY on all three: Dynatron names sockets (sWRX8, sTRX4, TR4, SP3), not boards,
-// so no board population is published to carry. product.cooling_qualification therefore refuses these rows
-// on the board arm -- the honest answer for a cooler whose vendor never named the H11SSL.
-//
-// The A26 and A38 are the SAME heatsink body on their drawings (119 x 79 x 65 mm, 450 g, aluminium with
-// embedded heat pipes, a 6025 exhaust fan) with different fans: the A26's DF126025BH-PWM tops out at 8000 rpm,
-// the A38's DF126025BU-PWMH at 11000. Their curves are recorded separately all the same, because the sheets
-// measure different assemblies and only the sheet is the fact.
-// ---------------------------------------------------------------------------------------------
 
 data dynatron_a38_mirror_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "Read the A38 product specification from www.dynatron.co/product-page/a38 or a Dynatron-hosted PDF; the figures were read from a third-party mirror (serverflow.ru) of Dynatron's sheet on 2026-12-06." as NonEmptyStr,
@@ -103,7 +76,6 @@ data dynatron_a50_mirror_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "Read the A50 product specification (version 02/23/2023) from www.dynatron.co/product-page/a50 or a Dynatron-hosted PDF; the figures were read from a third-party mirror (serverflow.ru) of Dynatron's sheet on 2026-12-06." as NonEmptyStr,
 }
 
-// A26 sheet p.2: "Active Cooler for 2U Server and up", "Support CPU Power up to 280 Watts Heat Dissipation".
 data dynatron_a26_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
   model: "A26",
   manufacturer: dynatron,
@@ -114,7 +86,6 @@ data dynatron_a26_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
   supported_motherboards: [],
 }
 
-// A38 sheet p.2: "For 2U Server and up", "Support CPU Power up to 280 Watts Heat Dissipation".
 data dynatron_a38_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
   model: "A38",
   manufacturer: dynatron,
@@ -125,7 +96,6 @@ data dynatron_a38_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
   supported_motherboards: [],
 }
 
-// A50 sheet p.1: "Active Air Cooler for 3U Server and Workstation", TDP 280W, 119 x 82 x 110 mm.
 data dynatron_a50_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
   model: "A50",
   manufacturer: dynatron,
@@ -136,8 +106,6 @@ data dynatron_a50_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
   supported_motherboards: [],
 }
 
-// A26 sheet p.4, "Cooling Performance vs. Fan Speed", at 35 C ambient: 0.197 C/W at 6000 rpm, 0.183 at 7000,
-// 0.166 at 8000.
 data dynatron_a26_resistance_curve: CoolerPublishedResistanceCurve = CoolerPublishedResistanceCurve {
   cooler: dynatron_a26_catalog,
   fan: dynatron_df126025bh_pwm_catalog,
@@ -150,8 +118,6 @@ data dynatron_a26_resistance_curve: CoolerPublishedResistanceCurve = CoolerPubli
   standing: CitedToAuthority { authority: dynatron_a26_sheet_authority },
 }
 
-// A38 sheet p.4, "Cooling Performance vs. Fan Speed", at 35 C ambient: 0.166 C/W at 8000 rpm, 0.152 at 10000,
-// 0.145 at 11000.
 data dynatron_a38_resistance_curve: CoolerPublishedResistanceCurve = CoolerPublishedResistanceCurve {
   cooler: dynatron_a38_catalog,
   fan: dynatron_df126025bu_pwmh_catalog,
@@ -164,8 +130,6 @@ data dynatron_a38_resistance_curve: CoolerPublishedResistanceCurve = CoolerPubli
   standing: dynatron_a38_mirror_standing,
 }
 
-// A50 sheet p.2, "Thermal Resistance vs. Fan Speed @ PWM Duty Cycle": 0.153 C/W at 4800 rpm (50 %), 0.141 at
-// 6200 (75 %), 0.121 at 8000 (100 %). No ambient is printed on this chart.
 data dynatron_a50_resistance_curve: CoolerPublishedResistanceCurve = CoolerPublishedResistanceCurve {
   cooler: dynatron_a50_catalog,
   fan: dynatron_df128038bx_pwmg_catalog,

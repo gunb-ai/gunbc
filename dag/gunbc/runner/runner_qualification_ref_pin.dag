@@ -23,43 +23,6 @@ import gunbc.github_effect_perform {
 import extdeps.github.git_database { GitRefWire, GitRefDeletedBody }
 import extdeps.git { git_ref_component_admitted }
 
-// THE QUALIFICATION REF PIN: ONE CREATE-ONCE BRANCH PER ATTEMPT, AND THE DEDICATED GROUP PINNED TO IT.
-//
-// WHY A BRANCH. The floor must run the pinned revision and nothing else, and the runner that serves
-// it must accept no other code. The JIT slot registers into a runner group restricted to one
-// selected workflow, and GitHub selects a dispatched (non-reusable) workflow only at a branch
-// ("Pin non-reusable workflows to a branch", extdeps.github.org_actions github.OrgRunnerGroupsRest);
-// a SHA or tag pin is not available to it. So the pin is a branch created for this attempt at the
-// pinned revision, and the dedicated qualification group is restricted to the qualification workflow
-// at THAT branch. A dispatch can then only run the revision the branch was created at, and a run on
-// any other ref -- the default branch after a move, another attempt's branch -- does not match the
-// group, so the attempt's runner never takes it and collection ends RunNeverReachedAttemptRunner.
-//
-// CREATE-ONCE. The branch is created by CreateRef, which never moves an existing ref (422 "Reference
-// already exists"); a branch already present before creation is refused, never adopted or moved,
-// because its revision is not one this attempt pinned. Readback must show the exact revision.
-//
-// CONFINED BY CONSTRUCTION. Every ref this module touches is a QualificationBranchName, minted only by
-// qualification_branch_name, which admits a single path segment under refs/heads/qualification/.
-// Every group write goes through a QualificationGroupWriteTarget, minted only from a read whose name
-// is qualification_runner_group_name -- the DEDICATED group; no other group can be written.
-//
-// REMOVED ON EVERY EXIT, by readback (remove_qualification_ref_pin), the same ensure shape as
-// gunbc.runner.runner_jit_deregistration: absence is read, never inferred from a delete status.
-// The group stays restricted to the deleted branch's path until the next attempt pins it: no run can
-// match a branch that no longer exists, so the stale entry admits nothing.
-//
-// AUTHORIZATION, TWO FACTS. The per-attempt branch create and delete are pre-approved by the
-// operator's 2026-10-03 ruling, whose scope the operator confirmed on 2026-10-05
-// (gunbc.auth.privileged_effect_registry runner_lifecycle_scope_ruling). The dedicated group's
-// selected-workflow pin is NOT under that ruling: it is authorized by its own federated standing, the
-// census row's parameters selected without a ruling discharge, and is limited to the dedicated
-// qualification group by this module's construction. The token is the gunbai-ci installation token
-// (contents:write for the ref; organization self-hosted-runners write for the group). No workflow
-// fires on creating the branch: see test.claim.runner.runner_qualification_ref_pin_witness.
-
-
-// ── THE BRANCH NAME ─────────────────────────────────────────────────────────────────────────────
 
 type QualificationBranchName sole_constructor {
   attempt: NonEmptyStr
@@ -70,9 +33,6 @@ type QualificationBranchNameStanding
   = QualificationBranchNamed { name: QualificationBranchName }
   | QualificationBranchNameRefused { attempt: String, cause: NonEmptyStr }
 
-// ONE PATH SEGMENT UNDER THE PREFIX. An attempt label carrying a slash, a `..`, whitespace, a ref
-// metacharacter or a leading dot would address a ref outside refs/heads/qualification/<attempt> or an
-// invalid one, so it refuses rather than being escaped (extdeps.git git_ref_component_admitted).
 fn qualification_branch_name(attempt: NonEmptyStr) -> QualificationBranchNameStanding {
   if git_ref_component_admitted(component: attempt as String) {
     QualificationBranchNamed {
@@ -91,8 +51,6 @@ fn branch_api_ref(name: QualificationBranchName) -> NonEmptyStr {
   concat("heads/", name.branch as String) as NonEmptyStr
 }
 
-// ── THE DEDICATED GROUP ─────────────────────────────────────────────────────────────────────────
-
 type QualificationGroupWriteTarget sole_constructor {
   group_id: Int
 }
@@ -101,8 +59,6 @@ type QualificationGroupTargetStanding
   = QualificationGroupTargeted { target: QualificationGroupWriteTarget }
   | QualificationGroupNotTargetable { cause: NonEmptyStr }
 
-// The only group that may be written is the one whose name is the dedicated qualification group's,
-// found exactly once in a complete read. Any other name -- the shakedown group, Default -- refuses.
 fn qualification_group_target(requested: NonEmptyStr, listed: RunnerGroupListDecode) -> QualificationGroupTargetStanding {
   if (requested as String) != (qualification_runner_group_name as String) {
     QualificationGroupNotTargetable { cause: concat("only the dedicated qualification group may be written; refused: ", requested as String) as NonEmptyStr }
@@ -125,8 +81,6 @@ fn qualification_group_target(requested: NonEmptyStr, listed: RunnerGroupListDec
   }
 }
 
-// ── THE PIN ─────────────────────────────────────────────────────────────────────────────────────
-
 type QualificationRefPin sole_constructor {
   name: QualificationBranchName
   revision: CommitSha
@@ -148,7 +102,6 @@ type QualificationRefPinStanding
   = QualificationRefPinned { pin: QualificationRefPin }
   | QualificationRefPinRefused { attempt: NonEmptyStr, refusal: QualificationRefPinRefusal }
 
-// A REFUSED READ OF THE REF IS ABSENCE ONLY WHEN GITHUB DECIDED 404; every other refusal is unreadable.
 fn branch_absent(refusal: RestExchangeRefusal) -> Bool {
   match refusal {
     RestExchangeStatusRefused { status: s, body: _ } => (s as Int) == 404
@@ -158,9 +111,6 @@ fn branch_absent(refusal: RestExchangeRefusal) -> Bool {
   }
 }
 
-// THE CREATE'S STANDING, decided from the mutation classifier: only a created ref proceeds to
-// readback; a 422 is the create-once refusal (the ref exists); an ambiguous answer is its own arm --
-// the ref may exist, so removal is still owed.
 fn branch_create_refusal(created: RestResult<GitRefWire>) -> QualificationRefPinRefusal? {
   match created {
     RestAnswered { answer: _ } => none
@@ -180,8 +130,6 @@ fn ref_read_refusal(refusal: RestRefusal) -> RestExchangeRefusal {
   classify_rest_refusal(standing: RestReadExchange { refusal: refusal })
 }
 
-// THE PIN'S ONLY MINT, over values read back. Callers are admitted by name: the effectful ensure, and
-// the witness claims that supply readbacks at this interface and return Bool.
 fn qualification_ref_pin_of(
   name: QualificationBranchName,
   revision: CommitSha,
@@ -261,8 +209,6 @@ fn ensure_qualification_ref_pin(
   }
 }
 
-// ── REMOVAL, ON EVERY EXIT ──────────────────────────────────────────────────────────────────────
-
 type QualificationRefPinRemoval
   = QualificationBranchRemoved { name: QualificationBranchName, deleted: Bool }
   | QualificationBranchRemovalRefused { name: QualificationBranchName, cause: QualificationBranchRemovalRefusal }
@@ -271,9 +217,6 @@ type QualificationBranchRemovalRefusal
   = BranchStillPresent { observed_sha: String, delete_refusal: RestExchangeRefusal? }
   | BranchReadUnreadable { refusal: RestExchangeRefusal }
 
-// THE VERDICT READS THE READBACK AND NOTHING ELSE: a branch is removed when a read finds it absent.
-// delete_refusal is the delete's own refusal when one was sent and refused, carried only to explain a
-// branch still present; it never decides the verdict.
 fn classify_branch_removal(name: QualificationBranchName, readback: RestResult<GitRefWire>, deleted: Bool, delete_refusal: RestExchangeRefusal?) -> QualificationRefPinRemoval {
   match readback {
     RestAnswered { answer: present } => QualificationBranchRemovalRefused { name: name, cause: BranchStillPresent { observed_sha: present.object.sha, delete_refusal: delete_refusal } }

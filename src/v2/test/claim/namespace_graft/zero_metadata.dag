@@ -14,11 +14,6 @@ import v2.compiler.namespace_graft {
   ModuleRootEdgeRehomeProvenance
 }
 
-// Witness for checklist add #1 remaining half: dag_surface_module_header_metadata_edge is the sole
-// module-root metadata-edge predicate in tree today (no doc/pragma/provenance arms on module
-// roots). Graft output must contain zero such edges — complement-based body collection dissolves
-// only the two header arms; every other edge kind rides the graft by default.
-
 test fn namespace_graft_metadata_predicate_matches_header_edges_only_holds() -> Bool {
   dag_surface_module_header_metadata_edge(e: zm_surface_edge(edge: ^dag_surface_module_header))
     && dag_surface_module_header_metadata_edge(e: zm_surface_edge(edge: ^dag_surface_module_header_qualified_name))
@@ -61,9 +56,6 @@ fn zm_authored_edge(name: Symbol) -> Edge {
   Edge { label: Authored { name: name }, target: zm_target(), declaration: NotADeclaration }
 }
 
-// CONTROL (EdgeLabel coproduct, gunbc#12473): an AUTHORED name spelled exactly like each header
-// production is not header metadata. Before the coproduct this was one Symbol space and answered
-// true, so a parameter named `dag_surface_module_header` read as the module header.
 test fn an_authored_name_spelled_like_the_header_is_not_metadata_holds() -> Bool {
   !dag_surface_module_header_metadata_edge(e: zm_authored_edge(name: ^dag_surface_module_header))
     && !dag_surface_module_header_metadata_edge(e: zm_authored_edge(name: ^dag_surface_module_header_qualified_name))

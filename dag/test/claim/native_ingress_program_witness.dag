@@ -12,28 +12,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT: v1.compiler.emit_rust native_ingress_program_resolution, the closed typed boundary by which a
-// std.compiler_entry NativeIngressDriver { program } row names its native program (gunbc.plans.converged_ingress (deleted 2026-11-08) M2a).
-// Every claim compiles a real fixture through the real compile route (gunbc.instruments.multi_module_compile_fixture)
-// and reads the typed refusal it produced, NativeIngressProgramRefused, or its absence. The refusals are the REDs:
-// an absent descriptor, a descriptor whose declared type is a homonym of NativeIngressProgram, a reference to a field
-// rather than a whole declaration, a reference that names the descriptor itself where a function is owed (the only
-// way a reference cycle can be written, refused as the wrong kind), a constructor returning a homonym admission, an
-// effectful constructor, a constructor argument argv cannot supply, a handler request parameter whose type no request
-// fact carries, a startup whose payload is not the handler's trailing parameter, and a module outside the closure. The
-// admissions are the positive controls: a minimal program, an unrelated effectful declaration in the binding module
-// that neither the handler nor the startup reaches (neither admitted nor bound), a pure handler whose startup
-// alone demands an admitted effect, and a handler whose request parameters are not the legacy set -- a path and the
-// request's header list, followed by the startup value -- because which fact a name means is the start's fact plan
-// (gunbc.http_ingress http_ingress_native_contract) and emission only types each parameter's carrier
-// (gunbc.plans.converged_ingress (deleted 2026-11-08) M2b). An AMBIGUOUS reference (two whole declarations of one kind under one qualified
-// identity) is refused by the same function but is not authorable here: a module cannot declare one name twice.
-//
-// The fixtures are isolated, so the declarations the resolution judges BY IDENTITY are stubbed at their owning
-// module paths (nipw_stub_sources): std.compiler_entry NativeIngressProgram, gunbc.http_ingress
-// HttpIngressAdmission, extdeps.http.server ServeWireResponse, gunbc.native_serve NativeServeStartup. The real route
-// over the real modules is //gunbc/instruments:native-serve and its siblings.
-
 fn nipw_stub_sources() -> List<RunnerFixtureModule> {
   [
     inline_fixture_module_at(path: "std/optional.dag", content: "module std.optional\ntype Optional<T> = Absent | Present \{ value: T \}\n"),
@@ -51,8 +29,6 @@ fn nipw_ref(module_path: String, decl_name: String) -> String {
   concat("DeclarationRef \{ module_path: \"", concat(module_path, concat("\", decl_name: \"", concat(decl_name, "\", field: WholeDeclaration \}"))))
 }
 
-// One program module: imports, the descriptor, the driver row, the binding constructor, the handler and anything
-// extra. Each part is a parameter so a claim changes exactly the part it is about.
 fn nipw_module(module_path: String, imports: String, descriptor: String, driver_program: String, ingress: String, handler: String, extra: String) -> String {
   concat("module ", concat(module_path, concat("\n",
   concat("import std.decl_ref \{ DeclarationRef, WholeDeclaration, NamedField \}\nimport std.compiler_entry \{ CompilerEntryDriver, NativeIngressDriver, NativeIngressProgram, NativeIngressStartup \}\nimport extdeps.http.server \{ ServeWireResponse \}\nimport gunbc.http_ingress \{ HttpIngressAdmission, HttpIngressRefused \}\nimport gunbc.native_serve \{ NativeServeStartup, NativeServeStartupPassed \}\nimport std.optional \{ Present, Absent \}\n",
@@ -77,23 +53,12 @@ fn nipw_handler(uses: String, body: String) -> String {
   concat("fn handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: String) -> ServeWireResponse\n", concat(uses, concat("\{\n", concat(body, "\}\n"))))
 }
 
-// The source the effect-admission witness builds its ingress cases from (test.claim.native_effect_realization_admission_witness).
 fn nipw_program_source(module_path: String, imports: String, handler_uses: String, handler_body: String, extra: String) -> String {
   nipw_module(module_path: module_path, imports: imports, descriptor: nipw_default_descriptor(module_path: module_path),
     driver_program: nipw_ref(module_path: module_path, decl_name: "program"), ingress: nipw_ingress,
     handler: nipw_handler(uses: handler_uses, body: handler_body), extra: extra)
 }
 
-// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
-// hands the same bytes to the tested runner realization through a hermetic manifest (family B).
-// The refused-naming arms restore the seed's predicate verbatim (round-3 review): the seed
-// filtered NativeIngressProgramRefused rows by CONTAINS on the subject and required exactly one
-// blocking match plus the Refused outcome. The port expresses that as row_count over
-// selector_filtered(class_is("NativeIngressProgramRefused"), subject_contains(marker),
-// severity_blocking()) at Eq 1, measure_rows() -- row cardinality, other rows allowed -- and the
-// markers below are the seed's ORIGINAL marker strings. The admitted arms
-// assert the completed-emission bracket (zero diagnostics + emitted files), the seed's Completed
-// arm with the two class counts at zero.
 fn nipw_run(entry_source: String, peers: List<RunnerFixtureModule>) -> RunnerFixtureManifest {
   manifest_fixture(
     modules: concat(concat([inline_fixture_module_at(path: "nipw/serve.dag", content: entry_source)], nipw_stub_sources()), peers),
@@ -101,14 +66,6 @@ fn nipw_run(entry_source: String, peers: List<RunnerFixtureModule>) -> RunnerFix
   )
 }
 
-// THE RESTORED PREDICATE (manager msg_4ea4e8ea): the seed required EXACTLY ONE blocking
-// NativeIngressProgramRefused ROW whose subject_name CONTAINED the marker, other rows allowed. The
-// first port pinned the whole histogram instead; this restores the seed's filtered-row cardinality:
-// row_count over selector_filtered(class_is(class), subject_contains(marker), blocking) at Eq 1 with
-// measure_rows() -- row cardinality, other rows and further classes do not participate. No
-// 80-character clip applies: NativeIngressProgramRefused subjects carry the FULL joined reasons
-// (src/v2/compile_clean.rs ~477; cli_run.rs ~4090), so the original multi-clause markers below are
-// matchable verbatim.
 fn nipw_refused_naming(fixture: RunnerFixtureManifest, subject: String) -> CompileFixtureRow {
   row_count(
     fixture: fixture,
@@ -131,33 +88,20 @@ fn nipw_with(descriptor: String, driver_program: String, ingress: String, handle
 
 fn nipw_program_ref() -> String { nipw_ref(module_path: "nipw.serve", decl_name: "program") }
 
-// ISOLATED, REPRESENTATION-AGREEING LOOKALIKES (round-4 review, option (a)): the seed fixture
-// declared BOTH homonyms in one module with DISAGREEING shapes, so the full-compile shared-leaf
-// guard (shared_type_consistency_diagnostics, new since 0221b30e996) refused the manifest with
-// SharedTypeSharingDisagreement over HttpIngressAdmission -- a type neither claim's subject is.
-// The emitter rejects sharing DISAGREEMENTS, not homonyms (shared_type_consistency_guard_witness),
-// so each restored claim supplies ONE homonym whose representation AGREES with the real stub
-// (identical fields/variants); the check under test is declaration IDENTITY, which is
-// module-qualified and still refuses.
 data nipw_program_lookalike_source: String = "module nipw.lookalike\nimport std.decl_ref \{ DeclarationRef \}\nimport std.compiler_entry \{ NativeIngressStartup \}\ntype NativeIngressProgram \{ binding: DeclarationRef, handler: DeclarationRef, startup: NativeIngressStartup? \}\n"
 data nipw_admission_lookalike_source: String = "module nipw.lookalike\ntype HttpIngressAdmission = HttpIngressBound \{ handler: String \} | HttpIngressRefused \{ reason: String \}\n"
 data nipw_entropy_source: String = "module std.resources\nresource Entropy \{\n  kind: Observation\n  mode: Read\n  acquire \{\}\n  release \{\}\n\}\n"
 data nipw_clock_source: String = "module extdeps.clock\nservice Clock \{\n  operation Now \{\n    requires none\n    input \{\}\n    output \{ timestamp: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"date\", \"-u\"] \}\n    exit \{\n      0 => Unit\n      nonzero => String \"date failed\"\n    \}\n  \}\n\}\n"
 
-// ── POSITIVE CONTROLS ──────────────────────────────────────────────────────────────────────────
-
 test fn a_minimal_native_ingress_program_is_admitted() -> CompileFixtureRow {
   nipw_admitted(fixture: nipw_run(entry_source: nipw_program_source(module_path: "nipw.serve", imports: "", handler_uses: "", handler_body: nipw_ok_body, extra: ""), peers: []))
 }
 
-// An effectful declaration of the binding module that neither the handler nor the startup reaches is not demanded:
-// Entropy is outside the ingress denominator, so admitting it would refuse; it is neither admitted nor bound.
 test fn an_unrelated_effectful_declaration_in_the_binding_module_is_neither_admitted_nor_bound() -> CompileFixtureRow {
   nipw_admitted(fixture: nipw_run(entry_source: nipw_program_source(module_path: "nipw.serve", imports: "import std.resources \{ Entropy \}\n", handler_uses: "", handler_body: nipw_ok_body,
     extra: "fn unrelated() -> String\n  uses rng: Entropy\n\{\n  \"never called\"\n\}\n"), peers: [inline_fixture_module_at(path: "std/resources.dag", content: nipw_entropy_source)]))
 }
 
-// A pure handler whose startup alone reads the clock: the program is admitted, its effects being the union of the two.
 test fn a_pure_handler_whose_startup_alone_demands_an_admitted_effect_is_admitted() -> CompileFixtureRow {
   let startup = concat("Present \{ value: NativeIngressStartup \{ fold: ", concat(nipw_ref(module_path: "nipw.serve", decl_name: "boot"), ", bound: 30 \} \}"))
   let descriptor = nipw_descriptor(module_path: "nipw.serve", binding: nipw_ref(module_path: "nipw.serve", decl_name: "ingress"), handler: nipw_ref(module_path: "nipw.serve", decl_name: "handle"), startup: startup)
@@ -165,8 +109,6 @@ test fn a_pure_handler_whose_startup_alone_demands_an_admitted_effect_is_admitte
   let boot = "fn boot(executable_octets: List<Int>) -> NativeServeStartup<String> \{\n  let r = Clock.Now()\n  NativeServeStartupPassed \{ line: r.timestamp, value: r.timestamp \}\n\}\n"
   nipw_admitted(fixture: nipw_run(entry_source: nipw_with(descriptor: descriptor, driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: handler, extra: boot, imports: "import extdeps.clock \{ Clock \}\n"), peers: [inline_fixture_module_at(path: "extdeps/clock.dag", content: nipw_clock_source)]))
 }
-
-// ── REDS ───────────────────────────────────────────────────────────────────────────────────────
 
 test fn a_program_reference_to_an_undeclared_descriptor_refuses() -> CompileFixtureRow {
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: "", driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
@@ -186,8 +128,6 @@ test fn a_program_reference_to_a_field_rather_than_the_whole_declaration_refuses
   )
 }
 
-// A descriptor typed by a HOMONYM of NativeIngressProgram (same spelling, same fields, another
-// module) is not a program. RESTORED (round-4, option (a)) with the isolated program-lookalike.
 test fn a_descriptor_typed_by_a_homonym_of_the_program_type_refuses() -> CompileFixtureRow {
   let descriptor = "data program: NativeIngressProgram = NativeIngressProgram \{\n  binding: DeclarationRef \{ module_path: \"nipw.serve\", decl_name: \"ingress\", field: WholeDeclaration \},\n  handler: DeclarationRef \{ module_path: \"nipw.serve\", decl_name: \"handle\", field: WholeDeclaration \},\n  startup: Absent,\n\}\n"
   let src = concat("module nipw.serve\nimport std.decl_ref \{ DeclarationRef, WholeDeclaration \}\nimport std.compiler_entry \{ CompilerEntryDriver, NativeIngressDriver \}\nimport nipw.lookalike \{ NativeIngressProgram \}\nimport extdeps.http.server \{ ServeWireResponse \}\nimport gunbc.http_ingress \{ HttpIngressAdmission, HttpIngressRefused \}\n",
@@ -197,7 +137,6 @@ test fn a_descriptor_typed_by_a_homonym_of_the_program_type_refuses() -> Compile
   )
 }
 
-// The only way to write a reference cycle: the binding reference names the descriptor itself. It is the wrong kind.
 test fn a_binding_reference_naming_the_descriptor_itself_refuses_as_the_wrong_kind() -> CompileFixtureRow {
   let descriptor = nipw_descriptor(module_path: "nipw.serve", binding: nipw_ref(module_path: "nipw.serve", decl_name: "program"), handler: nipw_ref(module_path: "nipw.serve", decl_name: "handle"), startup: "Absent")
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: descriptor, driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
@@ -205,9 +144,6 @@ test fn a_binding_reference_naming_the_descriptor_itself_refuses_as_the_wrong_ki
   )
 }
 
-// The ingress constructor returns a HOMONYM admission (identity, not shape, is what the route
-// checks). RESTORED (round-4, option (a)) with the isolated admission-lookalike whose variants
-// agree with the real gunbc.http_ingress stub.
 test fn a_constructor_returning_a_homonym_admission_refuses() -> CompileFixtureRow {
   let src = concat("module nipw.serve\nimport std.decl_ref \{ DeclarationRef, WholeDeclaration \}\nimport std.compiler_entry \{ CompilerEntryDriver, NativeIngressDriver, NativeIngressProgram \}\nimport extdeps.http.server \{ ServeWireResponse \}\nimport nipw.lookalike \{ HttpIngressAdmission, HttpIngressRefused \}\n",
     concat(nipw_default_descriptor(module_path: "nipw.serve"), concat("data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver \{ program: ", concat(nipw_program_ref(), concat(" \}\n",

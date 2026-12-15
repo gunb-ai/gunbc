@@ -1,15 +1,5 @@
 module gunbc.provisioning.ubuntu_network_origin_observation
 
-// SEAM: extdeps keeps what Canonical publishes; gunbc keeps what we concluded. The kernel and
-// initrd digests below were extracted by us from inside the ISO by a procedure we wrote, with no
-// upstream digest to cite, so we are the authority for them (hence TranscribedUncited), and what a
-// mirror served when we fetched and hashed it is our observation (gunbc.design_argument::external_upstreams, External upstream
-// decomposition; 3b External facts). The verdict is descriptive only: it never says an origin is
-// admitted or selected; the first thing that decides from it is the later install step.
-// CONSUMER (gunbc.design_argument::consumption): consumed by its witness in this change; executing consumer is a declared
-// later change of cut 6 of gunbc.plans.physical_machine_boot_program (deleted 2026-11-08) (the PXE-edge provisioning arm
-// and the wet install step that calls verify_ubuntu_network_origin).
-
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import std.measure { ByteSize, FiniteByteSize, byte_size_count, finite_byte_size, finite_byte_size_count, positive_measure_count }
@@ -32,14 +22,6 @@ import extdeps.provisioning.ubuntu_install_media {
   ubuntu_install_media_mirror_url,
 }
 
-// MIXED PROVENANCE, SO TWO STANDINGS. A pin's digest and its size can come from different places:
-// for the ISO the digest is Canonical's (CitedToAuthority, SHA256SUMS) while the byte count is
-// OUR measurement of what the mirror served; for the casper members both are ours. One standing
-// for the pin would let a measured size wear a citation it does not have (gunbc.design_argument::epistemic_humility). The size is
-// std.measure FiniteByteSize, so an empty artefact has no constructor rather than a check. The
-// constructor takes the hex, not a Digest, so a sha512 pin has no spelling, and a hex that
-// std.content_hash sha256_hex_digest refuses returns absence; the stored digest is built from the
-// validated value. A second algorithm is a second constructor when an upstream publishes one.
 type PinnedArtefact sole_constructor {
   digest: Digest
   digest_standing: CitedFigureStanding
@@ -59,12 +41,6 @@ type OriginArtefactRole
   | OriginInitrd
   | OriginInstallerFilesystem
 
-// THE ARCHITECTURE IS NOT A PARAMETER. It is read from the installer-media row (the one Ubuntu
-// architecture authority, extdeps.provisioning.ubuntu_install_media) instead of a second field that
-// could disagree with it, so an arm64 origin and an amd64 origin are two rows of pins through one
-// constructor, never two constructors. The installer filesystem pin is derived from the media
-// row, whose digest and SHA256SUMS authority are Canonical's, so no second ISO digest is authored
-// here; only its size is ours, read from the mirror.
 type UbuntuNetworkOrigin sole_constructor {
   installer_media: UbuntuInstallMediaArtifactRow
   kernel: PinnedArtefact
@@ -72,7 +48,6 @@ type UbuntuNetworkOrigin sole_constructor {
   installer_filesystem: PinnedArtefact
 }
 
-// AN ORIGIN IS BUILT ONLY OVER A PUBLISHED MEDIA ROW: one assembled elsewhere is absence, never an origin.
 fn ubuntu_network_origin(media: UbuntuInstallMediaArtifactRow, installer_size: FiniteByteSize, kernel: PinnedArtefact, initrd: PinnedArtefact) -> UbuntuNetworkOrigin? {
   if ubuntu_install_media_row_is_published(row: media) == false {
     Absent
@@ -91,15 +66,10 @@ fn ubuntu_network_origin(media: UbuntuInstallMediaArtifactRow, installer_size: F
   }
 }
 
-// WHAT A FETCH-AND-HASH PRODUCED FOR ONE ARTEFACT. Not fetching is a reading, not an error.
 type ArtefactReading
   = ArtefactRead { digest: Digest, size: ByteSize }
   | ArtefactNotFetched { why: NonEmptyStr }
 
-// VERIFIABLE OR REFUSED. Observed means every artefact was read and equals its pin; a mirror that
-// serves other bytes is Mismatch, which can never be mistaken for Observed, and an artefact nobody
-// fetched is Unfetched, which is not a pass either. A mismatch outranks an unfetched artefact: a
-// known-wrong file must not be hidden behind one that was not read.
 type OriginVerification
   = OriginObserved { origin: UbuntuNetworkOrigin }
   | OriginUnfetched { role: OriginArtefactRole, why: NonEmptyStr }
@@ -144,9 +114,6 @@ fn verify_ubuntu_network_origin(origin: UbuntuNetworkOrigin, kernel: ArtefactRea
   }
 }
 
-// The re-derivation procedure for every figure here that is ours: the ISO's byte count and the
-// casper members' digests and byte counts. The URL and file name derive from the media row through
-// ubuntu_install_media (the cdimage path redirects, hence -fL).
 fn ubuntu_origin_read_obligation(media: UbuntuInstallMediaArtifactRow) -> NonEmptyStr {
   let url = ubuntu_install_media_mirror_url(artifact: media, mirror: ubuntu_install_media_publishing_mirror(arch: media.architecture))
   let file = ubuntu_install_media_filename(artifact: media)
@@ -183,7 +150,6 @@ fn ubuntu_noble_arm64_initrd_pin() -> PinnedArtefact? {
   )
 }
 
-// The origin row, absent if any literal above fails a constructor's own admission.
 fn ubuntu_noble_arm64_network_origin() -> UbuntuNetworkOrigin? {
   match ubuntu_noble_arm64_kernel_pin() {
     Present { value: k } => match ubuntu_noble_arm64_initrd_pin() {
@@ -199,15 +165,6 @@ fn ubuntu_noble_arm64_network_origin() -> UbuntuNetworkOrigin? {
   }
 }
 
-// ── amd64 ────────────────────────────────────────────────────────────────────────────────────────
-// Read on 2026-10-24 from ubuntu-24.04.3-live-server-amd64.iso, whose sha256 equals the line in
-// releases.ubuntu.com/24.04.3/SHA256SUMS under a good signature from the CD image key named in
-// extdeps.provisioning.ubuntu_install_media ubuntu_cd_image_signing_key_fingerprint. The casper members
-// were read out of the ISO9660 tree. The loader members were read out of the pool .debs, each of whose
-// sha256 equals its line in the ISO's main/binary-amd64/Packages.gz, whose sha256 equals its line in the
-// ISO's dists/noble/Release, which verifies under the same key.
-// ONE PROCEDURE FOR EVERY ARCHITECTURE'S MEMBERS: the media row names the ISO and its port, so the
-// Packages index the obligation cites is that row's.
 fn ubuntu_member_read_obligation(media: UbuntuInstallMediaArtifactRow, member: NonEmptyStr) -> NonEmptyStr {
   join([
     ubuntu_origin_read_obligation(media: media) as String,
@@ -262,8 +219,6 @@ fn ubuntu_noble_amd64_network_origin() -> UbuntuNetworkOrigin? {
   }
 }
 
-// A SERVED MEMBER OF A PINNED BLOB, by the path the chain serves it at. grub.cfg has no pin here: it is
-// rendered by the edge, so its digest is the digest of that rendering, never a transcribed figure.
 type UbuntuNetworkBootMemberPin {
   served_path: NonEmptyStr
   pin: PinnedArtefact
@@ -276,8 +231,6 @@ fn member_pin(served_path: NonEmptyStr, pin: PinnedArtefact?) -> List<UbuntuNetw
   }
 }
 
-// One pin per pinned blob member of the amd64 chain; a literal a constructor refuses drops out, and a
-// consumer that needs every member refuses on the missing path rather than serving without it.
 fn ubuntu_noble_amd64_network_boot_member_pins() -> List<UbuntuNetworkBootMemberPin> {
   member_pin(served_path: "bootx64.efi", pin: ubuntu_noble_amd64_shim_pin())
     + member_pin(served_path: "grubx64.efi", pin: ubuntu_noble_amd64_network_grub_pin())
@@ -285,15 +238,6 @@ fn ubuntu_noble_amd64_network_boot_member_pins() -> List<UbuntuNetworkBootMember
     + member_pin(served_path: "initrd", pin: ubuntu_noble_amd64_initrd_pin())
 }
 
-// ── arm64, 24.04.3 ───────────────────────────────────────────────────────────────────────────────
-// Read on 2026-10-28 from ubuntu-24.04.3-live-server-arm64.iso. Its sha256 equals the line in
-// cdimage.ubuntu.com/releases/24.04/release/SHA256SUMS, and SHA256SUMS.gpg verified good under the CD image
-// key named in extdeps.provisioning.ubuntu_install_media ubuntu_cd_image_signing_key_fingerprint. The casper
-// members were read out of the ISO9660 tree (Rock Ridge names). The loader members were read out of the pool
-// .debs. Each .deb's sha256 equals its line in the ISO's main/binary-arm64/Packages.gz; Packages.gz's sha256
-// equals its line in the ISO's dists/noble/Release; and Release.gpg verified good under the same key.
-// grubnetaa64.efi.signed carries the embedded prefix /grub. This is the 24.04.3 point release, the one the
-// amd64 chain serves, beside the 24.04.5 arm64 origin above.
 fn arm64_2404_3_pin(hex: NonEmptyStr, size: Int, member: NonEmptyStr) -> PinnedArtefact? {
   media_member_pin(media: noble_numbat_2404_3_live_server_arm64, hex: hex, size: size, member: member)
 }
@@ -321,32 +265,12 @@ fn ubuntu_noble_2404_3_arm64_network_boot_member_pins() -> List<UbuntuNetworkBoo
     + member_pin(served_path: "arm64/initrd", pin: ubuntu_noble_2404_3_arm64_initrd_pin())
 }
 
-// THE LIVE-SESSION PACKAGE PRESENCE, cited to Canonical's published live-server manifest. This is a
-// PACKAGE-FACT observation, distinct from the artefact digest pins above: it records that a named package at
-// a version ships in the image, NOT a digest we pin. The diskless runner's boot stage
-// (gunbc.runner.runner_host_medium runner_host_fleet_authorized_keys_command) enables the image's OWN
-// ssh.service to authorize the fleet roster, and that only holds if openssh-server is present in the image --
-// so this is the standing that observation makes available to that stage. Live-session ACTIVATION is split:
-// what THIS change establishes by EXECUTION is only the LOCAL fact -- the stage's `systemctl is-active` read-back
-// proves ssh.service came up in the live session. The FURTHER fact, that the fleet transport actually dials in
-// and authenticates as the automation principal under the pinned host key, is NOT claimed to exist: the host's
-// static anchor is absent (as on mtcollins1 today), so gunbc.host.anchored_host_transport refuses BEFORE contact
-// and no authenticated boot read-back has been observed; supplying that anchor is outside this change. So
-// presence is cited here, local activation is executed by the stage, and the authenticated leg is a stated
-// frontier, not transcribed as done (gunbc.design_argument::epistemic_humility / fail_closed). CitedToAuthority,
-// not TranscribedUncited: the source is Canonical's manifest, not a measurement we took.
 type LiveSessionPackagePresence sole_constructor {
   package_name: NonEmptyStr
   version: NonEmptyStr
-  // ONE authority carrier, not two (gunbc.design_argument::single_authority). CitedFigureStanding's
-  // CitedToAuthority arm ALREADY holds the ExternalAuthority, so a separate `authority:` field would be a
-  // second place that independently decides the citation and could be set to a different value than the
-  // standing -- a fork. The standing IS the authority; every sibling observation carries it this way.
   standing: CitedFigureStanding
 }
 
-// Canonical's published manifest for the arm64 live-server image -- the authority the package presence is
-// cited to. Same point-release directory the casper pins describe.
 data ubuntu_noble_2404_3_live_server_arm64_manifest_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -354,21 +278,8 @@ data ubuntu_noble_2404_3_live_server_arm64_manifest_authority: ExternalAuthority
   }
 }
 
-// openssh-server 1:9.6p1-3ubuntu13.13 (with openssh-sftp-server + openssh-client) appears in the manifest.
-// STANDING, verbatim: present in the published live-server image manifest; live-session activation not
-// established by this source. Fetched 2026-11-08 ~01:45Z, 671 lines, manifest sha256
-// 65573d3085ebf932007ad2f540c0380504c6d4af4f417c8e1a8b9d8e68089ade; the release dir's SHA256SUMS pins the
-// ISO as 2ee2163c9b901ff5926400e80759088ff3b879982a3956c02100495b489fd555. The manifest does not say which
-// squashfs layer the package sits in, hence presence-not-activation.
 data openssh_server_live_session_observation: LiveSessionPackagePresence = LiveSessionPackagePresence {
   package_name: "openssh-server" as NonEmptyStr,
   version: "1:9.6p1-3ubuntu13.13" as NonEmptyStr,
   standing: CitedToAuthority { authority: ubuntu_noble_2404_3_live_server_arm64_manifest_authority },
 }
-
-// CONSUMER (gunbc.design_argument::consumption): read by test.claim.runner.runner_host_medium_fleet_keys_witness
-// `the_openssh_presence_the_boot_stage_relies_on_is_cited_to_the_manifest`, which asserts this row's package +
-// version + citation locator are exactly what the boot stage relies on when it enables the image's OWN
-// ssh.service -- so the stage's standing to depend on openssh-server flows through THIS modelled row (an
-// executing claim), not through a `//` comment. Presence only; the stage's `systemctl is-active` read-back
-// establishes activation by execution (gunbc.design_argument::fail_closed).

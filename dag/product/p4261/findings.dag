@@ -85,15 +85,6 @@ import product.p4261.evidence {
   net_assessment,
 }
 
-// WHAT THE P4261 RECORDS ESTABLISH, AS TYPED RESULTS A CONSUMER READS BEFORE ANYTHING IS RENDERED.
-// product.p4261.readings and product.p4261.evidence interpret selected observations; this module
-// names the findings consumers cite and judges each into a typed result; product.p4261.report only
-// renders a judgment it is handed, so rewording, omitting or translating a sentence cannot change
-// whether a finding holds. A consumer that decides (the private qualification) asks
-// finding_established here; one that shows text asks the report.
-//
-// A consumer cites ONE finding, not the whole carrier report, so that removing or contradicting that
-// fact reopens that consumer and nothing else.
 type CarrierFinding
   = J20ContactInventory
   | J20InventoryMatchesRevision
@@ -109,24 +100,14 @@ type CarrierFinding
   | CarrierPhaseObserved { key: NonEmptyStr }
   | ProtectedInputBusInPhase { key: NonEmptyStr }
   | RevisionNetPropositionSupported { key: NonEmptyStr }
-  // EVERY IMAGE-READING ON THE BOARD -- designator rows and marking rows -- rests on bytes we hold for it.
-  // NO PAYLOAD: which frames exist for a board is one fact with one home (product.p4261.photograph_store),
-  // and a finding that took a frame list as an argument would hand the verdict to whoever passed it -- a
-  // private strategy, a fixture, a stale copy. The store-stays-a-parameter control lives one level down, at
-  // product.p4261.evidence's `judge_image_readings(store:, layout:)`, where it is a check on the judgement.
   | ReadingsRestOnStoredFrames
 
-// THE J20 OBSERVATION A J20 FINDING RESTS ON, captured with the judgment so that its rendering needs no
-// second look at the board: the census as recorded, its observed inventory, and the caliper spans'
-// fit to the pitches J20's family could have.
 type J20ObservationContext {
   census: ConnectorPositionCensus
   observed: ObservedInventory
   calipers: List<PitchFit>
 }
 
-// ONE FINDING, JUDGED: the typed result it rests on, with what its rendering needs. A component finding
-// whose component is not in the board's observation is NotAComponent, never a guess.
 type FindingJudgment
   = J20InventoryJudged { recount: RecountStanding, agreement: InventoryAssessment?, context: J20ObservationContext }
   | J20AgreementJudged { agreement: InventoryAssessment?, context: J20ObservationContext }
@@ -192,11 +173,6 @@ fn judge_finding(layout: CarrierLayoutObservation, f: CarrierFinding) -> Finding
   }
 }
 
-// WHETHER THE FINDING HOLDS, from its typed result alone, exhaustively. "Established" means this finding
-// is established -- a switch read blocking, a pin read below its threshold, a phase classified, a
-// reconstructed wiring proposition supported by the board as received -- not
-// that the hardware is healthy or any operation authorized. The J20 inventory finding rests on the
-// recount, never on whether the revision agrees; an identification on whether its arm establishes one.
 fn finding_established(j: FindingJudgment) -> Bool {
   match j {
     J20InventoryJudged { recount, agreement: _, context: _ } => match recount {

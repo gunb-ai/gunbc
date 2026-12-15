@@ -6,24 +6,6 @@ import gunbc.guarantee_stall { GuaranteeStall, UncountedNotEnumerable, climbs_wh
 import gunbc.rung_climb { ClimbableButUnbuilt, TriggerAdmitted }
 import extdeps.proxy.openresty { nginx_token }
 
-// FILED AS A STALL, NOT A RUNG DROP: the stronger rung (constructor-only admission) was NEVER held
-// for these brands, so declaring a drop would invent a rung to drop from (gunbc.guarantee_stall's
-// own correction, and gunbc.design_argument::guarantee_ladder (no silent regression): a drop asserts a regression that nothing here regressed).
-//
-// WHAT THE MECHANISM IS — extdeps.proxy.openresty's two token brands are admitted by whitelisted
-// CONSTRUCTORS: nginx_token and nginx_variable refuse a value whose every character is not in the
-// admitted class (alphanumeric plus - . / : _ for tokens; letters, digits and _, starting at a
-// letter, for Lua variable names). The emitted nginx/Lua text interpolates the brands verbatim, so a
-// value that got in through a constructor cannot carry a quote, a semicolon, a comment, a block
-// brace or whitespace.
-//
-// WHAT IT DOES NOT DO — the brands are not enforced: a cast elsewhere puts an unchecked string into
-// an NginxToken or NginxVariable and renders it unescaped into the emitted config. That is the drop,
-// and it is demonstrated, not asserted, by test.claim.serving.router_proxy_config_witness
-// ::a_forced_cast_bypasses_the_constructor_and_renders_unescaped, which pins what such a cast
-// renders today. That test is the red control: it goes RED when the refusal lands, which is its
-// declared purpose, and its green-now state is what keeps this row outstanding.
-
 data nginx_token_validator_not_constructor_stall: GuaranteeStall = GuaranteeStall {
   subject: "a value interpolated into emitted nginx or Lua text can bypass the checking constructors by a cast, so the emitted config's injection-freedom holds by convention rather than by construction",
   current: Mitigatable,
@@ -33,9 +15,6 @@ data nginx_token_validator_not_constructor_stall: GuaranteeStall = GuaranteeStal
   next_rung_trigger: climbs_when(capability: "A CAST INTO THE NginxToken OR NginxVariable BRAND IS REFUSED WHERE THE BRAND IS DECLARED — the checked constructor is the ONLY route to a value of the type, so no call site can mint a token by naming a string. Demonstrated by the pinned red control flipping: test.claim.serving.router_proxy_config_witness ::a_forced_cast_bypasses_the_constructor_and_renders_unescaped currently renders the injected quote and is expected to go RED at the climb. Naming the brand's own declaration here would state nothing about whether the refusal exists: the declaration is already present and the guarantee is not")
 }
 
-// THE TRIGGER IS CONSUMED, NOT JUST WRITTEN: the same admission fold the census witness runs over
-// the whole roster runs over this row. An empty capability — the untracked stall gunbc.design_argument::guarantee_ladder (no untracked stall) forbids —
-// reds here.
 test fn the_stall_trigger_is_admitted() -> Bool {
   match stall_trigger_admission(s: nginx_token_validator_not_constructor_stall) {
     TriggerAdmitted => true
@@ -43,8 +22,6 @@ test fn the_stall_trigger_is_admitted() -> Bool {
   }
 }
 
-// THE REFUSAL BELOW THE STALL REALLY IS CONSTRUCTION: the whitelist refuses, per character, a quote
-// the emitted text could never survive.
 test fn a_delimiter_never_passes_construction() -> Bool {
   match nginx_token(text: "a'b") { Absent => true Present { value: _ } => false }
 }

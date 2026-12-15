@@ -19,64 +19,6 @@ import v2.workflow.required_floor {
   claim_ceiling_eval_step_budget
 }
 
-// WHICH CEILING A CHANGED COST-DEBT WITNESS IS JUDGED AGAINST (operator ruling, 2026-09-19, relayed
-// by proud-tern-736): "NARROW YES. A touched cost-debt witness keeps its rostered budget tier ONLY
-// when the edit's sole change is removing test-fn references (conjuncts/calls); any other edit to it
-// still re-judges at the new-witness tier."
-//
-// A COST-DEBT ROW HAS NO TIER OF ITS OWN, so "rostered tier" needs a reading, and this is it. The
-// grandfathered cut (`v2.workflow.floor_grandfathered_roster`) took only identities the floor
-// PLANNED, and a debt row is never planned -- it is withheld (`DeclinedCostDebt`). The budget it was
-// withheld against is the ceiling of its era, the 500ms-equivalent `GrandfatheredTier`, so that is
-// the tier a pure removal keeps. The row still EXECUTES for its verdict: the 2026-08-30 rule that a
-// changed witness must answer stands, and keeping the row withheld would pass an edited witness by
-// not running it (snappy-koi-46, 2026-09-19). The wall deadline stays armed on both arms.
-//
-// "PURE REMOVAL" IS DECIDED FROM STRUCTURE AND FROM NOTHING THE AUTHOR WRITES. Both sides of the
-// declaration are read through the corpus's own lexer (`v2.compiler.tokenize` over
-// `dag_language_model`), and the head token stream must be the base stream with one or more WHOLE
-// CALL CONJUNCTS deleted and nothing else changed -- so the head's references are a subset of the
-// base's by construction. A conjunct is `&& path(args)` (trailing) or `path(args) &&` (leading),
-// with `path` one or more dotted identifiers and `args` balanced. Signature, literals, operators,
-// order and every surviving token must be identical. Any other difference, including an edit that
-// removes a conjunct AND adds anything, re-judges.
-//
-// PRECEDENCE IS WHY THE NEIGHBOURS ARE CHECKED, not only the deleted tokens. Deleting `&& f()` from
-// `a && f() == b` leaves `a == b`, which is not `a` with a conjunct removed. So a trailing deletion
-// must be followed by a token that binds no tighter than `&&` (another `&&` or `||`, a closing
-// bracket, a comma, an identifier starting the next arm, or the end), and a leading deletion must be
-// preceded by one that opens an operand (`(`, `{`, `[`, `,`, `=`, `=>`, `&&`, `||`, `if`, `then`,
-// `else`, `return`, or the start). Everything outside those sets refuses: the lists are allowlists,
-// so an unforeseen neighbour re-judges rather than keeps the tier.
-//
-// THIS IS A DIVERGENCE FROM THE GRAMMAR, STATED WITH ITS REASON (review 68240). The two allowlists
-// and the declaration scan re-state, lexically, facts `v2.extdeps.languages.dag`'s grammar owns --
-// what is a conjunct of an `&&` chain, where a declaration ends. The faithful reading compares the
-// parsed conjunct lists of the `test fn` at base and head through `v2.compiler.parse`. It is not
-// used because it does not fit the floor this rule serves: parsing two one-line `test fn`s through
-// `parse_module` measured above the NEW-WITNESS eval-step ceiling on its own, before any tree walk,
-// so no witness of a parse-based rule could run on the required floor, and preparing the grammar
-// explicitly cost roughly ten times that ceiling. Re-derive both by running a claim that parses two
-// such sources under `claim_batch` and reading its `eval_steps`. The lexical reading is the
-// conservative one -- every neighbour it does not list re-judges -- so the divergence can only
-// withhold the grandfathered tier, never grant it wrongly.
-//
-// DISSOLVES WHEN parsing a single `test fn` declaration at base and head fits inside the new-witness
-// ceiling with room for its tree walk -- a served prepared grammar, or a declaration-grain parse
-// entry. Then this module compares parsed conjunct lists and resolves callees through the resolved
-// namespace, and the allowlists, `decl_scan_step` and the import scan are deleted rather than kept
-// beside the parse.
-//
-// THE CALLEE MUST BE A TEST FN, as the ruling says. Every removed call is resolved lexically against
-// the base file and must name an identity in the floor's own discovered test-fn population; a call
-// that resolves to anything else, or to nothing, re-judges (see `removed_call_is_test_fn`).
-//
-// THE HOST'S SHARE IS READING THE HEAD FILE, KNOWING WHICH WITNESS SITES ARE CHANGED DEBT ROWS, AND
-// PASSING THE FLOOR'S DISCOVERED TEST-FN IDENTITIES, which it already holds.
-// The base is read here (`git.Core.Show` at the floor's resolved comparison base, the same read
-// `v2.workflow.floor_diff_observe` `floor_run_base_file_read` performs), and the decision and
-// the tier are this module's.
-
 type CostDebtEditReJudgeCause =
     WitnessNotDeclaredAtBase
   | WitnessNotDeclaredAtHead
@@ -114,8 +56,6 @@ fn cost_debt_edit_label(edit: CostDebtWitnessEdit) -> String {
   }
 }
 
-// ---- tokens of one declaration ----
-
 fn cost_debt_edit_source_tokens(source: String, rules: LexRules) -> Optional<List<Token>> {
   match tokenize(text: source, file: ^cost_debt_edit_source, rules: rules) {
     Accepted { value: stream, diagnostics: _ } => optional_present(value: token_stream_all(stream: stream))
@@ -131,8 +71,6 @@ type DeclScanPhase =
   | DeclInBody { depth: Int }
   | DeclDone
 
-// `tokens` is accumulated IN REVERSE (cons, then one `list_reverse` at the end): an append per
-// token would copy the accumulator every step, the quadratic shape gunbc.design_argument::how_to_work always fixes.
 type DeclScan {
   phase: DeclScanPhase
   tokens: List<Token>
@@ -185,8 +123,6 @@ fn decl_scan_step(acc: DeclScan, tok: Token, function: String) -> DeclScan {
   }
 }
 
-// The whole `test fn <function> ... { ... }` declaration, signature included, so a signature edit
-// is a difference like any other. Absent when the declaration is not found closed.
 fn cost_debt_edit_decl_tokens(tokens: List<Token>, function: String) -> Optional<List<Token>> {
   let scan = fold(tokens, init: DeclScan { phase: DeclSeeking {}, tokens: [] }, f: fn(acc, tok) {
     decl_scan_step(acc: acc, tok: tok, function: function)
@@ -200,8 +136,6 @@ fn cost_debt_edit_decl_tokens(tokens: List<Token>, function: String) -> Optional
     DeclInBody { depth: _ } => optional_absent()
   }
 }
-
-// ---- the removal walk ----
 
 type ConjunctForm =
     TrailingConjunct
@@ -227,8 +161,6 @@ type RemovalWalk {
   removed_calls: List<RemovedCall>
 }
 
-// One deleted call, as authored. A dotted path names its module in full; a bare name is resolved
-// against the base file (its own module, then its import blocks) by `removed_call_candidates`.
 type RemovedCall {
   path: String
   dotted: Bool
@@ -271,7 +203,6 @@ fn removal_walk_with_phase(w: RemovalWalk, phase: RemovalPhase) -> RemovalWalk {
   RemovalWalk { head: w.head, phase: phase, removed: w.removed, prev_kept: w.prev_kept, follower_pending: w.follower_pending, call_path: w.call_path, call_dotted: w.call_dotted, removed_calls: w.removed_calls }
 }
 
-// The removed call's path, as authored: one identifier, or dotted identifiers.
 fn removal_walk_start_call(w: RemovalWalk, form: ConjunctForm, name: String) -> RemovalWalk {
   RemovalWalk { head: w.head, phase: WalkCallName { form: form }, removed: w.removed, prev_kept: w.prev_kept, follower_pending: w.follower_pending, call_path: name, call_dotted: false, removed_calls: w.removed_calls }
 }
@@ -363,10 +294,6 @@ fn removal_walk_step(w: RemovalWalk, b: Token) -> RemovalWalk {
   }
 }
 
-// THE DECISION OVER TWO TOKEN STREAMS. The claim-grain interface: witnesses supply the streams'
-// sources directly (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface).
-// Resolve removed calls only after the token walk establishes a nonempty conjunct removal.
-// Other edits already have a final refusal and need no whole-file import scan.
 fn cost_debt_edit_from_decl_tokens(
   base: List<Token>,
   head: List<Token>,
@@ -404,16 +331,6 @@ fn cost_debt_edit_from_decl_tokens(
     }
   }
 }
-
-// ---- resolving a removed call against the base file ----
-//
-// THE RULING NAMES TEST-FN REFERENCES, AND THIS IS WHERE THAT NARROWING IS ENFORCED (snappy-koi-46,
-// 2026-09-19). A removed call qualifies only when it resolves to an identity in the floor's own
-// discovered test-fn population, which the host passes in unchanged. Resolution is lexical over the
-// base file: a dotted path is taken as fully qualified; a bare name is tried as a test fn of the
-// witness's own module, then through every `import M { name }` block. An aliased import (`as`) is
-// dropped rather than followed, so its callee resolves to nothing and the edit re-judges. Anything
-// that does not resolve re-judges: the failure direction is always the stricter tier.
 
 type ImportedName {
   local: String
@@ -482,9 +399,6 @@ fn import_scan_step(acc: ImportScan, tok: Token) -> ImportScan {
   }
 }
 
-// A dotted path is identifiers SEPARATED BY DOTS: `expect_segment` is true at the start and after a
-// dot, so an identifier arriving where a dot was due ends the path rather than joining it (the
-// header `module m` followed by `test fn` is the module `m`, not `m.test`).
 type ModuleScan =
     ModuleSeeking
   | ModuleReading { path: String, expect_segment: Bool }
@@ -538,9 +452,6 @@ fn removed_call_is_test_fn(call: RemovedCall, resolution: BaseResolution, test_f
   }
 }
 
-// THE DECISION OVER TWO FILE SOURCES, which is what the witnesses exercise and what the wet entry
-// below calls once the base is read.
-// The language model is built ONCE per decision and lent to both sides.
 fn cost_debt_edit_from_sources(
   base_source: String,
   head_source: String,
@@ -554,8 +465,6 @@ fn cost_debt_edit_from_sources(
     function: function, test_fn_identities: test_fn_identities)
 }
 
-// File tokenization is shared by all changed identities in one observed file pair.
-// Each declaration still receives its own edit decision and ceiling.
 fn cost_debt_edit_from_file_tokens(
   base_tokens: Optional<List<Token>>,
   head_tokens: Optional<List<Token>>,

@@ -27,20 +27,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE TABLE `ipmitool hpm check` PRINTS: the PICMG HPM.1 component-properties query as ipmitool
-// renders it. The layout is self-observed, not read from ipmitool's source:
-// extdeps.bmc.ipmitool_observed_output ipmitool_hpm_check_bmc0_32 (mtcollins1, BMC 0.32, 2026-10-02)
-// is its one capture. One row per component: `|ID|Name|Active|Backup|Deferred|`, a leading `*` on the
-// ID when the component requires a payload cold reset, and `---.-- --------` for a version the
-// controller does not hold.
-//
-// A VERSION CELL IS KEPT AS THE CONTROLLER RENDERED IT ("0.32 01112100"). The eight hex digits are the
-// component's auxiliary firmware revision bytes, and no public source this repository cites fixes
-// their meaning per component, so nothing here decodes them.
-//
-// ONLY THE CHECK VARIANT IS READ. During an upgrade ipmitool prints the same table with a `File`
-// column and a progress column in place of Backup and Deferred; that table answers a different
-// question and refuses here by name.
 type HpmVersionCell
   = HpmVersionHeld { rendering: NonEmptyStr }
   | HpmVersionAbsent
@@ -61,8 +47,6 @@ type HpmCheckTable
 
 data hpm_version_absent_rendering: NonEmptyStr = "---.-- --------"
 
-// A HELD CELL IS `<major>.<minor> <aux>`: major and minor nonnegative decimal, aux exactly eight hex
-// digits (the HPM.1 auxiliary firmware revision bytes). Anything else is not a version cell.
 fn hpm_digit(c: String) -> Bool {
   c >= "0" && c <= "9"
 }
@@ -192,9 +176,6 @@ fn hpm_version_cell_text(c: HpmVersionCell) -> String {
   }
 }
 
-// ONE COMPONENT BY THE NAME THE CONTROLLER PRINTS. A name the table does not list REFUSES, typed and
-// carrying what was listed: reading it as "no version" would let a misspelled route report a target
-// as unread forever without anything saying the route, not the target, was wrong.
 type HpmComponentSelection
   = HpmComponentSelected { row: HpmComponentRow }
   | HpmComponentNotListed { name: NonEmptyStr, listed: List<NonEmptyStr> }
@@ -209,8 +190,6 @@ fn hpm_component_named(rows: List<HpmComponentRow>, name: NonEmptyStr) -> HpmCom
   }
 }
 
-// ONE COMPONENT PER NAME AND PER ID: a table naming either twice does not say which row is the
-// component, so it is not read.
 fn hpm_duplicate(rows: List<HpmComponentRow>) -> NonEmptyStr? {
   match filter(rows, r => count(filter(rows, x => (x.name as String) == (r.name as String))) > 1).first() {
     Present { value: r } => Present { value: concat(concat("the component table names '", r.name as String), "' twice") as NonEmptyStr }

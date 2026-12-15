@@ -6,15 +6,8 @@ import gunbc.live_deploy.spec { DeploymentSpec }
 import gunbc.live_deploy.candidate_identity { CandidateRelease }
 import gunbc.live_deploy.member_identity { ReleaseEffectPlan }
 
-// WHETHER THE ROUTE THAT REACHED THIS APPLY HOLDS AN APPROVAL, supplied by that route and carried on the
-// warrant to the one place that selects the legs (gunbc.live_deploy.apply_legs deploy_apply_leg_selection).
-// gunbc.design_ruling labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03: an apply whose
-// legs derive a witness runs only under an approval its route holds, so the selection reads this fact and
-// refuses the witnessed arm when the route holds none, rather than any route-side gate guessing the legs.
 type RouteApproval
-  // The route runs behind an approval it names (the srv1 root-mutation job's job-filed approval).
   = RouteHoldsApproval { route: NonEmptyStr, approval: NonEmptyStr }
-  // The route runs with no approval at all (the operator's local route).
   | RouteHoldsNoApproval { route: NonEmptyStr }
 
 fn route_approval_route(a: RouteApproval) -> NonEmptyStr {

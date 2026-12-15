@@ -17,18 +17,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Executes floor_discovery_producer.dag on fixtures: the owned-data transport projection, the
-// marker supply through a real directory walk, and the file-versus-directory admission of the host's
-// failure kind, plus the per-file text scans the producer still owns (wire-contract placement and
-// the live-tree disposition row) with RED perturbation controls. Producer authority is exercised
-// here; the Rust bridge cross-checks (discover_floor_witness_roster, scan_wire_contract_decl_names)
-// are named in gunbc.floor.floor_discovery_scaffold and proven by cargo test sidecar_placement_hygiene_tests
-// in cli_run.rs on the same fixture spellings.
-//
-// A test is a declaration carrying the authored `test` marker, and nothing else, so no fixture here
-// can make a file a test by its name: the marked names are the SUPPLIED value, and each rule is
-// exercised by changing what is supplied.
-
 test fn floor_entry_resolution_host_boundary_is_declared() -> Bool {
   floor_entry_resolution_host_boundary_discriminator == "resolve_workspace_entry"
     && string_contains(
@@ -49,12 +37,9 @@ data fixture_witness_entry: String = "dag/test/claim/floor/floor_discovery_roste
 data fixture_witness_function: String = "floor_discovery_roster_fixture_witness"
 data fixture_misplaced_wire_contract_entry: String = "dag/test/fixture/floor_discovery/misplaced_wire_contract.dag"
 data fixture_live_tree_entry: String = "dag/test/claim/floor/floor_discovery_roster_fixture.dag"
-// A real directory holding exactly one `.dag` module (the leaf declares no test; the fact is supplied).
 data fixture_walk_root: String = "dag/test/fixture/floor_discovery_walk"
 data fixture_walk_leaf_path: String = "dag/test/fixture/floor_discovery_walk/leaf.dag"
 data fixture_walk_leaf_function: String = "floor_discovery_walk_leaf"
-// A directory holding one regular file that is not a `.dag` module: listing it fails with the host's
-// NotADirectory kind, which is the one failure the walk reads as "a file".
 data fixture_walk_non_module_root: String = "fixtures/native_lane_malformed"
 data fixture_walk_absent_root: String = "dag/test/fixture/floor_discovery_walk_absent"
 
@@ -95,8 +80,6 @@ fn fixture_live_tree_trailing_comment_content() -> String {
   )
 }
 
-// The label of an owned-data row is its declaration name, so this name must come back whole: a
-// producer that strips any prefix of it to make a label changes the row this fixture expects.
 data fixture_bool_witness_decl_name: String = "unified_claim_floor_discovery_fixture"
 
 fn fixture_bool_witness_record() -> OwnedDataDeclRecord {
@@ -159,7 +142,6 @@ fn floor_discovery_first_row_reads_substrate_only(rows: List<FloorDiscoveryRow>)
   }
 }
 
-// The refusal reason of a result, or "" for an accepted one: the red tests below assert on words.
 fn floor_discovery_refusal_reason_or_empty(result: FloorDiscoveryProducerResult) -> String {
   match result {
     FloorDiscoveryAccepted { rows: _ } => ""
@@ -237,9 +219,6 @@ test fn floor_discovery_producer_empty_transport_red_control() -> Bool {
   }
 }
 
-// MARKER SUPPLY, POSITIVE CONTROL: the walk reads the real directory, finds the real `.dag` file,
-// takes the supplied marked name for it and enrols exactly that declaration. The leaf's bytes
-// declare no test, so the row exists only because the fact was supplied.
 test fn floor_discovery_producer_walk_enrols_the_supplied_marked_name() -> Bool {
   match discover_floor_corpus_rows_from_host_facts(
     source_roots: [fixture_walk_root],
@@ -258,8 +237,6 @@ test fn floor_discovery_producer_walk_enrols_the_supplied_marked_name() -> Bool 
   }
 }
 
-// ...and a supplied EMPTY list is an answer too: a file the parse found no test in enrols nothing and
-// refuses nothing, which is what separates it from the absent fact below.
 test fn floor_discovery_producer_walk_supplied_empty_fact_enrols_nothing() -> Bool {
   floor_discovery_accepted_with_row_count(
     result: discover_floor_corpus_rows_from_host_facts(
@@ -272,8 +249,6 @@ test fn floor_discovery_producer_walk_supplied_empty_fact_enrols_nothing() -> Bo
   )
 }
 
-// MARKER SUPPLY, RED: the same walk with NO fact for the file it reaches refuses, located at that
-// file, instead of reading the absence as an empty list of tests.
 test fn floor_discovery_producer_walk_absent_marker_fact_refuses_red_control() -> Bool {
   let reason = floor_discovery_refusal_reason_or_empty(
     result: discover_floor_corpus_rows_from_host_facts(
@@ -287,8 +262,6 @@ test fn floor_discovery_producer_walk_absent_marker_fact_refuses_red_control() -
     && string_contains(s: reason, pattern: fixture_walk_leaf_path)
 }
 
-// MARKER SUPPLY, RED: two facts for one file is a supplier that disagrees with itself; the walk does
-// not pick one.
 test fn floor_discovery_producer_walk_duplicated_marker_fact_refuses_red_control() -> Bool {
   let reason = floor_discovery_refusal_reason_or_empty(
     result: discover_floor_corpus_rows_from_host_facts(
@@ -305,8 +278,6 @@ test fn floor_discovery_producer_walk_duplicated_marker_fact_refuses_red_control
     && string_contains(s: reason, pattern: fixture_walk_leaf_path)
 }
 
-// MARKER SUPPLY, CONTROL: an excluded path needs no fact. The red above is therefore the absence of
-// the fact for a file the walk judges, not a blanket refusal of an empty supply.
 test fn floor_discovery_producer_walk_excluded_path_needs_no_marker_fact() -> Bool {
   floor_discovery_accepted_with_row_count(
     result: discover_floor_corpus_rows_from_host_facts(
@@ -319,8 +290,6 @@ test fn floor_discovery_producer_walk_excluded_path_needs_no_marker_fact() -> Bo
   )
 }
 
-// FILE-OR-DIRECTORY, RED: a path the host cannot list for any reason other than NotADirectory is a
-// located walk failure; a vanished root is never an empty directory.
 test fn floor_discovery_producer_walk_missing_root_refuses_red_control() -> Bool {
   string_contains(
     s: floor_discovery_refusal_reason_or_empty(
@@ -335,8 +304,6 @@ test fn floor_discovery_producer_walk_missing_root_refuses_red_control() -> Bool
   )
 }
 
-// FILE-OR-DIRECTORY, CONTROL: a regular file that is not a `.dag` module, reached through a real
-// directory, is listed, fails with NotADirectory, and is admitted as a file. No name says so.
 test fn floor_discovery_producer_walk_admits_a_non_module_file_by_the_host_kind() -> Bool {
   floor_discovery_accepted_with_row_count(
     result: discover_floor_corpus_rows_from_host_facts(

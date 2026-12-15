@@ -46,12 +46,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// Upstream @anthropic-ai/claude-agent-sdk 0.3.220 (extdeps_external_authority_anchor):
-// SDKRateLimitInfo is a closed enum surface with no raw escape hatch, and the SDK parser drops
-// unknown top-level stream-json message types. gunbc must capture beneath the parser and model
-// ClaudeNativeRateLimitType as NonEmptyStr with recognised projections layered over it. Internal
-// audit receipt: provider-control-interface-audit.md section 4.1.
-
 data claude_stream_event_type_control_response: String = "control_response"
 data claude_stream_event_type_rate_limit_event: String = "rate_limit_event"
 
@@ -104,30 +98,11 @@ fn parser_drop_receipt_required_member(v: JsonValue, key: String) -> JsonMemberR
   }
 }
 
-// THREE ANSWERS, NOT TWO -- AND THE THIRD IS THE ONE THIS FUNCTION USED TO DESTROY.
-//
-// The predecessor returned Bool, and `false` meant BOTH "the receipt was read and it does not
-// establish a parser drop" AND "I could not read the receipt at all". Those are different facts
-// with opposite owners: the first is a claim ABOUT THE SDK, the second is a claim about THIS
-// REPOSITORY'S EVIDENCE. The wet witness is where that mattered -- it hands us
-// `filesystem_read(...).content`, which is the empty string when the committed receipt is missing,
-// so a deleted or renamed probe artifact reported the SDK as not dropping control_response. The
-// evidence vanishing looked exactly like the evidence having been checked and found wanting.
-//
-// The gap is LOCATED at the member it stalled on, because "the receipt does not conform" is not
-// actionable and "the receipt has no sdk_parsed_event_types member" is. The gap deliberately does
-// NOT name the parse cause: a caller acts on whether it holds evidence, and re-spelling a JSON
-// tokenizer's complaint here would make this module's vocabulary a second naming scheme for the
-// codec's (gunbc.design_argument::single_authority). ReceiptBytesUnreadable is a fact about our evidence in our own terms.
 type ParserDropEvidenceGap
   = ReceiptBytesUnreadable
   | ReceiptMemberMissingOrAmbiguous { member: String }
   | ReceiptMemberNotStringArray { member: String }
 
-// ParserDropRefuted is the arm that carries the OLD honest `false`: the document was read, it
-// conforms, and the comparison it records does not show control_response dropped. Keeping it
-// distinct from NotEstablished is the whole content of this change -- a consumer that treats them
-// alike is free to, but it must now say so at its own site rather than inherit the collapse here.
 type ParserDropReceiptStanding
   = ParserDropHolds
   | ParserDropRefuted
@@ -205,27 +180,6 @@ fn claude_sdk_control_response_parser_drop_holds(
       needle: claude_stream_event_type_control_response
     )
 }
-
-// WHAT GROUNDS THIS FIXTURE IS NOW HISTORY, AND THE RECEIPT IT WAS TRANSCRIBED FROM IS GONE.
-// A committed wet receipt at docs/probes/claude_paired_entitlement_probe/ once stood beside these
-// rows, and a witness read it so that the parser-drop claim rested on a checked-in observation
-// rather than on numbers someone had typed here. d3bebd0072f (#9132) deleted that directory whole.
-// The bankruptcy's stated cut was to keep every instrument and delete every transcription, but this
-// probe's instruments were .mjs while the surviving-instrument clause named .sh/.py, so
-// run-paired-probe.mjs and claude-wrapper-tee.mjs went with the capture -- and the 2026-08-24
-// ruling then removed the .sh/.py corpus as well. Nothing in the tree re-derives this receipt.
-//
-// SO THE READ-IT-BACK WITNESS IS RETIRED RATHER THAN REPOINTED, and the loss is stated here rather
-// than left to be inferred from its absence: the predicate below and its five discriminating
-// controls survive intact in test.claim.claude_sdk_parser_drop_witness, but nothing any longer
-// establishes that the fixture agrees with a committed observation. Re-authoring the JSON by hand
-// would have made the witness green while fabricating exactly the measurement receipt the
-// bankruptcy existed to end. If the paired probe is ever modeled as an entry point, the honest
-// repair is to re-run it against the then-current SDK and let these rows follow the new receipt --
-// not to restore the deleted bytes.
-// Positive control derived from the 2026-08-06 wet paired probe receipt on Claude Code 2.1.223 with
-// SDK 0.3.220. The subprocess raw stream carried control_response; the SDK query() parsed surface
-// did not.
 
 data parser_drop_fixture_subprocess_raw_types: List<String> = [
   "control_response",

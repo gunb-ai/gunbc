@@ -6,13 +6,10 @@ import gunbc.native_product_shared_store { ForkPullRequestRun, MergeGroupRun, Sa
 
 data transfer_key: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// The accepting control: the two entry files under the key, nothing else.
 test fn a_listing_of_exactly_the_two_entry_files_is_admitted() -> Bool {
   native_product_listing_is_exactly(key: transfer_key, listing: join([transfer_key, "/executable\n", transfer_key, "/manifest.json\n"], ""))
 }
 
-// The refusing controls: a traversal member, an extra member and a different key's directory each
-// refuse before anything is extracted.
 test fn a_listing_with_a_traversal_or_extra_or_foreign_member_is_refused() -> Bool {
   let traversal = native_product_listing_is_exactly(key: transfer_key, listing: join([transfer_key, "/executable\n../escape\n"], ""))
   let extra = native_product_listing_is_exactly(key: transfer_key, listing: join([transfer_key, "/executable\n", transfer_key, "/manifest.json\n", transfer_key, "/extra\n"], ""))

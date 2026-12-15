@@ -26,42 +26,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// ── WHAT EACH SERVED METRIC ACTUALLY OBSERVES, AND WHICH QUESTIONS IT REFUSES ─────────────────
-//
-// WHY THIS MODULE EXISTS. These gauges are the only cheap window into a closed upstream, and a
-// wrong reading of one is not catchable by the substrate: the arithmetic succeeds, the units look
-// right, and the answer is about a different quantity. It surfaces weeks later as a prediction
-// that failed in production against a number that looked authoritative on a dashboard.
-//
-// SO THE QUESTION IS THE SUBJECT, NOT THE METRIC. A metric alone cannot be right or wrong; a
-// METRIC PAIRED WITH A QUESTION can. This module models that pairing and refuses the pairings the
-// upstream source does not support, with the reason attached rather than left to a reader.
-//
-// AND IT IS REVISION-BOUND, because these observations are implementation details that upstream
-// moves. The stronger caveat is that a self-reported version string is a CLAIM THE PROCESS MAKES
-// ABOUT ITSELF and not executable provenance: the Spark image is a third-party build, and the
-// readings below were confirmed by reading the source INSTALLED IN THAT IMAGE, not the upstream
-// repository at the revision the binary names.
-//
-// THE STEP-COUNT PAIRING WAS WRONG IN BOTH DIRECTIONS, WHICH IS WHY IT IS THE HEADLINE HERE.
-// An earlier shape of this module had IterationTokensTotal ANSWER HowManyEngineStepsHaveRun, on
-// the ground that on an idle engine no other request increments the count. That is false, and it
-// is false for a reason no amount of exclusivity repairs: the counter is not a step counter at
-// all. It advances once per set of EngineCoreOutputs CARRYING AT LEAST ONE OUTPUT, and a step that
-// only advances a chunked prefill carries none, so a prefill-only request advances it exactly once
-// however many chunks it took. Measured directly on 2026-09-07: requests the per-step counter
-// measured at 3, 4, 7, 9 and 10 steps each advanced this count by 1.
-//
-// The step question now has a metric that does answer it, and it is a different one.
-
-// THE EXPOSITION IS PROMETHEUS TEXT AND EVERY VALUE IN IT IS A FLOAT, INCLUDING THE COUNTS.
-//
-// This is the fact a reader is most likely to get wrong, so it is stated as a row rather than left
-// to be rediscovered: the Python client renders a gauge holding 4 as `4.0`. An integer parse over
-// that field FAILS. A consumer that treats the failure as "some positive amount" collapses every
-// positive count to one -- 4 waiting and 3 running both read as 1 -- and the collapse is silent,
-// because the shape of the answer is still a count. The reading law lives with the consumer that
-// parses the field; what belongs here is that the rendering is a float.
 type VllmServingMetric
   = KvCacheUsagePerc
   | IterationTokensTotal
@@ -93,8 +57,6 @@ fn vllm_metric_name(m: VllmServingMetric) -> NonEmptyStr {
   }
 }
 
-// The questions a consumer in this repository has actually wanted to ask. Each is phrased as the
-// DECISION it feeds, because that is what makes a wrong pairing expensive.
 type ServingQuestion
   = HowBusyIsThisReplica
   | IsThisReplicaSaturated
@@ -106,26 +68,15 @@ type ServingQuestion
   | IsTheEngineThrashing
   | IsTheEngineCoreProgressing
 
-// A THIRD ARM, BECAUSE A METRIC THAT SILENTLY READS ZERO WHEN DISABLED IS ITS OWN TRAP.
-// The step counter below exists on every launch and reads 0.0 forever unless the engine was
-// started with --enable-mfu-metrics. Answering "yes it answers that" without carrying the
-// precondition would hand a consumer a counter that never moves and looks like an idle engine.
 type MetricVerdict
   = MetricAnswers { note: NonEmptyStr }
   | MetricAnswersOnlyUnder { precondition: NonEmptyStr, note: NonEmptyStr }
   | MetricRefuses { because: NonEmptyStr }
 
-// Whether the launch under observation enabled the MFU metric family. Unread is NOT disabled and
-// is NOT enabled: a consumer that cannot establish this may not use the step counter at all.
 type MfuMetricsStanding
   = MfuMetricsEnabled
   | MfuMetricsDisabled
   | MfuMetricsStandingUnread
-
-// ── THE PAIRINGS ──────────────────────────────────────────────────────────────────────────────
-//
-// A refusal here is not "we have not checked". It is a cited statement that the producer observes
-// something else, and every refusal below was paid for by an incident.
 
 fn kv_usage_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
@@ -173,26 +124,6 @@ fn iteration_tokens_verdict(q: ServingQuestion) -> MetricVerdict {
   }
 }
 
-// THE STEP COUNTER THIS REPOSITORY ACTUALLY NEEDED.
-//
-// Under --enable-mfu-metrics the estimated-FLOPs counter advances once per ENGINE STEP, in a fixed
-// quantum per step, so its delta divided by that quantum is the step population. Measured on the
-// group A head 2026-09-07 across a batch-budget sweep: with the budget at 2048 the step counts for
-// requests of 511, 2048, 4098, 8186, 12372, 16510 and 20072 computed tokens were 1, 1, 3, 4, 7, 9
-// and 10 -- exactly ceil(tokens / 2048) at every point. It is the instrument that established the
-// effective budget behaviourally, and the one that showed iteration_tokens_total_count is not a
-// step counter.
-//
-// THE PER-STEP QUANTUM IS NOT A CONSTANT TO CARRY. The counter advances by a fixed amount per step
-// FOR A GIVEN model and topology, because it estimates that model's floating-point work per rank --
-// it was observed to DOUBLE when the rank count halved. So the divisor that turns a delta into a
-// step count must be re-derived for every profile, and one carried across a model or topology
-// change silently reports the wrong step population.
-//
-// THE ATTRIBUTION BOUNDARY STILL APPLIES. This counter is ENGINE-WIDE like every other. It yields a
-// per-request step population only under a complete attribution boundary -- one launch throughout,
-// exact start and end, no foreign contributor -- and sparse polling earns only NO FOREIGN REQUEST
-// OBSERVED AT THIS POLLING GRAIN, which is weaker than exclusivity and must be named as such.
 fn estimated_flops_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     HowManyEngineStepsHaveRun =>
@@ -222,14 +153,6 @@ fn estimated_flops_verdict(q: ServingQuestion) -> MetricVerdict {
   }
 }
 
-// THE VICTIM-SIDE INSTRUMENT, AND THE ONE THAT BOUNDS STEP DURATION WITHOUT ANY PRIVILEGE.
-//
-// A decoding request cannot emit a token before the current engine step completes, so a co-tenant
-// decoder's inter-token latency IS the step duration. That makes this histogram's upper tail a
-// behavioural ceiling on the longest uninterruptible step the engine has ever run. Measured on the
-// group A head 2026-09-07 over a 45-hour launch: 1,454,342 samples, one above 5s and none above
-// 7.5s, which alone refutes any claim that a step ever carried 20,082 tokens (~21s at the measured
-// per-token cost).
 fn inter_token_latency_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     HowLongIsTheLongestUninterruptibleStep =>
@@ -287,20 +210,6 @@ fn waiting_verdict(q: ServingQuestion) -> MetricVerdict {
   }
 }
 
-// ── THE QUEUE, SPLIT BY WHY THE REQUEST IS WAITING ────────────────────────────────────────────
-//
-// WHAT THIS SERIES IS AND WHY IT IS MODELLED SEPARATELY FROM ITS UNLABELLED SIBLING. The plain
-// waiting gauge answers "is anything queued" and nothing about why; this family carries a `reason`
-// label, and one of its values -- capacity -- is the engine saying, in its own help text, that a
-// request is waiting for SCHEDULING CAPACITY. That distinction is the difference between a queue
-// that will clear on the next step and a route that is refusing to admit more work, and an
-// admission rule that cannot tell them apart must treat every queue as the second.
-//
-// THE REASON VOCABULARY IS DELIBERATELY NOT ENUMERATED HERE. One value was read off the live group
-// A endpoint on 2026-09-11 together with its HELP line; the rest of the family was not, and a
-// closed enum written from one observation would be an invented upstream fact. So the label key and
-// the one observed value are rows, and a consumer selects BY LABEL -- never by taking the first
-// line of the family, which on a multi-reason body is whichever the exporter rendered first.
 fn waiting_by_reason_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     IsThisReplicaSaturated =>
@@ -319,9 +228,6 @@ fn waiting_by_reason_verdict(q: ServingQuestion) -> MetricVerdict {
   }
 }
 
-// THE LABEL THIS FAMILY IS SELECTED BY, AND THE ONE VALUE OBSERVED ON THIS FLEET. Rows rather than
-// literals at the consumer for the ordinary reason: a label key spelled at each reader is the same
-// upstream fact written N times, and the value is what makes the selection mean anything.
 data vllm_waiting_reason_label: NonEmptyStr = "reason" as NonEmptyStr
 
 data vllm_waiting_reason_capacity: NonEmptyStr = "capacity" as NonEmptyStr
@@ -379,9 +285,6 @@ fn preemptions_verdict(q: ServingQuestion) -> MetricVerdict {
   }
 }
 
-// THE ONE ENTRY POINT. A consumer names the metric AND the question, and gets an answer or a cited
-// refusal. There is deliberately no function that takes a metric alone and returns "what it means":
-// that shape is what let a name do the reasoning.
 fn vllm_metric_answers(metric: VllmServingMetric, question: ServingQuestion) -> MetricVerdict {
   match metric {
     KvCacheUsagePerc => kv_usage_verdict(q: question)
@@ -399,9 +302,6 @@ fn vllm_metric_answers(metric: VllmServingMetric, question: ServingQuestion) -> 
   }
 }
 
-// ADMISSIBILITY TAKES THE LAUNCH'S OBSERVABILITY STANDING, and it is not an optional argument.
-// A conditional answer is admissible only when its precondition is ESTABLISHED: an unread standing
-// is not an enabled one, and the disabled case is exactly the counter that reads 0.0 forever.
 fn vllm_metric_is_admissible(
   metric: VllmServingMetric,
   question: ServingQuestion,
@@ -419,13 +319,6 @@ fn vllm_metric_is_admissible(
   }
 }
 
-// ── THE OFF-METRIC READING THAT ALSO COST A DAY ───────────────────────────────────────────────
-//
-// Not a vLLM metric, but the same mode and it belongs beside them: the ranks speak RoCE, and RoCE
-// bytes never reach the Ethernet netdev counters. A 176-second prefill measured as ~0 GB of
-// inter-node traffic on rx_bytes/tx_bytes; the same prefill moved ~175 GB per rank on the RoCE port
-// counters. Reading the netdev counters concluded "the interconnect carries nothing", which is the
-// opposite of true.
 type InterconnectCounter
   = EthernetNetdevBytes
   | RocePortDataCounters
@@ -446,19 +339,6 @@ fn interconnect_counter_note(c: InterconnectCounter) -> NonEmptyStr {
   }
 }
 
-// ── HISTOGRAM SUM AND COUNT ARE THE ENGINE CLOCK FOR A RATE, NOT A SECOND METRIC NAME ─────────
-//
-// A RATE DERIVED FROM SHELL WALL CLOCK is the instrument that reported a 4-to-8 stream cliff that
-// did not exist (launcher arrival stagger landing in the wall) and understated aggregate at 16
-// streams by about 40%. The engine's own histogram exposition carries `_sum` and `_count` on the
-// families that already live in VllmServingMetric. Those suffixes are Prometheus histogram
-// statistics, not new serving questions, so they are projections of a family rather than new
-// metric variants.
-//
-// InterTokenLatencySeconds: count is completed decode intervals, sum is their seconds. That ratio
-// is a latency distribution, not aggregate tokens/s. IterationTokensTotal: count is recorded
-// iterations, sum is tokens booked in them, not occupancy and not steps. Aggregate throughput is
-// vllm:generation_tokens_total on one exporter across a scrape interval.
 type HistogramStatistic
   = HistogramSum
   | HistogramCount
@@ -470,8 +350,6 @@ fn vllm_histogram_series_name(m: VllmServingMetric, s: HistogramStatistic) -> No
   }
 }
 
-// Each family's Prometheus type as vLLM's metrics module REGISTERS it (Histogram, Counter or Gauge).
-// A projection from the catalog, not a reading of the running exporter's `# TYPE` line.
 fn vllm_metric_type(m: VllmServingMetric) -> PrometheusMetricType {
   match m {
     InterTokenLatencySeconds => PrometheusHistogram

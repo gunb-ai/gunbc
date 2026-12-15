@@ -17,7 +17,6 @@ import v2.std.witness { Holds, Violates, Witness }
 
 
 
-// Emit realization for bash_command_fold grammar rows lives in workflow (serialize_target ∘ translate over pre-built TargetModel rows). Grammar productions and target-model witnesses stay in v2.extdeps.languages.bash_command_fold per layer DAG (extdeps must not import compiler).
 fn bash_fold_serialize_emit_from_node(emitted: Node, target: TargetModel) -> Outcome<String> {
   match target_serialize_source_from_model(target: target, emitted: emitted) {
     Accepted { value: source, diagnostics: d } =>
@@ -40,33 +39,10 @@ fn bash_fold_built_stmt_production_binding(stmt: Node) -> Symbol {
   }
 }
 
-// ONE ROW PER LEAF. The row is derived from the emitted node once, the target model is spelled from
-// it, and the serializer is handed that row rather than asked to select it again from rules built
-// out of it (v2.compiler.target_serialize target_serialize_source_from_selected_row).
-// THE ONE PATH THAT CANNOT SPELL THE SUBSTITUTION'S SPACE, AND WHAT IT REFUSES. A substitution whose body
-// opens with `(` is valid bash and the language module spells it with the separating space
-// (v2.extdeps.languages.bash::bash_cmdsubst_body_spelling), so `$((` -- bash's arithmetic opener, which dies at
-// run time with `syntax error: operand expected` -- cannot be produced wherever that text is used. This module
-// spells a node's bytes from its GRAMMAR ROW, where `$(` and the body are SEPARATE TOKENS and every arm of
-// TokenClassEmitTransform is unconditional (v2.std.compilers.target_model::apply_emit_spelling_transform): no
-// rule can reach between them, so this render refuses that operand shape rather than emit bytes bash cannot
-// read. The refusal is therefore scoped to the one path where the evidence lives, and it is taken at the ONE
-// choke point every row render passes through (bash_fold_serialize_leaf_node) rather than as a list of
-// constructs to remember -- a command, a concatenation and any future row-rendered form all pass this way, so
-// the invariant is structural, not hand-kept. The walk stops at the first collision and runs once per row
-// render, over the same subtree the row serializer itself walks to spell the node.
-//
-// NAMED TRIGGER FOR THE REMAINING WORK -- `bash_fold_subtree_reaches_cmdsubst_subshell`, named here and at its
-// call site. When the row render is taught the space (a substitution-scoped token for the operand's opening
-// paren, so the emit transform can be scoped, with round-trip evidence for the parser), delete this guard and
-// move the command and concatenation controls from refusal rows to the spaced goldens the word path already
-// carries. Until that exists, this guard is load-bearing: deleting it reddens exactly those two rows.
 fn bash_fold_cmdsubst_subshell_operand_refused() -> Outcome<String> {
   bash_fold_serialize_refused(variant: ^bash_fold_serialize_cmdsubst_subshell_operand_refused)
 }
 
-// IS THIS NODE THE SUBSHELL PRODUCTION? Asked of the SAME relation-row authority the dispatcher uses, so
-// the guard cannot disagree with what the serializer itself would render.
 fn bash_fold_node_is_fold_subshell(node: Node) -> Bool {
   match bash_fold_relation_row_witness(emitted: node, lhs: ^bash_production_fold_subshell) {
     Holds { value: _ } => true
@@ -74,8 +50,6 @@ fn bash_fold_node_is_fold_subshell(node: Node) -> Bool {
   }
 }
 
-// IS THIS WORD A SUBSTITUTION CARRYING A SUBSHELL? The word's kind tag and its body child, read the same way
-// the word speller reads them.
 fn bash_fold_word_is_cmdsubst_carrying_subshell(word: Node) -> Bool {
   match list_at_optional(xs: positional_child_target_nodes(node: word), index: 0) {
     Present { value: kind_node } =>
@@ -95,9 +69,6 @@ fn bash_fold_word_is_cmdsubst_carrying_subshell(word: Node) -> Bool {
   }
 }
 
-// DOES THIS SUBTREE REACH SUCH A WORD? Walked ONCE per command or concatenation -- the node about to be
-// rendered from its row -- which is the same subtree the row serializer itself walks to spell it. It is not
-// placed in bash_fold_serialize_node, which runs at every level of the recursion.
 fn bash_fold_subtree_reaches_cmdsubst_subshell(node: Node) -> Bool {
   if bash_fold_word_is_cmdsubst_carrying_subshell(word: node) {
     true
@@ -163,13 +134,6 @@ fn bash_fold_serialize_selected_row(emitted: Node, target: TargetModel, row: Nod
   }
 }
 
-// The separator is a PARAMETER because it belongs to the row that owns the
-// construct's line structure, not to this function: a brace group, a subshell and a
-// one-line case arm join their statements with "; ", while a BLOCK case arm puts one
-// statement per line at its own indent (^bash_kw_case_block_stmt_sep_text). Both
-// spellings are the same list in the Bash manual's sense ("List of Commands":
-// pipelines separated by ; … or <newline>"), so neither is a string patch — each is
-// the separator the adopting row declares.
 fn bash_fold_serialize_stmts_from(
   acc: String,
   first: Bool,
@@ -201,13 +165,6 @@ fn bash_fold_serialize_stmts_semi(stmts: List<Node>) -> Outcome<String> {
   bash_fold_serialize_stmts_with(stmts: stmts, sep: "; ")
 }
 
-// Statement-list encoding is a nonempty cons spine: one statement child, or
-// (prefix-list, statement). Zero children is Bash-illegal as a subshell or then/else
-// body (`( )` / empty `then`). bash_build_stmt_list_from_nodes([]) / word_list_from_nodes([])
-// plant a one-child refused-empty placeholder; that is not a statement or word and must
-// refuse here, not serialize as a member. A tagged statement (first child an Atom) and
-// any third child are not that encoding. Reading only children 0 and 1 of an or_else
-// body used to keep left and drop right (gunbc.design_argument::fail_closed).
 fn bash_fold_stmt_list_shape_refused(list_node: Node) -> Outcome<List<Node>> {
   Rejected {
     diagnostics: diagnostics_singleton(
@@ -274,8 +231,6 @@ fn bash_fold_serialize_stmt_list_semi(list_node: Node) -> Outcome<String> {
   )
 }
 
-// The block-case-arm spelling: the same list, separated by the case row's own
-// line separator. See ^bash_kw_case_block_stmt_sep_text.
 fn bash_fold_serialize_stmt_list_with(list_node: Node, sep: String) -> Outcome<String> {
   bind_outcome(
     o: bash_fold_flatten_stmt_list(list_node: list_node),
@@ -400,9 +355,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
                 bind_outcome(
                   o: bash_fold_serialize_node(stmt: body),
                   f: fn(body_spelling) {
-                    // Any operand the grammar admits, a subshell included: the substitution's own text carries
-                    // the separating space (v2.extdeps.languages.bash::bash_cmdsubst_body_spelling), so the
-                    // bytes are the compound command and never an arithmetic expression.
                     bash_fold_serialize_emit_from_node(
                       emitted: bash_word_cmdsubst_emitted,
                       target: bash_word_cmdsubst_target_model(body: body_spelling)
@@ -417,9 +369,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
                 match node_atom_identity_optional(node: text_node) {
                   Present { value: text } =>
                     if bash_build_is_bare_word(text: text) {
-                      // The node is the grammar's own word: the row for this
-                      // production supplies the spelling, so the emit side and the
-                      // ingest side read one declaration.
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_bare_word,
@@ -438,12 +387,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
                 match node_atom_identity_optional(node: text_node) {
                   Present { value: text } =>
                     if bash_build_is_test_operator(op: text) {
-                      // The operator is a word of the grammar, not a string that
-                      // happens to look like one: the row supplies the spelling and
-                      // the SAME closed set the constructor checked decides whether
-                      // this node has a row at all. An operator the manual does not
-                      // name is refused here even if it reached a node by other
-                      // means -- the check is on the way out, not only on the way in.
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_test_operator_word,
@@ -462,9 +405,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
                 match node_atom_identity_optional(node: text_node) {
                   Present { value: text } =>
                     if bash_build_is_name(text: text) {
-                      // The node is the grammar's own word: the row for this
-                      // production supplies the spelling, so the emit side and the
-                      // ingest side read one declaration.
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_array_expansion_word,
@@ -535,9 +475,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
                 match node_atom_identity_optional(node: text_node) {
                   Present { value: text } =>
                     if bash_build_is_positional_all(which: text) {
-                      // The node is the grammar's own word: the row for this
-                      // production supplies the spelling, so the emit side and the
-                      // ingest side read one declaration.
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_positional_all_word,
@@ -551,11 +488,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
               Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_exit_status {
-            // `$?`, the exit-status special parameter (Bash manual, "Special
-            // Parameters"). The row supplies the `$` and the node carries the `?`; the
-            // way OUT re-checks it, so a node fabricated with another value -- the shape
-            // a hand-built or stale node would have -- is refused instead of putting `$`
-            // plus arbitrary text into a generated script.
             match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
               Present { value: text_node } =>
                 match node_atom_identity_optional(node: text_node) {
@@ -585,9 +517,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
                 match node_atom_identity_optional(node: text_node) {
                   Present { value: text } =>
                     if bash_build_is_name(text: text) {
-                      // The node is the grammar's own word: the row for this
-                      // production supplies the spelling, so the emit side and the
-                      // ingest side read one declaration.
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_var_bare_word,
@@ -601,11 +530,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
               Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_single_quoted {
-            // A single-quoted inert word -- the channel for text with spaces, HTTP
-            // headers, and embedded JSON programs (jq filters, JWT bodies). The row
-            // spells the two quote characters and carries the body through the free
-            // slot, so emit and ingest read one declaration; the guard refuses every
-            // character single quoting would not pass through unchanged.
             match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
               Present { value: text_node } =>
                 match node_atom_identity_optional(node: text_node) {
@@ -629,9 +553,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
                 match node_atom_identity_optional(node: text_node) {
                   Present { value: text } =>
                     if bash_build_is_quoted_text(text: text) {
-                      // The node is the grammar's own word: the row for this
-                      // production supplies the spelling, so the emit side and the
-                      // ingest side read one declaration.
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_quoted_text_word,
@@ -647,16 +568,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
           } else if kind == ^bash_fold_word_kind_double_quoted {
             match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
               Present { value: parts } =>
-                // The parts are serialized FIRST, and only as a refusal check: a part
-                // whose word kind has no arm (an unsupported kind, an unsafe quoted text,
-                // a cmdsubst body that is not a command) rejects here with its own
-                // diagnostic instead of being silently dropped by the grammar route.
-                // Its SPELLING is deliberately not used, because the bytes of this word
-                // come from one place -- the grammar row for
-                // ^bash_production_fold_double_quoted_word, which supplies the two quotes
-                // around the parts (gunbc.design_argument::single_authority). Splicing the
-                // concatenated parts in here would render `"$X"` from two authorities: the
-                // parts from this function, the quotes from the row.
                 match bash_fold_serialize_word_parts_concatenated(parts: parts) {
                   Accepted { value: _, diagnostics: pd } =>
                     match pd {
@@ -713,8 +624,6 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
   }
 }
 
-// The parts of a double-quoted word are concatenated with NOTHING between them:
-// a separator would end the word (bash manual, node "Words").
 fn bash_fold_serialize_word_parts_concatenated_from(
   acc: String,
   parts: List<Node>,
@@ -780,17 +689,6 @@ fn bash_fold_serialize_word_list_spelling(parts: Node) -> Outcome<String> {
   )
 }
 
-// A COMMAND'S WORDS ARE CHECKED BEFORE THE ROW SPEAKS. The bytes of a command come from
-// one authority -- the grammar row for ^bash_production_fold_command -- and this function
-// deliberately does NOT splice word spellings in, for the same reason the double-quoted
-// arm does not: two authorities on the same bytes. But deriving the spelling purely from
-// the row meant a word the builders had marked refused (a variable name bash would not
-// accept, a declined builder's marker, an unsupported kind) was rendered anyway, with its
-// raw text interpolated by the row's binding -- fail-open, exactly what review 93289
-// (gunbc.design_argument::fail_closed) says a checked builder must never allow. So each
-// word is run through `bash_fold_serialize_word_node` first, and its result is used ONLY
-// as a refusal check: any rejection propagates with the word's own diagnostic, and an
-// acceptance is thrown away before the row supplies the spelling.
 fn bash_fold_serialize_command_node(stmt: Node) -> Outcome<String> {
   match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
     Present { value: words } =>
@@ -859,19 +757,6 @@ fn bash_fold_serialize_grouped_stmt(stmt: Node) -> Outcome<String> {
   )
 }
 
-// ONE RULE, ONE LEAF: an operand is grouped when grouping is what the artifacts hold and the
-// nesting would otherwise read differently. `group_and_or` is the operand's POSITION, which is
-// the only thing that can make grouping matter -- the Bash Reference Manual's "Lists of
-// Commands" puts `&&` and `||` at ONE precedence level, left-associative, so a left operand
-// that is itself an and/or re-reads as itself and its parentheses are inert (`( A && B ) || C`
-// and `A && B || C` run the same three pipelines in the same order); a RIGHT operand that is
-// the other operator does not re-read as itself, so it stays grouped exactly as it always
-// was. A negated operand keeps its group in either position: `(! cmd)` is the subshell form
-// the committed CI scripts carry -- .github/workflows/heal.yml, heal-publish.yml,
-// drift-watch.yml, witnesses.yml and instrument-dispatch.yml all read
-// `(! '[' -f "$GUNBC_FLOOR_RECEIPT" ']')` -- and a test has no side effect for the subshell
-// to lose, so those bytes stay where they are while a host file that spells the same guard
-// without the group is still expressible by leaving the group off the left and/or operand.
 fn bash_fold_serialize_andor_operand(
   stmt: Node,
   group_binding: Symbol,
@@ -887,16 +772,6 @@ fn bash_fold_serialize_andor_operand(
   }
 }
 
-// BOTH OPERANDS ARE GROUPED AS THE ARTIFACTS HAVE ALWAYS GROUPED THEM. The Bash Reference
-// Manual's "Lists of Commands" puts `&&` and `||` at ONE precedence level, left-associative,
-// so a left operand that is itself an and/or re-reads as itself and needs no parentheses --
-// but the committed CI scripts carry them anyway: `'[' -f "$R" ']'` inside a negated group
-// reads `(! '[' -f "$R" ']')` in .github/workflows/{heal,heal-publish,drift-watch,
-// witnesses,instrument-dispatch}.yml, because grouping an operand puts it in a subshell and
-// nothing in those tests has a side effect to lose. A render that must be byte-exact against
-// an installed host file, where the guard carries no parentheses, does NOT get to respell
-// every artifact that shares this row: it takes a row of its own. Until a caller needs one,
-// the grouped spelling is the only spelling.
 fn bash_fold_serialize_andor_pair(left: Node, right: Node, op: String, group_binding: Symbol) -> Outcome<String> {
   bind_outcome(
     o: bash_fold_serialize_andor_operand(stmt: left, group_binding: group_binding, group_and_or: false),
@@ -1193,14 +1068,6 @@ fn bash_fold_serialize_program(stmts: List<Node>, set_e: Bool) -> Outcome<String
   )
 }
 
-// ───────────────────────────────────────────────────────────────────────────
-// Serializer arms for the srv1 boot-path constructs. Each arm reads the node
-// structurally (positional children, never a substring of already-rendered
-// text), serializes its children recursively, and emits through the construct's
-// own target model in v2.extdeps.languages.bash. A node of the wrong shape is
-// refused, not guessed at.
-// ───────────────────────────────────────────────────────────────────────────
-
 fn bash_fold_serialize_function_def_node(stmt: Node) -> Outcome<String> {
   match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
     Present { value: name_node } =>
@@ -1275,7 +1142,6 @@ fn bash_fold_serialize_comment_node(stmt: Node) -> Outcome<String> {
   }
 }
 
-// One arm of a case statement, block or inline, from the arm's own node.
 fn bash_fold_serialize_case_clause_node(clause: Node) -> Outcome<String> {
   match list_at_optional(xs: positional_child_target_nodes(node: clause), index: 0) {
     Present { value: tag_node } =>
@@ -1286,9 +1152,6 @@ fn bash_fold_serialize_case_clause_node(clause: Node) -> Outcome<String> {
               match node_atom_identity_optional(node: pattern_node) {
                 Present { value: pattern } =>
                   match list_at_optional(xs: positional_child_target_nodes(node: clause), index: 2) {
-                    // The two arms separate their statements differently and each
-                    // separator comes from the row that owns that arm's line structure
-                    // (^bash_kw_case_block_stmt_sep_text); neither is spelled here.
                     Present { value: body } =>
                       if tag == ^bash_production_fold_case_clause_block {
                         bind_outcome(
@@ -1360,8 +1223,6 @@ fn bash_fold_serialize_case_clause_list(list_node: Node) -> Outcome<String> {
     o: bash_fold_flatten_stmt_list(list_node: list_node),
     f: fn(clauses) {
       match list_head(xs: clauses) {
-        // bash accepts 'case w in esac', but an arm-less case in a rendered
-        // launcher is a bug in whoever built it: refuse rather than emit it.
         Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_case_has_no_clauses)
         Present { value: _ } =>
           bash_fold_serialize_case_clause_list_from(acc: "", rest: clauses)
@@ -1454,8 +1315,6 @@ fn bash_fold_serialize_array_assign_node(stmt: Node) -> Outcome<String> {
                 ),
                 f: fn(elements_spelling) {
                   if string_is_empty(s: elements_spelling) {
-                    // 'name=()' is an empty-array assignment, not what any
-                    // render here means; the builder refuses it too.
                     bash_fold_serialize_refused(
                       variant: ^bash_fold_serialize_array_assign_empty
                     )

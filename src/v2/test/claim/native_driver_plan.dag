@@ -29,17 +29,6 @@ import v2.compiler.source_root_eval {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WHAT THESE ARMS EXIST TO PIN. The verb surface used to live in the rendered main: three literal
-// comparisons and three inline refusals in emitted Rust, which no witness could reach. Moving the
-// decision here is only an improvement if the decision is now EXERCISED, so every verb the driver
-// admits and every refusal it can raise has an arm, and what the host reads -- the roots accessor
-// and the adjudicate verb's facts path -- is checked against a plan rather than against argv.
-//
-// The refusal arms assert the EXACT message the rendered main printed. That is deliberate and it is
-// not a change detector: these strings are this program's command-line contract, the change being
-// made is a move rather than a redesign, and an arm that accepted any refusal text would pass
-// while the contract silently changed under it.
-
 fn parsed_verb_is_census(argv: List<String>) -> Bool {
   match native_driver_parse(argv: argv) {
     NativeDriverPlanRefused { reason: _, detail: _ } => false
@@ -151,16 +140,12 @@ fn parsed_verb_is_census_infer(argv: List<String>) -> Bool {
   }
 }
 
-// census-infer is its own word with its own roots, never census-resolve under another spelling
-// (docs/plans/census-part-2-inference-design.md section 2a).
 test fn the_census_infer_verb_plans_with_its_roots_and_is_not_census_resolve_holds() -> Bool {
   parsed_verb_is_census_infer(argv: ["census-infer", "dag", "src/v2"])
   && (planned_root_count(argv: ["census-infer", "dag", "src/v2"]) == 2)
   && !parsed_verb_is_census_resolve(argv: ["census-infer", "dag"])
 }
 
-// The first word after `adjudicate` is the facts path and `--pattern <p>` is an option; NEITHER is a source root -- the distinction
-// the rendered main made by consuming one argument before collecting the rest.
 test fn adjudicate_takes_its_facts_path_before_the_roots_holds() -> Bool {
   parsed_verb_is_adjudicate(argv: ["adjudicate", "host-facts.tsv", "--pattern", "//v2/test/...", "dag", "src/v2"])
   && (planned_facts_path(argv: ["adjudicate", "host-facts.tsv", "--pattern", "//v2/test/...", "dag", "src/v2"]) == "host-facts.tsv")
@@ -168,8 +153,6 @@ test fn adjudicate_takes_its_facts_path_before_the_roots_holds() -> Bool {
   && (planned_root_count(argv: ["adjudicate", "host-facts.tsv", "dag", "src/v2"]) == 2)
 }
 
-// The self-host frontier is its own verb, never a mode of adjudicate: its three file operands are not a
-// facts path, so the verb predicate discriminates the two words.
 test fn the_self_host_frontier_verb_is_not_adjudicate_holds() -> Bool {
   parsed_verb_is_adjudicate(argv: ["adjudicate", "f.tsv", "dag"])
     && !parsed_verb_is_adjudicate(argv: ["self-host-frontier", "m.rs", "v.txt", "o.txt"])
@@ -180,8 +163,6 @@ test fn only_adjudicate_names_a_facts_path_holds() -> Bool {
   && (planned_facts_path(argv: ["census-resolve", "dag"]) == "")
 }
 
-// Preserved behaviour, asserted so a later reader does not "fix" it: the rendered main planned a
-// census with no roots and let the run fold answer. A parse-time refusal here would be a new wall.
 test fn a_census_with_no_roots_is_planned_not_refused_holds() -> Bool {
   parsed_verb_is_census(argv: ["census"])
   && (planned_root_count(argv: ["census"]) == 0)
@@ -203,22 +184,16 @@ test fn adjudicate_without_a_facts_path_refuses_holds() -> Bool {
   && plan_exit_is_misuse(argv: ["adjudicate"])
 }
 
-// A refused plan names nothing to fetch, so the host walks no directory and reads no file for one.
 test fn a_refused_plan_names_no_roots_and_no_facts_path_holds() -> Bool {
   (planned_root_count(argv: ["nonsense", "dag", "src/v2"]) == 0)
   && (planned_facts_path(argv: ["nonsense", "dag", "src/v2"]) == "")
 }
 
-// The first bad word is the located cause; later words cannot repair it, and cannot change which
-// refusal is reported.
 test fn a_later_word_cannot_repair_an_unknown_verb_holds() -> Bool {
   refusal_detail(argv: ["nonsense", "census"])
     == "REFUSED: unknown mode nonsense -- expected adjudicate, census, census-resolve, census-infer, census-scoped, self-host-frontier"
 }
 
-// THE PATTERN OPTION: carried to the plan as the authority parsed it, and refused at the command
-// line when it does not parse or is dangling -- misuse (status 2), never a derived universe. ABSENT,
-// it is the compiler's own route boundary, read from the declaration that owns it.
 fn planned_pattern_render(argv: List<String>) -> String {
   match native_driver_parse(argv: argv) {
     NativeDriverPlanRefused { reason: _, detail: _ } => ""
@@ -246,18 +221,12 @@ test fn adjudicate_with_an_unparseable_pattern_refuses_as_misuse_holds() -> Bool
   && (planned_root_count(argv: ["adjudicate", "f.tsv", "--pattern", "v2/test/parse", "src/v2"]) == 0)
 }
 
-// A FLAG WITH NO VALUE REFUSES, and does not fall back to the default. The caller named a pattern and
-// lost it; answering for the whole boundary would report a population nobody asked for.
 test fn adjudicate_with_a_dangling_pattern_flag_refuses_holds() -> Bool {
   (refusal_detail(argv: ["adjudicate", "f.tsv", "--pattern"]) == native_driver_adjudicate_needs_pattern)
   && plan_exit_is_misuse(argv: ["adjudicate", "f.tsv", "--pattern"])
   && (planned_root_count(argv: ["adjudicate", "f.tsv", "--pattern"]) == 0)
 }
 
-// THE DEFAULT IS THE AUTHORITY'S VALUE, NOT A SPELLING OF IT HERE. The expectation is rendered from
-// `native_route_default_pattern` itself, so moving that declaration moves both sides together and an
-// emitted driver that substituted its own boundary would disagree with it. With no roots the plan is
-// still made (the same rule the census verbs keep): absence of roots is the run fold's to answer.
 test fn adjudicate_without_a_pattern_defaults_to_the_route_boundary_holds() -> Bool {
   (planned_pattern_render(argv: ["adjudicate", "f.tsv", "dag", "src/v2"])
     == render_target_pattern(pattern: native_route_default_pattern()))
@@ -266,23 +235,16 @@ test fn adjudicate_without_a_pattern_defaults_to_the_route_boundary_holds() -> B
   && plan_exit_is_success(argv: ["adjudicate", "f.tsv"])
 }
 
-// DISCRIMINATING PAIR: an explicit pattern is not overwritten by the default. A parse that always
-// planned the default would pass the control above and fail this one.
 test fn an_explicit_pattern_is_not_replaced_by_the_default_holds() -> Bool {
   (planned_pattern_render(argv: ["adjudicate", "f.tsv", "--pattern", "//v2/test/parse/...", "src/v2"])
     != render_target_pattern(pattern: native_route_default_pattern()))
 }
 
-// THE FLAG IS RECOGNISED ONLY WHERE AN OPTION CAN BE. Once the first root has been read every later
-// word is a root, so a root that happens to be spelled like the flag is not misread as one.
 test fn the_flag_after_the_first_root_is_a_root_holds() -> Bool {
   (planned_root_count(argv: ["adjudicate", "f.tsv", "dag", "--pattern"]) == 2)
   && (planned_pattern_render(argv: ["adjudicate", "f.tsv", "dag", "--pattern"]) == render_target_pattern(pattern: native_route_default_pattern()))
 }
 
-// THE SCOPED VERB: its own word, a subject operand checked against the one label-to-module function
-// (native_census_subject_module) before any root, then its roots. A label that names no module and a
-// verb with no subject are misuse, refused at the command line.
 fn planned_scoped_subject(argv: List<String>) -> String {
   match native_driver_parse(argv: argv) {
     NativeDriverPlanRefused { reason: _, detail: _ } => ""
@@ -318,8 +280,6 @@ test fn census_scoped_without_a_subject_refuses_with_its_message_holds() -> Bool
   && plan_exit_is_misuse(argv: ["census-scoped"])
 }
 
-// THE BASELINE IS AN OPERAND OF ITS OWN, right after the subject: its path is never counted as a
-// root, a flag with no path refuses as misuse, and a run without one plans no baseline.
 fn planned_scoped_against(argv: List<String>) -> String {
   match native_driver_parse(argv: argv) {
     NativeDriverPlanRefused { reason: _, detail: _ } => "<refused>"
@@ -365,8 +325,6 @@ fn parsed_frontier_operands(argv: List<String>) -> String {
   }
 }
 
-// The frontier verb takes exactly three file operands and no source root; a missing or extra one is
-// misuse at the command line, never an ignored word.
 test fn the_self_host_frontier_verb_plans_three_operands_and_no_roots_holds() -> Bool {
   (parsed_frontier_operands(argv: ["self-host-frontier", "m.rs", "v.txt", "o.txt"]) == "m.rs|v.txt|o.txt")
     && (planned_root_count(argv: ["self-host-frontier", "m.rs", "v.txt", "o.txt"]) == 0)

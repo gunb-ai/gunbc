@@ -13,19 +13,6 @@ import extdeps.ampere.smpro_internal_error { SmproInternalRecord, SmproRecordGat
 import gunbc.machine_intake.mtcollins1_smpro_observation { mtcollins1_smpro_site }
 import gunbc.machine_intake.ampere_smpro_observation { SmproSiteAdmitted, SmproSiteRefused, smpro_site_targets }
 
-// ONE RAW SMpro ERROR-REGISTER READING FROM mtcollins1, 2026-10-03, AS RECEIVED: the operator's
-// hand-run read-only pass during the boot loop (eager-gull-22 msg_12ab1f39), before the collector in
-// gunbc.machine_intake.mtcollins1_smpro_observation read these registers itself. Method, as relayed:
-// `ipmitool -I lanplus raw 0x06 0x52 0x05 <0x9e|0x9c> 0x02 <reg>` -- I2C master write-read, no
-// register writes. Stamps are srv1 CLOCK_REALTIME seconds, kept as the text the capture printed.
-//
-// THE ROWS ARE THE OBSERVATION; EVERY DECODE IS DERIVED. Nothing below states what a window MEANS:
-// mtcollins1_smpro_error_windows groups the rows and decodes each window with
-// extdeps.ampere.smpro_internal_error, so a corrected decoder re-reads these same bytes.
-//
-// A WINDOW IS ITS OWN OBSERVATION. Socket 0's record reads nonzero in the first window and zero in
-// the second, so the record is not sticky across the loop; no window is merged into another.
-
 type SmproErrorCapture {
   directory: NonEmptyStr
   power_on_marker: NonEmptyStr
@@ -40,8 +27,6 @@ data mtcollins1_smpro_error_capture_20261003: SmproErrorCapture = SmproErrorCapt
   reads_digest: sha256_digest(hex: "4e03673f8fc09f93117e6a0ab0a5a5a5be1d42dcd0ddf93d486fe533e1ce943d"),
 }
 
-// One line of regs.stamped: stamp, 8-bit slave byte, register, and the two bytes in wire order (the
-// SMpro bus is big-endian, so the first byte is the word's high byte).
 type SmproRawRegisterRead {
   stamp: NonEmptyStr
   slave_byte: Int
@@ -81,11 +66,6 @@ data mtcollins1_smpro_error_reads_20261003: List<SmproRawRegisterRead> = [
   SmproRawRegisterRead { stamp: "1790989041.861719610", slave_byte: 156, register: 169, first_byte: 0, second_byte: 0 },
 ]
 
-// ── the derivation ──────────────────────────────────────────────────────────────────────────────
-
-// A window is a maximal run of reads of one slave whose registers do not restart: a read of a
-// different slave, or of a register at or below the previous one, opens the next window. No time
-// threshold is involved.
 fn opens_window(prev: SmproRawRegisterRead?, r: SmproRawRegisterRead) -> Bool {
   match prev {
     Absent => true
@@ -114,8 +94,6 @@ fn last_of(rs: List<SmproRawRegisterRead>) -> SmproRawRegisterRead? {
   rs.skip(n: count(rs) - 1).first()
 }
 
-// The socket a slave byte addresses, from the collector's own admitted site; a refused site
-// addresses no socket, so every read in the capture is then unattributed rather than guessed.
 fn socket_of_slave(slave_byte: Int) -> Int? {
   let targets = match mtcollins1_smpro_site() { SmproSiteAdmitted { site: s } => smpro_site_targets(site: s) SmproSiteRefused { cause: _ } => [] }
   match filter(targets, t => match master_write_read_slave_byte(seven_bit_address: t.seven_bit_address) { Present { value: b } => b == slave_byte Absent => false }).first() {
@@ -131,9 +109,6 @@ fn word_of(window: List<SmproRawRegisterRead>, reg: SmproRegister) -> Int? {
   }
 }
 
-// The PMpro error record of one window, through the driver's pending gate with THIS window's
-// GPI_RAS_ERR read (the socket-1 windows read none, so their records stand UNGATED). The capture did
-// not read the WARN words, so no warning is decoded; `missing` names any error-record word not read.
 type SmproErrorWindow {
   first_stamp: NonEmptyStr
   socket: Int?

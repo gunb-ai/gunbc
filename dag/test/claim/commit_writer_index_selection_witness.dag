@@ -27,18 +27,6 @@ import gunbc.commit_workflow { commit_writer_index_entries_for_path }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// BEHAVIOURAL CONTROL for gunbc.commit_workflow commit_writer_index_entries_for_path, owed by the
-// operator verdict on gunbc#7480 (2026-08-02). Production now uses index |> filter(entry =>
-// entry.path == path): the algebra FreeMonoid filter capture that forced the flat_map keep-or-drop
-// spelling is gone with the retirement onto the collection roster (census #13541). These rows stay
-// enrolled (gunbc.design_argument::guarantee_ladder: dissolve production handling, never the evidence). Coverage is the
-// verdict's list: two or more entries, matching AND nonmatching paths, and preservation of both
-// the ORDER and the STAGE of matching entries -- order and stage are asserted rather than counted
-// because a selection that returned the right NUMBER of entries while reordering them, dropping a
-// duplicate-path stage, or rewriting a stage would still be wrong, and a count alone cannot see
-// any of that. The closure is live: importing gunbc.commit_workflow still pulls
-// v2.compiler.source_authority.
-
 fn oid_of(hex: String) -> GitObjectId {
   GitSha1ObjectId { digest: Sha1Digest { hex: hex as Sha1DigestHex } }
 }

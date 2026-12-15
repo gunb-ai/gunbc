@@ -13,30 +13,12 @@ import v2.std.node { Node, Symbol, symbol_intern_lexeme }
 import v2.std.text { String }
 import std.algebra { Cons, Empty, FreeMonoid, fold_list }
 
-// DECLARATION-GRADE SERVICE LOWERING (v2.compiler.body_lowering_fold body_lower_service_decl). A
-// service lowers to its interface -- a named product of function types -- and sets its realization
-// members and its unmodeled interface members aside under two counted reasons. Census grade admits a
-// service module; the full normalize route, whose product reaches resolution, eval and emission,
-// refuses it, so no consumer can act on a set-aside realization. The fixture is the smallest service
-// carrying one member of each kind (its transport kind one of the closed four, v2.extdeps.languages.dag
-// dag_grammar_transport_kind_expr) in dag/extdeps/access/posix_effective_principal_read_op.dag, the
-// first gen-two census wall: that file itself is admitted by the census run over the real tree, not
-// here, where parsing all of it would cost the claim its enrolment budget (gunbc.design_argument::single_authority).
-
 data posix_service_source: String = "module m\nservice a.P {\n  operation R {\n    output { o: Int = 1 }\n    readonly\n    transport shell {}\n  }\n}\n"
 
-// Two services sharing a prefix in one module, the dag/extdeps/shell.dag shape: each lowers under the
-// shared namespace segment `s`, and their operations stay distinct at m.s.F.R and m.s.E.R.
 data shared_prefix_source: String = "module m\nservice s.F {\n  operation R {}\n}\nservice s.E {\n  operation R {}\n}\n"
 
-// The discriminating RED: an operation declaring its input twice has no single domain, so the
-// lowering refuses located at the second block rather than keeping either.
 data repeated_input_source: String = "module m\nservice S {\n  operation Op {\n    input { x: Int }\n    input { y: Int }\n  }\n}\n"
 
-// SUPPLIED TOKEN STREAMS (the v2.test.claim.parse.supplied_token_stream_support pattern): tokenizing each
-// fixture inside every claim put the claims over the new-witness eval-step budget. Each stream is
-// paired below with a fidelity claim that the real tokenizer produces exactly it, so supplying it
-// removes no execution of the real path (gunbc.design_argument::witness_one_interface pairing obligation).
 fn census_of_stream(tokens: TokenStream) -> Outcome<CensusTree> {
   bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize_census(parse_tree: tree) })
 }
@@ -45,17 +27,12 @@ fn full_of_stream(tokens: TokenStream) -> Outcome<NormalizedTree> {
   bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize(parse_tree: tree) })
 }
 
-// The dag/extdeps/bmc/http.dag shape the first full gen-two census found: one service declaring an
-// operation name twice. It refuses located at the second declaration with its own cause, which is
-// what distinguishes it from the set-aside members that ride beside it and are admitted.
 data repeated_operation_source: String = "module m\nservice S {\n  operation Op {}\n  operation Op {}\n}\n"
 
 fn index_of(t: CensusTree) -> SymbolIndex {
   symbol_index_fill_module_roots(index: empty_symbol_index(), roots: Cons { head: census_tree_binding_source(t: t), tail: Empty })
 }
 
-// A service's operation is indexed at <module>.<service segments...>.<operation> (the service spine):
-// `service a.P` puts R at m.a.P.R, never at a dotted segment m.'a.P'.R.
 fn declares_at(index: SymbolIndex, path: FreeMonoid<String>) -> Bool {
   match symbol_index_lookup(
     index: index,
@@ -92,10 +69,6 @@ fn carries(ne: NonEmptyDiagnostics, reason: Symbol) -> Bool {
   reason_count(d: Some { diagnostics: ne }, reason: reason) > 0
 }
 
-// The two fixtures' census outcomes, each computed ONCE as a nullary value enrolled WARM in
-// v2.workflow.floor_pure_producer_share; the census claims read them rather than each re-running the
-// census over the same stream (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface: their
-// subject is the outcome, not the parse that produced it).
 fn sdl_posix_census() -> Outcome<CensusTree> {
   census_of_stream(tokens: posix_service_stream())
 }
@@ -112,8 +85,6 @@ test fn census_admits_the_posix_service_and_indexes_its_operation_holds() -> Boo
   }
 }
 
-// Transport fields, modifiers and io defaults lower into their carriers (XL-2 3b-ii / 3c): no
-// set-aside reason is produced. The transport block is empty, so the wall admits the kind alone.
 test fn census_counts_realization_and_unmodeled_interface_apart_holds() -> Bool {
   match sdl_posix_census() {
     Rejected { diagnostics: _ } => false
@@ -123,8 +94,6 @@ test fn census_counts_realization_and_unmodeled_interface_apart_holds() -> Bool 
   }
 }
 
-// THE FULL DOOR ADMITS A SERVICE WHOSE MEMBERS LOWER. The sibling is present; later stages that
-// cannot yet consume it refuse under their own cause, never this blanket.
 test fn full_door_admits_a_service_whose_members_lower_holds() -> Bool {
   match full_of_stream(tokens: posix_service_stream()) {
     Accepted { value: _, diagnostics: _ } => true
@@ -274,12 +243,6 @@ test fn repeated_operation_stream_is_what_tokenize_produces_holds() -> Bool {
   supplied_stream_matches_tokenize(text: repeated_operation_source, file: ^service_lowering_probe, supplied: repeated_operation_stream())
 }
 
-// AN OPERATION'S INPUT IS ONE PARAMETER OF A RECORD TYPE (v2.compiler.body_lowering_fold
-// body_lower_operation_params), so its payload fields are indexed under the parameter's binder,
-// `m.S.Op.operation_input.x`, and NOT at `m.S.Op.x`, where they stood while the payload Conj sat in
-// the domain's place. Both halves are asserted: the new path resolves, and the old one does not, so a
-// reader still keyed on the old path finds nothing rather than a stale entry. Admission, the new
-// path and the old path are three claims, so a red names which one broke.
 data single_input_source: String = "module m\nservice S {\n  operation Op {\n    input { x: Int }\n  }\n}\n"
 
 fn single_input_stream() -> TokenStream {

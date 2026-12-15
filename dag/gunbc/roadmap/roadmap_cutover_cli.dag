@@ -1,33 +1,5 @@
 module gunbc.roadmap.roadmap_cutover_cli
 
-// THE ONE-TIME CUTOVER, IN ITS OWN MODULE (review 94530, and the parent's call on it).
-//
-// Everything below this header exists for a single run: the cutover that moves `retired` and `accepted` out of the
-// authored carriers and into the roadmap event log (docs/runbooks/roadmap-event-log-cutover.md; operator ruling
-// gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08). It began life at the foot of
-// gunbc.roadmap.roadmap_event_cli, which is permanent: once the migration's verification receipt lands, the precheck
-// can only answer "already migrated", the two gates only guard writes that no longer happen, and every declaration
-// here is dead code sitting in the module that owns the permanent record routes. DESIGN's how_to_work puts the
-// question to a carrier — will it survive the terminal architecture substantially unchanged, and be consumed by it?
-// — and for this family the answer is no, so it is not left lying among the survivors. One module, one disposition,
-// one deletion:
-//
-//     gunbc.witness.roadmap_cutover::cutover_module_scaffold   — the Scaffold
-//     gunbc.witness.roadmap_cutover::cutover_module_deletions  — the file and declarations that go with it
-//
-// WHAT STAYS BEHIND, AND WHY THIS IS NOT A SPLIT OF ONE ROUTE IN TWO. The permanent entries this migration needs —
-// `roadmap_event_record_cli`, `roadmap_acceptance_record_cli`, `roadmap_acceptance_line_of` — stay in
-// gunbc.roadmap.roadmap_event_cli and are imported from there: they own the append, the operation identity and the
-// `EventAlreadyPresent` refusal that makes a replayed write impossible rather than merely unusual. The declarations
-// here only pre-gate those entries for the duration of the migration — read the log first through the production
-// readers, and admit a write only for a node or receipt the model itself lists as part of this migration. Read that
-// way the boundary is not arbitrary: the permanent authority and its refusal law on one side, the migration's
-// admission on the other, and the second file is the one that gets deleted.
-//
-// Nothing outside this module imports it except the runbook's commands and dag/test/claim/roadmap/
-// roadmap_cutover_witness.dag, which is the test of the claim above: if a permanent caller appears, the module is
-// no longer one-time and this header is a lie that the claims in that file will show.
-
 import std.types { String, Bool, List, NonEmptyStr }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim, string_contains }
@@ -45,69 +17,19 @@ import gunbc.roadmap.roadmap_authority { roadmap_acceptance_event_history_load, 
 import gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryLoad }
 import gunbc.roadmap.roadmap_event_cli { roadmap_acceptance_line_of, RoadmapAcceptanceLineParse, AcceptanceLineParsed, AcceptanceLineRefused, roadmap_acceptance_record_migration_cli, roadmap_event_record_cli }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// THE PRE-WRITE REFUSAL FOR THE ONE-TIME CUTOVER
-// (docs/runbooks/roadmap-event-log-cutover.md, step `precheck`; operator ruling
-// gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08).
-//
-// WHY THIS EXISTS. The cutover appends facts the log does not yet hold: five RetiredEvents and the
-// seventeen operator acceptances plus its one revocation. Appending any of them a SECOND time is not
-// harmless — a second RetiredEvent on a chain is a second terminal event the replay folds, and a
-// duplicated acceptance is a receipt the audit trail shows twice. The append route beneath this one
-// already refuses an event whose (node, id, parent, kind) is already present, but that refusal lands
-// DURING the write, after earlier steps of the same attempt have already landed, which is the worst
-// moment to discover the migration ran before. So the runbook asks this question BEFORE it writes
-// anything, through the two readers production itself uses (roadmap_retired_node_ids_load and
-// roadmap_acceptance_event_history_load — the same loads the board, the page and the belt read), and
-// refuses the whole attempt if any fact it is about to add is already live.
-//
-// WHAT MAKES IT A MODEL AND NOT A GREP. Nothing here opens a file, lists a directory or matches a
-// word in a document. Each reader's answer is matched by its OWN TYPE, and a reader that refuses is
-// reported as a refusal — an unreadable log never answers "nothing is there yet"
-// (gunbc.design_argument::fail_closed). The runbook's shell runs this entry and aborts its own block
-// on a nonzero exit; it decides nothing.
-//
-// WHY THE TWO ROSTERS ARE ARGUMENTS. `roadmap_cutover_precheck_decide` takes the retirement roster
-// and the acceptance closed set as parameters and its only production caller passes the MODEL's own
-// (`roadmap_migration_retirement_ids`, `roadmap_migration_acceptance_identities`), which is what the
-// runbook and its emitted roster file are built from. They are parameters so a claim can drive the
-// decision over a roster it constructs — a decision that could only be reached by calling the model
-// could only be witnessed by a live carrier, and a witness that needs the host to be wrong is not a
-// witness (gunbc.design_argument::claims_discriminate). Nothing outside this module passes anything
-// else: a caller that invented a roster would be arguing with the model in its own refusal text.
-//
-// THE ROSTER FILE. The admitted decision also emits the roster of nodes step 4 must retire, one id
-// per line, so the loop that retires them iterates WHAT THE MODEL LISTS rather than a copy of it
-// typed into a document — a roster restated in shell is a second home for the same fact
-// (gunbc.design_argument::planning_has_one_home), and a copy is how a later fifth or sixth id gets
-// missed. Step 4 and step 6 read this file; nothing hard-codes the ids.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
 type RoadmapCutoverPrecheck
   = PrecheckAdmitted { retired_live: List<String>, acceptances_live: List<String> }
   | PrecheckRefused { refusals: List<String> }
 
-// THE VERDICT CROSSES TO THE WRITE DOORS AS A TYPED CARRIER, NOT AS A SENTENCE (review 94487). The
-// precheck's answer is already a type, so what the doors consume is a machine line this module BOTH writes
-// and parses: one pair of literals, in one function, compared by whole-line equality. DESIGN puts a status
-// in a typed carrier (gunbc.design_argument::source_annotations) and is explicit that "a typecheck and a
-// .contains() grep are not consumers" (gunbc.design_argument::fail_closed) — the doors used to search the
-// human report for the admitted sentence, so rewording that sentence would have refused every later write,
-// with nothing tying the two string literals together. The sentence stays, for the operator and for the PR
-// quote; it decides nothing.
 type RoadmapCutoverReportVerdict
   = ReportVerdictAdmitted { token: String }
   | ReportVerdictRefused { token: String }
   | ReportVerdictUnreadable { detail: String }
 
-// THE ONLY SOURCE OF EITHER LITERAL: the renderer writes what this returns and the parser below compares
-// against what this returns, so a third spelling is not available.
 fn roadmap_cutover_verdict_token(admitted: Bool) -> String {
   if admitted { "roadmap-cutover-precheck/v1 verdict=admitted" } else { "roadmap-cutover-precheck/v1 verdict=refused" }
 }
 
-// The verdict as it is written: the token ALONE on the first line, so nothing else on that line can be
-// mistaken for it, and no prose further down can be mistaken for a verdict.
 fn roadmap_cutover_precheck_verdict_line(decision: RoadmapCutoverPrecheck) -> String {
   let admitted = match decision {
     PrecheckAdmitted { retired_live: _, acceptances_live: _ } => true
@@ -115,9 +37,6 @@ fn roadmap_cutover_precheck_verdict_line(decision: RoadmapCutoverPrecheck) -> St
   join([roadmap_cutover_verdict_token(admitted: admitted), "\n"], "")
 }
 
-// WHAT THE DOORS READ, and why an answer that is not a verdict is a refusal. A report whose first line is
-// neither token is not a precheck report — whatever it says further down — and "not a report" and "the report
-// refused" both stop the write; the gate never treats an unreadable answer as an admitted one.
 fn roadmap_cutover_precheck_report_verdict_parse(report_text: String?) -> RoadmapCutoverReportVerdict {
   match report_text {
     Absent => ReportVerdictUnreadable { detail: "the report file was not readable" }
@@ -139,9 +58,6 @@ fn roadmap_cutover_precheck_report_verdict_parse(report_text: String?) -> Roadma
   }
 }
 
-// THE DECISION, PURE, so a claim can drive it without a host: the two readers' answers in, the
-// roster out. `PrecheckAdmitted` carries what the log already holds about the migration's own facts,
-// which is always empty for an admitted attempt — a non-empty live set is a refusal, never a note.
 fn roadmap_cutover_precheck_decide(
   retired: RoadmapRetiredNodeIds,
   history: RoadmapAcceptanceEventHistoryLoad,
@@ -172,8 +88,6 @@ fn roadmap_cutover_precheck_decide(
         let empty_closed_set = if count(accept_roster) == 0 {
           ["the model hands back an EMPTY acceptance closed set — the no-pull-request door would admit nothing and the migration would record nothing"]
         } else { [] }
-        // concat in this tree appends TWO lists (the precedent is gunbc/auth/profile_projection.dag:60, which
-        // nests it); it does not flatten a list of lists, so four lists are joined by three nested calls.
         let refusals = concat(
           concat(
             concat(empty_roster, empty_closed_set),
@@ -196,12 +110,6 @@ fn roadmap_cutover_precheck_decide(
   }
 }
 
-// THE DOCUMENT THE PR QUOTES. Rendered from the decision, with the two rosters read from the MODEL
-// here rather than taken from the caller: this text is the artifact the runbook tells the operator to
-// attach to the PR, and a renderer whose roster came from its caller could be made to quote any
-// roster the caller liked. The machine verdict on the FIRST LINE is roadmap_cutover_precheck_verdict_line
-// applied to the decision's TYPE, and the write doors parse that line and nothing else; rewording any
-// human sentence here cannot change which side of the door an attempt lands on.
 fn roadmap_cutover_precheck_document(decision: RoadmapCutoverPrecheck) -> String {
   let retire_roster = roadmap_migration_retirement_ids()
   let accept_count = count(roadmap_migration_acceptance_identities())
@@ -229,10 +137,6 @@ fn roadmap_cutover_precheck_document(decision: RoadmapCutoverPrecheck) -> String
     "every acceptance line the migration feeds must be one of them, or the modeled law refuses it.\n"], "")
 }
 
-// THE ENTRY THE RUNBOOK RUNS BEFORE ITS FIRST WRITE. Read-only against the carrier; the only files it
-// touches are its own report and the roster file it emits for the retirement step. A refusal exits
-// nonzero WITHOUT writing either, so a second run cannot leave behind artifacts that look like an
-// admitted attempt.
 fn roadmap_cutover_precheck_cli(report_path: String, roster_path: String) -> ProcessExit {
   let retire_roster = roadmap_migration_retirement_ids()
   let accept_roster = roadmap_migration_acceptance_identities()
@@ -276,34 +180,10 @@ fn roadmap_cutover_precheck_cli(report_path: String, roster_path: String) -> Pro
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// THE ORDERING GATE: no migration write without the precheck's admitted answer.
-//
-// WHY THIS IS A ROUTE AND NOT A LINE IN THE BOOK. Steps 0 and 4 sit in the same shell block, and the shell checked
-// the ordering with `[ -s "$D/cutover.retire.roster" ]`. A guard in prose is silent when it breaks: the two
-// statements stay adjacent, the file goes missing, and the append still reaches the carrier. The two witnesses that
-// used to prove that guard held were cut with the rest of the runbook's shell (the note at the top of
-// gunbc.witness.roadmap_cutover says why), so the guarantee moved HERE, where a claim can drive it and where an
-// operator cannot walk past it by editing a paragraph: the migration entries below refuse a write unless the
-// precheck's own report is readable, carries its admitted verdict, and — for a retirement — unless the roster on
-// disk is exactly the roster the model hands step 0 and names the node being retired.
-//
-// WHAT IT DOES NOT CLAIM. A report is a file, and a determined operator can type one. The gate makes an un-checked
-// migration write impossible by accident, which is what a one-time migration needs; it is not a defence against a
-// hand-written artifact, and it does not have to be — the log itself still refuses the duplicate (EventAlreadyPresent
-// at the chain, the operation identity at the record), so a forged report produces a refusal downstream rather than a
-// second copy of a fact.
-// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 type RoadmapCutoverMigrationGate
   = GateAdmitted { fact: String }
   | GateRefused { detail: String }
 
-// THE DOOR'S VERDICT TEST, in the reader's terms rather than the writer's prose (review 94487): the report's
-// first line is compared, whole and trimmed, against the token roadmap_cutover_verdict_token produces — the same
-// call the renderer used to write it. Searching the document for the admitted SENTENCE did fail closed, but it
-// made a status live in prose: any line carrying that sentence admitted the write, the doors were tied to a
-// human sentence with no reason to stay word-for-word stable, and rewording the renderer would have refused every
-// later write with nothing to tie the two sides together. Three answers now, and only one opens the door.
 fn roadmap_cutover_report_says_admitted(report_text: String?, fact: String) -> RoadmapCutoverMigrationGate {
   match roadmap_cutover_precheck_report_verdict_parse(report_text: report_text) {
     ReportVerdictAdmitted { token: _ } => GateAdmitted { fact: fact }
@@ -323,9 +203,6 @@ fn roadmap_cutover_roster_lines_are_a_roster(lines: List<String>) -> Bool {
     && count(filter(lines, l => trim(s: l) == "" || string_contains(s: l, pattern: " "))) == 0
 }
 
-// A RETIREMENT is admitted only against the roster the model handed step 0. Roster absent, roster not the model's,
-// and node not named by the roster are three separate refusals with three different remedies, because the operator
-// standing in front of a refused step needs to know which file to go and look at.
 fn roadmap_cutover_migration_gate_decide_retirement(
   node: String,
   report_text: String?,
@@ -361,9 +238,6 @@ fn roadmap_cutover_migration_gate_decide_retirement(
   }
 }
 
-// AN ACCEPTANCE is admitted only against the closed set the acceptance law itself enforces. Same report requirement;
-// no roster file, because the precheck emits one roster (the retirement nodes) and the acceptances are pinned in the
-// model, not on disk.
 fn roadmap_cutover_migration_gate_decide_acceptance(
   identity: String,
   report_text: String?,
@@ -388,9 +262,6 @@ fn roadmap_cutover_migration_gate_decide_acceptance(
   }
 }
 
-// THE MIGRATION'S RETIREMENT ENTRY. Identical to roadmap_event_record_cli with kind=retire, except that nothing
-// reaches the carrier until the gate above has admitted the node — so the book cannot retire by forgetting to check,
-// and no edit to the book's guards can put the check back in front of the write.
 fn roadmap_cutover_retire_cli(
   repo_root: String,
   node: String,
@@ -418,19 +289,6 @@ fn roadmap_cutover_retire_cli(
   }
 }
 
-// THE MIGRATION'S ACCEPTANCE ENTRY, same shape. A line this route cannot parse is handed to
-// roadmap_acceptance_record_cli untouched, so the operator reads the located refusal the record route already knows
-// how to give — the gate does not get to invent a worse message for a malformed line, and a malformed line never
-// reaches the carrier either way.
-//
-// THE ARGUMENTS ARE THE THREE THE MIGRATION CAN ACTUALLY STATE — the line, the thread and the head, plus
-// who and where. There is no --merged-at: an acceptance is recorded on a head, BEFORE the merge, and the
-// merge time belongs to the merge event (gunbc.design_ruling::
-// acceptance_is_earned_on_a_head_and_the_merge_is_its_own_event). There is no --arg red_kind= / --arg red_at= /
-// --arg green_at= / --arg red_base= / --arg probe_ref= either: the migrated rows state no observation, and the ordinary
-// recorder refuses a line without one (gunbc.roadmap.roadmap_event_cli roadmap_acceptance_record_cli);
-// recording them is what the closed migration gate above authorises, through
-// roadmap_acceptance_record_migration_cli, and nothing else.
 fn roadmap_cutover_acceptance_record_cli(
   repo_root: String,
   receipt_line: String,
@@ -441,9 +299,6 @@ fn roadmap_cutover_acceptance_record_cli(
 ) -> ProcessExit {
   let report = Filesystem.Read(path: report_path)
   match roadmap_acceptance_line_of(text: receipt_line) {
-    // A LINE THE READERS REFUSED goes to the record route UNTOUCHED, so the operator reads the located
-    // refusal that route already knows how to give; the gate does not invent a worse message for a
-    // malformed line, and a malformed line reaches no carrier either way.
     AcceptanceLineRefused { reason: _ } => roadmap_acceptance_record_migration_cli(
       repo_root: repo_root, receipt_line: receipt_line, pr_url: pr_url, head_sha: head_sha, author: author)
     AcceptanceLineParsed { line: line } => match roadmap_acceptance_line_acceptance_receipt(line: line) {
@@ -459,14 +314,6 @@ fn roadmap_cutover_acceptance_record_cli(
             code: 1,
             reason: join(["roadmap_cutover_acceptance_record_cli: ", detail,
               "; the acceptance was NOT handed to the carrier (report ", report_path, ")"], "") }
-          // THE MIGRATION RECORDS WHAT THE SEED HOLDS. The migrated rows carry a red control with witness,
-          // function and date and NO commit pair, and the readers read exactly that as
-          // RedControlTreeUnrecorded — accepted, never revoked, not valid red evidence until an observation
-          // is appended (gunbc.design_ruling::executed_red_control_names_its_failing_commit). This is the one
-          // route allowed to record without naming an observation, and the authority for that is the gate
-          // two lines above: the receipt's OWN canonical bytes must sit in the migration's closed set
-          // (roadmap_migration_acceptance_identities). Nothing outside that set can reach this call, and no
-          // ordinary recorder accepts a line whose pair is missing.
           GateAdmitted { fact: _ } => roadmap_acceptance_record_migration_cli(
             repo_root: repo_root, receipt_line: receipt_line, pr_url: pr_url, head_sha: head_sha, author: author)
         }

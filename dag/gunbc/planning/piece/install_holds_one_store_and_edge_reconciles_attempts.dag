@@ -1,0 +1,14 @@
+module gunbc.planning.piece.install_holds_one_store_and_edge_reconciles_attempts
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+
+data install_holds_one_store_and_edge_reconciles_attempts: Piece = Piece {
+  id: pid(s: "install-holds-one-store-and-edge-reconciles-attempts"),
+  name: "One unit has one hold in one store; the edge serializes installs",
+  produces: [changes(module_path: "gunbc.host.network_install_store", decl_name: "network_install_hold_slot_key")],
+  needs: [],
+  checks: [
+    seed_tests(module_path: "test.claim.host.network_install_store_witness", anchor: "w_a_held_slot_names_its_holder"),
+    seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_hold_held_by_another_dispatch_refuses"),
+  ],
+}

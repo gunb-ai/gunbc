@@ -24,23 +24,6 @@ import product.fabric.isolation { shared_kernel_sandbox_profile }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ReadsLiveTree: this body calls compile_dag_diagnostic_census, which walks the live checkout.
-// The SubstrateInputsOnly stamp that landed with gunbc#10713 was the lie a reviewer flagged
-// on the duplicate auto-open gunbc#10808.
-
-// OutputContractRef meaning-fork cut: opaque identity survives; obligations are a
-// separate carrier; a terminal-success-eligible roster is sealed behind resolution.
-//
-// Producer census by shape (instrument: WorkContract constructions whose
-// output_contract field inhabits OutputContractRef — verified nonempty for each
-// class before classifying):
-//   content-serialised — required_build_contract_from_materials (DELETED by this cut)
-//   opaque name        — floor_work_contract; fixture contracts in fabric_*_witness;
-//                        training_work_contract (content-addressed digest is opaque:
-//                        derived from content, no decodable payload — same surviving shape)
-// Consumers: work_identity_material (opaque string bytes + obligations material);
-// parse consumers of the framed form: 0 — anemic modeling confirmed (write-only fork).
-
 fn fixture_requirements() -> ExecutionRequirements {
   ExecutionRequirements {
     capacity_class: ControlPlaneCapacity,
@@ -128,8 +111,6 @@ test fn changing_obligations_changes_work_key_without_renaming_the_contract() ->
       != derive_work_key(contract: b, requirements: fixture_requirements()))
 }
 
-// Concatenating artifact and terminal ids (the first required-build encoding after
-// the OutputContractRef cut) made ["a"]+["b"] and ["a","b"]+[] the same WorkKey.
 test fn artifact_versus_terminal_kind_is_work_key_identity() -> Bool {
   let shared = WorkContract {
     execution: MaterializedProgram { program: "gunbc.probe.output-contract", source: "source-1", runtime_closure: "runtime-1" },
@@ -158,8 +139,6 @@ test fn artifact_versus_terminal_kind_is_work_key_identity() -> Bool {
       != derive_work_key(contract: collapsed, requirements: fixture_requirements()))
 }
 
-// Same spelling as an artifact and as a terminal is two owed subjects. Sealing
-// only ids would collapse them to ["a","a"] and the #10641 gate could not tell.
 test fn same_id_artifact_and_terminal_remain_distinct_after_resolve() -> Bool {
   let mixed = declared_output_obligations_from_manifests(
     artifacts: ["a"],
@@ -243,9 +222,6 @@ test fn judgment_policy_is_stamped_on_the_sealed_result() -> Bool {
   }
 }
 
-// Discriminating producer for OutputObligationsUnreadable: a foreign work_key
-// cannot seal this contract's roster. Without this path the Unreadable arm is
-// permanently green by construction (gunbc.design_argument::guarantee_ladder).
 test fn foreign_work_key_is_unreadable_not_resolved() -> Bool {
   let a = contract_with(obligations_ids: ["artifact-a"])
   let b = contract_with(obligations_ids: ["artifact-b"])
@@ -259,11 +235,6 @@ test fn foreign_work_key_is_unreadable_not_resolved() -> Bool {
         }
   }
 }
-
-// Discriminating RED on source→.dag: a terminal-success-eligible roster is
-// SoleConstructorViolation without resolve_output_obligations. Path-scoped —
-// see ResolvedOutputObligations annotation. Fixture form is enrollable; an
-// in-corpus witness asserting the refusal would be permanently green.
 
 fn census_of(source: String) -> CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)

@@ -11,12 +11,6 @@ import std.effects {
   ReadEffect, derive_op_effect
 }
 
-// THE ONE METHOD SET, read through its real consumers. Before extdeps.ietf.http_semantics, the
-// wire parser, the label renderer, the grant verb and the effect derivation were all written over
-// std.types HttpMethod's seven arms, so a request labelled "CONNECT" or "TRACE" parsed as
-// UnknownMethod: the witness below that those two labels now parse as KnownMethod is red against
-// that tree and green on this one.
-
 fn label_round_trips(m: HttpMethod) -> Bool {
   match parse_http_method_label(label: http_method_label(method: m)) {
     KnownMethod { method: back } => http_method_label(method: back) == http_method_label(method: m)

@@ -136,69 +136,12 @@ import gunbc.build_cache.build_cache_unit {
 
 data gunbc_runner_unit_file_scope_disposition: ConstructionMechanism = SingleAuthority
 
-// THE RUNNER UNIT, MODELLED RATHER THAN COPIED.
-//
-// `gunbc.runner.runner_unit` already owns what a runner unit is NAMED and, since #9235, what its teardown
-// must GUARANTEE -- `RunnerUnitLifecycleIntent` plus `lifecycle_intent_stops_finished_incarnation`, which holds
-// only when a finished incarnation makes systemd ISSUE a stop (the main process exits under
-// ExitType=main) AND that stop reaches the whole cgroup (KillMode=control-group). That intent was declared and
-// UNROUTED: nothing rendered a unit, so the fleet's live template still carries `KillMode=process`
-// and no `ExitType=` at all, and the property the repository had proved was true of nothing.
-//
-// This module is the missing route. It is the single place a runner unit becomes bytes.
-//
-// IT IS MODELLED FROM THE EVIDENCE, NOT REPRODUCED FROM IT. The live unit descends from ctrl's
-// `host/actions-runner@.service`, and that file is EVIDENCE OF WHAT WAS NEEDED rather than a
-// specification to match: ctrl `host/` is being deleted, so reproducing it faithfully -- comments,
-// substitution placeholders, redundant defaults and all -- would preserve a corpse and cement its
-// accidents (gunbc.design_argument::self_hosting rules a byte-identical fixed point out for exactly this reason). Every
-// directive below was therefore asked two questions: WHAT FACT IS THIS, and WHERE DOES THAT FACT
-// ALREADY LIVE. The answers are what the imports are.
-//
-// WHAT WAS DROPPED, AND WHY EACH IS A DECISION RATHER THAN AN OMISSION:
-//
-//   TasksMax=4096 -- NOT dropped as a behavior, dropped as a SECOND AUTHORITY. `gunbc.host.host_converge`
-//   already converges the per-slot task ceiling as the drop-in `50-fleet-tasks.conf`, derived from
-//   `RunnerHostDeployment.per_runner_tasks_max`. Rendering it here as well would put one fact in two
-//   places, one of which is converged and read back and one of which is not, and a drop-in wins over
-//   the unit -- so the unit's copy would be the silent loser of a disagreement nothing could refuse.
-//
-//   KillSignal=SIGTERM -- systemd's own default for that directive. Restating a default in the file
-//   makes the file longer without making any state unreachable.
-//
-// WHAT WAS KEPT BECAUSE DROPPING IT WOULD HAVE BEEN A SILENT LOSS, and each was measured rather
-// than inherited:
-//
-//   (After=/Wants=ctrl-jobserver.service was kept here while the unit's MAKEFLAGS named the daemon's
-//   FIFO; both are deleted with the jobserver realization in A2.)
-//
-//   StartLimitIntervalSec=0 -- an ephemeral runner exits after every job and is restarted, which is
-//   normal operation and not failure. systemd's default rate limiter (five starts in ten seconds)
-//   would put a busy slot into FAILED and keep it there, so the limiter has to be off for a unit of
-//   this shape. Removing it would look like tidying and would stop the fleet under load.
-//
-//   TimeoutStopSec=5min -- how long a stop is allowed before SIGKILL. It becomes MORE load-bearing
-//   under the teardown fix below, not less: once the stop reaches the whole cgroup, this is the bound
-//   after which a survivor that ignores SIGTERM is SIGKILLed (measured on srv1 2026-09-18).
-
-// THE ON-HOST APP KEY PATH, WHICH IS THE MATERIALIZATION OF A SECRET THAT ALREADY HAS AN AUTHORITY.
-//
-// `gunbc.auth.github_apps` `gunbai_ci_app_pem_secret` names the secret; this is where a runner host
-// carries the materialized copy that `jit-runner.sh` reads to mint a JIT registration. The two are
-// different facts -- one is where the key lives in Secret Manager, the other is where it lands on
-// the host -- and until now only the first had a home, so the second was spelled in ctrl's installer
-// and in no gunbc carrier at all.
 data runner_host_app_pem_path: String = "/etc/actions-runner/app.pem"
 
-// The per-slot working directory is the base directory joined with the systemd instance name, and
-// both halves come from their own authority: the base directory from the cited runner dependency,
-// the instance specifier from the module that owns systemd's grammar.
 fn runner_slot_instance_directory() -> String {
   join([actions_runner_base_dir, "/", systemd_instance_name_specifier], "")
 }
 
-// THE UNIT ENVIRONMENT IS A CONTRACT BETWEEN TWO CARRIERS IN THIS MODULE: the unit files WRITE
-// these names and the JIT wrapper below READs them. They are spelled once, here.
 data runner_app_id_env_name: String = "APP_ID"
 data runner_installation_id_env_name: String = "INSTALLATION_ID"
 data runner_org_env_name: String = "ORG"
@@ -207,44 +150,11 @@ data runner_slot_dir_env_name: String = "RUNNER_DIR"
 data runner_name_prefix_env_name: String = "RUNNER_NAME_PREFIX"
 data runner_labels_json_env_name: String = "LABELS_JSON"
 
-// THE UNIT RESTARTS after every job (Restart=always, JIT one-shot contract); this is the delay
-// between a run exiting and the next, in std.measure's Second. The activation readback's settle
-// bound is DERIVED from it (gunbc.runner.runner_slot_actuation: delay plus a stated margin), so
-// the two cannot drift apart.
 data runner_unit_restart_delay: Second = second(5)
 
-// THE CAPABILITY PAIR THE DEPRIV DROP-IN RENDERS when the unit's user must drop to a job user.
-// A non-root process cannot setuid; systemd's ambient-capability grant is the modeled mechanism,
-// and it is exactly CAP_SETUID and CAP_SETGID -- nothing more. The bounding set is narrowed to
-// the same pair, so the wrapper shell can never hold any other capability. The pair is KEPT (not
-// cleared) through the wrapper's setpriv --clear-caps drop: the job's teardown path uses the
-// sudoers grants, which are setuid-root binaries, and an empty bounding set would leave a setuid
-// root stripped of privileges (the parent's ruling: clear-caps only, bounding retained).
 data runner_depriv_capabilities: List<NonEmptyStr> = ["CAP_SETUID", "CAP_SETGID"]
 data runner_depriv_capability_roster: String = join(map(runner_depriv_capabilities, c => c as String), " ")
 
-// THE ADVERTISED LABELS ARE THE SELECTOR THE WORKFLOWS PIN AGAINST, SO THEY ARE THE SAME VALUE READ
-// ONCE, NOT TWO LISTS THAT AGREE TODAY.
-//
-// A runner registers with a label set and a workflow's `runs-on` selects on it. If the unit spelled
-// its own list, the failure of a disagreement would be a job that is queued forever against a label
-// nothing advertises -- no diagnostic anywhere, because neither side is wrong on its own terms. So
-// the render takes its labels from `gunbc.runner.runner_registration_labels` `runner_evidence_gated_registration_labels`
-// -- the host's offer-derived platform labels, the slot's class label (gunbc-heavy) and the label of
-// the host the runner executes on -- and this module spells no label literal. The host-pinned selectors
-// (`gunbc.ci.ci_deploy_target_host` `host_pinned_runner_spec`, the fleet-converge host input) spell the
-// host through the same `runner_host_label`, and a selector is satisfied by SET MEMBERSHIP
-// (`runner_labels_satisfy_selector`), so the registration carries every label each selector names
-// without the two being one list.
-//
-// THE TWO NON-SELF-HOSTED SPECS REFUSE, AND THEY REFUSE SEPARATELY, because they are different
-// facts with different remedies. A hosted-runner spec names a machine GitHub owns -- there is no
-// unit to install and no label set to advertise, so the caller pointed this render at the wrong
-// host. A `runs-on` expression is unresolved at this layer: it may well denote a self-hosted label
-// set, but nothing here has evaluated it, so the honest answer is that the labels are unknown rather
-// than absent. Collapsing them into one absent answer is the not-applicable-rendered-as-malformed
-// conflation, and rendering either as an empty JSON array would silently deliver a runner that
-// registers with no labels and that no workflow can ever select.
 type RunnerUnitLabelsRendering
   = RunnerUnitLabels { json_text: String }
   | RunnerUnitLabelsHostedRunner
@@ -261,14 +171,6 @@ fn runner_unit_labels_json(spec: RunnerSpec) -> RunnerUnitLabelsRendering {
   }
 }
 
-// The JSON authority's array separator is ", " rather than ctrl's compact ",". That is a deliberate
-// non-chase: the value is consumed by `jq --argjson`, which parses JSON rather than matching bytes,
-// so reproducing the compact spelling would mean spelling JSON here instead of asking the module that
-// owns it -- the exact fork gunbc.design_argument::single_authority forbids, bought with nothing.
-
-// `Environment=` values reach the wrapper as-is. The LABELS one is single-quoted because its value
-// carries JSON punctuation and systemd's own unquoted parse of such a value is not a thing to rely
-// on; every other value here is a bare path, identifier or integer.
 fn runner_unit_environment(name: String, value: String) -> SystemdServiceDirective {
   Environment { assignment: join([name, "=", value], "") as NonEmptyStr }
 }
@@ -286,12 +188,6 @@ fn runner_unit_app_environment(app: GithubAppRunnerConfig) -> List<SystemdServic
   ]
 }
 
-// THE SLOT'S COMPILE PARALLELISM IS ONE ENVIRONMENT LINE: CARGO_BUILD_JOBS at the per-slot CPU quota.
-// The host-persistent jobserver arm and its two lines (CTRL_JOBSERVER_FIFO, MAKEFLAGS) and its
-// After=/Wants=ctrl-jobserver.service ordering are deleted with the realization (A2): no unit renders
-// them, and gunbc.runner.runner_host_file_converge's slot readback still refuses any slot carrying
-// MAKEFLAGS. CARGO_BUILD_JOBS is applied by cargo per invocation, so the bound cannot outlive the
-// process that read it.
 fn runner_unit_jobserver_environment(scope: CompileParallelismRealization) -> List<SystemdServiceDirective> {
   match scope {
     InvocationLocalCargo { jobs_per_slot: j } =>
@@ -304,13 +200,6 @@ fn runner_unit_jobserver_environment(scope: CompileParallelismRealization) -> Li
   }
 }
 
-// THE TEARDOWN PAIR IS THE WHOLE POINT OF THIS MODULE, AND IT IS A PARAMETER RATHER THAN A CONSTANT.
-//
-// Taking the intent as an argument is what lets a witness render the fleet's CURRENT teardown --
-// `ExitType=main` implied by its absence, `KillMode=process` -- and show that the same renderer
-// produces a unit whose property `lifecycle_intent_stops_finished_incarnation` REFUSES. Fixing the pair here as a
-// constant would leave the discriminating case unauthorable, which gunbc.design_argument::guarantee_ladder calls a check that cannot go
-// red.
 fn runner_unit_teardown_directives(intent: RunnerUnitLifecycleIntent) -> List<SystemdServiceDirective> {
   [
     ServiceExitType { exit_type: intent.exit_type },
@@ -397,7 +286,6 @@ fn runner_unit_file(
   }
 }
 
-// THE FLEET'S UNIT IS THIS RENDER AT THE DECLARED INTENT, so nothing downstream chooses a teardown.
 fn gunbc_runner_unit_file(
   deploy: RunnerHostDeploy,
   spec: RunnerSpec,
@@ -424,13 +312,6 @@ fn runner_unit_text(rendering: RunnerUnitFileRendering) -> RunnerUnitTextRenderi
 
 data runner_unit_system_path: String = join(["/etc/systemd/system/", runner_unit_template_name as String], "")
 
-// THE FLEET'S COMPILE PARALLELISM IS THE SLOT'S CPU QUOTA, AND IT IS PER HOST. The host-wide
-// ctrl-jobserver FIFO is retired (operator ruling 2026-10-14): the unit advertises no MAKEFLAGS and
-// orders itself after no daemon, and cargo's per-invocation CARGO_BUILD_JOBS is bound to the one
-// field gunbc.ci.ci_runner_placement host_cpu_allocation derives as that host's per-slot CPUQuota --
-// so the build cannot ask for more parallelism than the ceiling it runs under, and a killed build
-// leaks nothing, because nothing is lent. A host whose deployment refuses gets no unit at all
-// rather than a guessed width.
 type RunnerPermitScopeResolution
   = RunnerPermitScopeDerived { scope: CompileParallelismRealization }
   | RunnerPermitScopeRefused { reason: NonEmptyStr }
@@ -452,22 +333,10 @@ fn gunbc_fleet_runner_permit_scope(host: HostIdentity) -> RunnerPermitScopeResol
   }
 }
 
-// jit-runner.sh reads this name after unit_user mints the JIT config, then setpriv-drops to it.
-// THE XDG RUNTIME UID THE ROOTLESS DOCKER SOCKET PATH IS FORMED FROM, READ FROM THE HOST AT CONVERGE
-// TIME. It used to be a committed figure (fleet_ci_runner_reported_contradiction.reported_uid,
-// TranscribedUncited), which kept depriv and the unit file withheld everywhere. It is now what
-// `getent passwd <job_user>` answers on the host being converged, over the same administrator edge
-// the converge writes through (gunbc.runner.runner_host_file_converge), so each host is grounded by
-// its own reading and a host that was not read refuses delivery. No uid is committed: the fleet
-// does not share one (reported 999 on srv1, srv3 and srv4 with differing gids), and a number typed
-// here would be a bet promoted to fact (gunbc.design_argument::epistemic_humility).
 type RunnerJobUserUidReading
   = JobUserUidObserved { uid: Int, passwd_line: NonEmptyStr }
   | JobUserUidUnobserved { cause: NonEmptyStr }
 
-// THE PASSWD ENTRY IS name:passwd:uid:gid:gecos:home:shell (extdeps.posix.getent), and only an entry
-// that NAMES the asked-for user (or, for a numeric key, carries that uid) with a non-negative integer uid is a reading. getent exits 2 when
-// the key is absent; that, an empty answer, a second line or a different name are all unobserved.
 fn runner_job_user_uid_reading(job_user: NonEmptyStr, exit_code: Int, stdout: String, stderr: String) -> RunnerJobUserUidReading {
   let lines = filter(split(s: stdout, delimiter: "\n"), l => trim(s: l) != "")
   if exit_code != 0 {
@@ -500,7 +369,6 @@ type RunnerUnitDeprivRendering
   = RunnerUnitDeprivRendered { drop_in: SystemdDropIn }
   | RunnerUnitDeprivRefused { reason: NonEmptyStr }
 
-// DOCKER_HOST is formed only from a uid the host itself answered; an unobserved host refuses depriv.
 fn docker_host_from_uid_reading(reading: RunnerJobUserUidReading) -> String? {
   match reading {
     JobUserUidUnobserved { cause: _ } => none
@@ -523,11 +391,6 @@ fn runner_unit_depriv_directives(
       }
     Present { value: docker_host } => {
       let cache = ci_cache_instance(host: host)
-      // THE CAPABILITY PAIR TRAVELS WITH THE WRAPPER, NOT WITH THE DROP-IN. A non-root unit user
-      // cannot setuid, so on a gunbc-listener host the grant is what makes the wrapper's drop
-      // possible. On a legacy root-listener host the pair would be pure narrowing -- CapabilityBoundingSet
-      // REMOVES privileges from a process that already has all of them -- and root needs no grant
-      // for its root-mint wrapper. Same gate as the wrapper file itself, one predicate.
       let cap_pair =
         if runner_jit_wrapper_applies(unit_user: deploy.unit_user) {
           [
@@ -579,12 +442,6 @@ fn gunbc_runner_unit_depriv_dropin_text_from_reading(
   }
 }
 
-// THE READINESS LABEL REACHES THE RUNNER AS A TEMPLATE DROP-IN, NOT A SECOND FRAGMENT. systemd reads
-// actions-runner@.service.d after the fragment, and a later Environment= assignment of the same
-// name wins, so this drop-in replaces LABELS_JSON for every instance on the host with the host's set
-// plus gunbc-browser-ready. It uses the fragment's own quoted-environment rule and JSON serializer,
-// so the two cannot disagree about how a label set is spelled. Its only writer is the
-// browser-toolchain converge (gunbc.runner.runner_browser_toolchain browser_ready_labels_converge_wet).
 fn runner_host_browser_ready_labels_dropin_text(host: HostIdentity, receipt: RunnerUserSessionReceiptInput) -> RunnerUnitTextRendering {
   match runner_browser_ready_registration_labels(host: host, receipt: receipt) {
     RegistrationLabelsRefused { host: _, cause: c } =>
@@ -605,26 +462,6 @@ fn runner_host_browser_ready_labels_dropin_text(host: HostIdentity, receipt: Run
   }
 }
 
-// THE GPU-CONTAINER READINESS LABEL REACHES THE RUNNER THE SAME WAY, ONE FILE LATER. The browser
-// drop-in above is 85- and this is 86-, and the ORDER IS THE DESIGN: systemd applies the template's
-// drop-in directory in filename order and a later Environment= of the same name REPLACES the earlier
-// one, so 86- is the LABELS_JSON that survives on a host that gained both toolchains. That is only
-// safe because gunbc.runner.runner_registration_labels
-// runner_gpu_docker_ready_registration_labels restates the browser label when it is held — a plain
-// host+gpu-docker rendering here would silently revoke gunbc-browser-ready from exactly the hosts that
-// have both, and the browser floor would stop scheduling there with nothing on the browser side
-// reporting a problem. Restating is licensed only by an OBSERVATION, which is why this takes
-// browser_ready_granted rather than deciding it: the caller read the 85- file, and this renderer only
-// says what the caller saw. Its only writer is
-// gunbc.runner.runner_gpu_container_toolchain gpu_docker_labels_converge_wet, which removes this file
-// when the readback does not hold; removal is self-healing in the other direction too, because with
-// 86- gone the 85- file is what applies again.
-// THE GPU CAPABILITY DROP-IN, RENDERED FROM OBSERVATIONS RATHER THAN FROM A FLAG. The sibling half of the
-// set arrives as witness records (gunbc.runner.runner_capability_labels HostCapabilityWitness), and this
-// function has no idea what those capabilities ARE — it hands them to one fold and serializes what comes
-// back. There is no Bool here to pass `true` to because it looked likely: a capability enters the set only
-// if some caller read the owning converge's own drop-in and found the token in it, and an unreadable one
-// makes the fold refuse, which arrives here as a refused render and fails the converge.
 fn runner_host_gpu_docker_labels_dropin_text(host: HostIdentity, witnesses: List<HostCapabilityWitness>, receipt: RunnerUserSessionReceiptInput) -> RunnerUnitTextRendering {
   match runner_gpu_docker_ready_registration_labels(host: host, witnesses: witnesses, receipt: receipt) {
     RegistrationLabelsRefused { host: _, cause: c } =>
@@ -645,25 +482,8 @@ fn runner_host_gpu_docker_labels_dropin_text(host: HostIdentity, witnesses: List
   }
 }
 
-// THE DEPLOY SLOT'S ROLE REACHES ITS UNIT AS AN INSTANCE DROP-IN, never a change to the template
-// one. It replaces values for exactly one instance -- the job user, the label set, the runner group, and
-// DOCKER_HOST, cleared, because the template value is the CI job user's rootless socket and inheriting it
-// would hand the deploy account a path into the CI account's daemon
-// (gunbc.runner.runner_slot_job_role runner_slot_job_role_runs_containers) -- and a later Environment= of
-// the same name wins. LATER IS BY FILE NAME, NOT BY DIRECTORY: systemd merges the template's and the
-// instance's drop-ins in one name order (extdeps.systemd.unit_file systemd_drop_in_applies_after), so this
-// file must sort after every template drop-in that sets one of its keys -- depriv.conf sets the job user
-// and DOCKER_HOST, and the label drop-ins set LABELS_JSON. Named 20-slot-role.conf it sorted before
-// depriv.conf, so on srv1 (L2 run 40950610061) depriv's CTRL_RUNNER_JOB_USER=ghrunner won and the slot
-// ran its ghdeploy-owned tree as ghrunner. The order is a claim over the managed population
-// (test.claim.runner.runner_host_file_converge_witness), and the converge refuses a loaded later-sorting
-// drop-in that would override any managed key (gunbc.runner.runner_host_file_converge read_dropin_override_over).
-// A CI slot has no such file: Absent is its answer, so the CI population renders byte-for-byte what it
-// did before.
 data runner_unit_slot_role_dropin_file_name: NonEmptyStr = "slot-role.conf" as NonEmptyStr
 
-// The name the role drop-in had before it was renamed to sort after the template drop-ins: a managed
-// file this converge placed and now retires, so no host keeps a second, losing copy of the role.
 data runner_unit_slot_role_superseded_dropin_file_name: NonEmptyStr = "20-slot-role.conf" as NonEmptyStr
 
 fn runner_unit_slot_role_superseded_dropin_path(slot: RunnerSlotIdentity) -> NonEmptyStr {
@@ -735,15 +555,6 @@ fn gunbc_runner_unit_fragment_from_deploy(deploy: RunnerHostDeploy, host: HostId
   }
 }
 
-// THE TEARDOWN REACHES THE FLEET AS A DROP-IN. Depriv is a second drop-in from this same module:
-// User= from deploy.unit_user, the job-user env, the CI sccache instance env, and the job user's
-// rootless docker endpoint only when the job user's uid was read from the host. On a host whose
-// read failed, depriv refuses so converge cannot overwrite live depriv.conf from a bet, and the
-// fragment is withheld with it. When both land, fragment User= is deploy.runner_user, not root.
-//
-// ONE AUTHORITY, TWO ARTIFACTS. The teardown pair comes from runner_unit_teardown_directives, the
-// same function the fragment render uses. The `70-` prefix sorts after every numbered drop-in the
-// fleet carries (10- through 60-); `depriv.conf` sorts later still and does not set teardown.
 data runner_unit_teardown_dropin_file_name: NonEmptyStr = "70-fleet-teardown.conf" as NonEmptyStr
 
 fn runner_unit_teardown_dropin(intent: RunnerUnitLifecycleIntent) -> SystemdDropIn {
@@ -761,28 +572,6 @@ fn gunbc_runner_unit_teardown_dropin_text() -> String {
 }
 
 
-// THE JIT WRAPPER IS RENDERED HERE, BESIDE THE TEMPLATE WHOSE ENVIRONMENT IT READS -- the
-// second half of the unit contract. The write route installs it at
-// runner_lifecycle_jit_wrapper_path (mode 0755: the unit runs the wrapper as its service user,
-// which is neither the root owner nor a special group). THE PROGRAM IS BASH NODES EMITTED
-// THROUGH THE SHELL GRAMMAR (v2.workflow.bash_emit::bash_emit_stmts over
-// v2.extdeps.languages.bash_build words) -- the same route the repo_self_build preamble and the
-// boot stage commands take, not string-built bash. Every name and every fact -- contract env
-// names, the API host, the installation-token URL prefix, the media headers, the JWT header and
-// claims shapes, the backdate and lifetime, the JIT path and body fields -- arrives from a
-// datum in its owning module; the program adds none of its own. If the grammar ever refuses a
-// node, the emitted text carries the shared refusal marker (gunbc.shell_command_text) and the
-// renderer refuses with a typed cause (RunnerJitWrapperRendering), so the converge REFUSES --
-// neither a plausible half-script nor the marker itself is ever installed as the wrapper.
-//
-// It mints a fresh JIT registration from the GitHub App and runs ONE job, then exits; the
-// unit's Restart=always loop gives every job a clean runner. The registration name minted here
-// is <RUNNER_NAME_PREFIX>-<epoch>-<BASHPID>: the format gunbc.runner.runner_incarnation parses
-// back (its comment names this script as the mint site).
-
-// A grammar-refused node marker: it serializes to a word no rule spells, so the renderer finds it
-// in the emitted text (or sees the serializer refuse) and returns the typed refusal -- the
-// converge never reaches the writer with it.
 fn jit_build_refused_node() -> Node {
   bash_build_command_with_words(words: [bash_build_word_lit(text: shell_command_text_refused_poison)])
 }
@@ -794,8 +583,6 @@ fn jit_node_or_poison(built: Optional<Node>) -> Node {
   }
 }
 
-// ONE CONTRACT-VARIABLE GATE, as nodes: capture the unit environment value, then fail closed
-// naming the datum that renders it. Every gate shares this one shape.
 fn jit_env_gate(name: String) -> List<Node> {
   [
     bash_build_assign(
@@ -824,9 +611,6 @@ fn jit_env_gate(name: String) -> List<Node> {
   ]
 }
 
-// THE MINT-AND-ONCE-JOB PROGRAM, split into named segments. The split exists so a grammar
-// refusal can be located by segment (the segments are emitted as one program through
-// bash_emit_stmts below); it is structure, not a second program.
 fn runner_jit_wrapper_statements() -> List<Node> {
   jit_statements_head()
     |> concat(jit_statements_gates())
@@ -838,7 +622,6 @@ fn runner_jit_wrapper_statements() -> List<Node> {
 }
 
 
-// Header lines: the generated banner, set -euo pipefail, umask 077.
 fn jit_statements_head() -> List<Node> {
   [
     jit_node_or_poison(bash_build_comment(text: "# GENERATED at converge time by gunbc.runner.runner_unit_file -- do not hand-edit on a host.")),
@@ -850,8 +633,6 @@ fn jit_statements_head() -> List<Node> {
   ]
 }
 
-// One fail-closed gate per contract variable the unit template renders; the gate shape
-// (capture, then refuse naming the datum) is jit_env_gate above, shared by all nine.
 fn jit_statements_gates() -> List<Node> {
   jit_env_gate(name: runner_app_id_env_name)
     |> concat(jit_env_gate(name: runner_installation_id_env_name))
@@ -864,12 +645,8 @@ fn jit_statements_gates() -> List<Node> {
     |> concat(jit_env_gate(name: runner_job_user_env_name))
 }
 
-// PEM readability gate, base64url helper, and the App JWT (datums only).
 fn jit_statements_jwt() -> List<Node> {
   [
-      // Fail closed on the one secret before any network work: the PEM's custody must grant the
-      // unit's user read while denying the job user dropped to below (the depriv drop-in names
-      // that user; if the same account were both, the drop could not remove PEM access).
       bash_build_if_from_stmts(
         cond: bash_build_negation(inner: bash_build_command_with_words(words: [
           bash_build_word_lit(text: "test"),
@@ -884,7 +661,6 @@ fn jit_statements_jwt() -> List<Node> {
           bash_build_exit(code: "4"),
         ]
       ),
-      // base64url without padding, as a function of the shell program itself.
       jit_node_or_poison(bash_build_function_def(name: "b64", body: [
         bash_build_pipe(
           left: bash_build_pipe(
@@ -894,8 +670,6 @@ fn jit_statements_jwt() -> List<Node> {
           right: bash_build_command_from_lits(lits: ["tr", "-d", "="])
         ),
       ])),
-      // App JWT: RS256 over <header_b64>.<payload_b64>. GitHub lets iat be backdated and exp be
-      // minutes ahead -- both windows are the org_admin_auth datums, rendered into date words.
       bash_build_assign(name: "iat", value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [
         bash_build_word_lit(text: "date"),
         bash_build_word_lit(text: "-u"),
@@ -951,7 +725,6 @@ fn jit_statements_jwt() -> List<Node> {
         bash_build_word_lit(text: "."),
         bash_build_word_var(name: "sig"),
       ]))),
-      // The registration name: the incarnation format the control plane parses back.
       bash_build_assign(name: "RUNNER_NAME", value: jit_node_or_poison(bash_build_word_double_quoted(parts: [
         bash_build_word_var(name: runner_name_prefix_env_name),
         bash_build_word_lit(text: "-"),
@@ -962,14 +735,8 @@ fn jit_statements_jwt() -> List<Node> {
   ]
 }
 
-// Both header files via mktemp, the EXIT trap cleanup, and the JWT header write.
 fn jit_statements_headers() -> List<Node> {
   [
-      // Both Authorization headers -- the App JWT, then the installation token (the longer-lived,
-      // more powerful credential; review 95490) -- go through files created by mktemp:
-      // unpredictable names, mode 0600, and a trap on EXIT that removes them on EVERY path,
-      // including the failure exits under set -e. A credential never appears on this process's
-      // command line, where another slot's job user could read it from /proc/<pid>/cmdline.
       bash_build_assign(name: "HDRF", value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [
         bash_build_word_lit(text: "mktemp"),
         bash_build_word_lit(text: "/tmp/gunbc-jwt-hdr.XXXXXXXX"),
@@ -1002,10 +769,8 @@ fn jit_statements_headers() -> List<Node> {
   ]
 }
 
-// The installation-token mint and its two failure checks.
 fn jit_statements_token() -> List<Node> {
   [
-      // Installation token: the URL is the org_admin_auth datum; the media headers are datums.
       bash_build_assign(name: "INSTALL_TOKEN", value: bash_build_word_cmdsubst(body: bash_build_pipe(
         left: bash_build_command_with_words(words: [
           bash_build_word_lit(text: "curl"),
@@ -1051,10 +816,8 @@ fn jit_statements_token() -> List<Node> {
   ]
 }
 
-// The JIT-config mint (jq body from the actions_jit_runner datums) and checks.
 fn jit_statements_jit() -> List<Node> {
   [
-      // The token header goes into the second mktemp file, same rule as the JWT.
       bash_build_with_redir_to_file(
         inner: bash_build_command_with_words(words: [
           bash_build_word_lit(text: "printf"),
@@ -1066,8 +829,6 @@ fn jit_statements_jit() -> List<Node> {
         ]),
         path: jit_node_or_poison(bash_build_word_double_quoted(parts: [bash_build_word_var(name: "HDRF2")]))
       ),
-      // JIT registration: the body fields and the response field are the actions_jit_runner
-      // datums -- the same contract GenerateOrganizationJitConfig declares.
       bash_build_assign(name: "JIT_BODY", value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [
         bash_build_word_lit(text: "jq"),
         bash_build_word_lit(text: "-nc"),
@@ -1133,15 +894,8 @@ fn jit_statements_jit() -> List<Node> {
   ]
 }
 
-// The cap-clearing setpriv drop to the job user and exec of run.sh.
 fn jit_statements_drop() -> List<Node> {
   [
-      // Drop to the job user the depriv drop-in names. The unit carries
-      // AmbientCapabilities=CAP_SETUID CAP_SETGID and CapabilityBoundingSet= the same pair for
-      // exactly this step; --clear-caps leaves the job with NO capability in effective,
-      // permitted, inheritable or ambient, while the bounding pair survives so the teardown's
-      // sudo grants keep working. The PEM was consumed above and never crosses into the job
-      // environment; HOME points at the job user's own home, not the root-owned base.
       bash_build_if_from_stmts(
         cond: bash_build_test_comparison(
           left: jit_node_or_poison(bash_build_word_double_quoted(parts: [bash_build_word_var(name: runner_job_user_env_name)])),
@@ -1196,19 +950,10 @@ fn jit_statements_drop() -> List<Node> {
 }
 
 
-// A REFUSED RENDER IS A TYPED REFUSAL, NEVER TEXT TO INSTALL. This renderer is the repair named by
-// gunbc.shell_command_text's own seam note ("the repair is to carry a typed refusal Outcome through
-// those seams so the entry that emits a workflow refuses and no artifact is ever written carrying
-// this token"): a wrapper the grammar refused, or a wrapper carrying a builder's poison marker,
-// travels to the converge as RunnerJitWrapperRefused and the converge refuses -- it never writes the
-// marker at 0755 over a working script while reporting converged.
 type RunnerJitWrapperRendering
   = RunnerJitWrapperScript { script: String }
   | RunnerJitWrapperRefused { cause: String }
 
-// THE POISON CHECK USES THE TOKEN'S OWNER, not a re-typed needle (shell_command_text_refusal_marker's
-// contract), and it fails closed: if the needle cannot derive, absence cannot be certified, so the
-// render refuses.
 fn runner_jit_wrapper_render_carries_poison(text: String) -> Bool {
   match shell_command_text_refusal_marker() {
     Present { value: needle } => string_contains(s: text, pattern: needle)
@@ -1240,10 +985,6 @@ fn runner_jit_wrapper_script() -> RunnerJitWrapperRendering {
   }
 }
 
-// THE WRAPPER APPLIES EXACTLY WHERE THE GUNBC LISTENER PRINCIPAL SERVES THE HOST. Legacy
-// root-listener hosts keep the ctrl-installed script (a different contract: the wrapper mints
-// as root there) until their cutovers repoint the spec; writing this file onto them would be
-// the premature half of that migration.
 fn runner_jit_wrapper_applies(unit_user: NonEmptyStr) -> Bool {
   unit_user == gunbc_runner_listener_principal.unit_user
 }

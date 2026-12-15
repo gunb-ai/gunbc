@@ -5,15 +5,8 @@ import std.markup { Fragment, Element, attr }
 import std.optional { Absent }
 import gunbc.design.brand_mark { BrandMark, RobotMark, Stencil, UnderpaintedStencil, brand_mark, brand_mark_figure }
 
-// Missing-picture treatments compose the robot mark without changing its geometry; each figure is
-// the mark's 1200-tenth frame, so a placement's scale is a tenth of the 120-unit figure's.
-// The host supplies the neutral circular background and foreground through its theme.
-// Opaque surface underpaint keeps faces legible and prevents rear figures showing
-// through the front figure. Border paint is too close to ink in the night theme.
 data avatar_robot: BrandMark = brand_mark(kind: RobotMark)
 
-// THE UNKNOWN-PROFILE AVATAR'S ADAPTATION: the robot without its antenna, so the question mark
-// can stand where the antenna would be.
 data avatar_robot_without_antenna: BrandMark = BrandMark {
   shell: avatar_robot.shell,
   left_eye: avatar_robot.left_eye,
@@ -36,8 +29,6 @@ fn unknown_avatar_svg(class_name: String, label: String) -> Fragment {
   ] }
 }
 
-// 2026-10-03 owner follow-up: opaque huddle faces must remain readable in both
-// themes. Each figure uses theme ink over solid surface paint, not dark border ink.
 fn group_avatar_svg(class_name: String, label: String) -> Fragment {
   Element { tag: "svg", attributes: [attr(name: "class", value: class_name), attr(name: "viewBox", value: "0 0 64 64"), attr(name: "role", value: "img"), attr(name: "aria-label", value: label)], children: [
     Element { tag: "g", attributes: [attr(name: "transform", value: "translate(3 14) rotate(-10 17 17) scale(.028)"), attr(name: "color", value: "color-mix(in srgb, currentColor 72%, var(--surface))")], children: [avatar_robot_face(mark: avatar_robot, opaque: true)] },
@@ -46,7 +37,6 @@ fn group_avatar_svg(class_name: String, label: String) -> Fragment {
   ] }
 }
 
-// No assignee is a distinct state from an assigned identity whose profile is unknown.
 fn unassigned_avatar() -> Fragment {
   Element { tag: "span", attributes: [attr(name: "class", value: "site-avatar site-avatar-unassigned"), attr(name: "data-avatar", value: "unassigned"), attr(name: "title", value: "Choose an assignee")], children: [
     Element { tag: "svg", attributes: [attr(name: "class", value: "site-avatar-default-mark"), attr(name: "viewBox", value: "0 0 24 24"), attr(name: "role", value: "img"), attr(name: "aria-label", value: "Unassigned")], children: [

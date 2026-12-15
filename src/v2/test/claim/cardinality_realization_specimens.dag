@@ -25,23 +25,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE TEN CONTROLLED SPECIMENS of roadmap node cardinality-realization-conformance, each reduced
-// to ONE Int tag by an elimination that keeps every distinction the specimen exists to test, so two
-// specimens that a realization conflates read as one tag and the pairwise claim reds. This module
-// covers the EVALUATOR PATH as claims executing the tag functions (not eval_test_claim_subject itself). The other paths are declared per (target, specimen) in
-// v2.test.claim.cardinality_realization_coverage, which also holds the rung: the seed Rust emit
-// realizes 1-6 and 7 and does NOT realize the List spelling of specimen 6 or specimens 8 and 9 (each
-// enrolled ExpectedRed with its owners), and the native v2 CLI refuses the whole closure before any
-// shape is reached. Those two paths are observed locally and recorded in the PR, not gated: no
-// `gunbc test <label>` re-derives them. Trigger: a wet instrument row that runs both over these
-// specimens and compares the outcome with the coverage rows. Until then the class rung is the
-// minimum across paths, which is mitigation.
-//   (specimen 6 is declared again over List in v2.test.claim.cardinality_realization_list_specimen, its own
-//   module because the seed Rust emit of it does not compile and would take every specimen here with it)
-//   1 Absent                      2 Present(Absent)              3 Present(Present(7))
-//   4 absent collection           5 present empty collection     6 present collection of absent entries
-//   7 foreign member missing      8 foreign member present with null   9 foreign member present, invalid value
-
 fn specimen_absent() -> Optional<Int> { Absent }
 
 fn specimen_present_absent() -> Optional<Optional<Int>> { Present { value: Absent } }
@@ -54,16 +37,6 @@ fn specimen_present_empty_collection() -> Optional<FreeMonoid<Int>> { Present { 
 
 fn specimen_present_absent_entries() -> Optional<FreeMonoid<Optional<Int>>> { Present { value: [Absent] } }
 
-// (10) ABSENCE FROM AN OPERATION, not from a literal: the one-code-point text at a position, where a
-// read at or past the end is Absent. std.host_text declares `char_at` with the Optional already in its
-// signature, so the absence is a card of the answer rather than a second text value standing for one.
-// AT STEP 1 OF THE char_at EGRESS nothing on the evaluator path runs the declaration's body: the checker
-// binds this call to std.host_text's declaration while the interpreter picks the VALUE of a free call by
-// SPELLING, so the ambient builtin answers it (the runtime half of
-// gunbc.recurring_failure_mode.host_seam_realization_is_keyed_by_primitive_spelling). The specimen is in
-// range, so its tag is the same under either dispatch; the pair that is not is asserted as an executed
-// probe below. v2.test.claim.cardinality_realization_coverage records what is declared per compiled
-// target.
 fn specimen_char_at_position() -> Optional<HostText> {
   char_at(text: "ab", pos: 1)
 }
@@ -75,7 +48,6 @@ fn tag_position_read(x: Optional<HostText>) -> Int {
   }
 }
 
-// THE THREE FOREIGN FIXTURES AS DECLARATIONS, so each has an identity a support row can cite.
 data specimen_foreign_member_missing_text: String = "{}"
 
 data specimen_foreign_member_null_text: String = "{\"a\":null}"
@@ -118,8 +90,6 @@ fn entries_sum(xs: FreeMonoid<Optional<Int>>) -> Int {
   fold_list(xs: xs, empty: 0, cons: fn(acc, e) { acc + entry_tag(e: e) })
 }
 
-// THE ENTRY READER ELIMINATES EACH ELEMENT, so an absent entry, a present one and its payload all
-// move the tag; a length-only reader could not see the element erasure a target can introduce.
 fn tag_entries(x: Optional<FreeMonoid<Optional<Int>>>) -> Int {
   match x {
     Absent => 60
@@ -144,8 +114,6 @@ fn tag_presence(p: JsonMemberPresence) -> Int {
   }
 }
 
-// A fixture that does not parse is its own tag, never a JsonNull stand-in: -1 equals no expected
-// tag, so an unparsable fixture fails every claim that reads it.
 fn unreadable_tag() -> Int { 0 - 1 }
 
 fn tag_presence_text(text: String) -> Int {
@@ -155,8 +123,6 @@ fn tag_presence_text(text: String) -> Int {
   }
 }
 
-// 92 only for the specific cause "a is a number where a string was expected"; any other malformed
-// cause is 93, and a document that did not parse is -1.
 fn tag_field_text(text: String) -> Int {
   match parse_json_document(s: text) {
     JsonDocumentParsed { value: v } =>
@@ -170,7 +136,6 @@ fn tag_field_text(text: String) -> Int {
   }
 }
 
-// The accepted control: the string payload itself, "" when the member is not a readable string.
 fn field_string_payload(text: String) -> String {
   match parse_json_document(s: text) {
     JsonDocumentParsed { value: v } =>
@@ -208,8 +173,6 @@ test fn absent_collection_is_not_empty_collection() -> Bool {
     && tag_collection(x: specimen_present_empty_collection()) == 50
 }
 
-// ELEMENT ABSENCE, not length: [Absent] and [Present 5] have one entry each and must read apart, and
-// the payload 5 must be read back from the mixed list.
 test fn entries_keep_element_absence_and_payload() -> Bool {
   tag_entries(x: specimen_present_absent_entries()) == 71
     && tag_entries(x: specimen_present_present_entry()) == 85
@@ -220,22 +183,14 @@ test fn foreign_missing_null_and_invalid_stay_three_answers() -> Bool {
   specimen_tags() == [1, 20, 37, 40, 50, 71, 80, 81, 92, 103]
 }
 
-// THE POSITION READ INSIDE THE TEXT IS PRESENT, under either dispatch, so this half holds at step 1 and
-// after the fix. Index 1 of "ab" is the code point b.
 test fn a_position_read_inside_the_text_is_present() -> Bool {
   tag_position_read(x: char_at(text: "ab", pos: 1)) == 103
 }
 
-// The declared Optional result keeps absence distinct from the legacy empty-text sentinel.
-// Supersedes the dated wrong-answer probe once evaluation consumes the resolved declaration.
 test fn the_end_of_a_text_is_absent_under_resolved_target_dispatch() -> Bool {
   tag_position_read(x: char_at(text: "ab", pos: 5)) == 101
 }
 
-// THE DISCRIMINATING CONTROL: a realization that flattened Present(Absent) to Absent, or read an
-// absent collection as an empty one, or a JSON null as a missing member, would give the neighbouring
-// specimen's tag. json_field_string's null reading is the DECLARED collapse (its own policy), so it
-// is asserted as such, beside, and is not a loss.
 test fn a_valid_foreign_string_retains_its_payload() -> Bool {
   field_string_payload(text: "{\"a\":\"kept\"}") == "kept"
 }

@@ -20,29 +20,6 @@ import gunbc.gcp.gcp_estate_observation {
 import extdeps.google.sheets { sheets_spreadsheets_oauth_scope, sheets_token_env }
 import extdeps.google.drive { drive_full_oauth_scope }
 
-// ── THE REVIEW SHEETS CONVERGE WITH NO HUMAN IN THE LOOP, AS A FEDERATED FLEET-CONVERGE MODE ──────
-// The converge used to read a token a human minted for review-sheet-writer and exported by hand.
-// gunbc.auth.privileged_effect_registry derives FederatedScopedGrant for a recurring automated effect,
-// so the run gets its own identity instead: GitHub OIDC -> this dedicated pool -> the workload account
-// review-sheet-converge (in the fleet project, where iam-converge already converges pools, accounts
-// and impersonation) -> a token for review-sheet-writer, minted by delegation.
-//
-// WHY TWO ACCOUNTS AND NOT A POOL TRUSTED BY THE WRITER DIRECTLY. The writer lives in gunbai-sheets
-// (gunbc.gcp.gcp_estate_observation sheets_calling_home refuses the secrets project as the Sheets API
-// surface), and every role iam-converge and iam-bootstrap hold is a PROJECT custom role of the fleet
-// project, which cannot be bound on a resource in another project. So no approval-gated route can
-// write the writer's policy, and the one cell it needs -- the workload account's tokenCreator on the
-// writer -- is a FleetOnce operator write (review_sheet_writer_token_creator_intervention), reached
-// once and read back by every run that mints. Giving iam-converge standing reach into gunbai-sheets
-// would buy repair of that one cell for a standing privilege; the operator chose the cell
-// (stern-ram-763, 2026-10-25: "Y + push").
-//
-// WHICH JOBS MAY BECOME IT. The pins are the privileged fleet-converge list (repository and owner by
-// numeric identity, the fleet-converge workflow file AT MAIN, ref == main) plus this job's environment,
-// and the event is a dispatch only: the job starts on nothing else
-// (#gunbc.design_ruling::review_sheet_converge_disabled_2026_11_24), so a grant admitting the schedule or a push
-// would be admitted for no consumer. A pull request, a session-branch dispatch or any other event presents
-// another ref, workflow_ref or event_name and is refused by IAM itself.
 data review_sheet_converge_environment: NonEmptyStr = "review-sheet-converge"
 
 data review_sheet_converge_wif_pool_id: NonEmptyStr = "github-review-sheet-converge"
@@ -89,11 +66,6 @@ fn review_sheet_converge_provider_resource() -> String {
   })
 }
 
-// Desired state consumed by the shared approval-gated IAM estate plan (one bootstrap-delta tap creates
-// the pool and account, one gcp-iam-converge tap creates the provider and the pool's token-creator
-// cell on review-sheet-converge -- StandingPoolDelegation, because the account is the first delegate of
-// the chain, not the identity the run acts as). It holds no secret: the writer token is minted, never
-// stored.
 fn review_sheet_converge_dedicated_federation() -> DedicatedFederation {
   DedicatedFederation {
     label: "review sheet converge (writer token by delegation)",
@@ -111,13 +83,6 @@ fn review_sheet_converge_dedicated_federation() -> DedicatedFederation {
   }
 }
 
-// ── THE ONE CROSS-PROJECT CELL ─────────────────────────────────────────────────────────────────
-// roles/iam.serviceAccountTokenCreator for the workload account, on the writer's own policy and
-// nowhere else. Its readback is the mint: a run whose delegation is refused stops before any sheet is
-// touched (gunbc.review_sheet_converge_cli converge_drive_half_cli, through observe_writer_token), and the refusal names this command.
-// The declared cell is gunbc.gcp.gcp_estate_observation review_sheet_writer_delegation_cell; the
-// command is a projection of it, so the instruction an operator runs cannot name another role,
-// member or account than the one the estate declares.
 type DelegationCellFields
   = DelegationCellDeclared { account: ServiceAccountEmail, role: String, member: String }
   | DelegationCellNotABinding
@@ -163,20 +128,11 @@ fn review_sheet_writer_token_creator_intervention() -> HumanIntervention {
   }
 }
 
-// The scopes the minted writer token carries: exactly the two APIs the converge calls.
 data review_sheet_writer_token_scopes: List<String> = [
   sheets_spreadsheets_oauth_scope as String,
   drive_full_oauth_scope as String,
 ]
 
-// ── THE RUN'S WRITER TOKEN, OR THE REFUSAL THAT STOPS IT BEFORE ANY SHEET IS TOUCHED ──────────────
-// The Drive and Sheets transports read the writer token in-process from the variable their
-// auth_source names (extdeps.google.sheets sheets_token_env); the job's delegation step is the only
-// producer, and its output reaches the converge step's environment and nothing else -- never argv,
-// never a log line. A delegation IAM refused leaves the variable empty (the step continues on error
-// so that THIS refusal, not the action's, is the run's verdict), and an empty variable must never
-// reach a transport: every call would refuse separately, and a run reporting a dozen 401s has told the
-// operator less than one line naming the missing cell.
 type WriterTokenStanding
   = WriterTokenMinted
   | WriterTokenRefused { cause: NonEmptyStr }
@@ -199,9 +155,6 @@ fn observe_writer_token() -> WriterTokenStanding {
   writer_token_standing(read: actions_variable_read(name: sheets_token_env))
 }
 
-// THE HAND-MINTED TOKEN IS BREAK-GLASS, NOT A ROUTE. The variable is still the transport's input, so a
-// human who exports one can still run the entry; that is admitted only as this declared intervention,
-// for an outage of the federated route, and never as the way the sheets converge.
 fn review_sheet_hand_minted_token_break_glass() -> HumanIntervention {
   HumanIntervention {
     identity: "review-sheet-hand-minted-writer-token" as HumanInterventionIdentity,

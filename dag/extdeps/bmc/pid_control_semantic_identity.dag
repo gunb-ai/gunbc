@@ -39,23 +39,7 @@ import extdeps.bmc.pid_control_program {
 }
 import extdeps.external_authority { ExternalAuthority }
 
-// THE ANCHOR IS A BINDING, NOT A SECOND URI -- the identity is of programs whose authority
-// extdeps.bmc.pid_control_program declares.
 data extdeps_external_authority_anchor: ExternalAuthority = phosphor_pid_control_external_authority_anchor
-
-// A PROGRAM'S SEMANTIC IDENTITY: WHAT THE MACHINE RUNS, NOT WHAT SOMEBODY TYPED. Two hosts running
-// the identical program must produce the identical identity even when their configuration files
-// differ in every way a file can differ without the daemon noticing -- member order, whitespace,
-// `30` against `30.0`. Digesting the captured bytes answers a different question, and it is a
-// question already answered: the capture receipt carries the byte digest, and it is the right
-// identity for "did this file change". This is the identity for "did the PROGRAM change".
-//
-// THE RENDERING IS THE DIGEST'S SUBJECT AND IS DEFINED HERE RATHER THAN BORROWED. It walks the
-// model in a fixed field order, renders every magnitude through the exact decimal's canonical wire,
-// and emits the coproduct arms as their own names -- so a field that is absent in one document and
-// present-and-unstated in another render identically only if they mean the same thing. It is a
-// projection of the semantic model and deliberately NOT a re-emission of the source document: it
-// carries no member order, no key spellings, and no field the model does not hold.
 
 fn decimal_json(value: ExactDecimal) -> JsonValue {
   json_string(s: exact_decimal_wire(d: value))
@@ -65,10 +49,6 @@ fn demand_json(value: ZoneDemandValue) -> JsonValue {
   decimal_json(value: value.magnitude)
 }
 
-// EVERY MAGNITUDE RENDERS AS A STRING, WHICH LOOKS ODD AND IS THE POINT. A JSON number in the
-// rendering would be a second numeral for a value this tree already decided is carried exactly,
-// and it would reintroduce the `30` against `30.0` question inside the very artifact built to
-// settle it. The canonical wire is one spelling per value by construction.
 fn sensor_role_json(role: ProgramSensorRole) -> JsonValue {
   match role {
     FanTachometerSensor => json_string(s: "fan_tachometer")
@@ -188,14 +168,6 @@ fn zone_json(zone: ProgramZone) -> JsonValue {
   ])
 }
 
-// THE PROGRAM'S OWN LISTS ARE RENDERED IN THE ORDER THE MODEL HOLDS THEM AND ARE NOT SORTED, which
-// is a different decision from the curve's and rests on a different fact. A curve's positions are
-// named by the document's own integer keys, so its order is recoverable and reordering the members
-// cannot change it. A zone's sensor list and controller list have no such names -- the document
-// gives them only array position -- so their order IS their identity as far as anything here can
-// tell, and sorting them would assert an equivalence between two documents that nothing has
-// established. If upstream turns out to load them order-independently, that is a fact to read and
-// cite, and this is the site that changes.
 fn program_json(program: BmcFanControlProgram) -> JsonValue {
   json_object(members: [
     json_kv(key: "sensors", value: json_array(elements: map(program.sensors, s => sensor_json(sensor: s)))),

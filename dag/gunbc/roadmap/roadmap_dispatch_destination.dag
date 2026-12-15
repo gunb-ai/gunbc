@@ -30,18 +30,6 @@ import gunbc.roadmap.roadmap_execution_contract {
 }
 import std.content_hash { Fnv1a64Structural, content_hash_atom }
 
-// A dispatch's destination is a per-NODE fact. The slug is a String: "gunbc" or owner/name.
-// It is read from the node's WorkItemDispatch: destination_from_dispatch matches Dispatchable,
-// whose repo slug is the destination, against NotDispatchable, which has none. The resolver
-// itself did not change when #10994 unbundled the carrier -- only what the fold reads did.
-// Sizing is no longer part of this question at all: a node's destination never depended on
-// intricacy or volume, which is precisely why the unbundling could separate them.
-//
-// THIS MODULE NAMES NO PRIVATE REPOSITORY. A node whose work lives elsewhere supplies its
-// own owner/name via the repo slug; the public authority only knows gunbc_repository as an
-// observed Repository. A slug does not carry privacy or default branch: those are GitHub
-// facts (extdeps.github.github.Repository). This path does not call that API.
-
 type DestinationPrivacyStanding
   = DestinationPrivacyObserved { private: Bool }
   | DestinationPrivacyUnobserved
@@ -92,13 +80,6 @@ fn destination_is_known_public(identity: DestinationIdentity) -> Bool {
     DestinationPrivacyUnobserved => false
   }
 }
-
-// Owner and name on a named destination ARE observed from the slug. Privacy and default
-// branch are not. destination_is_known_public reads Unobserved as not known to be public.
-// RoadmapPublicationSubject.repository is still a GitHub Repository (Bool/String, no
-// Unobserved arm). A fill would encode an unobserved fact as an established one (gunbc.design_argument::fail_closed).
-// The publication path therefore refuses: DestinationGithubRepositoryUnobserved, consumed as
-// PublicationSubjectUnobserved. Do not mint a Repository for Unobserved standing.
 
 type DestinationGithubRepository
   = DestinationGithubRepositoryObserved { repository: Repository }
@@ -190,15 +171,6 @@ fn node_dispatch_destination(node: RoadmapNode) -> DispatchDestination {
   destination_from_dispatch(dispatch: node.dispatch)
 }
 
-// Destination identity and spawn actuation are different facts. repository_from_repo_slug
-// resolves any well-formed owner/name so publication can name that repository. This
-// instance still creates worktrees in instance.repo_root against dispatch_git_remote_ref
-// (gunbc_merge_target_ref). Admitting a resolved non-gunbc destination onto that tree
-// would work in gunbc and publish elsewhere — gunbc.design_argument::fail_closed widen. Until spawn binds
-// worktree and remote to the destination, actuation is only the known-public gunbc tree.
-// TRIGGER to retire this refuse: worktree-add and the merge remote are taken from the
-// node's destination, not from the instance gunbc constants.
-
 fn destination_is_this_spawn_tree(identity: DestinationIdentity) -> Bool {
   identity.full_name == gunbc_repository.full_name
     && destination_is_known_public(identity: identity)
@@ -218,17 +190,6 @@ fn destination_not_this_spawn_tree_reason(identity: DestinationIdentity) -> NonE
   ) as NonEmptyStr
 }
 
-// Recorded at spawn so an attempt can later say which repository and which exact base
-// revision it was branched from. The instance's dispatch_base_ref is a name; the SHA
-// is the fact. Privacy and default branch are recorded as standings, not as GitHub
-// Repository fields, so an unobserved destination cannot mint private:true in this file.
-
-// WHAT EXECUTED THE ATTEMPT, as a fact of the attempt rather than a property of its provider: a real
-// worker, or the replay of a RECORDED end state (gunbc.dispatch_replay_recording). It is a REQUIRED field
-// of the spawn origin, which the belt writes once at spawn for every attempt, so no attempt record can
-// exist without answering it; a replayed attempt cannot be recorded as a real one because the same value
-// that selected the replay executor is the one written here. The recording is named by its id text, the
-// preimage that fixes one recording to one fact.
 type DispatchSpawnOrigin {
   identity: DestinationIdentity
   base_ref: NonEmptyStr
@@ -256,9 +217,6 @@ fn dispatch_executor_origin_json_members(origin: DispatchExecutorOrigin) -> List
   }
 }
 
-// A spawn origin that does not say what executed the attempt is REFUSED, never read as a real worker: an
-// absent member is exactly the record a pre-replay belt wrote, and reading it as real would let any
-// attempt the reader cannot place count as one.
 type DispatchExecutorOriginRead
   = DispatchExecutorOriginObserved { origin: DispatchExecutorOrigin }
   | DispatchExecutorOriginUnreadable { reason: String }
@@ -352,12 +310,6 @@ fn dispatch_spawn_origin_json(origin: DispatchSpawnOrigin) -> String {
 
 data dispatch_spawn_origin_basename: String = "spawn-destination.json"
 
-// Relocated unchanged from strategy.public_gunbc_dependency at gunbc-private 32d7a145e96f8442aa818c971bf552ba640a75cd,
-// together with public_revision_standing_text. The private owner replaces its definition with
-// imports when #60 recuts onto this public revision (bright-boar-435 authorization 2026-09-14).
-// The neighbouring private CommitSha carrier is deliberately not relocated: GitObjectId owns
-// revision validity. The seal and its identity use this authority's total projection, following
-// strategy.plan_item_dispatch's finding-2 repair, rather than matching standing arms themselves.
 type PublicRevisionStanding
   = AdmittedGreen { witnesses_run: NonEmptyStr, observed_on: NonEmptyStr }
   | AdmittedDespiteRed { witnesses_run: NonEmptyStr, observed_on: NonEmptyStr, red_cause: NonEmptyStr, why_unreachable: NonEmptyStr, revisit_when: NonEmptyStr }
@@ -370,10 +322,6 @@ fn public_revision_standing_text(s: PublicRevisionStanding) -> String {
   }
 }
 
-// The actor and date record an admission act, as RoadmapAcceptanceReceipt records acceptance.
-// They are nonempty attribution text, not an authentication or calendar-validity claim.
-// Revision inputs must come through the Git authority's validating constructors; absent or
-// unreadable inputs stay absent at admit_attempt_subject and refuse with the node and field.
 type AdmittedBaseRevision {
   revision: GitObjectId
   admitted_by: NonEmptyStr
@@ -385,21 +333,6 @@ type AdmittedPublicRevision {
   standing: PublicRevisionStanding
 }
 
-// This is what an attempt was admitted AGAINST, not whether a node is dispatchable (#10994's
-// WorkItemDispatch). The destination owns publication and its default branch; the admitted base
-// owns the starting revision in that destination; public_revision pins the public dependency
-// of the validation composition. These can be different repositories and different revisions.
-// WorkItemExecutionContract remains the only authored contract. Admission reads its four
-// fields directly: there is no independent contract parameter beside execution. Each sealed_*
-// field is a HISTORICAL snapshot of that contract half, exactly as the revision standing is,
-// not a second current execution contract. The composition half is sealed_source_roots; the
-// judgment and touch halves are sealed_validations, sealed_path_scope, and
-// sealed_extra_capabilities. Reading the current owner's contract on both sides would erase a
-// contract move. These snapshots add the temporal facts the live owner cannot supply after it
-// changes. They must never answer what the CURRENT contract is; the join compares sealed
-// history against new admission from the current WorkItemExecutionContract, never current
-// against itself. publication and acceptance_kind are not fields of WorkItemExecutionContract
-// or of this subject; they are not sealed here.
 type AttemptAdmissionSubject {
   node: RoadmapNodeIdentity
   destination: DestinationIdentity
@@ -463,9 +396,6 @@ fn admit_attempt_subject(
   }
 }
 
-// A nominal GitObjectId is not validation evidence: dynamic casts can still construct raw
-// digests. Re-enter the existing family-tagged Git decoder, which calls git_sha1_object_id or
-// git_sha256_object_id, at BOTH mint and join. Do not normalize or trust the incoming family.
 fn validate_attempt_subject(subject: AttemptAdmissionSubject) -> AttemptSubjectAdmission {
   match destination_github_repository(identity: subject.destination) {
     DestinationGithubRepositoryUnobserved { reason } =>
@@ -498,10 +428,6 @@ fn validate_attempt_subject(subject: AttemptAdmissionSubject) -> AttemptSubjectA
   }
 }
 
-// The single field projection feeds both identity and stale-seal comparison. JSON encodes field
-// and array boundaries; joining argv with spaces would conflate distinct root arguments. Git's
-// existing family-tagged wire projection retains SHA-1 versus SHA-256 in both paths. The key is
-// a structural fingerprint, not cryptographic evidence; admission compares the fields themselves.
 fn attempt_admission_subject_fields(subject: AttemptAdmissionSubject) -> List<JsonKeyValue> {
   [
     json_kv(key: "node", value: json_string(s: subject.node as String)),
@@ -532,9 +458,6 @@ fn attempt_admission_subject_identity(subject: AttemptAdmissionSubject) -> Fnv1a
   content_hash_atom(value: serialize_json(v: json_object(members: attempt_admission_subject_fields(subject: subject))) as NonEmptyStr)
 }
 
-// current is the admission result of newly read inputs, never a second read of globals standing
-// in for the stored seal. Missing/unreadable current inputs refuse before the join. Both field
-// lists come from the same total projection; a changed field retains its location and both values.
 fn compare_attempt_subject_fields(
   sealed: AttemptAdmissionSubject,
   current: AttemptSubjectAdmission,
@@ -561,8 +484,6 @@ fn compare_attempt_subject_fields(
   }
 }
 
-// Revalidate both records at acceptance as well as at mint: public record constructors cannot
-// be treated as a proof that these values came through admit_attempt_subject.
 fn join_attempt_subject(
   sealed: AttemptAdmissionSubject,
   current: AttemptSubjectAdmission,

@@ -59,9 +59,6 @@ fn boot_of(id: String) -> HostBootId? {
   }
 }
 
-// The sealed population of `id`'s boot over a SUPPLIED width and labels (the real producer for this host
-// leaves them unresolved until its offer enters the catalog; gunbc.design_argument::single_authority pairing frontier, listed
-// beside the sibling witness).
 fn population_for(m: ManagedHost, id: String) -> CurrentServicePopulationStanding admit_callers: [decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "admission_over")] {
   match boot_of(id: id) {
     Absent => CurrentServicePopulationRefused { refusal: CurrentPopulationEmpty }
@@ -80,8 +77,6 @@ fn rebuilt_for(m: ManagedHost, id: String, index: Int) -> ServiceSlotRebuild {
   }
 }
 
-// ADMISSION OVER: the population of `population_id`, the kernel's current boot `current_id`, the unit
-// of `unit_id`/`index` rebuilt under the unit's own boot.
 fn admission_over(m: ManagedHost, population_id: String, current_id: String, unit_id: String, index: Int) -> ServiceSlotAdmission admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "admit_over"),
   decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "fixture_pass"),
@@ -125,7 +120,6 @@ test fn a_current_boot_population_member_is_admitted() -> Bool {
   }
 }
 
-// RED: the kernel reports another boot than the population was derived for.
 test fn a_stale_boot_is_refused() -> Bool {
   match the_host() {
     Absent => false
@@ -133,7 +127,6 @@ test fn a_stale_boot_is_refused() -> Bool {
   }
 }
 
-// RED: index 999 is outside the committed width, so the population does not name it.
 test fn an_out_of_population_index_is_refused() -> Bool {
   match the_host() {
     Absent => false
@@ -141,15 +134,12 @@ test fn an_out_of_population_index_is_refused() -> Bool {
   }
 }
 
-// RED: a unit created under the other boot, with the population and the kernel agreeing on this one.
 test fn a_unit_of_another_boot_is_refused() -> Bool {
   match the_host() {
     Absent => false
     Present { value: m } => !admit_over(m: m, population_id: boot_a, current_id: boot_a, unit_id: boot_b, index: 3)
   }
 }
-
-// ── the outside routes, as source handed to the compiler ────────────────────────────────────────
 
 fn census_of(source: String) -> CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)
@@ -180,19 +170,15 @@ test fn a_source_that_only_names_the_modules_forges_nothing() -> Bool {
     && (admitted_fns |> all(f => blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: f) == 0))
 }
 
-// RED: each forged record refuses at its own name.
 test fn every_forged_record_refuses_at_its_own_name() -> Bool {
   let c = probe()
   sealed_records |> all(s => blocking(c: c, wanted: "SoleConstructorViolation", subject: s) >= 1)
 }
 
-// RED: an outside bypass of the pass, the admit, the key standing, the isolation or the listener run refuses.
 test fn an_outside_bypass_of_the_mint_path_is_refused() -> Bool {
   let c = probe()
   admitted_fns |> all(f => blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: f) >= 1)
 }
-
-// ── blocker 3: the key is held only when file AND directory read back as the row declares ──────
 
 fn key_over(file: CustodyPathMetadata, dir: CustodyPathMetadata) -> ServiceSlotKeyStanding admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "the_key_is_held_only_when_both_paths_read_back_as_declared"),
@@ -215,8 +201,6 @@ test fn the_key_is_held_only_when_both_paths_read_back_as_declared() -> Bool {
     && !key_held(s: key_over(file: CustodyPathAsDeclared, dir: CustodyPathWrongMedium))
     && !key_held(s: key_over(file: CustodyPathAsDeclared, dir: CustodyPathWrongOwner))
 }
-
-// ── blocker 2: the listener's user cannot read the key ──────────────────────────────────────────
 
 fn uid_reading(uid: Int) -> RunnerJobUserUidReading {
   JobUserUidObserved { uid: uid, passwd_line: "name:x:uid:0:::/bin/sh" as NonEmptyStr }
@@ -243,9 +227,6 @@ fn isolate_as(row: HostCredentialCustodyRow, user: String) -> ServiceSlotIsolati
   isolate_as_readings(row: row, user: user, listener: uid_reading(uid: if user == "root" { 0 } else { 1001 }))
 }
 
-// A numeric key (getent passwd 0) answers the entry whose uid field is the key, not whose name is: the reading matches
-// the key by name OR uid, and the zero it grounds is the owner's, so the listener is refused; an admitted different uid
-// beside it is isolated.
 fn isolation_tag(i: ServiceSlotIsolation) -> String {
   match i {
     ServiceSlotIsolated { isolated: _ } => "isolated"
@@ -279,8 +260,6 @@ test fn a_listener_user_that_cannot_read_the_key_is_isolated_and_one_that_can_is
     && !is_isolated(i: isolate_as(row: host_credential_custody_row(c: ServiceSlotAppKey), user: "root"))
     && !is_isolated(i: isolate_as(row: host_credential_custody_row(c: FabricStateWriterKey), user: "gunbc-runner"))
 }
-
-// ── blocker 1 and 2: the listener command ───────────────────────────────────────────────────────
 
 fn slot_for(m: ManagedHost, id: String, index: Int) -> HostUnitSlot? {
   match rebuilt_for(m: m, id: id, index: index) {
@@ -320,9 +299,6 @@ fn command_text(m: ManagedHost, index: Int, pass: String) -> String {
   }
 }
 
-// The listener runs in a transient unit as the isolated user with a delegated cgroup, rooted at its own
-// slot's tree; the JIT value is exported from stdin and is in no argument. Two slots show distinct roots,
-// and neither is the shared binary tree.
 test fn the_listener_runs_under_its_own_unit_user_delegate_and_slot_root() -> Bool {
   match the_host() {
     Absent => false
@@ -350,9 +326,6 @@ fn host_unit_slot_root_of(m: ManagedHost, index: Int, pass: String) -> String {
   }
 }
 
-// THE RED (blocker: the root is per slot and boot, not per pass): the supervisor restarts the controller within one
-// boot, so index 0 is run twice under the SAME unit name. Two passes (two invocation ids) give two distinct roots,
-// and the listener command names each pass's own; a root keyed by the unit alone would be equal here.
 test fn two_passes_of_the_same_slot_do_not_share_a_root() -> Bool {
   match the_host() {
     Absent => false
@@ -373,7 +346,6 @@ test fn a_pass_identity_is_a_valid_invocation_id_and_nothing_else() -> Bool {
     && (match pass_of(text: "0123456789abcdef") { ServiceSlotPassIdRefused { cause: _ } => true  _ => false })
 }
 
-// RED: the shared binary tree is not a slot root.
 test fn no_slot_root_is_the_shared_binary_tree() -> Bool {
   match the_host() {
     Absent => false
@@ -381,9 +353,6 @@ test fn no_slot_root_is_the_shared_binary_tree() -> Bool {
   }
 }
 
-// A NON-ROOT JOB READS A BOUNDED memory.max ONLY IF THE UNIT DELEGATES ITS SUBTREE AND SETS A NUMERIC MemoryMax:
-// read off the argv systemd-run is actually given, so the value is the one the slot's own desired carries
-// (gunbc.runner.runner_slot_desired), not a presence check.
 test fn the_listener_unit_delegates_and_carries_the_slots_numeric_memory_max() -> Bool {
   match the_host() {
     Absent => false
@@ -393,8 +362,6 @@ test fn the_listener_unit_delegates_and_carries_the_slots_numeric_memory_max() -
     }
 }
 
-// THE RED (blocker: the principal spelling is compared): the listener is spelled `0`, not `root`, and resolves to
-// uid 0 -- the key's owner. A spelling comparison admits it; the resolved-uid comparison refuses it.
 test fn a_listener_whose_uid_is_the_owners_under_another_spelling_could_read_the_key() -> Bool {
   match isolate_as_readings(row: host_credential_custody_row(c: ServiceSlotAppKey), user: "0", listener: uid_reading(uid: 0)) {
     ServiceSlotListenerCouldReadKey { user: _ } => true
@@ -402,7 +369,6 @@ test fn a_listener_whose_uid_is_the_owners_under_another_spelling_could_read_the
   }
 }
 
-// An identity the host did not resolve is refused, never assumed different from the owner.
 test fn an_identity_that_did_not_resolve_is_refused_not_assumed_different() -> Bool {
   match isolate_as_readings(row: host_credential_custody_row(c: ServiceSlotAppKey), user: "gunbc-runner", listener: ungrounded_reading()) {
     ServiceSlotIdentityUngrounded { name: _, cause: _ } => true
@@ -410,10 +376,6 @@ test fn an_identity_that_did_not_resolve_is_refused_not_assumed_different() -> B
   }
 }
 
-// THE PASS ADMITS ONLY THE ACCEPTED BAKED RELEASE (gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F1; operator decision A,
-// condition 2). The receipt is built by the real reader over a receipt body; the baked revision equal to the accepted
-// one is admitted, and an image baked at another revision, no accepted revision, and an unreadable or malformed receipt
-// each refuse before anything is minted.
 data baked_receipt_body: String = "candidate_revision=1111111111111111111111111111111111111111\ninstalled_digest=abc123\n"
 
 fn release_standing(body: String, readable: Bool, accepted: String?) -> String {

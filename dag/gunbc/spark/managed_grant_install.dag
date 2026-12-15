@@ -107,19 +107,9 @@ import gunbc.spark.remote_step_sequence {
 }
 import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
 
-// ── The entry ───────────────────────────────────────────────────────────────────────────────────
-
 data spark_grant_install_receipt_path: String = "target/spark-grant-install-receipt.txt"
 
 
-// THE GAP IS MEASURED BEFORE IT IS CLOSED, on the same run, and only the measured-missing grants are
-// installed. Installing the whole desired population unconditionally would be cheaper to write and
-// would be the absorbing fallback: it cannot tell a host that needs one grant from a host we could
-// not read at all, and it would rewrite a correct drop-in on every run so no receipt could ever say
-// nothing was needed.
-// WHAT HAPPENED TO THE RETIRED SHARED DROP-IN on this run (spark_retired_dropin_converge decides,
-// through gunbc.spark.grant_privileged_operation admit_retired_dropin_removal; this records the effect
-// and its readback).
 type SparkRetiredDropinStanding
   = RetiredDropinAbsent
   | RetiredDropinRemovalWithheldOnRun { cause: NonEmptyStr }
@@ -150,10 +140,6 @@ fn spark_inspect_dropin_shape_read(context: FleetSshExecutionContext, host: Host
   }
 }
 
-// THE REMOVAL, on a fresh drop-in reading. The admission is minted only from this run's sealed
-// ConfirmedGrantInstall results (whole canonical sequence, confirmed readback) covering every modeled inspect grant (gunbc.spark.grant_privileged_operation
-// admit_retired_dropin_removal), and the removal effect consumes it; the readback is a fresh third
-// reading -- the shared file gone and every inspect grant held under its own file.
 fn spark_retired_dropin_converge(
   context: FleetSshExecutionContext,
   host: HostIdentity,
@@ -194,9 +180,6 @@ fn spark_retired_dropin_converge(
   }
 }
 
-// The install set is the reconcile's admitted NOT-HELD grants plus the inspect grants observed HELD
-// while the shared file is present (spark_inspect_grants_to_relocate: relocation of an already-held
-// capability, never a route around the admission wall for a not-held or unread grant).
 fn spark_grant_install_host(
   context: FleetSshExecutionContext,
   host: HostIdentity,
@@ -251,19 +234,6 @@ fn spark_retired_dropin_converged(standing: SparkRetiredDropinStanding) -> Bool 
   }
 }
 
-// THE RUN TEXT ENDS WITH WHAT IS STILL OWED. A run that installed a grant on accepted risk has an
-// obligation open after it greens; that fact is a typed list on the run (admitted_on_accepted_risk)
-// and this projection renders one line per entry so the receipt cannot read as clean. The verdict
-// below deliberately does not consult the list: the operator accepted the risk and proceeding is
-// the point; what must not happen is the receipt forgetting it.
-//
-// IT WAS IN THE REPORT TEXT AND NOT IN THE TYPE. Before this list existed the admission reached the
-// receipt only as prose -- standing_report already rendered "install=admitted-on-accepted-risk ...
-// outstanding=<obligation>" -- so the rendered text said the obligation was open while the typed run
-// said nothing, and every consumer that matches on the result rather than parsing a string read
-// the two runs as the same (raised by bright-boar-435 on the first cut of the acceptance row). A
-// rendered report is not a carrier, for the same reason gunbc.design_argument::source_annotations gives for commentary: nothing
-// downstream can match on it.
 fn spark_grant_install_run_text(run: SparkGrantInstallRun) -> String {
   join(concat(
     concat(
@@ -285,40 +255,16 @@ fn spark_grant_install_outstanding_wire(admission: SparkGrantInstallAdmission) -
   }
 }
 
-// Whether the run, green or not, leaves a disclosure obligation open. A consumer that reads a green
-// verdict and wants to conclude "nothing outstanding" asks this and not the verdict. Its executing
-// consumer is spark_grant_install_ci_wet, whose receipt header carries the answer as
-// obligation_outstanding_after_install= so a fleet-converge log states it on its first line.
 fn spark_grant_install_run_leaves_obligation_outstanding(run: SparkGrantInstallRun) -> Bool {
   run.admitted_on_accepted_risk.length() > 0
 }
 
-// THE VERDICT COMES FROM THE VARIANTS, never from the receipt text. This module's sibling records
-// exactly this defect landing once already: an exit status decided by string_contains(body,
-// "REFUSED") passed a run whose refusal arm spells "probe-refused" in lower case. Text is a
-// projection of the outcomes; a projection cannot be the thing decided upon.
-//
-// An empty outcome list is SUCCESS here and only here: it means the reconcile found nothing missing,
-// which the standing report states in its own words. The reconcile has already refused to put an
-// unobserved grant in the install set, so "nothing to install" cannot arrive from ignorance.
-//
-// A WITHHELD GRANT IS NOT "NOTHING TO INSTALL". An empty install set because nothing was missing and an
-// empty install set because every missing grant was withheld are different facts, and the second is a
-// refusal the run must stop on: the reconcile has already decided the host needs a grant it may not
-// have, so exiting green would put that refusal in the receipt text and nowhere in the process result.
-// AN UNREAD STANDING IS THE SAME CLASS: a probe that never ran or failed yields no install set and no
-// withheld grant, and inferring success from those empty lists would pass a host nobody measured.
 fn spark_grant_install_run_succeeded(run: SparkGrantInstallRun) -> Bool {
   run.withheld.length() == 0 && run.unobserved.length() == 0 && spark_retired_dropin_converged(standing: run.retired_dropin) && fold(run.outcomes, init: true, f: fn(acc, o) {
     acc && spark_grant_install_succeeded(outcome: o)
   })
 }
 
-// CLEANUP COMPLETION IS ITS OWN FACT, asked separately because it answers a different question than
-// "does the host hold the grant". Folding it into the grant verdict would let a failed rm report a
-// confirmed grant as absent; leaving it out of the EXIT entirely was the other error -- a confirmed
-// grant with a stranded staging file exited green, the next reconcile saw no missing grant, and
-// nothing ever came back for the file. So the receipt carries both and the exit requires both.
 fn spark_grant_install_cleanup_completed(outcome: SparkGrantInstallOutcome) -> Bool {
   match outcome {
     SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => true
@@ -338,9 +284,6 @@ fn spark_grant_install_run_cleanup_completed(run: SparkGrantInstallRun) -> Bool 
   })
 }
 
-// THE INSTALL NAMES ITS TARGET OR IT DOES NOT RUN, the same rule the reboot probe applies to itself
-// and for the same reason: writing sudoers across a whole fleet from an unset variable is a fan-out
-// nobody asked for, and the observe entry's all-hosts arm exists for reading, not writing.
 fn spark_grant_install_ci_wet() -> ProcessExit
 {
   match prepare_fleet_ssh_agent_context(attempt_raw: spark_grant_install_ci_attempt_raw) {
@@ -380,35 +323,10 @@ fn spark_grant_install_ci_wet() -> ProcessExit
   }
 }
 
-// WHICH PRINCIPAL INSTALLS PRIVILEGE, stated once. The automation account is the GRANTEE and cannot
-// install its own sudoers entries, so the honest default is the operator account the bootstrap model
-// already names as the transport for privileged effects. If that account cannot do it either, the
-// run refuses with sudo's own diagnostic rather than leaving a human to guess who could.
 fn spark_grant_install_principal() -> NonEmptyStr {
   fleet_bootstrap_principal_login()
 }
 
-// THE STANDING NAMES THE ENROLLED REFERENCE, and that is ALL it names. Secret names are CARRIED,
-// never derived (operator ruling 2026-08-07); the reference is spark_credential_workflow's authored
-// row at its explicit version, whose own note says it sits on the serving-install critical path
-// because "widening sudoers is itself a privileged effect that requires the administrator credential
-// this lane resolves".
-//
-// IT IS NOT A REPORT ON THIS PROCESS'S FILE READ, and an intermediate revision made it one. That
-// revision derived the standing from an observed materialization and looked stricter; it was a
-// regression. Every unsuccessful read -- missing environment variable, unreadable file, empty
-// payload, line-bearing payload -- collapsed into pending, pending became CredentialNotEnrolled, and
-// that became "awaiting operator credential". So the located cause was destroyed one producer BEFORE
-// the arm that exists to carry it, defeating that separation in the same commit that built it. The
-// two questions are "is an exact credential enrolled" and "did this run receive its bytes", and
-// answering the first with the second is the state-space conflation this outcome model is for.
-//
-// Naming the reference unconditionally is honest AT THIS ENTRY because the workflow step that
-// precedes it does not reach a host at all unless the exact-version fetch returned 200: it exits on
-// 403, on 404, on any other status, and on an empty payload, and writes the decoded exact bytes only
-// on success. A run that bypasses that step reports "this run did not receive the enrolled
-// credential" through CredentialNotMaterialized -- which is the truth -- rather than rewriting
-// enrollment as pending.
 fn spark_grant_install_administrator_standing(host: HostIdentity) -> SparkCredentialStanding {
   match spark_administrator_password_secret_ref_for(host: host) {
     SparkAdministratorCredentialRefFound { ref: r } => CredentialMaterialized { ref: r }

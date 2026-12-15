@@ -49,12 +49,6 @@ import gunbc.fleet.fleet_posix_accounts {
 import gunbc.fleet.fleet_enrollment { CiRunnerParticipation, HostEnrollmentIntent, fleet_enrollments, hosts_enrolled_among }
 import std.algebra { Cons, Empty }
 
-// VOID CITATION RETIRED (operator ruling 2026-08-06): ctrl:scripts/session-dashboard/host/* path
-// literals and void_note twins were deleted — ctrl is a dead repo, not a live upstream. Runner slot
-// materialization is owned in gunbc.runner.runner_slot_provision / gunbc.runner.runner_lifecycle on
-// host_effect_apply. runner_host_installer_command_argv remains a legacy argv builder taking
-// installer_path as a parameter; it is not an authority row citing ctrl.
-
 type GithubAppRunnerConfig {
   app: DeclaredGitHubApp
   installation_id: GitHubAppInstallationId
@@ -71,12 +65,6 @@ data gunbc_ci_github_app: GithubAppRunnerConfig = GithubAppRunnerConfig {
   app_pem_secret: gunbai_ci_app_pem_secret,
 }
 
-// THE NON-CAPACITY FACTS ARE THEIR OWN CARRIER, AND THEY EXIST WHATEVER THE WIDTH RESOLVES TO.
-//
-// A host's address, its principals and its GitHub app are true of srv2 exactly as they are of srv1 --
-// none of them depends on how many runner slots it may carry. Only `runner_count` does. Keeping them
-// in one record with the width forced a choice between constructing a MISLEADING deploy for a host
-// whose width refuses, or having no way to name that host at all.
 type RunnerHostSpec {
   host_label: NonEmptyStr
   ssh_target: NonEmptyStr
@@ -86,17 +74,6 @@ type RunnerHostSpec {
   app: GithubAppRunnerConfig
 }
 
-// AN OPERATIONAL DEPLOY IS A SPEC PLUS AN ADMITTED WIDTH, and it is constructed in exactly one place.
-//
-// An earlier revision of this repair inspected a CANDIDATE: it built an ordinary
-// `RunnerHostDeploy { runner_count: 0 }` for srv2 and handed it to an admission function, which
-// returned a refusal. That repaired CONSUMPTION and left the zero representable and actually
-// constructed on the normal resolution path -- two authorities again, the misleading value plus a
-// later wrapper deciding who may read it. The handback claimed "no deploy row" while the row was
-// being built on every resolution.
-//
-// `runner_host_deploy_of` is now the only constructor, and it cannot produce a row without a positive
-// width because the refusal arm has no `deploy` field to fill.
 type RunnerHostDeploy {
   host_label: NonEmptyStr
   ssh_target: NonEmptyStr
@@ -120,103 +97,8 @@ fn runner_host_spec_of(deploy: RunnerHostDeploy) -> RunnerHostSpec {
 
 data runner_job_user_env_name: String = "CTRL_RUNNER_JOB_USER"
 
-// The listener's JIT registration group (ctrl scripts/session-dashboard/host/jit-runner.sh reads it
-// into runner_group_id, defaulting to the org's Default group).
 data runner_group_id_env_name: String = "RUNNER_GROUP_ID"
 
-// runner_user is the fragment's User= (the account that owns the runner tree). unit_user is the
-// depriv drop-in's User= (root mints the JIT config). job_user is CTRL_RUNNER_JOB_USER after
-// setpriv. Borrowing another host's principal for any of the three is the neighbour-row arm
-// runner_host_deploy_for already refuses.
-
-// srv4's historical five-slot pin is RETIRED (operator ruling 2026-08-06) and runner_count on
-// srv4_runner_host_spec names the materialization target, DERIVED from
-// gunbc.runner.runner_slot_allocation gunbc_runner_committed_width rather than authored here. Disk binding lives in APPLY-TIME preflight
-// in gunbc.runner.runner_lifecycle runner_width_disk_preflight -- not a silent row pin, and never an
-// absorbing fallback to 5 when disk is unobservable.
-//
-// THE WIDTH AND THE DISK ARITHMETIC IN THIS NOTE WERE BOTH SIX AND ARE NOW TWENTY-ONE, AND THE
-// SECOND CHANGE IS NOT COSMETIC. The prior text sized the per-slot disk charge at width 6 (~38GB
-// per slot against a 500GB class disk) and read as reassurance. At the width the CPU axis committed
-// on 2026-08-23 the same charge is 21 x 40.96 GB, about 860 GB, against a Samsung 970 EVO 500GB --
-// so runner_width_disk_preflight is EXPECTED TO REFUSE srv4 at its committed width. srv1-3 carry
-// 2TB and are unaffected.
-//
-// SO THIS ROW NO LONGER RECORDS A MARGIN; IT RECORDS AN EXPECTED REFUSAL. That is the apply-time
-// gate doing exactly what the 2026-08-06 ruling built it to do, and it means srv4 currently has a
-// committed width it cannot materialize. Nothing here lowers the commitment to hide that --
-// absorbing to a width the disk happens to permit is the fallback that ruling removed.
-//
-// WHETHER THE REFUSAL IS REAL IS UNRESOLVED, because the charge is circular. gunbc.runner.runner_lifecycle
-// runner_slot_disk_budget_per_slot_note derives 40.96 GB from "about 38GB per slot at width 7 on
-// 500GB class disk" -- disk size divided by desired width, so the number was computed FROM a width
-// and is now used to constrain one. A live observation of per-slot usage under an active reclaimer
-// came in near 2.5 GB, two orders of magnitude off. A circular charge refusing a derived width is
-// two unmeasured numbers meeting, and neither side of that refusal is currently evidence.
-//
-// Every ephemeral runner keeps a _work tree plus caches, so the real figure is not zero and the
-// question is genuinely open. DISSOLVE-ON: a measured per-slot disk series on srv4.
-
-// runner_count IS DERIVED, NOT AUTHORED, AND THAT CLOSES A FORK THAT WOULD HAVE SILENTLY EATEN A
-// WIDTH CHANGE. These rows carried a literal 6 while gunbc.runner.runner_slot_allocation
-// gunbc_runner_committed_width independently answered the same question -- how many slots does this
-// host carry -- so one concept had two authorings and the deploy side was the one nobody
-// re-derived. The cost was not hypothetical: the 2026-08-23 CPU-axis change moved committed width
-// to 21 on srv3 and srv4, and with the literal in place PROVISIONING WOULD STILL HAVE STOOD UP SIX.
-// The allocation model and the materialization path would have disagreed about the fleet with no
-// diagnostic anywhere, which is exactly the roster-versus-prose failure
-// gunbc.runner.runner_slot_allocation width_is_a_minimum_over_axes_note records for srv4.
-//
-// THE DIRECTION IS DELIBERATE. Width is decided by the conservation and admission axes and
-// materialization CONSUMES that decision; a deploy row is not a place to re-decide it. The disk
-// question that the old srv4 note worried about is unaffected and still lives where it belongs --
-// apply-time gunbc.runner.runner_lifecycle runner_width_disk_preflight refuses on insufficient or
-// unobservable headroom rather than lowering the count here.
-//
-// srv1 AND srv2 NOW HAVE ROWS, closing the gap this note declared on 2026-08-23. All four hosts are
-// modeled for materialization and every row derives its width from the same authority, so the fleet
-// is covered rather than partially covered.
-
-// srv1 AND srv2 ARE MODELED FOR MATERIALIZATION AS OF 2026-08-23, closing a gap that made the width
-// authority unactionable on half the fleet. Until this row pair existed only srv3 and srv4 had
-// deploy rows, so gunbc_runner_committed_width could say srv1 carries twenty-one slots and NOTHING
-// COULD ACT ON IT -- the number was real and there was no provisioning target to hand it to.
-//
-// THE ADDRESSES ARE MEASURED, NOT ASSUMED. Both were read over SSH on 2026-08-23 by connecting and
-// asking the host its own name: srv1 answers at 192.168.1.185 and srv2 at 192.168.1.188 (both moved
-// by hand to their 1G I210 NICs on 2026-10-24: srv1 now .203, srv2 now .201, DHCP). That
-// matters because this lane started the night with 192.168.1.183 and .184 for these two, which are
-// their BMC addresses rather than their host addresses, and an ssh_target pointing at a management
-// controller would fail in a way that looks like an unreachable host rather than a wrong row.
-//
-// BOTH CARRY INTERACTIVE SESSIONS AND THAT IS ALREADY PRICED. gunbc.session_residency places
-// session containers on exactly these two hosts, and the conservation wall charges each of them a
-// sessions slice out of the same RAM before any width is admitted -- which is why srv2 was held at five before the 26/25 transition deleted that arm (it now yields a typed width refusal and no deploy row)
-// where srv3 and srv4 commit twenty-one. Nothing here re-decides that; the row consumes the width
-// the admission axes produced.
-//
-// srv1 AND srv2 DIFFER FROM EACH OTHER FOR A HARDWARE REASON, not a policy one: srv1 took the 64
-// GiB DIMM upgrade and srv2's failed memory training and was reverted. srv1 is bound by cores at
-// twelve under the 26/25 slot. srv2 commits nothing -- its width refuses and it has no deploy row -- and this row previously said it was BOUND BY MEMORY at five
-// -- which was false, and false in the direction that reads as a measurement. That five came from
-// subtracting a session reservation that is UNESTABLISHED on srv2, so no memory axis ever measured
-// it; with the axis honestly unmeasured nothing sits at srv2's committed width and the five is a
-// HELD allocation, reached by a held arm that gunbc.runner.runner_slot_allocation has since deleted. The distinction
-// is operationally load-bearing here, in the module that hands a width to a provisioning target: a
-// memory bound is relieved by buying DIMMs, and a held width is relieved by nothing except
-// re-grounding the denominator. Two rows that look identical here still resolve to very different
-// widths, and that is the derivation working rather than an inconsistency.
-
-// THE RUNNER PRINCIPAL, MODELED ONCE PER LISTENER KIND -- not per host. Two shared datums: the legacy
-// root-listener principal (srv1-srv4 today, until each host's own B3d cutover) and the gunbc-runner listener
-// principal (butch/srv14 today, and where every host lands after its cutover). The deploy specs reference
-// these (the spec is the single storage for a host's listener and job user; the converge reads the same spec
-// through runner_host_spec_for), so the deploy and the converge read ONE datum for a host's principal
-// (single_authority; minimize_redundancy -- the concept is modeled once and every use derived from it). A
-// host's B3d cutover repoints its SPEC from the legacy datum to the gunbc-runner datum -- one edit to that
-// host's spec row, not an edit to a datum named after the host (operator ruling D2: per-host declarations are
-// mini forks). The logins are the account model's authorities (fleet_posix_root_user,
-// fleet_posix_ci_runner_user, fleet_posix_runner_listener_login), reused, never re-spelled.
 data legacy_root_listener_principal: DeployRunnerPrincipal = DeployRunnerPrincipal { unit_user: fleet_posix_root_user.name, job_user: fleet_posix_ci_runner_user.name }
 data gunbc_runner_listener_principal: DeployRunnerPrincipal = DeployRunnerPrincipal { unit_user: fleet_posix_runner_listener_login, job_user: fleet_posix_ci_runner_user.name }
 
@@ -229,53 +111,19 @@ data srv1_runner_host_spec: RunnerHostSpec = RunnerHostSpec {
   app: gunbc_ci_github_app,
 }
 
-// ZERO MAY NOT INHABIT `RunnerHostDeploy`, AND srv2 IS WHY.
-//
-// This row was an ordinary deploy whose `runner_count` came from the scalar
-// `gunbc_runner_slots_per_host` (since deleted), which mapped an unresolved derivation to 0. srv2's session denominator
-// is unestablished, so the row asserted BOTH "this is an operational deploy" and "it desires zero
-// runners" -- while every consumer was expected to remember that the zero means REFUSED. That is
-// sentinel encoding: construct the misleading value, then require each reader to reinterpret it.
-//
-// The late guard in `fleet_converge_slot_family` (`runner_count == 0` -> SlotFamilyHostRefused)
-// prevented the immediate remove-all plan and did NOT repair the producer. `no_deploy_row_out_commits_
-// the_memory_budget` states the real law over every row -- `runner_count > 0` -- and srv2's row
-// violated it, which is the invariant catching the encoding rather than a control needing an
-// exception.
-//
-// SO THE RESOLUTION IS TYPED AND THE OPERATIONAL ROW EXISTS ONLY IN THE ADMITTED ARM. A refused host
-// yields a cause, not a number. The refusal is preserved as its own disposition rather than filtered
-// away, because dropping srv2 from the fleet authority would convert "refused" into "not modeled" --
-// a different fact with a different remedy, and the one that lets a fleet total look complete.
-// THE REFUSAL CARRIES THE SPEC, so a refused host is still fully named -- address, principals, app --
-// and a consumer that needs those facts (a generated sudoers projection, say) is not forced to
-// reconstruct them or to fabricate a deploy to get at them.
 type RunnerHostDeployAdmission
   = RunnerHostDeployAdmitted { deploy: RunnerHostDeploy }
   | RunnerHostDeployZeroWidthAdmitted { spec: RunnerHostSpec }
   | RunnerHostDeployWidthRefused { spec: RunnerHostSpec, host: HostIdentity, cause: String }
 
-// A GROUNDED ZERO IS ITS OWN ARM, CARRYING THE SPEC AND NO ROW. Width 0 is a derivation that completed
-// (an admission axis admitted no slot at the declared slot size), not a failure to derive, so it is
-// neither a refusal nor a deploy whose runner_count is 0 (the sentinel encoding the comment above
-// rules out). Its meaning: zero fabric/CI slots to deploy, every host-wide leg that does not
-// depend on a slot population still applies, and nothing here tears down units already running.
 fn runner_host_zero_width_slot_identities(spec: RunnerHostSpec) -> List<RunnerSlotIdentity> {
   host_committed_identities_at(host: spec.host_label as HostIdentity, committed: 0)
 }
 
-// THE WIDTH IS RESOLVED BEFORE ANY ROW EXISTS, AND THE ROW IS BUILT ONLY IN THE ADMITTED ARM.
-//
-// Every host goes through this one constructor, so there is no second place a deploy can be authored
-// with an unchecked count -- srv1, srv3 and srv4 are not hand-written rows that happen to be positive,
-// they are specs admitted by the same test srv2 fails. `runner_count` is written exactly once, from
-// the resolved width, and only where that width is positive.
 fn runner_host_deploy_of(host: HostIdentity, spec: RunnerHostSpec) -> RunnerHostDeployAdmission {
   runner_host_deploy_from_width(host: host, spec: spec, resolved: gunbc_runner_committed_width(host: host))
 }
 
-// THE WIDTH IS A SUPPLIED VALUE AT THIS BOUNDARY, so a witness can establish what the admission does for a
-// derived 0, an unresolved cause or a positive width without re-running the memory derivation per claim.
 fn runner_host_deploy_from_width(host: HostIdentity, spec: RunnerHostSpec, resolved: RunnerWidthResolution) -> RunnerHostDeployAdmission {
   match resolved {
     RunnerWidthUnresolved { cause: c } =>
@@ -341,20 +189,6 @@ data srv4_runner_host_spec: RunnerHostSpec = RunnerHostSpec {
   app: gunbc_ci_github_app,
 }
 
-// butch (srv14): the already-installed, CI-only host. Its ssh_target is DERIVED from the one address home
-// (gunbc.fleet.fleet_intent_network srv14_host_lan_endpoint, read through host_lan_address) -- NOT a fifth
-// hand-written IP literal (the srv1-srv4 literals above are existing debt, out of B2's scope; do not add to
-// them). It is a fn, not a datum, precisely so it can REFUSE (Absent) when the fleet records no LAN address
-// for the host, rather than silently borrowing a literal (fail_closed). Its listener is the new gunbc-runner
-// account from the start; creating that OS account on the host is B3b/B3d (the named consumers).
-// BUTCH'S SSH TARGET IS HIS IDENTITY, NOT A REACHABLE ADDRESS: the tailnet name, DERIVED from the
-// machine allocation through hostname_allocation + fleet_tailnet (never a literal, never a lease). The
-// spec is modeling data and exists before the join; whether anything may DIAL srv14 is decided only by
-// the reach functions in gunbc.fleet.fleet_known_hosts_anchor -- before srv14 joins there is no anchored
-// row, so every anchored mode (runner converge included) REFUSES it, and only the two join-making modes
-// reach it, over the admission-gated first-contact hop at its lease (FirstContactAdmission;
-// witnesses there). The lease address appears in NO spec row, so no consumer can dial it by reading the
-// spec (review 96260: fail-closed -- a silent widen is a hard reject).
 fn srv14_runner_host_spec() -> RunnerHostSpec? {
   match runner_host_ssh_identity(host: operator_host_srv14) {
     Present { value: identity } => Present { value: srv14_runner_spec(ssh_target_host: identity) }
@@ -362,15 +196,6 @@ fn srv14_runner_host_spec() -> RunnerHostSpec? {
   }
 }
 
-// THE HOST'S SSH IDENTITY (reusable by every host's deploy spec -- ken's follow-up builds on this,
-// msg from still-fox-404). REVIEW 96429 (single_authority + fail_closed): the name is NOT glued here.
-// The registry lookup goes through the ADMISSION (canonical_hostname_in_roster -- a colliding registry
-// serves no identity rather than a winner), and the name is the ONE tailnet composition
-// (fleet_tailnet_name -> tailnet_host_labels) rendered through the same address constructor the
-// enrollment row uses (fleet_name_at_ssh_port), so spec and anchor can never name different machines.
-// This is IDENTITY, not reachability: dialing decisions are made only by anchored_ssh_target /
-// first_contact_ssh_target in fleet_known_hosts_anchor, never by reading a spec. A host the roster
-// refuses or does not know has no identity and no spec: consumers refuse it closed.
 fn runner_host_ssh_identity(host: HostIdentity) -> String? {
   match canonical_hostname_in_roster(allocations: fleet_machine_registry, fleet_slot: host) {
     Absent => Absent
@@ -395,45 +220,12 @@ fn srv14_runner_spec(ssh_target_host: String) -> RunnerHostSpec {
 }
 
 
-// THE RUNNER PRINCIPAL FOR A HOST lives in ONE place: that host's RunnerHostSpec row -- its unit_user is the
-// listener login, its job_user the CI job account. The deploy reads the spec directly, and the converge plan
-// reads the SAME spec through runner_host_spec_for, so there is no second storage that could drift from the
-// deploy (single_authority). A host's B3d cutover is ONE edit: repoint that host's spec to
-// gunbc_runner_listener_principal. srv1-srv4 reference legacy_root_listener_principal (root listener) until
-// their own cutover; butch (srv14) references gunbc_runner_listener_principal from the start -- creating that
-// OS account on the host is B3b/B3d (the named consumers, each with its trigger).
-
-// A REFUSED HOST IS A THIRD DISPOSITION, NOT A SPELLING OF UNMODELED. srv2 is modeled precisely
-// enough to know its width cannot be derived; calling that "unmodeled" would hand it the remedy for a
-// host nobody described, and would let a fleet total read as complete because the refusal vanished
-// into an absence.
 type RunnerHostDeployResolution
   = RunnerHostDeployFound { deploy: RunnerHostDeploy }
   | RunnerHostDeployUnmodeled { host: HostIdentity }
   | RunnerHostDeployZeroWidth { spec: RunnerHostSpec }
   | RunnerHostDeployRefused { host: HostIdentity, cause: String }
 
-// AN UNMODELED HOST REFUSES RATHER THAN BORROWING A NEIGHBOUR'S ROW. This dispatch is the seam
-// where a width becomes a provisioning target, and the tempting failure arm is to hand an
-// unclassified host whichever row is nearest -- which would provision it against another machine's
-// ssh_target, runner user and slot count. RunnerHostDeployUnmodeled names the host and carries no
-// deploy, so a caller cannot proceed by accident; the four enrolled hosts are the whole population
-// and a fifth is a row someone must author, not a default someone inherits.
-//
-// This mirrors gunbc.runner.runner_slot_allocation gunbc_runner_committed_width, which answers
-// RunnerWidthUnresolved for an unknown host on the same reasoning: an unclassified machine is
-// unknown, not typical. An earlier revision of this sentence said that authority "answers zero
-// slots for an unknown host" -- which was true of the deleted Int API and is the exact conflation
-// this change removed, left standing as prose in the module that turns a width into a provisioning
-// target (gunbc.design_argument::source_annotations: an annotation is never evidence that a machine claim holds, and a drifted one
-// is a second account of a fact the declaration already carries).
-
-// AN IMAGE-BAKED HOST IS NEVER AN SSH-APPLIED DEPLOY, WHATEVER ROWS EXIST (operator decision B, 2026-10-27). Its runner
-// program is realized by its boot image (gunbc.ci.ci_fleet fleet_host_is_image_baked, the one partition by
-// realization), so every reader of this resolution -- the SSH converges and the deploy roster
-// fleet_runner_host_deploys -- must not enrol it. The check comes BEFORE the spec lookup, so it is structure and not
-// the absence of a row: a spec row added for such a host still resolves Refused, never Found. It is a member of the
-// dispositions with its reason, not an absence.
 data runner_host_realized_by_image_cause: String = "this host's runner program is realized by its boot image (gunbc.ci.ci_fleet fleet_host_is_image_baked), so no SSH-applied runner deploy exists for it; its slots read their runner user from the image (gunbc.runner.runner_host_listener_account)"
 
 fn runner_host_deploy_for(host: HostIdentity) -> RunnerHostDeployResolution {
@@ -447,11 +239,6 @@ fn runner_host_deploy_for(host: HostIdentity) -> RunnerHostDeployResolution {
   }
 }
 
-// THE ROSTER IS THE ENROLLED CI POPULATION, EVERY HOST THROUGH THE SAME RESOLUTION. It is read off
-// gunbc.fleet.fleet_enrollment rather than listed here, so a host enrolled for CI appears with whatever
-// disposition it has: a refused width stays a member rather than an absence, and an enrolled host
-// with no runner spec -- a provider guest whose runner role is not modeled -- appears as Unmodeled,
-// so a fleet total that walks this roster cannot look complete while one host cannot be deployed.
 fn fleet_runner_host_resolutions() -> List<RunnerHostDeployResolution> {
   runner_host_resolutions_among(intents: fleet_enrollments)
 }
@@ -460,30 +247,15 @@ fn runner_host_resolutions_among(intents: List<HostEnrollmentIntent>) -> List<Ru
   map(hosts_enrolled_among(intents: intents, wanted: CiRunnerParticipation), h => runner_host_deploy_for(host: h))
 }
 
-// THE ADMITTED ROW FOR ONE HOST, OPTIONAL BECAUSE ADMISSION IS NOT GUARANTEED. A consumer that wants
-// "srv3's deploy" asks for it and handles the absence, rather than reading a data row that exists
-// whether or not the host can be sized. There is no arm here that manufactures a row for a refused
-// host, which is the property the whole split exists to hold.
-// THE SPEC IS AVAILABLE WHETHER OR NOT THE WIDTH ADMITS, which is the point of splitting it out: a
-// refused host is still fully named, so a generated projection can render its non-capacity grants
-// without anyone fabricating a deploy to reach them.
-// A NAMED COPRODUCT RATHER THAN Optional SUGAR, matching this module's own vocabulary for exactly
-// this shape (`RunnerHostDeployResolution` next to it) instead of introducing a second spelling for
-// "found or not" in one file.
 type RunnerHostSpecLookup
   = RunnerHostSpecFound { spec: RunnerHostSpec }
   | RunnerHostSpecAbsent { host: HostIdentity }
 
-// One row per host that has a runner spec, keyed by the host's stable identity. The specs stay
-// per-host physical facts (ssh target, users, app); only the dispatch over them is a lookup now, so
-// adding a host's spec is a row here and never a new arm in every switch that used to repeat it.
 type RunnerHostSpecRow {
   host: HostIdentity
   spec: RunnerHostSpec
 }
 
-// One row per host that has a runner spec. srv1-srv4 are data; butch (srv14) joins only when its LAN address
-// is modeled (srv14_runner_host_spec refuses otherwise), so a host with no modeled address never gets a spec.
 fn runner_host_spec_rows() -> List<RunnerHostSpecRow> {
   concat(
     [
@@ -499,21 +271,6 @@ fn runner_host_spec_rows() -> List<RunnerHostSpecRow> {
   )
 }
 
-// WHICH HOSTS' JOB ACCOUNTS HOLD A USER SYSTEMD MANAGER (loginctl linger). gunbc.runner.runner_user_session
-// converges it: enable-linger for the host's job_user, then a readback that logind records Linger=yes AND the
-// manager answers over /run/user/<uid>/bus. srv4 only (operator decision relayed on gunbc#14972, 2026-10-25); a
-// host joins by joining this list. Declared frontier (gunbc.design_argument::consumption), in order: once this converge's readback has held
-// on a host from main, a capability runner label derived from this row (gunbc.runner.runner_registration_labels)
-// -- DONE: gunbc_user_session_label, added to the job composition only by the EVIDENCE ENTRY
-// (runner_evidence_gated_registration_labels, which takes a converge receipt parsed by
-// gunbc.runner.runner_user_session_receipt from the bytes a converge run wrote -- the roster here is the
-// converge's INPUT population, and the receipt is the EVIDENCE; hand-copied receipt rows were rejected as
-// gunbc.design_argument::how_to_work's transcribed output), and stripped from any caller-spelled or offer-spelled half; each leg
-// observes the receipt at its own effect edge (gunbc.runner.runner_user_session_receipt_observed); then gunbc#14972's systemd credential
-// rows select on that label -- the CONSUMER of the label, the jobs that run a command under the job account's
-// user manager. gunbc.runner.runner_user_session runner_user_session_converge_ci_wet is the leg that
-// establishes the capability; the credential rows' runs-on switch is the next step, to land once every host in
-// that pool reads ready -- until then a row for a host without the label would strand its runs-on).
 data runner_job_user_session_hosts: List<HostIdentity> = [operator_host_srv4]
 
 fn runner_job_user_session_on(host: HostIdentity) -> Bool {
@@ -545,83 +302,17 @@ fn admitted_deploy_rows() -> List<RunnerHostDeploy> {
   })
 }
 
-// THE ADMITTED LIST CARRIES ONLY OPERATIONAL ROWS, and a refused or unmodeled host is absent from it
-// because it has no such row -- not because it was filtered. Every disposition is carried separately
-// by `fleet_runner_host_deploy_resolutions`, so a consumer that wants the whole enrolled CI fleet gets
-// one disposition per host and a consumer that wants deployable hosts gets only the positive rows.
-// Neither can silently read the other's population as complete.
 data fleet_runner_host_deploys: List<RunnerHostDeploy> = admitted_deploy_rows()
 
 data fleet_runner_host_deploy_resolutions: List<RunnerHostDeployResolution> = fleet_runner_host_resolutions()
 
-// runner_count names slots via runner_instance_names / runner_index_seq but does NOT reach
-// runner_host_installer_command_argv — install-actions-runner.sh has no slot-count parameter
-// (per-host handler only). Width realization lives in gunbc.runner.runner_slot_provision.
-
-// Execution-surface prereqs the runner host must satisfy (gunbc.fleet.fleet_intent
-// fleet_intent_execution_surface declares container_engine: the cited Docker Engine row deployed
-// rootless (extdeps.container.docker_engine, extdeps.container.engine) + toolchains: [sccache], so
-// the surface no longer lies). These two scripts provision that surface on a fresh host BEFORE
-// install-actions-runner.sh: docker_ce (the rootless-docker apt prereq the ctrl installer assumes)
-// then sccache (the pinned binary install-ctrl-sccache.sh assumes on PATH). Each cites its
-// upstream; the shell leaves carry dissolution triggers in their extdeps modules.
-
-// THERE IS NO DOCKER INSTALL SCRIPT ON THIS PATH ANY MORE, and the deletion is the point. This function
-// used to return extdeps.container.docker_ce docker_ce_repo_install_script — a POSIX program assembled by
-// joining string literals — which gunbc.runner.runner_gpu_container_toolchain staged to a file and ran with
-// `sh`. Review 86503 blocked on it: the same converge models the NVIDIA repository as typed actions, so a
-// hand-written shell sitting beside it is parallel authority, and gunbc.design_argument::how_to_work names that a scaffold tell. What
-// replaces it is not a marker on the old path but the absence of one:
-//   - the repository (pinned row docker_ce_apt_repo_noble_arm64) is a FIELD OF THE PER-HOST ROW below, and
-//     provisioning stages it as typed argv legs beside the NVIDIA ones;
-//   - the packages (docker_ce_packages) are a FIELD OF THE SAME ROW and reach the host through the ONE
-//     modeled apt route, runner_gpu_container_toolchain_ensure_steps over srv3_ensure_apt — the same route
-//     the nvidia packages use, which is why there is no `apt-get install` in any leg;
-//   - the sources line is written as FILE CONTENT by the sealed typed writer, from
-//     extdeps.container.docker_ce docker_ce_apt_source_line.
-// extdeps.container.docker_ce keeps its own script and dissolution trigger for the fleet paths that
-// predate this module (gunbc.runner.runner_provision_actions and the realization census); deleting them from
-// here is not the same as deleting them from main, and this PR does not touch them.
-
-// ── THE GPU CONTAINER TOOLCHAIN IS A DECLARED PER-HOST CAPABILITY, AND DESIRE IS NOT PRESENCE ──
-//
-// Operator decision 2026-10-25 (work item node://adhoc-0cabf47d-be0): fleet CI jobs must run
-// containers that see GPUs WITHOUT root equivalence. Two .dag gates depend on it — the S1b
-// //gunbc/instruments:router-proxy-falsifier (#15089) and the serving benchmark. The shape the
-// decision names is rootless Docker for the job user plus the NVIDIA container toolkit with a
-// generated CDI spec, so `docker run --device nvidia.com/gpu=all` resolves.
-//
-// WHY A DECLARATION HERE RATHER THAN AN INSTALL. A host either carries this capability or it does
-// not, and the ONLY thing that may change that is converge: nothing here is hand-installed. So this
-// row states the DESIRED state — which host is meant to be able to run GPU containers, from which
-// pinned repository — and gunbc.runner.runner_gpu_container_toolchain turns the same fact into a
-// runner registration label ONLY after a readback on the machine holds. Desire and presence are two
-// different claims and get two different carriers; a host can be Desired-and-not-yet-Ready, which is
-// exactly the state converge exists to leave behind, and it can never be Ready-without-Desired.
-//
-// WHY THE DOCKER GROUP IS NOT THE FIX. gunbc.fleet.fleet_posix_accounts
-// fleet_root_equivalent_group_names lists "docker" as root-equivalent: the rootful socket IS the root
-// socket, so adding the job user to it buys the capability by granting root, which the decision
-// forbids. Every row here therefore means the ROOTLESS shape — the job user's own
-// unix:///run/user/<uid>/docker.sock, which gunbc.runner.runner_unit_file docker_host_from_uid_reading
-// already forms for the slot's job user. A host that only has the rootful socket has NOT got this
-// capability, however well its nvidia-smi reads.
 type RunnerHostGpuContainerToolchain
   = GpuContainerToolchainDesired {
       repo: NvidiaContainerToolkitAptRepo
-      // THE DOCKER REPOSITORY IS PART OF WHAT IS DESIRED, not an incidental of installing it. The two
-      // pinned rows come from different upstreams (download.docker.com and nvidia.github.io) and each
-      // carries its own signing-key fingerprint, so both have to be named where the host's desire is
-      // declared — a host that gets one and not the other has a dockerd with no GPU route, or a toolkit
-      // with no daemon, and neither is a state converge should be able to reach by omission.
       docker_repo: DockerCeAptRepo
       packages: List<NonEmptyStr>
     }
   | GpuContainerToolchainNotWanted { reason: NonEmptyStr }
-  // UNMEASURED IS NOT NOT-WANTED. srv2 and srv4 have never been probed for GPUs, container
-  // toolchains, or a rootless socket, and "nobody looked" must not be recorded as "this host does not
-  // want GPU containers" — the first is a gap that blocks converge, the second is a decision that
-  // justifies it. A host with no row at all is a fourth, distinct answer (RunnerHostGpuToolchainAbsent).
   | GpuContainerToolchainUnmeasured { }
 
 type RunnerHostGpuContainerToolchainLookup
@@ -633,29 +324,12 @@ type RunnerHostGpuContainerToolchainRow {
   toolchain: RunnerHostGpuContainerToolchain
 }
 
-// srv3: the host the two gates need, measured 2026-10-25 — `nvidia-smi -L` reports the two RTX 2000
-// Ada cards and a driver, and NEITHER docker NOR the container toolkit is installed, so this row is
-// the instruction to install them. srv1: measured the same day to already carry the rootless shape
-// (docker-ce-rootless-extras, nvidia-container-toolkit, /etc/cdi/nvidia.yaml, and the job user's own
-// socket answering), and `docker run --device nvidia.com/gpu=all` ran as the job user and saw the
-// card. Both rows cite the same pinned repository row and the same package closure; a per-host
-// divergence in either would be a supply-chain difference smuggled in as topology.
-//
-// THE DRIVER VERSION IS NOT DECLARED HERE, ON PURPOSE. srv3's driver read 580.126.09 on one probe and
-// 595.91.07 on another within the same day, so any pin authored from a message would be a coin flip.
-// The toolkit is what makes a container see whatever driver is present; the driver belongs to the host
-// OS axis, not to this one, and converge reads it rather than asserting it.
 data runner_host_gpu_container_toolchain_rows: List<RunnerHostGpuContainerToolchainRow> = [
   RunnerHostGpuContainerToolchainRow {
     host: operator_host_srv1,
     toolchain: GpuContainerToolchainDesired {
       repo: nvidia_container_toolkit_apt_repo_stable,
       docker_repo: docker_ce_apt_repo_noble_arm64,
-      // ONE PACKAGE CLOSURE, ONE INSTALL ROUTE. Both upstreams' packages ride the same modeled apt ensure
-      // below, so "install the toolkit" and "install the engine" cannot drift into two code paths with two
-      // notions of success. The order is the one dpkg needs no help with: the engine's rootless extras are
-      // what make the job user's own socket exist, and they are listed with their engine rather than
-      // smuggled in as a runtime assumption.
       packages: append(nvidia_container_toolkit_packages, items: docker_ce_packages),
     },
   },
@@ -664,11 +338,6 @@ data runner_host_gpu_container_toolchain_rows: List<RunnerHostGpuContainerToolch
     toolchain: GpuContainerToolchainDesired {
       repo: nvidia_container_toolkit_apt_repo_stable,
       docker_repo: docker_ce_apt_repo_noble_arm64,
-      // ONE PACKAGE CLOSURE, ONE INSTALL ROUTE. Both upstreams' packages ride the same modeled apt ensure
-      // below, so "install the toolkit" and "install the engine" cannot drift into two code paths with two
-      // notions of success. The order is the one dpkg needs no help with: the engine's rootless extras are
-      // what make the job user's own socket exist, and they are listed with their engine rather than
-      // smuggled in as a runtime assumption.
       packages: append(nvidia_container_toolkit_packages, items: docker_ce_packages),
     },
   },
@@ -689,12 +358,6 @@ fn runner_host_gpu_container_toolchain_for(host: HostIdentity) -> RunnerHostGpuC
   }
 }
 
-// THE ONE QUESTION A CONSUMER IS ALLOWED TO ASK. Granting anything on the strength of this row alone
-// would read a wish as a fact, so this returns true only for the DESIRED arm and every consumer that
-// ships capacity has to reach for the readback in gunbc.runner.runner_gpu_container_toolchain as
-// well. Kept as a single fold rather than letting each caller pattern-match, because the failure that
-// matters — a host being treated as GPU-capable because it was merely named — is easier to commit in
-// three scattered matches than in one function.
 fn runner_host_gpu_container_toolchain_declared(host: HostIdentity) -> Bool {
   match runner_host_gpu_container_toolchain_for(host: host) {
     RunnerHostGpuToolchainFound { host: _, toolchain: t } => match t {
@@ -706,37 +369,6 @@ fn runner_host_gpu_container_toolchain_declared(host: HostIdentity) -> Bool {
   }
 }
 
-// THE GPU TOOLCHAIN ROW IS READ AS TYPED DATA, NOT RENDERED TO A SCRIPT. This module once carried
-// runner_host_gpu_container_toolchain_provision_script, which returned the whole provisioning sequence as a
-// String? for the converge to stage and run — and it returned Absent for three quite different situations
-// (unwanted, unmeasured, no row at all) collapsed into one answer. Both halves are gone. The plan reads the
-// typed GpuContainerToolchainDesired { repo, docker_repo, packages } through runner_host_gpu_container_toolchain_for
-// above and builds the install itself, so the host row is the single place that says what a host should
-// have AND the only shape that fact travels in: there is no string in this system that has to stay in
-// step with the row, and an absence is distinguished by reason at the site that refuses.
-
-// THE SCCACHE PREREQ USES THE GENERIC VERIFIED DOWNLOAD-PLUS-INSTALL EFFECT, run with sccache's
-// boundary values (gunbc.host.sccache_verified_install). It used to call
-// extdeps.cache.sccache.sccache_install_script, a script body concatenated in an extdeps module; that
-// declaration is deleted with this swap, and the url, digest, member path, destination and mode are now
-// PARAMETERS supplied here.
-//
-// THIS CALL SITE STILL OWES THE SHELL LEAF, AND THE DEBT IS TRACKED HERE RATHER THAN ELSEWHERE.
-// `sccache_verified_install_script` renders a `set -e` script string (through
-// gunbc.host.verified_binary_install.verified_binary_install_shell), so what this prereq returns is a
-// script, not an effect: it is one of the three consumers named in that function's
-// `verified_binary_install_shell_dissolution_trigger` and in
-// gunbc.host.sccache_verified_install.`sccache_verified_install_script_dissolution_trigger`, and those two
-// rows -- not this paragraph -- are the record of what is owed. Deleting the old trigger together with its
-// declaration, as an earlier revision of this comment claimed, would have turned tracked debt into
-// untracked debt: gunbc.design_argument::guarantee_ladder allows a rung to be lowered only by declaring previous rung, temporary rung,
-// reason, bounded population and restoration trigger, and gunbc.design_argument::fail_closed forbids hiding a deficit by installing a
-// second path. WHAT RETIRES THE DEBT is this prereq binding
-// gunbc.host.verified_binary_install.verified_binary_install_admitted_plan through typed argv, WITHOUT THE
-// SHELL LEAF; when it does, `verified_binary_install_shell` and `sccache_verified_install_script` are
-// deleted. Until then, do not read the deletion of `sccache_install_script` as this site being clean.
-// (The build-cache consumer, by contrast, IS discharged: gunbc.host.build_cache_daemon_ensure sequences the
-// typed plan with no shell leaf anywhere.)
 fn runner_host_sccache_provision_script(arch: NonEmptyStr, sha256: NonEmptyStr) -> String {
   sccache_verified_install_script(
     rel: sccache_release_0_15_0,
@@ -752,27 +384,6 @@ fn runner_host_sccache_provision_aarch64() -> String {
     digest: sccache_release_0_15_0.digest_aarch64,
   )
 }
-
-// THE ENROLLMENT WALL, and it is CONSTRUCTION rather than a check (gunbc.design_argument::fail_closed). A host takes no
-// fleet work until it is a row in gunbc.fleet.fleet_intent.fleet_intent_known_hosts. This is the standing
-// rule the srv4 host-convergence OOM priced (gunbc.plans.fleet_subsumption_manual_gaps section C):
-// converge emitted against an unenrolled host derives NOTHING for it — or worse, stamps template
-// drop-ins carrying ANOTHER host's widths — and the enrolled intent row is exactly where
-// runner_deployment_plan's conservation wall gets the host RAM it needs to check whether N runners
-// at the declared caps even fit, refusing PlanUnsound if not. The incident is prevented by
-// arithmetic, and the arithmetic has no inputs until the host is enrolled. Why construction and not
-// a validating predicate: a fleet_intent_admits_host(deploy) check returning Bool concedes that the
-// unenrolled command IS constructible and merely asks callers to look first — one forgotten call
-// site and the incident class is back. Instead there is NO function in this module that takes a
-// bare RunnerHostDeploy and yields an ArgvCommand: the command builders consume a
-// RunnerHostAdmission, and the refusal arm carries no command at all, so 'run the installer on an
-// unenrolled host' is unrepresentable rather than discouraged (the EffectsOrRefusal shape already
-// blessed in gunbc.membership_reconcile). HONEST RESIDUAL, stated rather than papered over: .dag
-// has no visibility modifiers yet, so a caller CAN hand-write RunnerHostEnrolled { deploy } for an
-// unenrolled host. That is now an explicit lie in the source rather than an accident of a forgotten
-// check — the strongest wall this substrate currently supports. It closes fully when node/subtree
-// visibility grants land (DESIGN open thread: 'node/subtree visibility grants'), at which point the
-// Enrolled constructor becomes private to this module and the evidence is unforgeable.
 
 type RunnerHostAdmission
   = RunnerHostEnrolled { deploy: RunnerHostDeploy }
@@ -804,12 +415,6 @@ fn admit_runner_host(deploy: RunnerHostDeploy) -> RunnerHostAdmission {
   }
 }
 
-// FIVE JOINED "NAME=value" STRINGS BECOME FIVE MODELED BINDINGS. The joins were not merely verbose:
-// a value carrying an `=` or a space was indistinguishable from a second binding once flattened, and
-// nothing in the old shape could tell them apart. The invocation is now three composed facts --
-// the environment (extdeps.tools.env), the elevation that must preserve it (extdeps.sudo.elevation
-// -E), and the script the elevated shell runs (extdeps.languages.bash.invocation) -- each owned by
-// the authority that knows its spelling.
 fn runner_host_installer_command_argv(deploy: RunnerHostDeploy, installer_path: NonEmptyStr, pem_src_path: NonEmptyStr) -> ArgvCommand {
   env_prefixed_command(
     bindings: [
@@ -855,9 +460,6 @@ fn runner_index_seq(n: Int) -> List<Int> {
   }
 }
 
-// THE ACTIONS RUNNER UNITS ARE THE FLEET RANGE, NOT 1..runner_count. On the host carrying the
-// microVM shakedown slot, runner_count includes that slot at its authored index, so the Actions
-// units stop one below the count (gunbc.runner.runner_slot_allocation host_fleet_slot_indices).
 fn runner_instance_names(deploy: RunnerHostDeploy) -> List<String> {
   map(
     host_fleet_slot_indices(host: deploy.host_label as HostIdentity, committed: deploy.runner_count),
@@ -865,9 +467,6 @@ fn runner_instance_names(deploy: RunnerHostDeploy) -> List<String> {
   )
 }
 
-// EVERY COMMITTED SLOT IDENTITY ON THE DEPLOY'S HOST: the fleet range plus any authored member
-// above it (gunbc.runner.runner_slot_allocation host_committed_identities_at), one answer for every
-// consumer that enumerates a host's slots from its deploy row.
 fn runner_slot_identities_of(deploy: RunnerHostDeploy) -> List<RunnerSlotIdentity> {
   host_committed_identities_at(host: deploy.host_label as HostIdentity, committed: deploy.runner_count)
 }
@@ -880,27 +479,6 @@ fn runner_enable_command_argv(deploy: RunnerHostDeploy) -> ArgvCommand {
     ),
   )
 }
-
-// runner_enable_command USED TO LIVE HERE and is deleted rather than deprecated. It took a
-// RunnerHostAdmission and returned an enable command, so a host that was merely ENROLLED could be
-// activated — no managed cache endpoint, no compile pool, nothing about where the first cache-miss
-// compile would put its server. That is the path every host in this fleet was actually activated
-// through, and it produced four different broken states: srv1 stranded in a retired slot, srv2 and
-// srv3 runner-owned in active ones, srv4 trapped behind a stale socket.
-//
-// Activation now lives in gunbc.runner.runner_activation and consumes a readiness receipt. This module
-// keeps MATERIALIZATION — the installer command, the slot names, the argv builder — because writing
-// a slot's files cannot spawn a cache server; only letting it accept work can.
-// runner_enable_command_argv stays exported precisely because it is the inert half: an ArgvCommand
-// value with no admission attached, which the activation module wraps in its own wall.
-//
-// Deprecating instead of deleting would have left the readiness-blind constructor in the namespace,
-// and a wall with a door beside it is a sign.
-
-// RED-control fixture modeling the forbidden arm: an admission-blind builder that hands back a
-// runnable command for a host the fleet never enrolled. This is what the module looked like before
-// the wall, and it is what the srv4 incident ran through. It must never ship as the authority;
-// runner_host_admission_gate_accepts rejects it.
 
 fn runner_command_admission_blind_widen_sketch(
   deploy: RunnerHostDeploy,
@@ -923,41 +501,10 @@ fn runner_host_admission_gate_accepts(
   }
 }
 
-// ── SUBORDINATE IDS: THE DECLARATION ROOTLESS DOCKER CANNOT START WITHOUT ───────────────────────
-//
-// /etc/subuid and /etc/subgid are per-host state, so they are declared per host, beside the other
-// per-host facts this module owns. They belong in the MODEL rather than in an installer because the
-// failure mode is silent and cross-account: RootlessKit maps the daemon's uid 0 onto the first uid of
-// the account's subordinate range, so when two accounts hold the SAME range the second daemon to start
-// builds a namespace over ids a namespace already claims, and fails — with a message that names neither
-// file. Neither account's own state reveals the collision; only the file does, and only read whole.
-//
-// EVERY NUMBER HERE IS COPIED FROM A HOST OR DERIVED FROM NUMBERS COPIED FROM A HOST, on 2026-10-25.
-// The rule for the re-grant is that it lands above the highest range the plan does not delete, so
-// adjacency is allowed and overlap is not — a range ending at 362143 and the next starting at 362144 is
-// free, while a range starting at 296608 would sit on top of gunbc-worker.
-//
-// THE JOB USER KEEPS ITS CURRENT RANGE ON BOTH HOSTS, and that is a deliberate choice rather than an
-// accident of measurement. The operator decision of 2026-10-25 says to give the NEW range to whichever
-// account has no rootless container store, because a subordinate range is baked into the ownership of
-// every file a rootless daemon has ever written under that account: pull a range out from under a
-// account with images and its store becomes unreadable uid numbers. On srv1 that means ghrunner stays at
-// 100000:65536 (its daemon is running against a 149 MB store) and briansrls — which has no
-// ~/.local/share/docker — is what moves. On srv3 nobody has a store yet, so the job user keeps the low
-// range and the admin account is displaced.
-//
-// BEING DECLARED IS NOT BEING PERMITTED. gunbc.runner.runner_gpu_container_toolchain re-reads both
-// files, refuses to touch any range belonging to an account other than the declared-displaceable one,
-// and re-establishes at run time that the displaceable account still holds no container store — the
-// latter matters because the store's absence is a fact about today, not about the model's lifetime.
 type RunnerHostSubordinateIds {
-  // The range the JOB USER must hold. This is the one rootless Docker needs.
   job_user_first: Int
   job_user_count: Int
-  // The one account permitted to be moved off that range, if it currently occupies it.
   displaceable: NonEmptyStr
-  // Where the displaced account is re-granted. It is MOVED, never stripped: it arrived holding a range,
-  // and anything already running under it was built expecting one. Width is preserved from the file.
   displacee_regrant_first: Int
 }
 
@@ -976,10 +523,6 @@ type RunnerHostSubordinateIdsResolution
 
 
 data runner_host_subordinate_id_rows: List<RunnerHostSubordinateIdRow> = [
-  // srv1 /etc/subuid as read: briansrls 100000:65536, ghrunner 100000:65536 (COLLIDE),
-  // gunbc-fleet 165536:65536, ubuntu 231072:65536, gunbc-worker 296608:65536. The plan therefore keeps
-  // ghrunner at 100000:65536 — which it already holds, so it costs no write — drops briansrls's
-  // colliding range, and re-grants briansrls at 362144, the first start clear of gunbc-worker's end.
   RunnerHostSubordinateIdRow {
     host: operator_host_srv1,
     ids: SubordinateIdsRowDeclared { ids: RunnerHostSubordinateIds {
@@ -987,9 +530,6 @@ data runner_host_subordinate_id_rows: List<RunnerHostSubordinateIdRow> = [
       displaceable: "briansrls" as NonEmptyStr, displacee_regrant_first: 362144,
     } },
   },
-  // srv3 /etc/subuid as read: ghrunner 100000:65536, ubuntu 100000:65536 (COLLIDE),
-  // briansrls 165536:65536. The job user keeps 100000:65536 and ubuntu is re-granted above
-  // briansrls's end at 231071.
   RunnerHostSubordinateIdRow {
     host: operator_host_srv3,
     ids: SubordinateIdsRowDeclared { ids: RunnerHostSubordinateIds {
@@ -997,10 +537,6 @@ data runner_host_subordinate_id_rows: List<RunnerHostSubordinateIdRow> = [
       displaceable: "ubuntu" as NonEmptyStr, displacee_regrant_first: 231072,
     } },
   },
-  // srv2 and srv4 are never measured, so nothing is declared. A range here would be a value with no
-  // measurement behind it, and the converge would usermod accounts on a host whose subordinate file has
-  // not been read — on a host where, for all we know, both accounts already have container stores. The
-  // gap is recorded as a gap and the converge refuses, which is the honest arm.
   RunnerHostSubordinateIdRow { host: operator_host_srv2, ids: SubordinateIdsRowUnmeasured {} },
   RunnerHostSubordinateIdRow { host: operator_host_srv4, ids: SubordinateIdsRowUnmeasured {} },
 ]

@@ -1,0 +1,421 @@
+module test.claim.roadmap.roadmap_result_append_wet_witness
+
+import std.types { Bool, String, List, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import extdeps.shell
+import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, Pathless }
+import gunbc.roadmap.roadmap_submission { HandoffPublished }
+import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
+import gunbc.roadmap.roadmap_attempt_state_store { attempt_state_directory_text, AttemptDirectoryRoot }
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapEvent, RoadmapEventEnvelope, RoadmapEventId,
+  EventPrincipal, EventPrincipalAuthenticated,
+  Claimed, ResultReturned, AttemptResultOutcome, ResultPublished,
+  RoadmapResultBinding, roadmap_event_envelope,
+  ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
+  ClaimClosedByAcceptance, ClaimNotSettled, ClaimHistoryUnestablished,
+  claim_settlement, claim_is_open,
+}
+import gunbc.roadmap.roadmap_event_carrier {
+  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_event_carrier_ensure,
+  CarrierReady, CarrierEnsureRefused, roadmap_event_append,
+  EventAppended, EventAlreadyPresent, EventAppendRefused,
+  roadmap_events_read_all, AllEventsRead, AllEventsReadRefused,
+  roadmap_bound_result_append, ResultAppendAlreadyPresent,
+  CarrierClosed,
+}
+import gunbc.roadmap.roadmap_claim_balance {
+  ClaimBalanceObserved, claim_balance_projection, claim_balance_balances,
+}
+import gunbc.roadmap.roadmap_attempt_request_record {
+  AttemptRequestBinding, RequestClaimBound, RequestAutonomous,
+  attempt_request_binding_create_for_instance,
+  RequestBindingCommitted, RequestBindingCommitRefused,
+  attempt_request_binding_read_for_instance,
+  RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
+}
+import gunbc.roadmap.roadmap_result_returned {
+  ResultReturnOutcome, ResultReturnRecorded, ResultReturnAlreadyRecorded,
+  ResultReturnNotTerminal, ResultReturnNoRequest, ResultReturnFailed,
+  result_return_for_progress,
+}
+import test.claim.roadmap.roadmap_event_carrier_fixture {
+  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch,
+  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
+  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
+}
+import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
+import test.claim.roadmap.roadmap_belt_actuate_witness { completed_attempt_progress }
+
+data wet_node_id: String = "result-append-wet-node"
+data attempt_one_key: String = "attempt-one-key-0000000000000000"
+data attempt_two_key: String = "attempt-two-key-0000000000000000"
+data wet_recorded_at: String = "2026-12-14T12:00:00Z"
+
+fn wet_claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+fn wet_node() -> RoadmapNodeId { wet_node_id as RoadmapNodeId }
+
+fn wet_principal(subject: String) -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: subject as NonEmptyStr } }
+}
+
+fn wet_fabric() -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: fabric_workflow_principal }
+}
+
+fn wet_claimed_event() -> RoadmapEvent {
+  RoadmapEvent {
+    node: wet_node(),
+    author: wet_fabric(),
+    parent: none,
+    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-requester"), grain: Pathless },
+    recorded_at: "2026-12-14T11:59:00Z",
+  }
+}
+
+fn wet_claimed_id() -> RoadmapEventId {
+  roadmap_event_envelope(e: wet_claimed_event()).id
+}
+
+fn wet_outcome_is_offered(o: AttemptResultOutcome) -> Bool {
+  match o {
+    ResultPublished { pr: p, head: h } =>
+      (p as String) == "https://github.com/gunb-ai/gunbc/pull/18100"
+        && (h as String) == "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+    _ => false
+  }
+}
+
+fn wet_row_maps(results: List<RoadmapEventEnvelope>, ev_id: String, attempt_key: String, claim_id: RoadmapEventId) -> Bool {
+  any(results, r =>
+    (r.id as String) == ev_id
+      && match r.event.kind {
+        ResultReturned { attempt: a, claim: cf, outcome: o } =>
+          (a as String) == attempt_key
+            && (cf as String) == (claim_id as String)
+            && wet_outcome_is_offered(o: o)
+        _ => false
+      })
+}
+
+fn wet_outcome_one() -> AttemptResultOutcome {
+  ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/18100" as NonEmptyStr, head: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" as NonEmptyStr }
+}
+
+fn wet_progress_for(attempt_key: String) -> WorkflowAttemptProgress {
+  let base = completed_attempt_progress(node_id: wet_node_id)
+  WorkflowAttemptProgress {
+    node_id: wet_node_id,
+    attempt_key: attempt_key,
+    branch: join(["dispatch/", wet_node_id, "-", attempt_key], ""),
+    admission_receipt: base.admission_receipt,
+    provider: base.provider,
+    process: base.process,
+    validation_summary: base.validation_summary,
+    segments: base.segments,
+    reconciliation: base.reconciliation,
+    rounds: base.rounds,
+    handoff: HandoffPublished { head_sha: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2", pr_number: 18100, url: "https://github.com/gunb-ai/gunbc/pull/18100" },
+  }
+}
+
+type WetRun { result: Bool, swept: Bool }
+
+fn wet_owned(body: fn(HostDashboardInstance, RoadmapEventCarrierLayout) -> Bool) -> WetRun {
+  match roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_result_append_wet.XXXXXX" as NonEmptyStr,
+    body: fn(scratch) { wet_judgement(body: body, scratch: scratch) }) {
+    RoadmapCarrierScopedMintRefused { detail: d } => {
+      let _unjudged = wet_claim("the scratch carrier could not be minted: " + d, false)
+      WetRun { result: false, swept: true }
+    }
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      WetRun { result: judged, swept: torn_down }
+  }
+}
+
+fn wet_judgement(body: fn(HostDashboardInstance, RoadmapEventCarrierLayout) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
+  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
+  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+      wet_claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
+    RoadmapEventCarrierReady { instance: provisioned, layout: _ } => {
+      let laid = roadmap_event_carrier_layout_for_instance(instance: provisioned)
+      match roadmap_event_carrier_ensure(layout: laid) {
+        CarrierEnsureRefused { step: step, reason: reason } =>
+          wet_claim("the carrier refused to ensure its own layout at " + step + ": " + reason, false)
+        CarrierReady => body(provisioned, laid)
+      }
+    }
+  }
+}
+
+test fn two_attempts_under_one_claim_append_durably_and_settle_it_once() -> Bool {
+  let run = wet_owned(body: fn(instance, layout) {
+    let claim_id = wet_claimed_id()
+    match roadmap_event_append(layout: layout, event: wet_claimed_event(), operation: "") {
+      CarrierClosed { result: EventAppendRefused { step: step, reason: reason }, close: _ } =>
+        wet_claim("the Claimed append refused at " + step + ": " + reason, false)
+      CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+        wet_claim("the Claimed event was already present on a fresh carrier (unexpected)", false)
+      CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } => {
+        if (landed as String) != (claim_id as String) {
+          wet_claim("the Claimed landed with unexpected id", false)
+        } else {
+          judge_after_claim_landed(instance: instance, layout: layout, claim_id: claim_id)
+        }
+      }
+    }
+  })
+  run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
+}
+
+fn judge_after_claim_landed(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, claim_id: RoadmapEventId) -> Bool {
+  let dir_one = attempt_state_directory_text(instance: instance, node_id: wet_node(), attempt_key: attempt_one_key, directory: AttemptDirectoryRoot)
+  let dir_two = attempt_state_directory_text(instance: instance, node_id: wet_node(), attempt_key: attempt_two_key, directory: AttemptDirectoryRoot)
+  if !shell.Mkdir.Parents(path: dir_one as FilePath).success {
+    wet_claim("could not create attempt-one state directory: " + dir_one, false)
+  } else if !shell.Mkdir.Parents(path: dir_two as FilePath).success {
+    wet_claim("could not create attempt-two state directory: " + dir_two, false)
+  } else {
+  let binding = RequestClaimBound { claim: claim_id }
+  match attempt_request_binding_create_for_instance(
+    instance: instance, node_id: wet_node(), attempt_key: attempt_one_key, binding: binding) {
+    RequestBindingCommitRefused { step: step, detail: detail } =>
+      wet_claim("attempt-one binding creation refused at " + step + ": " + detail, false)
+    RequestBindingCommitted { binding: _ } =>
+      match attempt_request_binding_create_for_instance(
+        instance: instance, node_id: wet_node(), attempt_key: attempt_two_key, binding: binding) {
+        RequestBindingCommitRefused { step: step, detail: detail } =>
+          wet_claim("attempt-two binding creation refused at " + step + ": " + detail, false)
+        RequestBindingCommitted { binding: _ } =>
+          judge_bindings_durable(instance: instance, layout: layout, claim_id: claim_id)
+      }
+  }
+  }
+}
+
+fn judge_bindings_durable(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, claim_id: RoadmapEventId) -> Bool {
+  match attempt_request_binding_read_for_instance(instance: instance, node_id: wet_node(), attempt_key: attempt_one_key) {
+    RequestBindingAbsent => wet_claim("attempt-one binding absent after commit", false)
+    RequestBindingUnreadable { reason: r } => wet_claim("attempt-one binding unreadable: " + r, false)
+    RequestBindingRead { binding: RequestClaimBound { claim } } =>
+      if (claim as String) != (claim_id as String) {
+        wet_claim("attempt-one binding names wrong claim", false)
+      } else {
+        match attempt_request_binding_read_for_instance(instance: instance, node_id: wet_node(), attempt_key: attempt_two_key) {
+          RequestBindingAbsent => wet_claim("attempt-two binding absent after commit", false)
+          RequestBindingUnreadable { reason: r } => wet_claim("attempt-two binding unreadable: " + r, false)
+          RequestBindingRead { binding: RequestClaimBound { claim } } =>
+            if (claim as String) != (claim_id as String) {
+              wet_claim("attempt-two binding names wrong claim", false)
+            } else {
+              judge_result_appends(instance: instance, layout: layout, claim_id: claim_id)
+            }
+          RequestBindingRead { binding: RequestAutonomous } =>
+            wet_claim("attempt-two binding is autonomous (unexpected)", false)
+        }
+      }
+    RequestBindingRead { binding: RequestAutonomous } =>
+      wet_claim("attempt-one binding is autonomous (unexpected)", false)
+  }
+}
+
+fn judge_result_appends(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, claim_id: RoadmapEventId) -> Bool {
+  match roadmap_events_read_all(layout: layout) {
+    CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
+      wet_claim("could not read log before result-return at " + step + ": " + reason, false)
+    CarrierClosed { result: AllEventsRead { envelopes: log_after_claim }, close: _ } => {
+      let road_binding_1 = RoadmapResultBinding { node: wet_node(), attempt: attempt_one_key as NonEmptyStr, claim: claim_id }
+      let road_binding_2 = RoadmapResultBinding { node: wet_node(), attempt: attempt_two_key as NonEmptyStr, claim: claim_id }
+      let progress_1 = wet_progress_for(attempt_one_key)
+      let progress_2 = wet_progress_for(attempt_two_key)
+
+      match result_return_for_progress(
+        instance: instance, progress: progress_1,
+        binding: road_binding_1, envelopes: log_after_claim, recorded_at: wet_recorded_at) {
+        CarrierClosed { result: ResultReturnFailed { step: step, reason: reason }, close: _ } =>
+          wet_claim("attempt-one result-return failed at " + step + ": " + reason, false)
+        CarrierClosed { result: ResultReturnNotTerminal { handoff: h }, close: _ } =>
+          wet_claim("attempt-one was not terminal (handoff: " + h + ")", false)
+        CarrierClosed { result: ResultReturnNoRequest { reason: reason }, close: _ } =>
+          wet_claim("attempt-one had no request: " + reason, false)
+        CarrierClosed { result: ResultReturnAlreadyRecorded { event: ev }, close: _ } =>
+          wet_claim("attempt-one already recorded before first call (event " + ev + ")", false)
+        CarrierClosed { result: ResultReturnRecorded { event: ev1, outcome_word: word1 }, close: _ } =>
+          match roadmap_events_read_all(layout: layout) {
+            CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
+              wet_claim("could not read log after first result at " + step + ": " + reason, false)
+            CarrierClosed { result: AllEventsRead { envelopes: log_after_result1 }, close: _ } =>
+              match result_return_for_progress(
+                instance: instance, progress: progress_2,
+                binding: road_binding_2, envelopes: log_after_result1, recorded_at: wet_recorded_at) {
+                CarrierClosed { result: ResultReturnFailed { step: step, reason: reason }, close: _ } =>
+                  wet_claim("attempt-two result-return failed at " + step + ": " + reason, false)
+                CarrierClosed { result: ResultReturnNotTerminal { handoff: h }, close: _ } =>
+                  wet_claim("attempt-two was not terminal (handoff: " + h + ")", false)
+                CarrierClosed { result: ResultReturnNoRequest { reason: reason }, close: _ } =>
+                  wet_claim("attempt-two had no request: " + reason, false)
+                CarrierClosed { result: ResultReturnAlreadyRecorded { event: ev }, close: _ } =>
+                  wet_claim("attempt-two already recorded before first call (event " + ev + ")", false)
+                CarrierClosed { result: ResultReturnRecorded { event: ev2, outcome_word: word2 }, close: _ } =>
+                  judge_readback(instance: instance, layout: layout, claim_id: claim_id, ev1: ev1, ev2: ev2, word1: word1, word2: word2)
+              }
+          }
+      }
+    }
+  }
+}
+
+fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, claim_id: RoadmapEventId, ev1: String, ev2: String, word1: String, word2: String) -> Bool {
+  match roadmap_events_read_all(layout: layout) {
+    CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
+      wet_claim("the log could not be read back at " + step + ": " + reason, false)
+    CarrierClosed { result: AllEventsRead { envelopes: envelopes }, close: _ } => {
+      let total = count(envelopes)
+      let results = filter(envelopes, e => match e.event.kind {
+        ResultReturned { attempt: _, claim: _, outcome: _ } => true
+        _ => false
+      })
+      let result_count = count(results)
+      let both_name_claim = all(results, r => match r.event.kind {
+        ResultReturned { attempt: _, claim: cf, outcome: _ } => (cf as String) == (claim_id as String)
+        _ => false
+      })
+      let ev1_present = any(results, r => (r.id as String) == ev1)
+      let ev2_present = any(results, r => (r.id as String) == ev2)
+      let distinct_ids = ev1 != ev2 && ev1_present && ev2_present
+      let maps_1 = wet_row_maps(results: results, ev_id: ev1, attempt_key: attempt_one_key, claim_id: claim_id)
+      let maps_2 = wet_row_maps(results: results, ev_id: ev2, attempt_key: attempt_two_key, claim_id: claim_id)
+      let claimed_is_original = any(envelopes, e =>
+        (e.id as String) == (claim_id as String)
+          && match e.event.kind { Claimed { assignee: _, return_to: _, grain: _ } => true  _ => false })
+
+      let road_binding_1 = RoadmapResultBinding { node: wet_node(), attempt: attempt_one_key as NonEmptyStr, claim: claim_id }
+      let road_binding_2 = RoadmapResultBinding { node: wet_node(), attempt: attempt_two_key as NonEmptyStr, claim: claim_id }
+      let progress_1 = wet_progress_for(attempt_one_key)
+      let progress_2 = wet_progress_for(attempt_two_key)
+
+      let replay_id_1 = match result_return_for_progress(
+        instance: instance, progress: progress_1,
+        binding: road_binding_1, envelopes: envelopes, recorded_at: wet_recorded_at) {
+        CarrierClosed { result: ResultReturnAlreadyRecorded { event: ev }, close: _ } => ev
+        _ => ""
+      }
+      let replay_id_2 = match result_return_for_progress(
+        instance: instance, progress: progress_2,
+        binding: road_binding_2, envelopes: envelopes, recorded_at: wet_recorded_at) {
+        CarrierClosed { result: ResultReturnAlreadyRecorded { event: ev }, close: _ } => ev
+        _ => ""
+      }
+
+      let direct_id_1 = match roadmap_bound_result_append(
+        instance: instance, node: wet_node(), attempt: attempt_one_key,
+        outcome: wet_outcome_one(), author: wet_fabric(), recorded_at: wet_recorded_at) {
+        CarrierClosed { result: ResultAppendAlreadyPresent { id: id }, close: _ } => id as String
+        _ => ""
+      }
+      let direct_id_2 = match roadmap_bound_result_append(
+        instance: instance, node: wet_node(), attempt: attempt_two_key,
+        outcome: wet_outcome_one(), author: wet_fabric(), recorded_at: wet_recorded_at) {
+        CarrierClosed { result: ResultAppendAlreadyPresent { id: id }, close: _ } => id as String
+        _ => ""
+      }
+
+      match roadmap_events_read_all(layout: layout) {
+        CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
+          wet_claim("the log could not be re-read after replay at " + step + ": " + reason, false)
+        CarrierClosed { result: AllEventsRead { envelopes: post }, close: _ } => {
+          let post_total = count(post)
+          let post_results = filter(post, e => match e.event.kind {
+            ResultReturned { attempt: _, claim: _, outcome: _ } => true
+            _ => false
+          })
+          let post_result_count = count(post_results)
+          let post_both_name_claim = all(post_results, r => match r.event.kind {
+            ResultReturned { attempt: _, claim: cf, outcome: _ } => (cf as String) == (claim_id as String)
+            _ => false
+          })
+          let post_maps_1 = wet_row_maps(results: post_results, ev_id: ev1, attempt_key: attempt_one_key, claim_id: claim_id)
+          let post_maps_2 = wet_row_maps(results: post_results, ev_id: ev2, attempt_key: attempt_two_key, claim_id: claim_id)
+          let post_claimed_is_original = any(post, e =>
+            (e.id as String) == (claim_id as String)
+              && match e.event.kind { Claimed { assignee: _, return_to: _, grain: _ } => true  _ => false })
+          let post_ev1_only_one = count(filter(post, e => (e.id as String) == ev1)) == 1
+          let post_ev2_only_one = count(filter(post, e => (e.id as String) == ev2)) == 1
+
+          let settlement = claim_settlement(envs: post, claim: claim_id)
+          let settled_by_first = match settlement {
+            ClaimSettledByResult { by: by_id } => (by_id as String) == ev1
+            _ => false
+          }
+          let settlement_variant_correct = match settlement {
+            ClaimSettledByResult { by: _ } => true
+            _ => false
+          }
+          let open_verdict = claim_is_open(envs: post, claim: claim_id)
+          let not_open = match open_verdict {
+            Present { value: o } => !o
+            Absent => false
+          }
+
+          let balance = claim_balance_projection(envelopes: post)
+          let balance_ok = match balance {
+            ClaimBalanceObserved { totals: t, nodes: ns } =>
+              t.claims == 1 && t.settled_by_result == 1 && t.open_claims == 0
+                && t.unestablished_claims == 0
+                && claim_balance_balances(t: t)
+                && count(ns) == 1
+                && any(ns, n =>
+                  (n.node as String) == wet_node_id
+                    && count(n.rows) == 1
+                    && any(n.rows, r =>
+                      (r.claim as String) == (claim_id as String)
+                        && match r.settlement {
+                          ClaimSettledByResult { by: b } => (b as String) == ev1
+                          _ => false
+                        }))
+            _ => false
+          }
+          let balance_text = match balance {
+            ClaimBalanceObserved { totals: t, nodes: ns } =>
+              join(["claims=", to_string(value: t.claims), " settled=", to_string(value: t.settled_by_result),
+                " open=", to_string(value: t.open_claims), " unest=", to_string(value: t.unestablished_claims),
+                " nodes=", to_string(value: count(ns))], "")
+            _ => "unobserved"
+          }
+
+          wet_claim("before-replay log holds 3 events (1 Claimed + 2 ResultReturned), got " + to_string(value: total), total == 3)
+            && wet_claim("before-replay exactly 2 ResultReturned, got " + to_string(value: result_count), result_count == 2)
+            && wet_claim("before-replay both ResultReturned name the original claim", both_name_claim)
+            && wet_claim("the two ResultReturned have distinct ids", distinct_ids)
+            && wet_claim("(attempt-one, ev1=" + ev1 + ") maps exactly, with the offered outcome", maps_1)
+            && wet_claim("(attempt-two, ev2=" + ev2 + ") maps exactly, with the offered outcome", maps_2)
+            && wet_claim("the third entry IS the original Claimed (id " + (claim_id as String) + ")", claimed_is_original)
+            && wet_claim("attempt-one outcome_word is published", word1 == "published")
+            && wet_claim("attempt-two outcome_word is published", word2 == "published")
+            && wet_claim("replay attempt-one: already-recorded with id ev1 (got " + replay_id_1 + ")", replay_id_1 == ev1)
+            && wet_claim("replay attempt-two: already-recorded with id ev2 (got " + replay_id_2 + ")", replay_id_2 == ev2)
+            && wet_claim("bound-append replay attempt-one: ResultAppendAlreadyPresent with id ev1 (got " + direct_id_1 + ")", direct_id_1 == ev1)
+            && wet_claim("bound-append replay attempt-two: ResultAppendAlreadyPresent with id ev2 (got " + direct_id_2 + ")", direct_id_2 == ev2)
+            && wet_claim("POST-REPLAY re-read holds 3 events (no duplicate written), got " + to_string(value: post_total), post_total == 3)
+            && wet_claim("POST-REPLAY exactly 2 ResultReturned, got " + to_string(value: post_result_count), post_result_count == 2)
+            && wet_claim("POST-REPLAY both ResultReturned name the original claim", post_both_name_claim)
+            && wet_claim("POST-REPLAY (attempt-one, ev1) maps exactly", post_maps_1)
+            && wet_claim("POST-REPLAY (attempt-two, ev2) maps exactly", post_maps_2)
+            && wet_claim("POST-REPLAY the third entry IS the original Claimed", post_claimed_is_original)
+            && wet_claim("POST-REPLAY ev1 appears exactly once", post_ev1_only_one)
+            && wet_claim("POST-REPLAY ev2 appears exactly once", post_ev2_only_one)
+            && wet_claim("claim_settlement (post-replay read) variant is ClaimSettledByResult", settlement_variant_correct)
+            && wet_claim("claim_settlement (post-replay read) names the causal-first result (ev1=" + ev1 + ")", settled_by_first)
+            && wet_claim("claim_is_open (post-replay read) says NOT open", not_open)
+            && wet_claim("claim_balance_projection (post-replay read): 1 claim, 1 settled_by_result, 0 open, 0 unestablished, balances, row -> ClaimSettledByResult by ev1 [" + balance_text + "]", balance_ok)
+        }
+      }
+    }
+  }
+}

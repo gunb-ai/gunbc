@@ -1,78 +1,5 @@
 module gunbc.host.network_install_host_reader
 
-// ============================ WHAT THIS IS ============================
-// THE INSTALLED-HOST READER (PXE 2c, ruling C): the one port of gunbc.host.network_install's
-// NetworkInstallRunPorts that the store does NOT supply — observe_install — carried over the fleet's EXISTING
-// remote-leg shape. A leg is a thunk to a HostLeg (gunbc.host_command_binding): LegAnswered with the bytes the host
-// printed, or LegNotDispatched carrying the cause it never reached the host. Production runs each leg through the
-// typed ssh exec via host_leg_of_typed_argv, exactly as gunbc.host.export_host_reader_converge does, and nothing here
-// opens a connection or spawns a process on its own initiative: the legs come in, this module parses, admits and
-// folds them. A witness supplies a HostLeg directly, which is what keeps this module's witness hermetic.
-//
-// WHAT IT MINTS, AND THE THREE FACTS THAT MEAN "INSTALLED TO DISK". The output is
-// gunbc.provisioning.network_install_receipt.NetworkInstallReadings, and that module's fold reads the host
-// reading as installed only when all three of these hold:
-//   1. the root filesystem's PARENT disk reports the ADMITTED serial AND the ADMITTED model, both compared
-//      against the SAME gunbc.provisioning.install_target_disk.InstallTargetDisk object the run authorized —
-//      specifically against its stored pin, which admit_install_target_disk builds from the admitted identity and
-//      from nothing else. The identity is never re-read or re-admitted here: a fresh admission would let some
-//      later reading of some other disk satisfy a run that authorized a different one.
-//   2. the bound client MAC is a MEMBER of the observed MAC set — membership, NOT set equality, because srv15
-//      carries three host ports and only the I210 (gunbc.machine_intake.srv15_host_nic_observation) netboots, so
-//      an equality test against a one-NIC expectation would refuse a machine that installed correctly.
-//   3. subiquity's installed autoinstall record is present on the installed root
-//      (extdeps.os.ubuntu_autoinstall.subiquity_installed_autoinstall_record_path), with its own mtime as its own
-//      fact — "a disk formatted during the attempt without that record is a formatted disk, not an install".
-//
-// ============================ THE SIX READS ============================
-//   cat /etc/os-release      -> the installed OS as its own os-release reports it (installed_host_os_report)
-//   cat /etc/machine-id      -> the installed system provisioned its own identity. The live installer environment
-//                               leaves this file empty, so this is the read that stops the reader folding a live
-//                               session that happens to have the target disk mounted.
-//   ip -o link show          -> the MAC set, through extdeps.iproute2.ip_show's own record parser
-//   lsblk -p -P -o NAME,TYPE,SERIAL,MODEL,PKNAME,MOUNTPOINT -> the root filesystem's row, the chain under it, and
-//                               the parent disk's SERIAL and MODEL
-//   stat -c %Y <record>      -> the installer record's mtime; the record's PRESENCE is the exit status, not the text
-//   stat -c %W /             -> the root filesystem's own creation time
-//
-// WHY lsblk IS ASKED FOR TWO COLUMNS BEYOND NAME,TYPE,SERIAL,MODEL. InstalledRootRead.source is THE MOUNT SOURCE,
-// and completion turns on the root filesystem's PARENT disk. With the four briefed columns alone there is no way
-// to tell which row IS the root filesystem, and no documented way to recover parenthood: lsblk's tree glyphs are
-// layout rather than data, and inferring a parent from a device NAME is this repository's named recurring failure
-// mode — "a bare name resolved by proximity, standing in for resolution". PKNAME is lsblk's own parent link and
-// MOUNTPOINT its own mount column. Columns are ADDED and none removed, and the identity that is BELIEVED still
-// comes only from the authorized pin: an extra column can widen what is read, never widen what is trusted. -P is
-// asked for the same reason it exists in lsblk(1): with it an absent SERIAL stays a column instead of shifting
-// MODEL into its place, and a MODEL containing spaces — srv15's reads "WD Green SN350 1TB 2G0C" — stays one value.
-//
-// ============================ DECLARED GAPS, NEVER MINTED HERE ============================
-// InstallFetchReading (both edges) and InstallClientClassReading are the EDGE's readings: what the TFTP and seed
-// servers logged as delivered to this client, and what the client class the edge measured was. They are never
-// minted from a host-side read, and this module never mints them: it reports ClientClassUnread and no fetches, so
-// the fold answers InstallNotEstablished with ClientClassNotMeasured and MemberNotDelivered gaps and the
-// completion journal stays unwritten. Both are named in the PR body. A reader that answered them would be vouching
-// for an edge-side fact from the client side, which is the confusion this split exists to prevent. Secure boot
-// stays SecureBootUnobserved for the same reason: it is a firmware read owned by gunbc.secure_boot_observation,
-// not one of the six host reads made here.
-//
-// ============================ WHAT A REFUSAL MEANS OPERATIONALLY ============================
-// created_at comes ONLY from `stat -c %W` on the root filesystem (ruling A: one fact may not feed two gates, so it
-// is never copied from the installer record's mtime). When that leg answers 0, or errors, this reader refuses with
-// the command and its raw answer in the refusal text — never a substituted instant, and never 0 as if it were a
-// time, because 0 is what "this filesystem reports no birth time" looks like, and a zero instant would let a root
-// far OLDER than the attempt pass the fold's freshness gate. Operationally: a filesystem that reports no birth
-// time can NEVER complete an install under this fold, and the remedy is a different reading route for that host,
-// not a retry of this one. srv15's install target is ext4 on a 6.x kernel, where %W is populated, so this does not
-// block bobo. Each leg's raw stdout travels back in InstalledHostEvidence beside the values decided from it, so a
-// created_at in a completion receipt traces to bytes on record rather than to this parser's word.
-//
-// ============================ REFUSAL DISCIPLINE ============================
-// Every gate here refuses. A leg that did not answer, a row that is not in the reported set, an address that will
-// not parse, a parent disk whose serial or model differs from the authorized one, a machine id the installer never
-// wrote: each yields the receipt module's own gap arm (InstalledRootUnread, InstalledRootUnbacked,
-// InstallerRecordUnread, InstallerRecordAbsent, ...) and never an "observed" arm. A port that cannot establish its
-// effect refuses; it never answers yes.
-
 import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
 import std.optional { Optional, Absent, Present }
 import std.algebra { FreeSemigroup, length, list_append, string_contains, trim }
@@ -93,8 +20,6 @@ import gunbc.provisioning.install_target_disk { InstallTargetDisk, install_targe
 import gunbc.provisioning.network_install_receipt { ClientClassUnread, InstalledHostReading, InstalledHostInterfaceMacs, InterfaceMacsObserved, InterfaceMacsUnread, InstalledRootDevice, InstalledRootRead, InstalledRootReading, InstalledRootUnbacked, InstalledRootUnread, InstallerRecordAbsent, InstallerRecordRead, InstallerRecordReading, InstallerRecordUnread, NetworkInstallReadings }
 import gunbc.secure_boot_observation { SecureBootUnobserved }
 
-// One host-side read, supplied rather than performed here. Production supplies these over the typed ssh exec;
-// witnesses supply a HostLeg directly (LegAnswered, or LegNotDispatched carrying its cause).
 type InstalledHostRemoteLegs {
   os_release: fn() -> HostLeg
   machine_id: fn() -> HostLeg
@@ -104,8 +29,6 @@ type InstalledHostRemoteLegs {
   root_created: fn() -> HostLeg
 }
 
-// What the six legs said, bytes first. The parsed arms below are decisions; these are the readings those decisions
-// were made from, kept together so every value in a completion receipt traces to recorded bytes.
 type InstalledHostEvidence {
   os_release: HostLeg
   machine_id: HostLeg
@@ -115,8 +38,6 @@ type InstalledHostEvidence {
   root_created: HostLeg
 }
 
-// One row of `lsblk -P`: the columns this reader asked for, exactly as the tool printed them. Nothing is admitted
-// yet — an absent serial is still the empty string lsblk printed, and what that means is decided below.
 type InstalledHostBlockRow {
   name: String
   kind_word: String
@@ -126,42 +47,25 @@ type InstalledHostBlockRow {
   mount_point: String
 }
 
-// The chain under the root filesystem: the row mounted at /, the whole disk it hangs off, and every device between
-// them in the order lsblk's own parent links give.
 type InstalledHostRootChain {
   leaf: InstalledHostBlockRow
   disk: InstalledHostBlockRow
   below_disk: List<InstalledHostBlockRow>
 }
 
-// What the block reading says about the root, before anything is compared with the authorized disk.
 type InstalledHostRootReport
   = InstalledHostRootFound { source: NonEmptyStr, chain: InstalledHostRootChain }
   | InstalledHostRootNotMounted { why: NonEmptyStr }
   | InstalledHostRootChainBroken { why: NonEmptyStr }
 
-// The parent disk's printed identity, each column admitted through the same token admission the committed rows go
-// through — or refused, naming the column.
 type InstalledHostDiskIdentityReport
   = InstalledHostDiskIdentityReported { serial: DeviceIdentificationToken, model: DeviceIdentificationToken }
   | InstalledHostDiskIdentityUnreportable { why: NonEmptyStr }
 
-// What /etc/os-release said, as its own arm: this is NOT the run's NetworkInstallOsObservation (that type belongs
-// to gunbc.host.network_install, which imports THIS module — naming it here would close an import cycle), and the
-// run's entry maps these arms onto its own observation.
 type InstalledHostOsReport
   = InstalledHostOsReported { evidence: NonEmptyStr }
   | InstalledHostOsNotReported { why: NonEmptyStr }
 
-// ============================ LEG COMMANDS ============================
-// Each command is a whole argv with no shell in front of it and no secret in any of it. The BMC credential never
-// appears here: it travels only as a PATH to a 0600 file (gunbc.auth.private_secret_file) on the run's entry.
-
-// The six leg commands are WORD LISTS, not minted ArgvCommands: `argv_command` admits a named list of
-// call sites and this reader is not among them — it is not entitled to mint the authority a Command carries,
-// only to say what words the leg runs. The fleet leg sum's `LegElevated` arm takes exactly a word list and the
-// runner owns the elevation wrapper, so the program spelling still comes from the extdeps identity that owns
-// it and nothing here re-types a path.
 fn installed_host_os_release_argv() -> List<String> {
   [cat_program().invocation as String, "/etc/os-release"]
 }
@@ -174,9 +78,6 @@ fn installed_host_link_list_argv() -> List<String> {
   concat([ip_program().invocation as String], ip_show_link_args)
 }
 
-// The block report for the installed root: lsblk's own parent link (PKNAME) and mount column (MOUNTPOINT) beside
-// the four briefed identity columns. -p so a NAME is a path a mount source can be read against, -P so an absent
-// column stays a column.
 fn installed_host_block_report_argv() -> List<String> {
   concat(
     [lsblk_program().invocation as String],
@@ -184,8 +85,6 @@ fn installed_host_block_report_argv() -> List<String> {
   )
 }
 
-// The installer record's mtime. Its PRESENCE is this command's exit status, which is why the status is kept in the
-// evidence rather than folded away: `stat` prints an mtime only for a file it found.
 fn installed_host_installer_record_argv() -> List<String> {
   [
     stat_program().invocation as String,
@@ -196,15 +95,10 @@ fn installed_host_installer_record_argv() -> List<String> {
   ]
 }
 
-// The root filesystem's own birth time in seconds. 0 is what "this filesystem reports no birth time" prints, and
-// installed_host_created_at is where that is refused rather than believed.
 fn installed_host_root_created_argv() -> List<String> {
   [stat_program().invocation as String, "-c", "%W", "--", "/"]
 }
 
-// ============================ THE EVIDENCE PATH ============================
-// Each leg is evaluated EXACTLY once and its bytes kept, so the reading and the bytes it was decided from cannot
-// drift apart, and a production leg is never spawned twice for one install.
 fn network_install_host_evidence(legs: InstalledHostRemoteLegs) -> InstalledHostEvidence {
   let os_release = legs.os_release()
   let machine_id = legs.machine_id()
@@ -222,11 +116,6 @@ fn network_install_host_evidence(legs: InstalledHostRemoteLegs) -> InstalledHost
   }
 }
 
-// ============================ THE MAC SET ============================
-// ip -o link show through iproute2's own parser: this reader does not re-parse what extdeps.iproute2.ip_show
-// already parses. An address that will not parse is LEFT OUT of the set rather than trusted, so the membership
-// test below has to find the bound MAC among the addresses that did parse — a host whose only ether is malformed
-// carries nothing, and the fold then reports HostDoesNotCarryClientMac.
 fn installed_host_mac_set(link_list_raw: String) -> List<Eui48Address> {
   installed_host_macs_at(words: ip_oneline_records(stdout: link_list_raw), at: 0, acc: [])
 }
@@ -254,8 +143,6 @@ fn installed_host_mac_of(words: List<String>) -> Optional<Eui48Address> {
   }
 }
 
-// MEMBERSHIP, not set equality: srv15 has three ports and one netboot MAC, so the bound client's address has to be
-// FOUND among what the host reported, not matched against how many ports it has.
 fn installed_host_carries_mac(mac_set: List<Eui48Address>, client: Eui48Address) -> Bool {
   match first_where(xs: mac_set, keep: observed => mac_addresses_are_equal(left: observed, right: client)) {
     Absent => false
@@ -263,7 +150,6 @@ fn installed_host_carries_mac(mac_set: List<Eui48Address>, client: Eui48Address)
   }
 }
 
-// ============================ THE BLOCK REPORT ============================
 fn installed_host_block_rows(block_report_raw: String) -> List<InstalledHostBlockRow> {
   map(
     filter(
@@ -274,8 +160,6 @@ fn installed_host_block_rows(block_report_raw: String) -> List<InstalledHostBloc
   )
 }
 
-// -P prints KEY="value" pairs, so a value is what sits between the quote after its key and the next quote: an
-// absent SERIAL stays "" instead of shifting MODEL left, which is exactly what the whitespace form gets wrong.
 fn installed_host_block_row(line: String) -> InstalledHostBlockRow {
   InstalledHostBlockRow {
     name: installed_host_pair(line: line, key: "NAME")
@@ -297,8 +181,6 @@ fn installed_host_pair(line: String, key: String) -> String {
   }
 }
 
-// lsblk's TYPE words as extdeps.tools.util_linux_lsblk names them. A word that module does not distinguish keeps
-// its own word rather than folding into a named arm.
 fn installed_host_block_kind(word: String) -> LsblkDeviceType {
   if word == "disk" { LsblkDisk }
   else if word == "part" { LsblkPart }
@@ -313,8 +195,6 @@ fn installed_host_row_named(rows: List<InstalledHostBlockRow>, name: String) -> 
   first_where(xs: rows, keep: row => row.name == name)
 }
 
-// The root filesystem is the row mounted AT /. Zero such rows is a host this reader cannot read; more than one is
-// too, and picking the nearer one would be the proximity substitution the fleet names as a failure mode.
 fn installed_host_root_report(block_report_raw: String) -> InstalledHostRootReport {
   let rows = installed_host_block_rows(block_report_raw: block_report_raw)
   let mounted = filter(rows, row => row.mount_point == "/")
@@ -338,9 +218,6 @@ fn installed_host_root_report(block_report_raw: String) -> InstalledHostRootRepo
         }
         Present { value: chain } =>
           if trim(s: chain.disk.serial) == "" {
-            // A whole disk that prints no SERIAL is not a disk this reader can identify, and the column must not
-            // be filled by shifting MODEL left: lsblk prints empty columns, and the row is still one row. The
-            // chain is broken at the identity, with the device named.
             InstalledHostRootChainBroken {
               why: concat(
                 "the parent disk ",
@@ -355,13 +232,6 @@ fn installed_host_root_report(block_report_raw: String) -> InstalledHostRootRepo
   }
 }
 
-// Up the parent links lsblk itself prints, stopping AT the whole disk. Eight hops is deeper than any root chain
-// this fleet runs (a partition, or part -> lvm -> crypt -> disk), so a cycle ends the walk instead of looping it.
-// Walk the PKNAME links UP from the row mounted at / until a whole disk appears. `leaf` is carried down from the
-// start and never re-bound: the leaf is the device the root filesystem is mounted on, and the walk only discovers
-// the DISK. Re-binding it to `current` made every chain report the parent disk as its own leaf, so a partition
-// mounted at / was indistinguishable from a filesystem sitting directly on the disk -- which is precisely the
-// distinction the completion predicate turns on.
 fn installed_host_chain_up(
   rows: List<InstalledHostBlockRow>,
   current: InstalledHostBlockRow,
@@ -378,10 +248,6 @@ fn installed_host_chain_up(
   } else {
     match installed_host_row_named(rows: rows, name: current.parent) {
       Absent => Absent
-      // `below_disk` holds the devices STRICTLY between the leaf and the disk. A parent is
-      // recorded only when it is not itself the disk: the disk travels in its own field and
-      // appears as the chain's last element, and appending the hop we came from -- which on
-      // the first hop was the leaf -- put a second copy of the leaf into the middle.
       Present { value: parent } => installed_host_chain_up(
         rows: rows,
         current: parent,
@@ -393,8 +259,6 @@ fn installed_host_chain_up(
   }
 }
 
-// The parent disk's printed identity, admitted through the SAME token admission the committed rows go through: a
-// column the admission refuses is refused here, with the column named.
 fn installed_host_disk_identity(disk: InstalledHostBlockRow) -> InstalledHostDiskIdentityReport {
   match installed_host_token(spelling: disk.serial) {
     Absent => InstalledHostDiskIdentityUnreportable {
@@ -420,10 +284,6 @@ fn installed_host_tokens_agree(left: DeviceIdentificationToken, right: DeviceIde
   device_identification_token_text(token: left) == device_identification_token_text(token: right)
 }
 
-// ============================ THE MACHINE ID ============================
-// systemd's own format: 32 lowercase hex digits and nothing else. The live installer environment leaves this file
-// empty, so this is the read that stops a live session — with the target disk mounted, the record possibly present,
-// and every other fact looking right — being folded as an installed host.
 fn installed_host_machine_id_provisioned(machine_id_raw: String) -> Bool {
   let id = trim(s: machine_id_raw)
   if length(xs: id) != 32 {
@@ -437,9 +297,6 @@ fn installed_host_is_hex(digit: String) -> Bool {
   length(xs: digit) == 1 && string_contains(s: "0123456789abcdef", pattern: digit)
 }
 
-// ============================ THE OS READING ============================
-// What the installed OS says it is, from its own /etc/os-release. An ID= with no NAME= or PRETTY_NAME= is a file
-// that exists without naming an OS, which is NotReported rather than a guess at an identity.
 fn installed_host_os_report(os_release_raw: String) -> InstalledHostOsReport {
   let text = trim(s: os_release_raw)
   if text == "" {
@@ -470,7 +327,6 @@ fn installed_host_os_evidence(text: String) -> NonEmptyStr {
   else { id as NonEmptyStr }
 }
 
-// KEY=VALUE to end of line, with the quotes os-release puts around values containing spaces taken back off.
 fn installed_host_os_release_value(text: String, key: String) -> String {
   match first_where(
     xs: split(s: text, delimiter: "\n"),
@@ -495,9 +351,6 @@ fn installed_host_unquote(value: String) -> String {
   }
 }
 
-// ============================ THE ROOT'S OWN BIRTH TIME (ruling A) ============================
-// An independent reading of the root, never a copy of the installer record's mtime. `stat -c %W` prints 0 when the
-// filesystem reports no birth time: that is refused below, and NEVER read as the instant 0.
 fn installed_host_created_at(root_created_raw: String) -> Optional<EpochMs> {
   match parse_int(s: trim(s: root_created_raw)) {
     Absent => Absent
@@ -505,8 +358,6 @@ fn installed_host_created_at(root_created_raw: String) -> Optional<EpochMs> {
   }
 }
 
-// The refusal names the command, the raw answer, and what it means for this host — "root unreadable" is not
-// operator-actionable.
 fn installed_host_created_at_refusal(root_created_raw: String) -> NonEmptyStr {
   let answer = trim(s: root_created_raw)
   if answer == "0" {
@@ -518,13 +369,6 @@ fn installed_host_created_at_refusal(root_created_raw: String) -> NonEmptyStr {
   }
 }
 
-// ============================ THE READER ============================
-// The host reading the ports record's observe_install carries, from the bytes the six legs left.
-//
-// The authorized disk is a PARAMETER, never re-derived here: it is the object the run admitted from the committed
-// reading, and the two printed identity columns are compared only against it. client and decided_at are drawn from
-// the run's own NetworkInstallInstallQuery by gunbc.host.network_install's entry, so this module stays importable
-// BY that module instead of importing it.
 fn network_install_host_readings(
   target: InstallTargetDisk,
   client: Eui48Address,
@@ -546,8 +390,6 @@ fn network_install_host_reading(
   decided_at: EpochMs,
   evidence: InstalledHostEvidence
 ) -> InstalledHostReading {
-  // The `ip link` leg decides the MAC reading by its STRUCTURE: an answered leg's bytes are parsed; a leg never
-  // handed to the host is Unread carrying its cause, never an empty set that the fold would read as "does not carry".
   let macs = match evidence.link_list {
     LegAnswered { exit_code: _, stdout: link_list_stdout, stderr: _ } => InterfaceMacsObserved { macs: installed_host_mac_set(link_list_raw: link_list_stdout) }
     LegNotDispatched { reason: reason } => InterfaceMacsUnread { reason: reason as NonEmptyStr }
@@ -564,9 +406,6 @@ fn network_install_host_reading(
   }
 }
 
-// The installer record: `stat -c %Y` prints an mtime only for a file it found, so an exit status that is not zero,
-// or bytes that are not a time, is the record NOT there — and the two refusals are kept apart, because a record
-// that is absent is a host that did not install and a record that cannot be read is a host that was not reached.
 fn installed_host_record_reading(evidence: InstalledHostEvidence) -> InstallerRecordReading {
   match evidence.installer_record {
     LegNotDispatched { reason: reason } => InstallerRecordUnread {
@@ -593,8 +432,6 @@ fn installed_host_record_reading(evidence: InstalledHostEvidence) -> InstallerRe
   }
 }
 
-// The root filesystem as the host reports it, checked against the disk the run authorized. Note what is NOT re-read
-// here: what is believed is the authorized identity, and the host's printed columns are only ever compared to it.
 fn installed_host_root_reading(target: InstallTargetDisk, evidence: InstalledHostEvidence) -> InstalledRootReading {
   match evidence.machine_id {
     LegNotDispatched { reason: reason } => InstalledRootUnread { why: concat("the /etc/machine-id leg was never dispatched: ", reason) as NonEmptyStr }
@@ -636,9 +473,6 @@ fn installed_host_root_from_report(
     InstalledHostRootNotMounted { why: why } => InstalledRootUnread { why: why }
     InstalledHostRootChainBroken { why: why } => InstalledRootUnread { why: why }
     InstalledHostRootFound { source: source, chain: chain } =>
-      // The LEAF is the row mounted at / and `disk` is the whole disk the walk stopped at, so a leaf whose own
-      // kind is "disk" means / was mounted on a whole disk with no partition under it — the state the fold's
-      // chain gate exists to catch. It is reported as unbacked, never smoothed over.
       if chain.leaf.kind_word == "disk" {
         InstalledRootUnbacked { source: source }
       } else {
@@ -668,11 +502,6 @@ fn installed_host_root_from_report(
   }
 }
 
-// Leaf first, then every device strictly between it and the disk, then the WHOLE DISK last -- in the order lsblk's
-// parent links gave. The disk is the element the completion predicate reads: it is the device whose SERIAL and
-// MODEL must match the authorized InstallTargetDisk, so a chain that stopped at the partition would have the gate
-// judging the wrong row. Only the partitioned case reaches here; a leaf whose own kind is "disk" is reported
-// unbacked before this function is called, so the disk is never appended twice.
 fn installed_host_chain(chain: InstalledHostRootChain) -> FreeSemigroup<InstalledRootDevice> {
   FreeSemigroup {
     head: installed_host_device(row: chain.leaf)
@@ -687,9 +516,6 @@ fn installed_host_device(row: InstalledHostBlockRow) -> InstalledRootDevice {
   InstalledRootDevice { name: row.name as NonEmptyStr, kind: installed_host_block_kind(word: row.kind_word) }
 }
 
-// BOTH admitted columns must match the authorized target's own admitted identity. The comparison is by token text,
-// the spelling the committed rows carry, so a host that pads or truncates a column is refused rather than
-// corrected toward the answer that would let it pass.
 fn installed_host_agrees_with_authorized(
   target: InstallTargetDisk,
   serial: DeviceIdentificationToken,
@@ -706,24 +532,6 @@ fn installed_host_agrees_with_authorized(
   }
 }
 
-// ============================ THE LIVE LEGS ============================
-//
-// The six reads as the fleet performs them: the SAME elevated remote leg that
-// gunbc.host.export_host_reader_converge composes its reader over (run_fleet_host_leg with
-// LegElevated, gunbc.runner.runner_host_file_converge), with the commands above and nothing else on
-// the wire. The elevation is not a convenience: the installer's own record is root-owned, and a leg
-// that could not read it would answer "absent" — which this fold reads as a host the installer never
-// finished on, and the run would refuse a machine that had in fact completed. The one subject is the
-// one target for every leg, so no leg can drift to another host.
-//
-// The secret never travels here: the legs read files on the installed host, and the BMC credential
-// belongs to the controller leg of the run, which takes it only as a path to a 0600 file
-// (gunbc.auth.private_secret_file).
-//
-// A leg that could not run is a LegNotDispatched carrying its cause, not an empty answer and not a fabricated exit
-// status. Each gate below reads an exit or stdout only inside LegAnswered; a never-dispatched leg maps to that
-// reading's OWN typed unread/unobserved outcome carrying the cause, so a leg that never reached the host withholds
-// the completion rather than reporting a host it never reached (gunbc.design_argument::fail_closed).
 fn network_install_host_legs(subject: FleetHostFileSubject, context: FleetSshExecutionContext) -> InstalledHostRemoteLegs {
   InstalledHostRemoteLegs {
     os_release: fn() { network_install_host_leg(subject: subject, context: context, argv: installed_host_os_release_argv()) }
@@ -743,13 +551,6 @@ fn network_install_host_leg(
   )
 }
 
-// THE READING A RUN THAT CANNOT NAME ITS DISK GETS. When the dated row no longer admits a target disk, the
-// observe port does not invent a disk to check the host against, and it does not stay silent: it answers with
-// the reading that says so — the interface MACs unread naming why (never the "does not carry" claim, since the
-// host was never asked), an unread root naming why, an unread
-// installer record, secure boot unobserved, and the run's own instant kept as the observed-at because that
-// instant IS the observer's reading from the start of this run. Every field is the refusal arm, which is what
-// makes the fold refuse: a completion cannot be written against a host this reader never identified.
 fn network_install_host_readings_unauthorized(decided_at: EpochMs) -> NetworkInstallReadings {
   NetworkInstallReadings {
     client_class: ClientClassUnread { why: "the fetch side of the edge is a declared gap of this workflow, not a reading this port withholds" as NonEmptyStr }

@@ -17,37 +17,6 @@ import std.durable_compare_and_set {
   CasGeneration, CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration,
 }
 
-// ── THE APP ATTEST ASSERTION COUNTER, COMMITTED BY ITS CONSUMER ──────────────────────────────
-// extdeps.apple.app_attest carries AuthenticAssertion.counter OUT of the verifier because Apple's
-// step 5 -- the counter exceeds the one last stored for this key -- needs the consumer's state. This
-// module is that consumer state for the device routes: one CAS slot per enrolment holding the last
-// admitted counter, advanced by ONE compare-and-set whose expectation is the generation that was
-// read. So "observed > stored, commit observed, then perform the operation" is atomic: two requests
-// carrying the same captured assertion read the same generation, at most one commit lands, and the
-// loser is refused before its operation runs. A timestamp window alone is not this wall -- a
-// captured read replays inside it -- which is why the skew check in the routes is kept beside this
-// standing rather than in place of it.
-//
-// WHICH ROUTES CONSULT IT is gunbc.auth.approval_device_routes' decision, stated there: the three
-// reads and the push update do; the redemption POST does not, because its own replay wall is the
-// server-minted expiring challenge and the one-decision CAS slot, and Apple's counter is monotonic
-// across every assertion of the key, so a redemption that does not advance the standing leaves the
-// reads' comparison sound.
-//
-// THE SLOT GROWS ONE GENERATION PER ADMITTED ASSERTION, AND THAT IS NO LONGER A LIVENESS BOUND.
-// It was: gunbc.durable_cas_file_store walked a slot linearly from generation 1 and refused past 4096
-// generations, so an enrolment stopped being readable (a 503 here) after ~4096 admitted requests and
-// only re-enrolment recovered it. The fact kept here is ONE value -- last_admitted_counter -- and no
-// consumer reads a superseded generation, so the store now finds the head by galloping and bisecting
-// over the contiguous chain, O(log n) reads, with its typed bound at the generation carrier's Int
-// range rather than at a count a phone reaches. The chain itself stays because it is the store's
-// O_EXCL exclusion mechanism, which is what makes the commit below atomic across racing requests.
-// Storage still grows one small file per admitted assertion; that is disk, not a refusal.
-// test.claim.approval_assertion_counter_wet_witness admits past the old bound to keep it so.
-
-// THE ONE DECLARATION OF THE COUNTER STORE: its member under the host-state tree (gunbc.host_state_root). The
-// store is a host singleton -- one broker deployment, one counter per enrolment -- so its mint takes the tree
-// and nothing else. The directory row (approval_assertion_counter_directory) derives from it too.
 type AssertionCounterSlotsDeclaration { member: NonEmptyStr }
 
 data assertion_counter_slots: AssertionCounterSlotsDeclaration = AssertionCounterSlotsDeclaration {
@@ -58,10 +27,6 @@ fn assertion_counter_slots_path(tree: HostStateTree) -> NonEmptyStr {
   join([host_state_tree_path(tree: tree) as String, "/", assertion_counter_slots.member as String], "") as NonEmptyStr
 }
 
-// THE COUNTER STORE, A SEALED VALUE MINTED FROM ITS DECLARATION, as gunbc.roadmap.roadmap_attempt_worktree_claim_root
-// WorktreeClaimStore is: sole_constructor, non-generic, never a variant arm, built only by
-// assertion_counter_store, which lists the derived directory and answers Ready only for a listed one. The
-// routes take this type, so a counter slot store built over any other root is not a counter store.
 type AssertionCounterStore sole_constructor {
   slots: SlotStore
 }
@@ -70,12 +35,6 @@ type AssertionCounterStoreReading
   = AssertionCounterStoreReady { store: AssertionCounterStore }
   | AssertionCounterStoreUnready { detail: String }
 
-// THE DIRECTORY THIS STORE DEMANDS, at the path derived from assertion_counter_slots over the production tree,
-// shaped as the device store's row is (gunbc.auth.approval_device_redemption approval_device_store_directory):
-// the device routes that read and write it run as the operator's account, and the counters must survive a
-// retract, so ownership is Ensured. The broker install converges it: the row is a member of the broker
-// state-root census (gunbc.auth.approval_broker_state_directories approval_broker_state_directories), which
-// gunbc.host.host_effect_realize dark_state_directories_install folds.
 fn approval_assertion_counter_directory() -> ManagedDirectory {
   ManagedDirectory {
     member: "approval-assertion-counter-store" as NonEmptyStr,
@@ -141,8 +100,6 @@ fn assertion_counter_commit(counters: AssertionCounterStore, enrollment_id: NonE
   }
 }
 
-// THE ADMISSION: the observed counter strictly exceeds the standing, and the commit of it is the
-// admission. Equal is a replay (the same assertion again), lower is a replay of an older one.
 fn admit_assertion_counter(counters: AssertionCounterStore, enrollment_id: NonEmptyStr, observed: Int) -> AssertionCounterAdmission {
   match observe_assertion_counter(counters: counters, enrollment_id: enrollment_id) {
     AssertionCounterUnreadable { detail: d } => AssertionCounterStoreRefused { detail: d }

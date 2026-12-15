@@ -69,13 +69,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data witness_ssh_mock_stdout: String = "mock ssh stdin script executed"
 
-// The revision half comes from the shared fixture; the candidate wrapper does not.
-// deploy_witness_release_revision stays the one declared revision every deploy witness compares against,
-// so this file spells no sha of its own. The surface half has no shared fixture because the two witnesses
-// that need a whole candidate — the one-iteration probe and the poll-bound RED — both assert
-// NON-convergence against a host that is not answering, so the identity they carry is never the reason
-// they refuse. Declaring it here rather than in deploy_release_fixture keeps gunbc.live_deploy.candidate's
-// import closure off every other deploy witness that only needs a sha.
 fn witness_expected_surface_identity() -> Fnv1a64Structural {
   Fnv1a64Structural { digest: "0123456789abcdef" as NonEmptyStr }
 }
@@ -95,8 +88,6 @@ fn unused_surface_artifact() -> RoadmapSiteSurfaceArtifact {
   }
 }
 
-// Probe-refused and mock-stdout arms do not read the served surface. A live
-// materialization is the 800k-step charge the new-witness ceiling refuses.
 fn unused_surface_bundle() -> RoadmapSiteSurfaceBundle {
   RoadmapSiteSurfaceBundle {
     subject_identity: witness_expected_surface_identity(),
@@ -157,8 +148,6 @@ fn witness_argv_join(argv: List<String>) -> String {
   )
 }
 
-// THE PROBE ARGV CARRIES THE DERIVED DEADLINE, NOT THE TOOL DEFAULT: this goes red if the bound
-// regresses to curl_localhost_max_time (the 5 s that refused three deploys).
 test fn witness_transport_probe_targets_localhost_healthz() -> Bool {
   let port = deployment_plan_listen_port(spec: deployment_spec_srv1())
   let url = live_deploy_health_url_for_port(port: port)
@@ -189,7 +178,6 @@ test fn witness_red_control_unanswered_probe_is_pending_not_refused() -> Bool {
   ) {
     Pending { cause: ServiceProbeUnanswered { detail } } =>
       string_contains(s: detail, pattern: "timed out")
-    // THE RED CONTROL'S OWN ARM: an unanswered probe must not arrive answered-unhealthy either.
     Pending { cause: ServiceObservedUnhealthy { status: _, detail: _ } } => false
     Pending { cause: ServiceReadinessIdentityPending { cause: _ } } => false
     Pending { cause: ServiceTailnetDoorPending { socket: _, detail: _ } } => false
@@ -320,9 +308,6 @@ test fn witness_service_not_ready_refusal_shape_matches_contract() -> Bool {
 }
 
 
-// THE LOCAL PROBE DEADLINE IS THE UNIT'S WALL LIMIT DOUBLED, never the curl tool default: srv1's
-// spec declares a 120 s wall, so the probe waits 240 s; a spec with no wall limit grounds no
-// deadline and the probe refuses.
 test fn the_healthz_probe_deadline_derives_from_the_serve_wall_limit() -> Bool {
   match live_deploy_healthz_probe_deadline(spec: deployment_spec_srv1()) {
     Present { value: d } => second_count(s: d) == 240

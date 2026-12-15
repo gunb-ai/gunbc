@@ -2014,18 +2014,18 @@ pub(crate) fn via_index_parse_one_source(
     if let Some(entry) = cached {
         return entry;
     }
-    // One acquisition, not one per walk -- see `cli_run::pool_acquire`. The pool census already
-    // tokenized these bytes under this spelling; the artifact keeps the annotation channel.
-    let artifact = super::pool_acquire::artifact_for(&source.path, &source.content);
-    let nl_index = super::pool_acquire::newline_index_for(&source.path, &source.content);
+    let (artifact, nl_index) = super::pool_acquire::artifact_for(&source.path, &source.content);
     let current_table = index.intern_table.borrow().clone();
     let single_si: Rc<HashMap<String, Rc<NewlineIndex>>> = Rc::new({
         let mut m = HashMap::new();
         m.insert(source.path.clone(), nl_index.clone());
         m
     });
-    let parsed =
-        v1_compiler_parse::parse_with_table(artifact.tokens.clone(), single_si, current_table);
+    let parsed = v1_compiler_parse::parse_with_table(
+        v1_compiler_tokenize::module_tokens(artifact),
+        single_si,
+        current_table,
+    );
     *index.intern_table.borrow_mut() = parsed.intern_table.clone();
     let entry = ParseCacheEntry {
         parse_result: parsed.result.clone(),
@@ -2356,32 +2356,10 @@ pub(crate) fn parse_module_node_from_index_source(
     source: Rc<v1_compiler_compile::SourceFile>,
 ) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
     note_source_hash(index, &source);
-    let cached = index.parse_cache.borrow().get(&source.path).cloned();
-    let (parse_result, nl_index) = match cached {
-        Some(entry) => (entry.parse_result, entry.newline_index),
-        None => {
-            // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
-            let tokens = super::pool_acquire::tokens_for(&source.path, &source.content);
-            let nl_index = super::pool_acquire::newline_index_for(&source.path, &source.content);
-            let current_table = index.intern_table.borrow().clone();
-            let single_si: Rc<HashMap<String, Rc<NewlineIndex>>> = Rc::new({
-                let mut m = HashMap::new();
-                m.insert(source.path.clone(), nl_index.clone());
-                m
-            });
-            let parsed = v1_compiler_parse::parse_with_table(tokens, single_si, current_table);
-            *index.intern_table.borrow_mut() = parsed.intern_table.clone();
-            let entry = ParseCacheEntry {
-                parse_result: parsed.result.clone(),
-                newline_index: nl_index.clone(),
-            };
-            index
-                .parse_cache
-                .borrow_mut()
-                .insert(source.path.clone(), entry.clone());
-            (entry.parse_result, entry.newline_index)
-        }
-    };
+    let ParseCacheEntry {
+        parse_result,
+        newline_index: nl_index,
+    } = via_index_parse_one_source(index, &source);
     if let Some(err) = &parse_result.error {
         let span = diagnostic_to_span(err.diagnostic.clone());
         let loc = format_error_loc(&span.file, span.start, &Rc::new(HashMap::new()));
@@ -2806,7 +2784,9 @@ pub(crate) fn parse_module_node_tolerant(
     rel: &str,
     content: &str,
 ) -> Option<Rc<crate::v1_std_core::Node>> {
-    parse_module_node_located(rel, content).ok()
+    parse_module_node_located(rel, content)
+        .ok()
+        .map(|(tree, _)| tree)
 }
 
 /// `parse_module_node_tolerant` that keeps the parse refusal's located cause: `file:line:col:
@@ -2815,14 +2795,12 @@ pub(crate) fn parse_module_node_tolerant(
 pub(crate) fn parse_module_node_located(
     rel: &str,
     content: &str,
-) -> Result<Rc<crate::v1_std_core::Node>, String> {
-    let filename = rel.to_string();
-    // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
-    let tokens = super::pool_acquire::tokens_for(&filename, content);
-    let source_index = super::pool_acquire::newline_index_for(&filename, content);
-    let source_indices = Rc::new(im::hashmap! {filename => source_index.clone()});
-    let result = crate::v1_compiler_parse::parse(tokens, source_indices);
-    located_module(&result, &source_index)
+) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
+    let (artifact, lines) = super::pool_acquire::artifact_for(rel, content);
+    let indices = Rc::new(im::hashmap! {rel.to_owned() => lines.clone()});
+    let result = v1_compiler_parse::parse(v1_compiler_tokenize::module_tokens(artifact), indices);
+    let tree = located_module(&result, &lines)?;
+    Ok((tree, lines))
 }
 
 pub(super) fn located_module(
@@ -3261,8 +3239,7 @@ pub(crate) fn parsed_file_references(
     self_module: &str,
     module_names: &HashSet<String>,
 ) -> Result<ParsedFileReferences, String> {
-    let tree = parse_module_node_located(rel, content)?;
-    let lines = super::pool_acquire::newline_index_for(rel, content);
+    let (tree, lines) = parse_module_node_located(rel, content)?;
     parsed_file_references_in_tree(
         self_module,
         &mut |name| module_names.contains(name),

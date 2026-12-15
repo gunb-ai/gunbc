@@ -31,15 +31,6 @@ import std.optional { Absent, Optional, Present }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE TEXT THE dag TARGET WRITES IS TEXT THE dag GRAMMAR READS BACK AS THE SAME TREE. The dag target
-// declared no separation between tokens, so a Bind rendered as "{letx=(a){x}}" and a conditional as
-// "iftruethen1elsex": the first reads back with no binding in it and the second as one identifier,
-// both ACCEPTED. Each claim here renders an emitted token sequence to text, lexes that text with the
-// dag lex rules and (where a tree is owed) parses it once, entering the grammar at the production
-// under test: `fn_body` (the brace block a Bind renders as; `block_expr` is that production) for a
-// Bind, `if_expr` for the conditional. The inputs are
-// supplied at the rendering interface (the lex rules, the spellings, the transform rows); the last
-// claim is the inhabitance one, on the real route with the dag target model.
 fn trt_ident(binding: Symbol) -> List<ConcreteSyntaxToken> {
   [BoundToken { token_class: ^dag_token_ident, binding: binding }]
 }
@@ -61,12 +52,10 @@ fn trt_bind(value: List<ConcreteSyntaxToken>) -> List<ConcreteSyntaxToken> {
   )
 }
 
-// A Bind as the VALUE of a Bind, from the real emitter.
 fn trt_nested_bind() -> List<ConcreteSyntaxToken> {
   trt_bind(value: trt_bind(value: trt_ident(binding: ^dag_binding_pick_lit_one)))
 }
 
-// `if true then 1 else x`: keywords, a literal and an identifier, every one adjacent to another word.
 fn trt_mixed() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^dag_token_kw_if },
@@ -106,7 +95,6 @@ fn trt_emitted_classes(tokens: List<ConcreteSyntaxToken>) -> List<Symbol> {
   })
 }
 
-// The token classes the text lexes to, in order: the emitted sequence, or it was not round-tripped.
 fn trt_read_classes(text: String) -> List<Symbol> {
   trt_token_classes(tokens: trt_lex(text: text))
 }
@@ -153,7 +141,6 @@ fn trt_count_below(root: Node, production: Symbol) -> Int {
   fold(root.children, init: 0, f: fn(acc, e) { acc + trt_count(root: e.target, production: production) })
 }
 
-// A let with exactly one let under it.
 fn trt_has_nested_let(root: Node) -> Bool {
   if trt_is(node: root, production: ^dag_surface_let_expr) && trt_count_below(root: root, production: ^dag_surface_let_expr) == 1 {
     true
@@ -168,7 +155,6 @@ fn trt_fixed(classes: List<Symbol>) -> List<ConcreteSyntaxToken> {
 
 fn trt_fixed_one(token_class: Symbol) -> ConcreteSyntaxToken { FixedToken { token_class: token_class } }
 
-// One Bind `{ let x = (a) { body } }` from the real emitter, with the given body.
 fn trt_bind_with_body(body: List<ConcreteSyntaxToken>) -> List<ConcreteSyntaxToken> {
   bind_let_value_producing_tokens(
     projection: dag_value_expression_projection(),
@@ -178,12 +164,6 @@ fn trt_bind_with_body(body: List<ConcreteSyntaxToken>) -> List<ConcreteSyntaxTok
   )
 }
 
-// THE TEXT-GRAIN ROUND TRIP OF ONE EMITTED TOKEN SEQUENCE: rendered with the dag target's rows, the
-// text lexes back to the emitted token classes in order (the join: any merge or split of tokens
-// fails here), and those lexed tokens parse at `fn_body` (the block) to ONE tree holding exactly `lets` bindings.
-// `let_under_let` is the tree's shape: a Bind in the VALUE group sits under the outer let node, a
-// Bind in the BODY block does not (the block follows the let as its own statement). The let count is
-// asked only AFTER the join, never instead of it: the unseparated text has the same count.
 fn trt_bind_text_round_trips(tokens: List<ConcreteSyntaxToken>, lets: Int, let_under_let: Bool) -> Bool {
   let read = trt_lex(text: trt_text(tokens: tokens, transforms: dag_token_class_emit_transforms()))
   trt_token_classes(tokens: read) == trt_emitted_classes(tokens: tokens)
@@ -203,9 +183,6 @@ fn trt_mixed_text_round_trips() -> Bool {
     }
 }
 
-// THE BLOCK-SCOPED BIND `{ let k = (v) { b } }`, AT TEXT GRAIN, for each body the emitter may be
-// handed: a bare name, an empty brace literal, a `-`-led expression, and a Bind. Each claim pays its
-// own render, lex and parse (only the prepared grammar is shared, by declared demand).
 test fn a_bind_with_a_bare_name_body_round_trips_as_text() -> Bool {
   trt_bind_text_round_trips(tokens: trt_bind_with_body(body: trt_ident(binding: ^dag_binding_bind_x)), lets: 1, let_under_let: false)
 }
@@ -230,10 +207,6 @@ test fn a_bind_with_a_bind_value_round_trips_as_text() -> Bool {
   trt_bind_text_round_trips(tokens: trt_nested_bind(), lets: 2, let_under_let: true)
 }
 
-// THE RED, KEPT: the same tokens with no transform rows are the rendering the dag target had, and
-// they do not read back as the tokens emitted (`let` `x` is the one identifier `letx`). That text
-// still PARSES, and to two nested lets (`letx = (..)` reads as a bare-assignment binding), so a
-// claim that counted lets passed on it; the token join is what refuses it.
 test fn nested_bind_text_without_separation_reads_back_as_other_tokens() -> Bool {
   trt_read_classes(text: trt_text(tokens: trt_nested_bind(), transforms: target_model_emit_transforms_empty))
     != trt_emitted_classes(tokens: trt_nested_bind())
@@ -243,24 +216,16 @@ test fn mixed_expression_text_round_trips() -> Bool {
   trt_mixed_text_round_trips()
 }
 
-// THE CLASS, at its cheapest specimen: unseparated, the six tokens are ONE identifier, which is a
-// valid expression. A claim that only asked "does the emitted text parse" passes on it.
 test fn mixed_expression_text_without_separation_is_one_identifier() -> Bool {
   trt_read_classes(text: trt_text(tokens: trt_mixed(), transforms: target_model_emit_transforms_empty)) == [^dag_token_ident]
 }
 
-// Punctuation is not exempt: `>` then `=` unseparated is the one token `>=`.
 test fn adjacent_punctuation_reads_back_as_two_tokens() -> Bool {
   let pair = [FixedToken { token_class: ^dag_token_gt }, FixedToken { token_class: ^dag_token_eq }]
   trt_read_classes(text: trt_text(tokens: pair, transforms: dag_token_class_emit_transforms())) == [^dag_token_gt, ^dag_token_eq]
     && trt_read_classes(text: trt_text(tokens: pair, transforms: target_model_emit_transforms_empty)) == [^dag_token_gte]
 }
 
-// INHABITANCE, ON THE REAL ROUTE: the dag target model carries the rows, and the serializer the
-// emitter calls (v2.compiler.target_serialize) reads them. Dropping the rows from dag_target_model,
-// or the map from that serializer, runs the tokens together and fails this. The value is the name
-// `x`: the model spells its other bindings as digits, which lex as literals, not as the identifier
-// class these tokens carry.
 fn trt_model_bind() -> List<ConcreteSyntaxToken> {
   trt_bind(value: trt_ident(binding: ^dag_binding_bind_x))
 }

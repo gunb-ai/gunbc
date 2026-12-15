@@ -21,8 +21,6 @@ import gunbc.workspace_allocation_lease {
   workspace_record_expiry,
 }
 
-// Discovery is independent of offer availability. Reconciliation may settle only an unplanned
-// retirement; Route and Prepare carry remaining obligations, not claims that those effects ran.
 type WorkspaceConsumerNext
   = WorkspaceConsumerIdle
   | WorkspaceConsumerRefused { reason: String }
@@ -65,8 +63,6 @@ type WorkspaceConsumerWriteKind
   = WorkspaceWriteSettleUnplanned
   | WorkspaceWriteRecordExpiry
 
-// A lost CAS cannot persist the count on the slot that lost. This pass therefore re-issues the
-// same write while accumulating history, so the bound is reachable without a second store.
 fn workspace_consumer_issue_write(kind: WorkspaceConsumerWriteKind, store: FabricStorageBinding,
   owner: PrincipalRef, idempotency_key: NonEmptyStr, observed_at: Timestamp) -> WorkspaceStoreWrite {
   match kind {
@@ -137,8 +133,6 @@ fn workspace_consumer_select(read: WorkspaceStoreRead, observed_at: Timestamp) -
   }
 }
 
-// Restart discovery rereads the admitted owner's protected ledger. Notifications are optional;
-// no process-local queue or HTTP request identity is required to recover the obligation.
 fn workspace_consumer_discover(store: FabricStorageBinding, owner: PrincipalRef,
   observed_at: Timestamp) -> WorkspaceConsumerNext {
   workspace_consumer_select(read: workspace_read_owner(store: workspace_allocation_store(binding: store), owner: owner), observed_at: observed_at)
@@ -155,8 +149,6 @@ fn workspace_consumer_settlement_result(result: WorkspaceStoreWrite) -> Workspac
   }
 }
 
-// Always reread before deciding whether local settlement is allowed. Once a plan exists, route
-// to its selected host; neither this coordinator nor a free-hold reading can discharge it.
 fn workspace_consumer_retire(store: FabricStorageBinding, owner: PrincipalRef,
   idempotency_key: NonEmptyStr, observed_at: Timestamp) -> WorkspaceConsumerNext {
   match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: owner) {
@@ -195,8 +187,6 @@ fn workspace_consumer_retire(store: FabricStorageBinding, owner: PrincipalRef,
   }
 }
 
-// One bounded pass consumes retirement immediately, before any caller may ask for supply.
-// A CAS conflict is re-issued in this pass until the retry law exhausts; no unbounded retry hides contention or extends a lease.
 fn workspace_consumer_reconcile_owner(store: FabricStorageBinding, owner: PrincipalRef,
   observed_at: Timestamp) -> WorkspaceConsumerNext {
   match workspace_consumer_discover(store: store, owner: owner, observed_at: observed_at) {
@@ -206,9 +196,6 @@ fn workspace_consumer_reconcile_owner(store: FabricStorageBinding, owner: Princi
   }
 }
 
-// One pass over the enrolled roster in policy order: the first owner whose ledger carries an
-// obligation (or refuses) decides the pass, and later owners wait for the next pass. An unreadable
-// ledger stops the pass rather than being skipped, so no owner's obligation is silently starved.
 fn workspace_consumer_reconcile_enrolled(store: FabricStorageBinding, owners: List<PrincipalRef>,
   observed_at: Timestamp) -> WorkspaceConsumerNext {
   fold(owners, init: WorkspaceConsumerIdle, f: fn(acc, owner) {

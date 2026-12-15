@@ -12,13 +12,6 @@ import std.algebra { length }
 import v2.std.cross_tree.import_model { V2Tree }
 import v2.std.text { String }
 
-// A COMPILER-GENERATED HEAD OWES ITS DECLARATION, as `T?` does (operator ruling 2026-10-15, N2b;
-// v2.compiler.generated_head_demand). The source spells none of these declarations, so without the
-// acquisition route a closure lacking std.algebra refuses the generated reference as
-// resolve_reason_generated_reference_declaration_absent. The probe reads a module's member requests with
-// no source root bound: a declaration is owed exactly when it is listed as an imported member, whose
-// unknown module refuses. This module avoids authored `concat`, which v2.test.claim.module_acquisition's
-// own import sweep (ruling B) owns.
 fn owed_in(content: String, spelling: String) -> Bool {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => false

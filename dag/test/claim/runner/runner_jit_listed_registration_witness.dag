@@ -41,15 +41,6 @@ fn has_offer(m: ManagedHost) -> Bool {
   match fleet_compute_offer_for(host: m.host) { Present { value: _ } => true Absent => false }
 }
 
-// THE ONE MANAGED HOST. The supplied success shapes (RegistrationLabelsResolved, and
-// RunnerWidthDerived { slots: 5 }) stay SUPPLIED values here (gunbc.design_argument::witness_one_interface, a witness discriminates at
-// one interface). Its offer now IS in fleet_owned_compute_offer_catalog. The width is NOT asserted to be 5 here: the
-// real-fold check below compares the derived population count to gunbc_runner_committed_width(mtcollins1).slots, so both
-// sides are derived and the check is width-agnostic; the honest production committed width is FOUR (see
-// test.claim.runner.mtcollins1_runner_offer_witness, which derives 4 from the census, not 5). STILL OWED, by the first change that
-// reads them through the real producers: runner_evidence_gated_registration_labels(mtcollins1) equals the labels of a
-// bound service slot, and service_slot_population over the real host has exactly 4 bound slots (the derived committed
-// width; see test.claim.runner.mtcollins1_runner_offer_witness, which derives 4 from the census).
 fn the_host() -> ManagedHost? { first(managed_hosts()) }
 
 fn controlled(m: ManagedHost) -> HostControlStanding { bmc_controlled_host(host: m.host, standing: bmc_control_binding(observed: m.access, secured: m.secure)) }
@@ -62,9 +53,6 @@ data authority: GitHubCredentialAuthority = ManagedAppInstallationCredential {
   app: gunbai_ci_declared, installation: installation, profile: GitHubCredentialProfileRef { name: "fleet-converge" },
 }
 
-// A boot identity exists only through host_boot_id_of_capture_run over a KernelBootId, so every fixture here
-// is built that way; the Absent arm is unreachable for a KernelBootId and the control test below
-// pins that the arm is Present.
 fn kernel_boot(id: String) -> HostCaptureRunIdentity {
   match uuid_of(text: id) {
     Present { value: u } => KernelBootId { boot_id: u }
@@ -133,8 +121,6 @@ fn sweep(m: ManagedHost, current: String, names: List<String>, total: Int) -> Lo
   }
 }
 
-// THE QUALIFICATION PATH IS ONE ARM OF THE SAME FOLD: an attempt slot's unit and labels are still the
-// route's own derivations, so generalizing the fold did not fork or change them.
 test fn the_attempt_arm_is_the_qualification_routes_own_spelling() -> Bool {
   match the_host() {
     Absent => false
@@ -148,10 +134,6 @@ test fn the_attempt_arm_is_the_qualification_routes_own_spelling() -> Bool {
   }
 }
 
-// A SERVICE SLOT DIFFERS IN ITS NAME AND ITS LABELS ONLY. Over supplied labels the slot is bound with
-// the incarnation-and-index name and those labels. Over the host's OWN labels (the real producer) a
-// host with no fleet offer refuses with the labels refusal carried unchanged, while its attempt slot
-// still binds -- so the refusal is the labels' and not the host's.
 test fn a_service_slot_takes_the_registration_labels_and_an_unoffered_host_refuses() -> Bool {
   match the_host() {
     Absent => false
@@ -178,11 +160,6 @@ fn is_derived_of_size(st: CurrentServicePopulationStanding, n: Int) -> Bool {
   match st { CurrentServicePopulationDerived { population: p } => count(p.units) == n CurrentServicePopulationRefused { refusal: _ } => false }
 }
 
-// N COMES FROM THE WIDTH THE OFFER DERIVES, AND THE POPULATION IS SEALED AROUND IT. Supplying a different
-// width changes the member set; every underivable input is a typed refusal, never an empty member set --
-// an unresolved width, a derived width of zero (the empty set is not a population), slots whose labels
-// refused, and a host the fleet cannot control. The derived value carries the host and boot it was
-// derived for. The real route is exactly the committed width for the host, or the same unresolved cause.
 test fn the_population_follows_the_width_and_every_underivable_input_refuses() -> Bool {
   match the_host() {
     Absent => false
@@ -256,9 +233,6 @@ fn is_member(st: ListedRegistrationStanding?) -> Bool {
 
 fn prefix(m: ManagedHost) -> String { concat("gunbc-service-", m.host as String, "-") }
 
-// A LISTED NAME IS ADMITTED ONLY BY EXACT ROUND TRIP through the rebuilt unit name. The name the fold
-// mints re-derives; a near miss (leading zero, trailing text, another host, non-decimal index) or a
-// foreign runner has no registration.
 test fn a_listed_name_is_admitted_only_by_exact_round_trip() -> Bool {
   match the_host() {
     Absent => false
@@ -276,8 +250,6 @@ test fn a_listed_name_is_admitted_only_by_exact_round_trip() -> Bool {
   }
 }
 
-// THE SWEEP SELECTS ONLY A STALE INCARNATION: current-boot runners and foreign names are untouched,
-// and an incomplete page refuses rather than reading as absent.
 test fn the_sweep_selects_stale_incarnations_only() -> Bool {
   match the_host() {
     Absent => false
@@ -297,9 +269,6 @@ test fn the_sweep_selects_stale_incarnations_only() -> Bool {
   }
 }
 
-// A SERVICE SLOT CARRIES A BOOT ID, NEVER A HISTORICAL ATTEMPT. Only the kernel-boot arm of a capture's
-// run identity yields the slot's incarnation; the attempt-ordinal arm yields nothing, so a name built
-// from one cannot exist and the parse has nothing to fabricate.
 test fn only_a_kernel_boot_id_becomes_a_service_incarnation() -> Bool {
   (match host_boot_id_of_capture_run(run: kernel_boot(id: "00000000-0000-4000-8000-0000000007fa")) {
     Present { value: b } => (b.boot_id as String) == "00000000-0000-4000-8000-0000000007fa"
@@ -310,8 +279,6 @@ test fn only_a_kernel_boot_id_becomes_a_service_incarnation() -> Bool {
   })
 }
 
-// THE SWEEP'S HOST IS THE POPULATION'S. There is no host argument to disagree with it: names spelled
-// for another host are outside this host's grammar and untouched, while this host's stale names select.
 test fn the_sweep_reads_its_host_from_the_population() -> Bool {
   match the_host() {
     Absent => false
@@ -325,12 +292,6 @@ test fn the_sweep_reads_its_host_from_the_population() -> Bool {
   }
 }
 
-// THE HOST BOUNDARY IS EXACT. gunbc-service-<host>-<boot>-<index>: another host whose name extends this
-// one (<host>-backup) spells gunbc-service-<host>-backup-<boot>-<index>, which a left/prefix parse that
-// takes everything after "<host>-" as the boot would read as THIS host's runner and delete. The parse
-// reads the index from the right, then the canonical 36-character boot id, and the text before it must
-// be the host exactly. Through the public lost_boot_sweep: the extended host's exact registration is
-// untouched, and a same-host stale one is selected as the control.
 test fn another_hosts_extended_name_is_untouched_by_this_hosts_sweep() -> Bool {
   match the_host() {
     Absent => false
@@ -346,10 +307,6 @@ test fn another_hosts_extended_name_is_untouched_by_this_hosts_sweep() -> Bool {
   }
 }
 
-// A CANONICAL NAME IS NOT AN OBSERVED BOOT, AND THERE IS NO MINT RECEIPT: the only fact a canonical name
-// can have is membership of the CURRENT population. A name whose boot was never admitted is a
-// reserved-namespace recovery (selected, as a subject that is no JitRegistration); a population member
-// is the only name that is not.
 test fn a_never_observed_canonical_name_is_a_reserved_namespace_recovery_and_only_a_member_is_not() -> Bool {
   match the_host() {
     Absent => false
@@ -366,9 +323,6 @@ test fn a_never_observed_canonical_name_is_a_reserved_namespace_recovery_and_onl
   }
 }
 
-// MEMBERSHIP IS THE BOUND SLOT SET, NOT THE BOOT STRING. Same boot with an index inside 0..N-1 is a
-// member; the same boot with index N, or 999, is NOT and is selected; shrinking the offer's width
-// removes a member.
 test fn a_current_boot_name_is_a_member_only_inside_the_bound_slot_set() -> Bool {
   match the_host() {
     Absent => false
@@ -387,9 +341,6 @@ test fn a_current_boot_name_is_a_member_only_inside_the_bound_slot_set() -> Bool
   }
 }
 
-// A POPULATION THAT CANNOT BE DERIVED IS NOT A VALUE, so no sweep can be called over it: the real
-// producer for a host with no fleet offer refuses (width unresolved), and membership of a derived
-// population is exactly its units.
 test fn the_real_producer_for_an_unoffered_host_yields_no_population_to_sweep_over() -> Bool {
   match the_host() {
     Absent => false
@@ -401,9 +352,6 @@ test fn the_real_producer_for_an_unoffered_host_yields_no_population_to_sweep_ov
   }
 }
 
-// uuid_of READS EVERY HEX CASE (RFC 9562 section 4) AND FOLDS TO THE PRODUCER'S LOWERCASE; the layout is still
-// exact. The service-name boundary stays the stricter one: a listed name spelling the id in upper case does not
-// round-trip to the rebuilt lowercase unit, so it is admitted nowhere.
 test fn uuid_of_reads_every_hex_case_and_refuses_a_malformed_layout() -> Bool {
   let lower = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
   (match uuid_of(text: lower) { Present { value: u } => (u as String) == lower, Absent => false })
@@ -414,10 +362,6 @@ test fn uuid_of_reads_every_hex_case_and_refuses_a_malformed_layout() -> Bool {
     && (match uuid_of(text: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4") { Absent => true, Present { value: _ } => false })
 }
 
-// THE GROUP-LENGTHS ROW IS READ, NOT RESTATED. The same canonical text holds over the real row and is
-// refused once one dash position moves in the row (8-4-4-4-12 -> 9-3-4-4-12), and a row whose sum
-// disagrees with the 36-character length refuses too. Were the layout hardcoded, the moved row would
-// change nothing and the first conjunct below would still pass while the second failed to go red.
 test fn uuid_layout_follows_the_group_lengths_row() -> Bool {
   let canonical = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
   uuid_canonical_text_over(t: canonical, groups: uuid_canonical_group_lengths)

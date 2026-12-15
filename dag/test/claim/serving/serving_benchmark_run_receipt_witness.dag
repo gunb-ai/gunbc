@@ -40,12 +40,6 @@ import gunbc.serving.serving_benchmark_run_receipt {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ADMISSION BOUNDARY, DRIVEN WITH SUPPLIED VALUES (gunbc.design_argument::witness_one_interface, a witness discriminates at
-// one interface). The version is a two-session cut of serving-benchmark/1's contract (same retained
-// context, tool delta and output length, levels 1 and 2, one round each) so a run is five request/v4
-// lines; admission is parametric in the version, and the pinned serving_benchmark_v1 is exercised by
-// test.claim.serving.serving_benchmark_v4_inhabitance against the kit's real committed run.
-
 data fx_version: ServingBenchmarkVersion = ServingBenchmarkVersion {
   name: "serving-benchmark/fixture" as NonEmptyStr,
   workload: ServingBenchmarkWorkload {
@@ -66,17 +60,12 @@ data fx_version: ServingBenchmarkVersion = ServingBenchmarkVersion {
   pcie_sample_interval: second(count: 1),
 }
 
-// The run, in seconds on the client's wall clock. Primes 199,466 and 199,500 tokens; each follow-up's
-// prompt is the previous prompt + previous reply + 2,000 tool tokens + 20 template tokens.
-//   level 1, round 1: session 0, 230.00 -> first 231.00 -> end 251.46: window 21.46 s, 1,024 tokens
-//   level 2, round 2: sessions 0 and 1 submitted at 260.0 and 260.1, last completion 301.0: window 41 s
 data fx_prime: String = "{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":0,\"max_tokens\":1,\"delta_tokens\":0,\"delta_words\":0,\"tokens_per_word_milli\":null,\"delta_sha256\":null,\"messages_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"t_start\":100.0,\"t_first\":160.0,\"t_end\":160.1,\"prompt_tokens\":199466,\"completion_tokens\":1,\"cached_tokens\":null,\"status\":\"ok\",\"error\":null,\"engine_cpu_usage_usec_start\":100000000,\"engine_cpu_usage_usec_end\":160000000,\"engine_memory_current_start\":60000000000,\"engine_memory_current_end\":60000000000,\"engine_memory_peak\":null}\n{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"prime\",\"round\":0,\"n_active\":2,\"retained\":2,\"session\":1,\"max_tokens\":1,\"delta_tokens\":0,\"delta_words\":0,\"tokens_per_word_milli\":null,\"delta_sha256\":null,\"messages_sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"t_start\":160.2,\"t_first\":220.0,\"t_end\":220.1,\"prompt_tokens\":199500,\"completion_tokens\":1,\"cached_tokens\":null,\"status\":\"ok\",\"error\":null,\"engine_cpu_usage_usec_start\":160000000,\"engine_cpu_usage_usec_end\":220000000,\"engine_memory_current_start\":60000000000,\"engine_memory_current_end\":60000000000,\"engine_memory_peak\":null}\n"
 
 data fx_level_1: String = "{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":1,\"n_active\":1,\"retained\":2,\"session\":0,\"max_tokens\":1024,\"delta_tokens\":2000,\"delta_words\":1812,\"tokens_per_word_milli\":1104,\"delta_sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"messages_sha256\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"t_start\":230.0,\"t_first\":231.0,\"t_end\":251.46,\"prompt_tokens\":201487,\"completion_tokens\":1024,\"cached_tokens\":null,\"status\":\"ok\",\"error\":null,\"engine_cpu_usage_usec_start\":1000000000,\"engine_cpu_usage_usec_end\":1139490000,\"engine_memory_current_start\":64000000000,\"engine_memory_current_end\":64500000000,\"engine_memory_peak\":null}\n"
 
 data fx_level_2: String = "{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":2,\"n_active\":2,\"retained\":2,\"session\":0,\"max_tokens\":1024,\"delta_tokens\":2000,\"delta_words\":1812,\"tokens_per_word_milli\":1104,\"delta_sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"messages_sha256\":\"5555555555555555555555555555555555555555555555555555555555555555\",\"t_start\":260.0,\"t_first\":262.0,\"t_end\":300.0,\"prompt_tokens\":204531,\"completion_tokens\":1024,\"cached_tokens\":null,\"status\":\"ok\",\"error\":null,\"engine_cpu_usage_usec_start\":1200000000,\"engine_cpu_usage_usec_end\":1400000000,\"engine_memory_current_start\":65000000000,\"engine_memory_current_end\":66000000000,\"engine_memory_peak\":null}\n{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":2,\"n_active\":2,\"retained\":2,\"session\":1,\"max_tokens\":1024,\"delta_tokens\":2000,\"delta_words\":1812,\"tokens_per_word_milli\":1104,\"delta_sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"messages_sha256\":\"6666666666666666666666666666666666666666666666666666666666666666\",\"t_start\":260.1,\"t_first\":263.0,\"t_end\":301.0,\"prompt_tokens\":201521,\"completion_tokens\":1024,\"cached_tokens\":null,\"status\":\"ok\",\"error\":null,\"engine_cpu_usage_usec_start\":1200050000,\"engine_cpu_usage_usec_end\":1446000000,\"engine_memory_current_start\":65100000000,\"engine_memory_current_end\":66500000000,\"engine_memory_peak\":null}\n"
 
-// RED VARIANTS OF ONE LINE EACH, every other line as in the admitted run.
 data fx_level_2_no_first_token: String = "{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":2,\"n_active\":2,\"retained\":2,\"session\":0,\"max_tokens\":1024,\"delta_tokens\":2000,\"delta_words\":1812,\"tokens_per_word_milli\":1104,\"delta_sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"messages_sha256\":\"5555555555555555555555555555555555555555555555555555555555555555\",\"t_start\":260.0,\"t_first\":null,\"t_end\":300.0,\"prompt_tokens\":204531,\"completion_tokens\":1024,\"cached_tokens\":null,\"status\":\"ok\",\"error\":null,\"engine_cpu_usage_usec_start\":1200000000,\"engine_cpu_usage_usec_end\":1400000000,\"engine_memory_current_start\":65000000000,\"engine_memory_current_end\":66000000000,\"engine_memory_peak\":null}\n{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":2,\"n_active\":2,\"retained\":2,\"session\":1,\"max_tokens\":1024,\"delta_tokens\":2000,\"delta_words\":1812,\"tokens_per_word_milli\":1104,\"delta_sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"messages_sha256\":\"6666666666666666666666666666666666666666666666666666666666666666\",\"t_start\":260.1,\"t_first\":263.0,\"t_end\":301.0,\"prompt_tokens\":201521,\"completion_tokens\":1024,\"cached_tokens\":null,\"status\":\"ok\",\"error\":null,\"engine_cpu_usage_usec_start\":1200050000,\"engine_cpu_usage_usec_end\":1446000000,\"engine_memory_current_start\":65100000000,\"engine_memory_current_end\":66500000000,\"engine_memory_peak\":null}\n"
 
 data fx_level_2_failed: String = "{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":2,\"n_active\":2,\"retained\":2,\"session\":0,\"max_tokens\":1024,\"delta_tokens\":2000,\"delta_words\":1812,\"tokens_per_word_milli\":1104,\"delta_sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"messages_sha256\":\"5555555555555555555555555555555555555555555555555555555555555555\",\"t_start\":260.0,\"t_first\":262.0,\"t_end\":300.0,\"prompt_tokens\":204531,\"completion_tokens\":1024,\"cached_tokens\":null,\"status\":\"ok\",\"error\":null,\"engine_cpu_usage_usec_start\":1200000000,\"engine_cpu_usage_usec_end\":1400000000,\"engine_memory_current_start\":65000000000,\"engine_memory_current_end\":66000000000,\"engine_memory_peak\":null}\n{\"schema\":\"gpu-bench/request/v4\",\"run\":\"fx\",\"phase\":\"warm\",\"round\":2,\"n_active\":2,\"retained\":2,\"session\":1,\"max_tokens\":1024,\"delta_tokens\":2000,\"delta_words\":1812,\"tokens_per_word_milli\":1104,\"delta_sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"messages_sha256\":\"6666666666666666666666666666666666666666666666666666666666666666\",\"t_start\":260.1,\"t_first\":null,\"t_end\":290.0,\"prompt_tokens\":null,\"completion_tokens\":null,\"cached_tokens\":null,\"status\":\"error\",\"error\":\"TimeoutError\",\"engine_cpu_usage_usec_start\":1200050000,\"engine_cpu_usage_usec_end\":1300000000,\"engine_memory_current_start\":65100000000,\"engine_memory_current_end\":65200000000,\"engine_memory_peak\":null}\n"
@@ -132,11 +121,6 @@ fn fx_flags(pool_workers: Nat?) -> StrataServeFlags {
       stages: StrataSplitStages { split: StrataLayerSplitAt { boundaries: [24] }, trim_stage_weights: true },
       experts: StrataExpertsMapped,
       vram_reserve: none,
-      // THE FIXTURE NAMES ITS PARKED-CONVERSATION BUDGET rather than leaving it to the build: this cell's
-      // receipt is about pool_workers, and the cache pair is a fixture like the rest -- but a fixture that
-      // OMITTED the pair would read as a launch that parks nothing (extdeps.strata.serve_flags
-      // strata_conversation_cache_words), which is the fail-open default this class is about, so the fixture
-      // states a budget. 1024 MiB across the same slot count the cell runs.
       conversation_cache: Present {
         value: StrataConversationCacheBudget {
           budget: strata_conversation_cache_mebibytes(count: positive_measure_count(predecessor: 1023)),
@@ -213,8 +197,6 @@ fn level(levels: List<ServingLevelResult>, active: Nat) -> ServingLevelResult? {
   get(xs: levels |> filter(l => l.active == active), index: 0)
 }
 
-// ── POSITIVE CONTROL: the complete run is admitted, and each quantity is its own exact fold ─────
-
 test fn complete_run_is_admitted_with_three_separate_quantities() -> Bool {
   match admit_serving_benchmark_run(version: fx_version, observation: observe(cell: fx_cell_complete, text: fx_run_text, telemetry: fx_telemetry)) {
     ServingBenchmarkRunRefused { gaps: _ } => false
@@ -223,33 +205,26 @@ test fn complete_run_is_admitted_with_three_separate_quantities() -> Bool {
         && count(ls) == 2
         && match level(levels: ls, active: 1) {
           Absent => false
-          // 1,024 tokens / 21.46 s; decode 1,023 / 20.46 s; one turn per 21.46 s = 167.75 per hour
           Present { value: l } =>
             milli_tokens_per_second_count(r: l.aggregate_end_to_end) == 47716
               && milli_tokens_per_second_count(r: l.decode_median) == 50000
               && events_per_hour_count(r: l.completed_turns_per_hour) == 167
               && microsecond_count(m: l.window) == 21460000
-              // 139.49 s of engine CPU over the 21.46 s window: 6.5 busy threads
               && millicore_count(m: l.engine_cpu_busy) == 6500
               && byte_size_count(b: l.engine_memory_current_max) == 64500000000
         }
         && match level(levels: ls, active: 2) {
           Absent => false
-          // 2,048 tokens / (301.0 - 260.0 s): the window opens at the round's common submission, not at
-          // either request's own start; decode is each request's 1,023 / 38 s, median 26.921
           Present { value: l } =>
             milli_tokens_per_second_count(r: l.aggregate_end_to_end) == 49951
               && milli_tokens_per_second_count(r: l.decode_median) == 26921
               && events_per_hour_count(r: l.completed_turns_per_hour) == 175
               && token_count_value(t: l.generated) == 2048
-              // the round's CPU runs from the earliest start counter (1,200.0 s) to the latest end (1,446.0 s)
               && millicore_count(m: l.engine_cpu_busy) == 6000
               && byte_size_count(b: l.engine_memory_current_max) == 66500000000
         }
   }
 }
-
-// ── IDENTITY INCOMPLETE ─────────────────────────────────────────────────────────────────────────
 
 test fn unpinned_pool_workers_refuse() -> Bool {
   let g = gaps_of(observation: observe(cell: fx_cell(gpus: fx_two_gpus, engines: 1, gpus_per_engine: 2, pool_workers: none), text: fx_run_text, telemetry: fx_telemetry))
@@ -269,7 +244,6 @@ test fn a_row_without_engine_counters_refuses() -> Bool {
 test fn topology_that_does_not_cover_the_gpus_refuses() -> Bool {
   let g = gaps_of(observation: observe(cell: fx_cell(gpus: fx_two_gpus, engines: 2, gpus_per_engine: 2, pool_workers: Present { value: 6 }), text: fx_run_text, telemetry: fx_telemetry))
   any(g, x => match x { GapTopologyDoesNotCoverGpus { engines: e, gpus_per_engine: p, gpus: n } => e == 2 && p == 2 && n == 2, _ => false })
-    // the kit samples one engine cgroup, so two engines have no engine reading
     && any(g, x => match x { GapEngineCountersCoverOneEngine { engines: e } => e == 2, _ => false })
 }
 
@@ -277,8 +251,6 @@ test fn repeated_session_text_refuses() -> Bool {
   let g = gaps_of(observation: observe(cell: fx_cell_complete, text: join([fx_prime_same_text, fx_level_1, fx_level_2], ""), telemetry: fx_telemetry))
   count(g) == 1 && any(g, x => match x { GapSessionTextsNotDistinct => true, _ => false })
 }
-
-// ── METRIC INCOMPLETE ───────────────────────────────────────────────────────────────────────────
 
 test fn missing_first_token_refuses_the_decode_metric() -> Bool {
   let g = gaps_of(observation: observe(cell: fx_cell_complete, text: join([fx_prime, fx_level_1, fx_level_2_no_first_token], ""), telemetry: fx_telemetry))
@@ -305,8 +277,6 @@ test fn missing_level_telemetry_refuses() -> Bool {
   count(g) == 1 && any(g, x => match x { GapTelemetryMissing { active: a } => a == 2, _ => false })
 }
 
-// ── WORKLOAD NOT THIS VERSION ───────────────────────────────────────────────────────────────────
-
 test fn a_follow_up_without_the_tool_delta_refuses() -> Bool {
   let g = gaps_of(observation: observe(cell: fx_cell_complete, text: join([fx_prime, fx_level_1, fx_level_2_short_delta], ""), telemetry: fx_telemetry))
   count(g) == 1 && any(g, x => match x { GapToolDelta { round: r, session: s } => r == 2 && s == 0, _ => false })
@@ -322,8 +292,6 @@ test fn a_prime_outside_the_retained_band_refuses() -> Bool {
   any(g, x => match x { GapPrimeContextOutsideBand { session: s, prompt: p } => s == 0 && token_count_value(t: p) == 180000, _ => false })
 }
 
-// ── THE PINNED VERSION ──────────────────────────────────────────────────────────────────────────
-
 test fn serving_benchmark_v1_pins_the_operator_workload() -> Bool {
   let w = serving_benchmark_v1.workload
   (serving_benchmark_v1.name as String) == "serving-benchmark/1"
@@ -336,10 +304,7 @@ test fn serving_benchmark_v1_pins_the_operator_workload() -> Bool {
     && count(serving_benchmark_v1.telemetry) == 8
 }
 
-// ── NVML CLOCKS EVENT MASK: named bits and the unmodeled residue ────────────────────────────────
-
 test fn clocks_event_mask_keeps_named_bits_and_the_residue() -> Bool {
-  // 0x20 software thermal + 0x4 software power cap + 0x1000, a bit no arm names
   let m = nvml_clocks_event_mask(mask: 4132)
   count(m.reasons) == 2
     && any(m.reasons, r => match r { NvmlClocksEventSwThermalSlowdown => true, _ => false })
@@ -347,11 +312,6 @@ test fn clocks_event_mask_keeps_named_bits_and_the_residue() -> Bool {
     && m.unmodeled_bits == 4096
 }
 
-// ── WARM-UP ROUNDS ──────────────────────────────────────────────────────────────────────────────
-//
-// Level 2 run twice: round 2 as above, round 3 shorter (310.0 to 331.0 s). With one warm-up round the
-// level reads round 3 alone: 2,048 tokens over 21 s, each request's 1,023 decode tokens over 18 s, and
-// the engine's 126 s of CPU over the 21 s window.
 test fn a_warm_up_round_runs_and_is_not_measured() -> Bool {
   match serving_level_result(requests: timed_requests(requests: rows(text: join([fx_prime, fx_level_1, fx_level_2, fx_level_2_round_3], ""))).requests, active: 2, warmup: 1) {
     LevelRefused { gaps: _ } => false
@@ -385,8 +345,6 @@ data fx_version_with_warmup: ServingBenchmarkVersion = ServingBenchmarkVersion {
   pcie_sample_interval: second(count: 1),
 }
 
-// The fixture run has one round per level, so a version demanding a warm-up round before each measured
-// one refuses it at both levels: the warm-up is part of the workload, not an option.
 test fn a_missing_warm_up_round_refuses() -> Bool {
   match admit_serving_benchmark_run(version: fx_version_with_warmup, observation: observe(cell: fx_cell_complete, text: fx_run_text, telemetry: fx_telemetry)) {
     ServingBenchmarkRunAdmitted { receipt: _, levels: _ } => false
@@ -407,10 +365,6 @@ test fn the_short_run_is_its_own_version_at_one_level() -> Bool {
     && token_count_value(t: w.retained_context) == token_count_value(t: serving_benchmark_v1.workload.retained_context)
 }
 
-// THE READINESS PROBE IS RENDERED FROM CARRIERS, NOT SPELLED AS STRINGS (review 86842). The poll
-// policy — 900 tries, 2 s apart, 10 s per request — is pinning of the cell plan, and the argv is
-// rendered by extdeps.http.client from it. A red here means someone moved the durations out of
-// std.measure and back into literals, or changed the wait bound without changing the plan.
 test fn the_readiness_probe_renders_the_pinned_poll_policy() -> Bool {
   let args = http_client_probe_status_arguments(
     url: "http://127.0.0.1:8000/v1/models",

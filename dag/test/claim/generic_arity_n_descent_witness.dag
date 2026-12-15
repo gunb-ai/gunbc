@@ -3,31 +3,6 @@ module test.claim.generic_arity_n_descent_witness
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable, census_blocking_rows, census_rows_of_class, census_total_count, census_blocking_histograms_equal, census_count_at_key }
 import std.types { NonEmptyStr }
 
-// A MULTI-PARAMETER GENERIC BINDS ITS TYPE ARGUMENTS POSITIONALLY. unify_generics descended only
-// when formal and actual each had exactly one child, so Map<K, V>, FinitelySupportedFunction<K, V>
-// and a user ApPair<A, B> bound nothing: map_lookup over Map<String, String> yielded Optional<V>
-// with V unbound, and an unbound V is accepted everywhere (Int formal, .zzz). MECHANISM:
-// unify_generic_child_pairs unifies equal-arity children pairwise.
-//
-// THREE KINDS OF CLAIM, each judged differently:
-//  - arity_n_red_*: five sources accepted without the arm and refused with it (the base revert
-//    shows them failing). They assert only that SOME blocking row exists (> 0), so a typo would
-//    satisfy them; their discrimination is the revert, not the assertion. All five bind String,
-//    String, which cannot show WHICH argument a variable received.
-//  - arity_n_ctl_*: accepted sources, asserting zero blocking rows, except the head-mismatch
-//    controls (> 0) which pin that a real head mismatch is refused by ordinary compatibility.
-//  - arity_n_pos_* / arity_n_else_* / arity_n_ctl_cas_*: keyed. The census counts the WHOLE compile,
-//    import closure included, so each compares a source to a baseline that differs on one axis
-//    using census_blocking_histograms_equal (key and multiplicity, both directions) or
-//    a keyed differential (gan_refused_arg, gan_refused_arg_with_mismatch: the added blocking keys, class AND
-//    subject, with their total), and requires CensusObserved on both sides; CensusNotRunnable never passes.
-//  - arity_n_else_*_open_accepted: two head shapes the compiler ACCEPTS today (Map formal against Optional,
-//    List formal against Map); pinned as open, they flip when a generic still free after binding is refused.
-// POSITION: arity_n_pos_* pass ApPair<Int, String> to ap_second_of / ap_first_of; a position swap in
-// unify_generic_child_pairs makes the accepted-consumer claims (arity_n_pos_*_reaches_*) fail.
-// ap_slot / ap_brand_slot is the #14354 control: a generic bound to a brand must stay that brand.
-// dissolve-on: never -- permanent regression control for arity-N binding.
-
 fn gan_blocking_count(source: String) -> Int {
   match compile_dag_diagnostic_census(source) {
     CensusObserved { rows: rows } => count(census_blocking_rows(rows: rows))
@@ -140,7 +115,6 @@ fn gan_unobserved() -> CompileDiagnosticCensus {
   CensusNotRunnable { cause: "no census" as NonEmptyStr }
 }
 
-// Both sides observed, then the blocking histograms agree key by key. Anything unobserved is false.
 fn gan_same_blocking(base: CompileDiagnosticCensus, other: CompileDiagnosticCensus) -> Bool {
   match base {
     CensusObserved { rows: b } => match other {
@@ -151,7 +125,6 @@ fn gan_same_blocking(base: CompileDiagnosticCensus, other: CompileDiagnosticCens
   }
 }
 
-// Occurrences of one blocking (class, subject) key added by `red` over `green`.
 fn gan_added_at(red: List<CompileDiagnosticCensusRow>, green: List<CompileDiagnosticCensusRow>, class: String, subject: String) -> Int {
   census_count_at_key(rows: red, diagnostic_class: class, subject_name: subject, blocking: true) - census_count_at_key(rows: green, diagnostic_class: class, subject_name: subject, blocking: true)
 }
@@ -160,12 +133,10 @@ fn gan_added_total(red: List<CompileDiagnosticCensusRow>, green: List<CompileDia
   census_total_count(rows: census_blocking_rows(rows: red)) - census_total_count(rows: census_blocking_rows(rows: green))
 }
 
-// The argument-compatibility refusal of a call: the located DeclaredTypeNotInhabited at the argument for `param`.
 fn gan_param_subject(param: String) -> String {
   "direct call argument for parameter '" + param + "'"
 }
 
-// Both sides observed; `red` adds exactly one blocking occurrence over `green`, DeclaredTypeNotInhabited at `param`.
 fn gan_refused_arg(green: CompileDiagnosticCensus, red: CompileDiagnosticCensus, param: String) -> Bool {
   match green {
     CensusObserved { rows: g } => match red {
@@ -178,7 +149,6 @@ fn gan_refused_arg(green: CompileDiagnosticCensus, red: CompileDiagnosticCensus,
   }
 }
 
-// As gan_refused_arg, plus the TypeMismatch whose subject is the offending type `got`: exactly two added occurrences.
 fn gan_refused_arg_with_mismatch(green: CompileDiagnosticCensus, red: CompileDiagnosticCensus, param: String, got: String) -> Bool {
   match green {
     CensusObserved { rows: g } => match red {
@@ -243,9 +213,6 @@ test fn arity_n_else_pair_matched_head_accepted() -> Bool {
   gan_same_blocking(base: gan_census(source: gan_fx_else_pair_base), other: gan_census(source: gan_fx_else_pair_mapbox_green))
 }
 
-// OPEN, observed accepted: Map<K, V> formal against an Optional<Int> actual, and List<T> formal against a Map actual,
-// compile with no blocking diagnostic beyond the matched-head fixture. These pin the current silent acceptance, not a wall;
-// they flip when the PR-2 refusal of a generic still free after binding lands.
 test fn arity_n_else_map_formal_optional_actual_open_accepted() -> Bool {
   gan_same_blocking(base: gan_census(source: gan_fx_else_map_opt_green), other: gan_census(source: gan_fx_else_map_opt_red))
 }
@@ -262,15 +229,6 @@ test fn arity_n_else_pair_formal_mapbox_actual() -> Bool {
   gan_refused_arg(green: gan_census(source: gan_fx_else_pair_mapbox_green), red: gan_census(source: gan_fx_else_pair_mapbox_red), param: "p")
 }
 
-// ONE FORM ON BOTH SIDES (gunbc#14594 regression). A list element read through `.last()` arrives as the
-// coproduct's DECLARATION (Disj, one child per variant), while the generic formal ApOutcome<R, C> is an
-// application with one child per type argument. Equal arity alone let unify_generic_child_pairs bind R to
-// the variant ApEstablished, and the match over the receipt's own variants refused `variant not found in
-// type ApOutcome`. This source is correct code; at #14594 through main 476be2f5386d it drew blocking rows
-// (the live specimen: every arm of gunbc.machine_intake.arrival_converge
-// arrival_prefix_outcomes_through_bmc_secure). R stays free on this route, which is the class
-// gunbc.recurring_failure_mode unbound_generic_reaches_conformance_unjudged records; this claim pins only
-// that a form mismatch binds nothing.
 test fn arity_n_ctl_declaration_actual_binds_no_variant() -> Bool {
   gan_blocking_count(source: gan_ctl_declaration_actual_source) == 0
 }

@@ -33,23 +33,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data megarac_operations: List<MegaRacOperation> = [MegaRacVirtualMediaAttach, MegaRacKvmCanvasStill, MegaRacSdrSocketNaming]
 
-// The operations with an executed standing at the committed 0.32 build. The KVM canvas still has none: the only
-// KVM receipt sits across the reflash, so production admission refuses it.
-
-// THE INHABITANCE CLAIM, AND IT ASSERTS THE ROUTE. The one managed row, mtcollins1, is admitted for every
-// MegaRAC operation with an executed standing at its build (the KVM canvas still has none and is refused),
-// and each carrier's endpoint, account and firmware are its binding's
-// own: the endpoint the binding observed, the account the binding carries, and the firmware that
-// observation read. Its observed family turning OpenBMC, its build changing, or its secure standing
-// going Absent turns this red.
 test fn w_the_real_row_is_admitted_for_each_megarac_operation_through_its_binding() -> Bool {
   let hosts = managed_hosts()
   count(hosts) == 1
     && hosts |> all(h => (h.host as String) == (operator_host_mtcollins1 as String)
       && megarac_operations |> all(op => match admit_megarac_host_at_current_build(evidence: committed_evidence(), host: h, operation: op) {
         MegaRacHostAdmitted { host: a } =>
-          // The carrier names the host, and its route is the binding's own: the endpoint the binding
-          // observed, the account read through the binding, and the firmware that same observation read.
           (a.host.host as String) == (operator_host_mtcollins1 as String)
             && a.firmware.family == AmiMegaRac
             && (a.firmware.raw_version as String) == (bmc_control_route_observation(route: a.route).identity.firmware.raw_version as String)
@@ -85,14 +74,10 @@ fn refused_for_every_operation(h: ManagedHost, refused: fn(MegaRacHostAdmission)
   megarac_operations |> all(op => refused(admit_megarac_host(host: h, operation: op)))
 }
 
-// THE SAME DISCRIMINATION AT THE GATE THE PRODUCTION CALLERS USE: the committed evidence carries the
-// build this repository actually read, so a forged row is judged against the build it would have to claim.
 fn refused_at_the_build_the_evidence_reads(h: ManagedHost, refused: fn(MegaRacHostAdmission) -> Bool) -> Bool {
   megarac_operations |> all(op => refused(admit_megarac_host_at_current_build(evidence: committed_evidence(), host: h, operation: op)))
 }
 
-// RED: THE SAME BOUND CONTROLLER, OBSERVED AS OPENBMC. Everything else of the real row is kept; the
-// observation's family is the only change, and every MegaRAC operation refuses it by family.
 test fn w_a_controller_observed_as_openbmc_is_refused_for_every_megarac_operation() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -106,8 +91,6 @@ test fn w_a_controller_observed_as_openbmc_is_refused_for_every_megarac_operatio
   }) && count(managed_hosts()) == 1
 }
 
-// RED: THE SAME HOST WITH ITS CONTROLLER UNOBSERVED. There is no family to read, and every operation
-// refuses it as unbound, before any request.
 test fn w_a_controller_whose_family_is_unobserved_is_refused_for_every_megarac_operation() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -121,9 +104,6 @@ test fn w_a_controller_whose_family_is_unobserved_is_refused_for_every_megarac_o
   }) && count(managed_hosts()) == 1
 }
 
-// RED: A MEGARAC CONTROLLER OF ANOTHER BUILD. The family is still MegaRAC; the raw firmware is the one
-// Mt. Jade's controller reports (gunbc.machine_intake.mtjade1_access_observation), a build none of these
-// operations was executed on, so each refuses it by build and names the build.
 test fn w_a_megarac_build_no_operation_was_executed_on_is_refused_for_every_operation() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -137,10 +117,6 @@ test fn w_a_megarac_build_no_operation_was_executed_on_is_refused_for_every_oper
   }) && count(managed_hosts()) == 1
 }
 
-// RED: CONTROLLER A'S SECURED ACCOUNT BESIDE CONTROLLER B'S ACCESS (the cut-0 join). The real row's
-// secure standing is kept and its access observation is re-pointed at another controller; no MegaRAC
-// carrier is minted, so the media attach, the viewer and the sensor read -- which take their endpoint
-// and account only from a carrier -- cannot drive B with A's account.
 test fn w_a_secured_account_beside_another_controllers_access_is_admitted_for_no_operation() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -154,8 +130,6 @@ test fn w_a_secured_account_beside_another_controllers_access_is_admitted_for_no
   }) && count(managed_hosts()) == 1
 }
 
-// RED: A HOST THAT IS NOT MANAGED. mtjade1 has no row (docs/plans/managed-host-untangle.md: its absence
-// is the honest standing), so a procedure reached by its name refuses it for every operation.
 test fn w_a_host_that_is_not_managed_is_refused_for_every_operation() -> Bool {
   megarac_operations |> all(op => match megarac_host_admission_in(hosts: managed_hosts(), host: "mtjade1", operation: op) {
     MegaRacHostRefused { cause: MegaRacHostNotManaged { host: x } } => (x as String) == "mtjade1"
@@ -163,11 +137,6 @@ test fn w_a_host_that_is_not_managed_is_refused_for_every_operation() -> Bool {
   }) && count(managed_hosts()) == 1
 }
 
-// RED: ANOTHER PRODUCT LINE REPORTING THE SAME BUILD. The real row's binding is kept and its observed
-// baseboard becomes the Mt. Jade board (a different bound authority), at whatever build the row's own
-// observation names: family and raw version match the Mt. Collins controller exactly, and every operation
-// still refuses -- the committed receipts were executed on the board the READING of the current build
-// names, and a row observing a different board cannot inherit them.
 test fn w_another_baseboard_at_the_same_megarac_build_is_refused_for_every_operation() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -185,10 +154,6 @@ fn fixture_evidence(label: String) -> EvidenceRef {
   EvidenceRef { label: label as NonEmptyStr, digest: Sha256Hash(Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }) }
 }
 
-// RED (THE CURRENT-BUILD GATE, SHADOW): THE REAL ROW, A READING OF ITS OBSERVED 0.32 BUILD, EXECUTED
-// EVIDENCE AT 0.32, AND A LATER RECORDED TRANSITION TO 0.45.3. The production admission would admit it
-// (that is the declared drop); the current-build gate mints no carrier for any operation and names the
-// two builds, before any request.
 test fn w_a_historical_observation_beside_a_known_later_build_mints_no_carrier() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -207,8 +172,6 @@ test fn w_a_historical_observation_beside_a_known_later_build_mints_no_carrier()
   })
 }
 
-// THE SHADOW GATE'S CONTROL: when the latest reading IS the observed build and the operation was
-// executed at it, the gate admits -- so the refusal above is the transition's, not the gate's default.
 test fn w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -224,21 +187,6 @@ test fn w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_
   })
 }
 
-// THE COMMITTED EVIDENCE THROUGH THE SHADOW GATE, as the staged cut-over sees it AFTER the re-key: the
-// bound observation is still the 2026-08-31 PROBE at 0.32, and the CURRENT build is now what boot run
-// 40082618814's retained hpm check READ on 2026-10-24 -- the controller reports APP "0.45 03000000", so
-// the derived identity is raw "0.45". Every operation still refuses as not current, which is exactly what
-// the PR says out loud: THE NEXT BOOT STILL REFUSES AT ATTACH until the operator cuts the bound
-// observation over. Two discriminations: the current build is the DERIVED "0.45", never the vendor page's
-// "0.45.3" (nothing machine-reads the page label any more), and the observed side is still the stale "0.32"
-// probe -- a "fix" that updated the bound observation here would silently cut the machine over inside a
-// witness module and go red on this arm.
-// THE GATE STILL REFUSES AN OBSERVATION THAT IS STALE AGAINST THE COMMITTED EVIDENCE -- NOW AGAINST A
-// FORGED ROW, NOT THE PRODUCTION ONE. This claim used to be about the real row: its access observation
-// named the 2026-09-05 0.32 intake probe while the committed evidence read 0.45 off the controller, so every
-// operation refused with MegaRacObservationNotCurrent. The cutover moved the real row onto the machine-read
-// build, so patching this claim to agree would have deleted its teeth -- it now FORGES the stale state: the
-// same host, its observation's identity put back on the probe's 0.32.
 test fn w_an_observation_stale_against_the_committed_evidence_is_refused_as_not_current() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -260,10 +208,6 @@ test fn w_an_observation_stale_against_the_committed_evidence_is_refused_as_not_
     && count(managed_hosts()) == 1
 }
 
-// RED: ONE HOST'S ACCOUNT CANNOT BE DRIVEN AT ANOTHER CONTROLLER. The real lookup releases the account
-// only to a caller driving the controller the binding observed; a caller naming another endpoint gets
-// nothing, and a row whose secured account sits beside another controller's access releases nothing to
-// either controller.
 test fn w_an_account_is_released_only_with_the_controller_it_was_bound_to() -> Bool {
   managed_hosts() |> all(h => match h.access {
     BmcAccessUnobserved { endpoint: _ } => false
@@ -281,27 +225,8 @@ test fn w_an_account_is_released_only_with_the_controller_it_was_bound_to() -> B
 }
 
 
-// ════════════════════════════════════════════════════════════════════════════════════════════
-// THE LEDGER UNDER TEST: the one committed evidence bundle production reads (gunbc.machine_intake
-// .megarac_operation_evidence) — never a fixture, so these claims see exactly what a boot sees.
 fn committed_evidence() -> MegaRacOperationEvidence { mtcollins1_megarac_operation_evidence() }
 
-// STEP 0 OF THE CURRENT-BUILD CUTOVER — THE TRIGGER, TESTED BEFORE ANY SWITCH (manager: RED-first,
-// aim to retire gunbc.rung_drop.megarac_operations_admitted_through_a_superseded_build_observation).
-// The drop row retires only when its restoration_trigger holds: a COMMITTED READING of the current
-// build; a receipt per operation JOINING that reading with no transition between; and every caller
-// switched at once with the boot still admitted. These three claims are that trigger, written against
-// the reading already on file (boot run 40082618814's committed hpm check, minted by #15140). They
-// are the RED this cutover must turn green, and the witness is written FIRST so the RED is seen before
-// any caller moves.
-// ════════════════════════════════════════════════════════════════════════════════════════════
-
-// TRIGGER CLAUSE 1, THE COMMITTED READING. The evidence on file already knows a machine-read current
-// build for mtcollins1's controller, and it is the reading — not the transition's wanted build, and
-// not the vendor page label. If the committed hpm check were dropped from the ledger the current build
-// would fall back to CurrentBuildKnownUnread (the reflash's wanted image, never machine-read) and this
-// goes red; if any row started naming the page label 0.45.3 it goes red; if a NEWER reading of another
-// build lands, latest_reading changes and the claim must be re-read against the truth, not patched.
 test fn w_the_committed_evidence_reads_a_machine_read_current_build_for_mtcollins1() -> Bool {
   match megarac_current_build(evidence: committed_evidence(), endpoint: mtcollins1_endpoint) {
     CurrentBuildRead { reading: r } =>
@@ -313,17 +238,8 @@ test fn w_the_committed_evidence_reads_a_machine_read_current_build_for_mtcollin
   }
 }
 
-// TRIGGER CLAUSE 2, THE RECEIPTS JOIN THAT READING. For EVERY operation the boot admits for — media
-// attach, KVM canvas still, SDR socket naming — there is a standing that grounds the operation AT THE
-// MACHINE-READ identity, which the join (gunbc.host.megarac_operation_standing) minted and nothing
-// else can: same controller, no reflash transition between receipt and reading, no reading of another
-// build between them. This is exactly what the drop row's trigger demands before it dissolves. RED
-// today for any operation whose receipt sits across the reflash or never existed (the KVM still has no
-// receipt at this build at all — see the inheritance claim above), and RED if the receipts stop joining.
 test fn w_every_admitted_operation_has_a_receipt_joining_the_committed_reading() -> Bool {
   match mtcollins1_current_build_identity {
-    // NO MACHINE-READ IDENTITY TO JOIN AGAINST: the trigger's second clause cannot hold, and this
-    // claim says so rather than grounding operations against a stand-in build.
     Absent => false
     Present { value: current_build } => {
       let standings = megarac_operation_standings(evidence: committed_evidence())
@@ -335,21 +251,6 @@ test fn w_every_admitted_operation_has_a_receipt_joining_the_committed_reading()
   }
 }
 
-// TRIGGER CLAUSE 3, EVERY CALLER SWITCHED AT ONCE WITH THE BOOT STILL ADMITTED. The shadow gate — the
-// admission the cutover switches the five production callers to — admits mtcollins1 for every operation
-// AT THE MACHINE-READ BUILD, AND the boot selection still admits, so the switch cannot trade a working
-// boot for a clean ledger. This is the RED OF REDS for the cutover: the sibling claim above
-// (w_the_committed_mtcollins1_evidence_is_refused_by_the_shadow_gate_as_not_current) proves that TODAY
-// this gate refuses every operation with observed 0.32 against current 0.45 — the bound observation
-// still names the 2026-09-05 0.32 probe. Switching callers before the observation is cut over would
-// refuse EVERY operation and stop the boot: this claim, run before the cutover, is exactly what says so.
-// It goes green only when the observation is cut over with the switch, in the same transition — the
-// drop row's 'every caller switched at once' clause, tested rather than trusted.
-//
-// THIS IS HOW IT READS AFTER THE CUTOVER, and the history above is kept deliberately: the switch and the
-// observation moved in ONE transition, so the clause that was the RED is now the gate the cutover has to
-// keep green. The forged-stale claim w_an_observation_stale_against_the_committed_evidence_is_refused_as_
-// not_current is what replaced the old red, so the refusal is still witnessed rather than deleted.
 test fn w_the_switch_admits_every_operation_at_the_machine_read_build_and_the_boot_still_admits() -> Bool {
   match mtcollins1_current_build_identity {
     Absent => false
@@ -367,4 +268,3 @@ test fn w_the_switch_admits_every_operation_at_the_machine_read_build_and_the_bo
     }
   }
 }
-

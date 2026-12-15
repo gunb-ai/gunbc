@@ -41,10 +41,6 @@ fn host_identity_observation_typed(row: HostIdentityObservationRow) -> HostIdent
   }
 }
 
-// ONE HOSTNAME READ. The parse -- trim the stdout, and an empty stdout is no hostname -- lives in
-// gunbc.hostname_read's shared capture, not in a second copy here. This module only turns a capture into the
-// typed observation. A caller holding raw stdout reads the capture as a success; the empty-stdout arm still
-// refuses.
 fn host_identity_observation_from_stdout(stdout: String, probed_at: NonEmptyStr) -> HostIdentityObservation? {
   match hostname_short_value_from_stdout(success: true, stdout: stdout) {
     HostnameShortCaptured { value: value } =>

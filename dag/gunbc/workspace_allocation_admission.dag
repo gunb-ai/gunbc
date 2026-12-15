@@ -17,11 +17,6 @@ import gunbc.auth.request_authentication { RequestAccessPath,
   human_authentication_decision, csrf_write_decision, deployment_path_decision, write_refused,
 }
 
-// Enrollment is stable-principal policy supplied by the administrator, never email comparison.
-// Each enrolled owner carries the server-side reference of the one guest public key enrolled for
-// it. The roster and catalog are administrator-authored and unadmitted; only workspace_policy_admit
-// mints the policy every consumer reads, so a request names no key, path or OpenSSH option and a
-// shared, duplicated or dangling enrollment cannot reach any consumer.
 type WorkspaceOwnerEnrollment { principal: PrincipalRef, public_key_ref: NonEmptyStr, ssh_access: WorkspaceSshAccess }
 type WorkspaceEnrollmentRoster { enrollments: List<WorkspaceOwnerEnrollment> }
 type WorkspacePublicKeyCatalogRow { reference: NonEmptyStr, key: SshPublicKey }
@@ -30,11 +25,6 @@ type WorkspacePolicyAdmission
   = WorkspacePolicyAdmitted { policy: WorkspaceAuthorizationPolicy }
   | WorkspacePolicyRefused { reason: String }
 
-// The join is one-to-one at identity grain: each principal once, each reference owned by one
-// principal, each reference naming exactly one catalog key, every catalog key serving exactly one
-// enrollment, and no key identity (algorithm plus canonical material; the comment is presentation
-// only) shared between references. Every key must be one well-formed ssh-ed25519 blob whose comment
-// cannot open another authorized_keys record. Nothing is deduplicated or reordered.
 fn workspace_policy_admit(roster: WorkspaceEnrollmentRoster, catalog: List<WorkspacePublicKeyCatalogRow>) -> WorkspacePolicyAdmission {
   let enrolled = count(roster.enrollments)
   let refs = map(roster.enrollments, e => e.public_key_ref as String)
@@ -70,8 +60,6 @@ fn workspace_owner_enrollment(policy: WorkspaceAuthorizationPolicy, owner: Princ
   first(filter(policy.enrollments, e => principal_ref_eq(a: e.principal, b: owner)))
 }
 
-// Owner discovery is the enrolled roster: the consumer and controller reread exactly these
-// ledgers, never a principal named by a plan or a directive that the policy does not enroll.
 fn workspace_enrolled_owners(policy: WorkspaceAuthorizationPolicy) -> List<PrincipalRef> {
   map(policy.enrollments, e => e.principal)
 }
@@ -139,7 +127,6 @@ fn workspace_mutation_admission(
   )
 }
 
-// The browser never supplies ownership, image identity, key enrollment, or lease policy.
 type WorkspaceRequestAdmission
   = WorkspaceRequestAdmitted { request: WorkspaceRequest }
   | WorkspaceRequestAdmissionRefused { decision: AccessDecision }
@@ -174,9 +161,6 @@ fn workspace_request_admit(
   }
 }
 
-// The request-shape policy every producer shares once its owner is authorized: canonical lease
-// instants within the lease bound and a supported profile. Ownership is the caller's admitted
-// principal; image, key and lease policy are server authorities, never caller-chosen.
 fn workspace_request_compose(owner: PrincipalRef, observed_at: Timestamp, expires_at: Timestamp,
   idempotency_key: WorkspaceAllocationId, profile_wire: String,
   pinned_image: NonEmptyStr, enrolled_public_key_ref: NonEmptyStr) -> WorkspaceRequestAdmission {

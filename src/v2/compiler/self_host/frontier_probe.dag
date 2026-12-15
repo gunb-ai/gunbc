@@ -119,30 +119,11 @@ data frontier_probe_coverage_refused_reason: Symbol = ^frontier_probe_coverage_r
 
 data frontier_probe_empty_ingest_reason: Symbol = ^frontier_probe_empty_ingest
 
-// An empty ingest is the absence of a closure, never a closure containing nothing; the two have
-// different remedies. MEASURED: an over-cap manifest emits SourceRootManifestElided with
-// produced_row_count 0 and host_source_root_ingest = Empty, and this entry answered
-// ^resolve_module_not_found with cause MissingModuleIdentityUnavailable — a survey row asserting the
-// module is missing when its sources were never supplied. Executed against
-// src/v2/compiler/resolve.dag at 71 reads against the 64 cap. frontier_probe_coverage_gate
-// already classifies this correctly but guards only the discovery path; this entry receives the
-// ingest directly and never consults coverage, so the conflation was reachable from every
-// from_ingest caller. RESIDUE: emptiness is decidable here and coverage is not, because this entry
-// is not given the SourceRootCoverage — a PARTIAL closure still answers, and a wrong-but-populated
-// ingest is outside this wall. Dissolve-on: the entry takes the coverage receipt beside the ingest
-// and routes it through frontier_probe_coverage_gate, making this refusal one arm of that gate.
-
 type FrontierProbeCoverageGate
   = FrontierProbeCoveragePermitted
   | FrontierProbeCoverageBlocked { coverage: SourceRootCoverage }
 
 data frontier_probe_subject_digest_mismatch_reason: Symbol = ^frontier_probe_subject_digest_mismatch
-
-// Single ingest authority for frontier probe (operator ruling 2026-08-04):
-// FrontierProbeDiscoveredClosureSubject carries ONE sealed closure (refs + population_digest +
-// entry bound at seal). Host manifest consumption verifies receipt digest matches the sealed
-// population before probe execution. Population gates run read-through with content-hash
-// verification. FrontierProbeFixture is explicit hermetic harness ingest.
 
 type FrontierProbeIngestSubject
   = FrontierProbeDiscoveredClosureSubject {
@@ -285,18 +266,6 @@ fn frontier_probe_read_failure_reason(result: SourceRefReadResult) -> Symbol {
   }
 }
 
-// THE NAME COMES FROM THE REFUSAL ITSELF, read out of the slot that survives a located caller. The probe
-// once re-folded the whole ingest (`program_assembly_fold_ingest` -> `validate_module_roots` ->
-// `module_root_lookup`) to rediscover a name the caller had already named: a second authority for the missing
-// module, able to disagree with the refusal it was reporting, and it re-derived the answer only for the one
-// reason the caller had already named (gunbc.design_argument::single_authority: each fact lives in exactly one place).
-// `v2.compiler.name_resolve`'s `resolve_module_not_found_diagnostic_from_missing` mint carries the requested
-// name in the diagnostic's `correction`, which is the slot a located caller cannot overwrite:
-// `admit_imported_module_existence` re-stamps `at` with the import's authored locus -- correctly, since that
-// is the only position the requester can be pointed at -- and drops whatever `at` cited. Reading `at` here
-// would therefore lose the name on exactly the admission route this probe reports on. A not_found reached
-// from a route that carries no name yields Absent: the receipt then says the identity is unavailable instead
-// of inventing one by re-folding.
 fn frontier_probe_missing_module_from_diagnostic(d: NonEmptyDiagnostics) -> Optional<QualifiedName> {
   let fatal = diagnostics_fatal(d: d)
   match fatal.correction {

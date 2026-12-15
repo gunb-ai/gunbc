@@ -1,0 +1,13 @@
+module gunbc.planning.piece.work_exec_6_one_ledger_per_host
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece.fabric_admission_and_delegation { fabric_admission_and_delegation }
+import gunbc.planning.piece.work_exec_5_ci_verdict_from_receipt { work_exec_5_ci_verdict_from_receipt }
+
+data work_exec_6_one_ledger_per_host: Piece = Piece {
+  id: pid(s: "work-exec-6-one-ledger-per-host"),
+  name: "Every consumer on a host is charged against one capacity ledger",
+  produces: [changes(module_path: "gunbc.compute.host_capacity", decl_name: "HostCapacityPool"), creates(module_path: "test.claim.compute.host_capacity_one_ledger_witness")],
+  needs: [fabric_admission_and_delegation.id, work_exec_5_ci_verdict_from_receipt.id],
+  checks: [owed_tests(module_path: "test.claim.compute.host_capacity_one_ledger_witness")],
+}

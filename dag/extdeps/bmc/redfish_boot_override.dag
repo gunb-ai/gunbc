@@ -19,13 +19,6 @@ import extdeps.bmc.types {
   redfish_boot_target_wire, redfish_boot_override_enabled_wire, redfish_boot_override_mode_wire,
 }
 
-// THE ComputerSystem `Boot` OBJECT, READ (DMTF ComputerSystem schema: BootSourceOverrideEnabled,
-// BootSourceOverrideMode, BootSourceOverrideTarget and its @Redfish.AllowableValues annotation). The
-// members' wire spellings are extdeps.bmc.types' (redfish_boot_target_wire and siblings); this module
-// only reads them back through those same functions, so a spelling lives once. An AllowableValues token
-// that is not a member this model carries -- a DMTF member not yet modeled, or a vendor's own token -- is
-// kept by its spelling and never dropped, so a consumer can see what the service offered and this model
-// cannot name.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -45,7 +38,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// The members this model carries, in one roster each, read back through the wire functions.
 data redfish_boot_targets_modeled: List<RedfishBootSourceOverrideTarget> = [
   BootTargetNone, BootTargetPxe, BootTargetHdd, BootTargetCd, BootTargetUsb, BootTargetBiosSetup, BootTargetDiags, BootTargetUefiHttp,
 ]
@@ -121,8 +113,6 @@ fn mode_then(boot: JsonValue, enabled: RedfishBootSourceOverrideEnabled, target:
   }
 }
 
-// The ComputerSystem body's Boot object. A system that publishes no Boot object refuses: absence is not
-// "no override".
 fn redfish_boot_override_of_system(body: String) -> ObservationAttempt<RedfishBootOverrideReading, NonEmptyStr> {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: g } => ObservationRefused { cause: concat("the ComputerSystem body is not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }

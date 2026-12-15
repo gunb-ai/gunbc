@@ -10,59 +10,12 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE EXECUTING CONSUMER FOR fixtures.if_join_pool_binding.
-//
-// gunbc.recurring_failure_mode binding_chosen_by_pool_membership_rather_than_by_the_declared_rule
-// committed its isolating synthetic rather than describing it. This file is the routing, and it
-// adds no new specimen: the bytes it compiles are read from those four files, so the fixture stays
-// the single authority for the specimen and this row is its consumer (gunbc.design_argument::single_authority, section 3c).
-//
-// WHAT IT WITNESSES IS THE INVARIANT, NOT A MESSAGE. The row names it IRRELEVANT-SCOPE EXTENSION
-// INVARIANCE: for source S with resolved closure C, an environment E1 derived from C and an E2
-// that is E1 plus declarations UNREACHABLE from S must typecheck S the same. Both manifests below
-// supply the SAME BYTES of declaring_module -- one read, handed to both -- and differ only in
-// whether colliding_module is a member.
-//
-// WHY THE MANIFEST INSTRUMENT AND NOT THE CLI COMMAND THE ROW QUOTES. Both are real; only one
-// executes on the merge path. gunbc.instruments.multi_module_compile_fixture compiles a caller-authored source
-// vector with NO module index and NO corpus roots, so the pool is EXACTLY the manifest.
-//
-// THIS PR LANDS THE PRODUCT-CHANNEL REPAIR with this consumer. The collided manifest used to refuse
-// at the if-join; that refusal was the harm, not a contract. After on-chain widening (locals and
-// imports, not the pool), declaring_module compiles clean under BOTH manifests. A later revert
-// of that carve-out makes the with-collision arm red again. Remaining channels of the class stay open.
-//
-// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
-// hands the SAME tree-file bytes to the tested runner realization through a hermetic manifest
-// (family B), each module entering at its own path. `if_join_completed_clean` (Completed arm: no
-// diagnostics, emitted files, positive module count) becomes `row_completed_emission`, the same
-// completed-emission bracket.
-
 data if_join_declaring_path: String = "fixtures/if_join_pool_binding/declaring_module.dag"
 data if_join_colliding_path: String = "fixtures/if_join_pool_binding/colliding_module.dag"
 data if_join_with_collision_path: String = "fixtures/if_join_pool_binding/closure_with_collision.dag"
 data if_join_without_collision_path: String = "fixtures/if_join_pool_binding/closure_without_collision.dag"
 
 
-// Only a SUCCESSFUL read supplies fixture bytes. The deleted builtin refused when the read
-// reported success=false; Filesystem.Read answers success:false with EMPTY content, so the
-// success channel must be consumed and a failed read must never become a silently compiled
-// empty specimen. WHY THE CLAIM READS AT ALL: the runner's typed read-refusal channel
-// (`FixtureCheckRefusal::FixtureFileUnreadable`, cli_run/fixture_row_route.rs:1503) is wired
-// only for `TreeFileFixtureContent` modules, and `tree_file_fixture_module` pins the module
-// path to the single emit-check entry path (instruments/multi_module_compile_fixture.dag:679),
-// so it cannot supply the SIBLING modules of a multi-module manifest, which must each enter
-// at their own path via `inline_fixture_module_at`. There is therefore no runner-side reader
-// for this fixture, and no claim-author-invocable could-not-observe route exists on this lane
-// -- stated for the reviewer rather than hidden behind a marker. This file takes the
-// established fail-closed idiom for a failed host file operation (cf.
-// captured_stream_trim_witness: `if put.success == false { false }`), strengthened for a
-// fixture supplier: a failed read injects a GUARANTEED-BLOCKING sentinel declaration (an
-// unresolved return type) instead of bytes. The manifest then refuses at compile, so
-// `row_completed_emission` fails and the claim reads DID-NOT-HOLD -- a refusal naming itself
-// through the failed row, never a green earned on empty content. For the two compile claims a
-// DNH from failed acquisition is not a compiler-defect signal; it indicts the acquisition lane. The readability witness
-// below goes red on the same event and localizes the cause.
 fn if_join_text(path: String) -> String {
   let read = Filesystem.Read(path: path)
   if read.success {
@@ -97,16 +50,6 @@ fn if_join_without_collision_manifest() -> RunnerFixtureManifest {
   )
 }
 
-// THE FAILED-ACQUISITION GATE (round-4 review): this claim reads each of the FOUR files ONCE,
-// directly through the existing `if_join_*_path` declarations, and consumes
-// Filesystem.Read.success on all four, so a failed read cannot keep it HELD on the supplier's
-// sentinel bytes. A successful read of an EMPTY file must also fail here: success alone would
-// pass on an empty closure file, so the four nonempty-content checks are conserved from the
-// original, beside the two content markers. A DNH from failed acquisition is not a
-// compiler-defect signal -- it indicts the acquisition lane, and the two compile claims below
-// carry their sentinel for that reason. The red controls break a path constant: the broken-path
-// probes show this claim and the manifests FAIL CLOSED on a broken path; they do not show the
-// sentinel is necessary.
 test fn the_fixture_modules_are_readable() -> Bool {
   let declaring = Filesystem.Read(path: if_join_declaring_path)
   let colliding = Filesystem.Read(path: if_join_colliding_path)
@@ -124,8 +67,6 @@ test fn the_fixture_modules_are_readable() -> Bool {
     && string_contains(s: colliding.content, pattern: "type PoolSpecimenSquare")
 }
 
-// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
-// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
 test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> CompileFixtureRow {
   let fx = if_join_with_collision_manifest()
   rows_all([
@@ -134,8 +75,6 @@ test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> 
   ])
 }
 
-// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
-// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
 test fn the_same_declaring_module_compiles_clean_without_the_pool_member() -> CompileFixtureRow {
   let fx = if_join_without_collision_manifest()
   rows_all([

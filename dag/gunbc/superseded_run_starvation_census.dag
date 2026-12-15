@@ -100,18 +100,6 @@ fn dead_head_start_standing(
   }
 }
 
-// dead_run_attempt RECORDS WHICH ATTEMPT THE JOB COUNTS DESCRIBE, and it exists because they did
-// not say. github.WorkflowRuns.ListJobs pins filter=latest into its query, so every count below is
-// about the LATEST attempt of the superseded run -- not necessarily the attempt that was executing
-// when it was superseded, which is the one a starvation measurement is about. A run withheld on
-// attempt 1 and released on attempt 2 reports the release's jobs here.
-//
-// THIS CHANGE DOES NOT ALTER WHICH ATTEMPT IS READ. Changing that would change what this census
-// measures, and the module does not state its intent precisely enough for that to be a safe
-// unilateral edit. It makes the existing behaviour SAYABLE instead: a consumer can now see that a
-// row describes attempt N, where before the row described an unnamed attempt and read as though it
-// described the run. An exact-attempt read is available as
-// github.WorkflowRuns.ListAttemptJobs when this census's owner decides which attempt it wants.
 type RefreshedPair {
   pair: SupersededRunPair
   dead_run_attempt: Int
@@ -199,9 +187,6 @@ type CensusResult
 
 data census_subject: NonEmptyStr = "gunbc.superseded_run_starvation_census"
 
-// A REFUSED GITHUB READ ENDS THE CENSUS AS A NAMED REFUSAL. Every read here yields a RestResult, and
-// a census assembled around a page or a job list that was never read would report a measurement of
-// runs it did not observe, so the refusal is carried to CensusReadRefused with the operation named.
 fn census_read_refusal_cause(operation: String, refusal: RestRefusal) -> NonEmptyStr {
   match refusal {
     RestStatusRefused { status, body } =>
@@ -304,10 +289,6 @@ fn collect_runs_after_first_page(
   }
 }
 
-// THE LIVE LOOP OVER std.page_fold, WRITTEN HERE BECAUSE A PAGE READ CAN REFUSE. page_fold_pump takes
-// a fetch that must answer a PageObservation, which leaves a refused read nothing honest to return;
-// this drives the same page_fold_demand / page_fold_observe / page_fold_finish steps and ends on a
-// refused page with RunListingRefused instead of observing a page that was never read.
 fn pump_run_pages(
   state: PageFoldState<WorkflowRun>,
   first_page_runs: List<WorkflowRun>,
@@ -857,7 +838,6 @@ fn collect_cancellation_rows(pairs: List<SupersededRunPair>, refreshed: List<Ref
   collect_cancellation_rows_into(pairs: pairs, refreshed: refreshed, reversed: [])
 }
 
-// TAIL POSITION: rows ride a reversed accumulator (a cons per row) and are reversed once at the end.
 fn collect_cancellation_rows_into(pairs: List<SupersededRunPair>, refreshed: List<RefreshedPair>, reversed: List<CancellationRow>) -> List<CancellationRow> {
   match pairs {
     Empty {} => list_reverse(xs: reversed)
@@ -969,8 +949,6 @@ fn refresh_pairs(
   refresh_pairs_into(auth_token: auth_token, owner: owner, repo: repo, pairs: pairs, reversed_done: [], reversed_truncated: [])
 }
 
-// TAIL POSITION: refreshed pairs and truncations ride reversed accumulators, reversed once at the end;
-// a refused read stops the walk with its cause, exactly as the nested match did.
 fn refresh_pairs_into(
   auth_token: Secret,
   owner: String,

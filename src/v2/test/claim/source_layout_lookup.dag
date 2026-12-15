@@ -51,19 +51,6 @@ import v2.compiler.source_authority {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WITNESSES FOR THE GENERIC STORAGE LOOKUP AND LAYOUT CHECK (gunbc.plans.source_layout_authority (deleted 2026-11-08)).
-// Both are folds over SUPPLIED observations -- a probe per candidate file, a header per
-// enumerated file -- so each control states the shape the host would hand the fold and asserts the
-// fold's decision; nothing here walks a tree. The pairing obligation (gunbc.design_argument::witness_one_interface, a witness
-// discriminates at one interface) is carried by the native layout-check and parse-all verbs, which
-// run the same folds over the real repository on `witnesses`: deleting that integration would not
-// fail THIS file, which is why it names no repository path.
-//
-// Every refusal control pins the KIND of the one refusal it expects, not a count: a count of one
-// is satisfied by any refusal, and a fold that refused for the wrong reason would pass it.
-
-// The declared rows are invented like everything else here: `a` and `a.b` for the dag-tree controls, `v2`
-// and `v2.std` for the v2 tree, and `test.claim` for the cross-tree positive control. `undeclared` has no row.
 fn layout() -> SourceStorageLayout {
   source_storage_layout(
     namespace_roots: [StorageNamespaceRoot { namespace: "v2", tree: V2Tree {}, elides_namespace: true }],
@@ -73,10 +60,6 @@ fn layout() -> SourceStorageLayout {
   )
 }
 
-// The reader the acquirer's lookup takes (v2.compiler.module_acquisition acquisition_header_reader),
-// over the prepared lexer and grammar every claim shares (v2.compiler.program_assembly
-// dag_prepared_lex, dag_prepared_grammar). A grammar that does not prepare reads as void, which
-// refuses every header, so no control below can pass over a reader that read nothing.
 fn header_reader() -> ModuleHeaderReader {
   module_header_reader(
     lex: dag_prepared_lex(),
@@ -95,14 +78,10 @@ fn v2_file(path: String) -> ModuleFileRef {
   ModuleFileRef { tree: V2Tree {}, relative_path: path }
 }
 
-// ---- lookup by name ------------------------------------------------------------------------------
-
 test fn lookup_candidates_are_the_prefixes_longest_first() -> Bool {
   reference_prefixes(reference: "a.b.c") == ["a.b.c", "a.b", "a"]
 }
 
-// `a.b.c.d` is read longest prefix first: a.b.c.d (Absent), then a.b.c (Present) wins, and a.b is
-// never consulted for the answer even though it is also present.
 test fn lookup_longest_present_prefix_wins() -> Bool {
   match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b.c.d", observed: [
     ModuleFileAbsent { file: dag_file(path: "a/b/c/d.dag") },
@@ -135,8 +114,6 @@ test fn lookup_absent_prefix_falls_back_to_the_shorter_one() -> Bool {
   }
 }
 
-// A refused read at a longer prefix ends the lookup: falling back to the shorter prefix would
-// answer a question the host could not ask, which is the widening gunbc.design_argument::fail_closed forbids.
 test fn lookup_refused_read_refuses_instead_of_falling_back() -> Bool {
   match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b.c.d", observed: [
     ModuleFileAbsent { file: dag_file(path: "a/b/c/d.dag") },
@@ -169,8 +146,6 @@ test fn lookup_no_present_file_is_an_unknown_module() -> Bool {
   }
 }
 
-// The file's own `module` line is the authority for which module it is: a file at the rule
-// position that declares a different module is a layout defect and refuses, naming both.
 test fn lookup_module_line_disagreeing_with_the_request_refuses() -> Bool {
   match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b", observed: [
     ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "// c\nmodule a.other\n" }
@@ -185,9 +160,6 @@ test fn lookup_module_line_disagreeing_with_the_request_refuses() -> Bool {
   }
 }
 
-// WHAT THE LOOKUP TAKES FROM A FILE'S HEADER (v2.compiler.module_header). The header is read by the real
-// lexer and the grammar's module_header production over the start of the file's tokens, so every
-// control below pins the KIND the lookup answers and, for an agreement, the name it carries.
 fn lookup_kind_of(content: String) -> String {
   match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b", observed: [
     ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: content }
@@ -202,8 +174,6 @@ fn lookup_kind_of(content: String) -> String {
   }
 }
 
-// A file with no token at all declares nothing: the lookup says there is no module line. A file whose
-// first token is not a header is a different fact, and is not mistaken for a missing one.
 test fn lookup_file_without_a_module_line_refuses() -> Bool {
   lookup_kind_of(content: "") == "missing"
     && lookup_kind_of(content: "// only prose\n\n") == "missing"
@@ -215,10 +185,6 @@ test fn lookup_file_whose_first_declaration_is_not_a_header_refuses_with_the_par
     && lookup_kind_of(content: "fn f() -> Bool { true }\n") == "header-refused"
 }
 
-// ACCEPTED SPELLINGS. Whitespace between the tokens, the line terminator and an annotation beside the
-// header are the lexer's to classify, so each reads as the header it is; the positive control is the
-// plain spelling. A trailing annotation never reaches the grammar (it is not a semantic token), and
-// neither do the comment lines around the header.
 test fn lookup_reads_a_header_however_the_lexer_spells_its_trivia() -> Bool {
   lookup_kind_of(content: "module a.b\n") == "resolved:a.b"
     && lookup_kind_of(content: "module   a.b   \n") == "resolved:a.b"
@@ -230,8 +196,6 @@ test fn lookup_reads_a_header_however_the_lexer_spells_its_trivia() -> Bool {
     && lookup_kind_of(content: "// above\nmodule a.b\n// below\n// below again\nfn f() -> Bool { true }\n") == "resolved:a.b"
 }
 
-// A GENUINE MISMATCH IS STILL REFUSED, and by the name the file declares: the answer carries the parsed
-// identity, so the refusal names both modules.
 test fn lookup_refuses_a_header_that_declares_another_module() -> Bool {
   lookup_kind_of(content: "// c\nmodule a.other\n") == "disagrees:a.other"
     && lookup_kind_of(content: "module a.b.c\n") == "disagrees:a.b.c"
@@ -239,10 +203,6 @@ test fn lookup_refuses_a_header_that_declares_another_module() -> Bool {
     && lookup_kind_of(content: "module\ta.other // note\n") == "disagrees:a.other"
 }
 
-// A LATER `module` IS NOT THE HEADER. The header is the first thing the file says, so a comment, a string
-// or a declaration further down that spells `module a.b` is never reached: the first control declares
-// another module and the requested name appears only in a later comment and string; the others have no
-// header at all and a later line that reads like one.
 test fn lookup_never_reads_a_later_string_or_comment_as_the_header() -> Bool {
   lookup_kind_of(content: "module a.other\n// module a.b\ndata s: String = \"module a.b\"\n") == "disagrees:a.other"
     && lookup_kind_of(content: "// module a.b\nfn f() -> Bool { true }\n") == "header-refused"
@@ -250,11 +210,6 @@ test fn lookup_never_reads_a_later_string_or_comment_as_the_header() -> Bool {
     && lookup_kind_of(content: "fn f() -> Bool { true }\nmodule a.b\n") == "header-refused"
 }
 
-// A NAME THAT DOES NOT BEGIN AS A PATH IS REFUSED, and a header's extent is the grammar's: the production
-// reads across line breaks and stops where its path stops, so a header that continues on a later line, or
-// shares its line with the first declaration, is read as it parses -- the spellings an earlier line-bounded
-// reading refused although the grammar accepts them. (v2.test.claim.module_header holds the reading's own
-// controls, including its agreement with the full module parse.)
 test fn lookup_refuses_a_name_that_does_not_begin_a_path() -> Bool {
   lookup_kind_of(content: "module .a.b\n") == "header-refused"
     && lookup_kind_of(content: "module\n") == "header-refused"
@@ -266,11 +221,6 @@ test fn lookup_reads_a_header_across_lines_and_beside_a_declaration() -> Bool {
     && lookup_kind_of(content: "module\na.other\nfn f() -> Bool { true }\n") == "disagrees:a.other"
 }
 
-// THE LAW: header agreement accepts exactly when the parsed module identity equals the requested one.
-// Each case states the module a reader sees in the text (authored here, not derived by the reader under
-// test; an empty name is a file that declares none), and the lookup of `a.b` over it must resolve exactly
-// for the cases that name `a.b`, disagree with the authored name otherwise, and never resolve a file that
-// declares none.
 type HeaderCase {
   content: String
   authored: String
@@ -305,10 +255,6 @@ test fn header_agreement_accepts_exactly_when_the_parsed_identity_is_the_request
   length(xs: header_cases) > 5 && for_all(xs: header_cases, predicate: fn(case) { case_agrees_with_the_lookup(case: case) })
 }
 
-// ADMISSION READS NAMESPACE MEMBERSHIP from the declared rows, and the crossing is decided BEFORE any file is
-// read. The positive control: a module in `test.claim` resolving `v2.std.text.String` crosses between two
-// declared namespaces. The longest candidate, `v2.std.text.String`, lies in `v2.std.text`, which has no
-// row and so stores no module: it is skipped unread (no observation names it), and `v2.std.text` is read.
 test fn lookup_test_to_v2_reference_resolves() -> Bool {
   match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "test.claim.m", reference: "v2.std.text.String", observed: [
     ModuleFilePresent { file: v2_file(path: "std/text.dag"), content: "module v2.std.text\n" }
@@ -343,10 +289,6 @@ fn undeclared_namespace_denial_named(lookup: ReferenceLookup, module: String, pa
   }
 }
 
-// THE RED, differing from the positive control in the importer's namespace alone: `undeclared` has no row,
-// and the crossing refuses fail-closed as CrossTreeNamespaceUndeclared, located at the first
-// storable candidate, with nothing read -- the file is supplied present, so a lookup that read before
-// deciding would resolve it.
 test fn lookup_undeclared_importer_crossing_to_v2_is_denied_before_any_read() -> Bool {
   undeclared_namespace_denial_named(
     lookup: resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "undeclared.m", reference: "v2.std.text.String", observed: [
@@ -357,8 +299,6 @@ test fn lookup_undeclared_importer_crossing_to_v2_is_denied_before_any_read() ->
   )
 }
 
-// The same red in the other direction: membership is a namespace's, not a tree's, so a v2-tree importer
-// whose namespace has no row is refused crossing into the dag tree too.
 test fn lookup_undeclared_v2_importer_crossing_to_dag_is_denied_before_any_read() -> Bool {
   undeclared_namespace_denial_named(
     lookup: resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: V2Tree {}, from_module: "v2.undeclared.m", reference: "a.b.f", observed: [
@@ -383,8 +323,6 @@ test fn lookup_v2_to_dag_reference_is_admitted() -> Bool {
   }
 }
 
-// A namespace that is elided from its tree's paths has no file of its own: the bare name `v2` is
-// skipped as a candidate rather than read as `src/v2/.dag`, so the lookup ends unknown.
 test fn lookup_elided_namespace_alone_is_not_a_candidate() -> Bool {
   match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: V2Tree {}, from_module: "v2.m", reference: "v2.zzz", observed: [
     ModuleFileAbsent { file: v2_file(path: "zzz.dag") }
@@ -398,8 +336,6 @@ test fn lookup_elided_namespace_alone_is_not_a_candidate() -> Bool {
     ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
   }
 }
-
-// ---- layout check --------------------------------------------------------------------------------
 
 fn header(file: ModuleFileRef, declared: String) -> LayoutFileHeader {
   LayoutFileHeader { file: file, declared: ModuleHeaderDeclared { module: declared } }
@@ -430,7 +366,6 @@ fn refusal_kind(refusal: LayoutRefusal) -> String {
   }
 }
 
-// The kinds of the check's refusals, in order; empty when the layout holds.
 fn refusal_kinds(
   namespaces: List<String>,
   headers: List<LayoutFileHeader>
@@ -441,25 +376,18 @@ fn refusal_kinds(
   }
 }
 
-// The positive control: every discriminating red below differs from this input in exactly one
-// fact, so a refusal there is attributable to that fact.
 test fn layout_check_holds_on_a_placed_population() -> Bool {
   refusal_kinds(namespaces: good_namespaces(), headers: good_headers()) == []
 }
 
-// A file whose namespace has no row: the rows are the written-down namespace roster, and a module
-// in a namespace nobody declared is a new directory born without a decision.
 test fn layout_check_refuses_a_namespace_without_a_row() -> Bool {
   refusal_kinds(namespaces: ["a.b"], headers: good_headers()) == ["undeclared-namespace"]
 }
 
-// The converse: a row that no file occupies is a stale row, not a harmless extra.
 test fn layout_check_refuses_a_row_no_module_occupies() -> Bool {
   refusal_kinds(namespaces: ["a.b", "v2.std", "q.r"], headers: good_headers()) == ["namespace-row-without-modules"]
 }
 
-// A file whose `module` line names another module than its position implies: the position is the
-// rule, the line is the claim, and a disagreement is neither's authority.
 test fn layout_check_refuses_a_module_line_that_disagrees_with_the_position() -> Bool {
   refusal_kinds(namespaces: good_namespaces(), headers: [
     header(file: dag_file(path: "a/b/c.dag"), declared: "a.b.zzz"),
@@ -476,8 +404,6 @@ test fn layout_check_refuses_a_file_without_a_module_line() -> Bool {
   ]) == ["module-line-missing"]
 }
 
-// A header the reader refuses is its own refusal, located on the file and carrying the parse's cause: it
-// is neither a missing module line nor a name, so no name enters the placement or the duplicate join.
 test fn layout_check_refuses_a_file_whose_header_does_not_parse() -> Bool {
   refusal_kinds(namespaces: good_namespaces(), headers: [
     LayoutFileHeader { file: dag_file(path: "a/b/c.dag"), declared: ModuleHeaderRefused { cause: "fixture cause" } },
@@ -486,8 +412,6 @@ test fn layout_check_refuses_a_file_whose_header_does_not_parse() -> Bool {
   ]) == ["module-header-unreadable"]
 }
 
-// Two modules differing only by ASCII case collide on a case-insensitive filesystem; the check
-// groups by the case fold so the collision is refused here, not discovered on a developer's laptop.
 test fn layout_check_refuses_modules_that_collide_under_case_folding() -> Bool {
   refusal_kinds(namespaces: good_namespaces(), headers: [
     header(file: dag_file(path: "a/b/c.dag"), declared: "a.b.c"),
@@ -496,8 +420,6 @@ test fn layout_check_refuses_modules_that_collide_under_case_folding() -> Bool {
   ]) == ["duplicate-module"]
 }
 
-// A v2 module placed in the dag tree is one misplacement: its namespace is declared and occupied,
-// so nothing else fires, and the refusal names the rule position the file should hold.
 test fn layout_check_refuses_a_v2_module_in_the_dag_tree() -> Bool {
   refusal_kinds(namespaces: ["a.b", "v2.std"], headers: [
     header(file: dag_file(path: "a/b/c.dag"), declared: "a.b.c"),
@@ -505,7 +427,6 @@ test fn layout_check_refuses_a_v2_module_in_the_dag_tree() -> Bool {
   ]) == ["not-at-rule-position"]
 }
 
-// The refusal carries the position the rule derives, not only a kind.
 test fn layout_check_names_the_rule_position_of_a_misplaced_module() -> Bool {
   match layout_check(layout: layout(), namespaces: ["a.b", "v2.std"], headers: [
     header(file: dag_file(path: "a/b/c.dag"), declared: "a.b.c"),
@@ -529,14 +450,6 @@ fn is_misplacement_of_text(refusal: LayoutRefusal) -> Bool {
     DuplicateModule { module: _, files: _ } => false
   }
 }
-
-// ---- the order a duplicate's evidence is reported in ----------------------------------------------------
-//
-// The grouping behind the duplicate refusal is built newest-first and restored once, so the report is
-// the same one a grouping that appended would give: duplicate keys in the order their first member
-// appears, and the files of each in the order the headers listed them. The controls interleave two
-// colliding pairs so that an order restored the wrong way round, or a grouping that flattened the
-// pairs together, reports a different line.
 
 fn duplicate_files_text(refusal: LayoutRefusal) -> String {
   match refusal {
@@ -570,11 +483,6 @@ test fn colliding_modules_are_reported_in_first_appearance_order_with_their_file
   }
 }
 
-// ---- the report a refusal is read from -----------------------------------------------------------------
-//
-// One line per refusal, each starting with the located file or namespace, so the operator reading a
-// failed run is pointed at the offending subject without a second lookup.
-
 test fn a_misplaced_module_is_reported_with_its_file_and_its_rule_position() -> Bool {
   layout_refusal_text(refusal: NotAtRulePosition {
     file: dag_file(path: "v2/std/text.dag"),
@@ -605,17 +513,6 @@ test fn an_unreadable_header_is_reported_with_its_file_and_its_cause() -> Bool {
 test fn a_layout_that_holds_says_so_and_a_refused_one_does_not() -> Bool {
   layout_verdict_holds(verdict: LayoutHolds {}) && layout_verdict_holds(verdict: LayoutRefused { refusals: [ModuleLineMissing { file: dag_file(path: "a/b/c.dag") }] }) == false
 }
-
-// ---- the name-to-path map is injective over the names it accepts, and confined --------------------------
-//
-// A module name is stored at the file it derives, so two accepted names deriving one file would make a
-// file the key of two modules. The path rule joins segments with `/`, so a segment admitted with a
-// separator in it is the way that happens: `v2.a/b` has no empty dot segment and would derive a/b.dag,
-// the file of `v2.a.b`. The storage authority therefore accepts only identifier segments (the tokenizer's
-// own alphabet), and these controls state the property over a supplied population that includes the
-// colliding forms rather than over one example: every name the rule accepts derives a path no other
-// accepted name derives, every derived path stays beneath its tree, and each path-syntax form is refused
-// before any path exists.
 
 data adversarial_names: List<String> = [
   "a.b",
@@ -670,8 +567,6 @@ test fn distinct_accepted_module_names_derive_distinct_files() -> Bool {
   length(xs: keys) > 4 && for_all(xs: keys, predicate: fn(key) { length(xs: keys |> filter(fn(other) { other == key })) == 1 })
 }
 
-// Every derived path is a chain of nonempty components under the tree, ending at the `.dag` file:
-// nothing climbs out of the bound source root and nothing is absolute.
 fn path_is_confined(path: String) -> Bool {
   path != "" && path.ends_with(suffix: ".dag") && for_all(
     xs: split(s: path, delimiter: "/"),
@@ -702,8 +597,6 @@ test fn a_name_carrying_path_syntax_is_refused_before_any_path_is_derived() -> B
     && is_underivable(name: "v2.a%2Fb")
 }
 
-// The backslash is a path separator on a host that takes one; its code point is written as a code point
-// so no string-escape reading can turn the control into a different name.
 test fn a_name_carrying_a_backslash_is_refused() -> Bool {
   is_underivable(name: concat("a", unicode_scalar_fold(xs: [92]), "b"))
 }
