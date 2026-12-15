@@ -269,6 +269,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
                     Some(revision) => crate::cli_run::seed_pin_host::seed_advance(
                         &checkout.checkout,
                         revision,
+                        checkout.emitted.clone(),
                         &checkout.target_dir,
                     ),
                     None => crate::cli_run::seed_pin_host::SeedOutcome::Refused(

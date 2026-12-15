@@ -485,7 +485,12 @@ pub fn seed_verify(checkout: &Path, target_dir: &Path) -> SeedOutcome {
 /// emits with the CURRENT pinned stage, then writes pin = (just-emitted normalized mirrors) ∪
 /// (tracked files of the revision under the pinned population = host Rust and scaffolding),
 /// self-verifies by building the NEW pin and re-emitting with it.
-pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedOutcome {
+pub fn seed_advance(
+    checkout: &Path,
+    revision: &str,
+    emitted: Option<std::path::PathBuf>,
+    target_dir: &Path,
+) -> SeedOutcome {
     let checkout_abs = match absolutize(checkout) {
         Ok(p) => p,
         Err(reason) => return refused(reason),
@@ -508,23 +513,64 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
         Ok(out) => out.trim().to_string(),
         Err(reason) => return refused(reason),
     };
+    // Two admitted shapes, no others: (a) any revision resolving to HEAD, with the emission
+    // produced HERE by the current pinned stage (the ordinary advance); (b) the SEEDED advance:
+    // the revision written as an explicit full 40-char commit sha AND the mirrors supplied as
+    // a declared input `emitted <dir>` (a normalized emission directory; producer:
+    // heal_repair's emit step). Host and scaffolding files are read from the working tree,
+    // which the shape requires CLEAN under src/v1, so they equal the revision mechanically.
+    // (b) exists for ONE situation: the pinned stage does not build, so (a) cannot emit and
+    // the pin cannot be repaired from within. The written pin is still gated exactly as (a)
+    // is: it must build, re-emit with the NEW pinned stage, and agree byte-for-byte below.
+    // The declared emission only seeds the write; the NEW pin's own self-verify judges it.
+    let explicit_rev = wanted == revision.trim() && revision.chars().count() >= 40;
     if head != wanted {
         return refused(format!(
             "advance pins the checked-out revision: HEAD is {head}, requested {wanted}; check the revision out first"
         ));
     }
-    let pinned_bin = match build_pinned_stage(&pin) {
-        Ok(bin) => bin,
-        Err(reason) => return refused(reason),
-    };
     let scratch = target_dir.join("seed");
     if let Err(e) = fs::create_dir_all(&scratch) {
         return refused(format!("create scratch {}: {e}", scratch.display()));
     }
-    let normalized = match emit_head_with_pinned(&pinned_bin, checkout, &scratch, "advance") {
-        Ok(dir) => dir,
-        Err(reason) => return refused(reason),
+    let normalized = match emitted {
+        Some(declared) => {
+            if !explicit_rev {
+                return refused(
+                    "the seeded advance requires the revision as an explicit full commit sha (a typed assertion of exactly what is being written)"
+                        .to_string(),
+                );
+            }
+            let declared_abs = match absolutize(&declared) {
+                Ok(p) => p,
+                Err(reason) => return refused(reason),
+            };
+            if !declared_abs.is_dir() {
+                return refused(format!(
+                    "--emitted {}: no such directory (a normalized emission directory)",
+                    declared_abs.display()
+                ));
+            }
+            declared_abs
+        }
+        None => {
+            let pinned_bin = match build_pinned_stage(&pin) {
+                Ok(bin) => bin,
+                Err(reason) => return refused(reason),
+            };
+            match emit_head_with_pinned(&pinned_bin, checkout, &scratch, "advance") {
+                Ok(dir) => dir,
+                Err(reason) => return refused(reason),
+            }
+        }
     };
+    if explicit_rev {
+        if let Some(dirty) = dirty_prefix(checkout, "src/v1") {
+            return refused(format!(
+                "the seeded advance shape reads host and scaffolding files from the working tree and requires them byte-equal to the revision: {dirty} is dirty under src/v1; commit or restore it first"
+            ));
+        }
+    }
     // The git index decides mirrors versus divergences for the whole advance.
     let tracked = match git_tracked_set(checkout, "src/v1/stage0/src") {
         Ok(set) => set,
@@ -686,7 +732,7 @@ pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedO
     }
     SeedOutcome::Done {
         stdout_line: String::new(),
-        summary: format!("seed advance: pinned {head}; {copied} tracked file(s), {installed} mirrors, fixed point confirmed"),
+        summary: format!("seed advance: pinned {wanted}; {copied} tracked file(s), {installed} mirrors, fixed point confirmed"),
     }
 }
 
@@ -696,12 +742,14 @@ pub struct SeedFlags {
     pub checkout: PathBuf,
     pub target_dir: PathBuf,
     pub revision: Option<String>,
+    pub emitted: Option<PathBuf>,
 }
 
 pub fn parse_seed_flags(argv: &[String], default_checkout: &Path) -> Result<SeedFlags, String> {
     let mut checkout = None;
     let mut target_dir = None;
     let mut revision = None;
+    let mut emitted = None;
     let mut index = 0usize;
     while index < argv.len() {
         let flag = argv[index].as_str();
@@ -723,6 +771,10 @@ pub fn parse_seed_flags(argv: &[String], default_checkout: &Path) -> Result<Seed
                 revision = Some(value_at(argv, index, "revision")?);
                 index += 2;
             }
+            "emitted" => {
+                emitted = Some(PathBuf::from(value_at(argv, index, "emitted")?));
+                index += 2;
+            }
             other => return Err(format!("unknown seed flag {other}")),
         }
     }
@@ -732,6 +784,7 @@ pub fn parse_seed_flags(argv: &[String], default_checkout: &Path) -> Result<Seed
         checkout,
         target_dir,
         revision,
+        emitted,
     })
 }
 
@@ -740,4 +793,22 @@ pub fn parse_seed_flags(argv: &[String], default_checkout: &Path) -> Result<Seed
 /// hard-coded relative target/release/gunbc).
 pub fn head_binary_from_target_dir(target_dir: &Path) -> PathBuf {
     head_binary_path(target_dir)
+}
+
+/// First path git reports as modified-or-untracked under the prefix, if any. The seeded
+/// advance shape uses it to require that the working tree equal the revision where it reads.
+fn dirty_prefix(checkout: &Path, prefix: &str) -> Option<String> {
+    let pathspec = format!("{prefix}/**");
+    match run_captured(
+        "git",
+        &["status", "--porcelain", "--", pathspec.as_str()],
+        Some(checkout),
+    ) {
+        Ok(out) => out
+            .lines()
+            .map(|line| line.trim())
+            .find(|line| !line.is_empty())
+            .map(|line| line.to_string()),
+        Err(_) => Some(format!("git status --porcelain -- {prefix} failed")),
+    }
 }
