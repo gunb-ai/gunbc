@@ -2633,10 +2633,11 @@ fn goal_standing_markup(row: GoalStanding) -> Fragment {
   ])
 }
 
-fn goals_ledger_markup(accepted: List<RoadmapNodeId>, withheld: List<RoadmapNodeId>) -> Fragment {
+fn goals_ledger_markup(accepted: List<RoadmapNodeId>, withheld: List<RoadmapNodeId>, receipt_mismatched: List<RoadmapNodeId>) -> Fragment {
   let done = fold(accepted, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
   let held = fold(withheld, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
-  let rows = goal_ledger(given: plan, done: done, withheld: held)
+  let mismatched = fold(receipt_mismatched, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
+  let rows = goal_ledger(given: plan, done: done, withheld: held, mismatched: mismatched)
   el_class("section", "goals-ledger", concat([el("h2", [txt("Goals")])], map(rows, row => goal_standing_markup(row: row))))
 }
 
@@ -2651,7 +2652,7 @@ fn roadmap_page_for_doc(
     merged: authored_merged_prs(),
     main_prefix: [
       dashboard_instance_banner(),
-      goals_ledger_markup(accepted: accepted, withheld: withheld),
+      goals_ledger_markup(accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     ],
     launch: launch_host_unobserved_static_render(),
     accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
@@ -2705,7 +2706,7 @@ fn roadmap_page_for_projection_launch_with_stylesheet(
         merged: authored_merged_prs(),
         main_prefix: [
           dashboard_instance_banner(),
-          goals_ledger_markup(accepted: accepted, withheld: withheld),
+          goals_ledger_markup(accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
         ],
         launch: launch,
         stylesheet: stylesheet,

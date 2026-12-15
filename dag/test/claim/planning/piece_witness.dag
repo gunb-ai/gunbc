@@ -101,7 +101,7 @@ test fn a_shared_dependency_is_counted_once_and_a_hold_prevents_dispatch() -> Bo
     small(id: "two", name: "Two", needs: ["base"]),
     small(id: "base", name: "Base", needs: []),
   ] }
-  let rows = goal_ledger(given: given, done: set_insert(empty_set(), "base"), withheld: set_insert(empty_set(), "one"))
+  let rows = goal_ledger(given: given, done: set_insert(empty_set(), "base"), withheld: set_insert(empty_set(), "one"), mismatched: empty_set())
   count(rows) == 1 && all(rows, row =>
     row.total == 4 && row.accepted == 1 && row.owed == 3 && count(row.ready) == 1 &&
       all(row.ready, p => (p.id as String) == "two"))
@@ -111,4 +111,16 @@ test fn the_native_seven_plan_is_admitted() -> Bool {
   let reached = reached_from(index: plan_index(given: plan), piece: pid(s: "native-seven"))
   let subset = filter(plan.pieces, p => set_contains(reached, p.id))
   count(subset) == 7 && plan_is_admitted(plan: Plan { pieces: subset })
+}
+
+test fn retirement_closes_a_dependency_but_a_receipt_mismatch_blocks_it() -> Bool {
+  let given = Plan { pieces: [
+    small(id: "top", name: "Top", needs: ["base"]),
+    small(id: "base", name: "Base", needs: []),
+  ] }
+  let base = set_insert(empty_set(), "base")
+  let retired = goal_ledger(given: given, done: empty_set(), withheld: base, mismatched: empty_set())
+  let mismatch = goal_ledger(given: given, done: empty_set(), withheld: empty_set(), mismatched: base)
+  count(retired) == 1 && all(retired, row => map(row.ready, p => p.id as String) == ["top"])
+    && count(mismatch) == 1 && all(mismatch, row => count(row.ready) == 0 && row.accepted == 0)
 }
