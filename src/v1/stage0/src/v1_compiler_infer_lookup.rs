@@ -928,6 +928,17 @@ pub fn declaring_module_for_local_binding(type_env: Rc<TypeEnv>, name: String) -
     }
 }
 
+pub fn func_sig_data_item_veto(node: Rc<Node>) -> bool {
+    match crate::v1_compiler_infer_items::item_kind(node) {
+        ItemKind::DataItem => true,
+        ItemKind::FnItem => false,
+        ItemKind::TypeItem => false,
+        ItemKind::ServiceItem => false,
+        ItemKind::ResourceItem => false,
+        ItemKind::OtherItem => false,
+    }
+}
+
 pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<FuncSigLookup> {
     if (crate::std_algebra::algebra_method_template_name(name.clone())
         && !crate::v1_compiler_infer_env::import_visible_name(type_env.clone(), name.clone()))
@@ -959,9 +970,10 @@ pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<Func
                         declaration: bd, ..
                     } => {
                         let node = bd.node.clone();
-                        match ((((node.params.clone().len() as i64) > 0)
-                            || (node.inferred.clone() != std::option::Option::None))
-                            || (node.type_annotation.clone() != std::option::Option::None))
+                        match (!func_sig_data_item_veto(node.clone())
+                            && ((((node.params.clone().len() as i64) > 0)
+                                || (node.inferred.clone() != std::option::Option::None))
+                                || (node.type_annotation.clone() != std::option::Option::None)))
                         {
                             false => Rc::new(FuncSigLookup::FuncSigUnresolved),
                             true => {
